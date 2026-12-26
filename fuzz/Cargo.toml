@@ -1,0 +1,77 @@
+[package]
+name = "kmipkit-server-fuzz"
+description = "Fuzzers for what KMIPKit-Server reads from outside (fuzz/README.md)."
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+# The laboratory of the tests of the core is a part of these fuzzers
+# (`#[path]`), and so are its dependencies.
+kmipkit = "1.3.0"
+kmipkit-plugin = { path = "../contract/kmipkit-plugin" }
+kmipkit-plugin-fake = { path = "../contract/kmipkit-plugin-fake" }
+kmipkit-plugin-grpc = { path = "../contract/kmipkit-plugin-grpc" }
+kmipkit-server-core = { path = "../server/kmipkit-server-core", features = ["testing"] }
+kmipkit-server-grpc = { path = "../server/kmipkit-server-grpc", features = ["testing"] }
+kmipkit-server-postgres = { path = "../server/kmipkit-server-postgres", features = ["testing"] }
+prost = "0.14.6"
+
+# Those of the modules of the program that read its files, and of the module
+# of a plugin process that reads its requests, which are parts of these too.
+http-body-util = "0.1.5"
+hyper = "1.13"
+kmipkit-plugin-kmip = { path = "../plugins/kmipkit-plugin-kmip" }
+kmipkit-plugin-software = { path = "../plugins/kmipkit-plugin-software" }
+log = "0.4"
+openssl = "0.10"
+rustix = { version = "1.1", features = ["fs", "process"] }
+saphyr-parser = "0.4.1"
+serde_json = "1"
+signal-hook = { version = "0.4", default-features = false }
+zeroize = "1"
+
+# On its own: it needs a nightly compiler, and the workspace must build
+# without one.
+[workspace]
+
+[[bin]]
+name = "request"
+path = "fuzz_targets/request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_messages"
+path = "fuzz_targets/plugin_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_answers"
+path = "fuzz_targets/plugin_answers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "audit_lines"
+path = "fuzz_targets/audit_lines.rs"
+test = false
+doc = false
+bench = false

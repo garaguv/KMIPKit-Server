@@ -35,6 +35,7 @@ pub use kmipkit_plugin::{
 };
 pub use kmipkit_plugin_fake::FakePlugin;
 
+pub mod asks;
 mod keeper;
 pub mod makings;
 pub mod other;
@@ -459,8 +460,8 @@ impl Lab {
 
     /// The rows of a query whose columns are all texts.
     pub fn texts(&self, sql: &str) -> Vec<Vec<Option<String>>> {
-        let mut client = self.catalogue.client();
-        let rows = client.query(sql, &[]).unwrap();
+        let rows = self.catalogue.look(|client| client.query(sql, &[]));
+        let rows = rows.unwrap();
         rows.iter()
             .map(|row| {
                 (0..row.len())
@@ -522,7 +523,8 @@ impl Lab {
             "UPDATE journal SET due_at = due_at - interval '{seconds} seconds', \
              opened_at = opened_at - interval '{seconds} seconds' WHERE phase = 'open'"
         );
-        self.catalogue.client().batch_execute(&sql).unwrap();
+        let moved = self.catalogue.look(|client| client.batch_execute(&sql));
+        moved.unwrap();
     }
 
     /// One pass of the task, when the rows that are open have come due.
@@ -531,10 +533,9 @@ impl Lab {
         self.core.pass();
     }
 
-    /// The end of every test: the catalogue and the backend are back, the
-    /// task has all the passes and the time it wants, and then no row is
-    /// open and the keys of the backend are those of the objects.
-    pub fn settled(&self) {
+    /// The catalogue and the backend are back, the task has all the passes
+    /// and the time it wants, and then no row is open.
+    pub fn ended(&self) {
         self.store.fail_at(0);
         self.store.away(false);
         for _ in 0..4 {
@@ -546,6 +547,12 @@ impl Lab {
             "{:?}",
             self.rows()
         );
+    }
+
+    /// The end of every test: no row is open, and the keys of the backend
+    /// are those of the objects.
+    pub fn settled(&self) {
+        self.ended();
         let labels = "SELECT coalesce(key_label, id) FROM objects WHERE key_ref IS NOT NULL";
         let mut of_objects: Vec<_> = self.texts(labels).into_iter().flatten().collect();
         of_objects.sort();

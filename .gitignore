@@ -5,3 +5,7 @@ target
 /deploy/.env
 /lab/
 /lab-clients/
+# What the fuzzers find and keep (fuzz/README.md).
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
