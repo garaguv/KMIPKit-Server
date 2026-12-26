@@ -1,0 +1,40 @@
+[package]
+name = "kmipkit-plugin-c"
+description = "Loads a plugin of KMIPKit-Server that is a C library, and serves it in a process of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "kmipkit-plugin-c"
+path = "src/main.rs"
+doc = false
+
+# docs/decisions/0076-a-plugin-as-a-c-library.md
+[dependencies]
+kmipkit-plugin = { path = "../kmipkit-plugin" }
+# How an attribute of KMIP is written as TTLV, which is the same here.
+kmipkit-plugin-grpc = { path = "../kmipkit-plugin-grpc" }
+kmipkit-plugin-process = { path = "../kmipkit-plugin-process" }
+libloading = "0.8.9"
+# The SHA-256 of the library.
+openssl = "0.10"
+rustix = { version = "1.1", features = ["process"] }
+
+[dev-dependencies]
+kmipkit-plugin-check = { path = "../kmipkit-plugin-check" }
+serde_json = "1"
+
+# Those of the workspace, but for `unsafe`: src/boundary.rs allows it, and no
+# other file.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
