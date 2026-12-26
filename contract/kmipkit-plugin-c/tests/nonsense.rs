@@ -27,14 +27,29 @@ fn wrong_table(name: &str, wrong: &str) -> Result<Library, String> {
 fn a_table_that_makes_no_sense_is_not_used() {
     for (at, (wrong, why)) in [
         ("return NULL", "a null pointer"),
-        ("table.known.abi=2", "the version 2 of the ABI, and this program is of the version 1"),
+        (
+            "table.known.abi=2",
+            "the version 2 of the ABI, and this program is of the version 1",
+        ),
         ("table.known.size=0", "0 is not its size"),
-        ("table.known.contract_minor=3", "made for the contract 0.3, and this program speaks 0.2"),
-        ("table.known.contract_major=70000", "made for the contract 65535.2"),
+        (
+            "table.known.contract_minor=3",
+            "made for the contract 0.3, and this program speaks 0.2",
+        ),
+        (
+            "table.known.contract_major=70000",
+            "made for the contract 65535.2",
+        ),
         ("table.known.destroy_key=NULL", "has no destroy_key"),
         ("table.known.name=NULL", "name: it is not there"),
-        ("table.known.vendor=\"\\xff\"", "vendor: a text that is not UTF-8"),
-        ("table.known.version=endless", "version: a text that does not end"),
+        (
+            "table.known.vendor=\"\\xff\"",
+            "vendor: a text that is not UTF-8",
+        ),
+        (
+            "table.known.version=endless",
+            "version: a text that does not end",
+        ),
         (
             "table.known.size=sizeof(table),table.more=(void(*)(void))kmipkit_plugin_entry",
             "built with a newer header",
@@ -46,8 +61,13 @@ fn a_table_that_makes_no_sense_is_not_used() {
         let said = wrong_table(&format!("table-{at}"), wrong).err();
         assert!(said.is_some_and(|said| said.contains(why)), "{wrong}");
     }
-    let said = load("no-entry", SOURCE, &["-DNO_ENTRY", "-Wno-unused"]).err().unwrap();
-    assert!(said.contains("does not export kmipkit_plugin_entry"), "{said}");
+    let said = load("no-entry", SOURCE, &["-DNO_ENTRY", "-Wno-unused"])
+        .err()
+        .unwrap();
+    assert!(
+        said.contains("does not export kmipkit_plugin_entry"),
+        "{said}"
+    );
     // One of a newer header that uses nothing of what is new.
     assert!(wrong_table("table-newer", "table.known.size=sizeof(table)").is_ok());
 }
@@ -83,7 +103,10 @@ fn a_backend_that_makes_no_sense_is_closed_again() {
     let refused = open(&library, "open: refused").err().unwrap();
     assert_eq!(refused, (ErrorKind::BadSettings, "a wrong PIN".to_owned()));
     let (kind, why) = open(&library, "an error").err().unwrap();
-    assert_eq!((kind, &why[..]), (ErrorKind::Unavailable, "the library does not say why"));
+    assert_eq!(
+        (kind, &why[..]),
+        (ErrorKind::Unavailable, "the library does not say why")
+    );
     let (kind, _) = open(&library, "with a \0").err().unwrap();
     assert_eq!(kind, ErrorKind::BadSettings);
     // Each of them was closed, or this would not open; and one that is right
@@ -97,7 +120,9 @@ fn both(backend: &dyn Backend, how: &str) -> [Result<(), (ErrorKind, String)>; 2
     let id = ObjectId(how.to_owned());
     let spec = KeySpec::new(KeyClass::Symmetric, None, 8);
     let request = CreateKey::new(id.clone(), spec, CryptographicUsageMask::default(), true);
-    let described = backend.describe_key(&context(), &id, &KeyRef(vec![1])).map(drop);
+    let described = backend
+        .describe_key(&context(), &id, &KeyRef(vec![1]))
+        .map(drop);
     let created = backend.create_key(&context(), &request).map(drop);
     [described, created].map(|answer| answer.map_err(|error| (error.kind, error.detail)))
 }
@@ -110,12 +135,21 @@ fn an_answer_that_makes_no_sense_is_an_error_of_the_plugin() {
     for (how, why) in [
         ("ok, and no answer", "it returned OK with no answer"),
         ("null", "the facts: a null pointer"),
-        ("an error and an answer", "an error and an answer in one call"),
+        (
+            "an error and an answer",
+            "an error and an answer in one call",
+        ),
         ("an error that is none", "it returned 99"),
         ("twice", "an answer that is given twice"),
-        ("an answer of another call", "an answer that is not of this call"),
+        (
+            "an answer of another call",
+            "an answer that is not of this call",
+        ),
         ("bytes of nothing", "bytes: 99 is nothing that is given"),
-        ("a stream that is too long", "the stream: 4097 bytes, and it has 4096 at most"),
+        (
+            "a stream that is too long",
+            "the stream: 4097 bytes, and it has 4096 at most",
+        ),
         ("no size", "the facts: 0 is not its size"),
         ("a size that is too large", "is not its size"),
         ("a newer header, used", "built with a newer header"),
@@ -123,8 +157,14 @@ fn an_answer_that_makes_no_sense_is_an_error_of_the_plugin() {
         ("a class that is none", "spec.key_class: 9 is none"),
         ("bytes at null", "public_key: 5 bytes at a null pointer"),
         ("bytes that are too long", "public_key: "),
-        ("a text that is not one", "backend_id: a text that is not UTF-8"),
-        ("a text that does not end", "backend_id: a text that does not end"),
+        (
+            "a text that is not one",
+            "backend_id: a text that is not UTF-8",
+        ),
+        (
+            "a text that does not end",
+            "backend_id: a text that does not end",
+        ),
         ("a list at null", "digests: 1, and a null pointer"),
         ("a list that is too long", "are too many"),
         ("a digest of no hash", "hashing_algorithm: it is not there"),
@@ -198,7 +238,10 @@ fn the_other_calls_that_make_no_sense() {
     assert_eq!(error.kind, ErrorKind::NotSupported);
     for _ in 0..2 {
         let health = backend.health(Instant::now());
-        assert!(matches!(&health, Health::Down(why) if why.contains("no sense")), "{health:?}");
+        assert!(
+            matches!(&health, Health::Down(why) if why.contains("no sense")),
+            "{health:?}"
+        );
     }
 }
 

@@ -30,10 +30,7 @@ pub fn build(name: &str, source: &str, more: &[&str]) -> PathBuf {
         .args(["-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror"])
         .args(["-O1", "-g", "-fPIC", "-shared", "-fvisibility=hidden"]);
     if sanitized() {
-        compiler.args([
-            "-fsanitize=address,undefined",
-            "-fno-sanitize-recover=all",
-        ]);
+        compiler.args(["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]);
     }
     let done = compiler
         .args(more)
@@ -83,7 +80,10 @@ pub fn again_with_the_sanitizers() {
     let done = Command::new(std::env::current_exe().unwrap())
         .env(SANITIZED, "1")
         .env("LD_PRELOAD", sanitizer)
-        .env("ASAN_OPTIONS", "detect_leaks=1:detect_stack_use_after_return=1")
+        .env(
+            "ASAN_OPTIONS",
+            "detect_leaks=1:detect_stack_use_after_return=1",
+        )
         .env("UBSAN_OPTIONS", "print_stacktrace=1")
         .output()
         .unwrap();

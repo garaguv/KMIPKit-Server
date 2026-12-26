@@ -6,13 +6,13 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{context, load};
+use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
 use kmipkit_plugin::kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
     KeyFormatType, KeyRoleType, MaskGenerator, PaddingMethod, ProtectionStorageMask,
     RecommendedCurve, RevocationReasonCode, State, Tag,
 };
-use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::{
     AttributeChange, Backend, CONTRACT, Call, Client, Config, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, DestroyKind, Destroyed, Direction, ErrorKind, Feature, Found, Health,

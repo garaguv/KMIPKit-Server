@@ -72,7 +72,10 @@ fn the_program_says_what_is_wrong_before_it_listens() {
     let said = run(&["--library", path, "--library", path]);
     let more = run(&["--socket", "/x/y", "--library", path]);
     std::fs::remove_file(&library).unwrap();
-    assert!(said.contains("--library: there is no such option"), "{said}");
+    assert!(
+        said.contains("--library: there is no such option"),
+        "{said}"
+    );
     // The library was loaded, and the rest is of any plugin.
     assert!(more.contains("--server-user is missing"), "{more}");
 }

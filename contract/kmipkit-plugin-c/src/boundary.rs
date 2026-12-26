@@ -569,9 +569,9 @@ unsafe fn read_bytes(given: kmipkit_bytes, most: usize, what: &str) -> Read<Opti
     match given.length {
         0 if given.data.is_null() => Ok(None),
         length if given.data.is_null() => Err(format!("{what}: {length} bytes at a null pointer")),
-        length if length > most => Err(format!(
-            "{what}: {length} bytes, and it has {most} at most"
-        )),
+        length if length > most => {
+            Err(format!("{what}: {length} bytes, and it has {most} at most"))
+        }
         // SAFETY: they are there, and are copied at once.
         length => Ok(Some(
             unsafe { std::slice::from_raw_parts(given.data, length) }.to_vec(),
@@ -1348,7 +1348,9 @@ impl Backend for Library {
             0 => Health::Ok,
             1 => Health::Degraded(why),
             2 => Health::Down(why),
-            _ => Health::Down(format!("the library makes no sense: its health is {status}")),
+            _ => Health::Down(format!(
+                "the library makes no sense: its health is {status}"
+            )),
         }
     }
 
@@ -1442,7 +1444,8 @@ impl Backend for Library {
         change: &AttributeChange,
     ) -> Result<(), BackendError> {
         let write = |attribute: &Attribute| {
-            proto::Attribute::new(attribute.clone()).map_err(|error| unsupported(&error.to_string()))
+            proto::Attribute::new(attribute.clone())
+                .map_err(|error| unsupported(&error.to_string()))
         };
         let written: Vec<_> = change.set.iter().map(write).collect::<Result<_, _>>()?;
         let lent = written.iter().map(|attribute| kmipkit_attribute {
