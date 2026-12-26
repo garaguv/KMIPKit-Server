@@ -12,6 +12,7 @@ kmipkit-server run server.yaml               # serves until SIGTERM or SIGINT
 kmipkit-server health 127.0.0.1:5696         # whether one attends there
 kmipkit-server status status.sock            # whether it can serve, and what is wrong
 kmipkit-server compare status.sock           # what the catalogue and the backend do not say alike
+kmipkit-server key adopt status.sock --owner c  # what keys of the backend would be of the client c
 kmipkit-server audit verify server.yaml      # whether the audit trail is what was written
 ```
 
@@ -27,7 +28,7 @@ What works today, in KMIP 2.0, 2.1 and 3.0:
 
 - *Discover Versions*, *Query*, *Interop* and *Log*;
 - *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*,
-  *Register*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Obliterate*;
+  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Obliterate*;
 - *Locate*, *Check*, and *Get Attributes*, *Get Attribute List*, *Add*,
   *Modify*, *Set*, *Adjust* and *Delete Attribute*;
 - *Encrypt* and *Decrypt* with a symmetric key ([`crypt.md`](crypt.md));
@@ -334,6 +335,13 @@ or empty, unless a client must decrypt something with a key that was revoked:
 and how to find these uses in the audit trail. Take the permission out when
 the data has been encrypted again with a new key. A lab gives it to none of
 its clients.
+
+**`Import` and `Export` are permissions of their own**, and `Register` and `Get`
+do not bring them ([`objects.md`](objects.md)). Give `Import` only to a client
+that moves objects from another server: it chooses the identifier, the dates and
+the state of what it brings, so it can bring a key with a past that nobody here
+saw. The audit trail says *Import*. To replace an object that is not destroyed
+the client needs `Destroy` too.
 
 ***Obliterate* is given by name, as any other.** It removes an object for
 good, with its key and its attributes, in any state
@@ -757,6 +765,8 @@ comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 
   a file that was not read, or of a key that is gone, look for `degraded`.**
 - Only the user of the server, and root, can ask. Without the setting there is no
   socket, and the log is the only place that says it.
+- **Who can write in the socket can also give the keys of the backend to a client**
+  ([`adopt.md`](adopt.md)). Do not open it to others.
 
 ## Stopping
 

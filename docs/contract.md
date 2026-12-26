@@ -102,9 +102,11 @@ The contract has no call to wrap or to derive.
 
 The server knows a key by two things.
 
-**The `ObjectId`** is the *Unique Identifier* of the object in KMIP. The
-server chooses it before it calls the backend, and gives it in every call
-about the key.
+**The `ObjectId`** is the *Unique Identifier* of the object in KMIP. Of an
+object that was imported, whose identifier the client chose, it is another that
+the server makes ([decision 0065](decisions/0065-import-and-export.md)). The
+server chooses it before it calls the backend, never the same for two keys, and
+gives it in every call about the key.
 
 **The `KeyRef`** is the reference: bytes the backend gives the server to
 find the key again. Only the plugin understands them.

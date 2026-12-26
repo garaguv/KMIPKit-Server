@@ -373,8 +373,10 @@ fn an_object_of_the_catalogue_alone_is_destroyed_without_the_backend() {
     assert_eq!(lab.state(&id), State::Destroyed);
     assert_eq!(lab.get(V21, &id, None), Err(ResultReason::ObjectDestroyed));
     assert_eq!(lab.destroy(&id), Err(ResultReason::ObjectDestroyed));
-    // What it was is gone from the catalogue too.
-    assert_eq!(shells(&lab), [""]);
+    // What it was is gone from the catalogue too: its form is left, for an
+    // Export (decision 0065).
+    let form = lab.stored(&id).public.unwrap();
+    assert!(form.len() < 80, "{} bytes", form.len());
 
     // One in use is not destroyed: its date of activation has come.
     let active = vec![usage(), Attribute::ActivationDate(1)];

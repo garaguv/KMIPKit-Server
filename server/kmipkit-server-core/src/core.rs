@@ -23,11 +23,13 @@ use crate::gate::Gate;
 use crate::store::{AuditLine, ObjectId, Store, StoreError, Transaction};
 use kmipkit_plugin::RequestId;
 
+pub mod adopt;
 // For the battery of the store, which holds a search to `state_at`.
 pub(crate) mod attributes;
 mod change;
 pub mod compare;
 mod crypt;
+mod import;
 mod journal;
 mod locate;
 mod material;
@@ -215,6 +217,8 @@ impl Core {
         // What only the catalogue answers is offered whatever the backend.
         operations.extend([
             Operation::Register,
+            Operation::Import,
+            Operation::Export,
             Operation::Get,
             Operation::GetAttributes,
             Operation::GetAttributeList,
@@ -563,6 +567,8 @@ impl Operations for Core {
             Some(Operation::ReKeyKeyPair) => self.re_key_key_pair(call),
             Some(Operation::Destroy) => self.destroy(call),
             Some(Operation::Register) => self.register(call),
+            Some(Operation::Import) => self.import(call),
+            Some(Operation::Export) => self.export(call),
             Some(Operation::Get) => self.get(call),
             Some(Operation::Obliterate) => self.obliterate(call),
             Some(Operation::GetAttributes) => self.get_attributes(call),

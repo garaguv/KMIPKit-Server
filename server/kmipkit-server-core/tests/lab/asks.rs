@@ -3,13 +3,14 @@
 //! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
 
 use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::protocol::objects::OpaqueObject;
 use kmipkit::protocol::operations::{
-    DecryptRequest, EncryptRequest, EncryptResponse, MacRequest, MacResponse, MacVerifyRequest,
-    SignRequest, SignResponse, SignatureVerifyRequest,
+    DecryptRequest, EncryptRequest, EncryptResponse, ExportRequest, MacRequest, MacResponse,
+    MacVerifyRequest, SignRequest, SignResponse, SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm};
 
-use super::makings::{COME, of_key, of_pair, pair_with, registered_with};
+use super::makings::{COME, aes, importing, of_key, of_pair, pair_with, registered_with};
 use super::*;
 
 /// An operation, how it is asked, and what makes the objects it needs and
@@ -113,11 +114,16 @@ fn register(
     RequestBatchItem::new(Operation::Register, request.encode(version).unwrap())
 }
 
-fn aes() -> ManagedObject {
-    let block = kmipkit::protocol::objects::KeyBlock::new(KeyFormatType::Raw, vec![7; 32])
-        .cryptographic_algorithm(CryptographicAlgorithm::Aes)
-        .cryptographic_length(256);
-    ManagedObject::SymmetricKey(block)
+/// An *Import* under this identifier, in the place of what has it if there
+/// is something.
+fn import(
+    version: Version,
+    id: &str,
+    object: &ManagedObject,
+    attributes: Vec<Attribute>,
+) -> RequestBatchItem {
+    let request = importing(id, object, attributes, Some(true));
+    RequestBatchItem::new(Operation::Import, request.encode(version).unwrap())
 }
 
 fn uses() -> Attribute {
@@ -206,9 +212,24 @@ pub const ASKS: &[Ask] = &[
         let request = of_pair(&pair(lab).0);
         RequestBatchItem::new(Operation::ReKeyKeyPair, request.encode(v).unwrap())
     }),
-    ask!(Register, "a key", |_, v| register(v, aes(), vec![uses()])),
+    ask!(Register, "a key", |_, v| register(v, aes(7), vec![uses()])),
     ask!(Register, "a key, born Active", |_, v| {
-        register(v, aes(), [vec![uses()], come()].concat())
+        register(v, aes(7), [vec![uses()], come()].concat())
+    }),
+    ask!(Import, "a key", |lab, v| {
+        // Of no other: the journal keeps the row of one that was undone.
+        let id = format!("import {}", lab.rows().len());
+        import(v, &id, &aes(7), key_attributes())
+    }),
+    ask!(Import, "a key that replaces another", |lab, v| {
+        import(v, &active(lab), &aes(7), key_attributes())
+    }),
+    ask!(Import, "data that replace a key", |lab, v| {
+        let data = ManagedObject::OpaqueObject(OpaqueObject {
+            opaque_data_type: 0x8012_3456,
+            opaque_data_value: DATA.to_vec().into(),
+        });
+        import(v, &active(lab), &data, vec![])
     }),
     ask!(Destroy, "", |lab, v| destroy_item(v, Some(&key(lab)))),
     ask!(Destroy, "a public key", |lab, v| {
@@ -247,6 +268,13 @@ pub const ASKS: &[Ask] = &[
     }),
     ask!(Get, "", |lab, v| {
         get_item(v, Some(&registered_with(lab, vec![]).unwrap()), None)
+    }),
+    ask!(Export, "", |lab, v| {
+        let request = ExportRequest {
+            unique_identifier: named(&registered_with(lab, vec![]).unwrap()),
+            ..ExportRequest::default()
+        };
+        RequestBatchItem::new(Operation::Export, request.encode(v).unwrap())
     }),
     ask!(GetAttributes, "", |lab, v| {
         get_attributes_item(v, Some(&key(lab)), &[])

@@ -257,6 +257,11 @@ impl Clients {
         Ok(())
     }
 
+    /// Whether there is a client called so.
+    pub(crate) fn has_client(&self, name: &str) -> bool {
+        self.enrolled.iter().any(|(_, client)| client == name)
+    }
+
     /// Whether this name, or these certificates, are enrolled already.
     pub fn has(&self, name: &str, enrolment: &Enrolment) -> bool {
         let is = |(enrolled, client): &(Enrolment, String)| client == name || enrolled == enrolment;

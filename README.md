@@ -43,7 +43,7 @@ guide, with Docker and without it.
 
 | | Today |
 |---|---|
-| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Get*, *Locate*, *Check*, *Activate*, *Revoke*, *Destroy*, *Obliterate* (3.0), those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Interop* and *Log* |
+| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Revoke*, *Destroy*, *Obliterate* (3.0), those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Interop* and *Log* |
 | Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates, public keys, and RSA, DSA and EC private keys |
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
@@ -156,6 +156,7 @@ made of, the attributes the server keeps of it, how each version of KMIP
 is told them, and the states of an object. [`docs/crypt.md`](docs/crypt.md)
 has how a client encrypts and decrypts with a key, and what it is answered
 when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
-that a backend lost a key, or has one nobody knows.
+that a backend lost a key, or has one nobody knows, and
+[`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
 [`docs/performance.md`](docs/performance.md) has what was
 measured.

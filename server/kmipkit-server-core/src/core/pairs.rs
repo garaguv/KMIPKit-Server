@@ -19,11 +19,12 @@ use kmipkit::spec::{
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{CreateKey, Created, KeyClass, KeySpec, ObjectId};
 
+use super::journal::{self, Making};
 use super::operations::{
-    Body, Wanted, bits, few, first, invalid, made_here, made_now, missing, new_id, no_dates,
-    no_masks, refusal, too_large, wanted,
+    Body, Wanted, activated, bits, few, first, invalid, made_here, made_now, missing, new_id,
+    no_dates, no_masks, refusal, too_large, wanted,
 };
-use super::{Core, attributes, catalogue_refusal, journal, material};
+use super::{Core, attributes, catalogue_refusal, material};
 use crate::door::Call;
 use crate::store::{JournalKind, Object, StoreError, Transaction};
 
@@ -295,9 +296,12 @@ impl Core {
         );
         self.journal_create(
             &journal::Asked::of(call),
-            id,
-            JournalKind::Create,
-            asked.private.active,
+            &Making {
+                id,
+                label: None,
+                kind: JournalKind::Create,
+                told: activated(asked.private.active),
+            },
             |backend, context| backend.create_key_pair(context, &request),
             |created| self.pair_made(call, asked, (id, public_id), created),
             beside,

@@ -120,6 +120,20 @@ fn the_comparison_is_right_about_every_key() {
     makings::the_comparison_is_right_about_every_key(&lab);
 }
 
+#[test]
+#[ignore = "needs a real plugin: KMIPKIT_TEST_PLUGIN and KMIPKIT_TEST_PLUGIN_SETTINGS"]
+fn a_key_the_backend_had_is_adopted_once() {
+    let (lab, _program) = real(Settings::default());
+    makings::a_key_the_backend_had_is_adopted_once(&lab);
+}
+
+#[test]
+#[ignore = "needs a real plugin: KMIPKIT_TEST_PLUGIN and KMIPKIT_TEST_PLUGIN_SETTINGS"]
+fn an_import_that_is_cut_leaves_what_there_was_or_the_new_object() {
+    let (lab, _program) = real(Settings::default());
+    makings::an_import_that_is_cut_leaves_what_there_was_or_the_new_object(&lab);
+}
+
 /// Clients that do not stop, and the process of the plugin killed again and
 /// again under them, whatever it was doing.
 #[test]

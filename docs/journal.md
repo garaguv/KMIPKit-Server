@@ -18,7 +18,7 @@ The one exception is written below, under "The three kinds of plugin".
 The code is `kmipkit_server_core::core` (the journal) and
 `kmipkit_server_core::gate` (the calls to the plugin). The reasons are in
 [decision 0017](decisions/0017-the-journal-and-the-gate.md). Today the
-journal carries *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*
+journal carries *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register* and *Import*
 of what has a secret, *Destroy* and *Obliterate*, and the changes of state of a key
 whose backend has states of its own: *Activate* and *Revoke*
 ([decision 0019](decisions/0019-a-change-of-state-and-the-backend.md)).
@@ -36,7 +36,8 @@ each, with its audit line, and nothing can be cut in between.
 
 - The identifier of a new object is made by the server before step 1: a
   random UUID. It is the label of the key in the backend, and what the
-  task looks for.
+  task looks for. An *Import* has its identifier from the client, and only its
+  label is made so: the row has both.
 - Whether the response fits in the *Maximum Response Size* of the request
   is asked before step 1
   ([decision 0013](decisions/0013-what-the-door-answers-when-it-cannot-do-what-it-is-asked.md),
@@ -74,6 +75,9 @@ write is one change of the catalogue, and each commit is one more.
 | *Re-key Key Pair*, of a pair in use | `create` | 16 | `create_key_pair`, `set_state` |
 | *Register*, a key | `import` | 7 | `import_key` |
 | *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
+| *Import*, a key | `import` | 8 | `import_key` |
+| *Import*, a key that replaces another | `import`, `replace` | 12 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Import*, data that replace a key | `import`, `replace` | 12 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
 | *Destroy* | `destroy` | 8 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
 | *Activate* | `state` | 8 | `set_state` |
@@ -84,7 +88,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Set Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 | *Delete Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 
-With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*.
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*.
 <!-- end of steps -->
 
 **Each of those writes and calls is cut by a test**, and those of the task
@@ -141,6 +145,30 @@ which cuts each write and each call in turn). It has two rows more:
   (`a_key_that_changes_meanwhile_is_not_replaced`).
 - **Another operation has the old key** when step 3 comes. The request waits for
   it until its deadline (`a_key_that_another_operation_has_is_waited_for`).
+
+**An *Import* is a creation too**, whose call is `import_key`, in a row of kind
+`import` that is of the identifier the client gives
+([decision 0065](decisions/0065-import-and-export.md)). The rows of this table
+hold. With *Replace Existing* there is an old object, and two keys in the backend
+for a moment, each with its label:
+
+- **Until step 3 is saved the old object is as it was**, with its key. What is
+  undone is the new key.
+- **Step 3 puts the new object in the place of the old one**, and opens a row of
+  kind `replace` for the old key, in the same transaction. From there the new
+  object is whole, and the client is answered success. The request destroys the
+  old key at once and ends that row; if it cannot, the task does: `find_key` by
+  its label, destroy, "done". While that row is open another operation that
+  changes the object waits.
+- An object the catalogue keeps whole, a certificate or a public key, has no step
+  1 nor 2, and the same step 3.
+- With a backend that keeps its keys without labels, an old key the request could
+  not destroy stays, as the last row of "The three kinds of plugin" says.
+
+`an_import_that_is_cut_leaves_what_there_was_or_the_new_object`, in
+`tests/import.rs`, cuts each write and each call in turn, with nothing under the
+identifier and with a key in use; `tests/bridge.rs` does it with a KMIP server at
+the other side.
 
 | Where it is cut | The client is told | What is left | Who repairs it | Test |
 |---|---|---|---|---|
@@ -497,6 +525,8 @@ follows the backend.** The tests are in
 - No report: the rows that ended "failed" are in the table `journal`,
   with their notes, and nothing lists them. A key that was left in a backend is
   in the [comparison](compare.md), if the backend lists its keys.
+- To [adopt](adopt.md) a key has no row: it changes the catalogue and nothing in the
+  backend.
 - Waiting for a commit that was cut takes `catalogue.statement_timeout_seconds`
   twice at most. If PostgreSQL has not ended it by then, nobody knows whether it
   was saved: the client is answered *General Failure* and the task finds out.

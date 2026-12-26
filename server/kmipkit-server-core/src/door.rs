@@ -249,6 +249,11 @@ impl Door {
         self.shared.connections.load(Ordering::SeqCst)
     }
 
+    /// Whether there is a client called so, as the file was last read.
+    pub fn has_client(&self, name: &str) -> bool {
+        locked(&self.shared.inside).known.clients.has_client(name)
+    }
+
     /// Replaces the clients and what each may do. A connection whose
     /// certificate is no longer of the same client is closed: a request it is
     /// waiting for ends, and its answer is not sent. Returns how many were.

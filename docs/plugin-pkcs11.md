@@ -66,7 +66,7 @@ with.
 |---|---|
 | *Get* of a key, in any format | It does not leave the token. *Not Extractable* |
 | The *Digest* of a key the token made | The token does not say it, and the object has no *Digest*, as KMIP allows (2.1, section 4.21). A key that is registered has it, and so has the public key of a pair |
-| *Register*, unless `import` is on | [See below](#bringing-a-key-from-outside) |
+| *Register* and *Import*, unless `import` is on | [See below](#bringing-a-key-from-outside) |
 | Secret data and opaque objects | The token would keep them and hold them to nothing |
 | RSA of less than 2048 bits, DSA, Ed25519, ChaCha20 | Not asked for, though a token may have them ([decision 0035](decisions/0035-the-pkcs11-plugin.md), point 4) |
 | ECB with PKCS5 | PKCS#11 has no mechanism that pads ECB |
@@ -114,7 +114,11 @@ its serial number, is the same token.
 server would not find it, or would refuse to use it: *Permission Denied*. A
 label is how the server finds what was left half done.
 
-**Every key is sensitive and not extractable.** The plugin asks for it, and
+**The keys the token had can be used too**, once they are
+[adopted](adopt.md). A token does not know the state of a key: whoever adopts it says
+it. A key without a label, or whose label is not text, is left out.
+
+**Every key it makes is sensitive and not extractable.** The plugin asks for it, and
 then reads it from the token. A key that is not so is destroyed, and the
 creation is refused.
 
@@ -125,7 +129,7 @@ there, and does not take them.
 
 ## Bringing a key from outside
 
-*Register* is refused unless the settings say `import: true`. **Think before
+*Register*, and *Import* like it, is refused unless the settings say `import: true`. **Think before
 you turn it on.** A key that is registered was somewhere else first: in the
 memory of the client, in a file, in the network and in the memory of the
 server. The token protects the copy it has and none of the others. If an
@@ -149,7 +153,7 @@ that is not here is an error, and so is a value out of its range.
 | `serial` | none | a text | Its serial number. Needed if two tokens have that label |
 | `pin_file` | none: one of the two | a path from the root | The file of the PIN, of the user of the plugin and mode 0600 |
 | `pin_credential` | none: one of the two | a name | The credential of systemd that has the PIN |
-| `import` | `false` | `true`, `false` | Whether *Register* may bring a key to the token |
+| `import` | `false` | `true`, `false` | Whether *Register* and *Import* may bring a key to the token |
 | `sessions` | 8 | 1 to 512 | How many calls it takes at the same time, each with a session of the token. An HSM says how many it does well |
 | `max_message_bytes` | 1048576 (1 MiB) | 1 to 67108864 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces |
 | `max_streams` | 16 | 1 to 512 | How many long data may be half way at the same time. Each has a session of its own, but for signatures, which are hashed in the plugin |

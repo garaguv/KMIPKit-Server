@@ -14,7 +14,14 @@ use lab::asks::{ASKS, Ask, version};
 use lab::*;
 
 /// The kinds of row there are, and the test that cuts each.
-const KINDS: [&str; 5] = ["create", "import", "destroy", "state", "attributes"];
+const KINDS: [&str; 6] = [
+    "create",
+    "import",
+    "replace",
+    "destroy",
+    "state",
+    "attributes",
+];
 
 /// The steps of an operation, as it took them when nothing was cut.
 #[derive(Debug, Default)]
@@ -46,7 +53,7 @@ fn what_there_is(lab: &Lab, old: &[String]) -> Vec<String> {
             .and_then(|mut row| row.remove(0));
         let in_the_backend = has_key.then(|| {
             let descriptions = lab.descriptions.as_ref().unwrap().lock().unwrap();
-            let description = descriptions.get(&id).cloned();
+            let description = descriptions.get(&lab.stored(&id).label().0).cloned();
             drop(descriptions);
             (lab.backend_state(&id), description)
         });
@@ -281,8 +288,9 @@ fn a_creation_cut_at_each_step_is_whole_or_nothing() {
 }
 
 #[test]
-fn a_register_cut_at_each_step_is_whole_or_nothing() {
-    cut_each(&["import"]);
+fn a_key_that_comes_cut_at_each_step_is_whole_or_what_there_was_is() {
+    // One in the place of another has a row of each kind.
+    cut_each(&["import", "replace"]);
 }
 
 #[test]

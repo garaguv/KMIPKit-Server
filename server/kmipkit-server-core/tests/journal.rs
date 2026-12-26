@@ -511,6 +511,7 @@ fn the_task_destroys_no_key_that_a_request_of_another_node_saves_meanwhile() {
             class: Some(KeyClass::Symmetric),
             format: None,
             public: None,
+            label: None,
             attributes: Vec::new(),
         };
         let mut transaction = lab.store.begin().unwrap();
@@ -684,12 +685,14 @@ fn a_write_on_a_row_of_the_journal_waits_for_the_transaction_that_has_it() {
         let mut first = Some(store.begin().unwrap());
         let opening = first.as_mut().unwrap();
         let row = opening
-            .journal_open("default", &object, JournalKind::Create, hour)
+            .journal_open("default", &object, None, JournalKind::Create, hour)
             .unwrap();
         let opened = second(
             &|second| {
                 let kind = JournalKind::Create;
-                second.journal_open("default", &object, kind, hour).is_ok()
+                second
+                    .journal_open("default", &object, None, kind, hour)
+                    .is_ok()
             },
             &mut || match first.take() {
                 Some(first) if saved => first.commit().unwrap(),
@@ -1196,7 +1199,7 @@ fn an_object_with_an_operation_open_makes_the_others_wait_and_then_fail() {
     let mut transaction = lab.store.begin().unwrap();
     let hour = Duration::from_secs(3600);
     let row = transaction
-        .journal_open("default", &object, JournalKind::Destroy, hour)
+        .journal_open("default", &object, None, JournalKind::Destroy, hour)
         .unwrap();
     transaction.commit().unwrap();
 
@@ -1428,6 +1431,8 @@ fn query_offers_what_the_backend_declares() {
     // What only the catalogue answers is offered whatever the backend.
     let of_the_catalogue = [
         Operation::Register,
+        Operation::Import,
+        Operation::Export,
         Operation::Get,
         Operation::GetAttributes,
         Operation::GetAttributeList,

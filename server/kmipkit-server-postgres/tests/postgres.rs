@@ -94,6 +94,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (4, "0004_audit_user"),
             (5, "0005_audit_chain"),
             (6, "0006_compare"),
+            (7, "0007_import"),
         ]
     );
 
@@ -118,6 +119,7 @@ fn the_names_a_catalogue_already_has_are_of_the_older_object() {
         class: None,
         format: None,
         public: None,
+        label: None,
         attributes: vec![Attribute {
             name: UNIQUE_NAME.to_owned(),
             value: name.as_bytes().to_vec(),
@@ -175,6 +177,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         class: None,
         format: None,
         public: None,
+        label: None,
         attributes: vec![
             row(UNIQUE_NAME, SearchKey::Text(id.to_owned())),
             row("Cryptographic Usage Mask", SearchKey::Number(12)),
@@ -196,7 +199,8 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  DROP STATISTICS attributes_numbers, attributes_texts; \
                  ALTER TABLE objects DROP COLUMN activation_date, \
                  DROP COLUMN deactivation_date, DROP COLUMN protect_stop_date, \
-                 DROP COLUMN usage_mask; \
+                 DROP COLUMN usage_mask, DROP COLUMN key_label; \
+                 ALTER TABLE journal DROP COLUMN key_label; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
                  DELETE FROM schema_migrations WHERE version > 1";
@@ -207,7 +211,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 6);
+    assert_eq!(changes, 7);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -244,15 +248,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (7, '0007_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (8, '0008_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 7,
-            program: 6
+            catalogue: 8,
+            program: 7
         }
     );
     // And it was not touched.
@@ -260,7 +264,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 7);
+    assert_eq!(changes, 8);
 }
 
 #[test]
@@ -368,6 +372,7 @@ fn an_error_of_the_server_does_not_repeat_the_row() {
         class: None,
         format: None,
         public: Some(b"public-MARK".to_vec()),
+        label: None,
         attributes: Vec::new(),
     };
     let mut transaction = store.begin().expect("begin");
@@ -574,14 +579,16 @@ fn a_statement_has_a_limit_and_a_commit_has_none() {
     let (object, hour) = (ObjectId("one".to_owned()), Duration::from_secs(3600));
     let mut first = store.begin().unwrap();
     let kind = JournalKind::Create;
-    first.journal_open("default", &object, kind, hour).unwrap();
+    first
+        .journal_open("default", &object, None, kind, hour)
+        .unwrap();
     for _ in 0..2 {
         let mut second = store.begin().unwrap();
         let elsewhere = ObjectId("two".to_owned());
         second
-            .journal_open("default", &elsewhere, kind, hour)
+            .journal_open("default", &elsewhere, None, kind, hour)
             .unwrap();
-        let waited = second.journal_open("default", &object, kind, hour);
+        let waited = second.journal_open("default", &object, None, kind, hour);
         assert!(
             matches!(&waited, Err(StoreError::Unavailable(why)) if why.contains("57014")),
             "{waited:?}"
@@ -605,7 +612,8 @@ fn a_statement_has_a_limit_and_a_commit_has_none() {
         )
         .unwrap();
     let mut slow = store.begin().unwrap();
-    slow.journal_open("default", &object, kind, hour).unwrap();
+    slow.journal_open("default", &object, None, kind, hour)
+        .unwrap();
     slow.commit().unwrap();
     let mut look = store.begin().unwrap();
     assert!(look.journal_open_on("default", &object).unwrap().is_some());

@@ -458,7 +458,8 @@ impl Asked {
 
 /// What a request is done with.
 struct Work {
-    key: Key,
+    /// What the backend calls the key, and the key.
+    key: (ObjectId, Key),
     parameters: CryptographicParameters,
     /// The proof, once it is known.
     proof: Option<Vec<u8>>,
@@ -531,8 +532,9 @@ impl Core {
                             unsupported("this server does not verify with a key of this kind")
                         })?)
                     }
-                    _ => Key::Kept(key_of(object)?),
+                    _ => Key::Kept(key_of(object)?.1),
                 };
+                let key = (object.label().clone(), key);
                 self.proof_work(call, piece, &asked, proof, kept, key)
             },
             |work| self.proof_part(call, piece, &asked, work),
@@ -547,7 +549,7 @@ impl Core {
         asked: &Asked,
         proof: Option<Vec<u8>>,
         kept: &[Given],
-        key: Key,
+        key: (ObjectId, Key),
     ) -> Result<Work, Refusal> {
         let settle = |said: &CryptographicParameters| {
             if matches!(piece.what, Use::Mac | Use::VerifyMac) {
@@ -561,7 +563,7 @@ impl Core {
             }
             Ok(settled)
         };
-        let begun = self.take_stream(call, piece)?;
+        let begun = self.take_stream(call, &key.0, piece)?;
         let (parameters, proof, place) = match &begun {
             // Those of the request, whole, or else those of the key.
             None => {
@@ -617,7 +619,7 @@ impl Core {
         work: Work,
     ) -> Result<(Vec<Ttlv>, GoesOn), Refusal> {
         let Work {
-            key,
+            key: (label, key),
             parameters,
             proof,
             begun,
@@ -644,7 +646,7 @@ impl Core {
                 let mut request = Mac::new(&parameters, &asked.data);
                 request.step = step;
                 let made = self.gate.call(deadline, |backend| {
-                    backend.mac(&context, piece.id, key, &request)
+                    backend.mac(&context, &label, key, &request)
                 });
                 made.map(|made| (made.mac.map(Done::Mac), made.stream))
             }
@@ -653,7 +655,7 @@ impl Core {
                 request.step = step;
                 request.mac = proven;
                 let verified = self.gate.call(deadline, |backend| {
-                    backend.verify_mac(&context, piece.id, key, &request)
+                    backend.verify_mac(&context, &label, key, &request)
                 });
                 verified.map(|verified| (verified.valid.map(Done::Valid), verified.stream))
             }
@@ -661,7 +663,7 @@ impl Core {
                 let mut request = Sign::new(&parameters, input);
                 request.step = step;
                 let signed = self.gate.call(deadline, |backend| {
-                    backend.sign(&context, piece.id, key, &request)
+                    backend.sign(&context, &label, key, &request)
                 });
                 signed.map(|signed| (signed.signature.map(Done::Signature), signed.stream))
             }
@@ -685,7 +687,7 @@ impl Core {
             false => {
                 let mut stream = match begun {
                     Some((_, stream)) => stream,
-                    None => Stream::new(call, piece, parameters, None, place),
+                    None => Stream::new(call, &label, piece, parameters, None, place),
                 };
                 stream.proof = proof;
                 stream.went_on(backend, piece.bytes)?;

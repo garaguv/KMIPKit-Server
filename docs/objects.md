@@ -24,6 +24,8 @@ attributes; where they differ, this page says so.
 | *Re-key* | A new symmetric key that takes the place of another: see "A key that replaces another" | 2.0, 2.1, 3.0 |
 | *Re-key Key Pair* | The same, of a pair | 2.0, 2.1, 3.0 |
 | *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate | 2.0, 2.1, 3.0 |
+| *Import* | An object of another server, with its identifier and its attributes: see "From one server to another" | 2.0, 2.1, 3.0 |
+| *Export* | The object, as *Get*, with all its attributes: see the same | 2.0, 2.1, 3.0 |
 | *Get* | The object, with its secret if it has one and it may leave, in the format it came in or in another the request asks for | 2.0, 2.1, 3.0 |
 | *Get Attributes* | The attributes a client names, or all of them when it names none | 2.0, 2.1, 3.0 |
 | *Get Attribute List* | The names of the attributes the object has, each once | 2.0, 2.1, 3.0 |
@@ -42,8 +44,8 @@ attributes; where they differ, this page says so.
 - In KMIP 2.x a request that names no object means the *ID Placeholder*:
   the object an earlier item of the same batch left (section 6.1). In
   KMIP 2.0 and 2.1 that is the last object the batch made or found
-  (*Create*, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*,
-  *Locate*), as their section 6.1 lists, and reading or changing another object in between does not
+  (*Create*, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*,
+  *Export*, *Locate*), as their section 6.1 and each of them say, and reading or changing another object in between does not
   replace it. In KMIP 3.0 it is the object of the last item that answered
   a *Unique Identifier* (section 6.1: "any operations that successfully
   completes and returns a Unique Identifier"), except the operations that
@@ -501,6 +503,74 @@ starts to use the new one. The old one is still there, to decrypt.
 The client needs the permission `ReKey` or `ReKeyKeyPair`
 ([`configuration.md`](configuration.md)). A cut leaves the old key as it was or
 the change whole ([`journal.md`](journal.md)).
+
+## From one server to another
+
+*Export* gives an object with all its attributes, and *Import* takes one with
+its *Unique Identifier* and its attributes as the client gives them (KMIP 2.0,
+sections 6.1.18 and 6.1.24; 2.1, 6.1.18 and 6.1.25; 3.0, 6.1.24 and 6.1.31;
+[decision 0065](decisions/0065-import-and-export.md)). What one answers the other
+takes, in the same version.
+
+### *Export*
+
+- **It gives what a *Get* gives**, in the formats of a *Get*, and refuses what a
+  *Get* refuses. A *Sensitive* object and one that is not *Extractable* are
+  *Permission Denied*: the table of errors of *Export* has neither of the reasons
+  of *Get*. The message says which it is.
+- **It changes nothing.** The object is as *Fresh* as it was: only a *Get* makes
+  it not *Fresh*.
+- **A destroyed object** is answered with its attributes, and with no key: a key
+  block without its key value, or an empty certificate or opaque value. One this
+  server destroyed before it had *Export*, if it was a public key or a
+  certificate, is *Key Value Not Present*.
+
+### *Import*
+
+An object is read as a *Register* reads it. What is different:
+
+| | What the object has |
+|---|---|
+| *Unique Identifier* | That of the request: a text of 1 to 1024 bytes without control characters |
+| The attributes a server sets: *Initial Date*, *Last Change Date*, *Original Creation Date*, *Always Sensitive*, *Never Extractable*, *Fresh*, *Lease Time*, *Short Unique Identifier*, *Revocation Reason*, the dates of a compromise, *Rotate Date*, *Rotate Generation*, *Rotate Latest* | What the request says. What it does not say, the server sets as of any new object |
+| *State* | See below |
+| *Usage Limits* | With the count of the request: what is left |
+| *Protection Storage Mask* | That of this server, whatever the request says: it is where the key is |
+| The algorithm, the length, the curve, the format, a *Digest* of SHA-256 in a format this server has, what is said of a certificate | Those of the object. If the request says another thing it is refused |
+
+| The *State* of the request | The object |
+|---|---|
+| None, or *Pre-Active* | Its dates count, as of any object |
+| *Active* | *Active*, until a date moves it |
+| *Deactivated*, *Compromised* | That state for good. What such a key may still do is in [`crypt.md`](crypt.md#a-key-that-is-no-longer-active) |
+| *Destroyed*, *Destroyed Compromised* | Refused, *Feature Not Supported* |
+
+A backend that keeps *State* is told of it before the object exists. It takes no
+date that is still to come, nor a *Deactivation Date* or a *Protect Stop Date*,
+unless the object comes *Deactivated* or *Compromised*.
+
+**If an object has the identifier**, the request is refused, unless it has
+*Replace Existing*. Then the new object takes its place, whatever it was and in
+whatever state: its key is destroyed, and nothing of it is left but its lines in
+the audit trail, which say that it was replaced. The client must see it, and have
+the permission `Destroy` if it is not destroyed yet. A cut leaves the old object
+as it was or the new one whole ([`journal.md`](journal.md)).
+
+| What is wrong | The answer, in every version |
+|---|---|
+| An object has the identifier, and there is no *Replace Existing*; or it is of another client | *Object Already Exists* |
+| The identifier is not a text that can be one | *Invalid Field* |
+| The key is wrapped, in any way. This server unwraps nothing, and does not keep what it cannot use | *Feature Not Supported* |
+| An attribute is not what the object is, or two of them cannot be true together: *Active* with an *Activation Date* to come, a sign of a compromise without the state *Compromised*, *Always Sensitive* without *Sensitive*, *Never Extractable* with *Extractable* | *Invalid Attribute Value* |
+| An attribute this server does not keep | *Feature Not Supported* |
+| An attribute that says what the object is, and the object does not have | *Attribute Read Only* |
+| A name another object has | *Non Unique Name Attribute* |
+
+## A key the backend had
+
+An object may be made of a key that was in the backend before the server. A client does
+not ask for it: whoever runs the server does. What such an object says, and what it
+does not know of itself, is in [`adopt.md`](adopt.md).
 
 ## A search
 

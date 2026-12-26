@@ -16,15 +16,16 @@ pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL SERIALIZABLE";
 pub(crate) const INSERT_OBJECT: &str = "\
     INSERT INTO objects \
         (tenant, id, object_type, state, owner, key_ref, key_class, key_format, public_part, \
-        activation_date, deactivation_date, protect_stop_date, usage_mask) \
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)";
+        activation_date, deactivation_date, protect_stop_date, usage_mask, key_label) \
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)";
 
 pub(crate) const INSERT_ATTRIBUTE: &str = "\
     INSERT INTO attributes (tenant, object_id, position, name, value, text_key, number_key) \
     VALUES ($1, $2, $3, $4, $5, $6, $7)";
 
 pub(crate) const SELECT_OBJECT: &str = "\
-    SELECT version, object_type, state, owner, key_ref, key_class, key_format, public_part \
+    SELECT version, object_type, state, owner, key_ref, key_class, key_format, public_part, \
+        key_label \
     FROM objects WHERE tenant = $1 AND id = $2";
 
 pub(crate) const SELECT_ATTRIBUTES: &str = "\
@@ -37,7 +38,7 @@ pub(crate) const UPDATE_OBJECT: &str = "\
     UPDATE objects SET version = version + 1, object_type = $4, state = $5, owner = $6, \
         key_ref = $7, key_class = $8, key_format = $9, public_part = $10, \
         activation_date = $11, deactivation_date = $12, protect_stop_date = $13, \
-        usage_mask = $14 \
+        usage_mask = $14, key_label = $15 \
     WHERE tenant = $1 AND id = $2 AND version = $3";
 
 pub(crate) const DELETE_ATTRIBUTES: &str =
@@ -126,8 +127,8 @@ pub(crate) const FIND_COUNTED_TO: &str = " LIMIT $";
 pub(crate) const FIND_COUNTED: &str = ") AS counted";
 
 pub(crate) const JOURNAL_OPEN: &str = "\
-    INSERT INTO journal (tenant, object_id, kind, due_at) \
-    VALUES ($1, $2, $3, clock_timestamp() + $4::bigint * interval '1 millisecond') \
+    INSERT INTO journal (tenant, object_id, kind, due_at, key_label) \
+    VALUES ($1, $2, $3, clock_timestamp() + $4::bigint * interval '1 millisecond', $5) \
     RETURNING seq";
 
 pub(crate) const JOURNAL_CLOSE: &str = "\
@@ -149,7 +150,8 @@ macro_rules! journal_entry {
         concat!(
             "SELECT seq, tenant, object_id, kind, attempts, last_error, \
                 (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, \
-                (EXTRACT(EPOCH FROM due_at - clock_timestamp()) * 1000)::bigint \
+                (EXTRACT(EPOCH FROM due_at - clock_timestamp()) * 1000)::bigint, \
+                key_label \
             FROM journal WHERE phase = 'open' AND ",
             $rest
         )
@@ -157,6 +159,19 @@ macro_rules! journal_entry {
 }
 
 pub(crate) const JOURNAL_OPEN_ON: &str = journal_entry!("tenant = $1 AND object_id = $2");
+
+/// The object whose key has this label, or that an open operation is about.
+/// Without a label of its own, a key has the identifier of its object.
+pub(crate) const LABELLED: &str = "\
+    SELECT id FROM objects WHERE tenant = $1 \
+        AND (key_label = $2 OR (id = $2 AND key_label IS NULL)) \
+    UNION ALL \
+    SELECT object_id FROM journal WHERE tenant = $1 AND phase = 'open' \
+        AND (key_label = $2 OR (object_id = $2 AND key_label IS NULL)) \
+    LIMIT 1";
+
+pub(crate) const OBJECT_OF_KEY: &str =
+    "SELECT id FROM objects WHERE tenant = $1 AND key_ref = $2 LIMIT 1";
 
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
     journal_entry!("due_at <= clock_timestamp() ORDER BY due_at, seq LIMIT $1::bigint");

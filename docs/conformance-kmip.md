@@ -215,10 +215,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 629 | 296 | 0 | 252 | 1 | 15 | 65 | 0 |
-| 2.1 TTLV/TLS | 629 | 300 | 0 | 276 | 1 | 15 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 290 | 0 | 305 | 1 | 24 | 9 | 0 |
-| **Total** | 1887 | 886 | 0 | 833 | 3 | 54 | 111 | 0 |
+| 2.0 TTLV/TLS | 629 | 312 | 0 | 236 | 1 | 15 | 65 | 0 |
+| 2.1 TTLV/TLS | 629 | 316 | 0 | 260 | 1 | 15 | 37 | 0 |
+| 3.0 TTLV/TLS | 629 | 306 | 0 | 289 | 1 | 24 | 9 | 0 |
+| **Total** | 1887 | 934 | 0 | 785 | 3 | 54 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does

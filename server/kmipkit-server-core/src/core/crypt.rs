@@ -113,8 +113,9 @@ pub(super) type Place = Arc<()>;
 pub(super) struct Stream {
     /// Whose it is: no other client goes on with it.
     client: String,
-    /// The object whose key it began with, and what is done with it.
-    object: ObjectId,
+    /// The label of the key it began with, and what is done with it. Not the
+    /// identifier of the object, which an Import can give another key.
+    label: ObjectId,
     what: Use,
     /// The parameters it began with, which are those of every piece.
     pub(super) parameters: CryptographicParameters,
@@ -140,6 +141,7 @@ impl Stream {
     /// Long data that begins, before the backend has any of it.
     pub(super) fn new(
         call: &Call<'_>,
+        label: &ObjectId,
         piece: Piece<'_>,
         parameters: CryptographicParameters,
         proof: Option<Vec<u8>>,
@@ -147,7 +149,7 @@ impl Stream {
     ) -> Stream {
         Stream {
             client: call.client.to_owned(),
-            object: piece.id.clone(),
+            label: label.clone(),
             what: piece.what,
             parameters,
             backend: StreamRef(Vec::new()),
@@ -481,9 +483,9 @@ fn usable(
     Ok((kept, special))
 }
 
-/// The key of an object in the backend.
-pub(super) fn key_of(object: &Object) -> Result<KeyRef, Refusal> {
-    object.key.clone().ok_or_else(|| {
+/// The key of an object in the backend: its label and its reference.
+pub(super) fn key_of(object: &Object) -> Result<(ObjectId, KeyRef), Refusal> {
+    object.keyed().ok_or_else(|| {
         let why = "the backend has no key of this object";
         refusal(ResultReason::KeyValueNotPresent, why)
     })
@@ -560,7 +562,8 @@ impl Core {
             piece,
             |object, kept| {
                 let key = key_of(object)?;
-                Ok((key, self.work(call, direction, &asked, piece, kept)?))
+                let work = self.work(call, direction, &asked, (&key.0, piece), kept)?;
+                Ok((key, work))
             },
             |(key, work)| self.run_part(call, direction, &asked, piece, &key, work),
         )
@@ -658,14 +661,19 @@ impl Core {
     /// table: `None` if it begins. It is put back if the request ends well:
     /// a request that fails from here on ends the long data, and two at
     /// once do not both use it.
-    pub(super) fn take_stream(&self, call: &Call<'_>, piece: Piece<'_>) -> Result<GoesOn, Refusal> {
+    pub(super) fn take_stream(
+        &self,
+        call: &Call<'_>,
+        label: &ObjectId,
+        piece: Piece<'_>,
+    ) -> Result<GoesOn, Refusal> {
         let (Part::Next(value) | Part::Last(value)) = piece.part else {
             return Ok(None);
         };
         let name = Correlation::try_from(value.as_slice()).map_err(|_| no_such_stream())?;
         let mut streams = self.streams();
         let good = streams.half_way.get(&name).is_some_and(|stream| {
-            stream.client == call.client && stream.object == *piece.id && stream.what == piece.what
+            stream.client == call.client && stream.label == *label && stream.what == piece.what
         });
         let stream = good.then(|| streams.half_way.remove(&name)).flatten();
         let stream = stream.ok_or_else(no_such_stream)?;
@@ -682,10 +690,10 @@ impl Core {
         call: &Call<'_>,
         direction: Direction,
         asked: &Asked,
-        piece: Piece<'_>,
+        (label, piece): (&ObjectId, Piece<'_>),
         kept: &[Given],
     ) -> Result<Work, Refusal> {
-        let Some((name, stream)) = self.take_stream(call, piece)? else {
+        let Some((name, stream)) = self.take_stream(call, label, piece)? else {
             // Those of the request, whole, or else those of the key: "if
             // there are no Cryptographic Parameters associated with the
             // Managed Cryptographic Object and the algorithm requires
@@ -756,7 +764,7 @@ impl Core {
         direction: Direction,
         asked: &Asked,
         piece: Piece<'_>,
-        key: &KeyRef,
+        (label, key): &(ObjectId, KeyRef),
         work: Work,
     ) -> Result<(Vec<Ttlv>, GoesOn), Refusal> {
         let (parameters, name, stream, no_tag, place) = match work {
@@ -786,7 +794,7 @@ impl Core {
         let asker = journal::Asked::of(call);
         let context = asker.context(deadline);
         let crypted = self.gate.call(deadline, |backend| {
-            backend.crypt(&context, &asked.id, key, &request)
+            backend.crypt(&context, label, key, &request)
         });
         let crypted = crypted.map_err(|error| {
             self.heard(&asked.id, &error);
@@ -818,7 +826,8 @@ impl Core {
             Part::First | Part::Next(_) => {
                 let mut stream = stream.unwrap_or_else(|| {
                     let tag = asked.tag.clone();
-                    let mut stream = Stream::new(call, piece, parameters.clone(), tag, place);
+                    let mut stream =
+                        Stream::new(call, label, piece, parameters.clone(), tag, place);
                     stream.held = (direction == Direction::Decrypt && !no_tag).then(Vec::new);
                     stream
                 });

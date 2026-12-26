@@ -387,6 +387,50 @@ fn get_attribute_list_names_each_attribute_once() {
     lab.settled();
 }
 
+/// Through the door, in each version: what does not fit, what is no number and
+/// what is not the client's leave the object as it was.
+#[test]
+fn an_adjustment_that_cannot_be_leaves_the_object_as_it_was() {
+    let lab = lab();
+    for version in Version::ALL {
+        let more = vec![
+            Attribute::ProtectionPeriod(u32::MAX - 1),
+            Attribute::Comment("a text".to_owned()),
+        ];
+        let id = lab.create_with(version, more).unwrap();
+        let adjust = |tag: Tag, how, by| {
+            lab.change_as("lab", version, &id, Change::Adjust(tag.into(), how, by))
+        };
+        let (up, down) = (AdjustmentType::Increment, AdjustmentType::Decrement);
+        let before = lab.stored(&id);
+        let by = Some(AdjustmentValue::Interval(2));
+        for (tag, how, by, reason) in [
+            (Tag::ProtectionPeriod, up, by, ResultReason::NumericRange),
+            (Tag::Comment, up, None, ResultReason::InvalidDataType),
+            (
+                Tag::InitialDate,
+                down,
+                None,
+                ResultReason::ReadOnlyAttribute,
+            ),
+            (
+                Tag::CryptographicLength,
+                down,
+                None,
+                ResultReason::ReadOnlyAttribute,
+            ),
+            (Tag::LeaseTime, up, None, ResultReason::ReadOnlyAttribute),
+        ] {
+            assert_eq!(adjust(tag, how, by), Err(reason), "{version}: {tag:?}");
+            assert_eq!(lab.stored(&id), before, "{version}: {tag:?}");
+        }
+        adjust(Tag::ProtectionPeriod, up, None).unwrap();
+        let has = lab.attributes(version, &id);
+        assert!(has.contains(&Attribute::ProtectionPeriod(u32::MAX)));
+    }
+    lab.settled();
+}
+
 #[test]
 fn check_says_whether_the_object_may_be_used_so() {
     let lab = lab();

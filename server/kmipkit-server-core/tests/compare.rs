@@ -8,7 +8,7 @@ use kmipkit_plugin_fake::Fault;
 use kmipkit_server_core::core::compare::{Compared, Difference};
 
 mod lab;
-use lab::makings::{pair, registered};
+use lab::makings::{aes, importing, pair, registered};
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -456,4 +456,42 @@ fn a_request_has_its_turn_during_a_comparison() {
         }
         assert!(attended > 10, "{attended}");
     });
+}
+
+/// The label of an imported key is not the identifier of its object.
+#[test]
+fn an_imported_key_is_compared_by_its_own_label() {
+    for version in [Version::V2_0, V, Version::V3_0] {
+        let lab = at_once();
+        let import = |byte| {
+            let mask = CryptographicUsageMask::ENCRYPT;
+            let mask = Attribute::CryptographicUsageMask(mask);
+            let request = importing("payroll", &aes(byte), vec![mask], Some(true));
+            lab.import(version, &request).unwrap();
+        };
+        import(1);
+        assert_eq!(compared(&lab).1, []);
+        import(2);
+        let (ended, found) = compared(&lab);
+        assert_eq!(found, []);
+        assert_eq!((ended.objects, ended.listed), (1, Some(1)));
+
+        // A key that has the identifier for its label is not that object's.
+        stranger(&lab, "payroll");
+        let (ended, found) = compared(&lab);
+        assert_eq!(ended.unknown, 1);
+        let [Difference::Unknown { label, note, .. }] = &found[..] else {
+            panic!("{found:?}");
+        };
+        assert_eq!((label, *note), (&Some(ObjectId("payroll".to_owned())), ""));
+
+        let stored = lab.stored("payroll");
+        let (label, key) = (stored.label().clone(), stored.key.unwrap());
+        lab.truth.destroy_key(&context(), &label, &key).unwrap();
+        let gone = Difference::Gone {
+            object: ObjectId("payroll".to_owned()),
+            noted: false,
+        };
+        assert!(compared(&lab).1.contains(&gone));
+    }
 }

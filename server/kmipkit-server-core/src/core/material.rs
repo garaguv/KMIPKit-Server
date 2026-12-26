@@ -96,7 +96,7 @@ fn shell_of(object: &ManagedObject) -> Result<Vec<u8>, Refusal> {
 }
 
 /// The object a shell holds.
-fn opened(shell: &[u8]) -> Option<ManagedObject> {
+pub(super) fn opened(shell: &[u8]) -> Option<ManagedObject> {
     let item = ttlv::decode(shell).ok()?;
     ManagedObject::decode(&item, KEPT_AS)
         .or_else(|_| ManagedObject::decode(&item, Version::V3_0))
@@ -200,6 +200,18 @@ fn emptied(block: &KeyBlock) -> KeyBlock {
         cryptographic_length: block.cryptographic_length,
         key_wrapping_data: block.key_wrapping_data.clone(),
     }
+}
+
+/// What is left of a shell when its object is destroyed: its form, without the
+/// public key or the certificate that was whole in it.
+pub(super) fn emptied_shell(shell: &[u8]) -> Option<Vec<u8>> {
+    let mut object = opened(shell)?;
+    match &mut object {
+        ManagedObject::PublicKey(block) => *block = emptied(block),
+        ManagedObject::Certificate(certificate) => certificate.certificate_value = Vec::new(),
+        _ => {}
+    }
+    shell_of(&object).ok()
 }
 
 /// The same key block, with its key in this format.

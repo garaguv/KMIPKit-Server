@@ -32,7 +32,7 @@ that and nothing more:
 |---|---|---|
 | Creates symmetric keys | Any algorithm and length it takes | *Create*, also for a *Re-key* |
 | Makes pairs | RSA and the curves. With the profile of an ESKM, RSA alone | *Create Key Pair*, also for a *Re-key Key Pair* |
-| Imports | Symmetric keys, private keys of RSA and of the curves, secret data, opaque objects: the types it lists | *Register* |
+| Imports | Symmetric keys, private keys of RSA and of the curves, secret data, opaque objects: the types it lists | *Register*, *Import* |
 | Gives a key that may leave | The same | *Get* |
 | Encrypts and decrypts, whole and in pieces | What it takes. Not to decrypt in pieces with a mode that has a tag | *Encrypt*, *Decrypt* |
 | Signs | RSA with *PKCS1 v1.5* and *PSS*, and ECDSA, with SHA-2. Each signature is verified here before it is given | *Sign* |
@@ -86,6 +86,9 @@ attributes, its owner and its state too. The *Name* of the key there is the
 | Changed its *Name* | It works with it. If a creation was half way, the journal does not find it: **do not change the names** |
 | Took its rights from the user of the bridge | As its server says: *Permission Denied*, or as a key that is not there |
 
+- **The keys the other server had can be used from this one**: [`adopt.md`](adopt.md).
+  Each keeps its *Unique Identifier* if it is free, its state and its attributes. The
+  other server has to give them to the user of the bridge.
 - **To move a key from one server to the other is not done.** A catalogue is
   of one plugin and of one server: with the settings of another server, its
   keys are not there.
@@ -198,8 +201,8 @@ The detail, in the log of this server, has what the other one said.
 - **Each operation with a key is a round trip**, a creation is three at least,
   and a pair four.
 - **To list the keys asks for all the identifiers for each page**, and then the
-  attributes of each key. It is for some thousands of keys. Only the checker
-  and the journal list.
+  attributes of each key. It is for some thousands of keys. The checker, the
+  journal, the [comparison](compare.md) and the [adoption](adopt.md) list.
 - **Opening a connection is not under the deadline of a call**: it takes
   `connect_seconds` at most, for each address `host` has.
 - To decrypt in pieces with GCM or CCM is refused: KMIP gives the tag with the

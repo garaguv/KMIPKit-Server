@@ -137,7 +137,8 @@ fn ask(server: &mut Server, how: u8, which: u8, message: &ttlv::Ttlv) {
                 | Operation::CreateKeyPair
                 | Operation::ReKey
                 | Operation::ReKeyKeyPair
-                | Operation::Register,
+                | Operation::Register
+                | Operation::Import,
             ) => false,
             Some(Operation::Destroy) => true,
             _ => continue,

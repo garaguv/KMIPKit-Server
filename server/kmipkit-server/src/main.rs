@@ -17,7 +17,8 @@
 //! for whatever watches it. `docs/installation.md` has both.
 //! `kmipkit-server status <socket>` says whether that server can serve, and
 //! `kmipkit-server compare <socket>` what its catalogue and its backend do not
-//! say alike: `docs/compare.md`.
+//! say alike: `docs/compare.md`. `kmipkit-server key adopt <socket>` takes the
+//! keys the backend had into the catalogue: `docs/adopt.md`.
 //! `kmipkit-server check-plugin <file>` checks the plugin of a file against
 //! the contract, through its process: `docs/plugin-author.md`.
 
@@ -39,8 +40,9 @@ use kmipkit_server_postgres::PgStore;
 use crate::config::Config;
 use crate::lab::Lab;
 use crate::reload::Reload;
-use crate::status::{Now, Status};
+use crate::status::{Asked, Now, Status};
 
+mod adopt;
 mod audit;
 mod compare;
 mod config;
@@ -82,6 +84,10 @@ fn main() -> ExitCode {
             Err(error) => Err(error),
         },
         ["compare", socket] => return compare::ask(socket),
+        ["key", "adopt", socket, asked @ ..] => match adopt::Words::read(asked) {
+            Ok(words) => return adopt::ask(socket, &words),
+            Err(error) => Err(error),
+        },
         ["hash-password"] => password::hash(),
         ["check-plugin", file, asked @ ..] => check_asked(asked)
             .and_then(|(json, endurance)| check_plugin(Path::new(file), json, endurance)),
@@ -97,6 +103,9 @@ fn main() -> ExitCode {
             eprintln!("       kmipkit-server health <address and port>");
             eprintln!("       kmipkit-server status <status_socket of the server>");
             eprintln!("       kmipkit-server compare <status_socket of the server>");
+            eprintln!("       kmipkit-server key adopt <status_socket of the server>");
+            eprintln!("           --owner <client> [--state pre-active|active|deactivated]");
+            eprintln!("           [--key <name or label>]... [--apply]");
             eprintln!("       kmipkit-server check-plugin <file with the block plugin>");
             eprintln!("           [--json <file for the report>] [--endurance <seconds>]");
             eprintln!("       kmipkit-server audit verify <configuration file> [<sent file>...]");
@@ -294,7 +303,12 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
                         comparison: compare::last(&core.last_comparison()),
                     })
                 };
-                status.run(&stop, how, |asks| compare::tell(&core, &stop, asks));
+                status.run(&stop, how, |asked, asks| match asked {
+                    Asked::Compare => compare::tell(&core, &stop, asks),
+                    Asked::Adopt => {
+                        adopt::tell(&core, &|client| door.has_client(client), &stop, asks);
+                    }
+                });
             });
         }
         // The task of the journal: what an earlier run left half done is

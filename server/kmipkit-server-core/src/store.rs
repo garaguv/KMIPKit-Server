@@ -234,12 +234,16 @@ pub trait Transaction {
     /// the server's task finds it in
     /// [`journal_due_all_tenants`](Transaction::journal_due_all_tenants).
     ///
+    /// `label` is what the key is called in the backend, when it is not the
+    /// identifier of the object.
+    ///
     /// [`StoreError::Busy`] if the object already has an operation open, in
     /// any tenant: an object has one at a time.
     fn journal_open(
         &mut self,
         tenant: &str,
         object: &ObjectId,
+        label: Option<&ObjectId>,
         kind: JournalKind,
         deadline: Duration,
     ) -> Result<JournalId, StoreError>;
@@ -281,6 +285,16 @@ pub trait Transaction {
         tenant: &str,
         object: &ObjectId,
     ) -> Result<Option<JournalEntry>, StoreError>;
+
+    /// The object whose key has this label in the backend
+    /// ([`Object::label`]), or that an open operation is about with it.
+    fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError>;
+
+    /// The object of the tenant whose key has this reference. A key has one
+    /// object: whoever adds one for a key that was there asks this first, in
+    /// the same transaction.
+    fn object_of_key(&mut self, tenant: &str, key: &KeyRef)
+    -> Result<Option<ObjectId>, StoreError>;
 
     /// The open operations whose time has come, of **every tenant**, the
     /// longest due first, `limit` at most. For the server's own task, never
@@ -338,11 +352,29 @@ pub struct Object {
     pub format: Option<Enumerated<KeyFormatType>>,
     /// What of it is not secret, which the core writes and reads: the
     /// object as KMIP writes it, without the secret the plugin keeps. A
-    /// certificate and a public key are whole here. Never anything
-    /// secret.
+    /// certificate and a public key are whole here, until they are
+    /// destroyed. Never anything secret.
     pub public: Option<Vec<u8>>,
+    /// The label of its key in the backend, when it is not its identifier:
+    /// of an object that was imported (decision 0065). What is said to the
+    /// backend of the key names [`label`](Object::label), never `id`.
+    pub label: Option<ObjectId>,
     /// Its attributes, in the order the core gives them.
     pub attributes: Vec<Attribute>,
+}
+
+impl Object {
+    /// What its key is called in the backend: the [`ObjectId`] of every
+    /// call of the contract about it.
+    pub fn label(&self) -> &ObjectId {
+        self.label.as_ref().unwrap_or(&self.id)
+    }
+
+    /// Its key in the backend, if it has one there: its label and its
+    /// reference, which go together.
+    pub fn keyed(&self) -> Option<(ObjectId, KeyRef)> {
+        Some((self.label().clone(), self.key.clone()?))
+    }
 }
 
 /// An object as the catalogue has it.
@@ -482,6 +514,8 @@ pub enum JournalKind {
     State,
     /// A change of attributes is taken to the backend.
     Attributes,
+    /// The backend destroys the key of an object that another replaced.
+    Replace,
 }
 
 /// How an operation in the journal ended.
@@ -508,8 +542,11 @@ pub struct JournalEntry {
     pub id: JournalId,
     /// The tenant of the object.
     pub tenant: String,
-    /// The object. It is also the label to look for in the backend.
+    /// The object.
     pub object: ObjectId,
+    /// The label to look for in the backend, when it is not the identifier
+    /// of the object.
+    pub label: Option<ObjectId>,
     /// What has to be finished or undone.
     pub kind: JournalKind,
     /// How many attempts did not settle it.
@@ -521,6 +558,13 @@ pub struct JournalEntry {
     /// How long until it is due: until then it belongs to the request that
     /// opened it, or the server waits to look again. Zero once due.
     pub due_in: Duration,
+}
+
+impl JournalEntry {
+    /// The label to look for in the backend.
+    pub fn label(&self) -> &ObjectId {
+        self.label.as_ref().unwrap_or(&self.object)
+    }
 }
 
 /// One line of the audit trail: who, what, on which object, and how it

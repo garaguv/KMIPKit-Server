@@ -324,7 +324,7 @@ fn a_change_of_the_catalogue_waits_for_the_operation_that_has_the_object() {
     let mut transaction = lab.store.begin().unwrap();
     let (object, hour) = (ObjectId(id.clone()), Duration::from_secs(3600));
     let row = transaction
-        .journal_open("default", &object, JournalKind::Destroy, hour)
+        .journal_open("default", &object, None, JournalKind::Destroy, hour)
         .unwrap();
     transaction.commit().unwrap();
 

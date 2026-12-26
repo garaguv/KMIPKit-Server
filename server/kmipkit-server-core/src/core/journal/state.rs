@@ -38,13 +38,13 @@ impl Core {
     /// states of its own.
     ///
     /// `wanted` looks at what the catalogue has under `id` and answers the
-    /// change and the reference of the key, or why the client is refused.
+    /// change and the label and the reference of the key, or why the client is refused.
     /// It is asked inside the transaction that opens the row.
     pub(in crate::core) fn journal_state(
         &self,
         asked: &Asked<'_>,
         id: &ObjectId,
-        wanted: impl Fn(Option<&Stored>) -> Result<(Change, KeyRef), Refusal>,
+        wanted: impl Fn(Option<&Stored>) -> Result<(Change, (ObjectId, KeyRef)), Refusal>,
     ) -> Result<(), Refusal> {
         // 1. The intention. A compromise is no intention: it is written,
         // with its line, and the row is what is left to do.
@@ -64,7 +64,7 @@ impl Core {
             tx.replace_object(TENANT, stored.version, &object)?;
             Ok(Ok(((change, key), Some(outcome(None)))))
         };
-        let (_working, row, (change, key)) =
+        let (_working, row, (change, (label, key))) =
             self.journal_begin(asked, id, JournalKind::State, first)?;
         // From here: the wait for the object may have taken as long.
         let deadline = self.deadline();
@@ -72,7 +72,7 @@ impl Core {
         // 2. The backend.
         let context = asked.context(deadline);
         let heard = self.gate.call(deadline, |backend| {
-            backend.set_state(&context, id, &key, &change.tell)
+            backend.set_state(&context, &label, &key, &change.tell)
         });
         if change.at_once {
             // The client is answered "success" whatever the backend says:
@@ -155,16 +155,17 @@ impl Core {
             Err(error) => return self.catalogue_failed(entry, &error),
         };
         let object = stored.map(|stored| stored.object);
-        let Some((object, key)) = object.and_then(|object| Some((object.clone(), object.key?)))
+        let Some((object, (label, key))) =
+            object.and_then(|object| Some((object.clone(), object.keyed()?)))
         else {
             let note = "the catalogue has no key for the object";
             return self.end(entry, JournalEnd::Done, note);
         };
         let (request, deadline) = (own_request(), self.deadline());
         let context = own_context(request, deadline);
-        let facts = self
-            .gate
-            .call_always(deadline, |backend| backend.describe_key(&context, id, &key));
+        let facts = self.gate.call_always(deadline, |backend| {
+            backend.describe_key(&context, &label, &key)
+        });
         let theirs = match facts {
             Ok(facts) => facts.kept.iter().find_map(|kept| match kept {
                 Given::State(state) => state.known(),
@@ -186,7 +187,7 @@ impl Core {
                 return self.end(entry, JournalEnd::Failed, note);
             };
             let heard = self.gate.call_always(deadline, |backend| {
-                backend.set_state(&context, id, &key, &compromise(&kept))
+                backend.set_state(&context, &label, &key, &compromise(&kept))
             });
             return match heard {
                 Ok(()) => self.end(entry, JournalEnd::Done, "the backend was told"),

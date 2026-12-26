@@ -416,23 +416,23 @@ impl Lab {
 
     /// The key of an object in the backend, and the backend, with nothing
     /// of the server in between.
-    fn in_the_backend(&self, id: &str) -> (&dyn Backend, KeyRef) {
+    fn in_the_backend(&self, id: &str) -> (&dyn Backend, ObjectId, KeyRef) {
         let backend = &*self.truth;
+        let label = self.stored(id).label().clone();
         let deadline = Instant::now() + Duration::from_secs(10);
         let context = Context::new(RequestId([0; 16]), deadline);
         let page = backend.list_keys(&context, None, 1000).unwrap();
-        let of_the_object =
-            |key: &kmipkit_plugin::Found| key.id.as_ref().is_some_and(|label| label.0 == id);
+        let of_the_object = |key: &kmipkit_plugin::Found| key.id.as_ref() == Some(&label);
         let key = page.keys.into_iter().find(of_the_object).unwrap().key;
-        (backend, key)
+        (backend, label, key)
     }
 
     /// The state the backend has for the key of an object.
     pub fn backend_state(&self, id: &str) -> State {
-        let (backend, key) = self.in_the_backend(id);
+        let (backend, label, key) = self.in_the_backend(id);
         let deadline = Instant::now() + Duration::from_secs(10);
         let context = Context::new(RequestId([0; 16]), deadline);
-        let facts = backend.describe_key(&context, &ObjectId(id.to_owned()), &key);
+        let facts = backend.describe_key(&context, &label, &key);
         let state = facts.unwrap().kept.into_iter().find_map(|kept| match kept {
             Attribute::State(state) => state.known(),
             _ => None,
@@ -443,12 +443,10 @@ impl Lab {
     /// Something changes the state of a key in the backend, and the
     /// server is not told.
     pub fn backend_tell(&self, id: &str, change: &StateChange) {
-        let (backend, key) = self.in_the_backend(id);
+        let (backend, label, key) = self.in_the_backend(id);
         let deadline = Instant::now() + Duration::from_secs(10);
         let context = Context::new(RequestId([0; 16]), deadline);
-        backend
-            .set_state(&context, &ObjectId(id.to_owned()), &key, change)
-            .unwrap();
+        backend.set_state(&context, &label, &key, change).unwrap();
     }
 
     // --- What is left ----------------------------------------------------------
@@ -555,12 +553,8 @@ impl Lab {
     /// are those of the objects.
     pub fn settled(&self) {
         self.ended();
-        let mut of_objects: Vec<_> = self
-            .objects()
-            .into_iter()
-            .filter(|(_, _, has_key)| *has_key)
-            .map(|(id, _, _)| Some(id))
-            .collect();
+        let labels = "SELECT coalesce(key_label, id) FROM objects WHERE key_ref IS NOT NULL";
+        let mut of_objects: Vec<_> = self.texts(labels).into_iter().flatten().collect();
         of_objects.sort();
         assert_eq!(
             self.keys(),
@@ -637,6 +631,9 @@ pub fn started_on(
         permissions.allow_processing_with(&client, vec![state]);
     }
     permissions.allow("reader", vec![Operation::Query]);
+    // One that may replace nothing that is not destroyed.
+    let but_destroy = |operation: &Operation| *operation != Operation::Destroy;
+    permissions.allow("importer", all.into_iter().filter(but_destroy).collect());
     let desk = Desk::new(Box::new(permissions), Box::new(Arc::clone(&core)));
     (store, cuts, core, desk)
 }

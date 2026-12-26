@@ -19,7 +19,7 @@ use kmipkit::protocol::operations::{ActivateRequest, Payload, RevokeRequest};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{ResultReason, RevocationReasonCode, State};
 use kmipkit::ttlv::Ttlv;
-use kmipkit_plugin::{KeyRef, ObjectId, StateChange};
+use kmipkit_plugin::{ObjectId, StateChange};
 
 use super::operations::{identifier, invalid, named, refusal, too_large};
 use super::{Core, attributes, catalogue_refusal, journal};
@@ -212,7 +212,7 @@ impl Core {
             let wanted = |stored: Option<&Stored>| {
                 let (change, object) = wanted(stored)?;
                 let gone = || catalogue_refusal("the object changed meanwhile: ask again");
-                let key: KeyRef = object.key.ok_or_else(gone)?;
+                let key = object.keyed().ok_or_else(gone)?;
                 Ok((change, key))
             };
             return self.journal_state(&journal::Asked::of(call), id, wanted);

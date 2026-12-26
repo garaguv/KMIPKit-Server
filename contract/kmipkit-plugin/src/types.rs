@@ -157,8 +157,10 @@ impl Client {
 
 // --- Keys ---------------------------------------------------------------------
 
-/// The *Unique Identifier* of the object in KMIP. The server chooses it
-/// before it calls the backend, and gives it in every call about a key.
+/// What the server calls a key: the *Unique Identifier* of its object in KMIP
+/// or, of an object that was imported with one of the client's, another the
+/// server makes. The server chooses it before it calls the backend, never the
+/// same for two keys, and gives it in every call about a key.
 ///
 /// A backend that can label its keys writes it as the label
 /// ([`Capabilities::labels`]): that is how a key is found again after a call

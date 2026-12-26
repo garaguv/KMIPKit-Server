@@ -220,7 +220,7 @@ impl Drop for Folder {
 /// What the client of the tests may ask for: every operation the server
 /// performs.
 const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, Create, Register, Get, \
-    GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
+    Import, Export, GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
     Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify]";
 
@@ -600,9 +600,9 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own four, the eleven of the plugin and the fourteen of the
+    // Its own four, the eleven of the plugin and the sixteen of the
     // catalogue.
-    assert_eq!(answer.operations.len(), 29);
+    assert_eq!(answer.operations.len(), 31);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -2375,6 +2375,7 @@ fn anything_else_on_the_command_line_is_how_to_use_it() {
         vec!["status"],
         vec!["compare"],
         vec!["hash-password", "a password"],
+        vec!["key", "adopt"],
         vec!["check-plugin"],
         vec!["audit", "verify"],
         vec!["audit", "a.yaml"],
@@ -2533,6 +2534,79 @@ fn a_plugin_in_another_process_is_killed_and_comes_back() {
     }
     let master = std::fs::read_to_string(folder.path.join("master-1.key")).unwrap();
     assert!(!log.contains(master.trim()), "{log}");
+}
+
+/// The keys a backend had, given to a client by whoever runs the server.
+#[test]
+fn the_keys_the_backend_had_are_adopted_when_asked() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let place = Place::new("adopt");
+    let _plugin = place.plugin("fake");
+    let served = folder.served(&catalogue) + "status_socket: s\n";
+    let served = place.process(&folder, &served);
+    // The fake plugin takes `{}`: nothing of the software one.
+    let (before, settings) = served.split_once("  settings:\n").unwrap();
+    let rest = settings.lines().skip_while(|line| line.starts_with("    "));
+    let rest: String = rest.map(|line| format!("{line}\n")).collect();
+    let configuration = format!("{before}  settings: {{}}\n{rest}");
+    let configuration = configuration.replace("name: software", "name: fake");
+    let (server, said, mut log, port) = folder.start(&configuration);
+    let adopt = |arguments: &[&str]| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
+        let program = program.args(["key", "adopt"]).arg(folder.path.join("s"));
+        let output = program.args(arguments).output().unwrap();
+        let said = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), said)
+    };
+    let mut client = connect(&folder, port);
+    let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+    let key = key.cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT);
+    let id = key.send().unwrap().unique_identifier.to_string();
+    // The catalogue forgets it: from here on, only the backend knows.
+    let mut sql = catalogue.client();
+    sql.batch_execute("DELETE FROM attributes; DELETE FROM objects")
+        .unwrap();
+
+    let (code, text) = adopt(&["--owner", "nobody"]);
+    assert_eq!(code, Some(4), "{text}");
+    assert_eq!(
+        text,
+        "not done to the end: no client is called \"nobody\"\n"
+    );
+    let owner = sql.query_one(
+        "SELECT client FROM audit WHERE client IS NOT NULL LIMIT 1",
+        &[],
+    );
+    let owner: String = owner.unwrap().get(0);
+    let (code, text) = adopt(&["--owner", &owner]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.starts_with(&format!("would be adopted: {id}: ")),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("Nothing was changed: --apply does it\n"),
+        "{text}"
+    );
+    client.get_attributes(id.clone()).send().unwrap_err();
+    let (code, text) = adopt(&["--owner", &owner, "--apply", "--key", &id, "--key", "other"]);
+    assert_eq!(code, Some(3), "{text}");
+    assert!(
+        text.contains("no key of the backend is called \"other\""),
+        "{text}"
+    );
+    client.get_attributes(id.clone()).send().unwrap();
+    let (code, text) = adopt(&["--owner", &owner, "--apply"]);
+    assert_eq!(code, Some(0), "{text}");
+    let end = "done: 1 keys of the backend: 1 of an object already, 0 adopted, 0 left out\n";
+    assert_eq!(text, end);
+    client.destroy(id).send().unwrap();
+    stop(server, said, &mut log);
+    assert!(
+        log.contains("WARN  1 keys the backend had are objects of"),
+        "{log}"
+    );
+    assert_eq!(adopt(&["--owner", &owner]).0, Some(4), "nobody to ask");
 }
 
 #[test]

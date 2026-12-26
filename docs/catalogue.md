@@ -86,23 +86,29 @@ the names,
 [`0004_audit_user.sql`](../server/kmipkit-server-postgres/migrations/0004_audit_user.sql)
 the user of an audit line,
 [`0005_audit_chain.sql`](../server/kmipkit-server-postgres/migrations/0005_audit_chain.sql)
-the chain of the audit trail, and
+the chain of the audit trail,
 [`0006_compare.sql`](../server/kmipkit-server-postgres/migrations/0006_compare.sql)
-an index of the references, to compare with the backend.
+an index of the references, to compare with the backend, and
+[`0007_import.sql`](../server/kmipkit-server-postgres/migrations/0007_import.sql)
+the label of a key that was imported.
 
 | Table | What it holds |
 |---|---|
 | `meta` | One row: the name of the plugin the catalogue was made with |
-| `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
+| `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
-| `journal` | One row per operation that changes something in the backend: the object, the kind, the phase (`open`, `done`, `failed`, `undone`), the attempts, the last error, when it was opened and when it is due |
+| `journal` | One row per operation that changes something in the backend: the object, the label of the key if it is another, the kind, the phase (`open`, `done`, `failed`, `undone`), the attempts, the last error, when it was opened and when it is due |
 | `audit` | One row per line: when, the number of the request, the tenant, the client, the user of KMIP if it gave one ([decision 0062](decisions/0062-the-identity-of-the-clients.md)), the operation, the object, the outcome, and its hash. Rows are added, and changed once: a moment later each gets its place in the chain and the hash of the chain there |
 | `audit_chain` | One row: where the chain ends, up to where it was sent out, and which key it was begun with, told by a hash that says nothing of the key |
 | `schema_migrations` | Which schema changes have been applied |
 
 - **The identifier of an object is unique in the whole catalogue**,
-  whatever the tenant. It is also the label of the key in the backend.
+  whatever the tenant. It is also the label of the key in the backend, except
+  of an object that was imported: the client chose its identifier, and the
+  server the label, which is `key_label`
+  ([decision 0065](decisions/0065-import-and-export.md)). To look for the key of
+  an object in the backend by hand, look for `coalesce(key_label, id)`.
 - **The catalogue does not understand attributes.** The core names them
   and encodes their values in one form for KMIP 2.0, 2.1 and 3.0: the
   name the specification gives the attribute, and its whole item in TTLV

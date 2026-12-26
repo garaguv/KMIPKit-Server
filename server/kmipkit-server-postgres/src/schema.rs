@@ -28,6 +28,7 @@ const CHANGES: &[(&str, &str)] = &[
         "0006_compare",
         include_str!("../migrations/0006_compare.sql"),
     ),
+    ("0007_import", include_str!("../migrations/0007_import.sql")),
 ];
 
 /// The change that begins the chain of the audit trail: a part of it is the

@@ -41,7 +41,7 @@ impl Core {
         let first = |_: &mut dyn Transaction, stored: Option<Stored>| {
             Ok(wanted(stored.as_ref()).and_then(|(object, changed)| {
                 let gone = || catalogue_refusal("the object changed meanwhile: ask again");
-                let key = object.key.ok_or_else(gone)?;
+                let key = object.keyed().ok_or_else(gone)?;
                 if changed.many {
                     // The contract names a value to set and a tag to
                     // delete: not which of several values
@@ -57,7 +57,7 @@ impl Core {
                 Ok(((key, change), None))
             }))
         };
-        let (_working, row, (key, change)) =
+        let (_working, row, ((label, key), change)) =
             self.journal_begin(asked, id, JournalKind::Attributes, first)?;
         // From here: the wait for the object may have taken as long.
         let deadline = self.deadline();
@@ -65,7 +65,7 @@ impl Core {
         // 2. The backend.
         let context = asked.context(deadline);
         let heard = self.gate.call(deadline, |backend| {
-            backend.set_attributes(&context, id, &key, &change)
+            backend.set_attributes(&context, &label, &key, &change)
         });
         if let Err(error) = heard {
             return Err(self.backend_failed(asked, id, row, &error, false));
@@ -130,8 +130,8 @@ impl Core {
             Ok(stored) => stored,
             Err(error) => return self.catalogue_failed(entry, &error),
         };
-        let Some((stored, key)) = stored.and_then(|stored| {
-            let key = stored.object.key.clone()?;
+        let Some((stored, (label, key))) = stored.and_then(|stored| {
+            let key = stored.object.keyed()?;
             Some((stored, key))
         }) else {
             let note = "the catalogue has no key for the object";
@@ -139,9 +139,9 @@ impl Core {
         };
         let (request, deadline) = (own_request(), self.deadline());
         let context = own_context(request, deadline);
-        let facts = self
-            .gate
-            .call_always(deadline, |backend| backend.describe_key(&context, id, &key));
+        let facts = self.gate.call_always(deadline, |backend| {
+            backend.describe_key(&context, &label, &key)
+        });
         let theirs = match facts {
             Ok(facts) => facts.kept,
             Err(error) if passing(error.kind) => return self.failed_for_now(entry, &error),

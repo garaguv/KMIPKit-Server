@@ -1,14 +1,18 @@
 //! What the journal does with a backend that is not the fake one, whichever
 //! it is: each way it has to make a key, cut at each step.
 
-use kmipkit::protocol::attributes::CryptographicDomainParameters;
-use kmipkit::protocol::objects::KeyBlock;
+use kmipkit::protocol::attributes::{CryptographicDomainParameters, CryptographicParameters};
+use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue};
 use kmipkit::protocol::operations::{
-    CreateKeyPairRequest, CreateKeyPairResponse, ReKeyKeyPairRequest, ReKeyKeyPairResponse,
+    CreateKeyPairRequest, CreateKeyPairResponse, EncryptRequest, EncryptResponse, ExportRequest,
+    ExportResponse, ImportRequest, ImportResponse, ReKeyKeyPairRequest, ReKeyKeyPairResponse,
     ReKeyRequest, ReKeyResponse,
 };
-use kmipkit::spec::RecommendedCurve;
-use kmipkit_server_core::core::compare::Difference;
+use kmipkit::spec::{BlockCipherMode, PaddingMethod, RecommendedCurve};
+use kmipkit_plugin::{CreateKey, KeyClass, KeySpec};
+use kmipkit_server_core::core::adopt::Adoption;
+use kmipkit_server_core::core::compare::{Compared, Difference};
+use openssl::symm::{self, Cipher};
 
 use super::*;
 
@@ -289,6 +293,214 @@ impl Lab {
     }
 }
 
+/// An *Import* of `object` as `id`.
+pub fn importing(
+    id: &str,
+    object: &ManagedObject,
+    attributes: Vec<Attribute>,
+    replace: Option<bool>,
+) -> ImportRequest {
+    ImportRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        object_type: object.object_type().into(),
+        replace_existing: replace,
+        key_wrap_type: None,
+        attributes,
+        object: object.clone(),
+    }
+}
+
+/// An AES key of 256 bits, all of this byte.
+pub fn aes(byte: u8) -> ManagedObject {
+    ManagedObject::SymmetricKey(
+        KeyBlock::new(KeyFormatType::Raw, vec![byte; 32])
+            .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+            .cryptographic_length(256),
+    )
+}
+
+impl Lab {
+    pub fn import_as(&self, client: &str, version: Version, request: &ImportRequest) -> Answer<()> {
+        let item = RequestBatchItem::new(Operation::Import, request.encode(version).unwrap());
+        let fields = self.one(client, version, item)?;
+        let response = ImportResponse::decode(&fields, version).unwrap();
+        assert_eq!(response.unique_identifier, request.unique_identifier);
+        Ok(())
+    }
+
+    pub fn import(&self, version: Version, request: &ImportRequest) -> Answer<()> {
+        self.import_as("lab", version, request)
+    }
+
+    pub fn export_as(&self, client: &str, version: Version, id: &str) -> Answer<ExportResponse> {
+        let request = ExportRequest {
+            unique_identifier: Some(Identifier::Id(id.to_owned())),
+            ..ExportRequest::default()
+        };
+        let item = RequestBatchItem::new(Operation::Export, request.encode(version).unwrap());
+        let fields = self.one(client, version, item)?;
+        Ok(ExportResponse::decode(&fields, version).unwrap())
+    }
+
+    pub fn export(&self, version: Version, id: &str) -> Answer<ExportResponse> {
+        self.export_as("lab", version, id)
+    }
+
+    /// A block of zeros encrypted with this AES key.
+    fn one_block(&self, id: &str) -> Vec<u8> {
+        let mode = CryptographicParameters {
+            block_cipher_mode: Some(BlockCipherMode::Ecb.into()),
+            padding_method: Some(PaddingMethod::None.into()),
+            ..CryptographicParameters::default()
+        };
+        let request = EncryptRequest {
+            unique_identifier: Some(Identifier::Id(id.to_owned())),
+            cryptographic_parameters: Some(mode),
+            data: Some(vec![0; 16].into()),
+            ..EncryptRequest::default()
+        };
+        let item = RequestBatchItem::new(Operation::Encrypt, request.encode(V).unwrap());
+        let fields = self.one("lab", V, item).unwrap();
+        let response = EncryptResponse::decode(&fields, V).unwrap();
+        response.data.unwrap().to_vec()
+    }
+}
+
+/// An *Import* is made whole, or what was there is as it was: cut at each
+/// step, with nothing under the identifier and with a key in use to replace.
+pub fn an_import_that_is_cut_leaves_what_there_was_or_the_new_object(lab: &Lab) {
+    let capabilities = lab.truth.capabilities();
+    if !capabilities.declares(Call::ImportKey) {
+        return;
+    }
+    let keeps = capabilities.keeps.contains(&Tag::State);
+    let attributes = |name: &str| {
+        let mut attributes = key_attributes();
+        attributes.push(Attribute::ActivationDate(COME));
+        attributes.push(Attribute::Name(Name::new(name)));
+        attributes
+    };
+    let has = |name: &str| lab.locate(V, vec![Attribute::Name(Name::new(name))]);
+    let mut round = 0;
+    // One try with something cut: whether the client was told that it was done.
+    let mut tried = |replaces: bool, cut: Box<dyn FnOnce() + '_>| -> bool {
+        round += 1;
+        let (id, name) = (format!("import {round}"), format!("name {round}"));
+        let import = |byte, replace| {
+            let request = importing(&id, &aes(byte), attributes(&name), Some(replace));
+            lab.import(V, &request)
+        };
+        if replaces {
+            import(1, false).unwrap();
+        }
+        let before = replaces.then(|| lab.stored(&id));
+        let (objects, keys) = (lab.objects().len(), lab.keys().len());
+        cut();
+        let made = import(2, true);
+        lab.store.fail_at(0);
+        let said = format!("round {round}: {made:?}");
+        // Before the task has a pass, and after it.
+        for passed in [false, true] {
+            if passed {
+                // A key that is not found is looked for again, later.
+                for _ in 0..4 {
+                    lab.later(1000);
+                    lab.core.pass();
+                }
+                let more = usize::from(made.is_ok() && !replaces);
+                assert_eq!(lab.keys().len(), keys + more, "{said}");
+                assert_eq!(open(&lab.phases()), 0, "{said}");
+            }
+            // The key of an open row is no key that nobody knows.
+            assert_eq!(compared(lab).1, [], "{said}");
+            let byte = match (&before, &made) {
+                (None, Err(_)) => {
+                    assert_eq!(lab.objects().len(), objects, "{said}");
+                    assert!(has(&name).is_empty(), "{said}");
+                    continue;
+                }
+                (Some(before), Err(_)) => {
+                    assert_eq!(lab.stored(&id), *before, "{said}");
+                    1
+                }
+                (_, Ok(())) => 2,
+            };
+            assert_eq!(has(&name), [id.as_str()], "{said}");
+            assert_eq!(lab.state(&id), State::Active, "{said}");
+            if keeps {
+                assert_eq!(lab.backend_state(&id), State::Active, "{said}");
+            }
+            match lab.export(V, &id) {
+                Ok(whole) => assert_eq!(bytes_of(&whole.object), [byte; 32], "{said}"),
+                // A key that does not leave its backend is known by what it does.
+                Err(why) => {
+                    assert_eq!(why, ResultReason::PermissionDenied, "{said}");
+                    assert_eq!(lab.one_block(&id), one_block([byte; 32]), "{said}");
+                }
+            }
+        }
+        made.is_ok()
+    };
+    for replaces in [false, true] {
+        // Each write of the catalogue in turn, the commits too, and some
+        // more than there are.
+        let writes = 1..=12_u64;
+        let done = writes.map(|write| tried(replaces, Box::new(move || lab.store.fail_at(write))));
+        let done: Vec<bool> = done.collect();
+        let first = done.iter().position(|done| *done).unwrap();
+        // The row, its line and the commit; the object, its line, the end of
+        // the row and the commit; and the row of the key that goes.
+        assert!(first >= 7 + usize::from(replaces), "{done:?}");
+        assert!(done[first..].iter().all(|done| *done), "{done:?}");
+
+        let mut calls = vec!["import_key"];
+        calls.extend(keeps.then_some("set_state"));
+        for call in calls {
+            let refused = Cut::Refused(ErrorKind::Denied);
+            for cut in [Cut::AnswerLost, Cut::RequestLost, Cut::Panic, refused] {
+                let cut = Box::new(move || lab.cuts.next(call, cut));
+                assert!(!tried(replaces, cut), "{call}");
+            }
+        }
+    }
+    // The new object is there, and the old key is what is not gone yet.
+    for cut in [Cut::AnswerLost, Cut::RequestLost, Cut::Panic] {
+        assert!(tried(
+            true,
+            Box::new(move || lab.cuts.next("destroy_key", cut))
+        ));
+    }
+    let left = lab.objects().into_iter().filter(|(_, _, has_key)| *has_key);
+    for (id, ..) in left.filter(|(id, ..)| id.starts_with("import ")) {
+        let why = Some(RevocationReasonCode::Superseded);
+        lab.revoke(V, &id, why, None).unwrap();
+        lab.destroy(&id).unwrap();
+    }
+    lab.settled();
+}
+
+/// What [`Lab::one_block`] is with a key of these bytes.
+fn one_block(key: [u8; 32]) -> Vec<u8> {
+    let mut sealed = symm::encrypt(Cipher::aes_256_ecb(), &key, None, &[0; 16]).unwrap();
+    // The other block is the padding.
+    sealed.truncate(16);
+    sealed
+}
+
+/// The bytes of a symmetric key.
+pub fn bytes_of(object: &ManagedObject) -> Vec<u8> {
+    let ManagedObject::SymmetricKey(block) = object else {
+        panic!("not a symmetric key: {object:?}");
+    };
+    match &block.key_value {
+        Some(KeyValue::Plain {
+            key_material: KeyMaterial::Bytes(bytes),
+            ..
+        }) => bytes.to_vec(),
+        other => panic!("not its bytes: {other:?}"),
+    }
+}
+
 /// The *Re-key* of this key, with nothing more.
 pub fn of_key(id: &str) -> ReKeyRequest {
     ReKeyRequest {
@@ -445,6 +657,20 @@ pub fn a_re_key_that_is_cut_leaves_the_old_key_or_the_new_one(lab: &Lab) {
     lab.settled();
 }
 
+/// The comparison, and what is different but the keys that were there before
+/// the lab.
+fn compared(lab: &Lab) -> (Compared, Vec<Difference>) {
+    let mut found = Vec::new();
+    let ended = lab
+        .core
+        .compare(&|| false, &mut |difference| found.push(difference.clone()));
+    let strange = |found: &Difference| !matches!(found, Difference::Unknown { .. });
+    let unknown = found.iter().filter(|found| !strange(found)).count();
+    assert!(unknown <= lab.others.len(), "{found:?}");
+    found.retain(strange);
+    (ended.unwrap(), found)
+}
+
 /// What the backend says of the keys it has just made is what the catalogue
 /// says, each is known in its list, and one that somebody destroys is gone.
 pub fn the_comparison_is_right_about_every_key(lab: &Lab) {
@@ -452,18 +678,7 @@ pub fn the_comparison_is_right_about_every_key(lab: &Lab) {
     for (_, make) in makings(lab).into_iter().chain(active(lab)) {
         made.push(make(lab).unwrap());
     }
-    let compared = || {
-        let mut found = Vec::new();
-        let ended = lab
-            .core
-            .compare(&|| false, &mut |difference| found.push(difference.clone()));
-        let strange = |found: &Difference| !matches!(found, Difference::Unknown { .. });
-        let unknown = found.iter().filter(|found| !strange(found)).count();
-        // Those that were there before the lab.
-        assert!(unknown <= lab.others.len(), "{found:?}");
-        found.retain(strange);
-        (ended.unwrap(), found)
-    };
+    let compared = || compared(lab);
     let (ended, found) = compared();
     assert_eq!(found, []);
     assert_eq!(ended.objects, made.len() as u64);
@@ -486,5 +701,128 @@ pub fn the_comparison_is_right_about_every_key(lab: &Lab) {
         lab.destroy(id).unwrap();
     }
     assert_eq!(compared().1, []);
+    lab.settled();
+}
+
+/// Keys somebody made in the backend, with a label that is an identifier of
+/// this server and with one that is not, are of a client once they are
+/// adopted, each once, wherever the adoption is cut.
+pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
+    let capabilities = lab.truth.capabilities();
+    let context = || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        Context::new(RequestId([0; 16]), deadline)
+    };
+    let keeps_state = capabilities.keeps.contains(&Tag::State);
+    let (mut labels, mut keys) = (Vec::new(), Vec::new());
+    // As a server writes them, and of no object of this one.
+    let random = || {
+        let mut id = lab.create().unwrap();
+        lab.destroy(&id).unwrap();
+        let last = id.pop();
+        id.push(if last == Some('0') { '1' } else { '0' });
+        id
+    };
+    for (call, prefix) in [
+        (Call::CreateKey, ""),
+        (Call::CreateKey, "payroll "),
+        (Call::CreateKeyPair, "signs "),
+    ] {
+        if !capabilities.declares(call) {
+            continue;
+        }
+        let label = ObjectId(format!("{prefix}{}", random()));
+        let created = match call {
+            Call::CreateKey => {
+                let aes = Some(CryptographicAlgorithm::Aes.into());
+                let spec = KeySpec::new(KeyClass::Symmetric, aes, 256);
+                let usage = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+                let request = CreateKey::new(label.clone(), spec, usage, false);
+                lab.truth.create_key(&context(), &request).unwrap()
+            }
+            _ => {
+                let ec = Some(CryptographicAlgorithm::Ec.into());
+                let mut spec = KeySpec::new(KeyClass::Private, ec, 256);
+                spec.curve = Some(RecommendedCurve::P256.into());
+                let usage = CryptographicUsageMask::SIGN;
+                let request = CreateKey::new(label.clone(), spec, usage, false);
+                lab.truth.create_key_pair(&context(), &request).unwrap()
+            }
+        };
+        if keeps_state {
+            let change = StateChange::Activate;
+            let told = &lab.truth;
+            told.set_state(&context(), &label, &created.key, &change)
+                .unwrap();
+        }
+        labels.push(label.0);
+        keys.push(created.key);
+    }
+    let asked = |apply| Adoption {
+        owner: "lab".to_owned(),
+        state: (!keeps_state).then_some(State::Active),
+        chosen: labels.clone(),
+        apply,
+    };
+    let adopt = |apply| {
+        let mut lines = Vec::new();
+        let done = lab
+            .core
+            .adopt(&asked(apply), &|| false, &mut |line| lines.push(line));
+        (done, lines)
+    };
+    let of_keys = || {
+        let gone = |state| matches!(state, State::Destroyed | State::DestroyedCompromised);
+        let all = lab.objects().into_iter();
+        all.filter(|object| object.2 && !gone(object.1)).count()
+    };
+    let (done, lines) = adopt(false);
+    assert_eq!(done.unwrap().adopted, labels.len() as u64, "{lines:?}");
+    assert_eq!(of_keys(), 0, "a rehearsal changes nothing");
+    // Each write of the first key and of the next, and then the answer lost.
+    for write in 1..=8 {
+        lab.store.fail_at(write);
+        if write % 2 == 0 {
+            lab.store.lose_the_answer_at(write);
+        }
+        let _ = adopt(true);
+        lab.store.fail_at(0);
+    }
+    let (done, lines) = adopt(true);
+    let done = done.unwrap();
+    assert_eq!(done.left_out, 0, "{lines:?}");
+    assert_eq!(done.known + done.adopted, labels.len() as u64, "{lines:?}");
+    assert_eq!(of_keys(), labels.len());
+
+    let mut unknown = Vec::new();
+    lab.core
+        .compare(&|| false, &mut |found| {
+            if let Difference::Unknown { label, .. } = found {
+                unknown.extend(label.clone().map(|label| label.0));
+            }
+        })
+        .unwrap();
+    assert!(!labels.iter().any(|label| unknown.contains(label)));
+    let adopted = lab.objects().into_iter().filter(|object| object.2);
+    let adopted: Vec<String> = adopted.map(|object| object.0).collect();
+    assert!(adopted.contains(&labels[0]), "the identifier it had");
+    for id in &adopted {
+        let object = lab.stored(id);
+        assert!(labels.contains(&object.label().0));
+        assert!(keys.contains(object.key.as_ref().unwrap()));
+        assert_eq!(lab.state(id), State::Active);
+        if object.class == Some(KeyClass::Private) {
+            let kept = lab.attributes(V, id);
+            let link = kept.iter().find_map(Attribute::as_link);
+            let link = link.expect("the public key was proved");
+            let Identifier::Id(public) = link.linked_object else {
+                panic!("not an identifier");
+            };
+            lab.get(V, &public, None).unwrap();
+        }
+        let reason = Some(RevocationReasonCode::CessationOfOperation);
+        lab.revoke(V, id, reason, None).unwrap();
+        lab.destroy(id).unwrap();
+    }
     lab.settled();
 }
