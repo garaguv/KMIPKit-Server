@@ -39,8 +39,9 @@ The exact text of the interface is in the code:
    transaction that won is finishing its commit, PostgreSQL answers the
    one that lost with a serialization failure as many times as it asks.
 4. **A query names its tenant.** It is the first argument of every
-   method. The one exception is `journal_due_all_tenants`, for the
-   server's own task. What belongs to another tenant is not there.
+   method. The exceptions are `journal_due_all_tenants`, for the
+   server's own task, and `accept_restored`, for its operator. What belongs
+   to another tenant is not there.
 5. **A value is stored whole or refused.** See "Sizes and shapes".
 6. **A catalogue belongs to one plugin**
    ([decision 0007](decisions/0007-one-server-one-plugin.md)). It is
@@ -72,7 +73,10 @@ was sent out ([`audit.md`](audit.md),
 transactions are not serializable, so no request loses to them. Nor are those of
 two more, for the comparison with the backend ([`compare.md`](compare.md)):
 `objects_with_key`, a page of the objects that have a key, and `known_keys`,
-which of some references are of an object.
+which of some references are of an object. And `restored` says why the catalogue
+is a copy that was restored, if it is; `accept_restored`, of `Transaction`,
+takes it as good ([`backup.md`](backup.md),
+[decision 0068](decisions/0068-a-catalogue-that-was-restored.md)).
 
 ## The tables
 
@@ -88,13 +92,15 @@ the user of an audit line,
 [`0005_audit_chain.sql`](../server/kmipkit-server-postgres/migrations/0005_audit_chain.sql)
 the chain of the audit trail,
 [`0006_compare.sql`](../server/kmipkit-server-postgres/migrations/0006_compare.sql)
-an index of the references, to compare with the backend, and
+an index of the references, to compare with the backend,
 [`0007_import.sql`](../server/kmipkit-server-postgres/migrations/0007_import.sql)
-the label of a key that was imported.
+the label of a key that was imported, and
+[`0008_home.sql`](../server/kmipkit-server-postgres/migrations/0008_home.sql)
+the place it is in.
 
 | Table | What it holds |
 |---|---|
-| `meta` | One row: the name of the plugin the catalogue was made with |
+| `meta` | One row: the name of the plugin the catalogue was made with, and the place it was last accepted in, to know a copy that was restored ([`backup.md`](backup.md)) |
 | `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
@@ -267,9 +273,14 @@ Each test makes a schema with a name of its own and removes it at the
 end, so the tests run at once. Continuous integration runs the same
 script.
 
+The tests of [a copy and its restore](backup.md) run the `pg_dump` and
+`pg_restore` that are beside PostgreSQL. `KMIPKIT_SERVER_TEST_POSTGRES_TOOLS`,
+which `start` sets too, is what goes before their names, such as
+`docker exec --interactive <container>`.
+
 Another PostgreSQL works too: give its URL in the variable,
 `postgresql://user:password@host:port/database`. The role must be able to
-create schemas, and the TLS test needs what the script sets up.
+create schemas and databases, and the TLS test needs what the script sets up.
 
 ### For a test of another package
 

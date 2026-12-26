@@ -47,6 +47,11 @@ pub struct PostgresConfig {
     /// How many connections stay open when nobody uses them. Four unless
     /// told.
     pub idle_connections: usize,
+    /// Whether a new timeline of PostgreSQL is taken as a copy that was
+    /// restored ([`restored`](kmipkit_server_core::store::Store::restored)).
+    /// Going back to a point in time begins one, and so does a standby that
+    /// takes the place of its primary. True unless told.
+    pub new_timeline_is_a_restore: bool,
     /// The key of the chain of the audit trail. None unless told. A
     /// catalogue keeps for good the one it was first opened with, or none.
     pub audit_key: AuditKey,
@@ -71,6 +76,7 @@ impl PostgresConfig {
             connect_timeout: Duration::from_secs(10),
             statement_timeout: Duration::from_secs(30),
             idle_connections: 4,
+            new_timeline_is_a_restore: true,
             audit_key: AuditKey::default(),
         }
     }

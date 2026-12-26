@@ -99,6 +99,9 @@ A rehearsal does not use any key. So it says "if a signature proves it".
   would allow more.
 - A key that is of the backend itself: its *Object Class* is not *User*.
 
+Nothing is adopted in a catalogue that [was restored from a copy](backup.md) until it is
+accepted. After that, it is how the keys made since the copy come back.
+
 A backend that does not list its keys has nothing to adopt, and the command says so.
 The software plugin is one: it keeps no key.
 

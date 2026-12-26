@@ -40,6 +40,7 @@ mod operations;
 mod pairs;
 mod profiles;
 mod rekey;
+pub mod restored;
 mod signing;
 mod states;
 mod tell;
@@ -188,6 +189,8 @@ pub struct Core {
     watched: Mutex<compare::Watched>,
     /// When the audit trail was last sent out.
     audit_sent: Mutex<Instant>,
+    /// Whether the catalogue was restored from a copy.
+    held: Mutex<restored::Held>,
 }
 
 impl Core {
@@ -256,7 +259,7 @@ impl Core {
             true => Health::Down("it was down when the server started".to_owned()),
             false => Health::Ok,
         };
-        Core {
+        let core = Core {
             store: WatchedStore::new(store),
             gate,
             settings,
@@ -268,7 +271,14 @@ impl Core {
             health: Mutex::new((Instant::now(), health)),
             watched: Mutex::default(),
             audit_sent: Mutex::new(Instant::now()),
+            held: Mutex::default(),
+        };
+        // Before anybody asks for anything. If the catalogue does not say, it is
+        // held until a pass is told.
+        if let Err(error) = core.look_whether_restored() {
+            core.hold_unasked(&error);
         }
+        core
     }
 
     /// Told by the task that sends the audit trail out, each time it did.
@@ -577,6 +587,11 @@ impl Operations for Core {
             let why = "the audit trail is not being sent out, so nothing is performed";
             return self.refuse(call, Refusal::new(ResultReason::GeneralFailure, why));
         }
+        if self.held().is_some() {
+            let why = "the catalogue was restored from a copy, and nothing is performed until \
+                       the administrator of the server accepts it";
+            return self.refuse(call, Refusal::new(ResultReason::GeneralFailure, why));
+        }
         match call.item.operation.known() {
             Some(Operation::Create) => self.create(call),
             Some(Operation::CreateKeyPair) => self.create_key_pair(call),
@@ -634,10 +649,11 @@ impl Operations for Core {
         changes: &[Change],
         change: &Change,
     ) -> Result<Option<Vec<Ttlv>>, Refusal> {
-        match self.audit_is_stuck() {
-            true => Err(catalogue_refusal("the audit trail is not being sent out")),
-            false => self.told(call, changes, change),
+        // As what a client asks for: nothing is performed then.
+        if self.audit_is_stuck() || self.held().is_some() {
+            return Err(catalogue_refusal("nothing is performed now"));
         }
+        self.told(call, changes, change)
     }
 
     fn undoes(&self, operation: Operation) -> bool {

@@ -19,6 +19,9 @@
 //! `kmipkit-server compare <socket>` what its catalogue and its backend do not
 //! say alike: `docs/compare.md`. `kmipkit-server key adopt <socket>` takes the
 //! keys the backend had into the catalogue: `docs/adopt.md`.
+//! `kmipkit-server restored <file>` says that the catalogue was restored from a
+//! copy, and `kmipkit-server restored accept <socket>` that the server may use
+//! it, once it was compared: `docs/backup.md`.
 //! `kmipkit-server check-plugin <file>` checks the plugin of a file against
 //! the contract, through its process: `docs/plugin-author.md`.
 
@@ -51,6 +54,7 @@ mod password;
 mod plugin;
 mod program;
 mod reload;
+mod restored;
 mod status;
 
 /// What the server says each time it starts, whatever the level of its log.
@@ -88,6 +92,8 @@ fn main() -> ExitCode {
             Ok(words) => return adopt::ask(socket, &words),
             Err(error) => Err(error),
         },
+        ["restored", "accept", socket] => restored::accept(socket),
+        ["restored", file] => restored::mark(Path::new(file)),
         ["hash-password"] => password::hash(),
         ["check-plugin", file, asked @ ..] => check_asked(asked)
             .and_then(|(json, endurance)| check_plugin(Path::new(file), json, endurance)),
@@ -106,6 +112,8 @@ fn main() -> ExitCode {
             eprintln!("       kmipkit-server key adopt <status_socket of the server>");
             eprintln!("           --owner <client> [--state pre-active|active|deactivated]");
             eprintln!("           [--key <name or label>]... [--apply]");
+            eprintln!("       kmipkit-server restored <configuration file>");
+            eprintln!("       kmipkit-server restored accept <status_socket of the server>");
             eprintln!("       kmipkit-server check-plugin <file with the block plugin>");
             eprintln!("           [--json <file for the report>] [--endurance <seconds>]");
             eprintln!("       kmipkit-server audit verify <configuration file> [<sent file>...]");
@@ -272,6 +280,14 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
         config.core,
     ));
 
+    if core.held().is_some() && config.status_socket.is_none() {
+        return Err(
+            "the catalogue was restored from a copy, and is accepted through the status_socket, \
+             which the file does not have: docs/backup.md"
+                .to_owned(),
+        );
+    }
+
     let permissions = Box::new(config.permissions);
     let operations = Box::new(Arc::clone(&core));
     let door = Door::open(&config.door, config.clients, permissions, operations)?;
@@ -295,6 +311,7 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
                 let how = || {
                     status::text(Now {
                         catalogue: core.catalogue_attends(),
+                        restored: core.held(),
                         backend: core.backend(),
                         backend_used: core.gate().is_open(),
                         configuration: reload.failed(),
@@ -308,6 +325,7 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
                     Asked::Adopt => {
                         adopt::tell(&core, &|client| door.has_client(client), &stop, asks);
                     }
+                    Asked::Restored => restored::tell(&core, asks),
                 });
             });
         }

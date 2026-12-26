@@ -100,6 +100,10 @@ impl Store for WatchedStore {
     fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         self.inner.known_keys(tenant, keys)
     }
+
+    fn restored(&self) -> Result<Option<String>, StoreError> {
+        self.inner.restored()
+    }
 }
 
 struct WatchedTransaction<'a> {
@@ -221,6 +225,10 @@ impl Transaction for WatchedTransaction<'_> {
 
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError> {
         self.inner.journal_due_all_tenants(limit)
+    }
+
+    fn accept_restored(&mut self, note: &str) -> Result<Vec<JournalEntry>, StoreError> {
+        self.inner.accept_restored(note)
     }
 
     fn audit(&mut self, tenant: &str, lines: &[AuditLine]) -> Result<(), StoreError> {

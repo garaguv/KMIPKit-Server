@@ -8,6 +8,7 @@ use postgres::Client;
 
 use crate::chain;
 use crate::config::unavailable;
+use crate::sql;
 
 /// The schema changes, in order. The number of each is its place in this
 /// list, from 1, and the start of its name. One that has been released is
@@ -29,6 +30,7 @@ const CHANGES: &[(&str, &str)] = &[
         include_str!("../migrations/0006_compare.sql"),
     ),
     ("0007_import", include_str!("../migrations/0007_import.sql")),
+    ("0008_home", include_str!("../migrations/0008_home.sql")),
 ];
 
 /// The change that begins the chain of the audit trail: a part of it is the
@@ -156,12 +158,24 @@ fn prepare_locked(
         transaction.commit().map_err(unavailable)?;
     }
 
-    // The first server to arrive makes the catalogue its plugin's.
+    // The last thing a restore puts back (docs/backup.md). Without its keys
+    // a table takes two rows for one object.
+    let whole = client.query_one(sql::WHOLE_ALL_TENANTS, &[]);
+    if !whole.map_err(unavailable)?.get::<_, bool>(0) {
+        return Err(StoreError::Invalid(
+            "it lacks a part of its tables: a restore of it did not get to its end. Remove its \
+             schema and restore it again, in a single transaction"
+                .to_owned(),
+        ));
+    }
+
+    // The first server to arrive makes the catalogue its plugin's, and its
+    // place this one. One from before it knew its place is taken to be in it.
     client
-        .execute(
-            "INSERT INTO meta (plugin) VALUES ($1) ON CONFLICT DO NOTHING",
-            &[&plugin],
-        )
+        .execute(sql::META_BEGUN_ALL_TENANTS, &[&plugin])
+        .map_err(unavailable)?;
+    client
+        .execute(sql::HOME_BEGUN_ALL_TENANTS, &[])
         .map_err(unavailable)?;
     let catalogue: String = client
         .query_one("SELECT plugin FROM meta", &[])
