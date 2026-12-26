@@ -724,8 +724,9 @@ released yet.
 - **Clients that create keys at the same time all get them.** Before, with 4 clients or
   more, some were refused with "the creation took too long, and the server undoes it",
   above all on an empty catalogue: [`docs/performance.md`](docs/performance.md#many-creations-at-once)
-  has the numbers. Changes that lose to each other in PostgreSQL now go one after the
-  other. What protects them is the same.
+  has the numbers. The changes of a server that lose to each other in PostgreSQL now go
+  one after the other. What protects them is the same. With two servers on one catalogue
+  it can still happen.
 - **A catalogue that goes back while the server runs is held in
   `journal.interval_seconds` also when the backend is down.** Before, it was not until
   the backend was back, and the server answered from the old catalogue meanwhile.
