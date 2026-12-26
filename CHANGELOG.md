@@ -750,3 +750,4 @@ released yet.
     the TLS there was.
   - *Query* with *Query RNGs* answers *Unspecified*, as the standard asks of a server
     that cannot say, where it answered nothing.
+  - Two *Get* of a new key at once change its *Last Change Date* once, and not twice.

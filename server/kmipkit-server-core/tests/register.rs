@@ -601,6 +601,27 @@ fn a_second_get_that_is_overtaken_gives_nothing() {
     lab.settled();
 }
 
+/// Two at once: both found it fresh, and only the first changes it.
+#[test]
+fn a_get_that_waited_for_another_changes_nothing() {
+    let lab = Lab::new();
+    let id = lab.create().unwrap();
+    let stop = Stop::default();
+    lab.cuts.next("export_key", Cut::Stopped(stop.clone()));
+    std::thread::scope(|scope| {
+        let get = scope.spawn(|| lab.get(V21, &id, None));
+        stop.wait();
+        lab.get(V21, &id, None).unwrap();
+        let after = lab.attributes(V21, &id);
+        // A date has seconds.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        stop.go();
+        get.join().unwrap().unwrap();
+        assert_eq!(lab.attributes(V21, &id), after);
+    });
+    assert_eq!(fresh(&lab, &id), Some(false));
+}
+
 #[test]
 fn a_get_that_waited_for_a_destroy_gives_nothing() {
     let lab = Lab::new();
