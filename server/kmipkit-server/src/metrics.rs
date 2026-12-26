@@ -498,10 +498,10 @@ mod tests {
         );
         // It ends at once, after it has looked.
         let look = || {
+            let stop = AtomicBool::new(false);
             std::thread::scope(|scope| {
-                let stop = &AtomicBool::new(false);
                 *metrics.looked.lock().unwrap() = None;
-                let looking = scope.spawn(|| metrics.look(&*store, stop));
+                let looking = scope.spawn(|| metrics.look(&*store, &stop));
                 std::thread::sleep(Duration::from_millis(500));
                 stop.store(true, Ordering::SeqCst);
                 looking.join().unwrap();

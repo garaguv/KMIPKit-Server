@@ -75,8 +75,18 @@ So it waits for somebody who needs it, and would then be off by default and buil
 
 ## What was measured
 
-Counting an item takes less than a microsecond, and a request some two thousandths of a second
-([`performance.md`](../performance.md)).
+On 2026-12-26, counting alone, built with optimization, on the laptop of
+[`performance.md`](../performance.md). Each count is of the last name of its list, which is the
+slowest to find:
+
+| Threads that do nothing but count the same thing | Each count |
+|---:|---:|
+| 1 | 0.4 microseconds |
+| 16 | 1.3 microseconds |
+
+A request takes about 2000 microseconds there, and counts itself and one or a few calls to the
+plugin. The server was not measured whole with the metrics and without them: the numbers of that
+machine are a fifth apart from one time to the next, and this is a thousandth.
 
 ## Consequences
 
