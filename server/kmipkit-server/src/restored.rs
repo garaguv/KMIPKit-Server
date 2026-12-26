@@ -9,7 +9,7 @@ use std::time::Duration;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_postgres::PgStore;
 
-use crate::config;
+use crate::{BuiltIn, config};
 
 /// What who accepts it writes in the socket.
 pub const ASKED: &str = "restore";
@@ -18,8 +18,8 @@ const ACCEPTED: &str = "accepted: ";
 
 /// `kmipkit-server restored <file>`: marks the catalogue, for the restores
 /// that nothing in it shows.
-pub fn mark(file: &Path) -> Result<(), String> {
-    let config = config::load(file)?;
+pub fn mark(file: &Path, plugins: &[BuiltIn]) -> Result<(), String> {
+    let config = config::load(file, plugins)?;
     PgStore::open(&config.catalogue, &config.plugin.name)
         .and_then(|catalogue| catalogue.mark_restored())
         .map_err(|error| format!("the catalogue: {error}"))?;

@@ -93,7 +93,7 @@ impl Core {
             } => {
                 return Err(
                     "it was not compared with the backend to the end since this server knows \
-                     that it was restored: kmipkit-server compare does"
+                     that it was restored: the command compare does"
                         .to_owned(),
                 );
             }

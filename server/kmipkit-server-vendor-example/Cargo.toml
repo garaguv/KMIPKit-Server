@@ -1,0 +1,29 @@
+[package]
+name = "kmipkit-server-vendor-example"
+description = "The example of docs/vendor-program.md: the server of a vendor, with its plugin compiled in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license = "AGPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "acme-kms"
+path = "src/main.rs"
+
+[dependencies]
+kmipkit-plugin = { path = "../../contract/kmipkit-plugin" }
+# Stands for the device of the vendor. It protects nothing.
+kmipkit-plugin-fake = { path = "../../contract/kmipkit-plugin-fake" }
+kmipkit-server = { path = "../kmipkit-server" }
+# Reads the settings, which the contract gives as JSON text.
+serde_json = "1"
+
+[dev-dependencies]
+kmipkit.workspace = true
+# A catalogue for the test that starts the server.
+kmipkit-server-postgres = { path = "../kmipkit-server-postgres", features = ["testing"] }
+
+[lints]
+workspace = true

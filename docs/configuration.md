@@ -477,7 +477,7 @@ block is required.
 
 | Setting | Default | What it is |
 |---|---|---|
-| `name` | none | The plugin. This program has two: `software`, which keeps the keys itself, sealed inside the catalogue ([`plugin-software.md`](plugin-software.md)), and `kmip`, which keeps them in another KMIP server ([`plugin-kmip.md`](plugin-kmip.md)). With `process`, the name the plugin gives itself |
+| `name` | none | The plugin. This program has two: `software`, which keeps the keys itself, sealed inside the catalogue ([`plugin-software.md`](plugin-software.md)), and `kmip`, which keeps them in another KMIP server ([`plugin-kmip.md`](plugin-kmip.md)). With `process`, the name the plugin gives itself. [The program of a vendor](vendor-program.md) has its own |
 | `process` | none | Where the plugin is, if it runs in a process of its own. [See below](#a-plugin-in-another-process) |
 | `timeout_seconds` | 30 | How long one call to the plugin may take, its wait for a place among the calls of the others included. From 1 to 86400. A call that finds no place in nine tenths of that time is answered *Server Limit Exceeded* |
 | `settings` | none | The settings of the plugin, which are its own: the server passes them on and the plugin checks them. Those of `software` are in [`plugin-software.md`](plugin-software.md), "Settings", and those of `kmip` in [`plugin-kmip.md`](plugin-kmip.md#settings) |
@@ -794,6 +794,7 @@ can serve
 degraded: the configuration was not read again: /etc/kmipkit-server/server.yaml: clients[1].name: is missing
 backend: ok
 comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 gone, 0 back, 0 different, 0 unknown, 0 not compared because they were changing
+server: KMIPKit-Server 0.1.0, on KMIPKit-Server 0.1.0
 ```
 
 - The second line is `can serve`, or `cannot serve: ` and why: PostgreSQL does not
@@ -809,6 +810,8 @@ comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 
   done. **With the backend down the server serves what the catalogue knows**:
   *Locate*, the attributes, certificates and public keys. What needs a key fails.
 - The fifth is the last [comparison](compare.md) with the backend.
+- The last is the program and the version of KMIPKit-Server it is built on, which
+  are not the same in [that of a vendor](vendor-program.md).
 - The command ends with 0 if it can serve, degraded or not; with 3 if it can and
   its backend is down; and with 1 if it cannot or nobody answers. **To be told of
   a file that was not read, or of a key that is gone, look for `degraded`.**

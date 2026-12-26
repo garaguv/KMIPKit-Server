@@ -56,6 +56,13 @@ impl Front {
     }
 }
 
+fn information() -> ServerInformation {
+    ServerInformation {
+        product_name: Some("Acme KMS".to_owned()),
+        ..ServerInformation::default()
+    }
+}
+
 /// A responder whose client `lab` may ask for every operation KMIP has,
 /// and `nobody` for none.
 fn responder(operations: Box<dyn Operations>) -> Front {
@@ -70,6 +77,8 @@ fn responder(operations: Box<dyn Operations>) -> Front {
         max_batch_items: 8,
         max_response_bytes: 16 * 1024 * 1024,
         guard: Guard::new(2, Duration::from_secs(60)).unwrap(),
+        vendor: "Acme".to_owned(),
+        information: information(),
         operations,
         run: 0xA5E8_3842,
         answered: AtomicU64::new(1),
@@ -288,7 +297,8 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
         let response = send(&door, &request(version, vec![query(version, &all)]));
         let payload = response.batch_items[0].payload.clone().unwrap();
         let answer = QueryResponse::decode(&payload, version).unwrap();
-        assert_eq!(answer.vendor_identification.as_deref(), Some("KMIPKit"));
+        assert_eq!(answer.vendor_identification.as_deref(), Some("Acme"));
+        assert_eq!(answer.server_information, Some(information()));
         let capabilities = &answer.capability_information[0];
         assert_eq!(capabilities.batch_undo_capability, Some(false));
         assert_eq!(capabilities.batch_continue_capability, Some(true));
