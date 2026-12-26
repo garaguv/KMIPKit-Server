@@ -24,8 +24,9 @@
 //!    `Conflict`: two transactions that check a rule and then write cannot
 //!    both pass.
 //! 4. **A client's query names its tenant.** It is the first argument of
-//!    every method but one, [`journal_due_all_tenants`], which is for the
-//!    server's own task and says so in its name. What belongs to another
+//!    every method but two, [`journal_due_all_tenants`], which is for the
+//!    server's own task and says so in its name, and
+//!    [`accept_restored`](Transaction::accept_restored), for its operator. What belongs to another
 //!    tenant is not there: not found, not listed, not changed.
 //! 5. **A value is stored whole or refused.** What the catalogue cannot hold
 //!    answers [`StoreError::Invalid`], which says what and why. Nothing is
@@ -124,6 +125,14 @@ pub trait Store: Send + Sync {
 
     /// Which of these references an object of the tenant has.
     fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError>;
+
+    // --- A catalogue that was restored -----------------------------------------
+
+    /// Why this catalogue is not the one the server left, but a copy of it
+    /// from another moment, as far as it can be seen; or `None`. It says so
+    /// until somebody accepts it
+    /// ([`accept_restored`](Transaction::accept_restored)).
+    fn restored(&self) -> Result<Option<String>, StoreError>;
 }
 
 /// A catalogue that is shared: a test keeps a hand on the one it gave the
@@ -160,6 +169,10 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         (**self).known_keys(tenant, keys)
+    }
+
+    fn restored(&self) -> Result<Option<String>, StoreError> {
+        (**self).restored()
     }
 }
 
@@ -300,6 +313,12 @@ pub trait Transaction {
     /// longest due first, `limit` at most. For the server's own task, never
     /// for the request of a client.
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError>;
+
+    /// Takes a catalogue that was [`restored`](Store::restored) as the one of
+    /// the server from now on, and closes as [`JournalEnd::Failed`], with this
+    /// note, every operation that was open in it, due or not, of every tenant:
+    /// it answers which. [`StoreError::NotFound`] if it was accepted already.
+    fn accept_restored(&mut self, note: &str) -> Result<Vec<JournalEntry>, StoreError>;
 
     // --- The audit trail -------------------------------------------------------
 

@@ -23,7 +23,7 @@ does not. A test here is the name of a function: `git grep` finds it.
 | PostgreSQL | Its administrator, and the roles that can write | TLS and its certificate, or a connection inside the machine; and a password. **What its rows say is believed** |
 | The socket of a plugin in another process | The user of the plugin | The kernel says which user it is. Its answers have a limit of size and a form |
 | The backend behind a plugin | A token, or another KMIP server | What its plugin asks. [The KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) checks its certificate |
-| The status socket | The user of the server, and root | The permissions of the file. **It can give a key of the backend to a client** ([`adopt.md`](adopt.md)) |
+| The status socket | The user of the server, and root | The permissions of the file. **It can give a key of the backend to a client** ([`adopt.md`](adopt.md)), and accept a catalogue that was restored |
 | The configuration file and the files it names | Who can write in their folder | A file with a secret must be of its owner alone |
 | The file the audit trail is sent to | Who can write there | Nothing. It is made for its owner alone |
 
@@ -88,12 +88,15 @@ They want a key, or to hide something.
 |---|---|---|
 | Opening with the software plugin a reference that was changed, or put on another object | [`seal.rs`](../plugins/kmipkit-plugin-software/src/seal.rs) | `a_reference_changed_anywhere_does_not_open`, `a_reference_pasted_on_another_object_does_not_open` |
 | Changing the audit trail unseen, **if there is an `audit.key_file`** | [`chain.rs`](../server/kmipkit-server-core/src/store/chain.rs) | `whoever_writes_in_the_table_is_found`, `a_line_the_server_did_not_write_is_chained_and_found` |
+| Putting an old copy of the catalogue in its place with `pg_restore`, to have back what was destroyed or revoked: the server performs nothing until somebody accepts it | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs) | `a_catalogue_restored_from_a_copy_says_so_until_it_is_accepted`, `a_catalogue_that_goes_back_under_a_server_is_held_by_it` |
 
 **What is not stopped:**
 
 - **Making the server give them a key, or use it.** They change the owner of an
   object, its state, its usage mask or whether it may leave, or put an old row
-  back. The server believes it. Only the audit trail is chained: a change in any
+  back. The server believes it. It cannot see a disk or a virtual machine that was put
+  back either ([`backup.md`](backup.md#restoring-it)), nor a mark of a restore that was
+  taken out. Only the audit trail is chained: a change in any
   other table is not found.
 - **With another plugin, swapping the keys of two objects**: the
   [KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) says so of itself.
@@ -204,7 +207,7 @@ operation *Log*.
 | **The network** | Put a firewall before the port, and let in only the clients. Do not open PostgreSQL to others |
 | **The disk** of the server and of PostgreSQL | Encrypt it. The files of the server are in the clear in it |
 | **The memory** | Turn swap off, or use [the units of systemd](installation.md#with-systemd). Give the server and the plugin a user each |
-| **The backups** | Look after them as the catalogue. There is no way yet to restore one that has been tried. An old one has the keys that were destroyed since, sealed |
+| **The backups** | Encrypt them, and restore one before you need it ([`backup.md`](backup.md)). An old one has the keys of the software plugin that were destroyed since, sealed |
 | **The master key** | Keep a copy, or every key is lost with it. Never beside the backups of the catalogue |
 | **The clock** | Keep it right, from a source you trust. The dates of the keys, the certificates and the audit trail all believe it: who moves it can make a key active, or an expired certificate good |
 | **The audit trail** | Give it a key the first time the server starts, for it cannot be given later. Send it out, and run `kmipkit-server audit verify` |

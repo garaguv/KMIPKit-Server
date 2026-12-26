@@ -313,6 +313,18 @@ those of the tables, which are of the first kind.
 A destruction is the same in the three: `destroy_key` takes the reference
 the catalogue has, and repeating it is not an error.
 
+## A catalogue restored from a copy
+
+The rows a copy has open are of operations that ended after it was made, nobody
+knows how. **They are never settled**: to undo such a creation would destroy a
+key that is in use. The server performs nothing and settles nothing until the
+catalogue is compared with the backend and somebody accepts it, and then it
+closes them as failed without calling the backend
+(`what_a_copy_has_half_done_is_never_settled`, in `tests/restored.rs`). Cut in
+any write, that was done whole or not at all
+(`a_yes_that_is_cut_was_said_or_was_not`). [`backup.md`](backup.md) has the
+procedure.
+
 ## The task
 
 One thread of the server. It runs when the server starts and then every
