@@ -51,6 +51,7 @@ jobs:
           eval "$(scripts/test-postgres.sh start)"
           echo "::add-mask::$KMIPKIT_SERVER_TEST_POSTGRES"
           echo "KMIPKIT_SERVER_TEST_POSTGRES=$KMIPKIT_SERVER_TEST_POSTGRES" >> "$GITHUB_ENV"
+          echo "KMIPKIT_SERVER_TEST_POSTGRES_TOOLS=$KMIPKIT_SERVER_TEST_POSTGRES_TOOLS" >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --locked
       - name: The log of PostgreSQL
