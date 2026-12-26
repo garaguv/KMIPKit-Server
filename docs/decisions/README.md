@@ -53,3 +53,4 @@ record supersedes the old one and both stay.
 | [0063](0063-the-chain-of-the-audit-trail.md) | The chain of the audit trail | Accepted |
 | [0064](0064-the-catalogue-and-the-backend-compared.md) | The catalogue and the backend, compared | Accepted |
 | [0065](0065-import-and-export.md) | Import and Export | Accepted |
+| [0070](0070-users-made-by-kmip.md) | Users made by KMIP | Accepted |

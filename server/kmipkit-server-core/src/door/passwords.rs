@@ -117,6 +117,7 @@ fn derived(password: &str, salt: &[u8], iterations: u32) -> Result<[u8; 32], Str
 }
 
 /// A user of a client, and its password.
+#[derive(Clone)]
 pub(super) struct User {
     pub(super) name: String,
     pub(super) password: PasswordHash,

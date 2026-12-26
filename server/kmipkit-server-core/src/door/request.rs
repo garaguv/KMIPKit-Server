@@ -32,7 +32,8 @@ use kmipkit_plugin::{Client, RequestId};
 
 use super::Known;
 use super::clients::{Permissions, UNKNOWN_USER};
-use super::passwords::{Guard, Proven};
+use super::passwords::{Guard, Proven, User};
+use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
 use crate::store::Object;
 
 /// The operations the door answers itself.
@@ -68,6 +69,13 @@ pub trait Operations: Send + Sync {
     fn audit(&self, call: &Call<'_>, refused: Option<&Refusal>) -> Result<(), Refusal> {
         let _ = (call, refused);
         Ok(())
+    }
+
+    /// The user made by KMIP that is this one, among those of `clients`. An
+    /// error is that the catalogue could not be asked: then it is nobody.
+    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+        let _ = (clients, who);
+        Ok(None)
     }
 
     /// Whether what `operation` does can be undone afterwards, whatever
@@ -128,6 +136,10 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         (**self).audit(call, refused)
     }
 
+    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+        (**self).made_user(clients, who)
+    }
+
     fn undoes(&self, operation: Operation) -> bool {
         (**self).undoes(operation)
     }
@@ -161,11 +173,14 @@ pub struct Call<'a> {
     /// The name of the client that asks.
     pub client: &'a str,
     /// The user of KMIP the request is of, for the audit trail alone: what
-    /// may be done and what may be seen is the client's.
+    /// it may do is in `permissions`.
     pub user: Option<&'a str>,
+    /// Whether the request may make users, see them and destroy them.
+    pub manager: Option<Manager<'a>>,
     /// The client as a plugin is told of it: its name and its certificate.
     pub identity: &'a Client,
-    /// What each client may see ([`seen`](super::seen)).
+    /// What each client may do and see ([`seen`](super::seen)); of a user
+    /// made by KMIP, what its groups may.
     pub permissions: &'a dyn Permissions,
     /// The KMIP version of the request, and of its response.
     pub version: Version,
@@ -189,6 +204,8 @@ pub struct Call<'a> {
     pub undo: Option<&'a RefCell<Vec<Step>>>,
     /// Whether the client is asked for a user and its password.
     has_users: bool,
+    /// Whether the client may have users made by KMIP.
+    makes_users: bool,
     /// The header of the response, and the bytes the response may still
     /// have, the header and this item among them.
     header: &'a ResponseHeader,
@@ -249,13 +266,39 @@ pub(crate) struct Responder {
 pub(crate) struct Session {
     /// The [machine](super::machine) at the other end.
     from: Option<IpAddr>,
+    /// The SHA-256 of its certificate, when it is a credential of a user
+    /// made by KMIP: every request is of that user.
+    certificate: Option<[u8; 32]>,
     proven: Proven,
 }
 
+/// Who a request is of.
+#[derive(Default)]
+struct Asker {
+    /// The user it is of, or was refused as.
+    user: Option<String>,
+    /// Of a user made by KMIP, what its groups may.
+    may: Option<Vec<Operation>>,
+    /// Why it is refused.
+    refused: Option<Refusal>,
+}
+
+impl Asker {
+    fn refused(user: Option<String>, why: &str) -> Asker {
+        let refusal = Refusal::new(ResultReason::AuthenticationNotSuccessful, why);
+        Asker {
+            user,
+            refused: Some(refusal),
+            ..Asker::default()
+        }
+    }
+}
+
 impl Session {
-    pub(crate) fn new(from: Option<IpAddr>) -> Session {
+    pub(crate) fn new(from: Option<IpAddr>, certificate: Option<[u8; 32]>) -> Session {
         Session {
             from,
+            certificate,
             ..Session::default()
         }
     }
@@ -344,60 +387,118 @@ impl Responder {
     }
 
     /// The user a request is of, or was refused as, and why it was
-    /// (decision 0062, point 7).
-    fn authenticate<'a>(
+    /// (decision 0062, point 7, and decision 0070).
+    fn authenticate(
         &self,
-        known: &'a Known,
+        known: &Known,
         client: &str,
         session: &mut Session,
         request: &RequestMessage,
-    ) -> (Option<&'a str>, Option<Refusal>) {
+    ) -> Asker {
         let users = known.clients.users_of(client);
-        let refused = |why: &str| {
-            let refusal = Refusal::new(ResultReason::AuthenticationNotSuccessful, why);
-            (None, Some(refusal))
+        let makes_users = known.clients.makes_users(client);
+        let find = |who: &Who<'_>| match makes_users {
+            true => self.operations.made_user(&[client], who),
+            false => Ok(None),
         };
+        // The catalogue failed: nobody knows who asks.
+        let unknown = |refusal| Asker {
+            refused: Some(refusal),
+            ..Asker::default()
+        };
+        // The user its certificate is of, who is asked for each time: one that
+        // is destroyed is nobody at once.
+        let presented = match &session.certificate {
+            None => None,
+            Some(certificate) => match find(&Who::Certificate(certificate)) {
+                Ok(Some(user)) => Some(user),
+                Ok(None) => return Asker::refused(None, "the user of this certificate is gone"),
+                Err(refusal) => return unknown(refusal),
+            },
+        };
+        let is = |user: MadeUser| Asker {
+            may: Some(known.clients.may_in(client, &user.groups)),
+            user: Some(user.name),
+            refused: None,
+        };
+        let has_password = presented.as_ref().map(|user| user.password.is_some());
         match request.header.credentials.as_slice() {
-            [] if users.is_empty() => (None, None),
+            [] if has_password == Some(false) => presented.map(is).unwrap_or_default(),
+            [] if has_password.is_none() && users.is_empty() => Asker::default(),
             // Checking none of them and going on would accept a wrong
             // password.
-            _ if users.is_empty() => {
-                refused("this server takes no credentials from this client: it is its certificate")
-            }
+            _ if has_password == Some(false) => Asker::refused(
+                None,
+                "this server takes no credentials from this user: it is its certificate",
+            ),
+            _ if has_password.is_none() && users.is_empty() => Asker::refused(
+                None,
+                "this server takes no credentials from this client: it is its certificate",
+            ),
             [] => {
                 // "Query operations used to interrogate server features and
                 // functions SHOULD NOT require authentication" (KMIP 2.1,
-                // section 9.4).
+                // section 9.4). An Interop does nothing but write a line, and
+                // the test cases that give a password give none to it
+                // (BL-M-15-30).
                 let asks_about_the_server = request.batch_items.iter().all(|item| {
                     let operation = item.operation.known();
                     matches!(
                         operation,
-                        Some(Operation::Query | Operation::DiscoverVersions)
+                        Some(Operation::Query | Operation::DiscoverVersions | Operation::Interop)
                     )
                 });
                 match asks_about_the_server {
-                    true => (None, None),
-                    false => refused("this client has to give a user name and its password"),
+                    true => Asker::default(),
+                    false => {
+                        Asker::refused(None, "this client has to give a user name and its password")
+                    }
                 }
             }
             [Credential::UsernameAndPassword { username, password }] => {
                 let password = password.as_ref().map_or("", |password| password.as_str());
-                let user = users.iter().find(|user| user.name == *username);
+                // Those of the file, and first: a user that was made never
+                // takes the place of one of them.
+                let made = match presented {
+                    Some(user) => Some(user).filter(|user| user.name == *username),
+                    None if users.iter().any(|user| user.name == *username) => None,
+                    // One with a certificate comes with it, or not at all.
+                    None => match find(&Who::Name(username)) {
+                        Ok(user) => user.filter(|user| !user.has_certificate),
+                        Err(refusal) => return unknown(refusal),
+                    },
+                };
+                let mut all = match has_password {
+                    Some(_) => Vec::new(),
+                    None => users.to_vec(),
+                };
+                all.extend(made.iter().filter_map(|user| {
+                    let (name, password) = (user.name.clone(), user.password.clone()?);
+                    Some(User { name, password })
+                }));
+                let user = all.iter().find(|user| user.name == *username);
                 let user = user.map_or(UNKNOWN_USER, |user| user.name.as_str());
                 let (from, given) = (session.from, (username.as_str(), password));
                 if self
                     .guard
-                    .check(client, users, from, given, &mut session.proven)
+                    .check(client, &all, from, given, &mut session.proven)
                 {
-                    return (Some(user), None);
+                    let of_the_file = Asker {
+                        user: Some(user.to_owned()),
+                        ..Asker::default()
+                    };
+                    return made.map_or(of_the_file, is);
                 }
                 // The same words for a user that is not there, a password
                 // that is wrong and one that was not looked at.
                 let why = "the user name or the password is wrong, or it has to wait after too \
                            many that were";
-                (Some(user), refused(why).1)
+                Asker::refused(Some(user.to_owned()), why)
             }
-            _ => refused("the one credential taken here is a user name and its password"),
+            _ => Asker::refused(
+                None,
+                "the one credential taken here is a user name and its password",
+            ),
         }
     }
 
@@ -405,13 +506,29 @@ impl Responder {
         &self,
         known: &Known,
         identity: &Client,
-        (user, not_authenticated): (Option<&str>, Option<Refusal>),
+        asker: Asker,
         request: &RequestMessage,
         correlation: &str,
         number: RequestId,
     ) -> ResponseMessage {
         let client = identity.name.as_str();
         let has_users = !known.clients.users_of(client).is_empty();
+        let makes_users = known.clients.makes_users(client);
+        let user = asker.user.as_deref();
+        // A user of the file, that proved to be it.
+        let manages = makes_users && user.is_some() && asker.may.is_none();
+        let manager = manages.then_some(Manager {
+            clients: &known.clients,
+            client,
+        });
+        let of_groups = asker.may.map(|operations| OfGroups {
+            client: &*known.permissions,
+            operations,
+        });
+        let permissions: &dyn Permissions = match &of_groups {
+            Some(of_groups) => of_groups,
+            None => &*known.permissions,
+        };
         let header = &request.header;
         let version = header.version;
         log::debug!(
@@ -443,8 +560,9 @@ impl Responder {
                 let call = Call {
                     client,
                     user,
+                    manager,
                     identity,
-                    permissions: &*known.permissions,
+                    permissions,
                     version,
                     correlation,
                     request: number,
@@ -452,6 +570,7 @@ impl Responder {
                     placeholder: &mut None,
                     undo: None,
                     has_users,
+                    makes_users,
                     header: &header,
                     left: usize::MAX,
                 };
@@ -461,7 +580,7 @@ impl Responder {
             }
             response
         };
-        if let Some(refusal) = not_authenticated.or_else(|| unsupported(request)) {
+        if let Some(refusal) = asker.refused.or_else(|| unsupported(request)) {
             return refuse_all(response, refusal);
         }
         // *Undo* (KMIP 2.1, section 9.6: "If any operation in the request
@@ -477,7 +596,7 @@ impl Responder {
         let cannot = request.batch_items[..last].iter().find(|item| {
             let operation = item.operation.known();
             operation.is_some_and(|operation| {
-                known.permissions.may(client, operation) && !self.undoes(operation)
+                permissions.may(client, operation) && !self.undoes(operation)
             })
         });
         if let Some(item) = cannot.filter(|_| undo) {
@@ -507,8 +626,9 @@ impl Responder {
             let mut call = Call {
                 client,
                 user,
+                manager,
                 identity,
-                permissions: &*known.permissions,
+                permissions,
                 version,
                 correlation,
                 request: number,
@@ -516,6 +636,7 @@ impl Responder {
                 placeholder: &mut placeholder,
                 undo: undo.then_some(&steps),
                 has_users,
+                makes_users,
                 header: &head,
                 left: most.saturating_sub(written),
             };
@@ -595,7 +716,9 @@ impl Responder {
         let allowed =
             operation.is_some_and(|operation| call.permissions.may(call.client, operation));
         let of_the_core = |operation: Operation| {
-            !OPERATIONS.contains(&operation) && self.operations.list().contains(&operation)
+            !OPERATIONS.contains(&operation)
+                && self.operations.list().contains(&operation)
+                && (call.makes_users || !MAKE_USERS.contains(&operation))
         };
         if allowed && operation.is_some_and(of_the_core) {
             return self.operations.perform(call);
@@ -630,7 +753,7 @@ impl Responder {
                 .map(|request| discover_versions(&request).encode(version)),
             Some(Operation::Query) => QueryRequest::decode(fields, version)
                 .map_err(invalid)
-                .and_then(|request| self.query(&request, version, call.has_users))
+                .and_then(|request| self.query(&request, call))
                 .map(|response| response.encode(version)),
             Some(Operation::Interop) => InteropRequest::decode(fields, version)
                 .map_err(invalid)
@@ -662,13 +785,8 @@ impl Responder {
     }
 
     /// *Query*: what this server does today, and nothing it does not.
-    /// `users`: whether the client is asked for a user and its password.
-    fn query(
-        &self,
-        request: &QueryRequest,
-        version: Version,
-        users: bool,
-    ) -> Result<QueryResponse, Refusal> {
+    fn query(&self, request: &QueryRequest, call: &Call<'_>) -> Result<QueryResponse, Refusal> {
+        let (version, users) = (call.version, call.has_users);
         let mut response = QueryResponse::default();
         for function in &request.query_functions {
             match function.known() {
@@ -676,12 +794,21 @@ impl Responder {
                     let all = OPERATIONS.iter().chain(self.operations.list());
                     response.operations = all
                         .filter(|operation| operation.is_defined_in(version))
+                        .filter(|operation| call.makes_users || !MAKE_USERS.contains(operation))
                         .map(|operation| (*operation).into())
                         .collect();
                 }
                 Some(QueryFunction::QueryObjects) => {
                     let all = self.operations.object_types().iter();
                     response.object_types = all.map(|of| (*of).into()).collect();
+                    if call.makes_users && version >= Version::V3_0 {
+                        let more = [
+                            ObjectType::User,
+                            ObjectType::Group,
+                            ObjectType::PasswordCredential,
+                        ];
+                        response.object_types.extend(more.map(Enumerated::from));
+                    }
                 }
                 Some(QueryFunction::QueryServerInformation) => {
                     response.vendor_identification = Some("KMIPKit".to_owned());

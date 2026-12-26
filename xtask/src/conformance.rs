@@ -20,6 +20,19 @@ const VERSIONS: [(&str, &str, &str); 3] = [
     ("3.0", "3.0/kmip-profiles-v3.0", "client-3"),
 ];
 
+/// The cases that enter with the user and the password of an administrator, and
+/// the client of the lab that has it. A client with users is always asked for
+/// the password, and the other cases give none.
+const WITH_A_PASSWORD: [&str; 6] = [
+    "BL-M-15-30",
+    "BL-M-16-30",
+    "BL-M-17-30",
+    "BL-M-18-30",
+    "BL-M-19-30",
+    "BL-M-21-30",
+];
+const ADMINISTRATOR: &str = "administrator";
+
 /// The client of the battery.
 const BATTERY: &str = "client-4";
 
@@ -147,25 +160,34 @@ pub fn run(kmipkit: &str, clients: &str, port: &str, plugin: &Plugin) -> Result<
 
     let (mut versions, mut wrong) = (Vec::new(), Vec::new());
     for (version, profiles, client) in VERSIONS {
-        let mut play = tool(kmipkit, "kmipkit-oasis-player");
-        play.args(with(client)).args(["--port", port]);
-        play.arg("--cases").arg(kmipkit.join(format!(
+        let folder = kmipkit.join(format!(
             "tests/vectors/oasis/{profiles}/test-cases/kmip-v{version}/mandatory"
-        )));
-        for name in PROFILES.iter().flat_map(|(names, _)| *names) {
-            play.args(["--only", &format!("{name}*")]);
-        }
-        let expected = root.join(format!("{}/expect-fail-{version}.txt", plugin.expected));
-        if expected.exists() {
-            play.arg("--expect-fail").arg(expected);
-        }
+        ));
+        let (with_a_password, without) = cases_of(&folder)?;
         println!("KMIP {version}: the OASIS cases");
-        // The three are played, and then what is wrong in any is said.
-        let report = said(play).inspect(|report| print!("{report}"));
-        match report.and_then(|report| played(&report)) {
-            Ok(cases) => versions.push((version, cases)),
-            Err(error) => wrong.push(error),
+        let mut cases = Vec::new();
+        for (client, names) in [(client, without), (ADMINISTRATOR, with_a_password)] {
+            if names.is_empty() {
+                continue;
+            }
+            let mut play = tool(kmipkit, "kmipkit-oasis-player");
+            play.args(with(client)).args(["--port", port]);
+            play.arg("--cases").arg(&folder);
+            for name in &names {
+                play.args(["--only", name]);
+            }
+            let expected = root.join(format!("{}/expect-fail-{version}.txt", plugin.expected));
+            if expected.exists() {
+                play.arg("--expect-fail").arg(expected);
+            }
+            // All of them are played, and then what is wrong in any is said.
+            let report = said(play).inspect(|report| print!("{report}"));
+            match report.and_then(|report| played(&report)) {
+                Ok(played) => cases.extend(played),
+                Err(error) => wrong.push(error),
+            }
         }
+        versions.push((version, cases));
     }
     if !wrong.is_empty() {
         return Err(wrong.join("\n"));
@@ -187,6 +209,23 @@ pub fn run(kmipkit: &str, clients: &str, port: &str, plugin: &Plugin) -> Result<
         .map_err(|error| format!("{}: {error}", plugin.page))?;
     println!("{} is written", plugin.page);
     Ok(())
+}
+
+/// The names of the cases of a folder that are played: those that enter with a
+/// password, and the others.
+fn cases_of(folder: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    let wrong = |error: std::io::Error| format!("{}: {error}", folder.display());
+    let mut names = Vec::new();
+    for file in std::fs::read_dir(folder).map_err(wrong)? {
+        let file = file.map_err(wrong)?.file_name();
+        let name = file.to_str().and_then(|file| file.strip_suffix(".xml"));
+        names.extend(name.map(str::to_owned));
+    }
+    let starts = PROFILES.iter().flat_map(|(starts, _)| *starts);
+    names.retain(|name| starts.clone().any(|start| name.starts_with(start)));
+    Ok(names
+        .into_iter()
+        .partition(|name| WITH_A_PASSWORD.contains(&name.as_str())))
 }
 
 /// A program of the checkout of KMIPKit, built if it must be.

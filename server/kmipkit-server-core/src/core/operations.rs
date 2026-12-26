@@ -24,7 +24,9 @@ use kmipkit_plugin::{
 
 use super::journal::{self, Making};
 use super::material;
-use super::{Core, Settings, TENANT, attributes, backend_refusal, catalogue_refusal, outcome};
+use super::{
+    Core, Settings, TENANT, attributes, backend_refusal, catalogue_refusal, outcome, users,
+};
 use crate::door::{Call, Step, seen};
 use crate::store::{Attribute, AuditLine, JournalKind, Object, StoreError, Stored, Transaction};
 
@@ -544,8 +546,8 @@ impl Core {
             log::error!("request {}: the catalogue: {error}", call.correlation);
             catalogue_refusal("the catalogue is not available")
         })?;
-        let owner = stored.as_ref().map(|stored| stored.object.owner.clone());
-        seen(call.permissions, call.client, owner.as_deref().zip(stored))
+        visible(call, stored.as_ref())?;
+        stored.ok_or_else(|| catalogue_refusal("the server failed"))
     }
 
     /// Answers what an operation that changes nothing in the backend
@@ -728,6 +730,7 @@ impl Core {
         // What is destroyed is the key in the backend, through the
         // journal; an object the catalogue keeps whole has none.
         let done = match self.keyed(call, &id) {
+            _ if self.is_of_users(call, &id) => self.destroy_made(call, &id),
             Ok(true) => {
                 let allowed = |stored: Option<&Stored>| destroyable(call, stored).map(drop);
                 self.journal_destroy(&journal::Asked::of(call), &id, allowed, false)
@@ -1196,6 +1199,11 @@ pub(super) fn visible<'a>(
     call: &Call<'_>,
     stored: Option<&'a Stored>,
 ) -> Result<&'a Object, Refusal> {
+    if let Some(Stored { object, .. }) = stored
+        && users::manages(call, &object.owner)
+    {
+        return Ok(object);
+    }
     let found = stored.map(|stored| (stored.object.owner.as_str(), &stored.object));
     seen(call.permissions, call.client, found)
 }

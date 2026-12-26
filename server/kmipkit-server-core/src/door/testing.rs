@@ -114,7 +114,18 @@ impl Desk {
 
     /// The response to a request of `client`, as its bytes in TTLV.
     pub fn answer(&self, client: &kmipkit_plugin::Client, request: &[u8]) -> Vec<u8> {
-        let mut session = super::request::Session::default();
+        self.answer_to(client, None, request)
+    }
+
+    /// The same, on the connection of a user made by KMIP: the SHA-256 of its
+    /// certificate.
+    pub fn answer_to(
+        &self,
+        client: &kmipkit_plugin::Client,
+        certificate: Option<[u8; 32]>,
+        request: &[u8],
+    ) -> Vec<u8> {
+        let mut session = super::request::Session::new(None, certificate);
         let response = self.0.respond(&self.1, client, &mut session, request);
         response.to_vec()
     }
