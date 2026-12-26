@@ -117,6 +117,9 @@ container, and sets the variable they read
 ([`docs/catalogue.md`](docs/catalogue.md), "Running the tests"). The other
 tests need no database.
 
+The tests of `kmipkit-plugin-c` build libraries in C, and need `cc`, `c++` and the
+sanitizers of GCC (`libasan`): `build-essential` has them in Debian and Ubuntu.
+
 The fuzzers need a nightly compiler and are run apart
 ([`fuzz/README.md`](fuzz/README.md)).
 
