@@ -362,6 +362,22 @@ fn an_expired_certificate_gets_nothing_though_it_is_enrolled() {
     lab.has_connections(0);
 }
 
+/// The dates are not looked at in the handshake alone.
+#[test]
+fn a_connection_ends_with_its_certificate() {
+    let lab = Lab::start(Limits::default());
+    // Enrolled by its subject, as `app` is.
+    let short = lab.authority.issue_until("app", 4);
+    let query = request(Operation::Query);
+    let mut ends = lab.connect(&short).unwrap();
+    let mut stays = lab.connect(&lab.app).unwrap();
+    assert!(exchange(&mut ends, &query).is_some());
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(exchange(&mut ends, &query).is_none());
+    assert!(exchange(&mut stays, &query).is_some());
+    lab.has_connections(1);
+}
+
 #[test]
 fn a_client_without_a_permission_is_denied() {
     let lab = Lab::start(Limits::default());
@@ -697,6 +713,46 @@ impl Operations for Quiet {
         self.0.lock().unwrap().push(tell);
         told
     }
+}
+
+/// It makes no request at which its dates would be looked at.
+#[test]
+fn a_connection_that_listens_ends_with_its_certificate() {
+    let limits = short(|limits| limits.idle_timeout = Duration::from_millis(900));
+    let lab = Lab::start_with(limits, Box::new(Quiet(Mutex::default())));
+    let short = lab.authority.issue_until("lab", 4);
+    let mut clients = Clients::default();
+    let fingerprint = Enrolment::fingerprint(&short.fingerprint());
+    clients.enrol("lab", fingerprint.unwrap());
+    let mut permissions = WrittenPermissions::default();
+    permissions.allow("lab", vec![Operation::SetEndpointRole]);
+    lab.door.replace(clients, Box::new(permissions));
+
+    let turn = SetEndpointRoleRequest {
+        endpoint_role: EndpointRole::Server.into(),
+    };
+    let turn = turn.encode(Version::V2_1).unwrap();
+    let item = RequestBatchItem::new(Operation::SetEndpointRole, turn);
+    let turn = RequestMessage::new(Version::V2_1, vec![item]);
+    let turn = ttlv::encode(&turn.encode().unwrap()).unwrap();
+    let mut connection = lab.connect(&short).unwrap();
+    assert_eq!(reason(&exchange(&mut connection, &turn).unwrap()), None);
+    let query = asked(&mut connection);
+    let does = QueryResponse {
+        operations: vec![Operation::Notify.into()],
+        ..QueryResponse::default()
+    };
+    say(&mut connection, &query, does.encode(Version::V2_1).unwrap());
+    // It answers all it is asked, and is let go all the same.
+    let start = Instant::now();
+    let mut beats = 0;
+    while connection.ssl_peek(&mut [0]).is_ok_and(|read| read > 0) {
+        assert!(start.elapsed() < Duration::from_secs(10), "it goes on");
+        let beat = asked(&mut connection);
+        say(&mut connection, &beat, Vec::new());
+        beats += 1;
+    }
+    assert!(beats > 1, "{beats}");
 }
 
 #[test]

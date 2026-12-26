@@ -189,6 +189,8 @@ log_level: info
   their own, and the file names them. It can be kept in a repository.
   The `settings` of a plugin of another maker may have a secret: `run` and
   `validate` warn if any user of the machine can read the file, and go on.
+- **Who can write the file can give itself any permission.** `run` and
+  `validate` warn if others than its owner can, and go on.
 - **A file with a secret that others can open is refused.** `key_file`,
   `password_file`, `audit.key_file` and a master key must be files that only their owner can
   read or write (`chmod 600`).
@@ -333,7 +335,8 @@ can be written as the same text, and an authority chooses what it writes.
 
 - a certificate that no authority of `client_ca_file` signed, one that has
   expired and one that is not valid yet: the TLS handshake fails, enrolled
-  or not;
+  or not. **A connection that is open when its certificate expires is closed at
+  its next request**;
 - a certificate of the right authority that is not enrolled, or that is
   denied: the handshake ends and the connection is closed. Nothing is read from it. The log has
   its fingerprint, to enrol it if it should be a client.

@@ -349,7 +349,9 @@ requests at once, one gets the name.
 ### The Digest
 
 SHA-256 of the material, in the format the attribute names (section
-4.21). Who computes it:
+4.21), kept in the clear: a secret that can be guessed can be guessed from it
+([`threat-model.md`](threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)).
+Who computes it:
 
 | The object | Who | Which |
 |---|---|---|
@@ -641,7 +643,8 @@ answers ([decision 0069](decisions/0069-the-baseline-server.md)). It is what
 
 A client that is asked for a user and its password gives them with the *Set
 Endpoint Role*. It is let go when the file is read again and that user is not there,
-or has another password.
+or has another password. Any client that listens is let go when its certificate
+expires.
 
 The connection does not get its role back but in the first case: a client that
 wants to ask opens another. **Nothing is kept for a client that is not

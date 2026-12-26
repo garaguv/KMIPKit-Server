@@ -18,8 +18,9 @@ use kmipkit::Secret;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
 use kmipkit::transport::tls::TlsVersion;
 use kmipkit::transport::{Error as Transport, Responder as _};
+use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
-use openssl::x509::X509;
+use openssl::x509::{X509, X509Ref};
 
 #[cfg(feature = "lab")]
 pub mod certificates;
@@ -469,6 +470,7 @@ impl Place {
         };
         self.handshake_is_over();
         let certificate = connection.peer_certificate().unwrap_or_default();
+        let read = X509::from_der(&certificate);
         let (identity, fingerprint, number) = {
             let mut inside = locked(&shared.inside);
             let (found, fingerprint) = inside.known.clients.of_certificate(&certificate);
@@ -531,6 +533,12 @@ impl Place {
                 is_open.then(|| Arc::clone(&inside.known))
             };
             let Some(now) = known() else { break };
+            // The handshake looked at its dates once, and a connection may
+            // stay open for months.
+            let is_valid = || read.as_deref().is_ok_and(is_still_valid);
+            if !is_valid() {
+                break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
+            }
             let response = shared
                 .responder
                 .respond(&now, &identity, &mut session, &request);
@@ -544,7 +552,9 @@ impl Place {
             log::info!("{peer}: {client:?} listens");
             // Often enough for the other end, whose patience may be as long.
             let beat = shared.limits.idle_timeout / 3;
-            let known = || known().filter(|_| !shared.stopping.load(Ordering::SeqCst));
+            // It makes no other request: its certificate is looked at here.
+            let goes_on = || is_valid() && !shared.stopping.load(Ordering::SeqCst);
+            let known = || known().filter(|_| goes_on());
             let responder = &shared.responder;
             if let Err(why) = turned.serve(responder, &mut connection, &identity, beat, known) {
                 break log::info!("{peer}: {client:?} listens no more: {why}");
@@ -552,6 +562,12 @@ impl Place {
         }
         log::debug!("{peer}: {client:?} is gone");
     }
+}
+
+/// Whether the last day of a certificate has not come. If the clock cannot be
+/// read, it has.
+fn is_still_valid(certificate: &X509Ref) -> bool {
+    Asn1Time::days_from_now(0).is_ok_and(|now| certificate.not_after() > now)
 }
 
 /// Whether a handshake failed because the other end closed the connection

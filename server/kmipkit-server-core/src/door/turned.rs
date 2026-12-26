@@ -118,7 +118,7 @@ impl Turned {
                     return Err("a change it had to be told was missed".to_owned());
                 }
             };
-            let known = known().ok_or("closed here")?;
+            let known = known().ok_or("closed here, or its certificate has expired")?;
             // Its password was looked at when it asked to listen, and it is
             // asked no other: it stands while it is the one it has.
             let client = identity.name.as_str();

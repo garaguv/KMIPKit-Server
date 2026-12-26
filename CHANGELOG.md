@@ -689,6 +689,12 @@ released yet.
   - `kmipkit-server audit verify` says that a copy was restored, if a line does,
     when the files have lines the catalogue lost.
   - A schema change, made when the server starts: the place of the catalogue.
+- **The threat model** ([`docs/threat-model.md`](docs/threat-model.md)): what is
+  protected, who may attack, what stops each one with its test, what does not, and what
+  whoever installs the server has to do.
+  - A connection that is open when the certificate of its client expires is closed at its
+    next request. Before, it went on for as long as it was used.
+  - `run` and `validate` warn if others than its owner can change the configuration file.
 - **What the *Baseline Server* of KMIP 2.0 and 2.1 still asked for** (decision
   0069):
   - A certificate has the attributes the standard says the server sets: *Cryptographic

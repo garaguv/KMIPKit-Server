@@ -490,11 +490,18 @@ fn what_would_not_start_or_not_serve_is_not_valid() {
 
 /// A warning and no more: a file with no secret may be of everybody.
 #[test]
-fn a_file_that_any_user_can_read_is_said() {
+fn a_file_that_others_can_read_or_change_is_said() {
     let folder = Folder::new();
     let valid = folder.configuration();
     for command in ["validate", "run"] {
-        for (mode, is_said) in [(0o644, true), (0o604, true), (0o640, false), (0o600, false)] {
+        for (mode, is_read, is_changed) in [
+            (0o644, true, false),
+            (0o604, true, false),
+            (0o640, false, false),
+            (0o600, false, false),
+            (0o660, false, true),
+            (0o602, false, true),
+        ] {
             // With no PostgreSQL there, `run` ends after it.
             let mut server = folder.command(command, &valid);
             folder.write("server.yaml", &valid, mode);
@@ -502,7 +509,13 @@ fn a_file_that_any_user_can_read_is_said() {
             assert_eq!(output.status.success(), command == "validate");
             let said = String::from_utf8(output.stderr).unwrap();
             let line = "server.yaml: any user of this machine can read it";
-            assert_eq!(said.matches(line).count(), usize::from(is_said), "{said}");
+            assert_eq!(said.matches(line).count(), usize::from(is_read), "{said}");
+            let line = "server.yaml: others than its owner can change it";
+            assert_eq!(
+                said.matches(line).count(),
+                usize::from(is_changed),
+                "{said}"
+            );
         }
     }
 }
@@ -1535,6 +1548,9 @@ fn the_socket_of_the_status_takes_nothing_that_is_there() {
     // that runs is not.
     std::fs::remove_file(folder.path.join("status.sock")).unwrap();
     let (mut killed, _said, _, _) = folder.start(&configuration);
+    // Who can write in it can adopt a key: it is for the user of the server.
+    let socket = std::fs::metadata(folder.path.join("status.sock")).unwrap();
+    assert_eq!(socket.permissions().mode() & 0o777, 0o600);
     signal(&killed, "-KILL");
     killed.wait().unwrap();
     assert!(folder.path.join("status.sock").exists());
