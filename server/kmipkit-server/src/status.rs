@@ -14,7 +14,7 @@ use kmipkit_plugin::Health;
 use rustix::fs::Mode;
 use rustix::process::umask;
 
-use crate::{adopt, compare, restored};
+use crate::{adopt, compare, complain, restored};
 
 const CAN_SERVE: &str = "can serve";
 const BACKEND: &str = "backend: ";
@@ -261,7 +261,9 @@ pub fn ask(path: &str) -> Result<ExitCode, String> {
     let down = format!("{BACKEND}{DOWN}");
     match said.lines().any(|line| line.starts_with(&down)) {
         true => {
-            eprintln!("kmipkit-server: {path}: the server serves, and its backend is down");
+            complain(format!(
+                "{path}: the server serves, and its backend is down"
+            ));
             Ok(ExitCode::from(NO_BACKEND))
         }
         false => Ok(ExitCode::SUCCESS),
