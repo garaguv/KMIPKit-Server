@@ -140,11 +140,13 @@ impl Status {
     }
 
     /// Answers whoever connects, until `stop` is set: with `text`, or with
-    /// what `work` writes about what it asks for, one at a time.
+    /// what `work` writes about what it asks for, one at a time. Who asks for
+    /// the metrics is answered with `metrics`, whoever else is told something.
     pub fn run(
         &self,
         stop: &AtomicBool,
         text: impl Fn() -> String,
+        metrics: impl Fn() -> String,
         work: impl Fn(Asked, &UnixStream) + Sync,
     ) {
         let (work, telling) = (&work, &AtomicBool::new(false));
@@ -154,11 +156,21 @@ impl Status {
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
                 };
-                let Some(asked) = asked(&asks) else {
-                    // It fits in what the kernel keeps: who does not read it
-                    // holds nobody. Who is gone does not matter.
-                    asks.write_all(text().as_bytes()).ok();
-                    continue;
+                let asked = match asked(&asks) {
+                    Some(Asked::Metrics) => Err(metrics()),
+                    Some(asked) => Ok(asked),
+                    None => Err(text()),
+                };
+                let asked = match asked {
+                    Ok(asked) => asked,
+                    Err(said) => {
+                        // It fits in what the kernel keeps, or nearly: who does
+                        // not read it holds nobody. Who is gone does not matter.
+                        asks.set_write_timeout(Some(Duration::from_millis(200)))
+                            .ok();
+                        asks.write_all(said.as_bytes()).ok();
+                        continue;
+                    }
                 };
                 if telling.swap(true, Ordering::SeqCst) {
                     compare::busy(asks);
@@ -180,7 +192,12 @@ pub enum Asked {
     Compare,
     /// To adopt keys of the backend: which, it says next.
     Adopt,
+    /// The metrics.
+    Metrics,
 }
+
+/// What who asks for the metrics writes in the socket.
+const METRICS: &str = "metrics";
 
 /// The line it writes. Who writes nothing asks how the server is, and holds the
 /// others no longer than this.
@@ -194,6 +211,7 @@ fn asked(mut asks: &UnixStream) -> Option<Asked> {
     match said {
         said if said == compare::ASKED.as_bytes() => Some(Asked::Compare),
         said if said == adopt::ASKED.as_bytes() => Some(Asked::Adopt),
+        said if said == METRICS.as_bytes() => Some(Asked::Metrics),
         _ => None,
     }
 }
@@ -204,17 +222,29 @@ impl Drop for Status {
     }
 }
 
-/// Asks the server of this socket, and writes what it says: whether it can
-/// serve, and whether its backend answers. An error if it does not say.
-pub fn ask(path: &str) -> Result<ExitCode, String> {
+/// Asks the server of this socket for its metrics, and writes them.
+pub fn ask_metrics(path: &str) -> Result<(), String> {
+    said(path, METRICS).map(drop)
+}
+
+/// Asks, and writes and answers what is said.
+fn said(path: &str, asked: &str) -> Result<String, String> {
     let mut said = String::new();
     let asked = UnixStream::connect(path).and_then(|mut server| {
         server.set_read_timeout(Some(Duration::from_secs(30)))?;
+        server.write_all(asked.as_bytes())?;
         server.shutdown(Shutdown::Write)?;
         server.read_to_string(&mut said)
     });
     asked.map_err(|error| format!("{path}: no server says how it is: {error}"))?;
     print!("{said}");
+    Ok(said)
+}
+
+/// Asks the server of this socket, and writes what it says: whether it can
+/// serve, and whether its backend answers. An error if it does not say.
+pub fn ask(path: &str) -> Result<ExitCode, String> {
+    let said = said(path, "")?;
     if said.lines().nth(1) != Some(CAN_SERVE) {
         return Err(format!("{path}: the server cannot serve"));
     }

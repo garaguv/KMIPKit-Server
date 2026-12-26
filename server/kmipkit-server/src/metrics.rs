@@ -1,0 +1,603 @@
+//! The metrics of the server, in the text format of Prometheus, and the plain
+//! HTTP listener that gives them (`docs/metrics.md`, decision 0072).
+//!
+//! It has its own port, its own threads and its own limits: nothing here
+//! waits for a request of KMIP, for the catalogue or for the backend.
+
+use std::fmt::Write as _;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use kmipkit_plugin::Health;
+use kmipkit_server_core::core::Core;
+use kmipkit_server_core::counts::{BOUNDS, Done};
+use kmipkit_server_core::door::Door;
+use kmipkit_server_core::store::{Store, Waiting};
+
+/// How often the catalogue is asked what waits in it, whoever asks for the
+/// metrics and however often.
+const LOOK: Duration = Duration::from_secs(15);
+
+/// How many connections are attended at once. The others wait in the kernel.
+const AT_ONCE: usize = 4;
+
+/// How long a connection has, from its first byte to the last of the answer.
+const TIME: Duration = Duration::from_secs(5);
+
+/// The largest request, in bytes.
+const LARGEST: usize = 8 << 10;
+
+/// What the metrics are about.
+pub struct Metrics<'a> {
+    pub core: &'a Core,
+    pub door: &'a Door,
+    /// The name of the plugin in the file, and the version it says.
+    pub plugin: (&'a str, String),
+    /// Whether the audit trail is sent out.
+    pub sent_out: bool,
+    /// What the catalogue answered last, and when, if it did.
+    looked: Mutex<Option<(Instant, Waiting)>>,
+}
+
+impl<'a> Metrics<'a> {
+    pub fn new(
+        core: &'a Core,
+        door: &'a Door,
+        plugin: (&'a str, String),
+        sent_out: bool,
+    ) -> Metrics<'a> {
+        Metrics {
+            core,
+            door,
+            plugin,
+            sent_out,
+            looked: Mutex::default(),
+        }
+    }
+
+    /// Until `stop` is set, asks the catalogue what waits in it.
+    pub fn look(&self, store: &dyn Store, stop: &AtomicBool) {
+        while !stop.load(Ordering::SeqCst) {
+            // Its log says why it does not answer: each request does.
+            let waiting = store.waiting(self.sent_out).ok();
+            *self.looked.lock().unwrap_or_else(PoisonError::into_inner) =
+                waiting.map(|waiting| (Instant::now(), waiting));
+            let until = Instant::now() + LOOK;
+            while Instant::now() < until && !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    /// The text. `audit_fails` and `file_fails`: whether the last pass of the
+    /// audit trail failed, and the last reading of the configuration.
+    ///
+    /// No name of a client, of an object or of a key, no address and no text
+    /// of an error may be in it: a label is of a closed list.
+    pub fn text(&self, audit_fails: bool, file_fails: bool) -> String {
+        let (core, door) = (self.core, self.door);
+        let looked = *self.looked.lock().unwrap_or_else(PoisonError::into_inner);
+        // One that has not answered for three times that is lost: it may hang.
+        let waiting = looked.filter(|(at, _)| at.elapsed() < 3 * LOOK);
+        let waiting = waiting.map(|(_, waiting)| waiting);
+        let mut page = Page(String::new());
+
+        let (plugin, version) = &self.plugin;
+        let versions = [
+            ("version", env!("CARGO_PKG_VERSION")),
+            ("plugin", plugin),
+            ("plugin_version", version),
+        ];
+        page.gauge(
+            "kmipkit_build_info",
+            "The versions of the server and of its plugin. Always 1.",
+            [(labels(&versions), 1.0)],
+        );
+        page.gauge(
+            "kmipkit_can_serve",
+            "Whether the server can perform requests: 1 or 0.",
+            one(flag(waiting.is_some() && !core.audit_is_stuck())),
+        );
+        page.gauge(
+            "kmipkit_configuration_failing",
+            "Whether the configuration file could not be read again: 1 or 0.",
+            one(flag(file_fails)),
+        );
+
+        page.done(
+            ("kmipkit_requests_total", "operation", "result"),
+            "Items of requests answered, by their result: success or the Result Reason.",
+            ("kmipkit_request_duration_seconds", "How long they took."),
+            door.items(),
+        );
+
+        let counts = door.counts();
+        let read = |count: &AtomicU64| count.load(Ordering::Relaxed) as f64;
+        page.gauge(
+            "kmipkit_connections_open",
+            "Connections open, those in their handshake among them.",
+            one(door.connections() as f64),
+        );
+        page.gauge(
+            "kmipkit_connections_limit",
+            "The most connections there may be open.",
+            one(door.max_connections() as f64),
+        );
+        page.counter(
+            "kmipkit_connections_accepted_total",
+            "Connections of a client that were let in.",
+            one(read(&counts.accepted)),
+        );
+        let refused = [
+            ("limit", &counts.too_many),
+            ("handshake_limit", &counts.too_many_handshakes),
+            ("client_limit", &counts.too_many_of_the_client),
+            ("tls", &counts.tls),
+            ("silent", &counts.silent),
+            ("not_enrolled", &counts.not_enrolled),
+            ("denied", &counts.denied),
+            ("system", &counts.system),
+        ];
+        page.counter(
+            "kmipkit_connections_refused_total",
+            "Connections closed before any request, by why.",
+            refused.map(|(why, count)| (labels(&[("reason", why)]), read(count))),
+        );
+
+        let gate = core.gate();
+        let counts = gate.counts();
+        page.done(
+            ("kmipkit_plugin_calls_total", "function", "result"),
+            "Calls to the plugin, by their result: success or the kind of error.",
+            (
+                "kmipkit_plugin_call_duration_seconds",
+                "How long they took, without their wait for a turn.",
+            ),
+            counts.calls,
+        );
+        page.gauge(
+            "kmipkit_plugin_calls_running",
+            "Calls that are in the plugin.",
+            one(counts.running as f64),
+        );
+        page.gauge(
+            "kmipkit_plugin_calls_waiting",
+            "Calls that wait for their turn.",
+            one(counts.waiting as f64),
+        );
+        page.gauge(
+            "kmipkit_plugin_calls_limit",
+            "The most calls the plugin takes at once.",
+            one(gate.capabilities().max_concurrent.into()),
+        );
+        let not_made = [("no_turn", counts.no_room), ("down", counts.down)];
+        page.counter(
+            "kmipkit_plugin_calls_not_made_total",
+            "Calls that failed before they reached the plugin, by why.",
+            not_made.map(|(why, count)| (labels(&[("reason", why)]), count as f64)),
+        );
+
+        let now = match core.backend() {
+            Health::Ok if !gate.is_open() => "settling",
+            Health::Ok => "ok",
+            Health::Degraded(_) => "degraded",
+            Health::Down(_) => "down",
+        };
+        page.gauge(
+            "kmipkit_backend_state",
+            "How the backend is: 1 in one of the four, and 0 in the others.",
+            ["ok", "degraded", "down", "settling"]
+                .map(|state| (labels(&[("state", state)]), flag(state == now))),
+        );
+
+        page.gauge(
+            "kmipkit_catalogue_up",
+            "Whether the catalogue answers: 1 or 0.",
+            one(flag(waiting.is_some())),
+        );
+        let of_the_catalogue = |of: fn(Waiting) -> f64| waiting.map(|w| (String::new(), of(w)));
+        page.gauge(
+            "kmipkit_journal_open",
+            "Operations open in the journal, those a request is at among them.",
+            of_the_catalogue(|waiting| waiting.journal as f64),
+        );
+        page.gauge(
+            "kmipkit_journal_oldest_seconds",
+            "How long the oldest of them has been open. 0 if there is none.",
+            of_the_catalogue(|waiting| waiting.journal_oldest.as_secs_f64()),
+        );
+        page.gauge(
+            "kmipkit_audit_waiting_lines",
+            "Lines of the audit trail not chained or, if it is sent out, not sent.",
+            of_the_catalogue(|waiting| waiting.audit as f64),
+        );
+        page.gauge(
+            "kmipkit_audit_oldest_seconds",
+            "How long the oldest of them has waited. 0 if there is none.",
+            of_the_catalogue(|waiting| waiting.audit_oldest.as_secs_f64()),
+        );
+        page.gauge(
+            "kmipkit_audit_failing",
+            "Whether the last try to chain and send the audit trail failed: 1 or 0.",
+            one(flag(audit_fails)),
+        );
+
+        let last = core.last_comparison();
+        page.gauge(
+            "kmipkit_comparison_failing",
+            "Whether the last comparison with the backend did not get to its end: 1 or 0.",
+            one(flag(last.failed.is_some())),
+        );
+        let ended = last.ended.as_ref();
+        page.gauge(
+            "kmipkit_comparison_age_seconds",
+            "How long ago the last comparison that got to its end did.",
+            ended.map(|(ago, _)| (String::new(), ago.as_secs_f64())),
+        );
+        page.gauge(
+            "kmipkit_comparison_objects",
+            "Objects with a key in the backend, as it counted them.",
+            ended.map(|(_, compared)| (String::new(), compared.objects as f64)),
+        );
+        let differences = ended.map(|(_, compared)| {
+            [
+                ("gone", compared.gone),
+                ("back", compared.back),
+                ("different", compared.different),
+                ("unknown", compared.unknown),
+            ]
+        });
+        page.gauge(
+            "kmipkit_comparison_differences",
+            "What the catalogue and the backend did not say alike, by kind.",
+            differences
+                .into_iter()
+                .flatten()
+                .map(|(kind, count)| (labels(&[("kind", kind)]), count as f64)),
+        );
+        page.0
+    }
+}
+
+fn flag(is: bool) -> f64 {
+    f64::from(u8::from(is))
+}
+
+/// The one sample of a metric with no labels.
+fn one(value: f64) -> [(String, f64); 1] {
+    [(String::new(), value)]
+}
+
+/// `{name="value",...}`, as the format escapes a value.
+fn labels(labels: &[(&str, &str)]) -> String {
+    let one = |(name, value): &(&str, &str)| {
+        let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("{name}=\"{}\"", value.replace('\n', "\\n"))
+    };
+    format!(
+        "{{{}}}",
+        labels.iter().map(one).collect::<Vec<_>>().join(",")
+    )
+}
+
+/// The text as it is written.
+struct Page(String);
+
+impl Page {
+    /// Writes a line. A `String` takes any.
+    fn line(&mut self, line: std::fmt::Arguments<'_>) {
+        self.0.write_fmt(line).ok();
+        self.0.push('\n');
+    }
+
+    /// A metric. Its name and what it is are there before it has a value.
+    fn metric(
+        &mut self,
+        (name, kind, help): (&str, &str, &str),
+        samples: impl IntoIterator<Item = (String, f64)>,
+    ) {
+        self.line(format_args!("# HELP {name} {help}"));
+        self.line(format_args!("# TYPE {name} {kind}"));
+        for (labels, value) in samples {
+            self.line(format_args!("{name}{labels} {value}"));
+        }
+    }
+
+    fn gauge(&mut self, name: &str, help: &str, samples: impl IntoIterator<Item = (String, f64)>) {
+        self.metric((name, "gauge", help), samples);
+    }
+
+    fn counter(
+        &mut self,
+        name: &str,
+        help: &str,
+        samples: impl IntoIterator<Item = (String, f64)>,
+    ) {
+        self.metric((name, "counter", help), samples);
+    }
+
+    /// A counter of what was done, and the histogram of how long it took.
+    fn done(
+        &mut self,
+        (name, kind_label, result_label): (&str, &str, &str),
+        help: &str,
+        (times, times_help): (&str, &str),
+        done: &Done,
+    ) {
+        let results = done.results().map(|(kind, result, count)| {
+            let of = [(kind_label, kind), (result_label, result)];
+            (labels(&of), count as f64)
+        });
+        self.counter(name, help, results);
+        self.metric((times, "histogram", times_help), []);
+        for (kind, durations) in done.durations() {
+            let up_to = durations.up_to();
+            let bounds = BOUNDS.iter().map(f64::to_string).chain(["+Inf".to_owned()]);
+            for (bound, count) in bounds.zip(up_to) {
+                let of = labels(&[(kind_label, kind), ("le", &bound)]);
+                self.line(format_args!("{times}_bucket{of} {count}"));
+            }
+            let of = labels(&[(kind_label, kind)]);
+            self.line(format_args!("{times}_sum{of} {}", durations.sum()));
+            self.line(format_args!("{times}_count{of} {}", up_to[BOUNDS.len()]));
+        }
+    }
+}
+
+/// The listener.
+pub struct Endpoint(TcpListener);
+
+impl Endpoint {
+    pub fn open(address: SocketAddr) -> Result<Endpoint, String> {
+        let listener = TcpListener::bind(address).and_then(|listener| {
+            listener.set_nonblocking(true)?;
+            log::info!(
+                "the metrics are at http://{}/metrics",
+                listener.local_addr()?
+            );
+            Ok(listener)
+        });
+        listener
+            .map(Endpoint)
+            .map_err(|error| format!("metrics.address: cannot listen on {address}: {error}"))
+    }
+
+    /// Answers whoever asks with `text`, until `stop` is set.
+    pub fn run(&self, stop: &AtomicBool, text: impl Fn() -> String + Sync) {
+        std::thread::scope(|scope| {
+            for _ in 0..AT_ONCE {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::SeqCst) {
+                        match self.0.accept() {
+                            // Who is gone, or too slow, is not answered.
+                            Ok((asks, _)) => answer(asks, &text).unwrap_or_default(),
+                            // Nobody asks, or there is no file for it.
+                            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                        }
+                    }
+                });
+            }
+        });
+    }
+}
+
+/// One request, and its answer.
+fn answer(mut asks: TcpStream, text: impl Fn() -> String) -> std::io::Result<()> {
+    asks.set_nonblocking(false)?;
+    let until = Instant::now() + TIME;
+    // Of the whole: one that sends or reads a byte at a time has no more.
+    let left = || match until.saturating_duration_since(Instant::now()) {
+        Duration::ZERO => Err(std::io::Error::from(ErrorKind::TimedOut)),
+        left => Ok(Some(left)),
+    };
+    let (mut request, mut piece) = (Vec::new(), [0; 1024]);
+    while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+        asks.set_read_timeout(left()?)?;
+        let read = asks.read(&mut piece)?;
+        request.extend_from_slice(&piece[..read]);
+        if read == 0 || request.len() > LARGEST {
+            return Ok(());
+        }
+    }
+    let line = request.split(|byte| *byte == b'\r').next();
+    let mut words = line.unwrap_or_default().split(|byte| *byte == b' ');
+    let method = words.next().unwrap_or_default();
+    let target = words.next().unwrap_or_default();
+    let path = target.split(|byte| *byte == b'?').next();
+    let (status, more, body) = match (method, path) {
+        (b"GET", Some(b"/metrics")) => (
+            "200 OK",
+            "Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n",
+            text(),
+        ),
+        (b"GET", _) => ("404 Not Found", "", String::new()),
+        _ => ("405 Method Not Allowed", "Allow: GET\r\n", String::new()),
+    };
+    let length = body.len();
+    let answer = format!(
+        "HTTP/1.1 {status}\r\n{more}Content-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+    );
+    let mut answer = answer.as_bytes();
+    while !answer.is_empty() {
+        asks.set_write_timeout(left()?)?;
+        match asks.write(answer)? {
+            0 => break,
+            written => answer = &answer[written..],
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use kmipkit_plugin::{Config, Plugin as _};
+    use kmipkit_plugin_fake::FakePlugin;
+    use kmipkit_server_core::core;
+    use kmipkit_server_core::door::testing::Authority;
+    use kmipkit_server_core::door::{Clients, Limits, NoOperations, Settings, WrittenPermissions};
+    use kmipkit_server_core::gate::Gate;
+    use kmipkit_server_core::store::FailingStore;
+    use kmipkit_server_postgres::testing::TestCatalogue;
+
+    use super::*;
+
+    /// A door on some free port, which nobody comes to.
+    fn door(folder: &Path) -> Door {
+        std::fs::create_dir_all(folder).unwrap();
+        let authority = Authority::new("the authority");
+        let (certificate_file, key_file) = authority.issue("the server").write(folder, "server");
+        let client_ca_file = folder.join("ca.pem");
+        std::fs::write(&client_ca_file, authority.pem()).unwrap();
+        let settings = Settings {
+            address: "127.0.0.1:0".to_owned(),
+            certificate_file,
+            key_file,
+            client_ca_file,
+            limits: Limits::default(),
+        };
+        let permissions = Box::new(WrittenPermissions::default());
+        let nothing = Box::new(NoOperations);
+        let door = Door::open(&settings, Clients::default(), permissions, nothing);
+        std::fs::remove_dir_all(folder).unwrap();
+        door.unwrap()
+    }
+
+    /// The page never waits for the catalogue or the backend, and says that
+    /// each is not there.
+    #[test]
+    fn what_is_not_there_is_said_and_has_no_number() {
+        let catalogue = TestCatalogue::new();
+        let program = std::env::current_exe().unwrap();
+        let folder = program.with_file_name(format!("{}-metrics", catalogue.config().schema));
+        let door = door(&folder);
+        let store = Arc::new(FailingStore::new(Box::new(catalogue.open("fake").unwrap())));
+        let plugin = FakePlugin::new();
+        let backend = plugin.open(&Config::new("{}")).unwrap();
+        let core = Core::new(
+            Box::new(Arc::clone(&store)),
+            Gate::new(backend),
+            core::Settings::default(),
+        );
+        let version = "1\"\\\n2".to_owned();
+        let metrics = Metrics::new(&core, &door, ("fake", version), false);
+        let says = |line: &str| {
+            let text = metrics.text(false, true);
+            assert!(text.lines().any(|said| said == line), "{line}: {text}");
+        };
+        says(r#"kmipkit_configuration_failing 1"#);
+        assert!(
+            metrics
+                .text(false, false)
+                .contains(r#",plugin_version="1\"\\\n2"} 1"#)
+        );
+        // It ends at once, after it has looked.
+        let look = || {
+            std::thread::scope(|scope| {
+                let stop = &AtomicBool::new(false);
+                *metrics.looked.lock().unwrap() = None;
+                let looking = scope.spawn(|| metrics.look(&*store, stop));
+                std::thread::sleep(Duration::from_millis(500));
+                stop.store(true, Ordering::SeqCst);
+                looking.join().unwrap();
+            });
+        };
+        core.pass();
+        look();
+        for line in [
+            "kmipkit_can_serve 1",
+            "kmipkit_catalogue_up 1",
+            "kmipkit_journal_open 0",
+            "kmipkit_backend_state{state=\"ok\"} 1",
+            "kmipkit_backend_state{state=\"down\"} 0",
+        ] {
+            says(line);
+        }
+        store.away(true);
+        plugin.set_away(true);
+        core.pass();
+        look();
+        for line in [
+            "kmipkit_can_serve 0",
+            "kmipkit_catalogue_up 0",
+            "kmipkit_backend_state{state=\"ok\"} 0",
+            "kmipkit_backend_state{state=\"down\"} 1",
+        ] {
+            says(line);
+        }
+        let text = metrics.text(false, false);
+        assert!(!text.contains("\nkmipkit_journal_open "), "{text}");
+        assert!(text.contains("# TYPE kmipkit_journal_open gauge\n"));
+        assert!(!text.contains("\nkmipkit_comparison_objects "));
+        // One that hangs is one that does not answer.
+        store.away(false);
+        look();
+        says("kmipkit_catalogue_up 1");
+        if let Some((at, _)) = &mut *metrics.looked.lock().unwrap() {
+            *at = at.checked_sub(4 * LOOK).unwrap();
+        }
+        says("kmipkit_catalogue_up 0");
+    }
+
+    fn ask(at: SocketAddr, request: &str) -> String {
+        let mut asks = TcpStream::connect(at).unwrap();
+        asks.write_all(request.as_bytes()).unwrap();
+        let mut said = String::new();
+        asks.read_to_string(&mut said).ok();
+        said
+    }
+
+    #[test]
+    fn it_answers_one_path_to_one_method_and_nobody_holds_it() {
+        let endpoint = Endpoint::open("127.0.0.1:0".parse().unwrap()).unwrap();
+        let at = endpoint.0.local_addr().unwrap();
+        let stop = AtomicBool::new(false);
+        // Larger than what the kernel keeps for a connection.
+        let large = "x".repeat(20 << 20);
+        std::thread::scope(|scope| {
+            scope.spawn(|| endpoint.run(&stop, || large.clone()));
+            let said = ask(at, "GET /metrics?a=b HTTP/1.1\r\nHost: a\r\n\r\n");
+            let (head, body) = said.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4"));
+            assert!(head.contains(&format!("Content-Length: {}\r\n", large.len())));
+            assert!(body == large);
+            for (request, status) in [
+                ("GET / HTTP/1.1\r\n\r\n", "HTTP/1.1 404 "),
+                ("GET /metrics/ HTTP/1.1\r\n\r\n", "HTTP/1.1 404 "),
+                ("POST /metrics HTTP/1.1\r\n\r\n", "HTTP/1.1 405 "),
+                ("HEAD /metrics HTTP/1.1\r\n\r\n", "HTTP/1.1 405 "),
+                ("\r\n\r\n", "HTTP/1.1 405 "),
+            ] {
+                let said = ask(at, request);
+                assert!(said.starts_with(status), "{request:?}: {said}");
+                assert!(said.ends_with("\r\n\r\n"), "it says nothing else");
+            }
+            let endless = format!("GET /metrics HTTP/1.1\r\n{}", "a".repeat(2 * LARGEST));
+            assert_eq!(ask(at, &endless), "");
+
+            // Every place taken by who says nothing, by who says it a byte at
+            // a time and by who does not read: the next waits for its turn, and
+            // no longer than one of them may take.
+            let began = Instant::now();
+            let _silent = [TcpStream::connect(at), TcpStream::connect(at)];
+            let mut deaf = TcpStream::connect(at).unwrap();
+            deaf.write_all(b"GET /metrics HTTP/1.1\r\n\r\n").unwrap();
+            let mut slow = TcpStream::connect(at).unwrap();
+            scope.spawn(move || {
+                while began.elapsed() < 2 * TIME && slow.write_all(b"G").is_ok() {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            let said = ask(at, "GET / HTTP/1.1\r\n\r\n");
+            assert!(said.starts_with("HTTP/1.1 404 "));
+            assert!(began.elapsed() < TIME + Duration::from_secs(3));
+            stop.store(true, Ordering::SeqCst);
+        });
+    }
+}

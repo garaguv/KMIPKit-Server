@@ -235,6 +235,20 @@ pub(crate) const CHAIN_HEAD_ALL_TENANTS: &str = "\
     SELECT place, hash, sent, (SELECT count(*) FROM audit WHERE audit.place IS NULL) \
     FROM audit_chain";
 
+/// What waits, and since when: the open rows of the journal, the lines with
+/// no place in the chain and, if `$1`, those that were not sent. Each part is
+/// of an index that has only what waits, or of one row.
+pub(crate) const WAITING_ALL_TENANTS: &str = "\
+    SELECT (SELECT count(*) FROM journal WHERE phase = 'open'), \
+        (EXTRACT(EPOCH FROM clock_timestamp() - \
+            (SELECT min(opened_at) FROM journal WHERE phase = 'open')) * 1000)::bigint, \
+        (SELECT count(*) FROM audit WHERE audit.place IS NULL) \
+            + CASE WHEN $1::boolean THEN greatest(place - sent, 0) ELSE 0 END, \
+        (EXTRACT(EPOCH FROM clock_timestamp() - COALESCE( \
+            CASE WHEN $1::boolean THEN (SELECT at FROM audit WHERE audit.place = sent + 1) END, \
+            (SELECT at FROM audit WHERE audit.place IS NULL ORDER BY seq LIMIT 1))) * 1000)::bigint \
+    FROM audit_chain";
+
 pub(crate) const CHAIN_LINES_ALL_TENANTS: &str = audit_line!(
     ", place, line_hash, hash FROM audit \
      WHERE place IS NOT NULL AND place >= $1::bigint AND (place, seq) > ($1::bigint, $2::bigint) \
@@ -305,7 +319,11 @@ mod tests {
         all_tenants.retain(|name| !name.starts_with("CHAIN_"));
         assert_eq!(
             all_tenants,
-            ["JOURNAL_DUE_ALL_TENANTS", "AUDIT_STAMPS_ALL_TENANTS"]
+            [
+                "JOURNAL_DUE_ALL_TENANTS",
+                "AUDIT_STAMPS_ALL_TENANTS",
+                "WAITING_ALL_TENANTS"
+            ]
         );
     }
 

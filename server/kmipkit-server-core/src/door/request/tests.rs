@@ -73,6 +73,7 @@ fn responder(operations: Box<dyn Operations>) -> Front {
         operations,
         run: 0xA5E8_3842,
         answered: AtomicU64::new(1),
+        items: items(),
     };
     let known = Known {
         clients: Clients::default(),
@@ -947,4 +948,54 @@ fn query_says_which_credential_is_taken() {
         types,
         [Enumerated::Known(CredentialType::UsernameAndPassword)]
     );
+}
+
+#[test]
+fn an_item_is_counted_as_it_is_answered_and_nothing_a_client_writes_is_a_name() {
+    let (front, _) = stubbed();
+    let of = |version, operation| request(version, vec![item(operation)]);
+    send(&front, &of(Version::V2_1, Operation::Create));
+    send(&front, &of(Version::V2_1, Operation::Get));
+    // The batch stops at the second: the third has no answer.
+    let operations = [Operation::Create, Operation::Destroy, Operation::Create];
+    send(
+        &front,
+        &request(Version::V2_1, operations.map(item).to_vec()),
+    );
+    answer_to(
+        &front,
+        "nobody",
+        &bytes(&of(Version::V3_0, Operation::Create)),
+    );
+    // Refused whole, each of its items.
+    let mut mandatory = request(Version::V2_1, vec![item(Operation::Get); 2]);
+    mandatory.header.asynchronous_indicator = Some(AsynchronousIndicator::Mandatory.into());
+    send(&front, &mandatory);
+    // What cannot be read, in the listener too, and an operation KMIP has not.
+    answer_to(&front, "lab", b"a text of the client");
+    let error = ttlv::decode(b"a text of the client").unwrap_err();
+    front.0.refuse_unread(&error);
+    let mut strange = of(Version::V2_1, Operation::Get);
+    strange.batch_items[0].operation = Enumerated::from_value(0x8000_1234);
+    answer_to(&front, "lab", &bytes(&strange));
+
+    let mut counted: Vec<_> = front.0.items.results().collect();
+    counted.sort_unstable();
+    let expected = [
+        ("Create", "PermissionDenied", 1),
+        ("Create", "success", 2),
+        ("Destroy", "GeneralFailure", 1),
+        ("Get", "FeatureNotSupported", 2),
+        ("Get", "ObjectNotFound", 1),
+        ("other", "InvalidMessage", 2),
+        ("other", "PermissionDenied", 1),
+    ];
+    assert_eq!(counted, expected);
+    let last = crate::counts::BOUNDS.len();
+    let timed = front
+        .0
+        .items
+        .durations()
+        .map(|(_, took)| took.up_to()[last]);
+    assert_eq!(timed.sum::<u64>(), 10);
 }

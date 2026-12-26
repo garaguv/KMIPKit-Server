@@ -158,5 +158,7 @@ has how a client encrypts and decrypts with a key, and what it is answered
 when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
+[`docs/metrics.md`](docs/metrics.md) has the numbers the server gives to
+Prometheus, and the alarms worth having.
 [`docs/performance.md`](docs/performance.md) has what was
 measured.
