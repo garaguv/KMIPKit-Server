@@ -73,8 +73,8 @@ them: `docker compose --file deploy/compose.yaml restart server`.
 
 Rust 1.94 or later, a C compiler, and OpenSSL 3 with its headers. And a
 PostgreSQL 18 or later, with a database and a role that owns it. If you have
-none, the script of the tests starts one in a container, on port 55432, and
-prints its address, `postgresql://kmipkit:<password>@127.0.0.1:55432/kmipkit`:
+none, the script of the tests starts one in a container, on port 15432, and
+prints its address, `postgresql://kmipkit:<password>@127.0.0.1:15432/kmipkit`:
 
 ```bash
 scripts/test-postgres.sh start
@@ -86,7 +86,7 @@ Write the password, alone, in a file `postgres-password`, and beside it a
 ```yaml
 catalogue:
   host: 127.0.0.1
-  port: 55432
+  port: 15432
   database: kmipkit
   user: kmipkit
   password_file: postgres-password
