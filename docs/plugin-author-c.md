@@ -272,14 +272,17 @@ the process at the first error in memory:
 ```bash
 cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -g -fsanitize=address,undefined -fno-sanitize-recover=all -o libacme.so acme.c
 export LD_PRELOAD="$(realpath "$(cc -print-file-name=libasan.so)")" ASAN_OPTIONS=detect_leaks=0
-KMIPKit-Server/target/debug/kmipkit-server check-plugin plugin.yaml --endurance 5
+KMIPKit-Server/target/debug/kmipkit-server check-plugin plugin.yaml
 unset LD_PRELOAD ASAN_OPTIONS
 ```
 
 `LD_PRELOAD` is there because the program was not built with them. What is never freed
 is not looked for: that part of the sanitizer has to read the memory of the process
-from outside, which the program does not let anybody do. `--endurance` makes many calls
-at once and looks at what grows. Give it minutes the last time.
+from outside, which the program does not let anybody do.
+
+**Then look at what grows**, with the library built without them, which keep what is
+freed for a while: `check-plugin plugin.yaml --endurance 300` makes calls for five
+minutes.
 
 **The checker cannot take your backend away by itself.** Do it by hand while the server
 runs: unplug the device or stop its service, see that calls fail and that no key is

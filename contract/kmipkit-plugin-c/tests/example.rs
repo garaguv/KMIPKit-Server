@@ -31,7 +31,9 @@ fn the_checker_passes_it() {
     write(keys.join("6b6579.draft"), [1; 17]).unwrap();
     let (here, away) = (keys.clone(), keys.with_extension("away"));
     let mut options = Options::default();
-    options.endurance = Some(Duration::from_secs(5));
+    // The sanitizers keep what is freed for a while, and look for leaks in
+    // their own way.
+    options.endurance = (!common::sanitized()).then_some(Duration::from_secs(5));
     options.switch = Some(Switch::new(move |there| {
         let (from, to) = match there {
             true => (&away, &here),

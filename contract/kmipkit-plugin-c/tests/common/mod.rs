@@ -12,11 +12,14 @@ use kmipkit_plugin_c::Library;
 /// Set in the second pass, when the libraries have the sanitizers.
 const SANITIZED: &str = "KMIPKIT_C_SANITIZED";
 
+pub fn sanitized() -> bool {
+    std::env::var_os(SANITIZED).is_some()
+}
+
 /// Compiles a file of this package, with every warning as an error, into a
 /// library that is called `name`.
 pub fn build(name: &str, source: &str, more: &[&str]) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sanitized = std::env::var_os(SANITIZED).is_some();
     let number = std::process::id();
     let library = format!("{name}-{number}.so");
     let library = Path::new(env!("CARGO_TARGET_TMPDIR")).join(library);
@@ -26,7 +29,7 @@ pub fn build(name: &str, source: &str, more: &[&str]) -> PathBuf {
         .env_remove("LD_PRELOAD")
         .args(["-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror"])
         .args(["-O1", "-g", "-fPIC", "-shared", "-fvisibility=hidden"]);
-    if sanitized {
+    if sanitized() {
         compiler.args([
             "-fsanitize=address,undefined",
             "-fno-sanitize-recover=all",
@@ -66,7 +69,7 @@ pub fn context() -> Context<'static> {
 /// the first fault. A fault of the adapter in the memory of the library, or
 /// what the library does not free, is seen too.
 pub fn again_with_the_sanitizers() {
-    if std::env::var_os(SANITIZED).is_some() {
+    if sanitized() {
         return;
     }
     // A process that did not begin with it cannot load a library that needs
