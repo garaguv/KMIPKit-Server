@@ -93,7 +93,7 @@ They want a key, or to hide something.
 |---|---|---|
 | Opening with the software plugin a reference that was changed, or put on another object | [`seal.rs`](../plugins/kmipkit-plugin-software/src/seal.rs) | `a_reference_changed_anywhere_does_not_open`, `a_reference_pasted_on_another_object_does_not_open` |
 | Changing the audit trail unseen, **if there is an `audit.key_file`** | [`chain.rs`](../server/kmipkit-server-core/src/store/chain.rs) | `whoever_writes_in_the_table_is_found`, `a_line_the_server_did_not_write_is_chained_and_found` |
-| Putting an old copy of the catalogue in its place with `pg_restore`, to have back what was destroyed or revoked: the server performs nothing until somebody accepts it | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs) | `a_catalogue_restored_from_a_copy_says_so_until_it_is_accepted`, `a_catalogue_that_goes_back_under_a_server_is_held_by_it` |
+| Putting an old copy of the catalogue in its place with `pg_restore`, to have back what was destroyed or revoked: the server performs nothing until somebody accepts it | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs) | `a_catalogue_restored_from_a_copy_says_so_until_it_is_accepted`, `a_catalogue_that_goes_back_under_a_server_is_held_by_it`, `a_catalogue_that_goes_back_while_the_backend_is_away_is_held_too` |
 
 **What is not stopped:**
 

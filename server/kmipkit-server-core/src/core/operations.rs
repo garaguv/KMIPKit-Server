@@ -617,7 +617,7 @@ impl Core {
             outcome,
         };
         loop {
-            let done = self.transact(|tx| {
+            let done = self.change(|tx| {
                 let stored = tx.object(TENANT, id)?;
                 let changed = change(stored.as_ref());
                 let (Ok(object), Some(stored)) = (&changed, &stored) else {
@@ -995,7 +995,7 @@ impl Core {
             object: Some(object.id.clone()),
             outcome: Some(outcome(None)),
         };
-        let kept = self.transact(|tx| {
+        let kept = self.change(|tx| {
             tx.insert_object(TENANT, object)?;
             tx.audit(TENANT, std::slice::from_ref(&line))
         });

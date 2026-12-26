@@ -1524,3 +1524,24 @@ fn query_offers_what_the_backend_declares() {
         [Operation::Destroy, Operation::Obliterate, Operation::Sign]
     );
 }
+
+/// On an empty catalogue, which is what a first installation has, every
+/// change reads the same few pages of PostgreSQL and loses to every other
+/// (the module `turn` of the core). None is refused for it.
+#[test]
+fn many_clients_at_once_on_an_empty_catalogue_are_all_attended() {
+    let lab = Lab::new();
+    std::thread::scope(|scope| {
+        for _ in 0..16 {
+            scope.spawn(|| {
+                for _ in 0..8 {
+                    let id = lab.create().unwrap();
+                    lab.destroy(&id).unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(lab.objects().len(), 128);
+    assert_eq!(lab.phases(), ["done"; 256]);
+    lab.settled();
+}

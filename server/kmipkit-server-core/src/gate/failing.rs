@@ -167,7 +167,11 @@ impl Backend for FailingBackend {
     }
 
     fn health(&self, deadline: Instant) -> Health {
-        match self.cuts.take("health") {
+        let cut = self.cuts.take("health");
+        if let Some(Cut::Stopped(stop)) = &cut {
+            stop.here();
+        }
+        match cut {
             Some(_) => Health::Down("down on purpose".to_owned()),
             None => self.inner.health(deadline),
         }

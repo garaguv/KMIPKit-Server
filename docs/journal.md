@@ -332,7 +332,9 @@ few seconds. Each pass:
 
 1. It asks the backend how it is (`health`). If it says it is down,
    requests are answered *Unavailable* without calling it, and the pass
-   ends.
+   ends. Whether the catalogue was [restored from a
+   copy](#a-catalogue-restored-from-a-copy) is looked at as often apart from the
+   passes, so a backend that does not answer does not delay it.
 2. It takes the rows that are due, and for each: a creation is undone, a
    destruction finished, and a change of state settled by what the
    backend says or told to the backend, as the tables say; or it notes
