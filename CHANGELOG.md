@@ -704,3 +704,13 @@ released yet.
     has loaded another is not used, when the server starts or when the plugin comes
     back. It stops an update nobody approved, and not a plugin that lies. Without it
     nothing changes, and the log says that nobody checks, with each SHA-256.
+- **Metrics for Prometheus** (decision 0072, [`docs/metrics.md`](docs/metrics.md)): with
+  `metrics.address` in the file the server gives them over plain HTTP, at `/metrics`, on a
+  port of its own. They are off without it.
+  - Requests by operation and result, and how long they took; connections, and why some were
+    refused; the calls to the plugin; the state of the backend, the catalogue, the journal,
+    the audit trail and the last comparison; and the versions.
+  - No name, identifier or address of anybody is in them.
+  - It asks nobody who they are, so an address that is not of the loopback needs
+    `metrics.beyond_this_machine: true`.
+  - `kmipkit-server metrics <status_socket>` writes the same.

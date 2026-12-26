@@ -18,11 +18,15 @@
 //! that waits for it, and stops at the deadline (decision 0030).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit_plugin::{Backend, BackendError, Capabilities, ErrorKind, Health, checked};
 
+use crate::counts::Done;
+
+mod counted;
 #[cfg(feature = "testing")]
 mod failing;
 #[cfg(feature = "testing")]
@@ -37,6 +41,28 @@ pub struct Gate {
     /// Told each time one of them leaves.
     left: Condvar,
     closed: Mutex<Closed>,
+    /// The calls that were made.
+    calls: Arc<Done>,
+    /// How many wait for a place. It changes under the lock of `inside`.
+    waiting: AtomicU64,
+    /// The calls that were answered here because no place was left in time,
+    /// and because the backend was down.
+    no_room: AtomicU64,
+    was_down: AtomicU64,
+}
+
+/// What the gate counts, for the metrics of the server.
+pub struct Counts<'a> {
+    /// The calls that were made, by function.
+    pub calls: &'a Done,
+    /// Those in the backend now.
+    pub running: u64,
+    /// Those that wait for a place.
+    pub waiting: u64,
+    /// Those that were not made because no place was left in time.
+    pub no_room: u64,
+    /// Those that were not made because the backend was down.
+    pub down: u64,
 }
 
 /// Whether requests reach the backend.
@@ -54,19 +80,40 @@ impl Gate {
     /// [`checked`] again: a plugin that forgot to is checked all the same,
     /// and one that did not loses nothing.
     pub fn new(backend: Box<dyn Backend>) -> Gate {
-        let backend = checked(backend);
+        let calls = Arc::new(counted::calls());
+        let backend = Box::new(counted::Counted {
+            inner: checked(backend),
+            calls: Arc::clone(&calls),
+        });
         Gate {
             capabilities: backend.capabilities(),
             backend,
             inside: Mutex::new(0),
             left: Condvar::new(),
             closed: Mutex::default(),
+            calls,
+            waiting: AtomicU64::new(0),
+            no_room: AtomicU64::new(0),
+            was_down: AtomicU64::new(0),
         }
     }
 
     /// What the backend said it can do, read once, when it was opened.
     pub fn capabilities(&self) -> &Capabilities {
         &self.capabilities
+    }
+
+    /// What it has counted.
+    pub fn counts(&self) -> Counts<'_> {
+        // The two under the lock: no call is in both or in none.
+        let inside = lock(&self.inside);
+        Counts {
+            calls: &self.calls,
+            running: u64::from(*inside),
+            waiting: self.waiting.load(Relaxed),
+            no_room: self.no_room.load(Relaxed),
+            down: self.was_down.load(Relaxed),
+        }
     }
 
     /// One call of a request to the backend, which must answer by
@@ -101,6 +148,7 @@ impl Gate {
         match &lock(&self.closed).why {
             None => Ok(()),
             Some(why) => {
+                self.was_down.fetch_add(1, Relaxed);
                 let why = format!("the backend is down, and was not called: {why}");
                 Err(BackendError::new(ErrorKind::Unavailable, why))
             }
@@ -126,15 +174,19 @@ impl Gate {
         // what it did, and a plugin in another process is taken for lost.
         let needed = left() / 10;
         let mut inside = lock(&self.inside);
+        self.waiting.fetch_add(1, Relaxed);
         while *inside >= most {
             let wait = left().saturating_sub(needed);
             if wait.is_zero() {
+                self.waiting.fetch_sub(1, Relaxed);
+                self.no_room.fetch_add(1, Relaxed);
                 let why = format!("{most} calls are in the backend: no room in time");
                 return Err(BackendError::new(ErrorKind::NoSpace, why));
             }
             let waited = self.left.wait_timeout(inside, wait);
             inside = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
+        self.waiting.fetch_sub(1, Relaxed);
         *inside += 1;
         drop(inside);
         // Given back however the call ends, a panic included.
@@ -305,6 +357,10 @@ mod tests {
             }
         });
         assert_eq!(peak.load(Ordering::SeqCst), 2);
+        let counts = gate.counts();
+        assert_eq!((counts.running, counts.waiting, counts.no_room), (0, 0, 0));
+        let calls: Vec<_> = counts.calls.results().collect();
+        assert_eq!(calls, [("describe_key", "KeyNotFound", 8)]);
     }
 
     #[test]
@@ -323,6 +379,8 @@ mod tests {
             assert_eq!(first.join().unwrap(), ErrorKind::KeyNotFound);
         });
         assert_eq!(peak.load(Ordering::SeqCst), 1);
+        let counts = gate.counts();
+        assert_eq!((counts.running, counts.waiting, counts.no_room), (0, 0, 1));
         // NoSpace is what a client reads as Server Limit Exceeded.
         let reason = ErrorKind::NoSpace.result_reason(true);
         assert_eq!(
@@ -377,6 +435,8 @@ mod tests {
             let destroyed = gate.call(deadline, |backend| backend.destroy_key(&ctx, &id, &key));
             assert_eq!(destroyed.unwrap_err().kind, ErrorKind::OutcomeUnknown);
         }
+        let calls: Vec<_> = gate.counts().calls.results().collect();
+        assert_eq!(calls, [("destroy_key", "OutcomeUnknown", 3)]);
         assert_eq!(
             describe(&gate, Duration::from_secs(5)),
             ErrorKind::KeyNotFound
@@ -397,6 +457,7 @@ mod tests {
             ErrorKind::Unavailable
         );
         assert_eq!(peak.load(Ordering::SeqCst), 0, "it was not called");
+        assert_eq!(gate.counts().down, 1);
         // With no room to ask it again, it is as it was.
         std::thread::scope(|scope| {
             let busy = scope.spawn(|| {

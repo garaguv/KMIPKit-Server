@@ -11,6 +11,7 @@ use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
     Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeyClass,
     KeyRef, Match, Object, ObjectId, Search, SearchKey, Store, StoreError, Stored, Transaction,
+    Waiting,
 };
 use postgres::error::SqlState;
 use postgres::types::ToSql;
@@ -196,6 +197,24 @@ impl Store for PgStore {
             let rows = client.query(sql::KNOWN_KEYS, &[&tenant, &keys]);
             let rows = rows.map_err(error)?;
             Ok(rows.iter().map(|row| KeyRef(row.get(0))).collect())
+        })
+    }
+
+    fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
+        self.chain(|client| {
+            let row = client.query_one(sql::WAITING_ALL_TENANTS, &[&sent_out]);
+            let row = row.map_err(error)?;
+            // A clock that was put back makes nothing older than now.
+            let since = |column| {
+                let since: Option<i64> = get(&row, column)?;
+                Ok(Duration::from_millis(since.unwrap_or(0).max(0) as u64))
+            };
+            Ok(Waiting {
+                journal: unsigned(get(&row, 0)?)?,
+                journal_oldest: since(1)?,
+                audit: unsigned(get(&row, 2)?)?,
+                audit_oldest: since(3)?,
+            })
         })
     }
 

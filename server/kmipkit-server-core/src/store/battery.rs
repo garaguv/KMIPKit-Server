@@ -16,7 +16,7 @@ use super::chain::{AuditKey, START, verify};
 use super::{
     Attribute, AuditLine, Condition, FailingStore, JournalEnd, JournalKind, KeyClass, KeyRef,
     Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store, StoreError, Stored,
-    Transaction, UNIQUE_NAME,
+    Transaction, UNIQUE_NAME, Waiting,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -55,6 +55,7 @@ macro_rules! store_battery {
             opened_at_once_it_is_made_once,
             the_objects_with_a_key_come_in_pages_and_their_keys_are_known,
             a_catalogue_that_stayed_in_its_place_was_not_restored,
+            what_waits_is_counted_with_its_oldest,
         );
     };
     (@tests $with_catalogue:path: $($check:ident,)*) => {
@@ -1719,6 +1720,56 @@ pub fn the_objects_with_a_key_come_in_pages_and_their_keys_are_known(open: &Open
         Ok(())
     })
     .expect("looked");
+}
+
+/// What waits is counted, of every tenant, with how long its oldest has: an
+/// operation until it is closed, and a line until it has its place or, if the
+/// lines are sent out, until it is noted as sent.
+pub fn what_waits_is_counted_with_its_oldest(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let waiting = |sent_out| store.waiting(sent_out).expect("what waits");
+    let nothing = Waiting {
+        journal: 0,
+        journal_oldest: Duration::ZERO,
+        audit: 0,
+        audit_oldest: Duration::ZERO,
+    };
+    assert_eq!((waiting(false), waiting(true)), (nothing, nothing));
+    let write = |tenant, name: &str| {
+        change(store, |t| {
+            t.audit(tenant, &[line(&id(name), None)])?;
+            let kind = JournalKind::Create;
+            t.journal_open(tenant, &id(name), None, kind, Duration::ZERO)
+        })
+        .expect("saved")
+    };
+    let pause = Duration::from_millis(300);
+    let first = write(TENANT, "a");
+    std::thread::sleep(pause);
+    write(OTHER_TENANT, "b");
+    let both = waiting(false);
+    assert_eq!((both.journal, both.audit), (2, 2));
+    assert!(both.journal_oldest >= pause && both.audit_oldest >= pause);
+
+    change(store, |t| {
+        t.journal_close(TENANT, first, JournalEnd::Done, None)
+    })
+    .expect("closed");
+    assert_eq!(store.chain_audit(1), Ok(1));
+    let (chained, sent) = (waiting(false), waiting(true));
+    assert_eq!((chained.journal, chained.audit), (1, 1));
+    assert!(chained.journal_oldest < both.journal_oldest);
+    assert!(chained.audit_oldest < both.audit_oldest);
+    assert_eq!(sent.audit, 2);
+    assert!(sent.audit_oldest >= both.audit_oldest);
+    store.audit_sent(1).expect("noted");
+    assert_eq!(waiting(true).audit, 1);
+    assert_eq!(store.chain_audit(10), Ok(1));
+    assert_eq!((waiting(false).audit, waiting(true).audit), (0, 1));
+    store.audit_sent(2).expect("noted");
+    assert_eq!(waiting(true).audit, 0);
+    assert_eq!(waiting(true).audit_oldest, Duration::ZERO);
 }
 
 /// And there is nothing to accept: what it has open stays open.

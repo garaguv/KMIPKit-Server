@@ -24,6 +24,7 @@ does not. A test here is the name of a function: `git grep` finds it.
 | The socket of a plugin in another process | The user of the plugin | The kernel says which user it is. Its answers have a limit of size and a form |
 | The backend behind a plugin | A token, or another KMIP server | What its plugin asks. [The KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) checks its certificate |
 | The status socket | The user of the server, and root | The permissions of the file. **It can give a key of the backend to a client** ([`adopt.md`](adopt.md)), and accept a catalogue that was restored |
+| The port of the metrics, if the file has one | Anybody who reaches it: on this machine alone, unless the file says otherwise | **Nothing** ([`metrics.md`](metrics.md)). They have no name, identifier or address |
 | The configuration file and the files it names | Who can write in their folder | A file with a secret must be of its owner alone |
 | The file the audit trail is sent to | Who can write there | Nothing. It is made for its owner alone |
 
@@ -43,6 +44,10 @@ They want to get in, to learn something, or to keep the clients out.
 - **Several machines at once, or one behind a proxy that hides addresses.** They
   can keep new clients out for as long as they go on. That is for a firewall.
 - **Knowing that the server is there**, and reading its certificate.
+- **Reading the metrics, if their port is open to the network**: how much the server is
+  used, for what, and when it fails. Names are not in them
+  (`the_metrics_say_what_was_done_and_name_nobody`), and who holds that port does not hold
+  that of KMIP (`it_answers_one_path_to_one_method_and_nobody_holds_it`).
 
 ### A client with a certificate and few permissions
 
@@ -209,7 +214,7 @@ operation *Log*.
 
 | The server does not protect | So |
 |---|---|
-| **The network** | Put a firewall before the port, and let in only the clients. Do not open PostgreSQL to others |
+| **The network** | Put a firewall before the port, and let in only the clients. Do not open PostgreSQL or [the metrics](metrics.md) to others |
 | **The disk** of the server and of PostgreSQL | Encrypt it. The files of the server are in the clear in it |
 | **The memory** | Turn swap off, or use [the units of systemd](installation.md#with-systemd). Give the server and the plugin a user each |
 | **The backups** | Encrypt them, and restore one before you need it ([`backup.md`](backup.md)). An old one has the keys of the software plugin that were destroyed since, sealed |
