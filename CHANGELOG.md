@@ -695,6 +695,16 @@ released yet.
   - A connection that is open when the certificate of its client expires is closed at its
     next request. Before, it went on for as long as it was used.
   - `run` and `validate` warn if others than its owner can change the configuration file.
+- **Metrics for Prometheus** (decision 0072, [`docs/metrics.md`](docs/metrics.md)): with
+  `metrics.address` in the file the server gives them over plain HTTP, at `/metrics`, on a
+  port of its own. They are off without it.
+  - Requests by operation and result, and how long they took; connections, and why some were
+    refused; the calls to the plugin; the state of the backend, the catalogue, the journal,
+    the audit trail and the last comparison; and the versions.
+  - No name, identifier or address of anybody is in them.
+  - It asks nobody who they are, so an address that is not of the loopback needs
+    `metrics.beyond_this_machine: true`.
+  - `kmipkit-server metrics <status_socket>` writes the same.
 - **What the *Baseline Server* of KMIP 2.0 and 2.1 still asked for** (decision
   0069):
   - A certificate has the attributes the standard says the server sets: *Cryptographic

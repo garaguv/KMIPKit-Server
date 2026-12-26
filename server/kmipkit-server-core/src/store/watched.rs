@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::chain::{AuditHead, Chained};
 use super::{
     AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeyRef, Object, ObjectId,
-    Search, Store, StoreError, Stored, Transaction,
+    Search, Store, StoreError, Stored, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -103,6 +103,10 @@ impl Store for WatchedStore {
 
     fn restored(&self) -> Result<Option<String>, StoreError> {
         self.inner.restored()
+    }
+
+    fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
+        self.inner.waiting(sent_out)
     }
 }
 

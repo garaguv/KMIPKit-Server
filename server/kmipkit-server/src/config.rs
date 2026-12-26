@@ -5,6 +5,7 @@
 //! that others than its owner can read. No error quotes a value of the
 //! file: it names the key.
 
+use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -42,6 +43,8 @@ pub struct Config {
     pub core: core::Settings,
     /// Where the server says how it is, if it does.
     pub status_socket: Option<PathBuf>,
+    /// Where it gives its metrics over HTTP, if it does.
+    pub metrics: Option<SocketAddr>,
     /// How much the server logs.
     pub log_level: log::LevelFilter,
 }
@@ -351,6 +354,26 @@ fn audit(file: &mut Section, folder: &Path) -> Result<Audit, String> {
     Ok(audit)
 }
 
+/// The block `metrics`. Who asks for them proves nothing, so an address other
+/// machines reach is asked for twice (decision 0072).
+fn metrics(file: &mut Section) -> Result<Option<SocketAddr>, String> {
+    let Some(mut section) = file.section("metrics")? else {
+        return Ok(None);
+    };
+    // Not a name: it is known here whether it is of this machine.
+    let address = section.required("address")?.parse::<SocketAddr>();
+    let why = "must be an IP address and a port, as 127.0.0.1:9464";
+    let address = address.map_err(|_| section.wrong("address", why))?;
+    let beyond = section.flag("beyond_this_machine")?.unwrap_or(false);
+    if !beyond && !address.ip().to_canonical().is_loopback() {
+        let why = "other machines may reach it, and whoever does reads the metrics: say \
+                   beyond_this_machine: true if it is in a network of its own";
+        return Err(section.wrong("address", why));
+    }
+    section.end()?;
+    Ok(Some(address))
+}
+
 fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
     let mut file = Section::of(String::new(), file)?;
 
@@ -596,6 +619,7 @@ fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
         signatures.end()?;
     }
 
+    let metrics = metrics(&mut file)?;
     let status_socket = match file.has("status_socket") {
         true => Some(file.file("status_socket", folder)?),
         false => None,
@@ -616,6 +640,7 @@ fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
         plugin,
         core,
         status_socket,
+        metrics,
         log_level,
     })
 }

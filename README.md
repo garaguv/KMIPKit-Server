@@ -163,5 +163,7 @@ that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
 [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
 it, and why a restored one waits for somebody to say yes.
+[`docs/metrics.md`](docs/metrics.md) has the numbers the server gives to
+Prometheus, and the alarms worth having.
 [`docs/performance.md`](docs/performance.md) has what was
 measured.
