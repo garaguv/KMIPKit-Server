@@ -57,6 +57,51 @@ each, with its audit line, and nothing can be cut in between.
   destroys it: "look, then undo". The client asks again, and gets another
   object.
 
+### Which operations have these steps, and how many
+
+This table is made by a test, which runs each operation of the server against
+a backend that keeps *State* and *Description*: what has the most steps. A
+write is one change of the catalogue, and each commit is one more.
+
+<!-- steps: written by tests/cuts.rs -->
+| Operation | Its row | Writes | Calls to the backend |
+|---|---|---|---|
+| *Create* | `create` | 7 | `create_key` |
+| *Create*, born Active | `create` | 9 | `create_key`, `set_state` |
+| *Create Key Pair* | `create` | 8 | `create_key_pair` |
+| *Create Key Pair*, born Active | `create` | 10 | `create_key_pair`, `set_state` |
+| *Re-key* | `create` | 10 | `create_key` |
+| *Re-key*, of a key in use | `create` | 12 | `create_key`, `set_state` |
+| *Re-key Key Pair*, of a pair in use | `create` | 16 | `create_key_pair`, `set_state` |
+| *Register*, a key | `import` | 7 | `import_key` |
+| *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
+| *Import*, a key | `import` | 8 | `import_key` |
+| *Import*, a key that replaces another | `import`, `replace` | 12 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Import*, a public key that replaces a key | `replace` | 8 | `describe_key`, `set_state`, `destroy_key` |
+| *Destroy* | `destroy` | 8 | `destroy_key` |
+| *Obliterate* | `destroy` | 8 | `destroy_key` |
+| *Activate* | `state` | 8 | `set_state` |
+| *Revoke*, deactivates | `state` | 8 | `set_state` |
+| *Revoke*, a compromise | `state` | 7 | `set_state` |
+| *Add Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
+| *Modify Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
+| *Set Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
+| *Delete Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
+
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Create Credential*; *Create Group*; *Create User*.
+<!-- end of steps -->
+
+**Each of those writes and calls is cut by a test**, and those of the task
+that settles what is left: `server/kmipkit-server-core/tests/cuts.rs`. It
+counts the steps and does not name them, so an operation that gets another
+step has it cut too, and an operation of the server that is not in
+`tests/lab/asks.rs` fails it. A write is not saved, or is saved and nobody
+hears it, with the server going on or falling there; a call is refused, lost
+before or after the backend does it, or makes the plugin panic. Then the
+task passes, and no row is open, the backend has the keys and states the
+catalogue says, and what is there is what the client was told. The sections
+below say the same case by case.
+
 ## When something is cut
 
 Every row has a test in `server/kmipkit-server-core/tests/journal.rs`,

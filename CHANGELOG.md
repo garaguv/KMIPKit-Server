@@ -721,6 +721,19 @@ released yet.
   - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
     *Query* says it in *Build Level*.
   - `kmipkit-server status` has one more line, the last: the program and its version.
+- **Fuzzers, and a cut at every step of the journal** (decision 0066,
+  [`fuzz/README.md`](fuzz/README.md)).
+  - What a client, a plugin or a file may say is tried at random, in every pull
+    request and every night.
+  - Every operation that writes in the journal is cut at each of its writes and
+    calls by one test, which makes the table of
+    [`docs/journal.md`](docs/journal.md) and fails with an operation it does not
+    know.
+  - `kmipkit-server audit verify` said that the files fitted when a newer line
+    came before an older one and those between them were missing. It ends with 4
+    now, and says to name the files from the oldest to the newest.
+  - It compares very long lines before it has read many: a file made on purpose
+    could take gigabytes of memory.
 - **Users made with KMIP** (decision 0070): *Create Credential*, *Create Group* and
   *Create User*, of KMIP 3.0. **Off unless the configuration turns them on** for a
   client, with `kmip_users`. Only a user written in the file makes them; one that was

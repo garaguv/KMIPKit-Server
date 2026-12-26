@@ -77,6 +77,12 @@ impl Identity {
     }
 }
 
+/// The hash of a password that takes no time to check, and none to guess: for
+/// a laboratory that asks thousands of requests.
+pub fn cheap_hash(password: &str) -> super::PasswordHash {
+    super::PasswordHash::with(password, 1).expect("OpenSSL derives a key")
+}
+
 /// The door without a connection: what it answers a request of a client
 /// it has let in, with the limits of [`Limits::default`](super::Limits).
 pub struct Desk(super::request::Responder, super::Known);

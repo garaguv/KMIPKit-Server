@@ -30,7 +30,7 @@ a draft.
 |---|---:|---:|---:|
 | 2.0 | 59 | 40 | 19 |
 | 2.1 | 59 | 41 | 18 |
-| 3.0 | 68 | 42 | 26 |
+| 3.0 | 68 | 48 | 20 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -81,14 +81,8 @@ these that passed.
 | AKLC-M-3-30 | As AKLC-M-1-30 |
 | BL-M-13-30 | It registers a DSA key. The bridge takes private keys of RSA and of the curves (decision 0036) |
 | BL-M-14-30 | It registers an AES key and expects a *Protection Storage Mask* of *Software*. The key is in another server, and the bridge says *Off System* and no more (decision 0036) |
-| BL-M-15-30 | Users: it enters with the user name and password of an administrator and asks Create Credential (KMIP 3.0, section 6.1.9), of a password. The users of this server are written in its file, and the lab has none (decision 0062) |
-| BL-M-16-30 | Users: as BL-M-15-30, with the credential of a certificate (KMIP 3.0, section 6.1.9) |
-| BL-M-17-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password |
-| BL-M-18-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a certificate |
-| BL-M-19-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password and a certificate |
 | BL-M-2-30 | It undoes an *Activate* in a batch. The other server has the state, and KMIP has no operation that takes a key back to Pre-Active (decision 0024) |
 | BL-M-20-30 | The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020) |
-| BL-M-21-30 | Users: it enters as BL-M-15-30 and asks Create Group (KMIP 3.0, section 6.1.10) |
 | BL-M-4-30 | It registers a key with a *Protect Stop Date* or a *Deactivation Date*. This server is not able yet to take such a date to a backend that keeps the state of its keys, and says so with Feature Not Supported (decision 0037). An *Activation Date* that has come is taken |
 | BL-M-5-30 | It registers an *Opaque Object* with an *Activation Date*. Cosmian KMS 5.30.0 does not activate one: it answers Invalid Object Type to *Activate*, though the operation is for any managed object (KMIP 2.1, section 6.1.1). So the object is undone, and the client is refused (decision 0037) |
 | BL-M-7-30 | As BL-M-4-30 |
@@ -125,13 +119,13 @@ The reasons are those of the files in [`conformance/kmip/`](../conformance/kmip)
 | BL-M-12 | pass | pass | pass |
 | BL-M-13 | **fails** | **fails** | **fails** |
 | BL-M-14 | | | **fails** |
-| BL-M-15 | | | **fails** |
-| BL-M-16 | | | **fails** |
-| BL-M-17 | | | **fails** |
-| BL-M-18 | | | **fails** |
-| BL-M-19 | | | **fails** |
+| BL-M-15 | | | pass |
+| BL-M-16 | | | pass |
+| BL-M-17 | | | pass |
+| BL-M-18 | | | pass |
+| BL-M-19 | | | pass |
 | BL-M-20 | | | **fails** |
-| BL-M-21 | | | **fails** |
+| BL-M-21 | | | pass |
 
 **Symmetric Key Lifecycle Server**
 

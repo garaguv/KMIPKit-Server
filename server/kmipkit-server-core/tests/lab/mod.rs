@@ -13,6 +13,7 @@ pub use kmipkit::Version;
 pub use kmipkit::protocol::Identifier;
 pub use kmipkit::protocol::attributes::Attribute;
 pub use kmipkit::protocol::attributes::{Name, RevocationReason};
+pub use kmipkit::protocol::credential::Credential;
 pub use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 pub use kmipkit::protocol::objects::ManagedObject;
 pub use kmipkit::protocol::operations::{
@@ -35,13 +36,16 @@ pub use kmipkit_plugin::{
 };
 pub use kmipkit_plugin_fake::FakePlugin;
 
+pub mod asks;
 mod keeper;
 pub mod makings;
 pub mod other;
 pub use keeper::{Descriptions, Keeper};
 pub use kmipkit_server_core::core::{Core, Settings};
-pub use kmipkit_server_core::door::testing::Desk;
-pub use kmipkit_server_core::door::{Operations, Permissions, WrittenPermissions};
+pub use kmipkit_server_core::door::testing::{Desk, cheap_hash};
+pub use kmipkit_server_core::door::{
+    Clients, MAKE_USERS, Operations, Permissions, WrittenPermissions,
+};
 pub use kmipkit_server_core::gate::{Cut, Cuts, FailingBackend, Gate, Stop};
 pub use kmipkit_server_core::store::{
     FailingStore, JournalEnd, JournalKind, Object, Store, Transaction,
@@ -167,6 +171,10 @@ impl Lab {
         request: &RequestMessage,
         change: impl FnOnce(&mut ttlv::Ttlv),
     ) -> ResponseMessage {
+        let mut request = request.clone();
+        if client == MANAGER && request.header.credentials.is_empty() {
+            request.header.credentials.push(of_the_manager());
+        }
         let client = Client::new(client, [7; 32], "CN=a client", "CN=the authority");
         let mut message = request.encode().unwrap();
         change(&mut message);
@@ -459,8 +467,8 @@ impl Lab {
 
     /// The rows of a query whose columns are all texts.
     pub fn texts(&self, sql: &str) -> Vec<Vec<Option<String>>> {
-        let mut client = self.catalogue.client();
-        let rows = client.query(sql, &[]).unwrap();
+        let rows = self.catalogue.look(|client| client.query(sql, &[]));
+        let rows = rows.unwrap();
         rows.iter()
             .map(|row| {
                 (0..row.len())
@@ -522,7 +530,8 @@ impl Lab {
             "UPDATE journal SET due_at = due_at - interval '{seconds} seconds', \
              opened_at = opened_at - interval '{seconds} seconds' WHERE phase = 'open'"
         );
-        self.catalogue.client().batch_execute(&sql).unwrap();
+        let moved = self.catalogue.look(|client| client.batch_execute(&sql));
+        moved.unwrap();
     }
 
     /// One pass of the task, when the rows that are open have come due.
@@ -531,10 +540,9 @@ impl Lab {
         self.core.pass();
     }
 
-    /// The end of every test: the catalogue and the backend are back, the
-    /// task has all the passes and the time it wants, and then no row is
-    /// open and the keys of the backend are those of the objects.
-    pub fn settled(&self) {
+    /// The catalogue and the backend are back, the task has all the passes
+    /// and the time it wants, and then no row is open.
+    pub fn ended(&self) {
         self.store.fail_at(0);
         self.store.away(false);
         for _ in 0..4 {
@@ -546,6 +554,12 @@ impl Lab {
             "{:?}",
             self.rows()
         );
+    }
+
+    /// The end of every test: no row is open, and the keys of the backend
+    /// are those of the objects.
+    pub fn settled(&self) {
+        self.ended();
         let labels = "SELECT coalesce(key_label, id) FROM objects WHERE key_ref IS NOT NULL";
         let mut of_objects: Vec<_> = self.texts(labels).into_iter().flatten().collect();
         of_objects.sort();
@@ -590,6 +604,19 @@ fn opened(plugin: &dyn Plugin, descriptions: Option<&Descriptions>) -> Arc<dyn B
     }
 }
 
+/// The client whose users are made by KMIP, and its user of the file, which a
+/// request of it gives unless it says another.
+pub const MANAGER: &str = "manager";
+/// The group whose users may do all it may but make others.
+pub const MAKERS: &str = "makers";
+
+pub fn of_the_manager() -> Credential {
+    Credential::UsernameAndPassword {
+        username: "admin".to_owned(),
+        password: Some("password".into()),
+    }
+}
+
 pub fn started(
     catalogue: &TestCatalogue,
     backend: Arc<dyn Backend>,
@@ -626,8 +653,22 @@ pub fn started_on(
     permissions.allow("reader", vec![Operation::Query]);
     // One that may replace nothing that is not destroyed.
     let but_destroy = |operation: &Operation| *operation != Operation::Destroy;
-    permissions.allow("importer", all.into_iter().filter(but_destroy).collect());
-    let desk = Desk::new(Box::new(permissions), Box::new(Arc::clone(&core)));
+    permissions.allow(
+        "importer",
+        all.iter().copied().filter(but_destroy).collect(),
+    );
+    // One whose user of the file makes others (decision 0070).
+    permissions.allow(MANAGER, all.clone());
+    let mut clients = Clients::default();
+    let user = clients.add_user(MANAGER, "admin", cheap_hash("password"));
+    user.unwrap();
+    let made: Vec<_> = all
+        .iter()
+        .copied()
+        .filter(|one| !MAKE_USERS.contains(one))
+        .collect();
+    clients.allow_made_users(MANAGER, vec![(MAKERS.to_owned(), made)]);
+    let desk = Desk::with_users(clients, Box::new(permissions), Box::new(Arc::clone(&core)));
     (store, cuts, core, desk)
 }
 

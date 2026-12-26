@@ -78,23 +78,46 @@ pub struct FailingBackend {
 }
 
 /// The cuts a [`FailingBackend`] has been told, to tell it more while the
-/// server holds it.
+/// server holds it, and the calls it was made.
 #[derive(Clone, Default)]
-pub struct Cuts(Arc<Mutex<Vec<(&'static str, Cut)>>>);
+pub struct Cuts(Arc<Mutex<Told>>);
+
+#[derive(Default)]
+struct Told {
+    cuts: Vec<(&'static str, Cut)>,
+    calls: Vec<&'static str>,
+}
 
 impl Cuts {
     /// Cuts the next call of this name, such as `"create_key"`. Told
     /// twice, the next two.
     pub fn next(&self, call: &'static str, cut: Cut) {
-        self.lock().push((call, cut));
+        self.lock().cuts.push((call, cut));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(&'static str, Cut)>> {
+    /// Forgets the cuts that no call has come for.
+    pub fn forget(&self) {
+        self.lock().cuts.clear();
+    }
+
+    /// The calls the server has made since this was last asked, but for
+    /// `health`, in their order: the steps there are to cut.
+    pub fn calls(&self) -> Vec<&'static str> {
+        std::mem::take(&mut self.lock().calls)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Told> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The cut of a call that has arrived.
+    fn arrived(&self, call: &'static str) -> Option<Cut> {
+        self.lock().calls.push(call);
+        self.take(call)
+    }
+
     fn take(&self, call: &str) -> Option<Cut> {
-        let mut cuts = self.lock();
+        let cuts = &mut self.lock().cuts;
         let at = cuts.iter().position(|(name, _)| *name == call)?;
         Some(cuts.remove(at).1)
     }
@@ -120,7 +143,7 @@ impl FailingBackend {
         call: &'static str,
         work: impl FnOnce() -> Result<T, BackendError>,
     ) -> Result<T, BackendError> {
-        self.cut_as(self.cuts.take(call), call, work)
+        self.cut_as(self.cuts.arrived(call), call, work)
     }
 
     fn cut_as<T>(
@@ -192,7 +215,7 @@ impl Backend for FailingBackend {
     }
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
-        match self.cuts.take("create_key") {
+        match self.cuts.arrived("create_key") {
             Some(Cut::Late(after)) => {
                 let (inner, req, request) = (Arc::clone(&self.inner), req.clone(), ctx.request);
                 std::thread::spawn(move || {
@@ -252,7 +275,7 @@ impl Backend for FailingBackend {
     }
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
-        let cut = self.cuts.take("create_key_pair");
+        let cut = self.cuts.arrived("create_key_pair");
         let silent = matches!(cut, Some(Cut::NoPublicKey));
         let mut created = Self::apply(cut, || self.inner.create_key_pair(ctx, req))?;
         if silent {

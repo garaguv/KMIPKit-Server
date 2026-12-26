@@ -30,7 +30,7 @@ a draft.
 |---|---:|---:|---:|
 | 2.0 | 59 | 27 | 32 |
 | 2.1 | 59 | 28 | 31 |
-| 3.0 | 68 | 28 | 40 |
+| 3.0 | 68 | 34 | 34 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -109,13 +109,7 @@ these that passed.
 | BL-M-11-30 | It registers a private key to encrypt with, of RSA of 1024 bits: as BL-M-7-30, with `CKA_ENCRYPT` |
 | BL-M-13-30 | It registers a DSA key of 512 bits, which the plugin does not keep (decision 0035) |
 | BL-M-14-30 | As BL-M-1-30 |
-| BL-M-15-30 | Users: it enters with the user name and password of an administrator and asks Create Credential (KMIP 3.0, section 6.1.9), of a password. The users of this server are written in its file, and the lab has none (decision 0062) |
-| BL-M-16-30 | Users: as BL-M-15-30, with the credential of a certificate (KMIP 3.0, section 6.1.9) |
-| BL-M-17-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password |
-| BL-M-18-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a certificate |
-| BL-M-19-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password and a certificate |
 | BL-M-20-30 | The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020) |
-| BL-M-21-30 | Users: it enters as BL-M-15-30 and asks Create Group (KMIP 3.0, section 6.1.10) |
 | BL-M-3-30 | As BL-M-1-30 |
 | BL-M-4-30 | It registers a password. The plugin keeps keys, and a token has nothing to do with a password but to give it back, which it does not (decision 0035) |
 | BL-M-5-30 | It registers an opaque object: as BL-M-4-30 |
@@ -165,13 +159,13 @@ The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkc
 | BL-M-12 | pass | pass | pass |
 | BL-M-13 | **fails** | **fails** | **fails** |
 | BL-M-14 | | | **fails** |
-| BL-M-15 | | | **fails** |
-| BL-M-16 | | | **fails** |
-| BL-M-17 | | | **fails** |
-| BL-M-18 | | | **fails** |
-| BL-M-19 | | | **fails** |
+| BL-M-15 | | | pass |
+| BL-M-16 | | | pass |
+| BL-M-17 | | | pass |
+| BL-M-18 | | | pass |
+| BL-M-19 | | | pass |
 | BL-M-20 | | | **fails** |
-| BL-M-21 | | | **fails** |
+| BL-M-21 | | | pass |
 
 **Symmetric Key Lifecycle Server**
 
