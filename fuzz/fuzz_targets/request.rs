@@ -40,16 +40,14 @@ impl Server {
         Server { lab, slots, before }
     }
 
+    /// Whether the objects a request may name are as they were, and there are
+    /// few of those that others left.
     fn is_as_new(&self) -> bool {
         let objects = self.lab.objects();
-        let there = |id: &String| objects.iter().any(|(there, ..)| there == id);
-        objects.len() == self.slots.len()
-            && self.slots.iter().all(there)
-            && self
-                .slots
-                .iter()
-                .map(|id| self.lab.stored(id))
-                .eq(self.before.iter().cloned())
+        let as_it_was = |(id, before): (&String, &Object)| {
+            objects.iter().any(|(there, ..)| there == id) && self.lab.stored(id) == *before
+        };
+        objects.len() < 40 && self.slots.iter().zip(&self.before).all(as_it_was)
     }
 }
 
