@@ -1212,6 +1212,84 @@ fn the_catalogue_is_compared_with_the_backend_when_asked_and_now_and_then() {
     assert_eq!(run("compare").0, Some(4), "nobody to ask");
 }
 
+/// The whole of docs/backup.md: a copy, what is done after it, the loss, the
+/// restore in another database, the comparison and the yes.
+#[test]
+fn a_catalogue_is_copied_lost_restored_compared_and_accepted() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let more = "status_socket: s\naudit:\n  send_to: audit.jsonl\n";
+    let configuration = folder.served(&catalogue) + more;
+    let ask = |words: &[&str], path: &str| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
+        let output = program.args(words).arg(folder.path.join(path));
+        let output = output.output().unwrap();
+        let said = [output.stdout, output.stderr].concat();
+        (output.status.code(), String::from_utf8(said).unwrap())
+    };
+    let create = |client: &mut Client| {
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT);
+        key.send().map(|key| key.unique_identifier)
+    };
+    let (server, said, mut log, port) = folder.start(&configuration);
+    let mut client = connect(&folder, port);
+    let before = create(&mut client).unwrap();
+    let copy = catalogue.copy();
+    let after = create(&mut client).unwrap();
+    let (code, text) = ask(&["restored", "accept"], "s");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("was not restored"), "{text}");
+    stop(server, said, &mut log);
+
+    let restored = catalogue.elsewhere();
+    restored.restore(&copy);
+    // What was sent out stays as it was, and what comes goes apart.
+    std::fs::rename(
+        folder.path.join("audit.jsonl"),
+        folder.path.join("old.jsonl"),
+    )
+    .unwrap();
+    let configuration = folder.served(&restored) + more;
+    let without = configuration.replace("status_socket: s\n", "");
+    let refused = does_not_start(&folder, &without);
+    assert!(refused.contains("status_socket"), "{refused}");
+    let (server, said, mut log, port) = folder.start(&configuration);
+    assert!(log.contains("ERROR THE CATALOGUE WAS RESTORED"), "{log}");
+    let mut client = connect(&folder, port);
+    create(&mut client).unwrap_err();
+    let (code, text) = ask(&["status"], "s");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("\ncannot serve: the catalogue was restored"),
+        "{text}"
+    );
+    let (code, text) = ask(&["restored", "accept"], "s");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("kmipkit-server compare"), "{text}");
+    assert_eq!(ask(&["compare"], "s").0, Some(0));
+    let (code, text) = ask(&["restored", "accept"], "s");
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(ask(&["status"], "s").0, Some(0));
+
+    // The key of the copy is there; the one made since is of nobody.
+    client.get(before).send().unwrap();
+    client.get(after).send().unwrap_err();
+    create(&mut client).unwrap();
+    stop(server, said, &mut log);
+    let (code, text) = audit_verify(&folder, &configuration, &["audit.jsonl"]);
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = audit_verify(&folder, &configuration, &["old.jsonl"]);
+    assert_eq!(code, Some(3), "{text}");
+    assert!(text.contains("says that a copy was restored"), "{text}");
+
+    // And a copy that nothing shows is one if somebody says it.
+    let (code, text) = ask(&["restored"], "server.yaml");
+    assert_eq!(code, Some(0), "{text}");
+    let (server, said, mut log, _) = folder.start(&configuration);
+    assert!(log.contains("whoever restored it said so"), "{log}");
+    stop(server, said, &mut log);
+}
+
 #[test]
 fn the_socket_of_the_status_takes_nothing_that_is_there() {
     let (folder, catalogue) = (Folder::new(), TestCatalogue::new());

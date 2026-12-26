@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use kmipkit_server_core::core::restored::RESTORE;
 use kmipkit_server_core::store::chain::{self, Chained, Unverified, microseconds};
 use kmipkit_server_core::store::{Store, StoreError};
 use kmipkit_server_postgres::PgStore;
@@ -329,9 +330,31 @@ fn same(store: &dyn Store, piece: &mut Vec<(u64, Value)>) -> Result<(), Unverifi
             },
             _ => "was sent out and is not in the catalogue",
         };
-        return Err(Unverified::Broken(format!("line {place} {why}")));
+        let restored = restored_after(store, place)?;
+        return Err(Unverified::Broken(format!("line {place} {why}{restored}")));
     }
     Ok(())
+}
+
+/// What the catalogue says of a copy that was restored, if a line from this
+/// place on does: it may be why the lines that were sent out are not there.
+fn restored_after(store: &dyn Store, place: u64) -> Result<String, Unverified> {
+    let mut after = (place - 1, i64::MAX);
+    loop {
+        let lines = store.audit_chained(after, PIECE)?;
+        let Some(last) = lines.last() else {
+            return Ok(String::new());
+        };
+        after = (last.place, last.number);
+        let restore = |line: &&Chained| line.audited.line.operation == RESTORE;
+        if let Some(line) = lines.iter().find(restore) {
+            return Ok(format!(
+                ". Line {} of the catalogue says that a copy was restored: it explains this if \
+                 the copy was made before line {place}, and nobody can tell from here",
+                line.place
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

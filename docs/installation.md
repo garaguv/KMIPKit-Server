@@ -310,6 +310,11 @@ The continuous integration installs the units and tries this.
 [`configuration.md`](configuration.md#a-plugin-in-another-process) has what
 the server checks of the plugin, and what happens when it is down.
 
+### Before it holds anything
+
+Make a copy of the catalogue and restore it, once, as
+[`backup.md`](backup.md#rehearse-it) says.
+
 ## What it does
 
 [`conformance.md`](conformance.md) has what it was tried with and what does

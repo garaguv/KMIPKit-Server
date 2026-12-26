@@ -6,6 +6,8 @@
 //! says what to do: a test that is skipped in silence proves nothing.
 
 use std::hash::{BuildHasher, Hasher};
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 use kmipkit_server_core::store::StoreError;
 use postgres::config::Host;
@@ -16,10 +18,46 @@ use crate::{PgStore, PostgresConfig};
 /// connection URL, as `scripts/test-postgres.sh start` prints it.
 pub const VARIABLE: &str = "KMIPKIT_SERVER_TEST_POSTGRES";
 
+/// The variable that says how to run the programs of that PostgreSQL
+/// (`pg_dump`, `pg_restore`), which are beside it: what goes before their name.
+pub const TOOLS: &str = "KMIPKIT_SERVER_TEST_POSTGRES_TOOLS";
+
 /// An empty catalogue for one test: a schema with a name of its own, which
 /// is removed when this is dropped. Tests can run at once.
 pub struct TestCatalogue {
     config: PostgresConfig,
+    /// The database it is in, if it was made for it.
+    database: Option<String>,
+}
+
+fn random_name() -> String {
+    // Random enough for two tests, or two runs, never to share one.
+    let random = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    format!("t_{random:016x}")
+}
+
+/// Runs a program of PostgreSQL, with `input`, as whoever administers it does.
+fn tool(config: &PostgresConfig, arguments: &[&str], input: &[u8]) -> Output {
+    let tools = std::env::var(TOOLS).unwrap_or_else(|_| {
+        panic!(
+            "{TOOLS} is not set: these tests run pg_dump and pg_restore. \
+             scripts/test-postgres.sh start sets it (docs/catalogue.md, \"Running the tests\")"
+        )
+    });
+    let mut words = tools.split_whitespace().chain(arguments.iter().copied());
+    let mut program = Command::new(words.next().expect("a program"));
+    program.args(words).args(["--username", &config.user]);
+    program.args(["--dbname", &config.database]);
+    let program = program.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut running = program.stderr(Stdio::piped()).spawn().expect("it runs");
+    let mut stdin = running.stdin.take().expect("its input");
+    // It may end before it reads it whole.
+    std::thread::scope(|scope| {
+        scope.spawn(move || stdin.write_all(input).ok());
+        running.wait_with_output().expect("it ends")
+    })
 }
 
 impl TestCatalogue {
@@ -34,12 +72,53 @@ impl TestCatalogue {
             Ok(config) => config,
             Err(what_to_do) => panic!("{what_to_do}"),
         };
-        // Random enough for two tests, or two runs, never to share one.
-        let random = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish();
-        config.schema = format!("t_{random:016x}");
-        TestCatalogue { config }
+        config.schema = random_name();
+        TestCatalogue {
+            config,
+            database: None,
+        }
+    }
+
+    /// The place for a copy of this one: the same schema, which is not there,
+    /// in a new database.
+    pub fn elsewhere(&self) -> TestCatalogue {
+        let mut config = self.config.clone();
+        config.database = random_name();
+        let made = format!("CREATE DATABASE \"{}\"", config.database);
+        self.client().batch_execute(&made).expect("a database");
+        TestCatalogue {
+            database: Some(config.database.clone()),
+            config,
+        }
+    }
+
+    /// A copy, made as docs/backup.md says.
+    pub fn copy(&self) -> Vec<u8> {
+        let schema = format!("--schema={}", self.config.schema);
+        let made = tool(&self.config, &["pg_dump", "--format=custom", &schema], &[]);
+        let said = String::from_utf8_lossy(&made.stderr);
+        assert!(made.status.success(), "{said}");
+        made.stdout
+    }
+
+    /// Whether `pg_restore` restores a copy here with these options.
+    pub fn restores(&self, copy: &[u8], options: &[&str]) -> bool {
+        let arguments = [&["pg_restore"], options].concat();
+        tool(&self.config, &arguments, copy).status.success()
+    }
+
+    /// Puts a copy in the place of what there is, as docs/backup.md says.
+    pub fn restore(&self, copy: &[u8]) {
+        self.lose();
+        let options = ["--single-transaction", "--exit-on-error"];
+        assert!(self.restores(copy, &options), "it is restored");
+    }
+
+    /// Loses the catalogue.
+    pub fn lose(&self) {
+        let schema = &self.config.schema;
+        let lost = format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE");
+        self.client().batch_execute(&lost).expect("it is dropped");
     }
 
     /// The settings of this catalogue.
@@ -67,6 +146,14 @@ impl Drop for TestCatalogue {
                 "DROP SCHEMA IF EXISTS \"{}\" CASCADE",
                 self.config.schema
             ));
+        }
+        let Some(database) = &self.database else {
+            return;
+        };
+        if let Ok(config) = settings(std::env::var(VARIABLE).ok().as_deref())
+            && let Ok(mut client) = client(&config)
+        {
+            let _ = client.batch_execute(&format!("DROP DATABASE \"{database}\" WITH (FORCE)"));
         }
     }
 }

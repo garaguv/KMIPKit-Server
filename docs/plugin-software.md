@@ -18,7 +18,8 @@ into it.
   the catalogue made before still holds the key, encrypted, and the master
   key still opens it. The one way to take destroyed keys out of old
   backups is to [replace the master key](#replacing-the-master-key) and
-  destroy the old file.
+  destroy the old file. **A copy that is restored has them again**, and
+  nothing shows it ([`backup.md`](backup.md#what-the-comparison-says-now)).
 - **Who can write the catalogue can make the server use a key for them.**
   The seal ties a key to the identifier of its object, and to nothing
   else: not to its owner, its state or its usage mask, which are in the

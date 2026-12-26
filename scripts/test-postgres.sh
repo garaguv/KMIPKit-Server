@@ -71,6 +71,8 @@ start)
     done
 
     echo "export KMIPKIT_SERVER_TEST_POSTGRES='postgresql://kmipkit:$password@127.0.0.1:$port/kmipkit'"
+    # For the tests that copy a catalogue and restore it.
+    echo "export KMIPKIT_SERVER_TEST_POSTGRES_TOOLS='docker exec --interactive $name'"
     ;;
 stop)
     remove

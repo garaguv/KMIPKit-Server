@@ -264,6 +264,19 @@ impl Core {
         stop: &dyn Fn() -> bool,
         tell: &mut dyn FnMut(&Difference),
     ) -> Result<Compared, String> {
+        let held = self.held();
+        let ended = self.compare_all(stop, tell)?;
+        if let Some(why) = &held {
+            self.compared_while_held(why);
+        }
+        Ok(ended)
+    }
+
+    fn compare_all(
+        &self,
+        stop: &dyn Fn() -> bool,
+        tell: &mut dyn FnMut(&Difference),
+    ) -> Result<Compared, String> {
         let mut compared = Compared::default();
         let mut after = None;
         loop {
@@ -370,9 +383,11 @@ impl Core {
     /// The object and the reference of its key, if it has one and no
     /// operation is open on it.
     fn at_rest(&self, id: &ObjectId) -> Result<Option<(Stored, KeyRef)>, String> {
+        // What a copy has open nobody is changing: it ended long ago.
+        let held = self.held().is_some();
         let read = self.transact(|tx| match tx.journal_open_on(TENANT, id)? {
-            Some(_) => Ok(None),
-            None => tx.object(TENANT, id),
+            Some(_) if !held => Ok(None),
+            _ => tx.object(TENANT, id),
         });
         let stored = read.map_err(catalogue)?;
         Ok(stored.and_then(|stored| {
@@ -497,7 +512,8 @@ impl Core {
             let Some((stored, open)) = looked else {
                 continue;
             };
-            if open && labelled {
+            // What a copy has open nobody is changing: it ended long ago.
+            if open && labelled && self.held().is_none() {
                 return Ok(Whose::Changing);
             }
             let Some(object) = stored.map(|stored| stored.object) else {
@@ -583,7 +599,8 @@ impl Core {
     pub fn watch(&self, stop: &AtomicBool) {
         let mut next = Instant::now();
         while !stop.load(Ordering::SeqCst) {
-            if self.gate.is_open() {
+            // It notes what it finds, and in a copy that is held nothing is.
+            if self.gate.is_open() && self.held().is_none() {
                 self.confirm(stop);
                 if Instant::now() >= next {
                     next = match self.compare_now(stop) {

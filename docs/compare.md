@@ -87,6 +87,13 @@ The server says it and changes nothing, because it does not know who is right.
   keeps to it, and the backend is not told. What is said is a key that was made
   never to leave and that the backend would give.
 
+## After a copy of the catalogue is restored
+
+The server performs nothing until you compare and accept it, and what the lines
+mean then is in [`backup.md`](backup.md#what-the-comparison-says-now). Meanwhile
+an object with an operation open in the journal is compared too: nobody is
+changing it.
+
 ## What it does not see
 
 - **Another key in the place of the first**, with the same algorithm and length:

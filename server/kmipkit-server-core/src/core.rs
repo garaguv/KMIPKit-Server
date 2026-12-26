@@ -36,6 +36,7 @@ mod material;
 mod operations;
 mod pairs;
 mod rekey;
+pub mod restored;
 mod signing;
 mod states;
 mod trail;
@@ -171,6 +172,8 @@ pub struct Core {
     watched: Mutex<compare::Watched>,
     /// When the audit trail was last sent out.
     audit_sent: Mutex<Instant>,
+    /// Whether the catalogue was restored from a copy.
+    held: Mutex<restored::Held>,
 }
 
 impl Core {
@@ -237,7 +240,7 @@ impl Core {
             true => Health::Down("it was down when the server started".to_owned()),
             false => Health::Ok,
         };
-        Core {
+        let core = Core {
             store,
             gate,
             settings,
@@ -248,7 +251,14 @@ impl Core {
             health: Mutex::new((Instant::now(), health)),
             watched: Mutex::default(),
             audit_sent: Mutex::new(Instant::now()),
+            held: Mutex::default(),
+        };
+        // Before anybody asks for anything. If the catalogue does not say, it is
+        // held until a pass is told.
+        if let Err(error) = core.look_whether_restored() {
+            core.hold_unasked(&error);
         }
+        core
     }
 
     /// Told by the task that sends the audit trail out, each time it did.
@@ -558,6 +568,11 @@ impl Operations for Core {
     fn perform(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
         if self.audit_is_stuck() {
             let why = "the audit trail is not being sent out, so nothing is performed";
+            return self.refuse(call, Refusal::new(ResultReason::GeneralFailure, why));
+        }
+        if self.held().is_some() {
+            let why = "the catalogue was restored from a copy, and nothing is performed until \
+                       the administrator of the server accepts it";
             return self.refuse(call, Refusal::new(ResultReason::GeneralFailure, why));
         }
         match call.item.operation.known() {

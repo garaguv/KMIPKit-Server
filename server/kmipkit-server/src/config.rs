@@ -289,6 +289,9 @@ fn catalogue(file: &mut Section, folder: &Path) -> Result<PostgresConfig, String
     if let Some(connections) = section.number("idle_connections", 1024)? {
         catalogue.idle_connections = connections as usize;
     }
+    if let Some(it_is) = section.flag("new_timeline_is_a_restore")? {
+        catalogue.new_timeline_is_a_restore = it_is;
+    }
     section.end()?;
     let checked = catalogue.check();
     checked.map_err(|error| format!("catalogue: {error}"))?;

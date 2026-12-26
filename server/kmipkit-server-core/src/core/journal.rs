@@ -794,6 +794,15 @@ impl Core {
     /// The same, but once `stop` is set it begins no other row: a call to
     /// the backend may take as long as a server that stops has.
     pub(super) fn settle_until(&self, stop: &AtomicBool) -> bool {
+        // The rows of a copy are of another time: they are never settled.
+        match self.look_whether_restored() {
+            Ok(false) => {}
+            Ok(true) => return true,
+            Err(error) => {
+                log::warn!("nobody knows whether the catalogue was restored: {error}");
+                return false;
+            }
+        }
         let read = || {
             let due = self.transact(|tx| tx.journal_due_all_tenants(PAGE));
             due.inspect_err(|error| log::warn!("the journal cannot be read: {error}"))
@@ -1207,7 +1216,7 @@ pub(super) fn own_request() -> RequestId {
 }
 
 /// A line of the audit trail written by the task: no client.
-fn own_line(request: RequestId, entry: &JournalEntry, outcome: &str) -> AuditLine {
+pub(super) fn own_line(request: RequestId, entry: &JournalEntry, outcome: &str) -> AuditLine {
     AuditLine {
         request,
         client: None,

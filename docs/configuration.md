@@ -122,6 +122,7 @@ catalogue:
   connect_timeout_seconds: 10
   statement_timeout_seconds: 30
   idle_connections: 4
+  new_timeline_is_a_restore: true
 
 plugin:
   name: software
@@ -447,6 +448,7 @@ The server opens it before the plugin, and does not start without it.
 | `connect_timeout_seconds` | 10 | How long connecting may take |
 | `statement_timeout_seconds` | 30 | How long PostgreSQL may take for one statement. Then PostgreSQL cancels it: nothing of the change is saved, and the client is answered *General Failure*. It is of each statement, and a request has several. A commit has no limit, nor do the changes of the schema when the server starts |
 | `idle_connections` | 4 | How many connections stay open when nobody uses them. With more requests at once than this, the server opens a connection for each of the rest and is slower ([`performance.md`](performance.md)) |
+| `new_timeline_is_a_restore` | `true` | Whether a PostgreSQL that began a new timeline is taken as one that went back to a copy: the server then performs nothing until somebody accepts it. A standby that takes over begins one too. `false` only if the standby lacks nothing, because its replication is synchronous ([`backup.md`](backup.md#a-standby-that-takes-over)) |
 
 **Set `idle_connections` to how many requests you expect at once.** With 16
 clients at once, on one laptop, the server gave 1132 keys a second with the
@@ -674,7 +676,7 @@ server stamps it.
   its fingerprint, and one that is closed because the clients are others; and what
   the catalogue and the backend do not say alike.
 - `error`: a file that could not be read again, a backend that is down, a catalogue that fails in the middle
-  of an operation, an audit trail that cannot be chained or sent out, a key that may have been left in a backend with
+  of an operation, an audit trail that cannot be chained or sent out, a catalogue that was restored from a copy, a key that may have been left in a backend with
   nobody knowing, and the keys a backend no longer has.
 - `debug`: each connection and each request, with its *Server Correlation
   Value* and the *Client Correlation Value* of the client. With a plugin in
@@ -749,8 +751,9 @@ comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 
 ```
 
 - The second line is `can serve`, or `cannot serve: ` and why: PostgreSQL does not
-  answer, or the audit trail has not been sent out for
-  `audit.refuse_after_seconds`.
+  answer, the audit trail has not been sent out for
+  `audit.refuse_after_seconds`, or the catalogue was restored from a copy and
+  nobody has accepted it ([`backup.md`](backup.md)).
 - The third is `nothing is degraded`, or `degraded: ` and why. A server that is
   degraded goes on serving. An audit trail that cannot be chained or sent out is
   there, and so are a backend that is down and a key that it no longer has.

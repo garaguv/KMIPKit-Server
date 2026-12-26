@@ -54,6 +54,7 @@ macro_rules! store_battery {
             a_catalogue_belongs_to_one_plugin,
             opened_at_once_it_is_made_once,
             the_objects_with_a_key_come_in_pages_and_their_keys_are_known,
+            a_catalogue_that_stayed_in_its_place_was_not_restored,
         );
     };
     (@tests $with_catalogue:path: $($check:ident,)*) => {
@@ -1718,4 +1719,22 @@ pub fn the_objects_with_a_key_come_in_pages_and_their_keys_are_known(open: &Open
         Ok(())
     })
     .expect("looked");
+}
+
+/// And there is nothing to accept: what it has open stays open.
+pub fn a_catalogue_that_stayed_in_its_place_was_not_restored(open: &Opener<'_>) {
+    drop(open(PLUGIN).expect("open"));
+    let store = open(PLUGIN).expect("open again");
+    assert_eq!(store.restored(), Ok(None));
+    let mut transaction = store.begin().expect("a transaction");
+    let row = transaction.journal_open(TENANT, &id("a"), None, JournalKind::Create, Duration::ZERO);
+    row.expect("a row");
+    transaction.commit().expect("saved");
+    let mut transaction = store.begin().expect("a transaction");
+    let accepted = transaction.accept_restored("a note");
+    assert_eq!(accepted, Err(StoreError::NotFound));
+    assert_eq!(transaction.commit(), Err(StoreError::Aborted));
+    let mut transaction = store.begin().expect("a transaction");
+    let due = transaction.journal_due_all_tenants(10).expect("the rows");
+    assert_eq!(due.len(), 1);
 }

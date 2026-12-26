@@ -751,7 +751,8 @@ fn cutting_the_commit(to: (String, u16), cut: usize) -> u16 {
                 let mut bytes = [0; 65536];
                 while let Ok(read @ 1..) = client.read(&mut bytes) {
                     server.write_all(&bytes[..read]).unwrap();
-                    if bytes[..read].windows(6).any(|word| word == b"COMMIT")
+                    // Whole: a transaction may begin as `READ COMMITTED`.
+                    if bytes[..read].windows(7).any(|word| word == b"COMMIT\0")
                         && commits.fetch_add(1, Ordering::SeqCst) + 1 == cut
                     {
                         break;
@@ -773,11 +774,12 @@ fn landing_late(statement_timeout: Duration) -> Lab {
                 CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON objects \
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()";
     lab.catalogue.client().batch_execute(slow).unwrap();
-    // The first commit of the server is that of the intention, and the
-    // second that of the object.
+    // The first commit of the server is that of its look at whether the
+    // catalogue was restored, the second that of the intention, and the third
+    // that of the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 2);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 3);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);
