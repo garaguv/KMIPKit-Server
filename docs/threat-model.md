@@ -136,9 +136,9 @@ A backup, a replica, a disk that was thrown away.
 
 | What is stopped, of a plugin in a process of its own | Where | Test |
 |---|---|---|
-| Reading the memory of the server, which has the keys of its TLS and its passwords: it is another user | [`socket.rs`](../server/kmipkit-server-grpc/src/socket.rs) | `a_process_of_another_user_is_not_the_plugin` |
+| Reading the memory and the files of the server, if its user is another: the kernel says who it is each time the server connects, and the log warns if it is the same | [`socket.rs`](../server/kmipkit-server-grpc/src/socket.rs) | `a_process_of_another_user_is_not_the_plugin` |
 | Stopping the server: a call that hangs is cut, and an answer that is too large or has no sense is an error | [`channel.rs`](../server/kmipkit-server-grpc/src/channel.rs), [`checked.rs`](../contract/kmipkit-plugin/src/checked.rs) | `a_plugin_that_hangs_is_cut_at_the_deadline`, `an_answer_that_is_not_one_is_not_believed`, `an_answer_too_large_is_an_internal_error` |
-| Writing in the audit trail or to a client what it wants to say: its words go to the log alone, in one line | [`journal.rs`](../server/kmipkit-server-core/src/core/journal.rs) | `what_a_backend_says_is_not_in_the_audit_trail` |
+| Writing in the audit trail or to a client what it wants to say: its words go to the log and to the status, in one line | [`journal.rs`](../server/kmipkit-server-core/src/core/journal.rs) | `what_a_backend_says_is_not_in_the_audit_trail` |
 
 **What is not stopped:**
 
