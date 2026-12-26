@@ -129,6 +129,10 @@ fn no_operation_says_or_does_anything_to_the_object_of_another() {
         // Below, and in `tests/import.rs`.
         Operation::Import,
         Operation::Locate,
+        // A user has links: `tests/users.rs`.
+        Operation::CreateCredential,
+        Operation::CreateGroup,
+        Operation::CreateUser,
     ]);
     for operation in lab.core.list() {
         assert!(tried.contains(operation), "{operation:?} is not tried");

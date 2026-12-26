@@ -335,6 +335,25 @@ fn only_a_user_of_the_file_makes_users_and_only_where_it_is_on() {
         assert_eq!(answer_of(&next, 0).map(drop), missing);
     }
     assert_eq!(house.system(ADMIN).unwrap(), made);
+    // A link to what another client made says what one to nothing does.
+    let next = |item| house.send("next", None, ADMIN, RequestMessage::new(V, vec![item]));
+    let theirs = answer_of(&next(password_item("the password of next")), 0).unwrap();
+    let theirs = credential_of(&id_of(&theirs));
+    for id in &made {
+        for (kind, own) in [
+            (credential_of as fn(&str) -> Attribute, None),
+            (in_group, Some(theirs.clone())),
+        ] {
+            let user = |id: &str| {
+                let links: Vec<_> = own.clone().into_iter().chain([kind(id)]).collect();
+                next(user_item("theirs", &links)).batch_items
+            };
+            let answer = user(id);
+            assert_eq!(answer, user("no such object"));
+            let refused = Some(ResultReason::InvalidAttributeValue.into());
+            assert_eq!(answer[0].result_reason, refused);
+        }
+    }
 
     // Query says it to the client that may have them, in the version that has
     // the operations.
