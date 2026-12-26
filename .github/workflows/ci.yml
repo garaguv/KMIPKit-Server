@@ -51,6 +51,7 @@ jobs:
           eval "$(scripts/test-postgres.sh start)"
           echo "::add-mask::$KMIPKIT_SERVER_TEST_POSTGRES"
           echo "KMIPKIT_SERVER_TEST_POSTGRES=$KMIPKIT_SERVER_TEST_POSTGRES" >> "$GITHUB_ENV"
+          echo "KMIPKIT_SERVER_TEST_POSTGRES_TOOLS=$KMIPKIT_SERVER_TEST_POSTGRES_TOOLS" >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --locked
       - name: The log of PostgreSQL
@@ -194,7 +195,7 @@ jobs:
           clients: []
           catalogue:
             host: 127.0.0.1
-            port: 55432
+            port: 15432
             database: kmipkit
             user: kmipkit
             password_file: postgres-password
@@ -396,7 +397,7 @@ jobs:
             address: 127.0.0.1:5697
           catalogue:
             host: 127.0.0.1
-            port: 55432
+            port: 15432
             database: kmipkit
             user: kmipkit
             password_file: postgres-password
@@ -503,7 +504,7 @@ jobs:
             address: 127.0.0.1:5696
           catalogue:
             host: 127.0.0.1
-            port: 55432
+            port: 15432
             database: kmipkit
             user: kmipkit
             password_file: postgres-password

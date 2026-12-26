@@ -14,7 +14,7 @@ use kmipkit_plugin::Health;
 use rustix::fs::Mode;
 use rustix::process::umask;
 
-use crate::{adopt, compare};
+use crate::{adopt, compare, restored};
 
 const CAN_SERVE: &str = "can serve";
 const BACKEND: &str = "backend: ";
@@ -28,6 +28,8 @@ const NO_BACKEND: u8 = 3;
 pub struct Now {
     /// Whether the catalogue answers.
     pub catalogue: Result<(), String>,
+    /// Why it was restored from a copy, if nobody has accepted it.
+    pub restored: Option<String>,
     /// How the backend was when it was last asked.
     pub backend: Health,
     /// Whether requests reach it.
@@ -51,6 +53,11 @@ pub fn text(now: Now) -> String {
     let (mut cannot, mut degraded) = (Vec::new(), Vec::new());
     if let Err(why) = now.catalogue {
         cannot.push(format!("the catalogue: {why}"));
+    }
+    if let Some(why) = now.restored {
+        cannot.push(format!(
+            "the catalogue was restored from a copy, and waits to be compared and accepted: {why}"
+        ));
     }
     let backend = match now.backend {
         Health::Ok if !now.backend_used => {
@@ -180,6 +187,8 @@ pub enum Asked {
     Compare,
     /// To adopt keys of the backend: which, it says next.
     Adopt,
+    /// To use a catalogue that was restored from a copy.
+    Restored,
 }
 
 /// The line it writes. Who writes nothing asks how the server is, and holds the
@@ -194,6 +203,7 @@ fn asked(mut asks: &UnixStream) -> Option<Asked> {
     match said {
         said if said == compare::ASKED.as_bytes() => Some(Asked::Compare),
         said if said == adopt::ASKED.as_bytes() => Some(Asked::Adopt),
+        said if said == restored::ASKED.as_bytes() => Some(Asked::Restored),
         _ => None,
     }
 }
@@ -237,6 +247,7 @@ mod tests {
     fn well() -> Now {
         Now {
             catalogue: Ok(()),
+            restored: None,
             backend: Health::Ok,
             backend_used: true,
             configuration: None,
@@ -296,6 +307,11 @@ mod tests {
             ..well()
         });
         assert!(said.contains("\ncannot serve: the catalogue: not available\nnothing is"));
+        let said = text(Now {
+            restored: Some("somebody said so".to_owned()),
+            ..well()
+        });
+        assert!(said.starts_with("alive\ncannot serve: the catalogue was restored"));
         let waits = "the audit trail waits in the catalogue: the disk is full";
         for (audit_stops, says) in [(false, "can serve\ndegraded"), (true, "\ncannot serve")] {
             let said = text(Now {

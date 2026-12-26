@@ -1,0 +1,225 @@
+# The threat model
+
+For whoever decides whether to run this server, and for whoever audits it: what
+it protects, from whom, and **what it does not stop**.
+
+**The server is not for production, and nobody from outside has audited it**
+([`SECURITY.md`](../SECURITY.md)). This page is the work of who writes the code.
+Each thing it says is stopped has the file that stops it and a test that fails if it
+does not. A test here is the name of a function: `git grep` finds it.
+
+## What is protected, and where data comes in
+
+| What | Where it is | How |
+|---|---|---|
+| The keys, and the other secrets a client registers | In the backend. With the software plugin, sealed inside the catalogue | [The plugin](plugin-software.md) decides it |
+| The catalogue: owner, state, dates, usage mask, names and attributes of each object | PostgreSQL, **in the clear** | Its permissions, and those of the machine |
+| The audit trail | PostgreSQL, and where `audit.send_to` says | A chain of hashes ([`audit.md`](audit.md)) |
+| Who each client is and what it may do | The configuration file | Its permissions |
+| The [users made by KMIP](configuration.md#users-made-by-kmip), if they are turned on | PostgreSQL, and what their groups may do in the configuration file | As the catalogue. Of a password there is a salted hash |
+
+| Boundary | Who is on the other side | What is asked of it |
+|---|---|---|
+| The TLS port | Anybody who reaches it | A certificate of an authority of the file, and enrolled |
+| PostgreSQL | Its administrator, and the roles that can write | TLS and its certificate, or a connection inside the machine; and a password. **What its rows say is believed** |
+| The socket of a plugin in another process | The user of the plugin | The kernel says which user it is. Its answers have a limit of size and a form |
+| The backend behind a plugin | A token, or another KMIP server | What its plugin asks. [The KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) checks its certificate |
+| The status socket | The user of the server, and root | The permissions of the file. **It can give a key of the backend to a client** ([`adopt.md`](adopt.md)), and accept a catalogue that was restored |
+| The configuration file and the files it names | Who can write in their folder | A file with a secret must be of its owner alone |
+| The file the audit trail is sent to | Who can write there | Nothing. It is made for its owner alone |
+
+## Who may attack
+
+### Somebody in the network, with no certificate
+
+They want to get in, to learn something, or to keep the clients out.
+
+| What is stopped | Where | Test |
+|---|---|---|
+| Any request. TLS 1.2 or later asks for the certificate before one byte of KMIP is read; one that no authority signed, or expired, ends there. One that is not enrolled is closed with nothing said | [`door.rs`](../server/kmipkit-server-core/src/door.rs) | `a_client_is_its_enrolled_certificate_and_nothing_it_says_of_itself`, `an_expired_certificate_gets_nothing_though_it_is_enrolled` |
+| Taking every connection from one machine: it has half of `max_connections` at most in handshakes, and each ends in 10 seconds | The same | `one_machine_that_says_nothing_does_not_take_every_place`, `a_handshake_that_takes_too_long_is_cut`, `no_more_connections_than_the_limit_in_all` |
+
+**What is not stopped:**
+
+- **Several machines at once, or one behind a proxy that hides addresses.** They
+  can keep new clients out for as long as they go on. That is for a firewall.
+- **Knowing that the server is there**, and reading its certificate.
+
+### A client with a certificate and few permissions
+
+They want the objects of another client, an operation they were not given, or to
+stop the server.
+
+| What is stopped | Where | Test |
+|---|---|---|
+| An operation that is not written for it. It is refused before the server says whether it has it | [`clients.rs`](../server/kmipkit-server-core/src/door/clients.rs) | `what_is_not_written_is_denied_whatever_the_server_can_do` |
+| Reading, using, changing or destroying the object of another, by any operation. The answer is that of an object that does not exist, word for word | The same, `seen` | `no_operation_says_or_does_anything_to_the_object_of_another` |
+| Reaching it by a link in an object of its own, by a search, by the *ID Placeholder* or by the *Correlation Value* of somebody else | [`rekey.rs`](../server/kmipkit-server-core/src/core/rekey.rs), [`locate.rs`](../server/kmipkit-server-core/src/core/locate.rs), [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`crypt.rs`](../server/kmipkit-server-core/src/core/crypt.rs) | `a_link_to_the_object_of_another_leads_nowhere`, `a_client_finds_what_it_may_see_and_is_not_told_how_many_more_there_are`, `the_placeholder_goes_from_one_item_to_the_next_and_not_to_the_next_request`, `a_correlation_value_is_of_the_client_that_began_and_not_of_the_key` |
+| Replacing an object with *Import* without the permission to destroy it | [`import.rs`](../server/kmipkit-server-core/src/core/import.rs) | `who_may_not_destroy_replaces_nothing_but_what_is_destroyed` |
+| A key given after it was destroyed, by a *Get* that had begun before | [`operations.rs`](../server/kmipkit-server-core/src/core/operations.rs) | `a_get_that_waited_for_a_destroy_gives_nothing` |
+| A statement of SQL in a name or in an attribute | [`sql.rs`](../server/kmipkit-server-postgres/src/sql.rs) | `what_a_client_sends_is_a_value_and_never_a_statement`, `requests_have_no_statement_outside_this_file` |
+| A request that is too large, too deep, too slow or not KMIP, and too many connections | `door.rs`, `request.rs` | `the_limits_of_a_request_are_kept`, `a_request_larger_than_the_limit_is_refused_and_the_connection_closed`, `a_client_that_falls_silent_is_cut_between_requests_and_inside_one`, `requests_damaged_at_random_are_always_answered`, `no_more_connections_of_one_client_than_its_limit` |
+| A connection that was open when its certificate was denied, or expired | `door.rs` | `a_certificate_that_is_denied_loses_its_connections`, `a_connection_ends_with_its_certificate` |
+| Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
+| A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
+| Guessing the password of a user of the same client: each failure makes the next wait longer | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one` |
+
+**What is not stopped:**
+
+- **A stolen certificate** is that client until you [deny
+  it](configuration.md#denied_certificates-a-stolen-certificate). The server asks
+  for no list of revoked certificates.
+- **What a client may do, it may do to everything it owns.** There is no
+  permission for one object. Two programs with the same client name share all.
+- **A user of the configuration file is a name in the audit trail and not a
+  permission**: it can do what the client can. One made by KMIP can do less, and sees
+  every object of the client all the same.
+- **The password of a user of the file, where users can be made**, makes others that
+  stay after it is changed: look at the audit trail for each *Create User*.
+- **Learning that a name or an identifier is taken** by an object it may not see:
+  a *Name* is of one object, and an *Import* does not take the identifier of
+  another. And no promise is made about time: a refusal for an object of another
+  may take longer than one for an object that does not exist.
+- **Filling the disk or taking the time of the others.** There is no limit to how
+  many requests a client makes, nor to how many objects it creates. Each one also
+  adds a line to the audit trail, which only grows.
+- **A request that had begun when the file was read again** ends with the
+  permissions it began with.
+
+### Somebody who writes in PostgreSQL
+
+They want a key, or to hide something.
+
+| What is stopped | Where | Test |
+|---|---|---|
+| Opening with the software plugin a reference that was changed, or put on another object | [`seal.rs`](../plugins/kmipkit-plugin-software/src/seal.rs) | `a_reference_changed_anywhere_does_not_open`, `a_reference_pasted_on_another_object_does_not_open` |
+| Changing the audit trail unseen, **if there is an `audit.key_file`** | [`chain.rs`](../server/kmipkit-server-core/src/store/chain.rs) | `whoever_writes_in_the_table_is_found`, `a_line_the_server_did_not_write_is_chained_and_found` |
+| Putting an old copy of the catalogue in its place with `pg_restore`, to have back what was destroyed or revoked: the server performs nothing until somebody accepts it | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs) | `a_catalogue_restored_from_a_copy_says_so_until_it_is_accepted`, `a_catalogue_that_goes_back_under_a_server_is_held_by_it` |
+
+**What is not stopped:**
+
+- **Making the server give them a key, or use it.** They change the owner of an
+  object, its state, its usage mask or whether it may leave, or put an old row
+  back. Where users can be made by KMIP, they make one, with any group. The server
+  believes it. It cannot see a disk or a virtual machine that was put
+  back either ([`backup.md`](backup.md#restoring-it)), nor a mark of a restore that was
+  taken out. Only the audit trail is chained: a change in any
+  other table is not found.
+- **With another plugin, swapping the keys of two objects**: the
+  [KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) says so of itself.
+- **Without `audit.key_file`, making the whole chain again.** With it, taking out a
+  line in its first second, or the last lines, unless they were sent out
+  ([what the chain does not show](audit.md#what-it-shows-and-what-it-does-not)).
+- **Deleting everything.**
+
+### Somebody who reads a copy of the catalogue
+
+A backup, a replica, a disk that was thrown away.
+
+| What is stopped | Where | Test |
+|---|---|---|
+| Reading a key or a secret of the software plugin without its master key: AES-256-GCM | `seal.rs`, [`material.rs`](../server/kmipkit-server-core/src/core/material.rs) | `the_secret_of_an_object_is_not_in_what_the_catalogue_keeps` |
+
+**What is not stopped:**
+
+- **Everything else is in the clear**: clients, users, names, attributes, dates,
+  public keys, certificates and the audit trail.
+- **Guessing the password of a user made by KMIP**, against its hash: PBKDF2 with a
+  salt and 600000 iterations, as those of the configuration file. *Destroy* takes it out,
+  and not from the copies made before.
+- **Guessing a secret that can be guessed.** KMIP has a server keep the
+  [*Digest*](objects.md#the-digest) of an object (KMIP 2.1, section 4.21): the
+  SHA-256 of its material, with no key and no salt. Whoever has it tries
+  passwords against it, as fast as their machine can.
+  - *Who is affected*: a *Secret Data* or an *Opaque Object* with a password, a
+    PIN or a short text. So is a key that somebody derived from one and
+    registered.
+  - *Who is not*: a random key, made by the backend or by the client.
+  - *Who can read it*: whoever has the copy; and, of the clients, only the owner
+    of the object, with the permission for *Get Attributes*, *Export* or *Locate*.
+    So an owner without the permission for *Get* can still try guesses.
+  - *For how long*: *Destroy* does not take it away, because the attributes stay.
+    *Obliterate* does, and not from the copies made before.
+  - *What to do*: do not register what can be guessed. If you have to, look after
+    the disk of PostgreSQL and its copies as if they had it in the clear.
+- **With the copy and the master key, every key it holds**, also those destroyed
+  after it was made ([`plugin-software.md`](plugin-software.md#what-it-does-not-protect)).
+
+### A plugin that is malicious or faulty
+
+| What is stopped, of a plugin in a process of its own | Where | Test |
+|---|---|---|
+| Reading the memory and the files of the server, if its user is another: the kernel says who it is each time the server connects, and the log warns if it is the same | [`socket.rs`](../server/kmipkit-server-grpc/src/socket.rs) | `a_process_of_another_user_is_not_the_plugin` |
+| Stopping the server: a call that hangs is cut, and an answer that is too large or has no sense is an error | [`channel.rs`](../server/kmipkit-server-grpc/src/channel.rs), [`checked.rs`](../contract/kmipkit-plugin/src/checked.rs) | `a_plugin_that_hangs_is_cut_at_the_deadline`, `an_answer_that_is_not_one_is_not_believed`, `an_answer_too_large_is_an_internal_error` |
+| Writing in the audit trail or to a client what it wants to say: its words go to the log and to the status, in one line | [`journal.rs`](../server/kmipkit-server-core/src/core/journal.rs) | `what_a_backend_says_is_not_in_the_audit_trail` |
+
+**What is not stopped:**
+
+- **It has the keys.** It can copy them, use them and send them where its user can
+  write. The unit of systemd takes the network from it: keep it so.
+- **It can lie.** It can make weak keys, give back data it did not encrypt, or say
+  that it destroyed a key. The server checks the form, and not the truth.
+- **It can say that its messages are very large**, up to 2 GiB, and take that memory
+  from the server.
+- **The server does not check which program it is**: it knows the user of the
+  process and the name it says. Who can replace the file of the plugin is the
+  plugin.
+- **A plugin inside the server**, as the software plugin is unless you say
+  otherwise, shares its memory: nothing here protects from it. If it hangs, it is not
+  cut: it keeps one of the places for calls.
+
+### Another process of the machine
+
+| What is stopped | Where | Test |
+|---|---|---|
+| Of another user: putting itself in the place of the plugin, by the path of its socket | `socket.rs` | `a_place_others_can_change_is_not_used`, `a_symbolic_link_is_not_followed_wherever_it_is` |
+| Of another user: speaking to the plugin as if it were the server | [`process.rs`](../contract/kmipkit-plugin-process/src/process.rs) | `a_user_who_is_not_the_server_is_told_nothing` |
+| Of another user: the status socket | [`status.rs`](../server/kmipkit-server/src/status.rs) | `the_socket_of_the_status_takes_nothing_that_is_there` |
+| Of another user: a secret in a file that others can open. The server does not start with it | [`config.rs`](../server/kmipkit-server/src/config.rs), [`master.rs`](../plugins/kmipkit-plugin-software/src/master.rs) | `a_file_with_a_secret_that_others_can_open_is_refused`, `a_master_key_file_others_can_open_is_refused` |
+| A core dump with keys in it, on Linux | [`main.rs`](../server/kmipkit-server/src/main.rs) | `the_memory_is_closed_before_the_file_is_read` |
+
+**What is not stopped:**
+
+- **A process of the user of the server is the server**: it reads the master key
+  and the certificates, and gives the keys of the backend to a client through the
+  status socket. Give the server a user that nothing else has.
+- **A configuration file that others can write.** Who writes it enrols itself. The
+  server warns and goes on (`a_file_that_others_can_read_or_change_is_said`).
+- **The swap of the machine.** The memory of the server is not locked in it.
+
+### The administrator
+
+**Nothing stops them.** Who administers the machine has the master key, the PIN,
+the memory and the file of permissions. Who administers PostgreSQL is [above](#somebody-who-writes-in-postgresql).
+A backend in hardware can keep a key from being copied, and not from being used.
+What is left is to find out afterwards: an audit trail with a key, sent to where
+that administrator cannot write.
+
+## Where a secret is not
+
+The secrets are not in the log, in an error, or in the audit trail:
+
+| Which | Test |
+|---|---|
+| The secrets of the configuration | `a_secret_is_in_no_error`, `the_password_is_in_no_error_and_in_no_log` |
+| The password of a user | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
+| What a client encrypts or signs | `what_is_encrypted_is_nowhere_but_in_the_answers`, `what_is_signed_is_nowhere_but_in_the_answers` |
+| The rows of the catalogue, in an error of PostgreSQL | `an_error_of_the_server_does_not_repeat_the_row` |
+
+The log does have what is not secret: the names of the clients and users, their
+addresses, the identifiers of the objects, and what a client says with the
+operation *Log*.
+
+## What whoever installs it has to do
+
+| The server does not protect | So |
+|---|---|
+| **The network** | Put a firewall before the port, and let in only the clients. Do not open PostgreSQL to others |
+| **The disk** of the server and of PostgreSQL | Encrypt it. The files of the server are in the clear in it |
+| **The memory** | Turn swap off, or use [the units of systemd](installation.md#with-systemd). Give the server and the plugin a user each |
+| **The backups** | Encrypt them, and restore one before you need it ([`backup.md`](backup.md)). An old one has the keys of the software plugin that were destroyed since, sealed |
+| **The master key** | Keep a copy, or every key is lost with it. Never beside the backups of the catalogue |
+| **The clock** | Keep it right, from a source you trust. The dates of the keys, the certificates and the audit trail all believe it: who moves it can make a key active, or an expired certificate good |
+| **The audit trail** | Give it a key the first time the server starts, for it cannot be given later. Send it out, and run `kmipkit-server audit verify` |
+| **The authorities of the clients** | Enrol by fingerprint if you can. Whoever has the key of an authority can be any client enrolled by its subject or by its serial number |
+| **The size of all of it** | Watch the disk, and the memory |

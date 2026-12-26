@@ -42,6 +42,12 @@ impl Authority {
                 .expect("OpenSSL makes a certificate"),
         )
     }
+
+    /// Like [`issue`](Authority::issue), valid for `seconds` more.
+    pub fn issue_until(&self, name: &str, seconds: i64) -> Identity {
+        let made = self.0.issue_until(name, seconds);
+        Identity(made.expect("OpenSSL makes a certificate"))
+    }
 }
 
 impl Identity {

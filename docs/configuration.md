@@ -127,6 +127,7 @@ catalogue:
   connect_timeout_seconds: 10
   statement_timeout_seconds: 30
   idle_connections: 4
+  new_timeline_is_a_restore: true
 
 plugin:
   name: software
@@ -191,6 +192,8 @@ log_level: info
   their own, and the file names them. It can be kept in a repository.
   The `settings` of a plugin of another maker may have a secret: `run` and
   `validate` warn if any user of the machine can read the file, and go on.
+- **Who can write the file can give itself any permission.** `run` and
+  `validate` warn if others than its owner can, and go on.
 - **A file with a secret that others can open is refused.** `key_file`,
   `password_file`, `audit.key_file` and a master key must be files that only their owner can
   read or write (`chmod 600`).
@@ -309,7 +312,8 @@ can be written as the same text, and an authority chooses what it writes.
 
 - a certificate that no authority of `client_ca_file` signed, one that has
   expired and one that is not valid yet: the TLS handshake fails, enrolled
-  or not;
+  or not. **A connection that is open when its certificate expires is closed at
+  its next request**;
 - a certificate of the right authority that is not enrolled, or that is
   denied: the handshake ends and the connection is closed. Nothing is read from it. The log has
   its fingerprint, to enrol it if it should be a client.
@@ -468,6 +472,8 @@ say what each is; and *Destroy* ends it. All three with a user of the file, in K
   [read again](#reading-the-file-again). They stay in the catalogue, and come back with the
   block. They come back too if a client is taken out and another is written with its name,
   as its keys do.
+- **A catalogue restored from a copy has the users of that day**, those destroyed since
+  among them ([`backup.md`](backup.md#what-the-comparison-says-now)).
 - A certificate that is enrolled in this file, or denied in it, is what the file says.
 - A name that a user of the file has is refused; and one written in the file later wins.
 
@@ -516,6 +522,7 @@ The server opens it before the plugin, and does not start without it.
 | `connect_timeout_seconds` | 10 | How long connecting may take |
 | `statement_timeout_seconds` | 30 | How long PostgreSQL may take for one statement. Then PostgreSQL cancels it: nothing of the change is saved, and the client is answered *General Failure*. It is of each statement, and a request has several. A commit has no limit, nor do the changes of the schema when the server starts |
 | `idle_connections` | 4 | How many connections stay open when nobody uses them. With more requests at once than this, the server opens a connection for each of the rest and is slower ([`performance.md`](performance.md)) |
+| `new_timeline_is_a_restore` | `true` | Whether a PostgreSQL that began a new timeline is taken as one that went back to a copy: the server then performs nothing until somebody accepts it. A standby that takes over begins one too. `false` only if the standby lacks nothing, because its replication is synchronous ([`backup.md`](backup.md#a-standby-that-takes-over)) |
 
 **Set `idle_connections` to how many requests you expect at once.** With 16
 clients at once, on one laptop, the server gave 1132 keys a second with the
@@ -743,7 +750,7 @@ server stamps it.
   its fingerprint, and one that is closed because the clients are others; and what
   the catalogue and the backend do not say alike.
 - `error`: a file that could not be read again, a backend that is down, a catalogue that fails in the middle
-  of an operation, an audit trail that cannot be chained or sent out, a key that may have been left in a backend with
+  of an operation, an audit trail that cannot be chained or sent out, a catalogue that was restored from a copy, a key that may have been left in a backend with
   nobody knowing, and the keys a backend no longer has.
 - `debug`: each connection and each request, with its *Server Correlation
   Value* and the *Client Correlation Value* of the client. With a plugin in
@@ -818,8 +825,9 @@ comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 
 ```
 
 - The second line is `can serve`, or `cannot serve: ` and why: PostgreSQL does not
-  answer, or the audit trail has not been sent out for
-  `audit.refuse_after_seconds`.
+  answer, the audit trail has not been sent out for
+  `audit.refuse_after_seconds`, or the catalogue was restored from a copy and
+  nobody has accepted it ([`backup.md`](backup.md)).
 - The third is `nothing is degraded`, or `degraded: ` and why. A server that is
   degraded goes on serving. An audit trail that cannot be chained or sent out is
   there, and so are a backend that is down and a key that it no longer has.

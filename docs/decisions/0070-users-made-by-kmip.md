@@ -134,4 +134,5 @@ Until now a user is written in the configuration file
   [`catalogue.md`](../catalogue.md) says so.
 - A user that was destroyed keeps its row and its attributes, as a key does, and nothing takes
   the row out: *Obliterate* does not find it.
+- A catalogue restored from a copy brings back the users destroyed since.
 - *Login* and *Logout*, roles, and approval by several people are not here.

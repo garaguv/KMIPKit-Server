@@ -34,6 +34,16 @@ pub fn pair_with(
     private: Vec<Attribute>,
     public: Vec<Attribute>,
 ) -> Answer<(String, String)> {
+    pair_of(lab, "lab", private, public)
+}
+
+/// The same, of this client.
+pub fn pair_of(
+    lab: &Lab,
+    client: &str,
+    private: Vec<Attribute>,
+    public: Vec<Attribute>,
+) -> Answer<(String, String)> {
     let uses = |mask, mut more: Vec<Attribute>| {
         more.push(Attribute::CryptographicUsageMask(mask));
         Some(more)
@@ -51,7 +61,7 @@ pub fn pair_with(
         ..CreateKeyPairRequest::default()
     };
     let item = RequestBatchItem::new(Operation::CreateKeyPair, request.encode(V).unwrap());
-    let fields = lab.one("lab", V, item)?;
+    let fields = lab.one(client, V, item)?;
     let response = CreateKeyPairResponse::decode(&fields, V).unwrap();
     match (
         response.private_key_unique_identifier,

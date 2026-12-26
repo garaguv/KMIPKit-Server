@@ -261,6 +261,58 @@ pub(crate) const CHAIN_CLOSED_ALL_TENANTS: &str = "\
     ALTER TABLE audit ALTER COLUMN line_hash SET NOT NULL; \
     ALTER TABLE audit_chain ALTER COLUMN key_check SET NOT NULL";
 
+// Where the catalogue is, to know one that was restored from a copy
+// (docs/decisions/0068-a-catalogue-that-was-restored.md).
+
+/// A statement with the place the catalogue is in now written where it says:
+/// which PostgreSQL, which database, which table, and on which timeline. A
+/// copy made with `pg_dump` gets another table when it is restored, and going
+/// back to a point in time begins another timeline.
+macro_rules! here {
+    ($before:literal, $after:literal) => {
+        concat!(
+            $before,
+            "concat_ws('/', \
+                (SELECT system_identifier FROM pg_control_system()), \
+                (SELECT oid FROM pg_database WHERE datname = current_database()), \
+                'objects'::regclass::oid, \
+                left(pg_walfile_name(pg_current_wal_lsn()), 8))",
+            $after
+        )
+    };
+}
+
+pub(crate) const META_BEGUN_ALL_TENANTS: &str = here!(
+    "INSERT INTO meta (plugin, home) VALUES ($1, ",
+    ") ON CONFLICT DO NOTHING"
+);
+
+pub(crate) const HOME_BEGUN_ALL_TENANTS: &str =
+    here!("UPDATE meta SET home = ", " WHERE home IS NULL");
+
+pub(crate) const HOME_ALL_TENANTS: &str = here!("SELECT home, ", " FROM meta");
+
+pub(crate) const HOME_LEFT_ALL_TENANTS: &str = "UPDATE meta SET home = ''";
+
+/// Nobody accepted it here before.
+pub(crate) const HOME_ACCEPTED_ALL_TENANTS: &str = concat!(
+    here!("UPDATE meta SET home = ", ""),
+    here!(" WHERE home IS DISTINCT FROM ", "")
+);
+
+pub(crate) const JOURNAL_LEAVE_ALL_TENANTS: &str = "\
+    UPDATE journal SET phase = 'failed', last_error = $1, closed_at = clock_timestamp() \
+    WHERE phase = 'open' \
+    RETURNING seq, tenant, object_id, kind, attempts, last_error, \
+        (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, 0::bigint, \
+        key_label";
+
+/// Whether the foreign keys are there, which `pg_restore` makes the last.
+pub(crate) const WHOLE_ALL_TENANTS: &str = "\
+    SELECT count(*) = 2 FROM pg_constraint \
+    WHERE connamespace = current_schema()::regnamespace \
+        AND conname IN ('attributes_object', 'names_object')";
+
 #[cfg(test)]
 mod tests {
     /// The statements of this file: the name of each constant and its text.
@@ -301,11 +353,17 @@ mod tests {
                 );
             }
         }
-        // Those of the chain, which is of the server.
-        all_tenants.retain(|name| !name.starts_with("CHAIN_"));
+        // Those of the chain and of the place of the catalogue, which are of
+        // the server.
+        let of_the_server = ["CHAIN_", "META_", "HOME_", "WHOLE_"];
+        all_tenants.retain(|name| !of_the_server.iter().any(|start| name.starts_with(start)));
         assert_eq!(
             all_tenants,
-            ["JOURNAL_DUE_ALL_TENANTS", "AUDIT_STAMPS_ALL_TENANTS"]
+            [
+                "JOURNAL_DUE_ALL_TENANTS",
+                "AUDIT_STAMPS_ALL_TENANTS",
+                "JOURNAL_LEAVE_ALL_TENANTS"
+            ]
         );
     }
 

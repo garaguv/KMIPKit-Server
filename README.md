@@ -120,7 +120,9 @@ The decisions behind the design, each with its reasons, are in
 
 How to start it is in [`docs/installation.md`](docs/installation.md), and
 every setting of its configuration file in
-[`docs/configuration.md`](docs/configuration.md).
+[`docs/configuration.md`](docs/configuration.md). Before either, read what it
+protects, from whom, and what it does not stop:
+[`docs/threat-model.md`](docs/threat-model.md).
 
 The contract a plugin is written against is the package `kmipkit-plugin`.
 [`docs/plugin-author.md`](docs/plugin-author.md) goes from an empty folder to
@@ -158,5 +160,7 @@ has how a client encrypts and decrypts with a key, and what it is answered
 when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
+[`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
+it, and why a restored one waits for somebody to say yes.
 [`docs/performance.md`](docs/performance.md) has what was
 measured.

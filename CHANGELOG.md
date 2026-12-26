@@ -675,6 +675,26 @@ released yet.
   - The status socket can now change the catalogue. It is still of the user of the server
     alone.
   - `kmipkit-server compare` no longer shows as unknown a key that an *Import* is making.
+- **A catalogue that is restored from a copy is known, and held** (decision 0068,
+  [`docs/backup.md`](docs/backup.md)). The copies are made and restored with the
+  tools of PostgreSQL.
+  - The server performs nothing on it, and tells the backend nothing, until it is
+    compared with the backend and `kmipkit-server restored accept <status_socket>`
+    says yes. What the copy had half done is closed and told, never settled.
+  - `kmipkit-server restored <file>` marks one that nothing shows, such as a disk
+    or a virtual machine that was put back.
+  - `catalogue.new_timeline_is_a_restore`: a PostgreSQL that began a new timeline
+    counts as restored, a standby that took over among them. `true` unless told.
+  - A schema that was restored in part does not open.
+  - `kmipkit-server audit verify` says that a copy was restored, if a line does,
+    when the files have lines the catalogue lost.
+  - A schema change, made when the server starts: the place of the catalogue.
+- **The threat model** ([`docs/threat-model.md`](docs/threat-model.md)): what is
+  protected, who may attack, what stops each one with its test, what does not, and what
+  whoever installs the server has to do.
+  - A connection that is open when the certificate of its client expires is closed at its
+    next request. Before, it went on for as long as it was used.
+  - `run` and `validate` warn if others than its owner can change the configuration file.
 - **Users made with KMIP** (decision 0070): *Create Credential*, *Create Group* and
   *Create User*, of KMIP 3.0. **Off unless the configuration turns them on** for a
   client, with `kmip_users`. Only a user written in the file makes them; one that was

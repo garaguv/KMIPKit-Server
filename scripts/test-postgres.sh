@@ -16,7 +16,8 @@ set -eu
 name=kmipkit-server-test-postgres
 # postgres:18.7 (docs/decisions/0010-postgresql-18-and-the-postgres-crate.md).
 image=postgres@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-port="${KMIPKIT_SERVER_TEST_POSTGRES_PORT:-55432}"
+# Under 32768: Linux gives those above to any connection that goes out.
+port="${KMIPKIT_SERVER_TEST_POSTGRES_PORT:-15432}"
 
 remove() {
     # With its volume: the data of the image is in one.
@@ -71,6 +72,8 @@ start)
     done
 
     echo "export KMIPKIT_SERVER_TEST_POSTGRES='postgresql://kmipkit:$password@127.0.0.1:$port/kmipkit'"
+    # For the tests that copy a catalogue and restore it.
+    echo "export KMIPKIT_SERVER_TEST_POSTGRES_TOOLS='docker exec --interactive $name'"
     ;;
 stop)
     remove

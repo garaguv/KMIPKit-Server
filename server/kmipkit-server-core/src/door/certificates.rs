@@ -30,14 +30,19 @@ impl Identity {
     /// A new authority, with a key of its own, whatever its name. It is
     /// valid from `days.0` to `days.1` days from now.
     pub fn authority(name: &str, days: (i64, i64)) -> Result<Identity, ErrorStack> {
-        make(name, None, days)
+        make(name, None, in_seconds(days))
     }
 
     /// A certificate with this name and a new key, signed by this
     /// authority: for a client, or for a server at `localhost` or
     /// `127.0.0.1`. It is valid from `days.0` to `days.1` days from now.
     pub fn issue(&self, name: &str, days: (i64, i64)) -> Result<Identity, ErrorStack> {
-        make(name, Some(self), days)
+        make(name, Some(self), in_seconds(days))
+    }
+
+    /// The same, valid from yesterday until `seconds` from now.
+    pub fn issue_until(&self, name: &str, seconds: i64) -> Result<Identity, ErrorStack> {
+        make(name, Some(self), (-DAY, seconds))
     }
 
     /// The certificate.
@@ -81,7 +86,14 @@ pub fn is_valid_in(pem: &[u8], days: u32) -> Result<bool, ErrorStack> {
     Ok(certificate.not_after() > &*Asn1Time::days_from_now(days)?)
 }
 
-fn make(name: &str, issuer: Option<&Identity>, days: (i64, i64)) -> Result<Identity, ErrorStack> {
+const DAY: i64 = 24 * 60 * 60;
+
+fn in_seconds(days: (i64, i64)) -> (i64, i64) {
+    (days.0 * DAY, days.1 * DAY)
+}
+
+/// `valid` is from when until when, in seconds from now.
+fn make(name: &str, issuer: Option<&Identity>, valid: (i64, i64)) -> Result<Identity, ErrorStack> {
     let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
     let key = PKey::from_ec_key(EcKey::generate(&group)?)?;
     let mut subject = X509NameBuilder::new()?;
@@ -91,15 +103,14 @@ fn make(name: &str, issuer: Option<&Identity>, days: (i64, i64)) -> Result<Ident
     serial.rand(64, MsbOption::MAYBE_ZERO, false)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |now| now.as_secs() as i64);
-    let day = 24 * 60 * 60;
 
     let mut certificate = X509::builder()?;
     certificate.set_version(2)?;
     certificate.set_serial_number(&*serial.to_asn1_integer()?)?;
     certificate.set_subject_name(&subject)?;
     certificate.set_pubkey(&key)?;
-    certificate.set_not_before(&*Asn1Time::from_unix(now + days.0 * day)?)?;
-    certificate.set_not_after(&*Asn1Time::from_unix(now + days.1 * day)?)?;
+    certificate.set_not_before(&*Asn1Time::from_unix(now + valid.0)?)?;
+    certificate.set_not_after(&*Asn1Time::from_unix(now + valid.1)?)?;
     match issuer {
         None => {
             certificate.set_issuer_name(&subject)?;

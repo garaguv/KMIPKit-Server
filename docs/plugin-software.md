@@ -18,12 +18,19 @@ into it.
   the catalogue made before still holds the key, encrypted, and the master
   key still opens it. The one way to take destroyed keys out of old
   backups is to [replace the master key](#replacing-the-master-key) and
-  destroy the old file.
+  destroy the old file. **A copy that is restored has them again**, and
+  nothing shows it ([`backup.md`](backup.md#what-the-comparison-says-now)).
 - **Who can write the catalogue can make the server use a key for them.**
   The seal ties a key to the identifier of its object, and to nothing
   else: not to its owner, its state or its usage mask, which are in the
   catalogue in the clear. The seal protects from someone who reads a copy
   of the catalogue, not from someone who changes the live one.
+- **The seal does not protect a registered secret that can be guessed.** The
+  catalogue has the *Digest* of each object, as KMIP asks: the SHA-256 of its
+  material, with no key. Who reads a copy can try passwords against it. A random
+  key is not affected; a *Secret Data* or an *Opaque Object* with a password or a
+  short text is. Do not register one, or look after the copies as if they had it
+  in the clear ([`threat-model.md`](threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)).
 - **The keys are in the memory of the server while it uses them.** The
   plugin erases its copies when it drops them, and not before. The server
   has no core dumps, but its memory is not locked: swap can hold a key. Turn
