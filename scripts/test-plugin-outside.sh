@@ -56,7 +56,8 @@ fi
 
 # 6. The checker, through the process.
 if [ -z "${KMIPKIT_SERVER:-}" ]; then
-    cargo build --manifest-path "$repository/Cargo.toml" --package kmipkit-server --locked
+    cargo build --manifest-path "$repository/Cargo.toml" --locked \
+        --package kmipkit-server --package kmipkit-plugin-c
     KMIPKIT_SERVER="$repository/target/debug/kmipkit-server"
 fi
 cargo build
@@ -83,10 +84,8 @@ commands="$(block bash "$clone")"
 bash -euxc "$(sed "s|^git clone .*|mv ../KMIPKit-Server .|" <<< "$commands")"
 cd kmipkit-acme-c
 commands="$(block bash 'mkdir -m 700 keys')"
+grep -q '^cargo build .*--package kmipkit-server --package kmipkit-plugin-c$' <<< "$commands"
 bash -euxc "$(grep -v '^cargo build' <<< "$commands")"
-if [ ! -x "$target/debug/kmipkit-plugin-c" ]; then
-    CARGO_TARGET_DIR="$target" bash -euxc "$(grep '^cargo build' <<< "$commands")"
-fi
 block sh 'exec' > run.sh
 block yaml 'program: run.sh' > plugin.yaml
 bash -euxc "$(block bash 'chmod 755 run.sh')" | tee report.txt

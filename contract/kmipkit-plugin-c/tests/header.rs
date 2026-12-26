@@ -42,7 +42,7 @@ fn name(text: &str) -> String {
     text.chars().map(word).collect::<String>().to_uppercase()
 }
 
-fn write<T>(out: &mut String, table: &str, entries: impl Iterator<Item = &'static Entry<T>>) {
+fn write<T: 'static>(out: &mut String, table: &str, entries: impl Iterator<Item = &'static Entry<T>>) {
     let table = name(table);
     writeln!(out, "\n/* {table} */").unwrap();
     for entry in entries {

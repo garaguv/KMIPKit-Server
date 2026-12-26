@@ -7,7 +7,6 @@ use std::fs::{File, read_to_string};
 use std::os::unix::fs::FileExt;
 
 use common::{context, load};
-use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::spec::CryptographicUsageMask;
 use kmipkit_plugin::{Config, ImportKey, KeyClass, KeyRef, KeySpec, Material, ObjectId, Plugin};
 
@@ -62,8 +61,7 @@ fn no_secret_is_left_in_the_memory() {
     assert_eq!(copies(0x15), 0, "the settings");
 
     let spec = KeySpec::new(KeyClass::Symmetric, None, 256);
-    let material = Secret::new(vec![0xE2; LONG]);
-    let material = Material::clear(KeyClass::Symmetric, &material[..]);
+    let material = Material::clear(KeyClass::Symmetric, vec![0xE2; LONG]);
     let usage = CryptographicUsageMask::ENCRYPT;
     let request = ImportKey::new(id.clone(), spec, usage, true, material);
     backend.import_key(ctx, &request).unwrap();

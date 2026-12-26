@@ -1,4 +1,5 @@
 //! Builds a library in C and loads it.
+#![allow(dead_code)] // Each file of tests uses a part.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ pub fn build(name: &str, source: &str, more: &[&str]) -> PathBuf {
     let library = Path::new(env!("CARGO_TARGET_TMPDIR")).join(library);
     let mut compiler = Command::new("cc");
     compiler
+        // The compiler has leaks of its own.
+        .env_remove("LD_PRELOAD")
         .args(["-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror"])
         .args(["-O1", "-g", "-fPIC", "-shared", "-fvisibility=hidden"]);
     if sanitized {

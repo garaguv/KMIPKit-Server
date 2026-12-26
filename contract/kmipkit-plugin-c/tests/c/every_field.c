@@ -77,9 +77,15 @@ static uint32_t parameters_are_right(kmipkit_call *call, const kmipkit_parameter
 {
     CHECK(is->size == sizeof(kmipkit_parameters));
     if (!all) {
-        kmipkit_parameters none;
-        KMIPKIT_INIT(none);
-        CHECK(memcmp(is, &none, sizeof(none)) == 0);
+        CHECK(!is->block_cipher_mode && !is->padding_method && !is->hashing_algorithm);
+        CHECK(!is->key_role_type && !is->digital_signature_algorithm);
+        CHECK(!is->cryptographic_algorithm && !is->random_iv && !is->iv_length);
+        CHECK(!is->tag_length && !is->fixed_field_length && !is->invocation_field_length);
+        CHECK(!is->counter_length && !is->initial_counter_value && !is->salt_length);
+        CHECK(!is->mask_generator && !is->mask_generator_hashing_algorithm);
+        CHECK(!is->p_source.data && !is->trailer_field && !is->kem_algorithm);
+        CHECK(!is->deterministic && !is->context_string.data && !is->input_key_material.data);
+        CHECK(!is->internal && !is->external_mu && !is->random.data);
         return KMIPKIT_OK;
     }
     CHECK(is->block_cipher_mode == KMIPKIT_BLOCK_CIPHER_MODE_GCM);
