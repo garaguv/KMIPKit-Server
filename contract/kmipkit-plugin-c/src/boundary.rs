@@ -21,11 +21,11 @@ use std::path::Path;
 use std::ptr::{self, null, null_mut};
 use std::time::Instant;
 
-use kmipkit_plugin::kmipkit::Secret;
-use kmipkit_plugin::kmipkit::protocol::Enumerated;
-use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
-use kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
-use kmipkit_plugin::{
+use ::kmipkit_plugin::kmipkit::Secret;
+use ::kmipkit_plugin::kmipkit::protocol::Enumerated;
+use ::kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
+use ::kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
+use ::kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, Config, Context,
     ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, DestroyKind, Destroyed, Direction,
     ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
@@ -1653,5 +1653,62 @@ fn mac_for_c(
         parameters,
         data: lend(data),
         mac: lend_if(mac),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    use super::*;
+
+    /// `NotSupported`, as the header writes it.
+    fn shouted(name: impl std::fmt::Debug) -> String {
+        let mut out = String::new();
+        for c in format!("{name:?}").chars() {
+            if c.is_ascii_uppercase() && !out.is_empty() {
+                out.push('_');
+            }
+            out.push(c.to_ascii_uppercase());
+        }
+        out
+    }
+
+    fn numbers<T: std::fmt::Debug>(prefix: &str, table: &[T]) -> Vec<String> {
+        let one = |(at, value)| format!("KMIPKIT_{prefix}_{} == {}", shouted(value), at + 1);
+        table.iter().enumerate().map(one).collect()
+    }
+
+    /// The compiler of C reads the header and says whether each structure has
+    /// every field in the place and of the size it has here, and each value its
+    /// number.
+    #[test]
+    fn the_header_is_what_is_here() {
+        let mut lines = layout();
+        lines.extend(numbers("ERROR", &ERRORS));
+        lines.extend(numbers("CLASS", &CLASSES));
+        lines.extend(numbers("FORM", &FORMS));
+        lines.extend(numbers("STORAGE", &STORAGES));
+        lines.extend(numbers("CALL", &CALLS));
+        lines.push(format!("KMIPKIT_PLUGIN_ABI == {ABI}"));
+        lines.push(format!("KMIPKIT_CONTRACT_MAJOR == {}", CONTRACT.major));
+        lines.push(format!("KMIPKIT_CONTRACT_MINOR == {}", CONTRACT.minor));
+        assert!(lines.len() > 300, "{}", lines.len());
+        let mut source = "#include \"kmipkit_plugin.h\"\n".to_owned();
+        for line in lines {
+            source.push_str(&format!("_Static_assert({line}, \"\");\n"));
+        }
+        let mut compiler = Command::new("cc")
+            .args(["-std=c11", "-fsyntax-only", "-x", "c", "-I"])
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/include"))
+            .arg("-")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = compiler.stdin.take().unwrap();
+        input.write_all(source.as_bytes()).unwrap();
+        drop(input);
+        assert!(compiler.wait().unwrap().success());
     }
 }
