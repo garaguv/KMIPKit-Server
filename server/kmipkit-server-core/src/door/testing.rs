@@ -112,6 +112,7 @@ impl Desk {
             operations,
             run: 0x7E57,
             answered: std::sync::atomic::AtomicU64::new(1),
+            items: super::request::items(),
         };
         let known = super::Known {
             clients,

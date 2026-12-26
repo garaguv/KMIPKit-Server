@@ -33,6 +33,7 @@
 //! `kmipkit-server restored <file>` says that the catalogue was restored from a
 //! copy, and `kmipkit-server restored accept <socket>` that the server may use
 //! it, once it was compared: `docs/backup.md`.
+//! `kmipkit-server metrics <socket>` writes its metrics: `docs/metrics.md`.
 //! `kmipkit-server check-plugin <file>` checks the plugin of a file against
 //! the contract, through its process: `docs/plugin-author.md`.
 //! `kmipkit-server --version` says what the program is, what it is built on,
@@ -55,6 +56,7 @@ use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
 use crate::lab::Lab;
+use crate::metrics::{Endpoint, Metrics};
 use crate::reload::Reload;
 use crate::status::{Asked, Now, Status};
 
@@ -63,6 +65,7 @@ mod audit;
 mod compare;
 mod config;
 mod lab;
+mod metrics;
 mod password;
 mod plugin;
 mod product;
@@ -83,6 +86,7 @@ usage: kmipkit-server run <configuration file>
        kmipkit-server lab <lab file> <folder>
        kmipkit-server health <address and port>
        kmipkit-server status <status_socket of the server>
+       kmipkit-server metrics <status_socket of the server>
        kmipkit-server compare <status_socket of the server>
        kmipkit-server key adopt <status_socket of the server>
            --owner <client> [--state pre-active|active|deactivated]
@@ -150,6 +154,7 @@ pub fn main(product: &Product) -> ExitCode {
             Ok(how) => return how,
             Err(error) => Err(error),
         },
+        ["metrics", socket] => status::ask_metrics(socket),
         ["compare", socket] => return compare::ask(socket),
         ["key", "adopt", socket, asked @ ..] => match adopt::Words::read(asked) {
             Ok(words) => return adopt::ask(socket, &words),
@@ -389,14 +394,25 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     }
     let status = config.status_socket.as_deref().map(Status::open);
     let status = status.transpose()?;
+    let endpoint = config.metrics.map(Endpoint::open).transpose()?;
     let reload = Reload::default();
     log::info!("listening on {address}");
+    let version = plugin.info().version;
+    let sent_out = config.audit.is_some();
+    let metrics = Metrics::new(&core, &door, (name, version), sent_out);
     let trail = audit::Trail::new(&*catalogue, config.audit);
+    let measured = || metrics.text(trail.failed().is_some(), reload.failed().is_some());
     std::thread::scope(|scope| {
         if let Some(file) = file {
             let (reload, core, door) = (&reload, &*core, &door);
             let flags = (&*read_again, &*stop);
             scope.spawn(move || reload.run((file, product.plugins, written), (core, door), flags));
+        }
+        if status.is_some() || endpoint.is_some() {
+            scope.spawn(|| metrics.look(&*catalogue, &stop));
+        }
+        if let Some(endpoint) = &endpoint {
+            scope.spawn(|| endpoint.run(&stop, measured));
         }
         if let Some(status) = &status {
             scope.spawn(|| {
@@ -412,12 +428,14 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
                         comparison: compare::last(&core.last_comparison()),
                     }) + &product.status()
                 };
-                status.run(&stop, how, |asked, asks| match asked {
+                status.run(&stop, how, measured, |asked, asks| match asked {
                     Asked::Compare => compare::tell(&core, &stop, asks),
                     Asked::Adopt => {
                         adopt::tell(&core, &|client| door.has_client(client), &stop, asks);
                     }
                     Asked::Restored => restored::tell(&core, asks),
+                    // Answered already.
+                    Asked::Metrics => {}
                 });
             });
         }

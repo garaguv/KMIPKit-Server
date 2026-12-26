@@ -334,7 +334,8 @@ length. The plugin chooses the kind, with the call in mind.
 
 `Capabilities::loaded` lists the libraries of others that the plugin
 loaded, each with the SHA-256 of its file. A PKCS#11 plugin lists the
-library of the vendor.
+library of the vendor. An operator may have written which of them they approve:
+the server does not use a plugin that declares another.
 
 ## What `checked` does for every plugin
 
@@ -370,7 +371,7 @@ same settings, but for the libraries in `loaded`.
 | `storage` | Where the material lives: `Resident` or `InReference` |
 | `protection` | How the material is protected, as a KMIP *Protection Storage Mask* |
 | `max_concurrent` | How many calls the backend takes at once |
-| `max_message_bytes` | The largest request or answer, counted as the bytes of its data |
+| `max_message_bytes` | The largest request or answer, counted as the bytes of its data. The server may stop at less, here and in `max_concurrent` ([`configuration.md`](configuration.md#how-far-the-server-goes-with-it)) |
 | `labels` | Whether the backend writes the `ObjectId` as the label of a key |
 | `listing` | Whether it can list its keys: `No`, `Full` or `Since` |
 | `keeps` | The KMIP attributes it keeps and applies itself |

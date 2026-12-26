@@ -1,19 +1,22 @@
 //! The executable, as an operator runs it: the configuration file it
 //! takes and refuses, what it says when it starts, and how it stops.
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use kmipkit::client::ClientBuilder;
 use kmipkit::protocol::attributes::{Attribute, WithAttributes};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject};
 use kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, KeyFormatType, QueryFunction,
-    ResultReason, RevocationReasonCode,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, KeyFormatType,
+    Operation, QueryFunction, ResultReason, RevocationReasonCode,
 };
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::{Client, Error, Version};
@@ -321,6 +324,31 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         "catalogue.database: is missing",
     );
     folder.refused(&valid.replace("trace", "loud"), "log_level");
+    // The metrics: of this machine, or said twice.
+    let metrics = |lines: &str| format!("{valid}metrics:\n{lines}");
+    for good in [
+        "  address: 127.0.0.1:9464\n",
+        "  address: \"[::1]:9464\"\n  beyond_this_machine: false\n",
+        "  address: 0.0.0.0:9464\n  beyond_this_machine: true\n",
+    ] {
+        assert_eq!(folder.validate(&metrics(good)), None, "{good}");
+    }
+    for (wrong, why) in [
+        ("  beyond_this_machine: true\n", "address: is missing"),
+        (
+            "  address: localhost:9464\n",
+            "address: must be an IP address",
+        ),
+        ("  address: 127.0.0.1\n", "address: must be an IP address"),
+        ("  address: 0.0.0.0:9464\n", "address: other machines"),
+        ("  address: 192.0.2.1:9464\n", "address: other machines"),
+        (
+            "  address: 127.0.0.1:1\n  path: /\n",
+            "path: is not a setting",
+        ),
+    ] {
+        folder.refused(&metrics(wrong), &format!("metrics.{why}"));
+    }
     folder.refused(
         &valid.replace("server.key", "no-such.key"),
         "listen.key_file",
@@ -1231,6 +1259,203 @@ fn the_catalogue_is_compared_with_the_backend_when_asked_and_now_and_then() {
         "{log}"
     );
     assert_eq!(run("compare").0, Some(4), "nobody to ask");
+}
+
+/// What the metrics say at this port.
+fn metrics_at(port: u16) -> String {
+    let mut asks = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    asks.write_all(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .unwrap();
+    let mut said = String::new();
+    asks.read_to_string(&mut said).unwrap();
+    let (head, text) = said.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+    text.to_owned()
+}
+
+/// The name and the type of each metric of the text.
+fn metric_types(text: &str) -> BTreeSet<(&str, &str)> {
+    let types = text.lines().filter_map(|line| line.strip_prefix("# TYPE "));
+    types.map(|line| line.split_once(' ').unwrap()).collect()
+}
+
+#[test]
+fn the_metrics_say_what_was_done_and_name_nobody() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let stolen = folder.authority.issue("a-stolen-certificate");
+    let stranger = folder.authority.issue("a-stranger");
+    let configuration = folder
+        .served(&catalogue)
+        .replace("- name: lab", "- name: a-client-of-the-file")
+        + "metrics:\n  address: 127.0.0.1:0\nstatus_socket: s\nlimits:\n  max_connections: 4\n"
+        + &format!(
+            "denied_certificates:\n  - certificate_sha256: {}\n",
+            stolen.fingerprint()
+        );
+    let (server, said, mut log, port) = folder.start(&configuration);
+    let (_, at) = log
+        .split_once("the metrics are at http://127.0.0.1:")
+        .unwrap();
+    let at: u16 = at.split_once("/metrics\n").unwrap().0.parse().unwrap();
+    // The place of a connection that ended is given back a moment later.
+    let says = |line: &str| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !metrics_at(at).lines().any(|said| said == line) {
+            assert!(Instant::now() < end, "{line}: {}", metrics_at(at));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+
+    let mut client = connect(&folder, port);
+    let key = client
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+        .cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT)
+        .name("a-name-of-a-key")
+        .send()
+        .unwrap();
+    let id = key.unique_identifier.to_string();
+    client.get(id.as_str()).send().unwrap();
+    client.get("an-identifier-made-up").send().unwrap_err();
+    client.log("a-text-of-the-client").send().unwrap();
+    says(r#"kmipkit_requests_total{operation="Create",result="success"} 1"#);
+    says(r#"kmipkit_requests_total{operation="Get",result="success"} 1"#);
+    says(r#"kmipkit_request_duration_seconds_count{operation="Get"} 2"#);
+    says(r#"kmipkit_request_duration_seconds_bucket{operation="Get",le="+Inf"} 2"#);
+    says(r#"kmipkit_plugin_calls_total{function="create_key",result="success"} 1"#);
+    says("kmipkit_plugin_calls_running 0");
+    says("kmipkit_can_serve 1");
+    says("kmipkit_connections_open 1");
+    says("kmipkit_connections_accepted_total 1");
+
+    // Those that are not let in, and why.
+    for who in [&stolen, &stranger] {
+        let tls = TlsConfig::new()
+            .ca_pem(folder.authority.pem())
+            .identity_pem(who.certificate_pem(), who.key_pem());
+        let builder = Client::builder("127.0.0.1").port(port).tls(tls);
+        let answer = builder.connect().map(|mut client| {
+            let query = client.query([QueryFunction::QueryOperations]).send();
+            query.map(drop)
+        });
+        assert!(!matches!(answer, Ok(Ok(()))));
+        says("kmipkit_connections_open 1");
+    }
+    let raw = || TcpStream::connect(("127.0.0.1", port)).unwrap();
+    raw().write_all(b"this is not TLS\r\n\r\n").unwrap();
+    says(r#"kmipkit_connections_refused_total{reason="tls"} 1"#);
+    drop(raw());
+    says(r#"kmipkit_connections_refused_total{reason="silent"} 1"#);
+    says("kmipkit_connections_open 1");
+    // The listener of KMIP at its limit: the metrics answer all the same.
+    let _second = connect(&folder, port);
+    let _held = [raw(), raw()];
+    says("kmipkit_connections_open 4");
+    drop(raw());
+    for reason in ["denied", "not_enrolled", "limit"] {
+        says(&format!(
+            "kmipkit_connections_refused_total{{reason=\"{reason}\"}} 1"
+        ));
+    }
+
+    // The same by the socket, and each line is as the format has it.
+    let program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"))
+        .arg("metrics")
+        .arg(folder.path.join("s"))
+        .output()
+        .unwrap();
+    assert!(program.status.success(), "{program:?}");
+    let by_the_socket = String::from_utf8(program.stdout).unwrap();
+    let text = metrics_at(at);
+    assert_eq!(metric_types(&text), metric_types(&by_the_socket));
+    let mut series = BTreeSet::new();
+    // A label is of a list that is closed, and the names of its values with it.
+    let known: BTreeSet<&str> = Operation::ENTRIES
+        .iter()
+        .map(|entry| entry.wire_name)
+        .chain(ResultReason::ENTRIES.iter().map(|entry| entry.wire_name))
+        .collect();
+    let mut metric = "";
+    for line in text.lines() {
+        if let Some(line) = line.strip_prefix("# TYPE ") {
+            metric = line.split(' ').next().unwrap();
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let (name, value) = line.rsplit_once(' ').unwrap();
+        value.parse::<f64>().unwrap();
+        assert!(name.starts_with(metric), "{line}");
+        assert!(series.insert(name), "{line} is there twice");
+        let Some((_, labels)) = name.split_once('{') else {
+            continue;
+        };
+        for label in labels.trim_end_matches('}').split(',') {
+            let (label, value) = label.split_once('=').unwrap();
+            let value = value.trim_matches('"');
+            let ours =
+                !value.is_empty() && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+            match label {
+                "operation" => assert!(value == "other" || known.contains(value), "{line}"),
+                "result" if metric == "kmipkit_requests_total" => {
+                    assert!(ours || known.contains(value), "{line}");
+                }
+                "result" => assert!(ours || value == "KeyNotFound", "{line}"),
+                "function" | "reason" | "state" | "kind" => assert!(ours, "{line}"),
+                "le" => assert!(value == "+Inf" || value.parse::<f64>().is_ok(), "{line}"),
+                "version" | "plugin" | "plugin_version" => {
+                    assert_eq!(metric, "kmipkit_build_info");
+                }
+                _ => panic!("another label: {line}"),
+            }
+        }
+    }
+    for secret in [
+        &*id,
+        "a-client-of-the-file",
+        "a-name-of-a-key",
+        "an-identifier-made-up",
+        "a-text-of-the-client",
+        "a-stolen-certificate",
+        "a-stranger",
+        "127.0.0.1",
+        &*catalogue.config().password,
+        &*catalogue.config().host,
+    ] {
+        assert!(
+            !text.contains(secret) && !by_the_socket.contains(secret),
+            "{secret}: {text}"
+        );
+    }
+
+    // And the page has every metric, and no other.
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/metrics.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    let rows = page
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `kmipkit_"));
+    let rows: BTreeSet<_> = rows
+        .map(|row| {
+            let mut cells = row.split('|');
+            let name = cells.next().unwrap().trim().trim_end_matches('`');
+            (format!("kmipkit_{name}"), cells.next().unwrap().trim())
+        })
+        .collect();
+    let types = metric_types(&text);
+    let types: BTreeSet<_> = types
+        .into_iter()
+        .map(|(n, of)| (n.to_owned(), of))
+        .collect();
+    assert_eq!(rows, types);
+    // The rules too.
+    for part in page.split("kmipkit_").skip(1) {
+        let end = part.find(|c: char| !c.is_ascii_lowercase() && c != '_');
+        let name = format!("kmipkit_{}", &part[..end.unwrap()]);
+        let of_a_histogram = ["_bucket", "_sum", "_count"];
+        let family = of_a_histogram.iter().find_map(|end| name.strip_suffix(end));
+        let is_one = |name: &str| rows.iter().any(|(row, _)| row == name);
+        assert!(is_one(&name) || family.is_some_and(is_one), "{name}");
+    }
+    stop(server, said, &mut log);
 }
 
 /// The whole of docs/backup.md: a copy, what is done after it, the loss, the
@@ -2476,6 +2701,7 @@ fn anything_else_on_the_command_line_is_how_to_use_it() {
         vec!["health"],
         vec!["status"],
         vec!["compare"],
+        vec!["metrics"],
         vec!["hash-password", "a password"],
         vec!["key", "adopt"],
         vec!["check-plugin"],
@@ -2723,6 +2949,25 @@ fn where_a_plugin_is_can_only_be_the_path_of_a_socket() {
     // Neither its name nor its settings are the server's to know.
     let valid = "    socket: /run/kmipkit-acme/plugin.sock\n    user_id: 990\n";
     assert_eq!(folder.validate(&place(valid)), None);
+    // How far the server goes with it, which is for such a plugin alone.
+    let colons = ["5F"; 32].join(":");
+    let limits = [
+        ("max_message_bytes", "1073741824", "1073741825"),
+        ("max_concurrent", "1024", "0"),
+        ("libraries_sha256", &*format!("[\"{colons}\"]"), "[5F]"),
+        ("libraries_sha256", &*format!("[{}]", "5f".repeat(32)), "[]"),
+        ("libraries_sha256", &*format!("[{}]", "05".repeat(32)), "5F"),
+    ];
+    for (setting, right, wrong) in limits {
+        let with = |value| place(&format!("{valid}  {setting}: {value}\n"));
+        assert_eq!(folder.validate(&with(right)), None);
+        folder.refused(&with(wrong), &format!("plugin.{setting}: "));
+        let software = format!("  name: software\n  {setting}: {right}\n");
+        let inside = folder.configuration();
+        let inside = inside.replace("  name: software\n", &software);
+        let why = format!("plugin.{setting}: is for a plugin in a process of its own");
+        folder.refused(&inside, &why);
+    }
     for (lines, said) in [
         ("    user_id: 990\n", "plugin.process.socket: is missing"),
         (
@@ -2787,6 +3032,22 @@ fn a_plugin_in_another_process_passes_the_checker() {
         report.contains(" 0 failed, 0 not declared, 5 not tried"),
         "{report}"
     );
+
+    // The limits of the file are those it is held to.
+    let sum = "05".repeat(32);
+    for (limit, why) in [
+        (
+            format!("libraries_sha256: [{sum}]"),
+            "it says it has loaded no library of others",
+        ),
+        (
+            "max_message_bytes: 4096".to_owned(),
+            "the max_message_bytes of the plugin is 1048576, and the server goes to 4096",
+        ),
+    ] {
+        let (_, report, said) = check(&format!("plugin:\n  name: fake\n{process}  {limit}\n"));
+        assert!(format!("{report}{said}").contains(why), "{report}{said}");
+    }
 
     // One it starts, which is not running afterwards.
     program(&folder, "fake");

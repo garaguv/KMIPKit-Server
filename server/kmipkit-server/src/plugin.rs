@@ -11,10 +11,17 @@ use std::time::Duration;
 
 use kmipkit::Secret;
 use kmipkit_plugin::{Backend, BackendError, Config, Plugin};
-use kmipkit_server_grpc::{PluginProcess, Socket};
+use kmipkit_server_grpc::{Limits, PluginProcess, Socket};
 use serde_json::Value;
 
 use crate::config::private;
+
+/// A plugin in a process of its own: where it is, and how far the server
+/// goes with it.
+pub struct Process {
+    pub socket: Socket,
+    pub limits: Limits,
+}
 
 /// A plugin compiled into the program, and what the server does with its
 /// settings: the block `plugin.settings` of the configuration file.
@@ -124,11 +131,11 @@ pub fn settings_of_a_process(settings: &Value) -> Secret<String> {
 pub fn find(
     plugins: &[BuiltIn],
     name: &str,
-    process: Option<&Socket>,
+    process: Option<&Process>,
     timeout: Duration,
 ) -> Result<Box<dyn Plugin>, String> {
     let plugin: Box<dyn Plugin> = match process {
-        Some(socket) => {
+        Some(Process { socket, limits }) => {
             if socket.is_of_this_user() {
                 log::warn!(
                     "the plugin runs as the user of the server, so nothing keeps one from the \
@@ -136,7 +143,8 @@ pub fn find(
                 );
             }
             let found = PluginProcess::find(socket.clone(), timeout);
-            Box::new(found.map_err(|error| error.to_string())?)
+            let found = found.map_err(|error| error.to_string())?;
+            Box::new(found.with_limits(limits.clone()))
         }
         None => (named(plugins, name).ok_or_else(|| no_such(plugins))?.plugin)(),
     };

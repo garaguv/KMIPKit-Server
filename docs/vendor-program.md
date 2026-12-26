@@ -188,6 +188,7 @@ cargo run -- check-plugin lab.yaml
 | `acme-kms --version`, and the first lines of `run` and `lab` | Your name, version, vendor and source; and the version of KMIPKit-Server under it, its licence and its source |
 | `acme-kms status` | The last line: `server: Acme KMS 1.2.0, on KMIPKit-Server 0.1.0` |
 | *Query*, *Query Server Information* | Your vendor, name and version in their fields. In *Build Level*, the text of `--version`: it is how a client over the network learns where the source is |
+| The [metrics](metrics.md) | `kmipkit_build_info` has the version of KMIPKit-Server, not yours |
 | How to use it, and errors | The name of the program file |
 
 The documentation of this repository says `kmipkit-server` where yours has its own

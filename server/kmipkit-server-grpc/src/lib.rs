@@ -32,7 +32,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kmipkit_plugin::{
-    Backend, BackendError, Config, ContractVersion, ErrorKind, Plugin, PluginInfo, checked,
+    Backend, BackendError, Capabilities, Config, ContractVersion, ErrorKind, LoadedLibrary, Plugin,
+    PluginInfo, checked,
 };
 use kmipkit_plugin_grpc::{SPOKEN, agree, proto};
 use tokio::runtime::Runtime;
@@ -55,12 +56,38 @@ pub struct PluginProcess {
     info: PluginInfo,
 }
 
+/// What the server lets a plugin in another process do, whatever the plugin
+/// says of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// The most data of one call, if the plugin says more.
+    pub max_message_bytes: u32,
+    /// The most calls at once, if the plugin says more. With the other, it
+    /// is what bounds the memory its answers take.
+    pub max_concurrent: u32,
+    /// The SHA-256 of each library the plugin may say it has loaded. With
+    /// none, nobody checks.
+    pub libraries: Vec<[u8; 32]>,
+}
+
+impl Default for Limits {
+    /// As much as any plugin of this repository asks for by default.
+    fn default() -> Limits {
+        Limits {
+            max_message_bytes: 16 << 20,
+            max_concurrent: 64,
+            libraries: Vec::new(),
+        }
+    }
+}
+
 /// The other end: what a new connection needs.
 #[derive(Clone)]
 struct End {
     socket: Socket,
     /// How long opening the backend, and closing it, may take.
     timeout: Duration,
+    limits: Limits,
     runtime: Arc<Runtime>,
 }
 
@@ -81,11 +108,85 @@ impl PluginProcess {
         let end = End {
             socket,
             timeout,
+            limits: Limits::default(),
             runtime: Arc::new(runtime),
         };
         let (_, info, _) = end.greet(0, Instant::now() + timeout)?;
         Ok(PluginProcess { end, info })
     }
+
+    /// With other limits than those of [`Limits::default`].
+    pub fn with_limits(mut self, limits: Limits) -> PluginProcess {
+        self.end.limits = limits;
+        self
+    }
+}
+
+impl Limits {
+    /// What the plugin can do as the server takes it: no more than these
+    /// limits.
+    fn cut(&self, capabilities: &mut Capabilities) {
+        for (what, said, most) in [
+            (
+                "max_message_bytes",
+                &mut capabilities.max_message_bytes,
+                self.max_message_bytes,
+            ),
+            (
+                "max_concurrent",
+                &mut capabilities.max_concurrent,
+                self.max_concurrent,
+            ),
+        ] {
+            if *said > most {
+                log::warn!(
+                    "the {what} of the plugin is {said}, and the server goes to {most}: \
+                     plugin.{what}"
+                );
+                *said = most;
+            }
+        }
+    }
+
+    /// Fails if the plugin says it has loaded what is not written here.
+    ///
+    /// It is the plugin that says it: this finds an update nobody approved,
+    /// and not a plugin that lies (decision 0073).
+    fn approve(&self, loaded: &[LoadedLibrary]) -> Result<(), BackendError> {
+        let unknown = |library: &&LoadedLibrary| !self.libraries.contains(&library.sha256);
+        let unknown: Vec<String> = loaded.iter().filter(unknown).take(20).map(named).collect();
+        let unknown = unknown.join(", ");
+        match (self.libraries.is_empty(), loaded.is_empty()) {
+            (true, true) => log::info!(
+                "the plugin says it has loaded no library of others. Nobody checks it: there is \
+                 no plugin.libraries_sha256"
+            ),
+            (true, false) => log::warn!(
+                "nobody checks what the plugin has loaded: there is no plugin.libraries_sha256. \
+                 It says: {unknown}"
+            ),
+            (false, true) => {
+                return Err(unavailable(
+                    "the plugin is not used: it says it has loaded no library of others, and \
+                     plugin.libraries_sha256 is for one that does",
+                ));
+            }
+            (false, false) if !unknown.is_empty() => {
+                return Err(unavailable(format!(
+                    "the plugin is not used: it has loaded what is not in \
+                     plugin.libraries_sha256: {unknown}"
+                )));
+            }
+            (false, false) => {}
+        }
+        Ok(())
+    }
+}
+
+/// A library, for a line of the log.
+fn named(library: &LoadedLibrary) -> String {
+    let sum: String = library.sha256.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{} (SHA-256 {sum})", line(&library.path))
 }
 
 impl Plugin for PluginProcess {
