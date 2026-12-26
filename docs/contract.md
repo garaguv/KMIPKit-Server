@@ -442,7 +442,10 @@ socket, with gRPC. `plugin.process` in the configuration chooses it
 ([`configuration.md`](configuration.md#a-plugin-in-another-process)).
 **In Rust, `kmipkit-plugin-process` makes a process of a plugin**, and does
 all that is below: [`plugin-author.md`](plugin-author.md) is the guide. The
-rest of this section is for a plugin in another language. The messages are
+rest of this section is for a plugin in another language. **In C, or in what can
+export functions as C does, none of it is needed**: you write a shared library, and
+the program `kmipkit-plugin-c` makes the process of it
+([`plugin-author-c.md`](plugin-author-c.md)). The messages are
 in the package `kmipkit-plugin-grpc`:
 [`plugin.proto`](../contract/kmipkit-plugin-grpc/proto/plugin.proto).
 

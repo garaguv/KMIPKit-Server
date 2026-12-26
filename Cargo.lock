@@ -499,6 +499,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-plugin-c"
+version = "0.1.0"
+dependencies = [
+ "kmipkit-plugin",
+ "kmipkit-plugin-check",
+ "kmipkit-plugin-grpc",
+ "kmipkit-plugin-process",
+ "libloading",
+ "openssl",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
 name = "kmipkit-plugin-check"
 version = "0.1.0"
 dependencies = [

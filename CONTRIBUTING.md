@@ -50,7 +50,10 @@ is built on, uses OpenSSL).
 
 ## Rules
 
-- No `unsafe` code.
+- No `unsafe` code. There is one exception,
+  `contract/kmipkit-plugin-c/src/boundary.rs`, which speaks with a library in C
+  ([decision 0076](docs/decisions/0076-a-plugin-as-a-c-library.md)). Each block
+  there says why it is right.
 - No KMIP number written by hand: tags, enumeration values and masks come
   from `kmipkit::spec`.
 - What may hold a secret is a `kmipkit` `Secret`.
@@ -72,14 +75,17 @@ is built on, uses OpenSSL).
   decision too, with its record
   ([decision 0009](docs/decisions/0009-contract-0-1-is-closed.md)). It
   comes with its change in the checker, in the fake backend, in the
-  messages of gRPC and in [`docs/contract.md`](docs/contract.md). A new call
+  messages of gRPC, in the header for C (`contract/kmipkit-plugin-c`, with
+  `boundary.rs`) and in [`docs/contract.md`](docs/contract.md). A new call
   has its entry in the table of `contract/kmipkit-plugin-process`
   (`src/session.rs`), and a test fails without it.
 - Generated code is not edited. After a change of `plugin.proto`, whose head
   has the rules of its numbers,
   `KMIPKIT_GENERATE=1 cargo test -p kmipkit-plugin-grpc --test generated`
   writes `contract/kmipkit-plugin-grpc/src/generated/` again; without the
-  variable, the same test fails if it is old.
+  variable, the same test fails if it is old. In the same way,
+  `KMIPKIT_GENERATE=1 cargo test -p kmipkit-plugin-c --test header` writes
+  `kmipkit_plugin_kmip.h`, with the numbers of KMIP.
 - A change comes with its tests, updates the documentation it makes false,
   and adds its line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md).
 - Documentation is in plain English: short sentences, the concrete thing

@@ -20,8 +20,10 @@ confidence-threshold = 0.93
 # `cargo xtask check`.
 private = { ignore = true }
 
-# Loads the PKCS#11 library, for cryptoki. The ISC licence is as permissive
-# as MIT (docs/decisions/0008-cryptoki-for-pkcs11.md).
+# Loads the PKCS#11 library, for cryptoki, and a plugin that is a library in
+# C, for kmipkit-plugin-c. The ISC licence is as permissive as MIT
+# (docs/decisions/0008-cryptoki-for-pkcs11.md and
+# 0076-a-plugin-as-a-c-library.md).
 [[licenses.exceptions]]
 allow = ["ISC"]
 crate = "libloading"

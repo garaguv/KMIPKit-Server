@@ -721,3 +721,11 @@ released yet.
   - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
     *Query* says it in *Build Level*.
   - `kmipkit-server status` has one more line, the last: the program and its version.
+- **A plugin can be written in C, as a shared library** (decision 0076,
+  [`docs/plugin-author-c.md`](docs/plugin-author-c.md)): two headers, an example and the
+  program `kmipkit-plugin-c`, which loads the library and serves it to the server. All
+  under Apache-2.0.
+  - Every call of the contract can be written, long data in pieces too.
+  - The server never loads the library. A library whose file others can write is not
+    loaded, nor one built for another version of the interface.
+  - What a library gives and makes no sense is an error of the plugin.

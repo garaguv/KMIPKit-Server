@@ -503,7 +503,8 @@ server ([decision 0030](decisions/0030-a-plugin-in-another-process.md)).
 The two speak over a Unix socket.
 
 [`installation.md`](installation.md#with-systemd) says how to install one,
-and [`plugin-author.md`](plugin-author.md) how to write it. The
+and [`plugin-author.md`](plugin-author.md) how to write it, or
+[`plugin-author-c.md`](plugin-author-c.md) in C. The
 [PKCS#11 plugin](plugin-pkcs11.md), for an HSM, runs only so. The software
 plugin can run so too ([`plugin-software.md`](plugin-software.md#in-a-process-of-its-own)).
 

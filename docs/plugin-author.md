@@ -23,7 +23,8 @@ Everything here is under Apache-2.0, and depends on nothing under the AGPL.
 | [`kmipkit-plugin-process`](../contract/kmipkit-plugin-process/src/lib.rs) | Makes a process of your plugin: the socket, who may connect, the messages, the end |
 | [`kmipkit-plugin-check`](../contract/kmipkit-plugin-check/src/lib.rs) | The checker. [`contract-checks.md`](contract-checks.md) says what it looks at, and [`plugin-report.md`](plugin-report.md) how to read what it says |
 | [`kmipkit-plugin-fake`](../contract/kmipkit-plugin-fake/src/lib.rs) | A backend in memory with every call. To read, and to try what calls a plugin |
-| [`kmipkit-plugin-grpc`](../contract/kmipkit-plugin-grpc/proto/plugin.proto) | The messages, for a plugin that is not in Rust |
+| [`kmipkit-plugin-c`](../contract/kmipkit-plugin-c/include/kmipkit_plugin.h) | For a plugin in C: its headers, the program that loads it and an example. [`plugin-author-c.md`](plugin-author-c.md) is its guide |
+| [`kmipkit-plugin-grpc`](../contract/kmipkit-plugin-grpc/proto/plugin.proto) | The messages, for a plugin in any other language |
 | [`kmipkit-plugin-example`](../contract/kmipkit-plugin-example/src/main.rs) | The plugin of this page, to copy, with its [unit of systemd](../contract/kmipkit-plugin-example/systemd/kmipkit-plugin-example.service) |
 
 ## Why a process of its own
@@ -345,7 +346,10 @@ has the reasons.
 
 ## In another language
 
-The messages are in
+**In C or C++**, write a shared library: [`plugin-author-c.md`](plugin-author-c.md) is
+its guide, from an empty folder. The program that loads it does what is above.
+
+In any other, the messages are in
 [`plugin.proto`](../contract/kmipkit-plugin-grpc/proto/plugin.proto), under
 Apache-2.0, and [`contract.md`](contract.md#the-contract-as-messages) has
 what the server expects of the process. What the library above does is what
