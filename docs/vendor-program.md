@@ -43,6 +43,7 @@ This is not legal advice. Ask a lawyer before you ship.
 
 The plugin is the same code: two traits. You can begin in one way and go to the
 other.
+[`threat-model.md`](threat-model.md) says what the server protects, and from whom.
 
 ## 1. The folder
 

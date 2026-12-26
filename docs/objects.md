@@ -348,7 +348,9 @@ requests at once, one gets the name.
 ### The Digest
 
 SHA-256 of the material, in the format the attribute names (section
-4.21). Who computes it:
+4.21), kept in the clear: a secret that can be guessed can be guessed from it
+([`threat-model.md`](threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)).
+Who computes it:
 
 | The object | Who | Which |
 |---|---|---|
