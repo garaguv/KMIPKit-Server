@@ -2017,7 +2017,9 @@ fn a_private_key_is_registered_and_given_in_every_format_of_its_algorithm() {
     assert!(kept.len() > 10_000);
     let said = log.to_lowercase();
     for secret in secrets {
-        assert!(secret.len() >= 20);
+        // What is looked for below. A private number may start with zeros, which
+        // a number does not keep: one of DSA has 20 bytes, or fewer.
+        assert!(secret.len() >= 16);
         let hex: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
         assert!(!kept.contains(&hex));
         assert!(!said.contains(&hex) && !said.contains(&hex[..32]));
