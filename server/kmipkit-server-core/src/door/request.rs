@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use kmipkit::Secret;
 use kmipkit::Version;
@@ -34,6 +34,7 @@ use super::Known;
 use super::clients::{Permissions, UNKNOWN_USER};
 use super::passwords::{Guard, Proven, User};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
+use crate::counts::{Done, SUCCESS};
 use crate::store::Object;
 
 /// The operations the door answers itself.
@@ -259,6 +260,18 @@ pub(crate) struct Responder {
     pub run: u64,
     /// How many requests were answered: the second half.
     pub answered: AtomicU64,
+    /// The items that were answered, for the metrics: [`items`].
+    pub items: Done,
+}
+
+/// The count of the items of the requests: the operations and the reasons
+/// that KMIP has, and nothing a client writes.
+pub(crate) fn items() -> Done {
+    let operations = Operation::ENTRIES.iter().map(|entry| entry.wire_name);
+    Done::new(
+        operations,
+        ResultReason::ENTRIES.iter().map(|entry| entry.wire_name),
+    )
 }
 
 /// What a connection remembers from one request to the next.
@@ -314,6 +327,7 @@ impl Responder {
         session: &mut Session,
         request: &[u8],
     ) -> Secret<Vec<u8>> {
+        let began = Instant::now();
         let client = identity.name.as_str();
         let (correlation, number) = self.correlation();
         let response = match self.read(request) {
@@ -326,7 +340,9 @@ impl Responder {
                     "request {correlation} of {client:?} refused: {}",
                     refusal.message
                 );
-                refused(version, &correlation, refusal)
+                let response = refused(version, &correlation, refusal);
+                self.count(&response.batch_items[0], began);
+                response
             }
         };
         encode(&response).unwrap_or_else(|why| {
@@ -343,7 +359,20 @@ impl Responder {
     /// follows it on the connection cannot be read either.
     pub(crate) fn refuse_unread(&self, error: &DecodeError) -> Secret<Vec<u8>> {
         let response = refused(OLDEST, &self.correlation().0, unread(error));
+        self.count(&response.batch_items[0], Instant::now());
         encode(&response).unwrap_or_else(|_| Secret::new(Vec::new()))
+    }
+
+    /// Counts an item as it is answered.
+    fn count(&self, answered: &ResponseBatchItem, began: Instant) {
+        let operation = answered.operation.and_then(Enumerated::known);
+        let reason = answered.result_reason.and_then(Enumerated::known);
+        let result = match answered.is_success() {
+            true => SUCCESS,
+            false => reason.map_or("", ResultReason::wire_name),
+        };
+        let operation = operation.map_or("", Operation::wire_name);
+        self.items.count(operation, result, began.elapsed());
     }
 
     /// The number of a request, in its two writings: the *Server
@@ -557,6 +586,7 @@ impl Responder {
         let refuse_all = |mut response: ResponseMessage, refusal: Refusal| {
             let header = response.header.clone();
             for item in &request.batch_items {
+                let began = Instant::now();
                 let call = Call {
                     client,
                     user,
@@ -576,7 +606,9 @@ impl Responder {
                 };
                 let audited = self.operations.audit(&call, Some(&refusal));
                 let said = audited.err().unwrap_or_else(|| refusal.clone());
-                response.batch_items.push(failure(item, said));
+                let answered = failure(item, said);
+                self.count(&answered, began);
+                response.batch_items.push(answered);
             }
             response
         };
@@ -623,6 +655,7 @@ impl Responder {
         let alone = length_before(&head).unwrap_or_default();
         let mut written = 0;
         for item in &request.batch_items {
+            let began = Instant::now();
             let mut call = Call {
                 client,
                 user,
@@ -669,6 +702,7 @@ impl Responder {
                 // After what a failure undoes: it is a failure too.
                 ends = whole > most.saturating_sub(written);
             }
+            self.count(&answered, began);
             written += whole.saturating_sub(alone);
             if !answered.is_success() && undo {
                 let undone = self.operations.undo(client, user, number, &steps.borrow());

@@ -21,6 +21,8 @@ use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
 use openssl::x509::{X509, X509Ref};
 
+use crate::counts::Done;
+
 #[cfg(feature = "lab")]
 pub mod certificates;
 pub mod clients;
@@ -30,7 +32,7 @@ pub mod request;
 pub mod testing;
 pub mod users;
 
-pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen};
+pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step};
@@ -138,6 +140,36 @@ pub struct Door {
     shared: Arc<Shared>,
 }
 
+/// The connections the door has counted, for the metrics of the server: those
+/// it let in, and those it closed, by why.
+#[derive(Default)]
+pub struct Counts {
+    /// Of a client, that was attended.
+    pub accepted: AtomicU64,
+    /// [`Limits::max_connections`] were open.
+    pub too_many: AtomicU64,
+    /// Its machine had half of them in their handshake.
+    pub too_many_handshakes: AtomicU64,
+    /// Its client had [`Limits::max_connections_per_client`].
+    pub too_many_of_the_client: AtomicU64,
+    /// The handshake of TLS failed: no certificate, one of another
+    /// authority or one that has expired among the reasons.
+    pub tls: AtomicU64,
+    /// It ended before it said anything, as a probe of the health does.
+    pub silent: AtomicU64,
+    /// Its certificate is not that of a client.
+    pub not_enrolled: AtomicU64,
+    /// Its certificate is denied.
+    pub denied: AtomicU64,
+    /// The system had no file or no thread for it.
+    pub system: AtomicU64,
+}
+
+/// One more.
+fn count(counter: &AtomicU64) {
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
 /// What every connection has of the door.
 struct Shared {
     limits: Limits,
@@ -148,6 +180,7 @@ struct Shared {
     responder: request::Responder,
     /// Connections open, the ones still in their handshake too.
     connections: AtomicUsize,
+    counts: Counts,
     /// Connections open of each client.
     of_client: Mutex<HashMap<String, usize>>,
     /// Connections of each [`machine`] that are still in their handshake.
@@ -238,6 +271,7 @@ impl Door {
             operations,
             run: u64::from_be_bytes(run),
             answered: AtomicU64::new(1),
+            items: request::items(),
         };
         let shared = Shared {
             limits,
@@ -251,6 +285,7 @@ impl Door {
             }),
             responder,
             connections: AtomicUsize::new(0),
+            counts: Counts::default(),
             of_client: Mutex::default(),
             handshakes: Mutex::default(),
             answering: AtomicUsize::new(0),
@@ -270,6 +305,22 @@ impl Door {
     /// How many connections are open now.
     pub fn connections(&self) -> usize {
         self.shared.connections.load(Ordering::SeqCst)
+    }
+
+    /// How many connections it let in and closed since it opened.
+    pub fn counts(&self) -> &Counts {
+        &self.shared.counts
+    }
+
+    /// The items of the requests that were answered, by operation and by
+    /// *Result Reason*.
+    pub fn items(&self) -> &Done {
+        &self.shared.responder.items
+    }
+
+    /// [`Limits::max_connections`].
+    pub fn max_connections(&self) -> usize {
+        self.shared.limits.max_connections
     }
 
     /// Whether there is a client called so, as the file was last read.
@@ -316,6 +367,7 @@ impl Door {
                 Err(error) if is_accept_timeout(&error) => {}
                 Err(error) => {
                     // Out of file descriptors, for one: wait for some.
+                    count(&self.shared.counts.system);
                     log::warn!("a connection could not be accepted: {error}");
                     std::thread::sleep(Duration::from_millis(50));
                 }
@@ -344,6 +396,7 @@ impl Door {
         };
         // Counted before it is compared: two cannot take the last place.
         if self.shared.connections.fetch_add(1, Ordering::SeqCst) >= most {
+            count(&self.shared.counts.too_many);
             log::warn!("{most} connections are open: one more was closed");
             return;
         }
@@ -354,16 +407,18 @@ impl Door {
             let from = machine(peer.ip());
             let most = most.div_ceil(2);
             let mut handshakes = locked(&self.shared.handshakes);
-            let count = handshakes.entry(from).or_default();
-            if *count >= most {
+            let open = handshakes.entry(from).or_default();
+            if *open >= most {
+                count(&self.shared.counts.too_many_handshakes);
                 log::warn!("{peer}: {most} handshakes of {from} are open: one more was closed");
                 return;
             }
-            *count += 1;
+            *open += 1;
             place.handshake = Some(from);
         }
         let serve = move || place.serve(incoming);
         if let Err(error) = std::thread::Builder::new().name("door".into()).spawn(serve) {
+            count(&self.shared.counts.system);
             log::warn!("no thread for a connection, which was closed: {error}");
         }
     }
@@ -439,8 +494,13 @@ impl Place {
             Err(error) => {
                 // One from this machine that says nothing is a probe of its
                 // health, every few seconds: not worth a line each.
-                let probe = says_nothing(&error)
-                    && address.is_some_and(|peer| peer.ip().to_canonical().is_loopback());
+                let silent = says_nothing(&error);
+                count(match silent {
+                    true => &shared.counts.silent,
+                    false => &shared.counts.tls,
+                });
+                let probe =
+                    silent && address.is_some_and(|peer| peer.ip().to_canonical().is_loopback());
                 let level = if probe {
                     log::Level::Debug
                 } else {
@@ -463,6 +523,10 @@ impl Place {
                 Ok(identity) => identity,
                 Err(why) => {
                     drop(inside);
+                    count(match why {
+                        clients::DENIED => &shared.counts.denied,
+                        _ => &shared.counts.not_enrolled,
+                    });
                     // Nothing is read from it, and nothing is said to it.
                     log::warn!("{peer}: its certificate, SHA-256 {fingerprint}, {why}: closed");
                     return;
@@ -485,14 +549,16 @@ impl Place {
         {
             let most = shared.limits.max_connections_per_client;
             let mut of_client = locked(&shared.of_client);
-            let count = of_client.entry(client.to_owned()).or_default();
-            if *count >= most {
+            let open = of_client.entry(client.to_owned()).or_default();
+            if *open >= most {
+                count(&shared.counts.too_many_of_the_client);
                 log::warn!("{peer}: {client:?} has {most} connections open: one more was closed");
                 return;
             }
-            *count += 1;
+            *open += 1;
             self.client = Some(client.to_owned());
         }
+        count(&shared.counts.accepted);
         log::debug!("{peer}: {client:?} connected, certificate SHA-256 {fingerprint}");
         let mut session = request::Session::new(address.map(|peer| machine(peer.ip())), of_user);
         loop {

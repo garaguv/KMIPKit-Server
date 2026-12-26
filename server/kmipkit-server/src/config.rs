@@ -5,6 +5,7 @@
 //! that others than its owner can read. No error quotes a value of the
 //! file: it names the key.
 
+use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,6 +15,7 @@ use kmipkit_server_core::core;
 use kmipkit_server_core::door::users::{USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
     Clients, Enrolment, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
+    sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
 use kmipkit_server_grpc::Socket;
@@ -22,6 +24,7 @@ use saphyr_parser::{Event, Parser, ScalarStyle};
 
 use crate::audit::Outside;
 use crate::lab::{self, Lab};
+use crate::plugin::Process;
 use crate::program::Program;
 
 /// What the file says.
@@ -42,6 +45,8 @@ pub struct Config {
     pub core: core::Settings,
     /// Where the server says how it is, if it does.
     pub status_socket: Option<PathBuf>,
+    /// Where it gives its metrics over HTTP, if it does.
+    pub metrics: Option<SocketAddr>,
     /// How much the server logs.
     pub log_level: log::LevelFilter,
 }
@@ -61,8 +66,8 @@ impl Config {
 pub struct Plugin {
     /// Its name.
     pub name: String,
-    /// Where it is, if it runs in a process of its own.
-    pub process: Option<Socket>,
+    /// Where it is, if it runs in a process of its own, and its limits.
+    pub process: Option<Process>,
     /// What starts that process, in a lab.
     pub program: Option<Program>,
     /// Its settings, as the JSON text the contract gives it. A secret:
@@ -262,6 +267,18 @@ fn plugin(file: &mut Section, folder: &Path, lab: bool) -> Result<Plugin, String
             Some(program)
         }
     };
+    let process = match process {
+        None => None,
+        Some(socket) => Some(Process {
+            socket,
+            limits: process_limits(&mut section)?,
+        }),
+    };
+    for key in OF_A_PROCESS {
+        if section.has(key) {
+            return Err(section.wrong(key, "is for a plugin in a process of its own"));
+        }
+    }
     let settings = section
         .take("settings")
         .map_or_else(|| json(Node::Map(Vec::new())), json);
@@ -278,6 +295,33 @@ fn plugin(file: &mut Section, folder: &Path, lab: bool) -> Result<Plugin, String
         settings,
         timeout: timeout.map(Duration::from_secs),
     })
+}
+
+/// The settings of `plugin` that say how far the server goes with a plugin
+/// in a process of its own.
+const OF_A_PROCESS: [&str; 3] = ["max_message_bytes", "max_concurrent", "libraries_sha256"];
+
+fn process_limits(section: &mut Section) -> Result<kmipkit_server_grpc::Limits, String> {
+    let mut limits = kmipkit_server_grpc::Limits::default();
+    if let Some(bytes) = section.number("max_message_bytes", 1 << 30)? {
+        limits.max_message_bytes = bytes as u32;
+    }
+    if let Some(calls) = section.number("max_concurrent", 1024)? {
+        limits.max_concurrent = calls as u32;
+    }
+    let key = "libraries_sha256";
+    let written = section.has(key);
+    for library in section.list(key)? {
+        let Node::Text(sum, _) = library else {
+            return Err(section.wrong(key, "must be a list of SHA-256"));
+        };
+        let sum = sha256_from_hex(&sum).map_err(|why| section.wrong(key, &why))?;
+        limits.libraries.push(sum);
+    }
+    match written && limits.libraries.is_empty() {
+        true => Err(section.wrong(key, "has none: take the setting out if nobody is to check")),
+        false => Ok(limits),
+    }
 }
 
 /// The block `catalogue`.
@@ -351,6 +395,26 @@ fn audit(file: &mut Section, folder: &Path) -> Result<Audit, String> {
     }
     section.end()?;
     Ok(audit)
+}
+
+/// The block `metrics`. Who asks for them proves nothing, so an address other
+/// machines reach is asked for twice (decision 0072).
+fn metrics(file: &mut Section) -> Result<Option<SocketAddr>, String> {
+    let Some(mut section) = file.section("metrics")? else {
+        return Ok(None);
+    };
+    // Not a name: it is known here whether it is of this machine.
+    let address = section.required("address")?.parse::<SocketAddr>();
+    let why = "must be an IP address and a port, as 127.0.0.1:9464";
+    let address = address.map_err(|_| section.wrong("address", why))?;
+    let beyond = section.flag("beyond_this_machine")?.unwrap_or(false);
+    if !beyond && !address.ip().to_canonical().is_loopback() {
+        let why = "other machines may reach it, and whoever does reads the metrics: say \
+                   beyond_this_machine: true if it is in a network of its own";
+        return Err(section.wrong("address", why));
+    }
+    section.end()?;
+    Ok(Some(address))
 }
 
 fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
@@ -594,6 +658,7 @@ fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
         signatures.end()?;
     }
 
+    let metrics = metrics(&mut file)?;
     let status_socket = match file.has("status_socket") {
         true => Some(file.file("status_socket", folder)?),
         false => None,
@@ -614,6 +679,7 @@ fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
         plugin,
         core,
         status_socket,
+        metrics,
         log_level,
     })
 }

@@ -70,6 +70,11 @@ paths of the master keys in its settings are whole, and the files belong to
 its user. **The catalogue is the same either way**: the name of the plugin
 is `software` in both.
 
+The server has then [limits of its
+own](configuration.md#how-far-the-server-goes-with-it) for the plugin, with the
+same defaults as `max_message_bytes` and `max_concurrent` below: to raise one of
+these, raise the other too.
+
 ## How it keeps a key
 
 The plugin stores nothing. A key is **inside its reference**: its bytes,

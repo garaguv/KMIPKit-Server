@@ -154,8 +154,8 @@ that is not here is an error, and so is a value out of its range.
 | `pin_file` | none: one of the two | a path from the root | The file of the PIN, of the user of the plugin and mode 0600 |
 | `pin_credential` | none: one of the two | a name | The credential of systemd that has the PIN |
 | `import` | `false` | `true`, `false` | Whether *Register* and *Import* may bring a key to the token |
-| `sessions` | 8 | 1 to 512 | How many calls it takes at the same time, each with a session of the token. An HSM says how many it does well |
-| `max_message_bytes` | 1048576 (1 MiB) | 1 to 67108864 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces |
+| `sessions` | 8 | 1 to 512 | How many calls it takes at the same time, each with a session of the token. An HSM says how many it does well. Over 64, raise [`plugin.max_concurrent`](configuration.md#how-far-the-server-goes-with-it) too |
+| `max_message_bytes` | 1048576 (1 MiB) | 1 to 67108864 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces. Over 16 MiB, raise `plugin.max_message_bytes` too |
 | `max_streams` | 16 | 1 to 512 | How many long data may be half way at the same time. Each has a session of its own, but for signatures, which are hashed in the plugin |
 | `stream_idle_seconds` | 60 | 1 to 86400 | How long a long data waits for its next piece before the plugin forgets it |
 
@@ -268,6 +268,7 @@ plugin:
   process:
     socket: /run/kmipkit-plugin-pkcs11/plugin.sock
     user_id: 989    # what id -u kmipkit-plugin-pkcs11 says
+  libraries_sha256: [9f2c...]    # what sha256sum says of the library: 64 digits
   settings:
     library: /usr/lib/the-vendor/libpkcs11.so
     token: kmipkit
@@ -280,6 +281,11 @@ Then:
 sudo systemctl enable --now kmipkit-plugin-pkcs11
 sudo systemctl enable --now kmipkit-server
 ```
+
+**With `libraries_sha256`, an update of the library that nobody approved is not
+used.** It does not stop a plugin that lies
+([what it stops](configuration.md#how-far-the-server-goes-with-it)). A library
+that loads others by itself does not say so, and they are not in it.
 
 **A catalogue is of one plugin**: one that was made with the software plugin
 does not open with this one, and its keys are not taken to the token.
