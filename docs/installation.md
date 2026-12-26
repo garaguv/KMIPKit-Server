@@ -6,10 +6,10 @@
 > every key in it. The server says so each time it starts.
 
 **What "at your own risk" means today.** Nobody from outside has audited
-this server. One person maintains it. There is no release, no promise that
-the next version opens the catalogue of this one, and no way yet to restore
-a backup that has been tried. If it loses your keys or gives them to
-somebody, there is nobody to call. So put in it only what you can lose and
+this server. One person maintains it. There is no release, and no promise that
+the next version opens the catalogue of this one. A backup can be restored
+([`backup.md`](backup.md)), and only its tests have done it. If the server loses
+your keys or gives them to somebody, there is nobody to call. So put in it only what you can lose and
 what anybody may read. [`threat-model.md`](threat-model.md) says what the server
 stops and what it does not, and what is left to whoever installs it.
 
