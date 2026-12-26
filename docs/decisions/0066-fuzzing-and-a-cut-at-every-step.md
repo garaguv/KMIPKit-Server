@@ -52,7 +52,8 @@ somebody thought of.
    alone it would try only their order.
 10. **Thirty seconds each in a pull request, ten minutes each at night**, in a
     workflow of its own, with a gigabyte of memory at most. Only the nightly
-    run keeps what it found.
+    run keeps what it found and starts from it: a fuzzer reads all of it before
+    it looks at its clock, and that of the answers does four inputs a second.
 
 ## Consequences
 

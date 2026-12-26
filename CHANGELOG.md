@@ -695,6 +695,25 @@ released yet.
   - A connection that is open when the certificate of its client expires is closed at its
     next request. Before, it went on for as long as it was used.
   - `run` and `validate` warn if others than its owner can change the configuration file.
+- **The server has limits of its own for a plugin in another process** (decision
+  0073, [`docs/configuration.md`](docs/configuration.md#how-far-the-server-goes-with-it)).
+  - `plugin.max_message_bytes` (16 MiB) and `plugin.max_concurrent` (64) win over what
+    the plugin says. Before, it could say 2 GiB. Whoever gave a plugin more than either
+    raises these too: the log warns.
+  - `plugin.libraries_sha256`: the libraries the plugin may load. A plugin that says it
+    has loaded another is not used, when the server starts or when the plugin comes
+    back. It stops an update nobody approved, and not a plugin that lies. Without it
+    nothing changes, and the log says that nobody checks, with each SHA-256.
+- **Metrics for Prometheus** (decision 0072, [`docs/metrics.md`](docs/metrics.md)): with
+  `metrics.address` in the file the server gives them over plain HTTP, at `/metrics`, on a
+  port of its own. They are off without it.
+  - Requests by operation and result, and how long they took; connections, and why some were
+    refused; the calls to the plugin; the state of the backend, the catalogue, the journal,
+    the audit trail and the last comparison; and the versions.
+  - No name, identifier or address of anybody is in them.
+  - It asks nobody who they are, so an address that is not of the loopback needs
+    `metrics.beyond_this_machine: true`.
+  - `kmipkit-server metrics <status_socket>` writes the same.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull

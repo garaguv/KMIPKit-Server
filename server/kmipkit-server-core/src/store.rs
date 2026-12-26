@@ -133,6 +133,27 @@ pub trait Store: Send + Sync {
     /// until somebody accepts it
     /// ([`accept_restored`](Transaction::accept_restored)).
     fn restored(&self) -> Result<Option<String>, StoreError>;
+
+    /// What waits in the catalogue, for the metrics of the server: of every
+    /// tenant, and apart from any transaction. It never reads a table whole.
+    /// `sent_out`: whether a line of the audit trail waits until it is noted
+    /// as sent ([`audit_sent`](Store::audit_sent)), and not until it has its
+    /// place in the chain.
+    fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError>;
+}
+
+/// What waits in the catalogue: how much, and for how long the oldest has, by
+/// the clock of the catalogue. Zero if nothing does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Waiting {
+    /// The operations open in the journal, those a request is at among them.
+    pub journal: u64,
+    /// Since the oldest was opened.
+    pub journal_oldest: Duration,
+    /// The lines of the audit trail.
+    pub audit: u64,
+    /// Since the oldest was written.
+    pub audit_oldest: Duration,
 }
 
 /// A catalogue that is shared: a test keeps a hand on the one it gave the
@@ -169,6 +190,10 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         (**self).known_keys(tenant, keys)
+    }
+
+    fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
+        (**self).waiting(sent_out)
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {

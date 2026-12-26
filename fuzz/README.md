@@ -6,8 +6,8 @@ answering, take memory without a limit, say that something was done that was
 not, or leave in the journal what the server cannot settle.
 
 They run in CI in every pull request and every push to `main`, thirty seconds
-each, and every night, ten minutes each, starting from the corpus the last
-nightly run kept ([`fuzz.yml`](../.github/workflows/fuzz.yml)).
+each from the seeds, and every night, ten minutes each from the corpus the
+last nightly run kept ([`fuzz.yml`](../.github/workflows/fuzz.yml)).
 
 | Fuzzer | What it reads |
 |---|---|

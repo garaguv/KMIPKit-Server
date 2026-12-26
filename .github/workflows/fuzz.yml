@@ -52,9 +52,11 @@ jobs:
           eval "$(scripts/test-postgres.sh start)"
           echo "::add-mask::$KMIPKIT_SERVER_TEST_POSTGRES"
           echo "KMIPKIT_SERVER_TEST_POSTGRES=$KMIPKIT_SERVER_TEST_POSTGRES" >> "$GITHUB_ENV"
-      # The cache is written only by the nightly run, on main: a pull request
-      # reads it and cannot change it.
+      # Only the nightly run has what the others found. A fuzzer tries all of
+      # it before it looks at its clock, and some do four inputs a second: a
+      # pull request starts from the seeds.
       - name: Restore the corpus
+        if: github.event_name == 'schedule'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fuzz/corpus

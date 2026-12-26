@@ -56,3 +56,5 @@ record supersedes the old one and both stay.
 | [0066](0066-fuzzing-and-a-cut-at-every-step.md) | Fuzzing, and a cut at every step | Accepted |
 | [0067](0067-the-keys-a-backend-had.md) | The keys a backend had | Accepted |
 | [0068](0068-a-catalogue-that-was-restored.md) | A catalogue that was restored | Accepted |
+| [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
+| [0072](0072-the-metrics.md) | The metrics | Accepted |
