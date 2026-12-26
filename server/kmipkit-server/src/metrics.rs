@@ -551,6 +551,7 @@ mod tests {
             .client()
             .batch_execute("UPDATE meta SET home = ''");
         restored.unwrap();
+        plugin.set_away(false);
         core.pass();
         says("kmipkit_can_serve 0");
         says("kmipkit_catalogue_up 1");
