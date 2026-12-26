@@ -17,7 +17,7 @@ use kmipkit_server_core::store::{Store, StoreError};
 use kmipkit_server_postgres::PgStore;
 use serde_json::{Value, json};
 
-use crate::config;
+use crate::{complain, config};
 
 /// How many lines are chained, sent or compared at once.
 const PIECE: u32 = 1000;
@@ -206,7 +206,7 @@ pub fn verify(file: &Path, sent: &[&str]) -> ExitCode {
     let config = match config::load_catalogue(file) {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("kmipkit-server: {error}");
+            complain(error);
             return ExitCode::FAILURE;
         }
     };
@@ -245,11 +245,11 @@ pub fn verify(file: &Path, sent: &[&str]) -> ExitCode {
     match checked() {
         Ok(()) => ExitCode::SUCCESS,
         Err(Unverified::Broken(why)) => {
-            eprintln!("kmipkit-server: BROKEN: {why}");
+            complain(format!("BROKEN: {why}"));
             ExitCode::from(BROKEN)
         }
         Err(Unverified::Unread(why)) => {
-            eprintln!("kmipkit-server: not checked: {why}");
+            complain(format!("not checked: {why}"));
             ExitCode::from(UNREAD)
         }
     }

@@ -186,7 +186,7 @@ A backup, a replica, a disk that was thrown away.
 | Of another user: speaking to the plugin as if it were the server | [`process.rs`](../contract/kmipkit-plugin-process/src/process.rs) | `a_user_who_is_not_the_server_is_told_nothing` |
 | Of another user: the status socket | [`status.rs`](../server/kmipkit-server/src/status.rs) | `the_socket_of_the_status_takes_nothing_that_is_there` |
 | Of another user: a secret in a file that others can open. The server does not start with it | [`config.rs`](../server/kmipkit-server/src/config.rs), [`master.rs`](../plugins/kmipkit-plugin-software/src/master.rs) | `a_file_with_a_secret_that_others_can_open_is_refused`, `a_master_key_file_others_can_open_is_refused` |
-| A core dump with keys in it, on Linux | [`main.rs`](../server/kmipkit-server/src/main.rs) | `the_memory_is_closed_before_the_file_is_read` |
+| A core dump with keys in it, on Linux | [`lib.rs`](../server/kmipkit-server/src/lib.rs) | `the_memory_is_closed_before_the_file_is_read` |
 
 **What is not stopped:**
 

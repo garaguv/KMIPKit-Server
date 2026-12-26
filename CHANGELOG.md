@@ -714,6 +714,13 @@ released yet.
   - It asks nobody who they are, so an address that is not of the loopback needs
     `metrics.beyond_this_machine: true`.
   - `kmipkit-server metrics <status_socket>` writes the same.
+- **A vendor can ship a server under its own name**, with its plugin compiled in
+  (decision 0074, [`docs/vendor-program.md`](docs/vendor-program.md)): the package
+  `kmipkit-server` is a library too, and the `main` of a program is a few lines.
+  - `kmipkit-server --version`.
+  - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
+    *Query* says it in *Build Level*.
+  - `kmipkit-server status` has one more line, the last: the program and its version.
 - **Users made with KMIP** (decision 0070): *Create Credential*, *Create Group* and
   *Create User*, of KMIP 3.0. **Off unless the configuration turns them on** for a
   client, with `kmip_users`. Only a user written in the file makes them; one that was

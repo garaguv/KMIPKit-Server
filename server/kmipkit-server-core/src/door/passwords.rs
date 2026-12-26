@@ -61,7 +61,7 @@ impl PasswordHash {
     /// Reads what [`text`](PasswordHash::text) writes.
     pub fn parse(text: &str) -> Result<PasswordHash, String> {
         let wrong = || {
-            "it is not a hash made by `kmipkit-server hash-password`, and a password is never \
+            "it is not a hash made by the command `hash-password`, and a password is never \
              written here"
                 .to_owned()
         };

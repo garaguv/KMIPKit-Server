@@ -7,7 +7,7 @@ record supersedes the old one and both stay.
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-scope-kmip-2-0-2-1-and-3-0-no-1-x.md) | Scope: KMIP 2.0, 2.1 and 3.0, no 1.x | Accepted |
-| [0002](0002-licences-the-apache-boundary-and-outside-contributions.md) | Licences, the Apache boundary and contributions from outside | Accepted |
+| [0002](0002-licences-the-apache-boundary-and-outside-contributions.md) | Licences, the Apache boundary and contributions from outside | Accepted; where the source is goes on in 0074 |
 | [0003](0003-a-synchronous-core-one-thread-per-connection.md) | A synchronous core, one thread per connection | Accepted |
 | [0004](0004-the-trait-is-the-contract.md) | The trait is the contract | Accepted |
 | [0005](0005-always-postgresql-behind-store.md) | Always PostgreSQL, behind `Store` | Accepted |
@@ -58,3 +58,4 @@ record supersedes the old one and both stay.
 | [0070](0070-users-made-by-kmip.md) | Users made by KMIP | Accepted |
 | [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
 | [0072](0072-the-metrics.md) | The metrics | Accepted |
+| [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |

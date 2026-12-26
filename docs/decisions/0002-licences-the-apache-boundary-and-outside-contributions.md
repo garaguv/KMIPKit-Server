@@ -1,6 +1,7 @@
 # 0002. Licences, the Apache boundary and contributions from outside
 
-**Status:** Accepted · 2026-12-22
+**Status:** Accepted · 2026-12-22. Where the source is goes on in
+[0074](0074-a-server-of-a-vendor.md)
 
 This record is not legal advice, and its author is not a lawyer. A lawyer
 reads it before the first commercial licence is sold.
