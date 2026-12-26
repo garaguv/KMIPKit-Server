@@ -77,7 +77,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
 | *Import*, a key | `import` | 8 | `import_key` |
 | *Import*, a key that replaces another | `import`, `replace` | 12 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
-| *Import*, data that replace a key | `import`, `replace` | 12 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Import*, a public key that replaces a key | `replace` | 8 | `describe_key`, `set_state`, `destroy_key` |
 | *Destroy* | `destroy` | 8 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
 | *Activate* | `state` | 8 | `set_state` |

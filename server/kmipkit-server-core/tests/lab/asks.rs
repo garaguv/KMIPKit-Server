@@ -3,7 +3,6 @@
 //! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
 
 use kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit::protocol::objects::OpaqueObject;
 use kmipkit::protocol::operations::{
     DecryptRequest, EncryptRequest, EncryptResponse, ExportRequest, MacRequest, MacResponse,
     MacVerifyRequest, SignRequest, SignResponse, SignatureVerifyRequest,
@@ -224,12 +223,11 @@ pub const ASKS: &[Ask] = &[
     ask!(Import, "a key that replaces another", |lab, v| {
         import(v, &active(lab), &aes(7), key_attributes())
     }),
-    ask!(Import, "data that replace a key", |lab, v| {
-        let data = ManagedObject::OpaqueObject(OpaqueObject {
-            opaque_data_type: 0x8012_3456,
-            opaque_data_value: DATA.to_vec().into(),
-        });
-        import(v, &active(lab), &data, vec![])
+    // The catalogue keeps it whole, and the backend makes nothing.
+    ask!(Import, "a public key that replaces a key", |lab, v| {
+        let public = lab.get(v, &pair(lab).1, None).unwrap();
+        let uses = Attribute::CryptographicUsageMask(CryptographicUsageMask::VERIFY);
+        import(v, &active(lab), &public, vec![uses])
     }),
     ask!(Destroy, "", |lab, v| destroy_item(v, Some(&key(lab)))),
     ask!(Destroy, "a public key", |lab, v| {
