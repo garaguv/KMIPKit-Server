@@ -120,7 +120,9 @@ The decisions behind the design, each with its reasons, are in
 
 How to start it is in [`docs/installation.md`](docs/installation.md), and
 every setting of its configuration file in
-[`docs/configuration.md`](docs/configuration.md).
+[`docs/configuration.md`](docs/configuration.md). Before either, read what it
+protects, from whom, and what it does not stop:
+[`docs/threat-model.md`](docs/threat-model.md).
 
 The contract a plugin is written against is the package `kmipkit-plugin`.
 [`docs/plugin-author.md`](docs/plugin-author.md) goes from an empty folder to

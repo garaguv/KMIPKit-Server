@@ -675,3 +675,9 @@ released yet.
   - The status socket can now change the catalogue. It is still of the user of the server
     alone.
   - `kmipkit-server compare` no longer shows as unknown a key that an *Import* is making.
+- **The threat model** ([`docs/threat-model.md`](docs/threat-model.md)): what is
+  protected, who may attack, what stops each one with its test, what does not, and what
+  whoever installs the server has to do.
+  - A connection that is open when the certificate of its client expires is closed at its
+    next request. Before, it went on for as long as it was used.
+  - `run` and `validate` warn if others than its owner can change the configuration file.
