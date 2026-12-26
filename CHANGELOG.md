@@ -721,6 +721,15 @@ released yet.
   - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
     *Query* says it in *Build Level*.
   - `kmipkit-server status` has one more line, the last: the program and its version.
+- **Clients that create keys at the same time all get them.** Before, with 4 clients or
+  more, some were refused with "the creation took too long, and the server undoes it",
+  above all on an empty catalogue: [`docs/performance.md`](docs/performance.md#many-creations-at-once)
+  has the numbers. The changes of a server that lose to each other in PostgreSQL now go
+  one after the other. What protects them is the same. With two servers on one catalogue
+  it can still happen.
+- **A catalogue that goes back while the server runs is held in
+  `journal.interval_seconds` also when the backend is down.** Before, it was not until
+  the backend was back, and the server answered from the old catalogue meanwhile.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull

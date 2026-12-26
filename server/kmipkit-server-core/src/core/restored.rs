@@ -41,10 +41,12 @@ impl Core {
         self.hold_of().why.clone()
     }
 
-    /// Asks the catalogue whether it was restored: when the server starts, and
-    /// in each pass of the task, because its PostgreSQL may go back, or
-    /// another server accept it, while this one runs.
+    /// Asks the catalogue whether it was restored: when the server starts,
+    /// every few seconds whatever the backend does ([`Core::run`]), and before
+    /// any row of the journal, because its PostgreSQL may go back, or another
+    /// server accept it, while this one runs.
     pub(super) fn look_whether_restored(&self) -> Result<bool, StoreError> {
+        let _alone = self.looking.lock().unwrap_or_else(PoisonError::into_inner);
         let why = self.store.restored()?;
         let mut held = self.hold_of();
         match (&held.why, &why) {

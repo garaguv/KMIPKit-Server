@@ -78,7 +78,7 @@ impl Core {
             // The client is answered "success" whatever the backend says:
             // the catalogue has cut the use of the key.
             let noted = match &heard {
-                Ok(()) => self.transact(|tx| {
+                Ok(()) => self.change(|tx| {
                     let note = "the backend was told";
                     tx.journal_close(TENANT, row, JournalEnd::Done, Some(note))
                 }),

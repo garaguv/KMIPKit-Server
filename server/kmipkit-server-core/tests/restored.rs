@@ -2,7 +2,7 @@
 //! when it starts on it, and what it never does. The copies are made and
 //! restored with the programs of PostgreSQL, as `docs/backup.md` says.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kmipkit_plugin::ErrorKind;
 use kmipkit_server_core::core::adopt::Adoption;
@@ -403,4 +403,40 @@ fn a_catalogue_that_does_not_answer_is_held_until_it_does() {
     store.away(false);
     core.pass();
     assert_eq!(core.held(), None);
+}
+
+/// The backend does not answer, and the catalogue goes back meanwhile: what
+/// needs no backend would be answered from the old one. It is held as soon as
+/// with a backend that is well, and not when this one is back.
+#[test]
+fn a_catalogue_that_goes_back_while_the_backend_is_away_is_held_too() {
+    let settings = Settings {
+        journal_interval: Duration::from_millis(50),
+        ..Settings::default()
+    };
+    let lab = Lab::with(FakePlugin::new(), settings);
+    let id = lab.create().unwrap();
+    let copy = lab.catalogue.copy();
+    lab.destroy(&id).unwrap();
+    let (asked, stop) = (Stop::default(), AtomicBool::new(false));
+    lab.cuts.next("health", Cut::Stopped(asked.clone()));
+    let held = std::thread::scope(|scope| {
+        scope.spawn(|| lab.core.run(&stop));
+        asked.wait();
+        lab.catalogue.restore(&copy);
+        let until = Instant::now() + Duration::from_secs(5);
+        while lab.core.held().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let held = lab.core.held().is_some();
+        // The task ends before the test does, whatever was seen.
+        stop.store(true, Ordering::SeqCst);
+        asked.go();
+        held
+    });
+    assert!(held, "the backend was still being asked how it is");
+    assert_eq!(
+        lab.get(V, &id, None).err(),
+        Some(ResultReason::GeneralFailure)
+    );
 }

@@ -474,7 +474,7 @@ impl Core {
         let id = &object.id;
         let deadline = Instant::now() + self.settings.call_timeout;
         let kept = loop {
-            let kept = self.transact(|tx| {
+            let kept = self.change(|tx| {
                 if tx.journal_open_on(TENANT, id)?.is_some() {
                     return Err(StoreError::Busy);
                 }
