@@ -96,10 +96,11 @@ impl<'a> Metrics<'a> {
             "The versions of the server and of its plugin. Always 1.",
             [(labels(&versions), 1.0)],
         );
+        let can_serve = waiting.is_some() && !core.audit_is_stuck() && core.held().is_none();
         page.gauge(
             "kmipkit_can_serve",
             "Whether the server can perform requests: 1 or 0.",
-            one(flag(waiting.is_some() && !core.audit_is_stuck())),
+            one(flag(can_serve)),
         );
         page.gauge(
             "kmipkit_configuration_failing",
@@ -542,6 +543,17 @@ mod tests {
             *at = at.checked_sub(4 * LOOK).unwrap();
         }
         says("kmipkit_catalogue_up 0");
+
+        // One that was restored answers, and nothing is performed on it.
+        look();
+        says("kmipkit_can_serve 1");
+        let restored = catalogue
+            .client()
+            .batch_execute("UPDATE meta SET home = ''");
+        restored.unwrap();
+        core.pass();
+        says("kmipkit_can_serve 0");
+        says("kmipkit_catalogue_up 1");
     }
 
     fn ask(at: SocketAddr, request: &str) -> String {

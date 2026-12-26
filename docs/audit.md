@@ -83,12 +83,12 @@ what was sent out fits: lines 1 to 48213, and the server sent up to 48213
 | `is not the one that was sent out` | The line was changed here or in the file |
 | `is not in the files, and … is` | A file is missing, or a line was taken out of one |
 
-**A database restored from a copy is broken too**, against the files: the lines
-written after the copy are in the files alone. The check cannot tell that from
-somebody who cut the end. **The server does not notice when it starts**: up to
-where it sent is in the same database, and went back with it. It goes on, and
-sends lines with places that the files already have. So compare with the files
-after a copy is restored, and begin a new file.
+**A database restored from a copy is broken too**, against the files from
+before: the lines written after the copy are in the files alone. If the server
+was told, or saw, that it was restored, the chain has a line `Restore`, and the
+message names it. The check cannot tell that from somebody who cut the end and
+restored a copy to hide it. The new lines have places that the old files already
+have, so begin a new file: [`backup.md`](backup.md) has the whole procedure.
 
 A broken chain is not repaired: the server goes on after it, and the check
 goes on finding the same line. Keep a copy of the database and of the files

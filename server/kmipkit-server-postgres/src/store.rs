@@ -47,6 +47,7 @@ pub struct PgStore {
     connection: Connection,
     idle: Mutex<Vec<Client>>,
     keep: usize,
+    new_timeline_is_a_restore: bool,
     audit_key: AuditKey,
 }
 
@@ -86,11 +87,21 @@ impl PgStore {
         Ok(PgStore::on(connection, client, config))
     }
 
+    /// Notes that the catalogue was restored from a copy, for the restores
+    /// it cannot see: [`Store::restored`] says so until somebody accepts it.
+    pub fn mark_restored(&self) -> Result<(), StoreError> {
+        self.chain(|client| {
+            let marked = client.execute(sql::HOME_LEFT_ALL_TENANTS, &[]);
+            marked.map(drop).map_err(error)
+        })
+    }
+
     fn on(connection: Connection, client: Client, config: &PostgresConfig) -> PgStore {
         PgStore {
             connection,
             idle: Mutex::new(vec![client]),
             keep: config.idle_connections,
+            new_timeline_is_a_restore: config.new_timeline_is_a_restore,
             audit_key: config.audit_key.clone(),
         }
     }
@@ -205,6 +216,36 @@ impl Store for PgStore {
                 audit_oldest: since(3)?,
             })
         })
+    }
+
+    fn restored(&self) -> Result<Option<String>, StoreError> {
+        let (home, here) = self.chain(|client| {
+            let row = client.query_one(sql::HOME_ALL_TENANTS, &[]);
+            let row = row.map_err(error)?;
+            Ok((get::<String>(&row, 0)?, get::<String>(&row, 1)?))
+        })?;
+        Ok(moved(&home, &here, self.new_timeline_is_a_restore))
+    }
+}
+
+/// Why a catalogue whose place was `home` and that is `here` was restored
+/// from a copy, if it was. The last part of the two is the timeline.
+fn moved(home: &str, here: &str, new_timeline_is_a_restore: bool) -> Option<String> {
+    if home == here {
+        return None;
+    }
+    if home.is_empty() {
+        return Some("whoever restored it said so".to_owned());
+    }
+    match (home.rsplit_once('/'), here.rsplit_once('/')) {
+        (Some((home, before)), Some((here, now))) if home == here => new_timeline_is_a_restore
+            .then(|| {
+                format!(
+                    "its PostgreSQL began timeline {now}, and it was on {before}: it went back to \
+                     a point in time, or a standby took the place of the primary"
+                )
+            }),
+        _ => Some("it is in another place than the one it was used in".to_owned()),
     }
 }
 
@@ -529,6 +570,18 @@ impl Transaction for PgTransaction<'_> {
         self.step(|client| {
             let rows = client.query(sql::JOURNAL_DUE_ALL_TENANTS, &[&i64::from(limit)]);
             rows.map_err(error)?.iter().map(journal_entry).collect()
+        })
+    }
+
+    fn accept_restored(&mut self, note: &str) -> Result<Vec<JournalEntry>, StoreError> {
+        self.step(|client| {
+            text("the note of the journal", note)?;
+            let accepted = client.execute(sql::HOME_ACCEPTED_ALL_TENANTS, &[]);
+            if accepted.map_err(error)? == 0 {
+                return Err(StoreError::NotFound);
+            }
+            let left = client.query(sql::JOURNAL_LEAVE_ALL_TENANTS, &[&note]);
+            left.map_err(error)?.iter().map(journal_entry).collect()
         })
     }
 

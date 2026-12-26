@@ -137,6 +137,10 @@ impl Store for FailingStore {
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         self.there()?.waiting(sent_out)
     }
+
+    fn restored(&self) -> Result<Option<String>, StoreError> {
+        self.there()?.restored()
+    }
 }
 
 struct FailingTransaction<'a> {
@@ -268,6 +272,10 @@ impl Transaction for FailingTransaction<'_> {
 
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError> {
         self.read()?.journal_due_all_tenants(limit)
+    }
+
+    fn accept_restored(&mut self, note: &str) -> Result<Vec<JournalEntry>, StoreError> {
+        self.write()?.accept_restored(note)
     }
 
     fn audit(&mut self, tenant: &str, lines: &[AuditLine]) -> Result<(), StoreError> {

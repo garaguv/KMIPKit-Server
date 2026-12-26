@@ -129,7 +129,7 @@ Until one has ended, only `kmipkit_comparison_failing` is there.
 | Metric | Type | What it is |
 |---|---|---|
 | `kmipkit_build_info` | gauge | Always 1. The labels are the `version` of the server, the `plugin`, as the file names it, and its `plugin_version` |
-| `kmipkit_can_serve` | gauge | 1 if the catalogue answers and the audit trail does not stop the server (`audit.refuse_after_seconds`). A server whose backend is down can serve |
+| `kmipkit_can_serve` | gauge | 1 if the catalogue answers, it is not a [restored copy](backup.md) that nobody accepted, and the audit trail does not stop the server (`audit.refuse_after_seconds`). A server whose backend is down can serve |
 | `kmipkit_configuration_failing` | gauge | 1 while the file could not be [read again](configuration.md#reading-the-file-again). A certificate that was to be denied may still get in |
 
 ## Alarms worth having
@@ -163,7 +163,7 @@ groups:
 
 | Alarm | What to do |
 |---|---|
-| `KmipServerCannotServe` | Ask [its status](configuration.md#status_socket-whether-it-can-serve), which says which of the two it is: PostgreSQL ([`catalogue`](configuration.md#catalogue-postgresql)) or the audit trail ([`audit.md`](audit.md#where-the-lines-are-sent)). If nobody answers, the server is not there: look at its log and [start it](installation.md#with-systemd) |
+| `KmipServerCannotServe` | Ask [its status](configuration.md#status_socket-whether-it-can-serve), which says why: PostgreSQL ([`catalogue`](configuration.md#catalogue-postgresql)), the audit trail ([`audit.md`](audit.md#where-the-lines-are-sent)), or a copy that was restored and waits to be accepted ([`backup.md`](backup.md)). If nobody answers, the server is not there: look at its log and [start it](installation.md#with-systemd) |
 | `KmipBackendDown` | Bring the backend back: the server finds it by itself, and [settles what was half done](journal.md#the-task) before it uses it. Meanwhile it answers what the catalogue knows |
 | `KmipJournalStuck` | Something half done cannot be finished or undone. The log has each try and why; [the journal](journal.md#when-something-is-cut) says what each operation leaves. A creation whose outcome nobody knows waits for `journal.look_for_seconds`, 300, so give the alarm more than that |
 | `KmipAuditWaits` | See that [the place the lines go to](audit.md#where-the-lines-are-sent) takes them: a full disk, a folder that is not there. With `audit.refuse_after_seconds` the server stops performing when that time is over |

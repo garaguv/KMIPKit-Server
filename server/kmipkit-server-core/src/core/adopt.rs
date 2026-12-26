@@ -464,6 +464,11 @@ impl Core {
         rehearsed: &mut Rehearsed,
         stop: &dyn Fn() -> bool,
     ) -> Result<Result<Option<String>, String>, String> {
+        // The copy may be of before some keys, and of others have open what
+        // ended long ago. A rehearsal would say what will not be so.
+        if self.held().is_some() {
+            return Err("the catalogue was restored from a copy, and is not accepted".to_owned());
+        }
         // As of any request that changes something.
         if self.audit_is_stuck() {
             return Err("the audit trail is not sent out, and nothing is done".to_owned());
