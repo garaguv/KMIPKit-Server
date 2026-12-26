@@ -35,6 +35,7 @@ pub use kmipkit_plugin::{
 };
 pub use kmipkit_plugin_fake::FakePlugin;
 
+pub mod asks;
 mod keeper;
 pub mod makings;
 pub mod other;
@@ -461,8 +462,8 @@ impl Lab {
 
     /// The rows of a query whose columns are all texts.
     pub fn texts(&self, sql: &str) -> Vec<Vec<Option<String>>> {
-        let mut client = self.catalogue.client();
-        let rows = client.query(sql, &[]).unwrap();
+        let rows = self.catalogue.look(|client| client.query(sql, &[]));
+        let rows = rows.unwrap();
         rows.iter()
             .map(|row| {
                 (0..row.len())
@@ -524,7 +525,8 @@ impl Lab {
             "UPDATE journal SET due_at = due_at - interval '{seconds} seconds', \
              opened_at = opened_at - interval '{seconds} seconds' WHERE phase = 'open'"
         );
-        self.catalogue.client().batch_execute(&sql).unwrap();
+        let moved = self.catalogue.look(|client| client.batch_execute(&sql));
+        moved.unwrap();
     }
 
     /// One pass of the task, when the rows that are open have come due.

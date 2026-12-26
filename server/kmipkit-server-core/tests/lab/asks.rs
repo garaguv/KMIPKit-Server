@@ -1,0 +1,301 @@
+//! Every operation of the core, asked once in each way that takes it
+//! through other steps: for the tests that must leave none out
+//! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
+
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::protocol::operations::{
+    DecryptRequest, EncryptRequest, EncryptResponse, MacRequest, MacResponse, MacVerifyRequest,
+    SignRequest, SignResponse, SignatureVerifyRequest,
+};
+use kmipkit::spec::{BlockCipherMode, HashingAlgorithm};
+
+use super::makings::{COME, of_key, of_pair, pair_with, registered_with};
+use super::*;
+
+/// An operation, how it is asked, and what makes the objects it needs and
+/// answers the item that asks it.
+pub struct Ask {
+    pub operation: Operation,
+    pub how: &'static str,
+    pub item: fn(&Lab, Version) -> RequestBatchItem,
+}
+
+const DATA: &[u8] = b"sixteen bytes...";
+
+fn named(id: &str) -> Option<Identifier> {
+    Some(Identifier::Id(id.to_owned()))
+}
+
+fn come() -> Vec<Attribute> {
+    vec![Attribute::ActivationDate(COME)]
+}
+
+fn key(lab: &Lab) -> String {
+    lab.create().unwrap()
+}
+
+/// A key in use, with a name.
+fn active(lab: &Lab) -> String {
+    let mut attributes = come();
+    let name = format!("key {}", lab.objects().len());
+    attributes.push(Attribute::Name(Name::new(name)));
+    lab.create_with(Version::V2_1, attributes).unwrap()
+}
+
+/// A pair in use: its private and its public key.
+fn pair(lab: &Lab) -> (String, String) {
+    pair_with(lab, come(), come()).unwrap()
+}
+
+fn mac_key(lab: &Lab) -> String {
+    let uses = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+    let attributes = vec![
+        Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+        Attribute::CryptographicLength(256),
+        Attribute::CryptographicUsageMask(uses),
+        Attribute::ActivationDate(COME),
+    ];
+    let item = create_with(Version::V2_1, attributes);
+    let made = lab.one("lab", Version::V2_1, item).unwrap();
+    match CreateResponse::decode(&made, Version::V2_1)
+        .unwrap()
+        .unique_identifier
+    {
+        Identifier::Id(id) => id,
+        other => panic!("not an identifier: {other:?}"),
+    }
+}
+
+fn described(lab: &Lab) -> String {
+    let id = key(lab);
+    let text = Attribute::Description("the first".to_owned());
+    lab.change(&id, Change::Add(text)).unwrap();
+    id
+}
+
+fn another() -> Attribute {
+    Attribute::Description("another".to_owned())
+}
+
+fn revoke(id: &str, version: Version, code: RevocationReasonCode) -> RequestBatchItem {
+    let request = RevokeRequest {
+        unique_identifier: named(id),
+        revocation_reason: Some(RevocationReason {
+            code: code.into(),
+            message: None,
+        }),
+        compromise_occurrence_date: None,
+    };
+    RequestBatchItem::new(Operation::Revoke, request.encode(version).unwrap())
+}
+
+/// The item of a making of the lab, which asks it itself: the same request,
+/// written here to be cut.
+fn register(
+    version: Version,
+    object: ManagedObject,
+    attributes: Vec<Attribute>,
+) -> RequestBatchItem {
+    let request = RegisterRequest {
+        object_type: object.object_type().into(),
+        attributes,
+        object,
+        protection_storage_masks: None,
+    };
+    RequestBatchItem::new(Operation::Register, request.encode(version).unwrap())
+}
+
+fn aes() -> ManagedObject {
+    let block = kmipkit::protocol::objects::KeyBlock::new(KeyFormatType::Raw, vec![7; 32])
+        .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+        .cryptographic_length(256);
+    ManagedObject::SymmetricKey(block)
+}
+
+fn uses() -> Attribute {
+    let uses = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+    Attribute::CryptographicUsageMask(uses)
+}
+
+fn pair_item(version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let request = makings::pair_request(more.clone(), more);
+    RequestBatchItem::new(Operation::CreateKeyPair, request.encode(version).unwrap())
+}
+
+fn gcm() -> CryptographicParameters {
+    CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Gcm)
+}
+
+fn sha256() -> CryptographicParameters {
+    CryptographicParameters {
+        hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
+        ..CryptographicParameters::default()
+    }
+}
+
+fn hmac() -> CryptographicParameters {
+    CryptographicParameters::new().cryptographic_algorithm(CryptographicAlgorithm::HmacSha256)
+}
+
+fn encrypt(id: &str, version: Version) -> RequestBatchItem {
+    let request = EncryptRequest {
+        unique_identifier: named(id),
+        cryptographic_parameters: Some(gcm()),
+        data: Some(DATA.to_vec().into()),
+        ..EncryptRequest::default()
+    };
+    RequestBatchItem::new(Operation::Encrypt, request.encode(version).unwrap())
+}
+
+fn sign(id: &str, version: Version) -> RequestBatchItem {
+    let request = SignRequest {
+        unique_identifier: named(id),
+        cryptographic_parameters: Some(sha256()),
+        data: Some(DATA.to_vec().into()),
+        ..SignRequest::default()
+    };
+    RequestBatchItem::new(Operation::Sign, request.encode(version).unwrap())
+}
+
+fn mac(id: &str, version: Version) -> RequestBatchItem {
+    let request = MacRequest {
+        unique_identifier: named(id),
+        cryptographic_parameters: Some(hmac()),
+        data: Some(DATA.to_vec().into()),
+        ..MacRequest::default()
+    };
+    RequestBatchItem::new(Operation::Mac, request.encode(version).unwrap())
+}
+
+macro_rules! ask {
+    ($operation:ident, $how:literal, $item:expr) => {
+        Ask {
+            operation: Operation::$operation,
+            how: $how,
+            item: $item,
+        }
+    };
+}
+
+/// All of them, for the lab whose backend keeps the most
+/// ([`Lab::keeping`]): there each has all the steps it can have.
+pub const ASKS: &[Ask] = &[
+    ask!(Create, "", |_, v| create_item(v)),
+    ask!(Create, "born Active", |_, v| {
+        create_with(v, [key_attributes(), come()].concat())
+    }),
+    ask!(CreateKeyPair, "", |_, v| pair_item(v, vec![])),
+    ask!(CreateKeyPair, "born Active", |_, v| pair_item(v, come())),
+    ask!(ReKey, "", |lab, v| {
+        let request = of_key(&key(lab));
+        RequestBatchItem::new(Operation::ReKey, request.encode(v).unwrap())
+    }),
+    ask!(ReKey, "of a key in use", |lab, v| {
+        let request = of_key(&active(lab));
+        RequestBatchItem::new(Operation::ReKey, request.encode(v).unwrap())
+    }),
+    ask!(ReKeyKeyPair, "of a pair in use", |lab, v| {
+        let request = of_pair(&pair(lab).0);
+        RequestBatchItem::new(Operation::ReKeyKeyPair, request.encode(v).unwrap())
+    }),
+    ask!(Register, "a key", |_, v| register(v, aes(), vec![uses()])),
+    ask!(Register, "a key, born Active", |_, v| {
+        register(v, aes(), [vec![uses()], come()].concat())
+    }),
+    ask!(Destroy, "", |lab, v| destroy_item(v, Some(&key(lab)))),
+    ask!(Destroy, "a public key", |lab, v| {
+        let (_, public) = pair_with(lab, vec![], vec![]).unwrap();
+        destroy_item(v, Some(&public))
+    }),
+    ask!(Obliterate, "", |lab, v| obliterate_item(v, &key(lab))),
+    ask!(Activate, "", |lab, v| activate_item(v, Some(&key(lab)))),
+    ask!(Revoke, "deactivates", |lab, v| {
+        let id = active(lab);
+        revoke(&id, v, RevocationReasonCode::CessationOfOperation)
+    }),
+    ask!(Revoke, "a compromise", |lab, v| {
+        revoke(&active(lab), v, RevocationReasonCode::KeyCompromise)
+    }),
+    ask!(AddAttribute, "one the backend keeps", |lab, v| {
+        Change::Add(another()).item(v, Some(&key(lab)))
+    }),
+    ask!(ModifyAttribute, "one the backend keeps", |lab, v| {
+        Change::Modify(None, another()).item(v, Some(&described(lab)))
+    }),
+    ask!(SetAttribute, "one the backend keeps", |lab, v| {
+        Change::Set(another()).item(v, Some(&described(lab)))
+    }),
+    ask!(DeleteAttribute, "one the backend keeps", |lab, v| {
+        let reference = AttributeReference::Standard(Tag::Description.into());
+        Change::Delete(None, Some(reference)).item(v, Some(&described(lab)))
+    }),
+    ask!(AdjustAttribute, "", |lab, v| {
+        let id = lab
+            .create_with(Version::V2_1, vec![Attribute::ProtectionPeriod(60)])
+            .unwrap();
+        let by = Some(AdjustmentValue::Interval(60));
+        let period = Tag::ProtectionPeriod.into();
+        Change::Adjust(period, AdjustmentType::Increment, by).item(v, Some(&id))
+    }),
+    ask!(Get, "", |lab, v| {
+        get_item(v, Some(&registered_with(lab, vec![]).unwrap()), None)
+    }),
+    ask!(GetAttributes, "", |lab, v| {
+        get_attributes_item(v, Some(&key(lab)), &[])
+    }),
+    ask!(GetAttributeList, "", |lab, v| {
+        let request = GetAttributeListRequest {
+            unique_identifier: named(&key(lab)),
+        };
+        RequestBatchItem::new(Operation::GetAttributeList, request.encode(v).unwrap())
+    }),
+    ask!(Check, "", |lab, v| {
+        check_item(v, Some(&key(lab)), Some(CryptographicUsageMask::ENCRYPT))
+    }),
+    ask!(Locate, "", |lab, v| {
+        key(lab);
+        let by = locate_request(vec![Attribute::State(State::PreActive.into())]);
+        RequestBatchItem::new(Operation::Locate, by.encode(v).unwrap())
+    }),
+    ask!(Encrypt, "", |lab, v| encrypt(&active(lab), v)),
+    ask!(Decrypt, "", |lab, v| {
+        let id = active(lab);
+        let made = lab.one("lab", v, encrypt(&id, v)).unwrap();
+        let made = EncryptResponse::decode(&made, v).unwrap();
+        let request = DecryptRequest {
+            unique_identifier: named(&id),
+            cryptographic_parameters: Some(gcm()),
+            data: made.data.map(Into::into),
+            iv_counter_nonce: made.iv_counter_nonce,
+            authenticated_encryption_tag: made.authenticated_encryption_tag,
+            ..DecryptRequest::default()
+        };
+        RequestBatchItem::new(Operation::Decrypt, request.encode(v).unwrap())
+    }),
+    ask!(Sign, "", |lab, v| sign(&pair(lab).0, v)),
+    ask!(SignatureVerify, "", |lab, v| {
+        let (private, public) = pair(lab);
+        let made = lab.one("lab", v, sign(&private, v)).unwrap();
+        let request = SignatureVerifyRequest {
+            unique_identifier: named(&public),
+            cryptographic_parameters: Some(sha256()),
+            data: Some(DATA.to_vec().into()),
+            signature_data: SignResponse::decode(&made, v).unwrap().signature_data,
+            ..SignatureVerifyRequest::default()
+        };
+        RequestBatchItem::new(Operation::SignatureVerify, request.encode(v).unwrap())
+    }),
+    ask!(Mac, "", |lab, v| mac(&mac_key(lab), v)),
+    ask!(MacVerify, "", |lab, v| {
+        let id = mac_key(lab);
+        let made = lab.one("lab", v, mac(&id, v)).unwrap();
+        let request = MacVerifyRequest {
+            unique_identifier: named(&id),
+            cryptographic_parameters: Some(hmac()),
+            data: Some(DATA.to_vec().into()),
+            mac_data: MacResponse::decode(&made, v).unwrap().mac_data,
+            ..MacVerifyRequest::default()
+        };
+        RequestBatchItem::new(Operation::MacVerify, request.encode(v).unwrap())
+    }),
+];

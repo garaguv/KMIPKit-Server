@@ -29,11 +29,26 @@ pub fn pair_with(
     private: Vec<Attribute>,
     public: Vec<Attribute>,
 ) -> Answer<(String, String)> {
+    let request = pair_request(private, public);
+    let item = RequestBatchItem::new(Operation::CreateKeyPair, request.encode(V).unwrap());
+    let fields = lab.one("lab", V, item)?;
+    let response = CreateKeyPairResponse::decode(&fields, V).unwrap();
+    match (
+        response.private_key_unique_identifier,
+        response.public_key_unique_identifier,
+    ) {
+        (Identifier::Id(private), Identifier::Id(public)) => Ok((private, public)),
+        other => panic!("not two identifiers: {other:?}"),
+    }
+}
+
+/// The request of [`pair_with`].
+pub fn pair_request(private: Vec<Attribute>, public: Vec<Attribute>) -> CreateKeyPairRequest {
     let uses = |mask, mut more: Vec<Attribute>| {
         more.push(Attribute::CryptographicUsageMask(mask));
         Some(more)
     };
-    let request = CreateKeyPairRequest {
+    CreateKeyPairRequest {
         common_attributes: Some(vec![
             Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Ec.into()),
             Attribute::CryptographicDomainParameters(CryptographicDomainParameters {
@@ -44,16 +59,6 @@ pub fn pair_with(
         private_key_attributes: uses(CryptographicUsageMask::SIGN, private),
         public_key_attributes: uses(CryptographicUsageMask::VERIFY, public),
         ..CreateKeyPairRequest::default()
-    };
-    let item = RequestBatchItem::new(Operation::CreateKeyPair, request.encode(V).unwrap());
-    let fields = lab.one("lab", V, item)?;
-    let response = CreateKeyPairResponse::decode(&fields, V).unwrap();
-    match (
-        response.private_key_unique_identifier,
-        response.public_key_unique_identifier,
-    ) {
-        (Identifier::Id(private), Identifier::Id(public)) => Ok((private, public)),
-        other => panic!("not two identifiers: {other:?}"),
     }
 }
 

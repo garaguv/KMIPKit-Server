@@ -6,6 +6,7 @@
 //! says what to do: a test that is skipped in silence proves nothing.
 
 use std::hash::{BuildHasher, Hasher};
+use std::sync::{Mutex, PoisonError};
 
 use kmipkit_server_core::store::StoreError;
 use postgres::config::Host;
@@ -20,6 +21,8 @@ pub const VARIABLE: &str = "KMIPKIT_SERVER_TEST_POSTGRES";
 /// is removed when this is dropped. Tests can run at once.
 pub struct TestCatalogue {
     config: PostgresConfig,
+    /// The connection of [`look`](TestCatalogue::look).
+    kept: Mutex<Option<postgres::Client>>,
 }
 
 impl TestCatalogue {
@@ -39,7 +42,10 @@ impl TestCatalogue {
             .build_hasher()
             .finish();
         config.schema = format!("t_{random:016x}");
-        TestCatalogue { config }
+        TestCatalogue {
+            config,
+            kept: Mutex::default(),
+        }
     }
 
     /// The settings of this catalogue.
@@ -55,6 +61,13 @@ impl TestCatalogue {
     /// A connection to look at the tables behind the store's back.
     pub fn client(&self) -> postgres::Client {
         client(&self.config).expect("connecting to the PostgreSQL of the tests")
+    }
+
+    /// The same, but with one connection that is kept: a test looks many
+    /// times, and to connect takes longer than to look.
+    pub fn look<T>(&self, work: impl FnOnce(&mut postgres::Client) -> T) -> T {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        work(kept.get_or_insert_with(|| self.client()))
     }
 }
 
