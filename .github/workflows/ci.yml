@@ -195,7 +195,7 @@ jobs:
           clients: []
           catalogue:
             host: 127.0.0.1
-            port: 55432
+            port: 15432
             database: kmipkit
             user: kmipkit
             password_file: postgres-password
@@ -403,7 +403,7 @@ jobs:
             address: 127.0.0.1:5697
           catalogue:
             host: 127.0.0.1
-            port: 55432
+            port: 15432
             database: kmipkit
             user: kmipkit
             password_file: postgres-password
@@ -510,7 +510,7 @@ jobs:
             address: 127.0.0.1:5696
           catalogue:
             host: 127.0.0.1
-            port: 55432
+            port: 15432
             database: kmipkit
             user: kmipkit
             password_file: postgres-password

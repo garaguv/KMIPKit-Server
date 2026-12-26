@@ -689,6 +689,12 @@ released yet.
   - `kmipkit-server audit verify` says that a copy was restored, if a line does,
     when the files have lines the catalogue lost.
   - A schema change, made when the server starts: the place of the catalogue.
+- **The threat model** ([`docs/threat-model.md`](docs/threat-model.md)): what is
+  protected, who may attack, what stops each one with its test, what does not, and what
+  whoever installs the server has to do.
+  - A connection that is open when the certificate of its client expires is closed at its
+    next request. Before, it went on for as long as it was used.
+  - `run` and `validate` warn if others than its owner can change the configuration file.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull

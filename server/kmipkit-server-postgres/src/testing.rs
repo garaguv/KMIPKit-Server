@@ -226,7 +226,7 @@ mod tests {
         for bad in [
             "",
             "postgresql://kmipkit:hunter2-MARK@127.0.0.1:port/kmipkit",
-            "postgresql://kmipkit:hunter2-MARK@127.0.0.1:55432",
+            "postgresql://kmipkit:hunter2-MARK@127.0.0.1:15432",
             "host=127.0.0.1 password=hunter2-MARK frobnicate=1",
             "postgresql://127.0.0.1/kmipkit?password=hunter2-MARK",
         ] {
@@ -238,11 +238,11 @@ mod tests {
 
     #[test]
     fn the_variable_is_read_whole() {
-        let url = "postgresql://kmipkit:0123abcd@127.0.0.1:55432/catalogue";
+        let url = "postgresql://kmipkit:0123abcd@127.0.0.1:15432/catalogue";
         let config = settings(Some(url)).expect("a good URL");
         assert_eq!(
             (config.host.as_str(), config.port, config.database.as_str()),
-            ("127.0.0.1", 55432, "catalogue")
+            ("127.0.0.1", 15432, "catalogue")
         );
         assert_eq!(config.user, "kmipkit");
         assert_eq!(config.password.as_str(), "0123abcd");

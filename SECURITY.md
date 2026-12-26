@@ -6,6 +6,9 @@ Do not put production keys behind it. What `kmipkit-server lab` starts has
 test certificates and a test master key, and is not for a real key at all
 ([`docs/installation.md`](docs/installation.md)).
 
+[`docs/threat-model.md`](docs/threat-model.md) says what the server protects, from
+whom, and what it does not stop.
+
 ## If the certificate of a client is stolen
 
 It is that client, for whoever has it and its key, until you deny it: the server
