@@ -107,6 +107,8 @@ impl Desk {
             max_batch_items: limits.max_batch_items,
             max_response_bytes: limits.max_response_bytes,
             guard: guard.expect("random bytes"),
+            vendor: "KMIPKit".to_owned(),
+            information: Default::default(),
             operations,
             run: 0x7E57,
             answered: std::sync::atomic::AtomicU64::new(1),
