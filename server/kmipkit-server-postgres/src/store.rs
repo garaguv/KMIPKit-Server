@@ -493,6 +493,19 @@ impl Transaction for PgTransaction<'_> {
         })
     }
 
+    fn object_of_key(
+        &mut self,
+        tenant: &str,
+        key: &KeyRef,
+    ) -> Result<Option<ObjectId>, StoreError> {
+        self.step(|client| {
+            let row = client.query_opt(sql::OBJECT_OF_KEY, &[&tenant, &key.0]);
+            row.map_err(error)?
+                .map(|row| get(&row, 0).map(ObjectId))
+                .transpose()
+        })
+    }
+
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError> {
         self.step(|client| {
             let rows = client.query(sql::JOURNAL_DUE_ALL_TENANTS, &[&i64::from(limit)]);

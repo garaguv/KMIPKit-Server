@@ -506,6 +506,8 @@ fn the_journal_leaves_nothing_in_the_other_server() {
     assert_eq!(other.there(), 0);
     makings::the_comparison_is_right_about_every_key(&near);
     assert_eq!(other.there(), 0);
+    makings::a_key_the_backend_had_is_adopted_once(&near);
+    assert_eq!(other.there(), 0);
 }
 
 /// And cut on the way to the other server, not on the way to the plugin.
@@ -899,5 +901,159 @@ fn the_journal_leaves_nothing_in_a_real_server() {
     makings::a_key_is_born_active_or_is_not_left(&lab);
     makings::a_re_key_that_is_cut_leaves_the_old_key_or_the_new_one(&lab);
     makings::the_comparison_is_right_about_every_key(&lab);
+    makings::a_key_the_backend_had_is_adopted_once(&lab);
     makings::an_import_that_is_cut_leaves_what_there_was_or_the_new_object(&lab);
+}
+
+/// What the other server knows of its keys, and only that, is what this one
+/// says of them.
+#[test]
+fn the_keys_of_the_other_server_are_adopted_as_it_knows_them() {
+    use kmipkit::protocol::attributes::{Link, Name, UsageLimits};
+    use kmipkit::spec::{LinkType, UsageLimitsUnit};
+    let other = Other::new();
+    let name = |text: &str| Attribute::Name(Name::new(text));
+    let v = Version::V2_1;
+    // It was in use for years, and was given to somebody.
+    let old = vec![
+        name("payroll"),
+        name("payroll 2019"),
+        Attribute::ActivationDate(1_500_000_000),
+        Attribute::Comment("in use since 2017".to_owned()),
+        Attribute::UsageLimits(UsageLimits {
+            total: 100,
+            count: None,
+            unit: UsageLimitsUnit::Object.into(),
+        }),
+    ];
+    let old = other.lab.create_with(v, old).unwrap();
+    other.lab.get(v, &old, None).unwrap();
+    let hidden = Attribute::Extractable(false);
+    let hidden = other.lab.create_with(v, vec![hidden]).unwrap();
+    let stolen = other.lab.create_with(v, vec![name("stolen")]).unwrap();
+    let reason = Some(RevocationReasonCode::KeyCompromise);
+    other.lab.revoke(v, &stolen, reason, None).unwrap();
+    let come = || vec![Attribute::ActivationDate(makings::COME)];
+    let (private, public) = makings::pair_with(&other.lab, come(), vec![]).unwrap();
+    let limited = come()
+        .into_iter()
+        .chain([Attribute::UsageLimits(UsageLimits {
+            total: 9,
+            count: None,
+            unit: UsageLimitsUnit::Object.into(),
+        })])
+        .collect();
+    let (counted, _) = makings::pair_with(&other.lab, limited, vec![]).unwrap();
+    // Somebody put it with the public key of another.
+    let (wrong, its) = makings::pair_with(&other.lab, come(), vec![]).unwrap();
+    let link = |id: &str| Attribute::Link(Link::new(LinkType::PublicKeyLink, id));
+    other
+        .lab
+        .change(&wrong, Change::Delete(Some(link(&its)), None))
+        .unwrap();
+    other
+        .lab
+        .change(&wrong, Change::Add(link(&public)))
+        .unwrap();
+
+    let near = near(&other);
+    // A name of this server is of its object.
+    let mine = near.create_with(v, vec![name("payroll 2019")]).unwrap();
+    let ask = |state, apply| {
+        let asked = kmipkit_server_core::core::adopt::Adoption {
+            owner: "lab".to_owned(),
+            state,
+            chosen: Vec::new(),
+            apply,
+        };
+        let mut lines = Vec::new();
+        let done = near
+            .core
+            .adopt(&asked, &|| false, &mut |line| lines.push(line));
+        (done, lines)
+    };
+    let refused = ask(Some(State::Active), true).0.unwrap_err();
+    assert!(refused.contains("the backend says the state"), "{refused}");
+    let before = near.objects();
+    other.asked();
+    let (done, lines) = ask(None, false);
+    assert_eq!(done.unwrap().adopted, 6, "{lines:?}");
+    assert_eq!(near.objects(), before);
+    // Not even a use of a key.
+    let asked = other.asked();
+    assert!(asked.iter().all(|(operation, _)| matches!(
+        operation,
+        Operation::Locate | Operation::GetAttributes | Operation::Get
+    )));
+    let (done, lines) = ask(None, true);
+    let done = done.unwrap();
+    assert_eq!(
+        (done.adopted, done.known, done.left_out),
+        (6, 1, 0),
+        "{lines:?}"
+    );
+    let line = |id: &str| {
+        let of_it = |line: &&String| line.starts_with(&format!("adopted: {id}:"));
+        lines
+            .iter()
+            .find(of_it)
+            .unwrap_or_else(|| panic!("{id}: {lines:?}"))
+    };
+    assert!(line(&old).contains("without its Name \"payroll 2019\""));
+    for version in Version::ALL {
+        let has = |id: &str, given: Attribute| {
+            let kept = near.attributes(version, id);
+            assert!(kept.contains(&given), "{version:?}: {given:?}: {kept:?}");
+        };
+        let has_no = |id: &str, tag: Tag| {
+            let kept = near.attributes(version, id);
+            assert!(!kept.iter().any(|kept| kept.tag() == tag), "{tag:?}");
+        };
+        has(&old, name("payroll"));
+        has(&old, Attribute::ActivationDate(1_500_000_000));
+        has(&old, Attribute::Comment("in use since 2017".to_owned()));
+        has(&old, Attribute::Fresh(false));
+        has(&old, Attribute::NeverExtractable(false));
+        has(&old, Attribute::AlwaysSensitive(false));
+        assert_eq!(near.state_in(version, &old), State::Active);
+        has(&hidden, Attribute::Extractable(false));
+        has(&hidden, Attribute::NeverExtractable(true));
+        assert_eq!(near.state_in(version, &hidden), State::PreActive);
+        assert_eq!(near.state_in(version, &stolen), State::Compromised);
+        let kept = near.attributes(version, &public);
+        let back = kept.iter().find_map(Attribute::as_link).unwrap();
+        assert_eq!(back.linked_object, Identifier::Id(private.clone()));
+        for alone in [&counted, &wrong] {
+            assert!(
+                near.attributes(version, alone)
+                    .iter()
+                    .all(|kept| kept.as_link().is_none())
+            );
+        }
+        has_no(&old, Tag::RevocationReason);
+    }
+    assert!(line(&counted).contains("the key may not sign"));
+    assert!(line(&wrong).contains("no signature of the key proved it"));
+    let limits = near
+        .attributes(v, &old)
+        .into_iter()
+        .find_map(|kept| match kept {
+            Attribute::UsageLimits(limits) => Some((limits.total, limits.count)),
+            _ => None,
+        });
+    assert_eq!(limits, Some((100, Some(100))));
+    let mut different = Vec::new();
+    let compared = near
+        .core
+        .compare(&|| false, &mut |found| different.push(found.to_string()));
+    assert_eq!(compared.unwrap().unknown, 0);
+    assert_eq!(different, [""; 0]);
+    // And it is this server's to destroy, and nothing else of the other.
+    near.destroy(&mine).unwrap();
+    let there = other.there();
+    near.destroy(&hidden).unwrap();
+    assert_eq!(other.lab.state(&hidden), State::Destroyed);
+    assert_eq!(other.there(), there - 1);
+    let (done, lines) = ask(None, true);
+    assert_eq!((done.unwrap().adopted, lines), (0, vec![]));
 }

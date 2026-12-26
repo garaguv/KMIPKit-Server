@@ -254,6 +254,14 @@ impl Transaction for FailingTransaction<'_> {
         self.read()?.labelled(tenant, label)
     }
 
+    fn object_of_key(
+        &mut self,
+        tenant: &str,
+        key: &KeyRef,
+    ) -> Result<Option<ObjectId>, StoreError> {
+        self.read()?.object_of_key(tenant, key)
+    }
+
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError> {
         self.read()?.journal_due_all_tenants(limit)
     }

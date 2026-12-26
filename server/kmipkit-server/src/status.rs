@@ -14,7 +14,7 @@ use kmipkit_plugin::Health;
 use rustix::fs::Mode;
 use rustix::process::umask;
 
-use crate::compare;
+use crate::{adopt, compare};
 
 const CAN_SERVE: &str = "can serve";
 const BACKEND: &str = "backend: ";
@@ -140,29 +140,31 @@ impl Status {
     }
 
     /// Answers whoever connects, until `stop` is set: with `text`, or with
-    /// what `compare` writes if that is what it asks for, one at a time.
+    /// what `work` writes about what it asks for, one at a time.
     pub fn run(
         &self,
         stop: &AtomicBool,
         text: impl Fn() -> String,
-        compare: impl Fn(&UnixStream) + Sync,
+        work: impl Fn(Asked, &UnixStream) + Sync,
     ) {
-        let (compare, telling) = (&compare, &AtomicBool::new(false));
+        let (work, telling) = (&work, &AtomicBool::new(false));
         std::thread::scope(|scope| {
             while !stop.load(Ordering::SeqCst) {
                 let Ok((mut asks, _)) = self.listener.accept() else {
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
                 };
-                if !asks_to_compare(&mut asks) {
+                let Some(asked) = asked(&asks) else {
                     // It fits in what the kernel keeps: who does not read it
                     // holds nobody. Who is gone does not matter.
                     asks.write_all(text().as_bytes()).ok();
-                } else if telling.swap(true, Ordering::SeqCst) {
+                    continue;
+                };
+                if telling.swap(true, Ordering::SeqCst) {
                     compare::busy(asks);
                 } else {
                     scope.spawn(move || {
-                        compare(&asks);
+                        work(asked, &asks);
                         telling.store(false, Ordering::SeqCst);
                     });
                 }
@@ -171,12 +173,29 @@ impl Status {
     }
 }
 
-/// Whether that is what it writes. Who writes nothing asks how the server is,
-/// and holds the others no longer than this.
-fn asks_to_compare(asks: &mut UnixStream) -> bool {
-    let mut said = [0; compare::ASKED.len()];
+/// What may be asked for, besides how the server is.
+#[derive(Clone, Copy)]
+pub enum Asked {
+    /// To compare the catalogue with the backend.
+    Compare,
+    /// To adopt keys of the backend: which, it says next.
+    Adopt,
+}
+
+/// The line it writes. Who writes nothing asks how the server is, and holds the
+/// others no longer than this.
+fn asked(mut asks: &UnixStream) -> Option<Asked> {
     asks.set_read_timeout(Some(Duration::from_millis(200))).ok();
-    asks.read_exact(&mut said).is_ok() && said == *compare::ASKED.as_bytes()
+    let (mut said, mut byte) = (Vec::new(), [0]);
+    // One byte at a time: what comes after the line is for who does the work.
+    while said.len() < 16 && asks.read_exact(&mut byte).is_ok() && byte != *b"\n" {
+        said.push(byte[0]);
+    }
+    match said {
+        said if said == compare::ASKED.as_bytes() => Some(Asked::Compare),
+        said if said == adopt::ASKED.as_bytes() => Some(Asked::Adopt),
+        _ => None,
+    }
 }
 
 impl Drop for Status {

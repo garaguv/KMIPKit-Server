@@ -263,6 +263,11 @@ impl Clients {
         Ok(())
     }
 
+    /// Whether there is a client called so.
+    pub(crate) fn has_client(&self, name: &str) -> bool {
+        self.enrolled.iter().any(|(_, client)| client == name)
+    }
+
     /// Lets the client have users made by KMIP. One in a group with one of
     /// these names may ask for its operations, if the client may too; one
     /// that is in none may ask for nothing.

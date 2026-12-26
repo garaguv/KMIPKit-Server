@@ -663,6 +663,18 @@ released yet.
   - The label of an imported key in the backend is one of the server and not the
     identifier. Schema change 7, made when the server starts, adds the column. An
     older server does not open the catalogue after it.
+- **The keys a backend had can be adopted** (decision 0067,
+  [`docs/adopt.md`](docs/adopt.md)): `kmipkit-server key adopt <status_socket> --owner
+  <client>` makes an object of each key that no object has, or of those chosen with
+  `--key`.
+  - It changes nothing without `--apply`, and says for each key what would be done, or why
+    it is left out. It can be stopped and run again.
+  - The object has what the backend says, the identifier it had there if it is free, and
+    the state of the backend or the one of `--state`.
+  - A public key is linked to its private key if a signature proves it.
+  - The status socket can now change the catalogue. It is still of the user of the server
+    alone.
+  - `kmipkit-server compare` no longer shows as unknown a key that an *Import* is making.
 - **Users made with KMIP** (decision 0070): *Create Credential*, *Create Group* and
   *Create User*, of KMIP 3.0. **Off unless the configuration turns them on** for a
   client, with `kmip_users`. Only a user written in the file makes them; one that was

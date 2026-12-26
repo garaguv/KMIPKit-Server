@@ -15,6 +15,7 @@ use std::sync::{MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit::Version;
+use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::Attribute as Given;
 use kmipkit::spec::{Enumeration, Mask, Tag};
 use kmipkit_plugin::{
@@ -204,17 +205,37 @@ pub struct LastComparison {
     pub failed: Option<String>,
 }
 
-/// The object whose key has this label, and whether an operation is open on
-/// it, which may be the one that makes it.
-fn labelled(
-    tx: &mut dyn Transaction,
-    label: &ObjectId,
-) -> Result<(Option<Stored>, bool), StoreError> {
-    let Some(id) = tx.labelled(TENANT, label)? else {
-        return Ok((None, false));
-    };
-    let stored = tx.object(TENANT, &id)?;
-    Ok((stored, tx.journal_open_on(TENANT, &id)?.is_some()))
+/// What the catalogue has of a key of the backend.
+pub(super) enum Whose {
+    /// An object has it.
+    Known,
+    /// An operation is making it, or changing it.
+    Changing,
+    /// It was destroyed since it was listed.
+    Gone,
+    /// No object has it.
+    Nobody {
+        /// What the catalogue has with its label, if it has something.
+        note: &'static str,
+        /// What the backend says of it, asked for once it was known that no
+        /// operation had it.
+        now: Result<Box<KeyFacts>, BackendError>,
+    },
+}
+
+/// The name a listed key is asked for by. One with no label has any other: a
+/// backend that ties a key to its label refuses it, and it cannot be used.
+pub(super) fn asked_as(found: &Found) -> ObjectId {
+    let none = || ObjectId("a key with no label".to_owned());
+    found.id.clone().unwrap_or_else(none)
+}
+
+/// What a backend that has identifiers of its own says is that of a key.
+pub(super) fn its_identifier(facts: &KeyFacts) -> Option<ObjectId> {
+    match first!(facts.kept, UniqueIdentifier) {
+        Some(Identifier::Id(id)) if !id.is_empty() => Some(ObjectId(id)),
+        _ => None,
+    }
 }
 
 /// Whether the object says that its key is gone. The attribute has no other
@@ -224,7 +245,7 @@ fn noted(object: &Object) -> bool {
     object.attributes.iter().any(|row| row.name == name)
 }
 
-fn catalogue(error: StoreError) -> String {
+pub(super) fn catalogue(error: StoreError) -> String {
     format!("the catalogue: {error}")
 }
 
@@ -267,6 +288,24 @@ impl Core {
         if !self.gate.capabilities().declares(Declared::ListKeys) {
             return Ok(compared);
         }
+        let listed = self.each_listed(stop, &mut |found, known| {
+            if !known && let Some(difference) = self.compare_found(found, stop)? {
+                compared.count(&difference);
+                tell(&difference);
+            }
+            Ok(())
+        })?;
+        compared.listed = Some(listed);
+        Ok(compared)
+    }
+
+    /// Gives `each` every key the backend lists, and whether an object had
+    /// its reference when its page came. How many there were.
+    pub(super) fn each_listed(
+        &self,
+        stop: &dyn Fn() -> bool,
+        each: &mut dyn FnMut(Found, bool) -> Result<(), String>,
+    ) -> Result<u64, String> {
         let (mut listed, mut after) = (0, None);
         loop {
             let page = self.ask(stop, |backend, context| {
@@ -279,24 +318,17 @@ impl Core {
             let known = self.store.known_keys(TENANT, &keys).map_err(catalogue)?;
             let known: HashSet<KeyRef> = known.into_iter().collect();
             for found in page.keys {
-                if known.contains(&found.key) {
-                    continue;
-                }
-                if let Some(difference) = self.compare_found(found, stop)? {
-                    compared.count(&difference);
-                    tell(&difference);
-                }
+                let known = known.contains(&found.key);
+                each(found, known)?;
             }
             if page.next.is_none() {
-                break;
+                return Ok(listed);
             }
             if page.next == after {
                 return Err("the backend gives the same page of its keys again".to_owned());
             }
             after = page.next;
         }
-        compared.listed = Some(listed);
-        Ok(compared)
     }
 
     /// One object: nothing if it was changing, or what is different, if
@@ -421,43 +453,82 @@ impl Core {
         found: Found,
         stop: &dyn Fn() -> bool,
     ) -> Result<Option<Difference>, String> {
+        Ok(match self.whose(&found, stop)? {
+            Whose::Nobody { note, .. } => Some(Difference::Unknown {
+                label: found.id,
+                note,
+                facts: Box::new(found.facts),
+            }),
+            _ => None,
+        })
+    }
+
+    /// Whose is a key of the backend whose reference no object had a moment
+    /// ago.
+    ///
+    /// The catalogue is looked at first and the backend asked after it. An
+    /// operation has its row from before it makes a key until its object is
+    /// written or the key destroyed. So a key that has no row, and that is there
+    /// after that, is of no operation.
+    pub(super) fn whose(&self, found: &Found, stop: &dyn Fn() -> bool) -> Result<Whose, String> {
         let mut note = "";
         // shortcut: a backend that lists its keys and has no labels may show
         // here one that is being made at this moment; remember it and look
         // again later when there is such a backend.
-        if let Some(label) = &found.id {
-            let stored = match self.transact(|tx| labelled(tx, label)) {
-                Ok((_, true)) => return Ok(None),
-                Ok((stored, false)) => stored,
-                // A label no object of this server can have.
+        let identifier = its_identifier(&found.facts);
+        let look = |tx: &mut dyn Transaction, labelled: bool, name: &ObjectId| {
+            let id = match labelled {
+                true => tx.labelled(TENANT, name)?,
+                false => Some(name.clone()),
+            };
+            let Some(id) = id else { return Ok(None) };
+            let open = tx.journal_open_on(TENANT, &id)?.is_some();
+            Ok(Some((tx.object(TENANT, &id)?, open)))
+        };
+        let label = found.id.iter().map(|label| (true, label));
+        // By its identifier too: whoever adopted it may have kept it.
+        for (labelled, name) in label.chain(identifier.iter().map(|id| (false, id))) {
+            let looked = match self.transact(|tx| look(tx, labelled, name)) {
+                Ok(looked) => looked,
+                // A name no object of this server can have.
                 Err(StoreError::Invalid(_)) => None,
                 Err(error) => return Err(catalogue(error)),
             };
-            match stored.map(|stored| stored.object.key) {
+            let Some((stored, open)) = looked else {
+                continue;
+            };
+            if open && labelled {
+                return Ok(Whose::Changing);
+            }
+            let Some(object) = stored.map(|stored| stored.object) else {
+                continue;
+            };
+            match object.key.as_ref() {
+                None if labelled => note = ", of an object that has no key any more",
                 None => {}
-                Some(None) => note = ", of an object that has no key any more",
-                Some(Some(key)) if key == found.key => return Ok(None),
+                Some(key) if *key == found.key => return Ok(Whose::Known),
                 // Another reference of the same key, or another key.
-                Some(Some(key)) => {
-                    let theirs = self.describe(label, &key, stop)?;
-                    let name = &found.facts.backend_id;
-                    if name.is_some() && theirs.is_ok_and(|facts| facts.backend_id == *name) {
-                        return Ok(None);
+                Some(key) => {
+                    let theirs = self.describe(object.label(), key, stop)?;
+                    let (name, class) = (&found.facts.backend_id, found.facts.spec.class);
+                    let same =
+                        |facts: KeyFacts| facts.backend_id == *name && facts.spec.class == class;
+                    if name.is_some() && theirs.is_ok_and(same) {
+                        return Ok(Whose::Known);
                     }
-                    note = ", of an object that has another key";
+                    if labelled {
+                        note = ", of an object that has another key";
+                    }
                 }
             }
-            // It may have been destroyed since it was listed.
-            let now = self.describe(label, &found.key, stop)?;
-            if now.is_err_and(|error| error.kind == ErrorKind::KeyNotFound) {
-                return Ok(None);
-            }
         }
-        Ok(Some(Difference::Unknown {
-            label: found.id,
-            note,
-            facts: Box::new(found.facts),
-        }))
+        Ok(match self.describe(&asked_as(found), &found.key, stop)? {
+            Err(error) if error.kind == ErrorKind::KeyNotFound => Whose::Gone,
+            now => Whose::Nobody {
+                note,
+                now: now.map(Box::new),
+            },
+        })
     }
 
     fn describe(
@@ -471,9 +542,10 @@ impl Core {
         })
     }
 
-    /// One call of the comparison, again if the backend could not answer it.
-    /// The error is that it did not, or that the comparison is to stop.
-    fn ask<T>(
+    /// One call of the comparison or of the adoption, again if the backend
+    /// could not answer it. The error is that it did not, or that it is to
+    /// stop.
+    pub(super) fn ask<T>(
         &self,
         stop: &dyn Fn() -> bool,
         call: impl Fn(&dyn Backend, &Context<'_>) -> Result<T, BackendError>,

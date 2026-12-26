@@ -27,8 +27,25 @@ const DIFFERENT: u8 = 3;
 const NOBODY_KNOWS: u8 = 4;
 
 /// Compares, and writes a line for each difference as it is found, and one
-/// at the end. It ends early if who asked is gone.
+/// at the end.
 pub fn tell(core: &Core, stop: &AtomicBool, asks: &UnixStream) {
+    telling(stop, asks, |over, say| {
+        let ended = core.compare(over, &mut |difference| say(difference.to_string()));
+        match ended {
+            Ok(compared) if compared.agrees() => format!("{AGREE}{compared}"),
+            Ok(compared) => format!("{DIFFER}{compared}"),
+            Err(why) => format!("{NOT_COMPARED}{why}"),
+        }
+    });
+}
+
+/// Does what somebody asked, and writes what it says and its last line as they
+/// come. The work is told to end if the server stops or who asked is gone.
+pub fn telling(
+    stop: &AtomicBool,
+    asks: &UnixStream,
+    work: impl FnOnce(&dyn Fn() -> bool, &dyn Fn(String)) -> String,
+) {
     let gone = Cell::new(false);
     let say = |line: String| {
         // A line is a line, whatever a backend said.
@@ -39,17 +56,12 @@ pub fn tell(core: &Core, stop: &AtomicBool, asks: &UnixStream) {
     };
     asks.set_write_timeout(Some(Duration::from_secs(30))).ok();
     let over = || stop.load(Ordering::SeqCst) || gone.get() || hung_up(asks);
-    let ended = core.compare(&over, &mut |difference| say(difference.to_string()));
-    say(match ended {
-        Ok(compared) if compared.agrees() => format!("{AGREE}{compared}"),
-        Ok(compared) => format!("{DIFFER}{compared}"),
-        Err(why) => format!("{NOT_COMPARED}{why}"),
-    });
+    say(work(&over, &say));
 }
 
 /// Told to who asks while another is being told.
 pub fn busy(mut asks: UnixStream) {
-    let line = format!("{NOT_COMPARED}the server is telling somebody else: ask again\n");
+    let line = "not done: the server compares or adopts for somebody else: ask again\n";
     asks.write_all(line.as_bytes()).ok();
 }
 
@@ -63,9 +75,16 @@ fn hung_up(mut asks: &UnixStream) -> bool {
 /// `kmipkit-server compare`: asks the server of this socket, and writes what
 /// it says as it comes. It changes nothing.
 pub fn ask(path: &str) -> ExitCode {
+    said(path, &format!("{ASKED}\n"), (AGREE, DIFFER))
+}
+
+/// Asks the server of this socket, writes what it says as it comes, and ends by
+/// how its last line begins: with the first of the two, all is well, and with the
+/// second, there is something to look at.
+pub fn said(path: &str, asked: &str, (well, not_all): (&str, &str)) -> ExitCode {
     let mut last = String::new();
     let asked = UnixStream::connect(path).and_then(|mut server| {
-        server.write_all(format!("{ASKED}\n").as_bytes())?;
+        server.write_all(asked.as_bytes())?;
         for line in BufReader::new(server).lines() {
             last = line?;
             // Whoever reads it may have left, as `head` does.
@@ -74,12 +93,12 @@ pub fn ask(path: &str) -> ExitCode {
         Ok(())
     });
     if let Err(error) = asked {
-        eprintln!("kmipkit-server: {path}: not compared: {error}");
+        eprintln!("kmipkit-server: {path}: nobody answers to the end: {error}");
         return ExitCode::from(NOBODY_KNOWS);
     }
-    if last.starts_with(AGREE) {
+    if last.starts_with(well) {
         ExitCode::SUCCESS
-    } else if last.starts_with(DIFFER) {
+    } else if last.starts_with(not_all) {
         ExitCode::from(DIFFERENT)
     } else {
         eprintln!("kmipkit-server: {path}: the server did not get to the end of it");

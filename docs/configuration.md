@@ -12,6 +12,7 @@ kmipkit-server run server.yaml               # serves until SIGTERM or SIGINT
 kmipkit-server health 127.0.0.1:5696         # whether one attends there
 kmipkit-server status status.sock            # whether it can serve, and what is wrong
 kmipkit-server compare status.sock           # what the catalogue and the backend do not say alike
+kmipkit-server key adopt status.sock --owner c  # what keys of the backend would be of the client c
 kmipkit-server audit verify server.yaml      # whether the audit trail is what was written
 ```
 
@@ -833,6 +834,8 @@ comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 
   a file that was not read, or of a key that is gone, look for `degraded`.**
 - Only the user of the server, and root, can ask. Without the setting there is no
   socket, and the log is the only place that says it.
+- **Who can write in the socket can also give the keys of the backend to a client**
+  ([`adopt.md`](adopt.md)). Do not open it to others.
 
 ## Stopping
 

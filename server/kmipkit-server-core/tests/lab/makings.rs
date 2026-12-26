@@ -9,6 +9,8 @@ use kmipkit::protocol::operations::{
     ReKeyRequest, ReKeyResponse,
 };
 use kmipkit::spec::{BlockCipherMode, PaddingMethod, RecommendedCurve};
+use kmipkit_plugin::{CreateKey, KeyClass, KeySpec};
+use kmipkit_server_core::core::adopt::Adoption;
 use kmipkit_server_core::core::compare::{Compared, Difference};
 use openssl::symm::{self, Cipher};
 
@@ -694,5 +696,128 @@ pub fn the_comparison_is_right_about_every_key(lab: &Lab) {
         lab.destroy(id).unwrap();
     }
     assert_eq!(compared().1, []);
+    lab.settled();
+}
+
+/// Keys somebody made in the backend, with a label that is an identifier of
+/// this server and with one that is not, are of a client once they are
+/// adopted, each once, wherever the adoption is cut.
+pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
+    let capabilities = lab.truth.capabilities();
+    let context = || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        Context::new(RequestId([0; 16]), deadline)
+    };
+    let keeps_state = capabilities.keeps.contains(&Tag::State);
+    let (mut labels, mut keys) = (Vec::new(), Vec::new());
+    // As a server writes them, and of no object of this one.
+    let random = || {
+        let mut id = lab.create().unwrap();
+        lab.destroy(&id).unwrap();
+        let last = id.pop();
+        id.push(if last == Some('0') { '1' } else { '0' });
+        id
+    };
+    for (call, prefix) in [
+        (Call::CreateKey, ""),
+        (Call::CreateKey, "payroll "),
+        (Call::CreateKeyPair, "signs "),
+    ] {
+        if !capabilities.declares(call) {
+            continue;
+        }
+        let label = ObjectId(format!("{prefix}{}", random()));
+        let created = match call {
+            Call::CreateKey => {
+                let aes = Some(CryptographicAlgorithm::Aes.into());
+                let spec = KeySpec::new(KeyClass::Symmetric, aes, 256);
+                let usage = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+                let request = CreateKey::new(label.clone(), spec, usage, false);
+                lab.truth.create_key(&context(), &request).unwrap()
+            }
+            _ => {
+                let ec = Some(CryptographicAlgorithm::Ec.into());
+                let mut spec = KeySpec::new(KeyClass::Private, ec, 256);
+                spec.curve = Some(RecommendedCurve::P256.into());
+                let usage = CryptographicUsageMask::SIGN;
+                let request = CreateKey::new(label.clone(), spec, usage, false);
+                lab.truth.create_key_pair(&context(), &request).unwrap()
+            }
+        };
+        if keeps_state {
+            let change = StateChange::Activate;
+            let told = &lab.truth;
+            told.set_state(&context(), &label, &created.key, &change)
+                .unwrap();
+        }
+        labels.push(label.0);
+        keys.push(created.key);
+    }
+    let asked = |apply| Adoption {
+        owner: "lab".to_owned(),
+        state: (!keeps_state).then_some(State::Active),
+        chosen: labels.clone(),
+        apply,
+    };
+    let adopt = |apply| {
+        let mut lines = Vec::new();
+        let done = lab
+            .core
+            .adopt(&asked(apply), &|| false, &mut |line| lines.push(line));
+        (done, lines)
+    };
+    let of_keys = || {
+        let gone = |state| matches!(state, State::Destroyed | State::DestroyedCompromised);
+        let all = lab.objects().into_iter();
+        all.filter(|object| object.2 && !gone(object.1)).count()
+    };
+    let (done, lines) = adopt(false);
+    assert_eq!(done.unwrap().adopted, labels.len() as u64, "{lines:?}");
+    assert_eq!(of_keys(), 0, "a rehearsal changes nothing");
+    // Each write of the first key and of the next, and then the answer lost.
+    for write in 1..=8 {
+        lab.store.fail_at(write);
+        if write % 2 == 0 {
+            lab.store.lose_the_answer_at(write);
+        }
+        let _ = adopt(true);
+        lab.store.fail_at(0);
+    }
+    let (done, lines) = adopt(true);
+    let done = done.unwrap();
+    assert_eq!(done.left_out, 0, "{lines:?}");
+    assert_eq!(done.known + done.adopted, labels.len() as u64, "{lines:?}");
+    assert_eq!(of_keys(), labels.len());
+
+    let mut unknown = Vec::new();
+    lab.core
+        .compare(&|| false, &mut |found| {
+            if let Difference::Unknown { label, .. } = found {
+                unknown.extend(label.clone().map(|label| label.0));
+            }
+        })
+        .unwrap();
+    assert!(!labels.iter().any(|label| unknown.contains(label)));
+    let adopted = lab.objects().into_iter().filter(|object| object.2);
+    let adopted: Vec<String> = adopted.map(|object| object.0).collect();
+    assert!(adopted.contains(&labels[0]), "the identifier it had");
+    for id in &adopted {
+        let object = lab.stored(id);
+        assert!(labels.contains(&object.label().0));
+        assert!(keys.contains(object.key.as_ref().unwrap()));
+        assert_eq!(lab.state(id), State::Active);
+        if object.class == Some(KeyClass::Private) {
+            let kept = lab.attributes(V, id);
+            let link = kept.iter().find_map(Attribute::as_link);
+            let link = link.expect("the public key was proved");
+            let Identifier::Id(public) = link.linked_object else {
+                panic!("not an identifier");
+            };
+            lab.get(V, &public, None).unwrap();
+        }
+        let reason = Some(RevocationReasonCode::CessationOfOperation);
+        lab.revoke(V, id, reason, None).unwrap();
+        lab.destroy(id).unwrap();
+    }
     lab.settled();
 }

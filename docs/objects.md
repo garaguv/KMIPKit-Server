@@ -567,6 +567,12 @@ as it was or the new one whole ([`journal.md`](journal.md)).
 | An attribute that says what the object is, and the object does not have | *Attribute Read Only* |
 | A name another object has | *Non Unique Name Attribute* |
 
+## A key the backend had
+
+An object may be made of a key that was in the backend before the server. A client does
+not ask for it: whoever runs the server does. What such an object says, and what it
+does not know of itself, is in [`adopt.md`](adopt.md).
+
 ## A search
 
 *Locate* (KMIP 2.0, section 6.1.27; 2.1, section 6.1.28; 3.0, section

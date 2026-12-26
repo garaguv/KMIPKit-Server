@@ -29,7 +29,7 @@ who asks at a time.
 | `gone` | The object has a key, and the backend says it has none | Look for it in the backend. If it is lost for good, *Destroy* the object |
 | `back` | The object says its key is gone, and the backend has it | Nothing: the next comparison of the server takes the mark away |
 | `different` | The key is there and is not what the catalogue says: its class, its algorithm, its length, whether it may leave, or an attribute the backend keeps, such as its state. Or the backend does not say what it is | See [below](#a-state-or-a-fact-that-is-different) |
-| `unknown` | The backend has a key that no object has: it is of somebody else, or was left there | If nobody uses it, destroy it with the tools of the backend. The server does not take keys that were there yet |
+| `unknown` | The backend has a key that no object has: it is of somebody else, or was left there | If nobody uses it, destroy it with the tools of the backend. If a client of this server is to use it, [adopt it](adopt.md) |
 
 It ends with:
 

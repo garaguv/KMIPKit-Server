@@ -480,6 +480,8 @@ follows the backend.** The tests are in
 - No report: the rows that ended "failed" are in the table `journal`,
   with their notes, and nothing lists them. A key that was left in a backend is
   in the [comparison](compare.md), if the backend lists its keys.
+- To [adopt](adopt.md) a key has no row: it changes the catalogue and nothing in the
+  backend.
 - Waiting for a commit that was cut takes `catalogue.statement_timeout_seconds`
   twice at most. If PostgreSQL has not ended it by then, nobody knows whether it
   was saved: the client is answered *General Failure* and the task finds out.

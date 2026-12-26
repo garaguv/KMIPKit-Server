@@ -156,6 +156,7 @@ made of, the attributes the server keeps of it, how each version of KMIP
 is told them, and the states of an object. [`docs/crypt.md`](docs/crypt.md)
 has how a client encrypts and decrypts with a key, and what it is answered
 when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
-that a backend lost a key, or has one nobody knows.
+that a backend lost a key, or has one nobody knows, and
+[`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
 [`docs/performance.md`](docs/performance.md) has what was
 measured.

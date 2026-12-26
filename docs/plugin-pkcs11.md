@@ -114,7 +114,11 @@ its serial number, is the same token.
 server would not find it, or would refuse to use it: *Permission Denied*. A
 label is how the server finds what was left half done.
 
-**Every key is sensitive and not extractable.** The plugin asks for it, and
+**The keys the token had can be used too**, once they are
+[adopted](adopt.md). A token does not know the state of a key: whoever adopts it says
+it. A key without a label, or whose label is not text, is left out.
+
+**Every key it makes is sensitive and not extractable.** The plugin asks for it, and
 then reads it from the token. A key that is not so is destroyed, and the
 creation is refused.
 

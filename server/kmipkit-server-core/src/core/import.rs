@@ -75,7 +75,7 @@ fn of_the_table(mut refused: Refusal) -> Refusal {
 }
 
 /// The identifier a client gives the object.
-fn chosen(id: Identifier) -> Result<ObjectId, Refusal> {
+pub(super) fn chosen(id: Identifier) -> Result<ObjectId, Refusal> {
     match id {
         Identifier::Id(id)
             if !id.is_empty() && id.len() <= MAX_ID_BYTES && !id.contains(char::is_control) =>

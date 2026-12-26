@@ -170,6 +170,9 @@ pub(crate) const LABELLED: &str = "\
         AND (key_label = $2 OR (object_id = $2 AND key_label IS NULL)) \
     LIMIT 1";
 
+pub(crate) const OBJECT_OF_KEY: &str =
+    "SELECT id FROM objects WHERE tenant = $1 AND key_ref = $2 LIMIT 1";
+
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
     journal_entry!("due_at <= clock_timestamp() ORDER BY due_at, seq LIMIT $1::bigint");
 
