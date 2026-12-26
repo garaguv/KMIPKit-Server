@@ -47,21 +47,26 @@ pub enum Enrolment {
     },
 }
 
+/// A SHA-256 written in hexadecimal, with or without `:` between the bytes.
+pub fn sha256_from_hex(hex: &str) -> Result<[u8; 32], String> {
+    let digits: Vec<u8> = hex.bytes().filter(|byte| *byte != b':').collect();
+    let wrong = || "a SHA-256 fingerprint is 64 hexadecimal digits".to_owned();
+    if digits.len() != 64 || !digits.iter().all(u8::is_ascii_hexdigit) {
+        return Err(wrong());
+    }
+    let mut sum = [0; 32];
+    for (byte, pair) in sum.iter_mut().zip(digits.chunks(2)) {
+        let pair = std::str::from_utf8(pair).map_err(|_| wrong())?;
+        *byte = u8::from_str_radix(pair, 16).map_err(|_| wrong())?;
+    }
+    Ok(sum)
+}
+
 impl Enrolment {
     /// The enrolment of the certificate with this SHA-256 fingerprint, in
     /// hexadecimal, with or without `:` between the bytes.
     pub fn fingerprint(hex: &str) -> Result<Enrolment, String> {
-        let digits: Vec<u8> = hex.bytes().filter(|byte| *byte != b':').collect();
-        let wrong = || "a SHA-256 fingerprint is 64 hexadecimal digits".to_owned();
-        if digits.len() != 64 || !digits.iter().all(u8::is_ascii_hexdigit) {
-            return Err(wrong());
-        }
-        let mut fingerprint = [0; 32];
-        for (byte, pair) in fingerprint.iter_mut().zip(digits.chunks(2)) {
-            let pair = std::str::from_utf8(pair).map_err(|_| wrong())?;
-            *byte = u8::from_str_radix(pair, 16).map_err(|_| wrong())?;
-        }
-        Ok(Enrolment::Fingerprint(fingerprint))
+        sha256_from_hex(hex).map(Enrolment::Fingerprint)
     }
 
     /// The enrolment of every certificate with the subject of `like`, a

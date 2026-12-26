@@ -33,7 +33,7 @@ pub mod request;
 pub mod testing;
 mod turned;
 
-pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen};
+pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step};

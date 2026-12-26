@@ -3173,6 +3173,25 @@ fn where_a_plugin_is_can_only_be_the_path_of_a_socket() {
     // Neither its name nor its settings are the server's to know.
     let valid = "    socket: /run/kmipkit-acme/plugin.sock\n    user_id: 990\n";
     assert_eq!(folder.validate(&place(valid)), None);
+    // How far the server goes with it, which is for such a plugin alone.
+    let colons = ["5F"; 32].join(":");
+    let limits = [
+        ("max_message_bytes", "1073741824", "1073741825"),
+        ("max_concurrent", "1024", "0"),
+        ("libraries_sha256", &*format!("[\"{colons}\"]"), "[5F]"),
+        ("libraries_sha256", &*format!("[{}]", "5f".repeat(32)), "[]"),
+        ("libraries_sha256", &*format!("[{}]", "05".repeat(32)), "5F"),
+    ];
+    for (setting, right, wrong) in limits {
+        let with = |value| place(&format!("{valid}  {setting}: {value}\n"));
+        assert_eq!(folder.validate(&with(right)), None);
+        folder.refused(&with(wrong), &format!("plugin.{setting}: "));
+        let software = format!("  name: software\n  {setting}: {right}\n");
+        let inside = folder.configuration();
+        let inside = inside.replace("  name: software\n", &software);
+        let why = format!("plugin.{setting}: is for a plugin in a process of its own");
+        folder.refused(&inside, &why);
+    }
     for (lines, said) in [
         ("    user_id: 990\n", "plugin.process.socket: is missing"),
         (
@@ -3237,6 +3256,22 @@ fn a_plugin_in_another_process_passes_the_checker() {
         report.contains(" 0 failed, 0 not declared, 5 not tried"),
         "{report}"
     );
+
+    // The limits of the file are those it is held to.
+    let sum = "05".repeat(32);
+    for (limit, why) in [
+        (
+            format!("libraries_sha256: [{sum}]"),
+            "it says it has loaded no library of others",
+        ),
+        (
+            "max_message_bytes: 4096".to_owned(),
+            "the max_message_bytes of the plugin is 1048576, and the server goes to 4096",
+        ),
+    ] {
+        let (_, report, said) = check(&format!("plugin:\n  name: fake\n{process}  {limit}\n"));
+        assert!(format!("{report}{said}").contains(why), "{report}{said}");
+    }
 
     // One it starts, which is not running afterwards.
     program(&folder, "fake");
