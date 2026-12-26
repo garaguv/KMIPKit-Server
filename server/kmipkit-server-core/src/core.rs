@@ -442,8 +442,8 @@ impl Core {
         }
     }
 
-    /// Saves `work`, a [`change`](Core::change), and when its commit fails finds out whether it was
-    /// saved all the same.
+    /// Saves `work`, a [`change`](Core::change), and when its commit fails
+    /// finds out whether it was saved all the same.
     ///
     /// A commit that is cut half way, the connection lost while it was on
     /// its way, may have been saved or not, and **may still be saved**:
