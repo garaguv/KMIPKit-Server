@@ -16,7 +16,8 @@ set -eu
 name=kmipkit-server-test-postgres
 # postgres:18.7 (docs/decisions/0010-postgresql-18-and-the-postgres-crate.md).
 image=postgres@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-port="${KMIPKIT_SERVER_TEST_POSTGRES_PORT:-55432}"
+# Under 32768: Linux gives those above to any connection that goes out.
+port="${KMIPKIT_SERVER_TEST_POSTGRES_PORT:-15432}"
 
 remove() {
     # With its volume: the data of the image is in one.

@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 use kmipkit::Secret;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
 use kmipkit::transport::{Error as Transport, Responder as _};
+use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
-use openssl::x509::X509;
+use openssl::x509::{X509, X509Ref};
 
 use crate::counts::Done;
 
@@ -486,6 +487,7 @@ impl Place {
         };
         self.handshake_is_over();
         let certificate = connection.peer_certificate().unwrap_or_default();
+        let read = X509::from_der(&certificate);
         let (identity, fingerprint, number) = {
             let mut inside = locked(&shared.inside);
             let (found, fingerprint) = inside.known.clients.of_certificate(&certificate);
@@ -554,6 +556,11 @@ impl Place {
                 is_open.then(|| Arc::clone(&inside.known))
             };
             let Some(known) = known else { break };
+            // The handshake looked at its dates once, and a connection may
+            // stay open for months.
+            if !read.as_deref().is_ok_and(is_still_valid) {
+                break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
+            }
             let response = shared
                 .responder
                 .respond(&known, &identity, &mut session, &request);
@@ -563,6 +570,12 @@ impl Place {
         }
         log::debug!("{peer}: {client:?} is gone");
     }
+}
+
+/// Whether the last day of a certificate has not come. If the clock cannot be
+/// read, it has.
+fn is_still_valid(certificate: &X509Ref) -> bool {
+    Asn1Time::days_from_now(0).is_ok_and(|now| certificate.not_after() > now)
 }
 
 /// Whether a handshake failed because the other end closed the connection

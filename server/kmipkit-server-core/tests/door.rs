@@ -348,6 +348,22 @@ fn an_expired_certificate_gets_nothing_though_it_is_enrolled() {
     lab.has_connections(0);
 }
 
+/// The dates are not looked at in the handshake alone.
+#[test]
+fn a_connection_ends_with_its_certificate() {
+    let lab = Lab::start(Limits::default());
+    // Enrolled by its subject, as `app` is.
+    let short = lab.authority.issue_until("app", 4);
+    let query = request(Operation::Query);
+    let mut ends = lab.connect(&short).unwrap();
+    let mut stays = lab.connect(&lab.app).unwrap();
+    assert!(exchange(&mut ends, &query).is_some());
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(exchange(&mut ends, &query).is_none());
+    assert!(exchange(&mut stays, &query).is_some());
+    lab.has_connections(1);
+}
+
 #[test]
 fn a_client_without_a_permission_is_denied() {
     let lab = Lab::start(Limits::default());

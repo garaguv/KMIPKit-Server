@@ -689,6 +689,12 @@ released yet.
   - `kmipkit-server audit verify` says that a copy was restored, if a line does,
     when the files have lines the catalogue lost.
   - A schema change, made when the server starts: the place of the catalogue.
+- **The threat model** ([`docs/threat-model.md`](docs/threat-model.md)): what is
+  protected, who may attack, what stops each one with its test, what does not, and what
+  whoever installs the server has to do.
+  - A connection that is open when the certificate of its client expires is closed at its
+    next request. Before, it went on for as long as it was used.
+  - `run` and `validate` warn if others than its owner can change the configuration file.
 - **Metrics for Prometheus** (decision 0072, [`docs/metrics.md`](docs/metrics.md)): with
   `metrics.address` in the file the server gives them over plain HTTP, at `/metrics`, on a
   port of its own. They are off without it.
