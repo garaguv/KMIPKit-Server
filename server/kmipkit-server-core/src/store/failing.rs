@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, Object, ObjectId, Search,
-    Store, StoreError, Stored, Transaction,
+    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeyRef, Object, ObjectId,
+    Search, Store, StoreError, Stored, Transaction,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -119,6 +119,19 @@ impl Store for FailingStore {
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
         self.there()?.audit_sent(place)
+    }
+
+    fn objects_with_key(
+        &self,
+        tenant: &str,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.there()?.objects_with_key(tenant, after, most)
+    }
+
+    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
+        self.there()?.known_keys(tenant, keys)
     }
 }
 

@@ -187,7 +187,18 @@ macro_rules! audit_line {
 pub(crate) const SELECT_AUDIT: &str =
     audit_line!(" FROM audit WHERE tenant = $1 AND object_id = $2 ORDER BY seq");
 
-// The chain of the audit trail. Its transactions are not serializable: they
+/// A page of the objects that have a key, in the order of their identifiers.
+/// No identifier is empty, so the first page is after the empty one.
+pub(crate) const OBJECTS_WITH_KEY: &str = "\
+    SELECT id FROM objects WHERE tenant = $1 AND id > $2 AND key_ref IS NOT NULL \
+    ORDER BY id LIMIT $3::bigint";
+
+/// Which of these references an object has.
+pub(crate) const KNOWN_KEYS: &str =
+    "SELECT key_ref FROM objects WHERE tenant = $1 AND key_ref = ANY($2)";
+
+// The chain of the audit trail. Its transactions, and those of the two
+// statements above, are not serializable: they
 // take the lock of the one row of `audit_chain`, and a request that writes
 // lines meanwhile is not told it lost to them.
 

@@ -26,6 +26,7 @@ use kmipkit_plugin::RequestId;
 // For the battery of the store, which holds a search to `state_at`.
 pub(crate) mod attributes;
 mod change;
+pub mod compare;
 mod crypt;
 mod journal;
 mod locate;
@@ -115,6 +116,11 @@ pub struct Settings {
     /// catalogue ([`Core::audit_is_sent`]) before the server performs
     /// nothing more. `None`, for ever: the server says so and goes on.
     pub audit_refuse_after: Option<Duration>,
+    /// How often the catalogue is compared with the backend. A day.
+    pub compare_interval: Duration,
+    /// How long after a backend said it does not have a key it is asked
+    /// again, before the object says so. 60 seconds.
+    pub compare_confirm_after: Duration,
 }
 
 impl Default for Settings {
@@ -135,6 +141,8 @@ impl Default for Settings {
             rsa_most_bits: 4096,
             verify_sha1: true,
             audit_refuse_after: None,
+            compare_interval: Duration::from_secs(86_400),
+            compare_confirm_after: Duration::from_secs(60),
         }
     }
 }
@@ -155,8 +163,10 @@ pub struct Core {
     streams: Mutex<crypt::Streams>,
     /// The lines of the audit trail that wait to be written.
     trail: trail::Trail,
-    /// How the backend was when the task last asked it.
-    health: Mutex<Health>,
+    /// How the backend was when the task last asked it, and when.
+    health: Mutex<(Instant, Health)>,
+    /// What the comparison with the backend found.
+    watched: Mutex<compare::Watched>,
     /// When the audit trail was last sent out.
     audit_sent: Mutex<Instant>,
 }
@@ -218,6 +228,11 @@ impl Core {
             Operation::Activate,
             Operation::Revoke,
         ]);
+        // Until the task asks it: what whoever opened the gate was told.
+        let health = match gate.is_down() {
+            true => Health::Down("it was down when the server started".to_owned()),
+            false => Health::Ok,
+        };
         Core {
             store,
             gate,
@@ -226,7 +241,8 @@ impl Core {
             working: Mutex::default(),
             streams: Mutex::default(),
             trail: trail::Trail::default(),
-            health: Mutex::new(Health::Ok),
+            health: Mutex::new((Instant::now(), health)),
+            watched: Mutex::default(),
             audit_sent: Mutex::new(Instant::now()),
         }
     }
@@ -260,7 +276,6 @@ impl Core {
         let mut before = Health::Ok;
         while !stop.load(Ordering::SeqCst) {
             let health = self.pass_until(stop);
-            *self.health() = health.clone();
             if health != before {
                 match &health {
                     Health::Ok => log::info!("the backend is well again"),
@@ -279,12 +294,20 @@ impl Core {
     }
 
     /// How the backend was when the task of the server last asked it, which
-    /// it does every [`Settings::journal_interval`].
+    /// it does every [`Settings::journal_interval`]. If it has not asked for
+    /// much longer than that, it waits for a backend that does not answer.
     pub fn backend(&self) -> Health {
-        self.health().clone()
+        let (asked, health) = &*self.health();
+        let late = self.settings.journal_interval + 2 * self.settings.call_timeout;
+        match (asked.elapsed(), health) {
+            (ago, Health::Ok) if ago > late => {
+                Health::Degraded(format!("it was last heard {} s ago", ago.as_secs()))
+            }
+            _ => health.clone(),
+        }
     }
 
-    fn health(&self) -> MutexGuard<'_, Health> {
+    fn health(&self) -> MutexGuard<'_, (Instant, Health)> {
         self.health.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -304,6 +327,7 @@ impl Core {
         // Looking at the table forgets what is old in it.
         drop(self.streams());
         let health = self.gate.ask_health(self.settings.call_timeout);
+        *self.health() = (Instant::now(), health.clone());
         if !matches!(health, Health::Down(_))
             && (self.gate.is_open() || self.requests_are_over(stop))
             && self.settle_until(stop)

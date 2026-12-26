@@ -53,6 +53,7 @@ macro_rules! store_battery {
             the_audit_is_one_chain_whoever_writes_it,
             a_catalogue_belongs_to_one_plugin,
             opened_at_once_it_is_made_once,
+            the_objects_with_a_key_come_in_pages_and_their_keys_are_known,
         );
     };
     (@tests $with_catalogue:path: $($check:ident,)*) => {
@@ -1608,4 +1609,49 @@ pub fn opened_at_once_it_is_made_once(opener: &Opener<'_>) {
         insert(store.as_ref(), TENANT, &key(&format!("by server {number}")));
         assert_eq!(find(store.as_ref(), TENANT, &[]).len(), count + 1);
     }
+}
+
+/// What the comparison with the backend reads: every object that has a key,
+/// once, whatever the page; and which references are of one, however long.
+pub fn the_objects_with_a_key_come_in_pages_and_their_keys_are_known(open: &Opener<'_>) {
+    let store = open(PLUGIN).expect("open");
+    let long = KeyRef(vec![7; 64 << 10]);
+    let keys = [
+        ("b", Some(KeyRef(vec![1]))),
+        ("a", Some(KeyRef(vec![2]))),
+        ("c", None),
+        ("d", Some(long.clone())),
+    ];
+    change(store.as_ref(), |t| {
+        for (name, reference) in &keys {
+            let object = Object {
+                key: reference.clone(),
+                ..key(name)
+            };
+            t.insert_object(TENANT, &object)?;
+        }
+        let of_another = Object {
+            key: Some(KeyRef(vec![9])),
+            ..key("e")
+        };
+        t.insert_object(OTHER_TENANT, &of_another)
+    })
+    .expect("saved");
+    for most in [1, 2, 10] {
+        let (mut found, mut after) = (Vec::new(), None);
+        loop {
+            let page = store.objects_with_key(TENANT, after.as_ref(), most);
+            let page = page.expect("a page");
+            assert!(page.len() <= most as usize);
+            let Some(last) = page.last() else { break };
+            after = Some(last.clone());
+            found.extend(page);
+        }
+        assert_eq!(found, [id("a"), id("b"), id("d")]);
+    }
+    let asked = [KeyRef(vec![1]), KeyRef(vec![3]), KeyRef(vec![9]), long];
+    let mut known = store.known_keys(TENANT, &asked).expect("the known ones");
+    known.sort_by_key(|key| key.0.len());
+    assert_eq!(known, [asked[0].clone(), asked[3].clone()]);
+    assert_eq!(store.known_keys(TENANT, &[]), Ok(Vec::new()));
 }

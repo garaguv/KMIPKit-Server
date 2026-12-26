@@ -463,7 +463,7 @@ fn a_search_this_server_cannot_do_right_is_refused_and_each_has_its_line() {
     };
     // An attribute this server keeps of no object.
     assert_eq!(
-        refused(Attribute::KeyValuePresent(true)),
+        refused(Attribute::ArchiveDate(1)),
         ResultReason::InvalidAttribute
     );
     let limits = kmipkit::protocol::attributes::UsageLimits {

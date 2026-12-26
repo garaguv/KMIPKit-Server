@@ -79,7 +79,7 @@ attributes, its owner and its state too. The *Name* of the key there is the
 
 | What somebody did there | What a client of this server sees |
 |---|---|
-| Destroyed the key | *Encrypt* and the others: *Key Value Not Present*. A server may say first that the key is not in the state for it, or that it does not leave: after such a refusal the bridge looks at the key, and says that it is gone. The object goes on saying *Active* here. A *Revoke* for a compromise works, and *Destroy* after it |
+| Destroyed the key | *Encrypt* and the others: *Key Value Not Present*. A server may say first that the key is not in the state for it, or that it does not leave: after such a refusal the bridge looks at the key, and says that it is gone. The object goes on saying *Active* here, and that its key is gone ([`compare.md`](compare.md)). A *Revoke* for a compromise works, and *Destroy* after it |
 | Revoked it | *Encrypt*: *Wrong Key Lifecycle State*. A *Revoke* for a compromise works, and *Destroy* after it |
 | Activated it before this server did | *Destroy* is refused, *Wrong Key Lifecycle State*, and the key stays |
 | Changed what it may be used for | *Permission Denied* for what it lost |

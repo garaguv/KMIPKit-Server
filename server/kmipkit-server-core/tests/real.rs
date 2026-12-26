@@ -113,6 +113,13 @@ fn a_re_key_that_is_cut_leaves_the_old_key_or_the_new_one() {
     makings::a_re_key_that_is_cut_leaves_the_old_key_or_the_new_one(&lab);
 }
 
+#[test]
+#[ignore = "needs a real plugin: KMIPKIT_TEST_PLUGIN and KMIPKIT_TEST_PLUGIN_SETTINGS"]
+fn the_comparison_is_right_about_every_key() {
+    let (lab, _program) = real(Settings::default());
+    makings::the_comparison_is_right_about_every_key(&lab);
+}
+
 /// Clients that do not stop, and the process of the plugin killed again and
 /// again under them, whatever it was doing.
 #[test]

@@ -189,6 +189,9 @@ const RULES: &[Rule] = &[
     server(Tag::InitialDate),
     server(Tag::KeyFormatType),
     many(Tag::KeyValueLocation).free(),
+    // Section 4.28: only an object whose key the backend lost has it, and it
+    // is false (`core/compare.rs`).
+    server(Tag::KeyValuePresent),
     server(Tag::LastChangeDate),
     // Sections 4.30 of KMIP 2.1 and 4.34 of 3.0: the longest lease the
     // server gives, which is a setting of its operator.

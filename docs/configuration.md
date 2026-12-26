@@ -11,6 +11,7 @@ kmipkit-server hash-password                 # the hash of the password of a use
 kmipkit-server run server.yaml               # serves until SIGTERM or SIGINT
 kmipkit-server health 127.0.0.1:5696         # whether one attends there
 kmipkit-server status status.sock            # whether it can serve, and what is wrong
+kmipkit-server compare status.sock           # what the catalogue and the backend do not say alike
 kmipkit-server audit verify server.yaml      # whether the audit trail is what was written
 ```
 
@@ -56,7 +57,9 @@ with.
    down does not: the server says so and what needs it fails until it is
    back.
 5. It listens. A task settles what an earlier run left half done in the
-   backend, now and every few seconds ([`journal.md`](journal.md)).
+   backend, now and every few seconds ([`journal.md`](journal.md)). Another
+   compares the catalogue with the backend, now and once a day
+   ([`compare.md`](compare.md)).
 
 ## A complete example
 
@@ -135,6 +138,10 @@ plugin:
 journal:
   interval_seconds: 5
   look_for_seconds: 300
+
+compare:
+  interval_seconds: 86400
+  confirm_after_seconds: 60
 
 locate:
   maximum_items: 1000
@@ -563,6 +570,16 @@ settles it ([`journal.md`](journal.md)). The block is optional.
 | `interval_seconds` | 5 | How often the task of the journal runs: it asks the backend how it is, and settles the operations no request answers for any more. From 1 to 86400 |
 | `look_for_seconds` | 300 | After a creation whose outcome nobody knows, how long the task keeps looking for the key in the backend before it decides that none was made. A real server was seen to create a key six seconds after it stopped answering. Shorter, and a key that arrives late stays in the backend with nobody knowing. From 1 to 86400 |
 
+## `compare`: looking for keys that are gone
+
+The server compares its catalogue with what the backend has, and says what is
+different: [`compare.md`](compare.md). The block is optional.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `interval_seconds` | 86400 (a day) | How often, from the end of one comparison to the start of the next. The first is when the server starts. It asks the backend about each key, one at a time. It cannot be turned off. From 1 to 2678400, 31 days |
+| `confirm_after_seconds` | 60 | How long after a backend said that it does not have a key the server asks again, before the object says that its key is gone. Shorter, and a fault of a moment is taken for a lost key, until the next comparison. From 1 to 86400 |
+
 ## `audit`: the key of the audit trail, and where it is sent
 
 The lines of the audit trail are a chain, and `kmipkit-server audit verify`
@@ -646,10 +663,11 @@ server stamps it.
 - `info`: the address, what was refused and why, what *Interop* and *Log*
   were told, and each operation the journal settles.
 - `warn`: a wrong password, with its address, client and user; a connection of a certificate that is not enrolled or is denied, with
-  its fingerprint, and one that is closed because the clients are others.
+  its fingerprint, and one that is closed because the clients are others; and what
+  the catalogue and the backend do not say alike.
 - `error`: a file that could not be read again, a backend that is down, a catalogue that fails in the middle
-  of an operation, an audit trail that cannot be chained or sent out, and a key that may have been left in a backend with
-  nobody knowing.
+  of an operation, an audit trail that cannot be chained or sent out, a key that may have been left in a backend with
+  nobody knowing, and the keys a backend no longer has.
 - `debug`: each connection and each request, with its *Server Correlation
   Value* and the *Client Correlation Value* of the client. With a plugin in
   another process, each call to it: its name, its sizes and its time, and
@@ -719,19 +737,24 @@ alive
 can serve
 degraded: the configuration was not read again: /etc/kmipkit-server/server.yaml: clients[1].name: is missing
 backend: ok
+comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 gone, 0 back, 0 different, 0 unknown, 0 not compared because they were changing
 ```
 
 - The second line is `can serve`, or `cannot serve: ` and why: PostgreSQL does not
-  answer, the backend is down, or the audit trail has not been sent out for
+  answer, or the audit trail has not been sent out for
   `audit.refuse_after_seconds`.
 - The third is `nothing is degraded`, or `degraded: ` and why. A server that is
   degraded goes on serving. An audit trail that cannot be chained or sent out is
-  there.
+  there, and so are a backend that is down and a key that it no longer has.
 - The fourth is the backend alone, as the task of the journal last found it
-  (`journal.interval_seconds`).
-- The command ends with 0 if it can serve, degraded or not, and with 1 if it cannot
-  or nobody answers. **To be told of a file that was not read, look for
-  `degraded`.**
+  (`journal.interval_seconds`): `ok`, `degraded: ` and why, `down: ` and why, or
+  `not used yet`, when it is back and the server first settles what was left half
+  done. **With the backend down the server serves what the catalogue knows**:
+  *Locate*, the attributes, certificates and public keys. What needs a key fails.
+- The fifth is the last [comparison](compare.md) with the backend.
+- The command ends with 0 if it can serve, degraded or not; with 3 if it can and
+  its backend is down; and with 1 if it cannot or nobody answers. **To be told of
+  a file that was not read, or of a key that is gone, look for `degraded`.**
 - Only the user of the server, and root, can ask. Without the setting there is no
   socket, and the log is the only place that says it.
 

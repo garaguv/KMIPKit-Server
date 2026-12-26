@@ -499,6 +499,16 @@ fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
         journal.end()?;
     }
 
+    if let Some(mut compare) = file.section("compare")? {
+        if let Some(seconds) = compare.number("interval_seconds", 31 * DAY)? {
+            core.compare_interval = Duration::from_secs(seconds);
+        }
+        if let Some(seconds) = compare.number("confirm_after_seconds", DAY)? {
+            core.compare_confirm_after = Duration::from_secs(seconds);
+        }
+        compare.end()?;
+    }
+
     if let Some(mut locate) = file.section("locate")? {
         if let Some(items) = locate.number("maximum_items", 100_000)? {
             core.locate_most = items as u32;

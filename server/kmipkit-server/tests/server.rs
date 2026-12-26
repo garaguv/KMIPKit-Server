@@ -1059,10 +1059,10 @@ fn the_file_is_read_again_when_told_and_a_wrong_one_changes_nothing() {
         let program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
         let socket = folder.path.join("status.sock");
         let output = { program }.arg("status").arg(socket).output().unwrap();
-        (
-            output.status.code(),
-            String::from_utf8(output.stdout).unwrap(),
-        )
+        let said = String::from_utf8(output.stdout).unwrap();
+        // The last line says how long ago something was.
+        let same = said.find("comparison: ").unwrap_or(0);
+        (output.status.code(), said[..same].to_owned())
     };
     let well = "alive\ncan serve\nnothing is degraded\nbackend: ok\n".to_owned();
     assert_eq!(status(), (Some(0), well.clone()));
@@ -1147,6 +1147,69 @@ fn the_file_is_read_again_when_told_and_a_wrong_one_changes_nothing() {
     let serial = serial.to_lowercase();
     let is = format!("in: denied: serial number {serial} of the authority");
     assert!(outcome.starts_with(&is), "{outcome}");
+}
+
+/// A key the backend loses and has again, as the operator sees it.
+#[test]
+fn the_catalogue_is_compared_with_the_backend_when_asked_and_now_and_then() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue)
+        + "status_socket: s\ncompare:\n  interval_seconds: 1\n  confirm_after_seconds: 1\n";
+    let (server, said, mut log, port) = folder.start(&configuration);
+    let run = |command: &str| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
+        let output = program.arg(command).arg(folder.path.join("s"));
+        let output = output.output().unwrap();
+        let said = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), said)
+    };
+    let until = |wanted: &dyn Fn() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !wanted() {
+            assert!(std::time::Instant::now() < end, "{}", run("status").1);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let mut client = connect(&folder, port);
+    let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+    let key = key.cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT);
+    let key = key.send().unwrap();
+    let id = key.unique_identifier.to_string();
+    let (code, text) = run("compare");
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.starts_with("they agree: 1 objects with a key, and a backend that does not list"));
+
+    // What the plugin of software keeps is the reference.
+    let mut sql = catalogue.client();
+    sql.batch_execute("UPDATE objects SET key_ref = '\\x00'::bytea || key_ref")
+        .unwrap();
+    let (code, text) = run("compare");
+    assert_eq!(code, Some(3), "{text}");
+    assert!(text.starts_with(&format!("gone: {id}: ")), "{text}");
+    assert!(text.contains("\nthey differ: 1 objects"), "{text}");
+    until(&|| run("compare").1.contains("Key Value Present says so"));
+    let (code, text) = run("status");
+    assert_eq!(code, Some(0), "it serves");
+    assert!(
+        text.contains("\ndegraded: the backend does not have 1 keys"),
+        "{text}"
+    );
+    assert!(text.contains("\nbackend: ok\ncomparison: "), "{text}");
+
+    sql.batch_execute("UPDATE objects SET key_ref = substr(key_ref, 2)")
+        .unwrap();
+    until(&|| run("compare").0 == Some(0));
+    until(&|| run("status").1.contains("\nnothing is degraded\n"));
+    stop(server, said, &mut log);
+    assert!(
+        log.contains("ERROR THE BACKEND NO LONGER HAS the keys of 1 objects"),
+        "{log}"
+    );
+    assert!(
+        log.contains(&format!("WARN  the backend has the key of {id} again")),
+        "{log}"
+    );
+    assert_eq!(run("compare").0, Some(4), "nobody to ask");
 }
 
 #[test]
@@ -2062,7 +2125,9 @@ fn health_is_a_server_that_attends_and_not_a_port_that_is_open() {
     // By TLS: no KMIP answer came.
     assert!(!matches!(refused, Ok(()) | Err(Error::Server { .. })));
     stop(server, said, &mut log);
-    let lines: Vec<&str> = log[before..].lines().collect();
+    // The first comparison with the backend may end before or after.
+    let lines = log[before..].lines();
+    let lines: Vec<&str> = lines.filter(|line| !line.contains("agree")).collect();
     assert_eq!(lines.len(), 2, "{log}");
     assert!(lines[0].contains("handshake failed"), "{log}");
     assert!(lines[1].contains("stopped"), "{log}");
@@ -2221,6 +2286,7 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
         ("plugin", "timeout_seconds"),
         ("journal", "interval_seconds"),
         ("journal", "look_for_seconds"),
+        ("compare", "confirm_after_seconds"),
     ] {
         let with = |value: &str| match block {
             "plugin" => valid.replace("plugin:\n", &format!("plugin:\n  {setting}: {value}\n")),
@@ -2238,6 +2304,12 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
         &format!("{valid}journal:\n  colour: blue\n"),
         "journal.colour: is not a setting",
     );
+    let every = |value: &str| format!("{valid}compare:\n  interval_seconds: {value}\n");
+    assert_eq!(folder.validate(&every("2678400")), None);
+    for wrong in ["0", "2678401"] {
+        let named = "compare.interval_seconds: must be a whole number";
+        folder.refused(&every(wrong), named);
+    }
     // A *Lease Time* is an Interval of KMIP: thirty-two bits.
     let leased = |value: &str| format!("{valid}objects:\n  lease_time_seconds: {value}\n");
     assert_eq!(folder.validate(&leased("60")), None);
@@ -2301,6 +2373,7 @@ fn anything_else_on_the_command_line_is_how_to_use_it() {
         vec!["lab", "lab.yaml"],
         vec!["health"],
         vec!["status"],
+        vec!["compare"],
         vec!["hash-password", "a password"],
         vec!["check-plugin"],
         vec!["audit", "verify"],

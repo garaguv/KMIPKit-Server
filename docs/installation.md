@@ -216,7 +216,8 @@ asks for nothing, and leaves no line in the audit trail; in the log, one at
 
 It does not say how PostgreSQL or the backend are. A server with its
 database down attends, and answers errors. `kmipkit-server status`, for a
-server whose file has a `status_socket`, says that
+server whose file has a `status_socket`, says whether it can serve and, apart,
+whether its backend answers
 ([`configuration.md`](configuration.md#status_socket-whether-it-can-serve)).
 
 ## A server that is not a lab

@@ -485,22 +485,18 @@ follows the backend.** The tests are in
 
 - An attribute the backend keeps that has several values is not changed:
   the contract cannot say which value.
-- Nothing compares the attributes a backend keeps with the catalogue
-  unless a row is open on the object.
 - A date that comes later is not taken to a backend that keeps *State*: such a
   backend gets no date but an *Activation Date* that has come when the key is
   made ([`objects.md`](objects.md)).
-- Nothing compares the state of a key in the backend with the catalogue
-  unless a row is open on it. A state changed behind the server is seen
-  only then.
+- A state or an attribute changed in the backend behind the server is said by the
+  [comparison](compare.md), and is not repaired.
 - A backend that erases a key some days after it is asked
   (`DestroyKind::Scheduled`): the contract leaves it to a setting that
   does not exist yet, so neither *Destroy* nor *Obliterate* is offered
   with such a backend.
 - No report: the rows that ended "failed" are in the table `journal`,
-  with their notes, and nothing lists them. Nor does anything compare the
-  list of keys of a backend with the catalogue, which is what would find
-  an orphan in a backend without labels.
+  with their notes, and nothing lists them. A key that was left in a backend is
+  in the [comparison](compare.md), if the backend lists its keys.
 - Waiting for a commit that was cut takes `catalogue.statement_timeout_seconds`
   twice at most. If PostgreSQL has not ended it by then, nobody knows whether it
   was saved: the client is answered *General Failure* and the task finds out.

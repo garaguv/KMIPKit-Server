@@ -245,6 +245,7 @@ attribute".
 | Initial Date | 4.25 | Server | One | When the object was made |
 | Key Format Type | 4.26 | Server | One | *Raw* for a key the server made. The format an object was registered in; *X.509* for a certificate and *Opaque* for an opaque object |
 | Key Value Location | 4.27 | Client | Many | |
+| Key Value Present | 4.28 | Server | One | False, once the backend no longer has the key. Any other object does not have it ([`compare.md`](compare.md)) |
 | Lease Time | 4.30 | Server | One | The setting `objects.lease_time_seconds`, 3600 unless told. No lease is granted yet |
 | Last Change Date | 4.29 | Server | One | When it was made, and each time an operation changes it |
 | Link | 4.31 | Client | Many | In KMIP 3.0, one attribute for each kind of link. The object it names is not looked for |

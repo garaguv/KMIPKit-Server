@@ -8,6 +8,7 @@ use kmipkit::protocol::operations::{
     ReKeyRequest, ReKeyResponse,
 };
 use kmipkit::spec::RecommendedCurve;
+use kmipkit_server_core::core::compare::Difference;
 
 use super::*;
 
@@ -441,5 +442,49 @@ pub fn a_re_key_that_is_cut_leaves_the_old_key_or_the_new_one(lab: &Lab) {
         assert!(lab.keys().is_empty());
     }
     assert!(tried > 0, "the plugin makes no keys");
+    lab.settled();
+}
+
+/// What the backend says of the keys it has just made is what the catalogue
+/// says, each is known in its list, and one that somebody destroys is gone.
+pub fn the_comparison_is_right_about_every_key(lab: &Lab) {
+    let mut made = Vec::new();
+    for (_, make) in makings(lab).into_iter().chain(active(lab)) {
+        made.push(make(lab).unwrap());
+    }
+    let compared = || {
+        let mut found = Vec::new();
+        let ended = lab
+            .core
+            .compare(&|| false, &mut |difference| found.push(difference.clone()));
+        let strange = |found: &Difference| !matches!(found, Difference::Unknown { .. });
+        let unknown = found.iter().filter(|found| !strange(found)).count();
+        // Those that were there before the lab.
+        assert!(unknown <= lab.others.len(), "{found:?}");
+        found.retain(strange);
+        (ended.unwrap(), found)
+    };
+    let (ended, found) = compared();
+    assert_eq!(found, []);
+    assert_eq!(ended.objects, made.len() as u64);
+
+    let object = ObjectId(made[0].clone());
+    let key = lab.stored(&made[0]).key.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let context = Context::new(RequestId([0; 16]), deadline);
+    lab.truth.destroy_key(&context, &object, &key).unwrap();
+    let gone = Difference::Gone {
+        object,
+        noted: false,
+    };
+    assert_eq!(compared().1, [gone]);
+    for id in &made {
+        if lab.state(id) == State::Active {
+            let reason = Some(RevocationReasonCode::CessationOfOperation);
+            lab.revoke(V, id, reason, None).unwrap();
+        }
+        lab.destroy(id).unwrap();
+    }
+    assert_eq!(compared().1, []);
     lab.settled();
 }

@@ -745,7 +745,9 @@ is closed, so none of this changed it.
 - **"The more restrictive state wins and is in the report"** (section
   3.6) is not written: the server obeys its catalogue, and says in the
   log and in the row when it finds the backend elsewhere while it settles
-  a row. Nothing looks otherwise.
+  a row. Since [decision 0064](decisions/0064-the-catalogue-and-the-backend-compared.md)
+  the comparison looks at every key and says it too. It writes no state: a key is
+  used only if both allow it.
 - **The fake backend has no wrapper that fails on purpose**: the design
   and the plan spoke of two. The catalogue had one (`FailingStore`), and
   the one of the backend is written here

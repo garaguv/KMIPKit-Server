@@ -1060,6 +1060,7 @@ impl Core {
                     backend.export_key(&context, &object.id, key)
                 });
                 Some(given.map_err(|error| {
+                    self.heard(&object.id, &error);
                     log::warn!(
                         "request {}: the backend did not give the key of {}: {error}",
                         call.correlation,

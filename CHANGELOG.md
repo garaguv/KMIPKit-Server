@@ -630,6 +630,23 @@ released yet.
   - Schema change 5, made when the server starts: the lines that are there enter
     the chain. An older server does not open the catalogue after it.
   - The outcome of a line has 64 KiB at most. It had 64 MiB.
+- **The catalogue is compared with the backend** (decision 0064,
+  [`docs/compare.md`](docs/compare.md)).
+  - `kmipkit-server compare <status_socket>` asks the running server and writes
+    each difference: a key the backend no longer has, one whose state, algorithm,
+    length or extractability is another, and one that no object has. It changes
+    nothing, and ends with 3 if there is a difference and with 4 if nobody knows.
+  - The server does it by itself when it starts and once a day
+    (`compare.interval_seconds`). An object whose key is gone, said twice by the
+    backend with `compare.confirm_after_seconds` between, gets *Key Value Present*,
+    false. It loses it if the key comes back. The log, the audit trail and the
+    status say it.
+  - *Key Value Present* can be searched by. No client can give or change it.
+  - `kmipkit-server status`: a backend that is down no longer makes a server that
+    "cannot serve", because it answers what its catalogue knows. It is *degraded*,
+    and the command ends with 3, where it ended with 1. There is a fifth line, the
+    last comparison.
+  - Schema change 6, made when the server starts: an index of the references.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull

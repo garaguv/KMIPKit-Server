@@ -2,9 +2,11 @@
 //! socket (`docs/configuration.md`, "Whether it can serve").
 
 use std::io::{ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -12,39 +14,73 @@ use kmipkit_plugin::Health;
 use rustix::fs::Mode;
 use rustix::process::umask;
 
+use crate::compare;
+
 const CAN_SERVE: &str = "can serve";
+const BACKEND: &str = "backend: ";
+const DOWN: &str = "down: ";
+
+/// What the command ends with when the server can serve and its backend does
+/// not answer. 1 is a server that cannot serve, or does not say.
+const NO_BACKEND: u8 = 3;
+
+/// How the server is, part by part.
+pub struct Now {
+    /// Whether the catalogue answers.
+    pub catalogue: Result<(), String>,
+    /// How the backend was when it was last asked.
+    pub backend: Health,
+    /// Whether requests reach it.
+    pub backend_used: bool,
+    /// Why the configuration was not read again.
+    pub configuration: Option<String>,
+    /// Why the audit trail waits in the catalogue.
+    pub audit: Option<String>,
+    /// Whether the server performs nothing for it.
+    pub audit_stops: bool,
+    /// The last comparison with the backend ([`compare::last`]).
+    pub comparison: (String, Option<String>),
+}
 
 /// The text: that it is alive, whether it can serve, whether something is
-/// wrong, and its backend apart.
-pub fn text(
-    catalogue: Result<(), String>,
-    backend: &Health,
-    configuration: Option<String>,
-    (audit, audit_stops): (Option<String>, bool),
-) -> String {
+/// wrong, its backend apart, and how the two were when last compared.
+///
+/// A server whose backend is down serves: it answers what the catalogue
+/// knows. What needs a key fails.
+pub fn text(now: Now) -> String {
     let (mut cannot, mut degraded) = (Vec::new(), Vec::new());
-    if let Err(why) = catalogue {
+    if let Err(why) = now.catalogue {
         cannot.push(format!("the catalogue: {why}"));
     }
-    let backend = match backend {
+    let backend = match now.backend {
+        Health::Ok if !now.backend_used => {
+            let why = "not used yet: what it left half done is settled first";
+            degraded.push(format!("the backend: {why}"));
+            why.to_owned()
+        }
         Health::Ok => "ok".to_owned(),
         Health::Degraded(why) => {
             degraded.push(format!("the backend: {why}"));
             format!("degraded: {why}")
         }
         Health::Down(why) => {
-            cannot.push(format!("the backend is down: {why}"));
-            format!("down: {why}")
+            degraded.push(format!(
+                "the backend is down, and what needs a key fails: {why}"
+            ));
+            format!("{DOWN}{why}")
         }
     };
-    if let Some(why) = configuration {
+    if let Some(why) = now.configuration {
         degraded.push(format!("the configuration was not read again: {why}"));
     }
-    match audit.map(|why| format!("the audit trail waits in the catalogue: {why}")) {
-        Some(why) if audit_stops => cannot.push(why),
-        None if audit_stops => cannot.push("the audit trail is not sent out".to_owned()),
+    let waits = now.audit;
+    match waits.map(|why| format!("the audit trail waits in the catalogue: {why}")) {
+        Some(why) if now.audit_stops => cannot.push(why),
+        None if now.audit_stops => cannot.push("the audit trail is not sent out".to_owned()),
         why => degraded.extend(why),
     }
+    let (comparison, wrong) = now.comparison;
+    degraded.extend(wrong);
     let serves = match cannot.is_empty() {
         true => CAN_SERVE.to_owned(),
         false => format!("cannot serve: {}", cannot.join("; ")),
@@ -57,7 +93,8 @@ pub fn text(
         "alive".to_owned(),
         serves,
         state,
-        format!("backend: {backend}"),
+        format!("{BACKEND}{backend}"),
+        format!("comparison: {comparison}"),
     ];
     // A line is a line, whatever a backend said.
     let lines = lines.map(|line| line.replace(char::is_control, " ") + "\n");
@@ -102,17 +139,44 @@ impl Status {
         })
     }
 
-    /// Answers whoever connects with `text`, until `stop` is set.
-    pub fn run(&self, stop: &AtomicBool, text: impl Fn() -> String) {
-        while !stop.load(Ordering::SeqCst) {
-            match self.listener.accept() {
-                // It fits in what the kernel keeps: who does not read it holds
-                // nobody. Who is gone does not matter.
-                Ok((mut asks, _)) => drop(asks.write_all(text().as_bytes())),
-                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+    /// Answers whoever connects, until `stop` is set: with `text`, or with
+    /// what `compare` writes if that is what it asks for, one at a time.
+    pub fn run(
+        &self,
+        stop: &AtomicBool,
+        text: impl Fn() -> String,
+        compare: impl Fn(&UnixStream) + Sync,
+    ) {
+        let (compare, telling) = (&compare, &AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            while !stop.load(Ordering::SeqCst) {
+                let Ok((mut asks, _)) = self.listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                };
+                if !asks_to_compare(&mut asks) {
+                    // It fits in what the kernel keeps: who does not read it
+                    // holds nobody. Who is gone does not matter.
+                    asks.write_all(text().as_bytes()).ok();
+                } else if telling.swap(true, Ordering::SeqCst) {
+                    compare::busy(asks);
+                } else {
+                    scope.spawn(move || {
+                        compare(&asks);
+                        telling.store(false, Ordering::SeqCst);
+                    });
+                }
             }
-        }
+        });
     }
+}
+
+/// Whether that is what it writes. Who writes nothing asks how the server is,
+/// and holds the others no longer than this.
+fn asks_to_compare(asks: &mut UnixStream) -> bool {
+    let mut said = [0; compare::ASKED.len()];
+    asks.set_read_timeout(Some(Duration::from_millis(200))).ok();
+    asks.read_exact(&mut said).is_ok() && said == *compare::ASKED.as_bytes()
 }
 
 impl Drop for Status {
@@ -121,60 +185,130 @@ impl Drop for Status {
     }
 }
 
-/// Asks the server of this socket, and writes what it says. An error if it
-/// cannot serve, or does not say.
-pub fn ask(path: &str) -> Result<(), String> {
+/// Asks the server of this socket, and writes what it says: whether it can
+/// serve, and whether its backend answers. An error if it does not say.
+pub fn ask(path: &str) -> Result<ExitCode, String> {
     let mut said = String::new();
     let asked = UnixStream::connect(path).and_then(|mut server| {
         server.set_read_timeout(Some(Duration::from_secs(30)))?;
+        server.shutdown(Shutdown::Write)?;
         server.read_to_string(&mut said)
     });
     asked.map_err(|error| format!("{path}: no server says how it is: {error}"))?;
     print!("{said}");
-    match said.lines().nth(1) {
-        Some(CAN_SERVE) => Ok(()),
-        _ => Err(format!("{path}: the server cannot serve")),
+    if said.lines().nth(1) != Some(CAN_SERVE) {
+        return Err(format!("{path}: the server cannot serve"));
+    }
+    let down = format!("{BACKEND}{DOWN}");
+    match said.lines().any(|line| line.starts_with(&down)) {
+        true => {
+            eprintln!("kmipkit-server: {path}: the server serves, and its backend is down");
+            Ok(ExitCode::from(NO_BACKEND))
+        }
+        false => Ok(ExitCode::SUCCESS),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use kmipkit_server_core::core::compare::{Compared, LastComparison};
+
     use super::*;
+
+    fn well() -> Now {
+        Now {
+            catalogue: Ok(()),
+            backend: Health::Ok,
+            backend_used: true,
+            configuration: None,
+            audit: None,
+            audit_stops: false,
+            comparison: ("none has ended yet".to_owned(), None),
+        }
+    }
 
     #[test]
     fn it_says_whether_it_can_serve_and_what_is_degraded() {
-        let well = text(Ok(()), &Health::Ok, None, (None, false));
-        assert_eq!(well, "alive\ncan serve\nnothing is degraded\nbackend: ok\n");
-        let said = text(
-            Ok(()),
-            &Health::Ok,
-            Some("a.yaml: wrong\nalive".to_owned()),
-            (None, false),
+        let none = "comparison: none has ended yet\n";
+        let said = text(well());
+        assert_eq!(
+            said,
+            format!("alive\ncan serve\nnothing is degraded\nbackend: ok\n{none}")
         );
+        let said = text(Now {
+            configuration: Some("a.yaml: wrong\nalive".to_owned()),
+            ..well()
+        });
         assert!(said.starts_with(
             "alive\ncan serve\ndegraded: the configuration was not read again: a.yaml: wrong alive\n"
         ));
-        let slow = Health::Degraded("slow".to_owned());
-        let said = text(Ok(()), &slow, None, (None, false));
-        assert!(
-            said.ends_with("can serve\ndegraded: the backend: slow\nbackend: degraded: slow\n")
-        );
-        let down = Health::Down("no token".to_owned());
-        let said = text(Err("not available".to_owned()), &down, None, (None, false));
-        assert!(said.contains(
-            "\ncannot serve: the catalogue: not available; the backend is down: no token\n"
-        ));
-        let full = || Some("the disk is full".to_owned());
+        // The backend apart: it is not what makes a server not serve.
+        let backends = [
+            (
+                Health::Degraded("slow".to_owned()),
+                true,
+                "the backend: slow",
+                "degraded: slow",
+            ),
+            (
+                Health::Down("no token".to_owned()),
+                false,
+                "the backend is down, and what needs a key fails: no token",
+                "down: no token",
+            ),
+            (
+                Health::Ok,
+                false,
+                "the backend: not used yet: what it left half done is settled first",
+                "not used yet: what it left half done is settled first",
+            ),
+        ];
+        for (backend, backend_used, why, line) in backends {
+            let said = text(Now {
+                backend,
+                backend_used,
+                ..well()
+            });
+            let whole = format!("alive\ncan serve\ndegraded: {why}\nbackend: {line}\n{none}");
+            assert_eq!(said, whole);
+        }
+        let said = text(Now {
+            catalogue: Err("not available".to_owned()),
+            ..well()
+        });
+        assert!(said.contains("\ncannot serve: the catalogue: not available\nnothing is"));
         let waits = "the audit trail waits in the catalogue: the disk is full";
-        let said = text(Ok(()), &Health::Ok, None, (full(), false));
-        assert!(
-            said.contains(&format!("can serve\ndegraded: {waits}\n")),
-            "{said}"
-        );
-        let said = text(Ok(()), &Health::Ok, None, (full(), true));
-        assert!(
-            said.contains(&format!("\ncannot serve: {waits}\n")),
-            "{said}"
-        );
+        for (audit_stops, says) in [(false, "can serve\ndegraded"), (true, "\ncannot serve")] {
+            let said = text(Now {
+                audit: Some("the disk is full".to_owned()),
+                audit_stops,
+                ..well()
+            });
+            assert!(said.contains(&format!("{says}: {waits}\n")), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_key_that_is_gone_or_different_is_degraded_and_one_nobody_knows_is_not() {
+        let last = |change: fn(&mut Compared), failed: Option<&str>| {
+            let mut compared = Compared::default();
+            change(&mut compared);
+            let comparison = compare::last(&LastComparison {
+                ended: Some((Duration::from_secs(7), compared)),
+                failed: failed.map(str::to_owned),
+            });
+            text(Now {
+                comparison,
+                ..well()
+            })
+        };
+        let said = last(|found| found.unknown = 3, None);
+        assert!(said.contains("\nnothing is degraded\n"), "{said}");
+        assert!(said.contains("\ncomparison: 7 s ago: 0 objects"), "{said}");
+        let said = last(|found| found.gone = 2, None);
+        assert!(said.contains("\ndegraded: the backend does not have 2 keys"));
+        let said = last(|_| (), Some("the backend does not answer"));
+        assert!(said.contains("\ndegraded: the catalogue was not compared"));
+        assert!(said.ends_with("; the last one did not end: the backend does not answer\n"));
     }
 }

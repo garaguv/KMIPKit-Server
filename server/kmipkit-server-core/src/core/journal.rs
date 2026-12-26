@@ -116,7 +116,7 @@ impl<'a> Asked<'a> {
 }
 
 /// The server itself asks: to finish or undo what was cut.
-fn own_context<'a>(request: RequestId, deadline: Instant) -> Context<'a> {
+pub(super) fn own_context<'a>(request: RequestId, deadline: Instant) -> Context<'a> {
     let mut context = Context::new(request, deadline);
     context.tenant = TENANT;
     context
@@ -162,7 +162,7 @@ fn discard(
 
 /// Whether an error of the backend may be another one later. The others
 /// are its last word: it did nothing, and says why.
-fn passing(kind: ErrorKind) -> bool {
+pub(super) fn passing(kind: ErrorKind) -> bool {
     matches!(
         kind,
         ErrorKind::Unavailable | ErrorKind::OutcomeUnknown | ErrorKind::NoSpace
@@ -177,7 +177,7 @@ impl Core {
     }
 
     /// When a call to the backend that starts now must have ended.
-    fn deadline(&self) -> Instant {
+    pub(super) fn deadline(&self) -> Instant {
         Instant::now() + self.settings.call_timeout
     }
 
@@ -425,6 +425,7 @@ impl Core {
         creating: bool,
     ) -> Refusal {
         log::warn!("request {}: the backend: {error}", asked.correlation);
+        self.heard(id, error);
         let refusal = backend_refusal(error, creating);
         // A key that already has the label of an identifier made a moment
         // ago can only be of this very call: not a clear no.

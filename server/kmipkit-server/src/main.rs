@@ -15,7 +15,9 @@
 //! certificates and master key are test ones, made by it.
 //! `kmipkit-server health <address>` says whether a server attends there,
 //! for whatever watches it. `docs/installation.md` has both.
-//! `kmipkit-server status <socket>` says whether that server can serve.
+//! `kmipkit-server status <socket>` says whether that server can serve, and
+//! `kmipkit-server compare <socket>` what its catalogue and its backend do not
+//! say alike: `docs/compare.md`.
 //! `kmipkit-server check-plugin <file>` checks the plugin of a file against
 //! the contract, through its process: `docs/plugin-author.md`.
 
@@ -37,9 +39,10 @@ use kmipkit_server_postgres::PgStore;
 use crate::config::Config;
 use crate::lab::Lab;
 use crate::reload::Reload;
-use crate::status::Status;
+use crate::status::{Now, Status};
 
 mod audit;
+mod compare;
 mod config;
 mod lab;
 mod password;
@@ -74,7 +77,11 @@ fn main() -> ExitCode {
             lab(Path::new(file), Path::new(folder))
         }
         ["health", address] => health(address),
-        ["status", socket] => status::ask(socket),
+        ["status", socket] => match status::ask(socket) {
+            Ok(how) => return how,
+            Err(error) => Err(error),
+        },
+        ["compare", socket] => return compare::ask(socket),
         ["hash-password"] => password::hash(),
         ["check-plugin", file, asked @ ..] => check_asked(asked)
             .and_then(|(json, endurance)| check_plugin(Path::new(file), json, endurance)),
@@ -89,6 +96,7 @@ fn main() -> ExitCode {
             eprintln!("       kmipkit-server lab <lab file> <folder>");
             eprintln!("       kmipkit-server health <address and port>");
             eprintln!("       kmipkit-server status <status_socket of the server>");
+            eprintln!("       kmipkit-server compare <status_socket of the server>");
             eprintln!("       kmipkit-server check-plugin <file with the block plugin>");
             eprintln!("           [--json <file for the report>] [--endurance <seconds>]");
             eprintln!("       kmipkit-server audit verify <configuration file> [<sent file>...]");
@@ -275,19 +283,25 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
         }
         if let Some(status) = &status {
             scope.spawn(|| {
-                status.run(&stop, || {
-                    status::text(
-                        core.catalogue_attends(),
-                        &core.backend(),
-                        reload.failed(),
-                        (trail.failed(), core.audit_is_stuck()),
-                    )
-                });
+                let how = || {
+                    status::text(Now {
+                        catalogue: core.catalogue_attends(),
+                        backend: core.backend(),
+                        backend_used: core.gate().is_open(),
+                        configuration: reload.failed(),
+                        audit: trail.failed(),
+                        audit_stops: core.audit_is_stuck(),
+                        comparison: compare::last(&core.last_comparison()),
+                    })
+                };
+                status.run(&stop, how, |asks| compare::tell(&core, &stop, asks));
             });
         }
         // The task of the journal: what an earlier run left half done is
         // settled now, and what this one leaves, every few seconds.
         scope.spawn(|| core.run(&stop));
+        // What compares the catalogue with the backend, now and then.
+        scope.spawn(|| core.watch(&stop));
         // That of the audit trail: the chain, and sending it out.
         let chaining = scope.spawn(|| trail.run(&stop, || core.audit_is_sent()));
         door.run(&stop);

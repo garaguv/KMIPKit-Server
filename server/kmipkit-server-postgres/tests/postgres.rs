@@ -93,6 +93,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (3, "0003_names"),
             (4, "0004_audit_user"),
             (5, "0005_audit_chain"),
+            (6, "0006_compare"),
         ]
     );
 
@@ -191,7 +192,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
     let mut client = catalogue.client();
     let first = "UPDATE attributes SET text_key = 'shared' WHERE name = 'Name'; \
                  ALTER TABLE audit DROP COLUMN user_name; \
-                 DROP TABLE names; DROP INDEX objects_by_owner; \
+                 DROP TABLE names; DROP INDEX objects_by_owner, objects_by_reference; \
                  DROP STATISTICS attributes_numbers, attributes_texts; \
                  ALTER TABLE objects DROP COLUMN activation_date, \
                  DROP COLUMN deactivation_date, DROP COLUMN protect_stop_date, \
@@ -206,7 +207,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 5);
+    assert_eq!(changes, 6);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -243,15 +244,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (6, '0006_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (7, '0007_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 6,
-            program: 5
+            catalogue: 7,
+            program: 6
         }
     );
     // And it was not touched.
@@ -259,7 +260,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 6);
+    assert_eq!(changes, 7);
 }
 
 #[test]

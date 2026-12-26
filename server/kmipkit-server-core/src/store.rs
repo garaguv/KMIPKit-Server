@@ -106,6 +106,24 @@ pub trait Store: Send + Sync {
     /// Notes that the lines up to this place were sent out of the
     /// catalogue. It never goes back.
     fn audit_sent(&self, place: u64) -> Result<(), StoreError>;
+
+    // --- What is compared with the backend -------------------------------------
+    //
+    // For the server's own task, and apart from any transaction for the same
+    // reason. Each reads one moment of the catalogue.
+
+    /// The objects of the tenant that have a key in the backend, after this
+    /// one, `most` of them at most, in an order that does not change. An
+    /// empty page is the end.
+    fn objects_with_key(
+        &self,
+        tenant: &str,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError>;
+
+    /// Which of these references an object of the tenant has.
+    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError>;
 }
 
 /// A catalogue that is shared: a test keeps a hand on the one it gave the
@@ -129,6 +147,19 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
         (**self).audit_sent(place)
+    }
+
+    fn objects_with_key(
+        &self,
+        tenant: &str,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        (**self).objects_with_key(tenant, after, most)
+    }
+
+    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
+        (**self).known_keys(tenant, keys)
     }
 }
 
