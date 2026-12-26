@@ -25,6 +25,12 @@ into it.
   else: not to its owner, its state or its usage mask, which are in the
   catalogue in the clear. The seal protects from someone who reads a copy
   of the catalogue, not from someone who changes the live one.
+- **The seal does not protect a registered secret that can be guessed.** The
+  catalogue has the *Digest* of each object, as KMIP asks: the SHA-256 of its
+  material, with no key. Who reads a copy can try passwords against it. A random
+  key is not affected; a *Secret Data* or an *Opaque Object* with a password or a
+  short text is. Do not register one, or look after the copies as if they had it
+  in the clear ([`threat-model.md`](threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)).
 - **The keys are in the memory of the server while it uses them.** The
   plugin erases its copies when it drops them, and not before. The server
   has no core dumps, but its memory is not locked: swap can hold a key. Turn

@@ -6,11 +6,12 @@
 > every key in it. The server says so each time it starts.
 
 **What "at your own risk" means today.** Nobody from outside has audited
-this server. One person maintains it. There is no release, no promise that
-the next version opens the catalogue of this one, and no way yet to restore
-a backup that has been tried. If it loses your keys or gives them to
-somebody, there is nobody to call. So put in it only what you can lose and
-what anybody may read.
+this server. One person maintains it. There is no release, and no promise that
+the next version opens the catalogue of this one. A backup can be restored
+([`backup.md`](backup.md)), and only its tests have done it. If the server loses
+your keys or gives them to somebody, there is nobody to call. So put in it only what you can lose and
+what anybody may read. [`threat-model.md`](threat-model.md) says what the server
+stops and what it does not, and what is left to whoever installs it.
 
 There are two ways to run the lab. Both need the sources: nothing is
 published, neither a program nor an image.
@@ -72,8 +73,8 @@ them: `docker compose --file deploy/compose.yaml restart server`.
 
 Rust 1.94 or later, a C compiler, and OpenSSL 3 with its headers. And a
 PostgreSQL 18 or later, with a database and a role that owns it. If you have
-none, the script of the tests starts one in a container, on port 55432, and
-prints its address, `postgresql://kmipkit:<password>@127.0.0.1:55432/kmipkit`:
+none, the script of the tests starts one in a container, on port 15432, and
+prints its address, `postgresql://kmipkit:<password>@127.0.0.1:15432/kmipkit`:
 
 ```bash
 scripts/test-postgres.sh start
@@ -85,7 +86,7 @@ Write the password, alone, in a file `postgres-password`, and beside it a
 ```yaml
 catalogue:
   host: 127.0.0.1
-  port: 55432
+  port: 15432
   database: kmipkit
   user: kmipkit
   password_file: postgres-password
@@ -226,6 +227,7 @@ There is no guide for one, because it is not for production. How `run`
 starts, with certificates and a master key of your own and the clients you
 enrol, is in [`configuration.md`](configuration.md). The image runs it too:
 its entry point is the program, and what it reads is given to it in volumes.
+Read first [what you have to do yourself](threat-model.md#what-whoever-installs-it-has-to-do).
 
 **Its memory has keys.** The server, and each of its commands, turns its own
 core dumps off before it reads anything, on Linux, and so does a plugin made with `kmipkit-plugin-process`.
