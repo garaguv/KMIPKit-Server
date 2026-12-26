@@ -11,6 +11,7 @@ kmipkit-server hash-password                 # the hash of the password of a use
 kmipkit-server run server.yaml               # serves until SIGTERM or SIGINT
 kmipkit-server health 127.0.0.1:5696         # whether one attends there
 kmipkit-server status status.sock            # whether it can serve, and what is wrong
+kmipkit-server metrics status.sock           # its metrics, for Prometheus
 kmipkit-server compare status.sock           # what the catalogue and the backend do not say alike
 kmipkit-server key adopt status.sock --owner c  # what keys of the backend would be of the client c
 kmipkit-server audit verify server.yaml      # whether the audit trail is what was written
@@ -173,6 +174,10 @@ signatures:
   verify_sha1: true
 
 status_socket: /run/kmipkit-server/status.sock
+
+metrics:
+  address: 127.0.0.1:9464
+  beyond_this_machine: false
 
 log_level: info
 ```
@@ -773,6 +778,16 @@ comparison: 3605 s ago: 1200 objects with a key and 1200 keys of the backend: 0 
   socket, and the log is the only place that says it.
 - **Who can write in the socket can also give the keys of the backend to a client**
   ([`adopt.md`](adopt.md)). Do not open it to others.
+
+## `metrics`: numbers for Prometheus
+
+Without this block there are none. [`metrics.md`](metrics.md) has each of them, and the
+alarms worth having.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `address` | | The IP address and the port where the server gives its metrics, over plain HTTP, at `/metrics`. Not a name. It is another port than that of `listen` |
+| `beyond_this_machine` | `false` | Whether the address may be one that other machines reach. **Who asks for the metrics proves nothing**, so with `false` the server does not start with an address that is not of the loopback. Say `true` only if the address is in a network of its own |
 
 ## Stopping
 

@@ -334,7 +334,7 @@ impl Clients {
         };
         let is_it = |enrolment: &Enrolment| enrolment.is_of(&certificate, &digest);
         if self.denied.iter().any(is_it) {
-            return (Err("is denied"), hex(&digest));
+            return (Err(DENIED), hex(&digest));
         }
         let fits = self
             .enrolled
@@ -348,6 +348,9 @@ impl Clients {
         (client.ok_or("is not enrolled"), hex(&digest))
     }
 }
+
+/// Why the certificate that the file denies is not let in.
+pub(super) const DENIED: &str = "is denied";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()

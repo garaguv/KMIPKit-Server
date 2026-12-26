@@ -55,3 +55,4 @@ record supersedes the old one and both stay.
 | [0065](0065-import-and-export.md) | Import and Export | Accepted |
 | [0067](0067-the-keys-a-backend-had.md) | The keys a backend had | Accepted |
 | [0068](0068-a-catalogue-that-was-restored.md) | A catalogue that was restored | Accepted |
+| [0072](0072-the-metrics.md) | The metrics | Accepted |
