@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit::Secret;
+use kmipkit::protocol::operations::ServerInformation;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
 use kmipkit::transport::{Error as Transport, Responder as _};
 use openssl::pkey::PKey;
@@ -181,9 +182,11 @@ struct Open {
 
 impl Door {
     /// Starts listening. `operations` performs what the door does not:
-    /// the [core](crate::core::Core), or [`NoOperations`] in a test.
+    /// the [core](crate::core::Core), or [`NoOperations`] in a test. *Query*
+    /// answers `vendor` as the *Vendor Identification*, and `information`.
     pub fn open(
         settings: &Settings,
+        (vendor, information): (&str, ServerInformation),
         clients: Clients,
         permissions: Box<dyn Permissions>,
         operations: Box<dyn Operations>,
@@ -212,6 +215,8 @@ impl Door {
             max_batch_items: limits.max_batch_items,
             max_response_bytes: limits.max_response_bytes,
             guard: passwords::Guard::new(limits.password_failures, limits.password_longest_wait)?,
+            vendor: vendor.to_owned(),
+            information,
             operations,
             run: u64::from_be_bytes(run),
             answered: AtomicU64::new(1),

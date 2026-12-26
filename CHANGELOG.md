@@ -689,3 +689,10 @@ released yet.
   - `kmipkit-server audit verify` says that a copy was restored, if a line does,
     when the files have lines the catalogue lost.
   - A schema change, made when the server starts: the place of the catalogue.
+- **A vendor can ship a server under its own name**, with its plugin compiled in
+  (decision 0074, [`docs/vendor-program.md`](docs/vendor-program.md)): the package
+  `kmipkit-server` is a library too, and the `main` of a program is a few lines.
+  - `kmipkit-server --version`.
+  - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
+    *Query* says it in *Build Level*.
+  - `kmipkit-server status` has one more line, the last: the program and its version.

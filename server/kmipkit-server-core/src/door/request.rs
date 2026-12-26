@@ -236,6 +236,10 @@ pub(crate) struct Responder {
     pub max_response_bytes: usize,
     /// What checks the passwords.
     pub guard: Guard,
+    /// The *Vendor Identification*.
+    pub vendor: String,
+    /// What the server says of itself.
+    pub information: ServerInformation,
     pub operations: Box<dyn Operations>,
     /// What tells the requests of this run of the server from those of
     /// another: the first half of each *Server Correlation Value*.
@@ -684,12 +688,8 @@ impl Responder {
                     response.object_types = all.map(|of| (*of).into()).collect();
                 }
                 Some(QueryFunction::QueryServerInformation) => {
-                    response.vendor_identification = Some("KMIPKit".to_owned());
-                    response.server_information = Some(ServerInformation {
-                        product_name: Some("KMIPKit-Server".to_owned()),
-                        server_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
-                        ..ServerInformation::default()
-                    });
+                    response.vendor_identification = Some(self.vendor.clone());
+                    response.server_information = Some(self.information.clone());
                 }
                 Some(QueryFunction::QueryCapabilities) => {
                     response.capability_information = vec![CapabilityInformation {

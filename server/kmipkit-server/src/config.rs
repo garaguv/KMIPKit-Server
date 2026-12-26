@@ -21,6 +21,7 @@ use saphyr_parser::{Event, Parser, ScalarStyle};
 
 use crate::audit::Outside;
 use crate::lab::{self, Lab};
+use crate::plugin::{BuiltIn, named};
 use crate::program::Program;
 
 /// What the file says.
@@ -71,9 +72,10 @@ pub struct Plugin {
     pub timeout: Option<Duration>,
 }
 
-/// Reads the file. An error says the file, the key and what is wrong.
-pub fn load(path: &Path) -> Result<Config, String> {
-    let config = load_with(path, |file, folder| read(file, folder, false))?;
+/// Reads the file, of a program with these plugins. An error says the file,
+/// the key and what is wrong.
+pub fn load(path: &Path, plugins: &[BuiltIn]) -> Result<Config, String> {
+    let config = load_with(path, |file, folder| read(file, folder, plugins, false))?;
     if std::fs::metadata(path).is_ok_and(|file| file.permissions().mode() & 0o004 != 0) {
         eprintln!(
             "{}: any user of this machine can read it, and the settings of a plugin may have a \
@@ -95,10 +97,10 @@ pub fn load(path: &Path) -> Result<Config, String> {
 
 /// Reads the block `plugin` of a file, and nothing else of it. It may be of
 /// a lab: the plugin may have a `program`.
-pub fn load_plugin(path: &Path) -> Result<Plugin, String> {
+pub fn load_plugin(path: &Path, plugins: &[BuiltIn]) -> Result<Plugin, String> {
     load_with(path, |file, folder| {
         let mut file = Section::of(String::new(), file)?;
-        plugin(&mut file, folder, true)
+        plugin(&mut file, folder, plugins, true)
     })
 }
 
@@ -114,9 +116,9 @@ pub fn load_catalogue(path: &Path) -> Result<PostgresConfig, String> {
 }
 
 /// Reads the file of a lab: that of a server, without what the lab makes.
-pub fn load_lab(path: &Path, lab: &Lab) -> Result<Config, String> {
+pub fn load_lab(path: &Path, lab: &Lab, plugins: &[BuiltIn]) -> Result<Config, String> {
     load_with(path, |file, folder| {
-        read(with_lab(file, lab)?, folder, true)
+        read(with_lab(file, lab, plugins)?, folder, plugins, true)
     })
 }
 
@@ -131,13 +133,15 @@ fn load_with<T>(path: &Path, read: impl Fn(Node, &Path) -> Result<T, String>) ->
     loaded().map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// Whether a block `plugin` is of the bridge: the lab makes its master key
-/// and nobody else's.
-fn is_elsewhere(plugin: &Section) -> bool {
-    let is_the_bridge = |(key, node): &(String, Node)| {
-        key == "name" && matches!(node, Node::Text(name, _) if name == "kmip")
-    };
-    plugin.fields.iter().any(is_the_bridge)
+/// Whether a block `plugin` is of one of this program that is not the software
+/// one: the lab makes its master key and nobody else's.
+fn is_elsewhere(plugin: &Section, plugins: &[BuiltIn]) -> bool {
+    plugin.fields.iter().any(|(key, node)| match node {
+        Node::Text(name, _) if key == "name" => {
+            name != "software" && named(plugins, name).is_some()
+        }
+        _ => false,
+    })
 }
 
 /// The file of a lab with what the lab makes written in it: where its
@@ -145,14 +149,14 @@ fn is_elsewhere(plugin: &Section) -> bool {
 /// software plugin. The file may have a plugin of its own, if it says the
 /// program the lab starts for it, or if it is one of this program that keeps
 /// its keys somewhere else.
-fn with_lab(file: Node, lab: &Lab) -> Result<Node, String> {
+fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> {
     let mut file = Section::of(String::new(), file)?;
     if file.take("clients").is_some() {
         return Err("clients: a lab makes its own: take it out".to_owned());
     }
     let mut plugin = match file.section("plugin")? {
         None => Vec::new(),
-        Some(plugin) if plugin.has("program") || is_elsewhere(&plugin) => plugin.fields,
+        Some(plugin) if plugin.has("program") || is_elsewhere(&plugin, plugins) => plugin.fields,
         Some(_) => {
             let why =
                 "a lab makes its own: take it out, or say its program for the lab to start it";
@@ -219,7 +223,12 @@ fn with_lab(file: Node, lab: &Lab) -> Result<Node, String> {
 
 /// The block `plugin`. Only the one of a lab may say the program that is
 /// started for it: a server does not start its plugin (decision 0031).
-fn plugin(file: &mut Section, folder: &Path, lab: bool) -> Result<Plugin, String> {
+fn plugin(
+    file: &mut Section,
+    folder: &Path,
+    plugins: &[BuiltIn],
+    lab: bool,
+) -> Result<Plugin, String> {
     let mut section = file.section("plugin")?.ok_or("plugin: is missing")?;
     let name = section.required("name")?;
     let timeout = section.number("timeout_seconds", DAY)?;
@@ -251,7 +260,7 @@ fn plugin(file: &mut Section, folder: &Path, lab: bool) -> Result<Plugin, String
         .map_or_else(|| json(Node::Map(Vec::new())), json);
     let settings = match &process {
         Some(_) => crate::plugin::settings_of_a_process(&settings),
-        None => crate::plugin::settings(&name, settings, folder)
+        None => crate::plugin::settings(plugins, &name, settings, folder)
             .map_err(|(key, why)| section.wrong(key, &why))?,
     };
     section.end()?;
@@ -337,7 +346,7 @@ fn audit(file: &mut Section, folder: &Path) -> Result<Audit, String> {
     Ok(audit)
 }
 
-fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
+fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Config, String> {
     let mut file = Section::of(String::new(), file)?;
 
     let mut listen = file.section("listen")?.ok_or("listen: is missing")?;
@@ -487,7 +496,7 @@ fn read(file: Node, folder: &Path, lab: bool) -> Result<Config, String> {
         audit_refuse_after: audit.refuse_after,
         ..core::Settings::default()
     };
-    let plugin = plugin(&mut file, folder, lab)?;
+    let plugin = plugin(&mut file, folder, plugins, lab)?;
     if let Some(timeout) = plugin.timeout {
         core.call_timeout = timeout;
     }
@@ -642,7 +651,7 @@ const DAY: u64 = 24 * 60 * 60;
 
 /// Refuses a file that holds a secret and that others than its owner can
 /// read or write.
-fn private(path: &Path) -> Result<(), String> {
+pub fn private(path: &Path) -> Result<(), String> {
     let file = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if !file.is_file() {
         return Err("it is not a file".to_owned());

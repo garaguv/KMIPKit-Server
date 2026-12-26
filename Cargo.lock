@@ -686,6 +686,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-server-vendor-example"
+version = "0.1.0"
+dependencies = [
+ "kmipkit",
+ "kmipkit-plugin",
+ "kmipkit-plugin-fake",
+ "kmipkit-server",
+ "kmipkit-server-postgres",
+ "serde_json",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"

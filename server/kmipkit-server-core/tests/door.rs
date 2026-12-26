@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
+use kmipkit::protocol::operations::ServerInformation;
 use kmipkit::spec::{
     BatchErrorContinuationOption, Enumeration, InteropFunction, Operation, QueryFunction,
     ResultReason,
@@ -111,7 +112,15 @@ impl Lab {
             client_ca_file: folder.join("ca.pem"),
             limits,
         };
-        let door = Door::open(&settings, clients, Box::new(permissions), operations).unwrap();
+        let known_as = ("KMIPKit", ServerInformation::default());
+        let door = Door::open(
+            &settings,
+            known_as,
+            clients,
+            Box::new(permissions),
+            operations,
+        )
+        .unwrap();
         let door = Arc::new(door);
         let port = door.address().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));

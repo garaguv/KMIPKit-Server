@@ -7,7 +7,7 @@ record supersedes the old one and both stay.
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-scope-kmip-2-0-2-1-and-3-0-no-1-x.md) | Scope: KMIP 2.0, 2.1 and 3.0, no 1.x | Accepted |
-| [0002](0002-licences-the-apache-boundary-and-outside-contributions.md) | Licences, the Apache boundary and contributions from outside | Accepted |
+| [0002](0002-licences-the-apache-boundary-and-outside-contributions.md) | Licences, the Apache boundary and contributions from outside | Accepted; where the source is goes on in 0074 |
 | [0003](0003-a-synchronous-core-one-thread-per-connection.md) | A synchronous core, one thread per connection | Accepted |
 | [0004](0004-the-trait-is-the-contract.md) | The trait is the contract | Accepted |
 | [0005](0005-always-postgresql-behind-store.md) | Always PostgreSQL, behind `Store` | Accepted |
@@ -55,3 +55,4 @@ record supersedes the old one and both stay.
 | [0065](0065-import-and-export.md) | Import and Export | Accepted |
 | [0067](0067-the-keys-a-backend-had.md) | The keys a backend had | Accepted |
 | [0068](0068-a-catalogue-that-was-restored.md) | A catalogue that was restored | Accepted |
+| [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |

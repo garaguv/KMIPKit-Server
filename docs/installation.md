@@ -106,8 +106,8 @@ The last argument is the folder of what the lab makes. The server runs until
 kmipkit-server lab <lab file> <folder>
 ```
 
-1. It says that it is not for production, and that it is a lab. Always,
-   whatever its `log_level`.
+1. It says that it is not for production, that it is a lab, and what version it is,
+   with its licence and where its source is. Always, whatever its `log_level`.
 2. It makes in the folder what is not there:
 
    | File | What it is |

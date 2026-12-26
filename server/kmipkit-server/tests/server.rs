@@ -630,6 +630,14 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         second.contains("does not cover: a stolen certificate"),
         "{log}"
     );
+    // What it is, its licence and where its source is.
+    let version = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    let version = String::from_utf8(version.stdout).unwrap();
+    assert!(version.contains("(AGPL-3.0-only). Its source: https://"));
+    assert!(log.contains(&version), "{log}");
     assert!(log.contains("the plugin software is open"), "{log}");
     assert!(log.contains("stopped"), "{log}");
     // What the client asked to log is there, on one line of the server's.
@@ -1265,7 +1273,7 @@ fn a_catalogue_is_copied_lost_restored_compared_and_accepted() {
     );
     let (code, text) = ask(&["restored", "accept"], "s");
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("kmipkit-server compare"), "{text}");
+    assert!(text.contains("the command compare does"), "{text}");
     assert_eq!(ask(&["compare"], "s").0, Some(0));
     let (code, text) = ask(&["restored", "accept"], "s");
     assert_eq!(code, Some(0), "{text}");
