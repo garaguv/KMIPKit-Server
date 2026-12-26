@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::door::Door;
 
+use crate::BuiltIn;
 use crate::config::{self, Written};
 
 /// How often the log says that the file could not be read again.
@@ -36,14 +37,14 @@ impl Reload {
     /// what the clients that are in were written as.
     pub fn run(
         &self,
-        (file, mut written): (&Path, Written),
+        (file, plugins, mut written): (&Path, &[BuiltIn], Written),
         (core, door): (&Core, &Door),
         (asked, stop): (&AtomicBool, &AtomicBool),
     ) {
         while !stop.load(Ordering::SeqCst) {
             let asked = asked.swap(false, Ordering::SeqCst);
             let said = self.look(asked, Instant::now(), || {
-                take(file, &mut written, core, door)
+                take(file, plugins, &mut written, core, door)
             });
             if let Some(error) = said {
                 log::error!("{error}");
@@ -87,8 +88,14 @@ impl Reload {
 
 /// Reads the file whole and, if it is valid, takes its clients: first in the
 /// audit trail, and then in the door.
-fn take(file: &Path, written: &mut Written, core: &Core, door: &Door) -> Result<(), Failure> {
-    let config = config::load(file).map_err(|why| Failure { why, again: false })?;
+fn take(
+    file: &Path,
+    plugins: &[BuiltIn],
+    written: &mut Written,
+    core: &Core,
+    door: &Door,
+) -> Result<(), Failure> {
+    let config = config::load(file, plugins).map_err(|why| Failure { why, again: false })?;
     let after = config.written();
     let changes = changes(written, &after);
     if !changes.is_empty() {

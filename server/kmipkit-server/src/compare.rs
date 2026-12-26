@@ -13,6 +13,8 @@ use std::time::Duration;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::core::compare::LastComparison;
 
+use crate::complain;
+
 /// What who asks for it writes in the socket.
 pub const ASKED: &str = "compare";
 
@@ -93,7 +95,7 @@ pub fn said(path: &str, asked: &str, (well, not_all): (&str, &str)) -> ExitCode 
         Ok(())
     });
     if let Err(error) = asked {
-        eprintln!("kmipkit-server: {path}: nobody answers to the end: {error}");
+        complain(format!("{path}: nobody answers to the end: {error}"));
         return ExitCode::from(NOBODY_KNOWS);
     }
     if last.starts_with(well) {
@@ -101,7 +103,7 @@ pub fn said(path: &str, asked: &str, (well, not_all): (&str, &str)) -> ExitCode 
     } else if last.starts_with(not_all) {
         ExitCode::from(DIFFERENT)
     } else {
-        eprintln!("kmipkit-server: {path}: the server did not get to the end of it");
+        complain(format!("{path}: the server did not get to the end of it"));
         ExitCode::from(NOBODY_KNOWS)
     }
 }

@@ -108,6 +108,8 @@ impl Desk {
             max_response_bytes: limits.max_response_bytes,
             guard: guard.expect("random bytes"),
             basic_suite: true,
+            vendor: "KMIPKit".to_owned(),
+            information: Default::default(),
             operations,
             run: 0x7E57,
             answered: std::sync::atomic::AtomicU64::new(1),

@@ -466,7 +466,14 @@ mod tests {
         };
         let permissions = Box::new(WrittenPermissions::default());
         let nothing = Box::new(NoOperations);
-        let door = Door::open(&settings, Clients::default(), permissions, nothing);
+        let known_as = ("KMIPKit", Default::default());
+        let door = Door::open(
+            &settings,
+            known_as,
+            Clients::default(),
+            permissions,
+            nothing,
+        );
         std::fs::remove_dir_all(folder).unwrap();
         door.unwrap()
     }

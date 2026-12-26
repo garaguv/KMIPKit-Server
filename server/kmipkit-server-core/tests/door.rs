@@ -15,7 +15,9 @@ use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
 };
-use kmipkit::protocol::operations::{Payload, QueryResponse, SetEndpointRoleRequest};
+use kmipkit::protocol::operations::{
+    Payload, QueryResponse, ServerInformation, SetEndpointRoleRequest,
+};
 use kmipkit::spec::{
     BatchErrorContinuationOption, EndpointRole, Enumeration, InteropFunction, Operation,
     QueryFunction, ResultReason,
@@ -118,7 +120,15 @@ impl Lab {
             tls13_suites: Vec::new(),
             limits,
         };
-        let door = Door::open(&settings, clients, Box::new(permissions), operations).unwrap();
+        let known_as = ("KMIPKit", ServerInformation::default());
+        let door = Door::open(
+            &settings,
+            known_as,
+            clients,
+            Box::new(permissions),
+            operations,
+        )
+        .unwrap();
         let door = Arc::new(door);
         let port = door.address().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
