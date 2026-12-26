@@ -19,7 +19,32 @@ mod program;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
+use kmipkit_plugin_kmip::BridgePlugin;
+use kmipkit_plugin_software::SoftwarePlugin;
 use libfuzzer_sys::fuzz_target;
+
+use plugin::BuiltIn;
+
+/// What the root of the library has for its modules.
+fn complain(why: impl std::fmt::Display) {
+    drop(why.to_string());
+}
+
+/// Those of the program `kmipkit-server`, in its `src/bin`.
+const PLUGINS: &[BuiltIn] = &[
+    BuiltIn {
+        plugin: || Box::new(SoftwarePlugin),
+        check: |settings| kmipkit_plugin_software::Settings::from_json(settings).map(drop),
+        files: &["master_keys.file"],
+        secret_files: &[],
+    },
+    BuiltIn {
+        plugin: || Box::new(BridgePlugin),
+        check: |settings| kmipkit_plugin_kmip::Settings::from_json(settings).map(drop),
+        files: &["server_ca_file", "certificate_file", "key_file"],
+        secret_files: &[],
+    },
+];
 
 /// A folder with what the examples name, so that they are read to the end.
 static FOLDER: LazyLock<(PathBuf, lab::Lab)> = LazyLock::new(|| {
@@ -47,8 +72,8 @@ fuzz_target!(|text: &str| {
     let (folder, made) = &*FOLDER;
     let file = folder.join("settings.yaml");
     std::fs::write(&file, text).unwrap();
-    let _ = config::load(&file);
-    let _ = config::load_lab(&file, made);
-    let _ = config::load_plugin(&file);
+    let _ = config::load(&file, PLUGINS);
+    let _ = config::load_lab(&file, made, PLUGINS);
+    let _ = config::load_plugin(&file, PLUGINS);
     let _ = config::load_catalogue(&file);
 });

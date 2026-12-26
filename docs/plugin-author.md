@@ -38,7 +38,9 @@ A plugin can be compiled into the server, or run apart. Apart:
   the AGPL, and everything it is built on is under Apache-2.0 or as
   permissive. (This is not legal advice.)
 
-You write the same code either way: two traits.
+You write the same code either way: two traits. To compile it in, and ship a
+server under your own name, go on with [`vendor-program.md`](vendor-program.md)
+once you have a plugin.
 
 ## 1. The folder
 

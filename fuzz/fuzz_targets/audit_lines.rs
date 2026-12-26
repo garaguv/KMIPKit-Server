@@ -28,6 +28,11 @@ use kmipkit_server_postgres::testing::TestCatalogue;
 use libfuzzer_sys::fuzz_target;
 use serde_json::Value;
 
+/// What the root of the library has for its modules.
+fn complain(why: impl std::fmt::Display) {
+    drop(why.to_string());
+}
+
 struct Sent {
     store: PgStore,
     /// Keeps the catalogue there.

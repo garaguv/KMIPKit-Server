@@ -714,6 +714,13 @@ released yet.
   - It asks nobody who they are, so an address that is not of the loopback needs
     `metrics.beyond_this_machine: true`.
   - `kmipkit-server metrics <status_socket>` writes the same.
+- **A vendor can ship a server under its own name**, with its plugin compiled in
+  (decision 0074, [`docs/vendor-program.md`](docs/vendor-program.md)): the package
+  `kmipkit-server` is a library too, and the `main` of a program is a few lines.
+  - `kmipkit-server --version`.
+  - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
+    *Query* says it in *Build Level*.
+  - `kmipkit-server status` has one more line, the last: the program and its version.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull

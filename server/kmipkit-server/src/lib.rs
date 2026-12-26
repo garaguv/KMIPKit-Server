@@ -1,4 +1,15 @@
-//! The KMIPKit-Server executable.
+//! KMIPKit-Server as a library: the whole program, for the `main` of
+//! `kmipkit-server` and for that of a vendor, which gives it a name of its own
+//! and the plugin compiled into it. `docs/vendor-program.md` is the guide.
+//!
+//! [`main`], [`Product`] and [`BuiltIn`] are all of it, and they are not
+//! stable: before version 1.0 any of them may change in any version.
+//!
+//! **This package is under the AGPL-3.0-only.** A program that is built with it
+//! is one work with it: it is published under the AGPL, or its maker has a
+//! commercial licence. This is not legal advice.
+//!
+//! What the program does, whatever it is called:
 //!
 //! `kmipkit-server run <file>` reads the configuration file, opens the
 //! catalogue and the plugin, listens, and serves until it is told to stop
@@ -25,6 +36,8 @@
 //! `kmipkit-server metrics <socket>` writes its metrics: `docs/metrics.md`.
 //! `kmipkit-server check-plugin <file>` checks the plugin of a file against
 //! the contract, through its process: `docs/plugin-author.md`.
+//! `kmipkit-server --version` says what the program is, what it is built on,
+//! and where the source is.
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -55,10 +68,35 @@ mod lab;
 mod metrics;
 mod password;
 mod plugin;
+mod product;
 mod program;
 mod reload;
 mod restored;
 mod status;
+
+pub use plugin::BuiltIn;
+pub use product::Product;
+
+/// The commands. The name of the program is put in it.
+const USAGE: &str = "\
+usage: kmipkit-server run <configuration file>
+       kmipkit-server validate <configuration file>
+       kmipkit-server create-master-key <new file>
+       kmipkit-server hash-password   (reads it from the standard input)
+       kmipkit-server lab <lab file> <folder>
+       kmipkit-server health <address and port>
+       kmipkit-server status <status_socket of the server>
+       kmipkit-server metrics <status_socket of the server>
+       kmipkit-server compare <status_socket of the server>
+       kmipkit-server key adopt <status_socket of the server>
+           --owner <client> [--state pre-active|active|deactivated]
+           [--key <name or label>]... [--apply]
+       kmipkit-server restored <configuration file>
+       kmipkit-server restored accept <status_socket of the server>
+       kmipkit-server check-plugin <file with the block plugin>
+           [--json <file for the report>] [--endurance <seconds>]
+       kmipkit-server audit verify <configuration file> [<sent file>...]
+       kmipkit-server --version";
 
 /// What the server says each time it starts, whatever the level of its log.
 const NOTICE: &str = "KMIPKit-Server is NOT FOR PRODUCTION: it has had no external audit, and it \
@@ -70,20 +108,46 @@ const NOT_COVERED: &str = "It does not cover: a stolen certificate, which is the
                            whoever administers this machine or its database, who can use or \
                            change what is in them.";
 
-fn main() -> ExitCode {
+/// Does what the command line asks for, as `product`, and answers what the
+/// program ends with. It is all that the `main` of a program has to do:
+///
+/// ```no_run
+/// use kmipkit_plugin_fake::FakePlugin;
+/// use kmipkit_server::{BuiltIn, Product};
+///
+/// static ACME: Product = Product {
+///     vendor: "Acme",
+///     name: "Acme KMS",
+///     version: env!("CARGO_PKG_VERSION"),
+///     source: Some("https://example.com/acme-kms"),
+///     notice: true,
+///     plugins: &[BuiltIn {
+///         plugin: || Box::new(FakePlugin::new()),
+///         check: |_| Ok(()),
+///         files: &[],
+///         secret_files: &[],
+///     }],
+/// };
+///
+/// fn main() -> std::process::ExitCode {
+///     kmipkit_server::main(&ACME)
+/// }
+/// ```
+pub fn main(product: &Product) -> ExitCode {
     // Before anything is read: every command but `health` has a secret.
     no_core_dumps();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let plugins = product.plugins;
     let done = match arguments.as_slice() {
         ["run", file] => {
-            eprintln!("{NOTICE}\n{NOT_COVERED}");
+            say_what_it_is(product, None);
             let file = Path::new(file);
-            config::load(file).and_then(|config| run(config, Some(file)))
+            config::load(file, plugins).and_then(|config| run(product, config, Some(file)))
         }
         ["lab", file, folder] => {
-            eprintln!("{NOTICE}\n{}\n{NOT_COVERED}", lab::NOTICE);
-            lab(Path::new(file), Path::new(folder))
+            say_what_it_is(product, Some(lab::NOTICE));
+            lab(product, Path::new(file), Path::new(folder))
         }
         ["health", address] => health(address),
         ["status", socket] => match status::ask(socket) {
@@ -97,47 +161,62 @@ fn main() -> ExitCode {
             Err(error) => Err(error),
         },
         ["restored", "accept", socket] => restored::accept(socket),
-        ["restored", file] => restored::mark(Path::new(file)),
+        ["restored", file] => restored::mark(Path::new(file), plugins),
         ["hash-password"] => password::hash(),
         ["check-plugin", file, asked @ ..] => check_asked(asked)
-            .and_then(|(json, endurance)| check_plugin(Path::new(file), json, endurance)),
-        ["validate", file] => config::load(Path::new(file)).map(|_| println!("{file}: valid")),
+            .and_then(|(json, endurance)| check_plugin(plugins, Path::new(file), json, endurance)),
+        ["validate", file] => {
+            config::load(Path::new(file), plugins).map(|_| println!("{file}: valid"))
+        }
         ["audit", "verify", file, sent @ ..] => return audit::verify(Path::new(file), sent),
         ["create-master-key", file] => create_master_key(file),
+        ["--version"] => {
+            println!("{}", product.about().join("\n"));
+            Ok(())
+        }
         _ => {
-            eprintln!("usage: kmipkit-server run <configuration file>");
-            eprintln!("       kmipkit-server validate <configuration file>");
-            eprintln!("       kmipkit-server create-master-key <new file>");
-            eprintln!("       kmipkit-server hash-password   (reads it from the standard input)");
-            eprintln!("       kmipkit-server lab <lab file> <folder>");
-            eprintln!("       kmipkit-server health <address and port>");
-            eprintln!("       kmipkit-server status <status_socket of the server>");
-            eprintln!("       kmipkit-server metrics <status_socket of the server>");
-            eprintln!("       kmipkit-server compare <status_socket of the server>");
-            eprintln!("       kmipkit-server key adopt <status_socket of the server>");
-            eprintln!("           --owner <client> [--state pre-active|active|deactivated]");
-            eprintln!("           [--key <name or label>]... [--apply]");
-            eprintln!("       kmipkit-server restored <configuration file>");
-            eprintln!("       kmipkit-server restored accept <status_socket of the server>");
-            eprintln!("       kmipkit-server check-plugin <file with the block plugin>");
-            eprintln!("           [--json <file for the report>] [--endurance <seconds>]");
-            eprintln!("       kmipkit-server audit verify <configuration file> [<sent file>...]");
+            eprintln!("{}", USAGE.replace("kmipkit-server", &called()));
             return ExitCode::from(2);
         }
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("kmipkit-server: {error}");
+            complain(error);
             ExitCode::FAILURE
         }
     }
 }
 
+/// What the program is called: that of a vendor has its own name.
+fn called() -> String {
+    let program = std::env::args_os().next().unwrap_or_default();
+    let name = Path::new(&program).file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// Says why a command did not end well.
+fn complain(why: impl std::fmt::Display) {
+    eprintln!("{}: {why}", called());
+}
+
+/// The first lines of each start, whatever the level of the log. The notice is
+/// for the maker of the program to leave; what it is built on, and `lab`, are not.
+fn say_what_it_is(product: &Product, lab: Option<&str>) {
+    let (notice, not_covered) = match product.notice {
+        true => (Some(NOTICE), Some(NOT_COVERED)),
+        false => (None, None),
+    };
+    for line in [notice, lab, not_covered].into_iter().flatten() {
+        eprintln!("{line}");
+    }
+    eprintln!("{}", product.about().join("\n"));
+}
+
 /// A laboratory: what is not in its folder is made, and it serves.
-fn lab(file: &Path, folder: &Path) -> Result<(), String> {
-    let config = config::load_lab(file, &Lab::make(folder)?)?;
-    run(config, None)
+fn lab(product: &Product, file: &Path, folder: &Path) -> Result<(), String> {
+    let config = config::load_lab(file, &Lab::make(folder)?, product.plugins)?;
+    run(product, config, None)
 }
 
 /// Whether a server attends at `address`. It says nothing to it and closes
@@ -187,11 +266,12 @@ fn check_asked<'a>(asked: &[&'a str]) -> Result<(Option<&'a Path>, Option<Durati
 /// report goes to the standard output, and as JSON to a file if one is
 /// named. Its endurance part is tried if it is given a time.
 fn check_plugin(
+    plugins: &[BuiltIn],
     file: &Path,
     json: Option<&Path>,
     endurance: Option<Duration>,
 ) -> Result<(), String> {
-    let config = config::load_plugin(file)?;
+    let config = config::load_plugin(file, plugins)?;
     log_from(log::LevelFilter::Info)?;
     let program = config.program.as_ref();
     let started = program
@@ -201,7 +281,7 @@ fn check_plugin(
         .timeout
         .unwrap_or(kmipkit_server_core::core::Settings::default().call_timeout);
     let name = &config.name;
-    let plugin = plugin::find(name, config.process.as_ref(), timeout)
+    let plugin = plugin::find(plugins, name, config.process.as_ref(), timeout)
         .map_err(|error| format!("the plugin {name}: {error}"))?;
     let settings = kmipkit_plugin::Config::new(config.settings.as_str());
     let mut options = Options::default();
@@ -231,7 +311,7 @@ fn log_from(level: log::LevelFilter) -> Result<(), String> {
 
 /// Serves until it is told to stop. `file` is what it reads again when it is
 /// told to; a lab has none, and ends with its terminal.
-fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
+fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), String> {
     log_from(config.log_level)?;
     let in_lab = file.is_none();
 
@@ -256,8 +336,13 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
     let _started = program
         .map(|program| program.start(config.log_level, true))
         .transpose()?;
-    let plugin = plugin::find(name, config.plugin.process.as_ref(), timeout)
-        .map_err(|error| format!("the plugin {name}: {error}"))?;
+    let plugin = plugin::find(
+        product.plugins,
+        name,
+        config.plugin.process.as_ref(),
+        timeout,
+    )
+    .map_err(|error| format!("the plugin {name}: {error}"))?;
     // The catalogue of a lab is of a lab: neither does a server open it
     // with `run`, nor a lab that of a server.
     let owner = match in_lab {
@@ -295,7 +380,14 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
 
     let permissions = Box::new(config.permissions);
     let operations = Box::new(Arc::clone(&core));
-    let door = Door::open(&config.door, config.clients, permissions, operations)?;
+    let known_as = (product.vendor, product.information());
+    let door = Door::open(
+        &config.door,
+        known_as,
+        config.clients,
+        permissions,
+        operations,
+    )?;
     let address = door.address()?;
     if in_lab && !address.ip().is_loopback() {
         log::warn!("the lab was asked to listen beyond this machine: {address}");
@@ -314,7 +406,7 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
         if let Some(file) = file {
             let (reload, core, door) = (&reload, &*core, &door);
             let flags = (&*read_again, &*stop);
-            scope.spawn(move || reload.run((file, written), (core, door), flags));
+            scope.spawn(move || reload.run((file, product.plugins, written), (core, door), flags));
         }
         if status.is_some() || endpoint.is_some() {
             scope.spawn(|| metrics.look(&*catalogue, &stop));
@@ -334,7 +426,7 @@ fn run(config: Config, file: Option<&Path>) -> Result<(), String> {
                         audit: trail.failed(),
                         audit_stops: core.audit_is_stuck(),
                         comparison: compare::last(&core.last_comparison()),
-                    })
+                    }) + &product.status()
                 };
                 status.run(&stop, how, measured, |asked, asks| match asked {
                     Asked::Compare => compare::tell(&core, &stop, asks),
