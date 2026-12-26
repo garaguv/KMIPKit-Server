@@ -53,6 +53,7 @@ record supersedes the old one and both stay.
 | [0063](0063-the-chain-of-the-audit-trail.md) | The chain of the audit trail | Accepted |
 | [0064](0064-the-catalogue-and-the-backend-compared.md) | The catalogue and the backend, compared | Accepted |
 | [0065](0065-import-and-export.md) | Import and Export | Accepted |
+| [0066](0066-fuzzing-and-a-cut-at-every-step.md) | Fuzzing, and a cut at every step | Accepted |
 | [0067](0067-the-keys-a-backend-had.md) | The keys a backend had | Accepted |
 | [0068](0068-a-catalogue-that-was-restored.md) | A catalogue that was restored | Accepted |
 | [0069](0069-the-baseline-server.md) | What the Baseline Server still asked for | Accepted |
