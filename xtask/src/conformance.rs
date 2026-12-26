@@ -215,17 +215,26 @@ pub fn run(kmipkit: &str, clients: &str, port: &str, plugin: &Plugin) -> Result<
 /// password, and the others.
 fn cases_of(folder: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let wrong = |error: std::io::Error| format!("{}: {error}", folder.display());
-    let mut names = Vec::new();
+    let mut files = Vec::new();
     for file in std::fs::read_dir(folder).map_err(wrong)? {
-        let file = file.map_err(wrong)?.file_name();
-        let name = file.to_str().and_then(|file| file.strip_suffix(".xml"));
-        names.extend(name.map(str::to_owned));
+        files.push(file.map_err(wrong)?.file_name().to_string_lossy().into());
     }
+    // A page of no case would say that none failed.
+    let nothing = || format!("{}: no case of the profiles is there", folder.display());
+    apart(&files).ok_or_else(nothing)
+}
+
+/// The cases these files are, those that enter with a password apart. `None`
+/// if there is no other.
+fn apart(files: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    let names = files.iter().filter_map(|file| file.strip_suffix(".txt"));
+    let mut names: Vec<String> = names.map(str::to_owned).collect();
     let starts = PROFILES.iter().flat_map(|(starts, _)| *starts);
     names.retain(|name| starts.clone().any(|start| name.starts_with(start)));
-    Ok(names
+    let (with_a_password, others): (Vec<_>, Vec<_>) = names
         .into_iter()
-        .partition(|name| WITH_A_PASSWORD.contains(&name.as_str())))
+        .partition(|name| WITH_A_PASSWORD.contains(&name.as_str()));
+    (!others.is_empty()).then_some((with_a_password, others))
 }
 
 /// A program of the checkout of KMIPKit, built if it must be.
@@ -485,6 +494,24 @@ fn in_order(case: &str) -> Vec<(bool, u32, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_with_no_case_of_the_profiles_is_not_a_run_that_passed() {
+        let files = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        let all: Vec<String> = files(&["BL-M-1-30.txt", "BL-M-15-30.txt", "AX-M-1-30.txt"]);
+        let (administrator, others) = apart(&all).unwrap();
+        assert_eq!(
+            (&*administrator[0], &*others[0]),
+            ("BL-M-15-30", "BL-M-1-30")
+        );
+        assert_eq!((administrator.len(), others.len()), (1, 1));
+        let nothing: [Vec<String>; 3] = [
+            files(&[]),
+            files(&["BL-M-1-30.xml"]),
+            files(&["BL-M-15-30.txt"]),
+        ];
+        assert!(nothing.iter().all(|files| apart(files).is_none()));
+    }
 
     #[test]
     fn the_report_of_the_player_is_read_whole_or_not_at_all() {
