@@ -13,7 +13,7 @@ use std::time::Duration;
 use kmipkit::spec::{Enumeration, Operation, State};
 use kmipkit_server_core::core;
 use kmipkit_server_core::door::{
-    Clients, Enrolment, Limits, PasswordHash, Settings, WrittenPermissions,
+    Clients, Enrolment, Limits, PasswordHash, Settings, WrittenPermissions, sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
 use kmipkit_server_grpc::Socket;
@@ -22,6 +22,7 @@ use saphyr_parser::{Event, Parser, ScalarStyle};
 
 use crate::audit::Outside;
 use crate::lab::{self, Lab};
+use crate::plugin::Process;
 use crate::program::Program;
 
 /// What the file says.
@@ -63,8 +64,8 @@ impl Config {
 pub struct Plugin {
     /// Its name.
     pub name: String,
-    /// Where it is, if it runs in a process of its own.
-    pub process: Option<Socket>,
+    /// Where it is, if it runs in a process of its own, and its limits.
+    pub process: Option<Process>,
     /// What starts that process, in a lab.
     pub program: Option<Program>,
     /// Its settings, as the JSON text the contract gives it. A secret:
@@ -257,6 +258,18 @@ fn plugin(file: &mut Section, folder: &Path, lab: bool) -> Result<Plugin, String
             Some(program)
         }
     };
+    let process = match process {
+        None => None,
+        Some(socket) => Some(Process {
+            socket,
+            limits: process_limits(&mut section)?,
+        }),
+    };
+    for key in OF_A_PROCESS {
+        if section.has(key) {
+            return Err(section.wrong(key, "is for a plugin in a process of its own"));
+        }
+    }
     let settings = section
         .take("settings")
         .map_or_else(|| json(Node::Map(Vec::new())), json);
@@ -273,6 +286,33 @@ fn plugin(file: &mut Section, folder: &Path, lab: bool) -> Result<Plugin, String
         settings,
         timeout: timeout.map(Duration::from_secs),
     })
+}
+
+/// The settings of `plugin` that say how far the server goes with a plugin
+/// in a process of its own.
+const OF_A_PROCESS: [&str; 3] = ["max_message_bytes", "max_concurrent", "libraries_sha256"];
+
+fn process_limits(section: &mut Section) -> Result<kmipkit_server_grpc::Limits, String> {
+    let mut limits = kmipkit_server_grpc::Limits::default();
+    if let Some(bytes) = section.number("max_message_bytes", 1 << 30)? {
+        limits.max_message_bytes = bytes as u32;
+    }
+    if let Some(calls) = section.number("max_concurrent", 1024)? {
+        limits.max_concurrent = calls as u32;
+    }
+    let key = "libraries_sha256";
+    let written = section.has(key);
+    for library in section.list(key)? {
+        let Node::Text(sum, _) = library else {
+            return Err(section.wrong(key, "must be a list of SHA-256"));
+        };
+        let sum = sha256_from_hex(&sum).map_err(|why| section.wrong(key, &why))?;
+        limits.libraries.push(sum);
+    }
+    match written && limits.libraries.is_empty() {
+        true => Err(section.wrong(key, "has none: take the setting out if nobody is to check")),
+        false => Ok(limits),
+    }
 }
 
 /// The block `catalogue`.

@@ -22,7 +22,7 @@ use kmipkit_plugin_check::{Options, Outcome, check, check_with};
 use kmipkit_plugin_fake::{FakePlugin, Fault as Fake};
 use kmipkit_plugin_grpc::{MOST_ENTRIES, largest_message, proto};
 use kmipkit_server_grpc::testing::{Fault, Served, serve};
-use kmipkit_server_grpc::{PluginProcess, Socket};
+use kmipkit_server_grpc::{Limits, PluginProcess, Socket};
 use prost::Message;
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -53,6 +53,10 @@ impl Place {
     }
     fn open(&self) -> Box<dyn Backend> {
         self.find().unwrap().open(&Config::new("{}")).unwrap()
+    }
+    fn open_with(&self, limits: Limits) -> Result<Box<dyn Backend>, BackendError> {
+        let found = self.find()?.with_limits(limits);
+        found.open(&Config::new("{}"))
     }
 }
 
@@ -331,6 +335,111 @@ fn what_is_too_large_or_too_late_is_not_sent() {
     assert_eq!(served.calls(), Vec::<String>::new());
     // None is a reason to connect again.
     assert_eq!(backend.random(&ctx(), 4).unwrap().len(), 4);
+}
+
+/// A plugin that says it takes, and gives, as much as a message may have:
+/// the server goes to its own limit.
+#[test]
+fn a_plugin_that_says_it_is_very_large_is_cut_to_the_limit_of_the_server() {
+    let place = Place::new();
+    let mut huge = FakePlugin::full_capabilities();
+    huge.max_message_bytes = u32::MAX;
+    huge.max_concurrent = u32::MAX;
+    let served = place.serve(&Arc::new(FakePlugin::new().with_capabilities(huge)));
+    let default = place.open().capabilities();
+    let taken = (default.max_message_bytes, default.max_concurrent);
+    assert_eq!(taken, (16 << 20, 64));
+
+    let limits = Limits {
+        max_message_bytes: 1 << 20,
+        max_concurrent: 2,
+        ..Limits::default()
+    };
+    let backend = place.open_with(limits).unwrap();
+    let largest = largest_message(1 << 20);
+    let taken = backend.capabilities();
+    assert_eq!(
+        (taken.max_message_bytes, taken.max_concurrent),
+        (1 << 20, 2)
+    );
+    served.calls();
+    // It says so, and it does so.
+    let sent = proto::RandomReply::new(Ok(vec![7; largest as usize].into())).unwrap();
+    let sent = sent.encode_to_vec();
+    for fault in [Fault::Claims(largest + 1), Fault::Answers(sent)] {
+        served.next("Random", fault);
+        let random = backend.random(&ctx(), 16);
+        fails(random, ErrorKind::Unavailable, "too large");
+        // The connection is good, and only that answer was not.
+        assert_eq!(backend.random(&ctx(), 4).unwrap().len(), 4);
+    }
+    served.calls();
+    // Nor is the plugin sent more, though it says it takes it.
+    let random = backend.random(&ctx(), (1 << 20) + 1);
+    fails(random, ErrorKind::NoSpace, "");
+    assert_eq!(served.calls(), Vec::<String>::new());
+
+    // It comes back the same: the limit is not a change of the plugin.
+    served.next("CreateKey", Fault::Cuts);
+    backend.create_key(&ctx(), &aes("cut")).unwrap_err();
+    until_it_is_back(&*backend);
+}
+
+/// The library an operator approved, another, and none: when the server
+/// starts, and when the plugin comes back.
+#[test]
+fn a_library_nobody_approved_is_not_used() {
+    let place = Place::new();
+    let with = |sums: &[u8]| {
+        let mut capabilities = FakePlugin::full_capabilities();
+        let library = |sum: &u8| LoadedLibrary {
+            path: format!("/usr/lib/lib{sum}\n.so"),
+            sha256: [*sum; 32],
+        };
+        capabilities.loaded = sums.iter().map(library).collect();
+        Arc::new(FakePlugin::new().with_capabilities(capabilities))
+    };
+    let approved = |sums: &[u8]| Limits {
+        libraries: sums.iter().map(|sum| [*sum; 32]).collect(),
+        ..Limits::default()
+    };
+    let refused = |limits, why: &str| match place.open_with(limits) {
+        Ok(_) => panic!("it is used: {why}"),
+        Err(error) => fails::<()>(Err(error), ErrorKind::Unavailable, why),
+    };
+
+    let served = place.serve(&with(&[1, 2]));
+    let two = format!("/usr/lib/lib2 .so (SHA-256 {})", "02".repeat(32));
+    refused(approved(&[1]), &two);
+    // Its backend is not left open.
+    assert_eq!(served.calls().last().unwrap(), "Close");
+    // Without the setting nobody checks, and one more approved does no harm.
+    place.open_with(approved(&[])).unwrap();
+    let backend = place.open_with(approved(&[3, 2, 1])).unwrap();
+
+    drop(served);
+    let served = place.serve(&with(&[1, 4]));
+    let four = format!("/usr/lib/lib4 .so (SHA-256 {})", "04".repeat(32));
+    let start = Instant::now();
+    loop {
+        match backend.health(Instant::now() + SECOND) {
+            Health::Down(said) if said.contains(&four) => break,
+            Health::Down(_) => {}
+            health => panic!("{health:?}"),
+        }
+        assert!(start.elapsed() < 20 * SECOND);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let random = backend.random(&ctx(), 4);
+    fails(random, ErrorKind::Unavailable, "no connection");
+    // The one that was approved is put back.
+    drop(served);
+    let served = place.serve(&with(&[1]));
+    until_it_is_back(&*backend);
+
+    drop((backend, served));
+    let _served = place.serve(&with(&[]));
+    refused(approved(&[1]), "it says it has loaded no library");
 }
 
 /// Another process may begin its references again from the first: the data
