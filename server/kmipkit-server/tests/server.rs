@@ -2190,7 +2190,10 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
         let group = client.send(&CreateGroupRequest {
             attributes: vec![Attribute::Name(Name::new("a group"))],
         });
-        assert_eq!(refused(group), reason);
+        match reason {
+            None => drop(group.unwrap()),
+            Some(_) => assert_eq!(refused(group), reason),
+        }
     }
     // A client may ask for anything, and does not see another's objects.
     let mut other = connect(port, "client-4");

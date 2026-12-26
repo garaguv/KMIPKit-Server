@@ -729,13 +729,14 @@ impl Core {
 
         // What is destroyed is the key in the backend, through the
         // journal; an object the catalogue keeps whole has none.
-        let done = match self.keyed(call, &id) {
-            _ if self.is_of_users(call, &id) => self.destroy_made(call, &id),
-            Ok(true) => {
+        let made = self.is_of_users(call, &id);
+        let done = match made.and_then(|made| Ok((made, self.keyed(call, &id)?))) {
+            Ok((true, _)) => self.destroy_made(call, &id),
+            Ok((false, true)) => {
                 let allowed = |stored: Option<&Stored>| destroyable(call, stored).map(drop);
                 self.journal_destroy(&journal::Asked::of(call), &id, allowed, false)
             }
-            Ok(false) => self.alter(call, &id, |stored| {
+            Ok((false, false)) => self.alter(call, &id, |stored| {
                 let mut object = destroyable(call, stored)?.clone();
                 if object.key.is_some() {
                     return Err(changed());

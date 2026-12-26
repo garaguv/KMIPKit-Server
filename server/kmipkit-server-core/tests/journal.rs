@@ -1445,6 +1445,10 @@ fn query_offers_what_the_backend_declares() {
         Operation::Locate,
         Operation::Activate,
         Operation::Revoke,
+        // The door offers these to a client that may have users (users.rs).
+        Operation::CreateCredential,
+        Operation::CreateGroup,
+        Operation::CreateUser,
     ];
     let offered = |lab: &Lab| {
         let offered = lab.core.list();

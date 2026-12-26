@@ -420,7 +420,7 @@ which may be empty, and the operations are among those it may ask for
 
 | Setting | What it is |
 |---|---|
-| `kmip_users.groups` | What the users that are made may do: a list, each with a `name` and its `operations`. None unless they are written |
+| `groups` | What the users that are made may do: a list, each with a `name` and its `operations`. None unless they are written |
 | `name` | The *Name* of a group of KMIP. 1024 bytes at most, and written once |
 | `operations` | What a user in that group may ask for. An error if the client may not, or if it is one of the three that make users |
 

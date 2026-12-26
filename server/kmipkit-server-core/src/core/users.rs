@@ -378,10 +378,17 @@ impl Core {
     }
 
     /// Whether the object is one of those of the users of the client, and the
-    /// request may destroy it.
-    pub(super) fn is_of_users(&self, call: &Call<'_>, id: &ObjectId) -> bool {
-        let found = call.manager.and_then(|_| self.look(call, id).ok());
-        found.is_some_and(|stored| manages(call, &stored.object.owner))
+    /// request may destroy it. An error when the catalogue does not say: it is
+    /// not destroyed then as an object of the client would be.
+    pub(super) fn is_of_users(&self, call: &Call<'_>, id: &ObjectId) -> Result<bool, Refusal> {
+        if call.manager.is_none() {
+            return Ok(false);
+        }
+        match self.look(call, id) {
+            Ok(stored) => Ok(manages(call, &stored.object.owner)),
+            Err(refused) if refused.reason == ResultReason::ObjectNotFound => Ok(false),
+            Err(refused) => Err(refused),
+        }
     }
 
     /// *Destroy* of a user, a group or a credential: it is nobody's from now
