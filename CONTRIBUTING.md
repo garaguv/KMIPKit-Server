@@ -88,6 +88,11 @@ is built on, uses OpenSSL).
   `kmipkit_plugin_kmip.h`, with the numbers of KMIP.
 - A change comes with its tests, updates the documentation it makes false,
   and adds its line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md).
+- A new operation has its line in
+  `server/kmipkit-server-core/tests/lab/asks.rs`: from there a test cuts it at
+  each of its steps ([`docs/journal.md`](docs/journal.md)), and fails without
+  it. `KMIPKIT_GENERATE=1 cargo test -p kmipkit-server-core --test cuts` writes
+  the table of that page again.
 - Documentation is in plain English: short sentences, the concrete thing
   first. A decision has its own numbered record; a record is never
   rewritten to change a decision, a new one supersedes it.
@@ -111,6 +116,9 @@ do not start it: `eval "$(scripts/test-postgres.sh start)"` does, in a
 container, and sets the variable they read
 ([`docs/catalogue.md`](docs/catalogue.md), "Running the tests"). The other
 tests need no database.
+
+The fuzzers need a nightly compiler and are run apart
+([`fuzz/README.md`](fuzz/README.md)).
 
 ### The page of conformance
 

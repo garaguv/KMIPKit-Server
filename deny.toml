@@ -28,6 +28,12 @@ private = { ignore = true }
 allow = ["ISC"]
 crate = "libloading"
 
+# The fuzzing engine (LLVM's libFuzzer) has LLVM's licence. It is in the
+# fuzzers of fuzz/, never in the server nor in a plugin.
+[[licenses.exceptions]]
+allow = ["NCSA"]
+crate = "libfuzzer-sys"
+
 [bans]
 # Two versions of one crate are not an error, but they are worth seeing.
 multiple-versions = "warn"

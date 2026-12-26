@@ -8,6 +8,7 @@
 use std::hash::{BuildHasher, Hasher};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use kmipkit_server_core::store::StoreError;
 use postgres::config::Host;
@@ -26,6 +27,8 @@ pub const TOOLS: &str = "KMIPKIT_SERVER_TEST_POSTGRES_TOOLS";
 /// is removed when this is dropped. Tests can run at once.
 pub struct TestCatalogue {
     config: PostgresConfig,
+    /// The connection of [`look`](TestCatalogue::look).
+    kept: Mutex<Option<postgres::Client>>,
     /// The database it is in, if it was made for it.
     database: Option<String>,
 }
@@ -76,6 +79,7 @@ impl TestCatalogue {
         TestCatalogue {
             config,
             database: None,
+            kept: Mutex::default(),
         }
     }
 
@@ -89,6 +93,7 @@ impl TestCatalogue {
         TestCatalogue {
             database: Some(config.database.clone()),
             config,
+            kept: Mutex::default(),
         }
     }
 
@@ -134,6 +139,13 @@ impl TestCatalogue {
     /// A connection to look at the tables behind the store's back.
     pub fn client(&self) -> postgres::Client {
         client(&self.config).expect("connecting to the PostgreSQL of the tests")
+    }
+
+    /// The same, but with one connection that is kept: a test looks many
+    /// times, and to connect takes longer than to look.
+    pub fn look<T>(&self, work: impl FnOnce(&mut postgres::Client) -> T) -> T {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        work(kept.get_or_insert_with(|| self.client()))
     }
 }
 

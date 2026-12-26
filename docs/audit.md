@@ -57,8 +57,9 @@ what was sent out fits: lines 1 to 48213, and the server sent up to 48213
   If the chain has a key, the auditor needs it, and who has it can also make
   hashes with it.
 - After the configuration file go the files that were sent out, from the
-  oldest to the newest: some or all. Their lines must follow one another. With
-  no file, only the chain is checked.
+  oldest to the newest: some or all. Their lines must follow one another, and
+  in another order they are not checked. With no file, only the chain is
+  checked.
 - **Write down how many lines there were and the last hash.** The next time,
   the line at that place must have it. It is the smallest thing that can be
   kept outside.
@@ -69,7 +70,7 @@ what was sent out fits: lines 1 to 48213, and the server sent up to 48213
 | 1 | The configuration file has a mistake |
 | 2 | The command is not written so |
 | 3 | **Broken**: the message names the first line that does not fit |
-| 4 | It could not be read: the database, a file, or the key is another. Nobody knows whether it is broken |
+| 4 | It could not be read: the database, a file, files in another order, or the key is another. Nobody knows whether it is broken |
 
 | What a broken chain says | What happened |
 |---|---|
