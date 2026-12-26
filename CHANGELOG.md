@@ -729,3 +729,16 @@ released yet.
 - **A catalogue that goes back while the server runs is held in
   `journal.interval_seconds` also when the backend is down.** Before, it was not until
   the backend was back, and the server answered from the old catalogue meanwhile.
+- **Fuzzers, and a cut at every step of the journal** (decision 0066,
+  [`fuzz/README.md`](fuzz/README.md)).
+  - What a client, a plugin or a file may say is tried at random, in every pull
+    request and every night.
+  - Every operation that writes in the journal is cut at each of its writes and
+    calls by one test, which makes the table of
+    [`docs/journal.md`](docs/journal.md) and fails with an operation it does not
+    know.
+  - `kmipkit-server audit verify` said that the files fitted when a newer line
+    came before an older one and those between them were missing. It ends with 4
+    now, and says to name the files from the oldest to the newest.
+  - It compares very long lines before it has read many: a file made on purpose
+    could take gigabytes of memory.

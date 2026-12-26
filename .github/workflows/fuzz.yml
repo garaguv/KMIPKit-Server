@@ -1,0 +1,120 @@
+name: Fuzz
+
+# The fuzzers in fuzz/ against what the server reads from outside: thirty
+# seconds each in every pull request and every push to main, ten minutes each
+# every night. Every run starts from the corpus the last nightly run kept (a
+# cache), plus the seeds; only the nightly run saves what it found, minimized
+# first. What makes a fuzzer fail is kept as an artifact of the run.
+# fuzz/README.md says what each one does.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 2 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # cargo-fuzz needs a nightly compiler. A date, not "nightly": the fuzzers
+  # must not break because of a compiler nobody chose.
+  NIGHTLY: nightly-2026-12-07
+  SECONDS_EACH: ${{ github.event_name == 'schedule' && '600' || '30' }}
+  # What every run of a fuzzer is given: the longest input, how long one may
+  # take, and how much memory.
+  LIMITS: -max_len=16384 -timeout=20 -rss_limit_mb=1024
+
+jobs:
+  fuzz:
+    name: every fuzzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and cargo-fuzz
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup toolchain install "$NIGHTLY" --profile minimal
+          cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Start PostgreSQL
+        run: |
+          eval "$(scripts/test-postgres.sh start)"
+          echo "::add-mask::$KMIPKIT_SERVER_TEST_POSTGRES"
+          echo "KMIPKIT_SERVER_TEST_POSTGRES=$KMIPKIT_SERVER_TEST_POSTGRES" >> "$GITHUB_ENV"
+      # Only the nightly run has what the others found. A fuzzer tries all of
+      # it before it looks at its clock, and some do four inputs a second: a
+      # pull request starts from the seeds.
+      - name: Restore the corpus
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-
+      - name: Write the seeds
+        run: cargo test --locked -p kmipkit-server-core --test fuzz_seeds -- --ignored
+      # cargo-fuzz has no --locked: this fails if fuzz/Cargo.lock is not up
+      # to date, so that what follows builds what it says.
+      - name: The dependencies are those of Cargo.lock
+        working-directory: fuzz
+        run: cargo "+$NIGHTLY" fetch --locked
+      - name: Build the fuzzers
+        working-directory: fuzz
+        run: cargo "+$NIGHTLY" fuzz build
+      - name: Fuzz
+        working-directory: fuzz
+        run: |
+          # Apart from the loop, which would do nothing, and pass, without it.
+          targets="$(cargo "+$NIGHTLY" fuzz list)"
+          [ -n "$targets" ] || { echo "::error::cargo fuzz list names no fuzzer"; exit 1; }
+          failed=0
+          for target in $targets; do
+            echo "::group::$target"
+            # shellcheck disable=SC2086 # the limits are several words
+            cargo "+$NIGHTLY" fuzz run "$target" -- \
+              -max_total_time="$SECONDS_EACH" $LIMITS -print_final_stats=1 || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: Minimize the corpus
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        working-directory: fuzz
+        run: |
+          for target in $(cargo "+$NIGHTLY" fuzz list); do
+            if [ -d "corpus/$target" ]; then
+              echo "::group::$target: $(find "corpus/$target" -type f | wc -l) inputs"
+              # shellcheck disable=SC2086 # the limits are several words
+              cargo "+$NIGHTLY" fuzz cmin "$target" -- $LIMITS \
+                || echo "::warning::$target: the corpus could not be minimized; kept whole"
+              echo "$(find "corpus/$target" -type f | wc -l) inputs left"
+              echo "::endgroup::"
+            fi
+          done
+      # Failed or not: what was found before a crash is still worth keeping.
+      - name: Save the corpus
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Keep what made a fuzzer fail
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore
+      - name: The log of PostgreSQL
+        if: failure()
+        run: docker logs kmipkit-server-test-postgres 2>&1 | tail -200
