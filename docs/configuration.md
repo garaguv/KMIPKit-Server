@@ -130,6 +130,9 @@ plugin:
   # process:
   #   socket: /run/kmipkit-acme/plugin.sock
   #   user_id: 990
+  # libraries_sha256: [9f2c...]
+  # max_message_bytes: 16777216
+  # max_concurrent: 64
   timeout_seconds: 30
   settings:
     master_keys:
@@ -473,6 +476,7 @@ block is required.
 | `process` | none | Where the plugin is, if it runs in a process of its own. [See below](#a-plugin-in-another-process) |
 | `timeout_seconds` | 30 | How long one call to the plugin may take, its wait for a place among the calls of the others included. From 1 to 86400. A call that finds no place in nine tenths of that time is answered *Server Limit Exceeded* |
 | `settings` | none | The settings of the plugin, which are its own: the server passes them on and the plugin checks them. Those of `software` are in [`plugin-software.md`](plugin-software.md), "Settings", and those of `kmip` in [`plugin-kmip.md`](plugin-kmip.md#settings) |
+| `libraries_sha256`, `max_message_bytes`, `max_concurrent` | [below](#how-far-the-server-goes-with-it) | How far the server goes with a plugin in a process of its own. An error with any other |
 
 - **The settings are written in YAML and reach the plugin as JSON.** A
   value without quotes is a whole number if it reads as one, `true` or
@@ -535,6 +539,7 @@ backend in use.
 | The socket | Of `user_id`, and nothing for others: `chmod 660`, or `600` |
 | The process that listens | Of `user_id`: the kernel says it, not the process |
 | The greeting | A version of the contract that both speak, and the `name` |
+| The libraries it says it has loaded | Those of `libraries_sha256`, [if it is written](#how-far-the-server-goes-with-it) |
 
 So the user of the server must be in the group of the folder and of the
 socket. The two can be the same user only in a laboratory: nothing keeps
@@ -543,6 +548,38 @@ one from the other then, and the log warns of it.
 The server does not start the plugin: the system does. Only a lab may be
 told the `program` of one
 ([`installation.md`](installation.md#a-plugin-the-lab-starts)).
+
+#### How far the server goes with it
+
+In the block `plugin`, beside `process`:
+
+| Setting | Default | What it is |
+|---|---|---|
+| `libraries_sha256` | none: nobody checks | A list with the SHA-256 of each library of others the plugin may load, such as the PKCS#11 library of a vendor: 64 hexadecimal digits each, with or without `:` |
+| `max_message_bytes` | 16777216 (16 MiB) | The most data of one call, though the plugin says it takes more. From 1 to 1073741824. A client that asks for more gets *Server Limit Exceeded*. An answer that has more is refused, that call fails, and the log says the two sizes |
+| `max_concurrent` | 64 | The most calls at once, though the plugin says it takes more. From 1 to 1024. The others wait |
+
+- **`libraries_sha256` stops a mistake, and not an attacker.** The plugin says
+  which libraries it has loaded, each time the server connects.
+  - *It stops* an update of the library that nobody approved. The server does not
+    start, or does not use the plugin that came back, and names the file and its
+    SHA-256.
+  - *It does not stop* a plugin that lies, nor a library the plugin does not
+    declare, nor another version of the plugin itself. For its files, use the
+    permissions of the machine and the signatures of its packages
+    ([decision 0073](decisions/0073-how-far-the-server-goes-with-a-plugin.md)).
+  - *It comes late for the PIN.* A plugin says what it has loaded once it is open,
+    so the library had the `settings` by then. The server closes it at once.
+  - A plugin that loads none, such as `software`, is refused with this setting.
+- **To know what to write**, start the server without it: the log has each file
+  with its SHA-256. Compare it with what the vendor gives, or with `sha256sum` of
+  the file you installed. Before an update, write the new one beside the old one.
+- **The two limits together bound the memory** the answers of the plugin take:
+  `max_concurrent` times `max_message_bytes` and 4 MiB more, which is 1.3 GiB
+  with the defaults, if every answer is as large as it can be. While an answer is
+  read it takes up to three times its size. On a small machine, lower them: with
+  clients that send 1 MiB at most, 4 MiB is plenty.
+- The log warns when the plugin says more than either.
 
 **When the plugin is down:**
 
@@ -553,6 +590,7 @@ told the `program` of one
 | A creation or a destruction was under way | The client is told that nobody knows. The journal finds out when the plugin is back, before anything new is sent to it ([`journal.md`](journal.md#a-plugin-in-another-process-that-falls)) |
 | A use of a key in several requests was half way | It is lost: *Invalid Correlation Value*, and the client begins again |
 | The plugin comes back | The server connects by itself, some seconds later. It waits longer after each attempt that fails, up to 30 seconds |
+| It comes back with a library that is not in `libraries_sha256` | It is not used, and the log says which. It is asked again until it has one that is |
 | It comes back with another name, or able to do other things than before | It is not used, and the log says it. Start the server again |
 | It refuses its settings when it comes back | It is not asked again until the server starts again: a wrong PIN tried many times locks a token. Also if it takes longer to refuse them than the server waits |
 | It takes long to open when it comes back | The backend is down until it opens. It is not asked a second time meanwhile |

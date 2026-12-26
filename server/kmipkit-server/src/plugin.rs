@@ -10,8 +10,15 @@ use kmipkit::Secret;
 use kmipkit_plugin::{Backend, Config, Plugin};
 use kmipkit_plugin_kmip::BridgePlugin;
 use kmipkit_plugin_software::{Settings, SoftwarePlugin};
-use kmipkit_server_grpc::{PluginProcess, Socket};
+use kmipkit_server_grpc::{Limits, PluginProcess, Socket};
 use serde_json::Value;
+
+/// A plugin in a process of its own: where it is, and how far the server
+/// goes with it.
+pub struct Process {
+    pub socket: Socket,
+    pub limits: Limits,
+}
 
 /// The names `plugin.name` may be, of a plugin of this program.
 const NAMES: &str = "software, kmip";
@@ -80,11 +87,11 @@ pub fn settings_of_a_process(settings: &Value) -> Secret<String> {
 /// its own is there, is of the user it must be and has been greeted.
 pub fn find(
     name: &str,
-    process: Option<&Socket>,
+    process: Option<&Process>,
     timeout: Duration,
 ) -> Result<Box<dyn Plugin>, String> {
     let plugin: Box<dyn Plugin> = match (process, name) {
-        (Some(socket), _) => {
+        (Some(Process { socket, limits }), _) => {
             if socket.is_of_this_user() {
                 log::warn!(
                     "the plugin runs as the user of the server, so nothing keeps one from the \
@@ -92,7 +99,8 @@ pub fn find(
                 );
             }
             let found = PluginProcess::find(socket.clone(), timeout);
-            Box::new(found.map_err(|error| error.to_string())?)
+            let found = found.map_err(|error| error.to_string())?;
+            Box::new(found.with_limits(limits.clone()))
         }
         (None, "software") => Box::new(SoftwarePlugin),
         (None, "kmip") => Box::new(BridgePlugin),

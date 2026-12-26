@@ -60,7 +60,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// again. `health` does not wait for it: it asks later what became of it.
 const OPENING: Duration = Duration::from_secs(3600);
 
-/// How long closing the backend may take when the server stops.
+/// How long closing the backend may take, when the server stops or refuses
+/// the plugin.
 const CLOSING: Duration = Duration::from_secs(2);
 
 /// A call of the service.
@@ -110,7 +111,8 @@ pub(crate) struct Remote {
     /// The name the plugin gave when it was found.
     name: String,
     config: Config,
-    /// What the backend said when it was first opened, and must say again.
+    /// What the backend said when it was first opened, cut to the limits of
+    /// the server, and must say again.
     capabilities: Capabilities,
     link: Mutex<Link>,
 }
@@ -397,7 +399,7 @@ fn connect(
     ))?;
     let deadline = until.min(Instant::now() + end.timeout);
     let request = Ok(proto::CapabilitiesRequest {});
-    let capabilities = whole(call(
+    let mut capabilities = whole(call(
         end,
         &connection,
         &CAPABILITIES,
@@ -414,7 +416,31 @@ fn connect(
         info.vendor,
         end.socket.user()
     );
+    if let Err(refused) = end.limits.approve(&capabilities.loaded) {
+        // It is open, and a token may have taken its PIN.
+        close(end, &connection);
+        return Err(refused);
+    }
+    end.limits.cut(&mut capabilities);
     Ok((connection, capabilities))
+}
+
+/// Closes the backend, on a connection that is not used any more.
+fn close(end: &End, connection: &Connection) {
+    let deadline = Instant::now() + CLOSING.min(end.timeout);
+    let request = Ok(proto::CloseRequest {});
+    let closed = whole(call(
+        end,
+        connection,
+        &CLOSE,
+        0,
+        deadline,
+        request,
+        |_: proto::CloseReply| Ok(Ok(())),
+    ));
+    if let Err(error) = closed {
+        log::warn!("the plugin did not say that its backend is closed: {error}");
+    }
 }
 
 /// What a call was answered, or why not. The first error is that of a
@@ -483,8 +509,9 @@ fn printable(error: BackendError) -> BackendError {
     BackendError::new(error.kind, line(&error.detail))
 }
 
-/// Whether a backend that was opened again can do what it could. The
-/// libraries it has loaded may be newer.
+/// Whether a backend that was opened again can do what it could, as far as
+/// the server goes. The libraries it has loaded may be newer: whether they
+/// are approved, `connect` has looked.
 fn same(before: &Capabilities, now: &Capabilities) -> bool {
     let mut now = now.clone();
     now.loaded.clone_from(&before.loaded);
@@ -747,22 +774,8 @@ impl Backend for Remote {
 
 impl Drop for Remote {
     fn drop(&mut self) {
-        let Ok(connection) = self.connection() else {
-            return;
-        };
-        let deadline = Instant::now() + CLOSING.min(self.end.timeout);
-        let request = Ok(proto::CloseRequest {});
-        let closed = whole(call(
-            &self.end,
-            &connection,
-            &CLOSE,
-            0,
-            deadline,
-            request,
-            |_: proto::CloseReply| Ok(Ok(())),
-        ));
-        if let Err(error) = closed {
-            log::warn!("the plugin did not say that its backend is closed: {error}");
+        if let Ok(connection) = self.connection() {
+            close(&self.end, &connection);
         }
     }
 }

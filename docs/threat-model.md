@@ -141,6 +141,8 @@ A backup, a replica, a disk that was thrown away.
 |---|---|---|
 | Reading the memory and the files of the server, if its user is another: the kernel says who it is each time the server connects, and the log warns if it is the same | [`socket.rs`](../server/kmipkit-server-grpc/src/socket.rs) | `a_process_of_another_user_is_not_the_plugin` |
 | Stopping the server: a call that hangs is cut, and an answer that is too large or has no sense is an error | [`channel.rs`](../server/kmipkit-server-grpc/src/channel.rs), [`checked.rs`](../contract/kmipkit-plugin/src/checked.rs) | `a_plugin_that_hangs_is_cut_at_the_deadline`, `an_answer_that_is_not_one_is_not_believed`, `an_answer_too_large_is_an_internal_error` |
+| Taking the memory of the server by saying that its messages are very large, or that it takes very many calls: the server has [limits of its own](configuration.md#how-far-the-server-goes-with-it) | [`lib.rs`](../server/kmipkit-server-grpc/src/lib.rs) | `a_plugin_that_says_it_is_very_large_is_cut_to_the_limit_of_the_server` |
+| A library of a vendor that was updated and nobody approved, **if there is a `plugin.libraries_sha256`** and the plugin says the truth | The same | `a_library_nobody_approved_is_not_used` |
 | Writing in the audit trail or to a client what it wants to say: its words go to the log and to the status, in one line | [`journal.rs`](../server/kmipkit-server-core/src/core/journal.rs) | `what_a_backend_says_is_not_in_the_audit_trail` |
 
 **What is not stopped:**
@@ -149,11 +151,14 @@ A backup, a replica, a disk that was thrown away.
   write. The unit of systemd takes the network from it: keep it so.
 - **It can lie.** It can make weak keys, give back data it did not encrypt, or say
   that it destroyed a key. The server checks the form, and not the truth.
-- **It can say that its messages are very large**, up to 2 GiB, and take that memory
-  from the server.
 - **The server does not check which program it is**: it knows the user of the
   process and the name it says. Who can replace the file of the plugin is the
-  plugin.
+  plugin. Linux does not let the server look at the program of another user
+  ([decision 0073](decisions/0073-how-far-the-server-goes-with-a-plugin.md)).
+- **It can lie about the libraries it has loaded**, or leave one out. And one that
+  is refused for its library has had its settings by then, the PIN among them.
+- **It can take as much memory as the limits let it**: 1.3 GiB with the defaults, and
+  up to three times that for a moment.
 - **A plugin inside the server**, as the software plugin is unless you say
   otherwise, shares its memory: nothing here protects from it. If it hangs, it is not
   cut: it keeps one of the places for calls.
