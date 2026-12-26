@@ -261,7 +261,7 @@ scripts/test-postgres.sh stop
 PostgreSQL 18.7, pinned by its digest, in a container named
 `kmipkit-server-test-postgres`:
 
-- it listens on `127.0.0.1`, port 55432 (another with
+- it listens on `127.0.0.1`, port 15432 (another with
   `KMIPKIT_SERVER_TEST_POSTGRES_PORT`);
 - its password is made for the run, and is in the variable;
 - it has 512 MiB of memory at most;
