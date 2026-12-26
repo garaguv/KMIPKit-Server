@@ -256,9 +256,9 @@ pub fn verify(file: &Path, sent: &[&str]) -> ExitCode {
 
 /// What was found in the files.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Compared {
-    first: u64,
-    last: u64,
+pub struct Compared {
+    pub first: u64,
+    pub last: u64,
     /// Lines that are not of the audit trail: those of a log it shares its
     /// place with, or one that was cut half way.
     others: u64,
@@ -266,11 +266,13 @@ struct Compared {
 
 /// Compares the lines of the files, from the oldest to the newest, with
 /// those of the catalogue. A line may be there twice, and none may be left
-/// out between two.
-fn compare(store: &dyn Store, files: &[&str]) -> Result<Compared, Unverified> {
+/// out between two. For the fuzzer of `fuzz/` too.
+pub fn compare(store: &dyn Store, files: &[&str]) -> Result<Compared, Unverified> {
     let mut found = Compared::default();
-    // Lines whose places follow each other.
+    // Lines whose places follow each other, and how long they are together:
+    // whoever wrote the file may have made each as long as it can be.
     let mut piece: Vec<(u64, Value)> = Vec::new();
+    let mut held = 0;
     for path in files {
         let unread = |error| Unverified::Unread(format!("{path}: {error}"));
         let mut file = BufReader::new(File::open(path).map_err(unread)?);
@@ -280,12 +282,23 @@ fn compare(store: &dyn Store, files: &[&str]) -> Result<Compared, Unverified> {
             if some.read_until(b'\n', &mut line).map_err(unread)? == 0 {
                 break;
             }
+            let length = line.len();
             let line = serde_json::from_slice::<Value>(&line).ok();
             let place = line.as_ref().and_then(|line| line["place"].as_u64());
             let (Some(line), Some(place)) = (line, place.filter(|&place| place > 0)) else {
                 found.others += 1;
                 continue;
             };
+            // What is sent again was sent before, so nothing is older than
+            // the first: what is between the two may be missing.
+            if place < found.first {
+                let why = format!(
+                    "line {place} comes after line {}: name the files from the oldest to the \
+                     newest",
+                    found.first
+                );
+                return Err(Unverified::Unread(why));
+            }
             if found.last > 0 && place > found.last + 1 {
                 let why = format!(
                     "line {} is not in the files, and {place} is",
@@ -294,15 +307,16 @@ fn compare(store: &dyn Store, files: &[&str]) -> Result<Compared, Unverified> {
                 return Err(Unverified::Broken(why));
             }
             let follows = piece.last().is_some_and(|(last, _)| last + 1 == place);
-            if !follows || piece.len() == PIECE as usize {
+            held += length;
+            if !follows || piece.len() == PIECE as usize || held > LONGEST as usize {
                 same(store, &mut piece)?;
+                held = length;
             }
             piece.push((place, line));
             found.last = found.last.max(place);
-            found.first = match found.first {
-                0 => place,
-                first => first.min(place),
-            };
+            if found.first == 0 {
+                found.first = place;
+            }
         }
     }
     same(store, &mut piece)?;
@@ -545,6 +559,49 @@ mod tests {
     }
 
     /// More lines than one piece has, in the catalogue and in the file.
+    /// Found by the fuzzer: the last line of a file and then its first were
+    /// said to fit, whatever was missing between them.
+    #[test]
+    fn a_line_that_is_missing_is_found_whatever_the_order() {
+        let lab = Lab::new();
+        lab.send(4);
+        let sent = std::fs::read_to_string(lab.path("audit")).unwrap();
+        let lines: Vec<_> = sent.lines().collect();
+        std::fs::write(lab.path("newest"), lines[3]).unwrap();
+        std::fs::write(lab.path("oldest"), lines[0]).unwrap();
+        let why = match lab.compare(&["newest", "oldest"]) {
+            Err(Unverified::Unread(why)) => why,
+            other => panic!("it was not found: {other:?}"),
+        };
+        assert!(why.starts_with("line 1 comes after line 4"), "{why}");
+        assert_eq!(
+            lab.broken(&["oldest", "newest"]),
+            "line 2 is not in the files, and 4 is"
+        );
+    }
+
+    /// A thousand lines, each as long as a line may be, would be gigabytes
+    /// once they are read: the first are compared before there are more.
+    #[test]
+    fn long_lines_are_compared_before_there_are_many() {
+        let lab = Lab::new();
+        lab.send(4);
+        let sent = std::fs::read_to_string(lab.path("audit")).unwrap();
+        let long = format!("{{\"more\":\"{}\",", "x".repeat(LONGEST as usize * 2 / 3));
+        let mut lines: Vec<_> = sent
+            .lines()
+            .map(|line| line.replacen('{', &long, 1))
+            .collect();
+        // Said of the whole file, once it was all in memory.
+        lines.remove(2);
+        std::fs::write(lab.path("audit"), lines.join("\n")).unwrap();
+        let why = lab.broken(&["audit"]);
+        assert!(
+            why.starts_with("line 1 is not the one that was sent out"),
+            "{why}"
+        );
+    }
+
     #[test]
     fn a_long_trail_is_read_in_pieces() {
         let lab = Lab::new();

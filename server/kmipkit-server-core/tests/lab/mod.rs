@@ -535,10 +535,9 @@ impl Lab {
         self.core.pass();
     }
 
-    /// The end of every test: the catalogue and the backend are back, the
-    /// task has all the passes and the time it wants, and then no row is
-    /// open and the keys of the backend are those of the objects.
-    pub fn settled(&self) {
+    /// The catalogue and the backend are back, the task has all the passes
+    /// and the time it wants, and then no row is open.
+    pub fn ended(&self) {
         self.store.fail_at(0);
         self.store.away(false);
         for _ in 0..4 {
@@ -550,6 +549,12 @@ impl Lab {
             "{:?}",
             self.rows()
         );
+    }
+
+    /// The end of every test: no row is open, and the keys of the backend
+    /// are those of the objects.
+    pub fn settled(&self) {
+        self.ended();
         let mut of_objects: Vec<_> = self
             .objects()
             .into_iter()

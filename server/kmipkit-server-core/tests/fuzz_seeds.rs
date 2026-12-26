@@ -1,0 +1,184 @@
+//! What the fuzzers start from (`fuzz/README.md`): the requests, the
+//! messages of a plugin and the files that are right, written in the form
+//! each fuzzer reads into `fuzz/corpus`, which is not committed.
+//!
+//! ```bash
+//! cargo test -p kmipkit-server-core --test fuzz_seeds -- --ignored
+//! ```
+
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
+
+use kmipkit::spec::BatchErrorContinuationOption;
+use kmipkit_server_grpc::testing::Served;
+use kmipkit_server_grpc::{PluginProcess, Socket};
+
+mod lab;
+use lab::asks::{ASKS, each_text, slot_name, slots};
+use lab::*;
+
+struct Corpus(PathBuf, usize);
+
+impl Corpus {
+    fn of(fuzzer: &str) -> Corpus {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus");
+        let folder = folder.join(fuzzer);
+        std::fs::create_dir_all(&folder).unwrap();
+        Corpus(folder, 0)
+    }
+
+    fn add(&mut self, seed: &[u8]) {
+        self.1 += 1;
+        std::fs::write(self.0.join(format!("seed-{:03}", self.1)), seed).unwrap();
+    }
+}
+
+/// KMIP 3.0 has a value for "the object the batch left", and no field that is
+/// missing: what is named `LEFT` is written so.
+fn left_by_the_batch(item: &mut ttlv::Ttlv) {
+    match &mut item.value {
+        ttlv::Value::Structure(items) => items.iter_mut().for_each(left_by_the_batch),
+        ttlv::Value::TextString(text) | ttlv::Value::Identifier(text) if text == LEFT => {
+            let placeholder = kmipkit::spec::UniqueIdentifier::IdPlaceholder;
+            let placeholder = Identifier::Placeholder(placeholder.into());
+            *item = placeholder
+                .encode(Tag::UniqueIdentifier, Version::V3_0)
+                .unwrap();
+        }
+        _ => {}
+    }
+}
+
+const LEFT: &str = "left by the batch";
+
+/// A request as the fuzzer `request` reads it: with nothing cut, and the
+/// objects of the lab by the number of the slot that is like each.
+fn request(lab: &Lab, slots: &[String; 4], request: &RequestMessage) -> Vec<u8> {
+    let like = |id: &String| {
+        let stored = lab.stored(id);
+        (stored.object_type, stored.state)
+    };
+    let objects = lab.objects();
+    let mut message = request.encode().unwrap();
+    each_text(&mut message, &|text| {
+        if objects.iter().any(|(id, ..)| id == text) {
+            let slot = slots.iter().position(|slot| like(slot) == like(text));
+            // A public key that is not in use is of the slot that has one.
+            *text = slot_name(slot.unwrap_or(3));
+        }
+    });
+    left_by_the_batch(&mut message);
+    [&[0, 0][..], &ttlv::encode(&message).unwrap()].concat()
+}
+
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
+fn requests() {
+    let lab = Lab::keeping();
+    let slots = slots(&lab);
+    let mut corpus = Corpus::of("request");
+    for version in Version::ALL {
+        for ask in ASKS {
+            if ask.operation == Operation::Obliterate && version != Version::V3_0 {
+                continue;
+            }
+            let one = RequestMessage::new(version, vec![(ask.item)(&lab, version)]);
+            corpus.add(&request(&lab, &slots, &one));
+        }
+        // A whole life in one batch, and one that is undone.
+        let id = (version == Version::V3_0).then_some(LEFT);
+        let text = || Attribute::Description("a text".to_owned());
+        let life = || {
+            let items = vec![
+                create_item(version),
+                activate_item(version, id),
+                get_attributes_item(version, id, &[]),
+                Change::Set(text()).item(version, id),
+                destroy_item(version, id),
+            ];
+            // The number of each item is of KMIP 2.x alone.
+            match version {
+                Version::V3_0 => RequestMessage::new(version, items),
+                _ => batch(version, items),
+            }
+        };
+        corpus.add(&request(&lab, &slots, &life()));
+        let mut undone = life();
+        undone.header.batch_error_continuation_option =
+            Some(BatchErrorContinuationOption::Undo.into());
+        corpus.add(&request(&lab, &slots, &undone));
+    }
+}
+
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
+fn messages_of_a_plugin() {
+    let folder = PathBuf::from(format!("/tmp/kmipkit-seeds-{}", std::process::id()));
+    let mut private = std::fs::DirBuilder::new();
+    private.mode(0o700).create(&folder).unwrap();
+    let fake = Arc::new(FakePlugin::new());
+    let served = Served::new(fake.clone(), &folder.join("plugin.sock")).unwrap();
+    let user = std::fs::metadata(&folder).unwrap().uid();
+    let socket = Socket::new(folder.join("plugin.sock"), user).unwrap();
+    let plugin = PluginProcess::find(socket, Duration::from_secs(5)).unwrap();
+    let lab = Lab::reaching(fake, &plugin, Settings::default(), None);
+
+    let (mut messages, mut answers) = (Corpus::of("plugin_messages"), Corpus::of("plugin_answers"));
+    let mut seen = Vec::new();
+    let mut add = |ask: Option<usize>| {
+        for (name, request, reply) in served.exchanges() {
+            let call = asks::CALLS.iter().position(|call| *call == name).unwrap() as u8;
+            if !seen.contains(&call) {
+                seen.push(call);
+                messages.add(&[&[call, 0][..], &request].concat());
+                messages.add(&[&[call, 1][..], &reply].concat());
+            }
+            if let Some(ask) = ask {
+                answers.add(&[&[ask as u8, call][..], &reply].concat());
+            }
+        }
+    };
+    add(None);
+    for (number, ask) in ASKS.iter().enumerate() {
+        let version = asks::version(ask);
+        let item = (ask.item)(&lab, version);
+        add(None);
+        lab.one("lab", version, item).unwrap();
+        add(Some(number));
+    }
+    // The calls the task makes.
+    lab.store.fail_at(7);
+    lab.cuts
+        .next("destroy_key", Cut::Refused(ErrorKind::Unavailable));
+    lab.create().unwrap_err();
+    lab.settled();
+    add(Some(0));
+    drop(lab);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
+fn files() {
+    let mut corpus = Corpus::of("config");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    corpus.add(&std::fs::read(root.join("deploy/lab.yaml")).unwrap());
+    // Every example of the page of the settings.
+    let page = std::fs::read_to_string(root.join("docs/configuration.md")).unwrap();
+    for example in page.split("```yaml\n").skip(1) {
+        corpus.add(example.split("```").next().unwrap().as_bytes());
+    }
+
+    // `<1` and `>1` are the two halves of the first line that was sent.
+    let mut corpus = Corpus::of("audit_lines");
+    for lines in [
+        "<1>1\n<2>2\n<3>3\n",
+        "<2>2\n<3>3\n<4>4\n<3>3\n<4>4\n<5>5\n",
+        "of a log\n<1>1\n{\"place\":0}\n<2\n<2>2",
+        "<1>1\n<3>3\n",
+        "<1>2\n",
+        "{\"place\":1,\"version\":1}\n",
+    ] {
+        corpus.add(lines.as_bytes());
+    }
+}

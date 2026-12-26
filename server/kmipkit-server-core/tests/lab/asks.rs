@@ -20,6 +20,14 @@ pub struct Ask {
     pub item: fn(&Lab, Version) -> RequestBatchItem,
 }
 
+/// The version an operation is asked in.
+pub fn version(ask: &Ask) -> Version {
+    match ask.operation {
+        Operation::Obliterate => Version::V3_0,
+        _ => Version::V2_1,
+    }
+}
+
 const DATA: &[u8] = b"sixteen bytes...";
 
 fn named(id: &str) -> Option<Identifier> {
@@ -299,3 +307,57 @@ pub const ASKS: &[Ask] = &[
         RequestBatchItem::new(Operation::MacVerify, request.encode(v).unwrap())
     }),
 ];
+
+// --- For the fuzzers -------------------------------------------------------------
+
+/// The objects a request of the fuzzers may name: a key, a key in use, and
+/// the two of a pair in use.
+pub fn slots(lab: &Lab) -> [String; 4] {
+    let (private, public) = pair(lab);
+    [key(lab), active(lab), private, public]
+}
+
+/// How a request names the slot number `slot`, whose identifier is another
+/// in each run.
+pub fn slot_name(slot: usize) -> String {
+    format!("@{slot}")
+}
+
+/// The calls to a plugin, as the messages name them. A fuzzer names one by
+/// its place here.
+pub const CALLS: [&str; 22] = [
+    "Greet",
+    "Open",
+    "Close",
+    "Capabilities",
+    "Health",
+    "DescribeKey",
+    "DestroyKey",
+    "CreateKey",
+    "ImportKey",
+    "ExportKey",
+    "SetState",
+    "SetAttributes",
+    "Crypt",
+    "CreateKeyPair",
+    "Sign",
+    "Verify",
+    "Mac",
+    "VerifyMac",
+    "Random",
+    "ListKeys",
+    "FindKey",
+    "RefreshRef",
+];
+
+/// Every text of a message.
+pub fn each_text(item: &mut ttlv::Ttlv, change: &impl Fn(&mut String)) {
+    match &mut item.value {
+        ttlv::Value::Structure(items) => items.iter_mut().for_each(|item| each_text(item, change)),
+        ttlv::Value::TextString(text)
+        | ttlv::Value::Identifier(text)
+        | ttlv::Value::Reference(text)
+        | ttlv::Value::NameReference(text) => change(text),
+        _ => {}
+    }
+}

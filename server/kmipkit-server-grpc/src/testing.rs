@@ -48,6 +48,10 @@ pub enum Fault {
     Status,
 }
 
+/// A call that was made: its name, and the messages of its request and of
+/// its answer.
+pub type Exchange = (String, Vec<u8>, Vec<u8>);
+
 /// A plugin at a socket, in this process, until it is dropped.
 pub struct Served {
     state: Arc<State>,
@@ -60,6 +64,7 @@ struct State {
     backend: Mutex<Option<Arc<dyn Backend>>>,
     faults: Mutex<Vec<(&'static str, Fault)>>,
     calls: Mutex<Vec<String>>,
+    exchanges: Mutex<Vec<Exchange>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -76,6 +81,7 @@ impl Served {
             backend: Mutex::default(),
             faults: Mutex::default(),
             calls: Mutex::default(),
+            exchanges: Mutex::default(),
         });
         match std::fs::remove_file(socket) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
@@ -105,10 +111,22 @@ impl Served {
         lock(&self.state.faults).push((call, fault));
     }
 
+    /// Forgets how it was to be wrong in calls that nobody made.
+    pub fn forget(&self) {
+        lock(&self.state.faults).clear();
+    }
+
     /// The names of the calls that arrived, in their order, and forgets
     /// them.
     pub fn calls(&self) -> Vec<String> {
+        self.exchanges();
         std::mem::take(&mut lock(&self.state.calls))
+    }
+
+    /// The calls the plugin did, with what it read and wrote, and forgets
+    /// them.
+    pub fn exchanges(&self) -> Vec<Exchange> {
+        std::mem::take(&mut lock(&self.state.exchanges))
     }
 }
 
@@ -166,7 +184,13 @@ async fn answer(
         Some(Fault::Late(time)) => tokio::time::sleep(time).await,
         _ => {}
     }
-    let done = tokio::task::spawn_blocking(move || perform(&state, &name, &body[5..])).await;
+    let done = tokio::task::spawn_blocking(move || {
+        let reply = perform(&state, &name, &body[5..]);
+        let exchange = (name, body[5..].to_vec(), reply.clone());
+        lock(&state.exchanges).push(exchange);
+        reply
+    });
+    let done = done.await;
     let message = match (done, fault) {
         (_, Some(Fault::Cuts)) => {
             if let Some(connection) = cut.get() {

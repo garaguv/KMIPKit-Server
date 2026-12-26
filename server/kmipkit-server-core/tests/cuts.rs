@@ -10,7 +10,7 @@
 //! `docs/journal.md` and in the tests it names.
 
 mod lab;
-use lab::asks::{ASKS, Ask};
+use lab::asks::{ASKS, Ask, version};
 use lab::*;
 
 /// The kinds of row there are, and the test that cuts each.
@@ -25,14 +25,6 @@ struct Steps {
     writes: u64,
     /// The calls it made to the backend.
     calls: Vec<&'static str>,
-}
-
-/// The version an operation is asked in.
-fn version(ask: &Ask) -> Version {
-    match ask.operation {
-        Operation::Obliterate => Version::V3_0,
-        _ => Version::V2_1,
-    }
 }
 
 /// What there is of the objects that are not in `old`, in the catalogue and
