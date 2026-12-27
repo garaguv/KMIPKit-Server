@@ -1883,7 +1883,12 @@ components:
         - type: object
           required: [kind, cases]
           properties:
-            kind: { type: string, const: cases, description: "What it is depends on other settings." }
+            kind:
+              type: string
+              const: cases
+              description: >-
+                What it is depends on other settings. Whether it is required, and the rest, is what the setting of
+                the case says.
             cases:
               type: array
               description: The first one whose `when` holds. That of the last is empty, and always holds.

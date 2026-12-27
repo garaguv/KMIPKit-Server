@@ -2439,7 +2439,7 @@
           "warning": "Who can change the configuration can give itself any permission.",
           "required": false,
           "default": false,
-          "takes_effect": "restart",
+          "takes_effect": "read_again",
           "page": "docs/configuration.md#console-the-web-console"
         }
       ]
