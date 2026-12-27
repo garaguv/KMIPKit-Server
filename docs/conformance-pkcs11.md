@@ -14,8 +14,10 @@ no HSM**: what another token does depends on its mechanisms
 [`conformance.md`](conformance.md).
 
 **Passing the cases is not claiming the profiles.** The profiles ask for
-more than their mandatory cases try, and the server does not do all of it
-yet. *Query* announces no profile.
+more than their mandatory cases try, the TLS among it. *Query* announces a
+profile only when the server fulfils it as it is configured
+([how](configuration.md#the-profiles-of-kmip)); the one played here announces
+none.
 
 ## The OASIS test cases
 
@@ -249,10 +251,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 629 | 227 | 0 | 319 | 1 | 17 | 65 | 0 |
-| 2.1 TTLV/TLS | 629 | 231 | 0 | 343 | 1 | 17 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 223 | 0 | 370 | 1 | 26 | 9 | 0 |
-| **Total** | 1887 | 681 | 0 | 1032 | 3 | 60 | 111 | 0 |
+| 2.0 TTLV/TLS | 629 | 232 | 0 | 318 | 1 | 13 | 65 | 0 |
+| 2.1 TTLV/TLS | 629 | 236 | 0 | 342 | 1 | 13 | 37 | 0 |
+| 3.0 TTLV/TLS | 629 | 228 | 0 | 369 | 1 | 22 | 9 | 0 |
+| **Total** | 1887 | 696 | 0 | 1029 | 3 | 48 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -281,7 +283,6 @@ says of each what it expected; run it to read it.
 | Never Extractable / set by the server: Never Extractable after Create (AES-256) | 2.0, 2.1, 3.0 |
 | Profile Information / returned by Query Profiles | 2.0, 2.1, 3.0 |
 | Quantum Safe: AES-128 for 13 years is refused (QS-M-2) / Protection Level High, Protection Period 409968000 seconds, Quantum Safe true | 2.0, 2.1, 3.0 |
-| RNG Parameters / returned by Query RNGs | 2.0, 2.1, 3.0 |
 | RSA Public Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
 | Revoke / Cessation of Operation | 3.0 |
 | Sign Counter / goes up with each Sign | 3.0 |
@@ -289,9 +290,6 @@ says of each what it expected; run it to read it.
 | State / set by the server: State after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
 | Validation Information / returned by Query Validations | 2.0, 2.1, 3.0 |
 | Wrapped for a cloud (RSA-OAEP, then RFC 5649) / a private key, PKCS#8; unwrap with OpenSSL | 2.0, 2.1, 3.0 |
-| X.509 Certificate Identifier / set by the server: X.509 Certificate Identifier after Register (Certificate, X.509, self-signed here) | 2.0, 2.1, 3.0 |
-| X.509 Certificate Issuer / set by the server: X.509 Certificate Issuer after Register (Certificate, X.509, self-signed here) | 2.0, 2.1, 3.0 |
-| X.509 Certificate Subject / set by the server: X.509 Certificate Subject after Register (Certificate, X.509, self-signed here) | 2.0, 2.1, 3.0 |
 
 ## To run it again
 
