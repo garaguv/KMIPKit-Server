@@ -50,7 +50,9 @@ how to find what exists before something is written twice. It is only in the dev
 So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
 component or of another screen. What it lacks is added to `src/ui/`, for every screen.
 
-`test/` has what the tests share (`#test`), and `scripts/` the checks and the server of the examples.
+`test/` has what the tests share (`#test`), `scripts/` the checks and the server of the examples, and
+[`api/`](api/README.md) the contract with the server: a change of the API begins there, and
+`npm run api:types` brings it here.
 
 ## The vocabulary of the components
 

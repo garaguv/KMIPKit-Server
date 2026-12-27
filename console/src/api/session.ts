@@ -1,31 +1,12 @@
 import { type QueryClient, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createContext, use } from "react";
 
-import type { Sentence } from "#lib/sentence";
-
 import { useWatched, watchedKey } from "./queries";
 import { ApiError, request } from "./request";
+import type { components } from "./schema";
 
-/** What the session may do: to look, to change the server, to ask for operations of KMIP. */
-export type May = "look" | "change" | "kmip";
-
-/**
- * Who is here, and what they may do.
- *
- * shortcut: written by hand from what the contract fixed first, until console/api/openapi.yaml is in this
- * branch; then `npm run api:types` writes schema.ts and this is the `Session` of it.
- */
-export interface Session {
-  product: { name: string; version: string; built_on: Sentence };
-  client: { name: string };
-  user: { name: string };
-  /** `change` and `kmip` are there only when the server lets the console do that. There may be more one day. */
-  may: May[];
-  /** What the server says at each start. */
-  notices: Sentence[];
-  /** Seconds that are left: if nothing is asked, and whatever is done. */
-  ends_in: { idle_seconds: number; longest_seconds: number };
-}
+export type Session = components["schemas"]["Session"];
+export type May = Session["may"][number];
 
 /** What the page knows of the session: there is one, or there is none and somebody has to sign in. */
 export type SessionState =

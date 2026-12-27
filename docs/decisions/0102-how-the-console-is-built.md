@@ -5,8 +5,8 @@
 ## Context
 
 The server gets a web console. Who may use it is decision 0100, and what the server answers to
-it is decision 0101. This one is the page: what it is made of, and how it stays one thing when
-many screens are written by different people at the same time.
+it is [decision 0101](0101-the-api-of-the-console.md). This one is the page: what it is made of,
+and how it stays one thing when many screens are written by different people at the same time.
 
 Three things weigh on it. It is a page from which a whole server is operated, so what gets into
 it from outside is a way in. It is inside of the executable, so a package that goes in it goes
