@@ -164,12 +164,16 @@ number is not looked at.
 
 - When it opens, and each time it finds the token again, exactly one token must have
   the label. If two do, it does not open.
-- **What is lost: two groups with the same label are not told apart.** If the library
-  is pointed at another one with that label, the plugin does not say that it is
-  another token: it says that each key is not there. Give each group a label of its
-  own.
-- **The label cannot change**, for the same reason.
+- **The label cannot change**: with another, every reference is of another token.
 - `serial` is not taken with it.
+
+> [!WARNING]
+> **Two groups with the same label are not told apart.** If the library is pointed at
+> another one with that label, each key is not there, and a *Destroy* ends well: **the
+> client is told that the key is destroyed, and it is still in the first group.** With
+> the serial number that *Destroy* fails. Give each group a label of its own. If it
+> ever happened, look at the list of the keys of the first group, and destroy there
+> what the catalogue has as destroyed.
 
 **A catalogue is of one of the two.** If the setting changes with keys made, each
 of them is *General Failure*, and none is said to be gone nor is destroyed. Put it back.

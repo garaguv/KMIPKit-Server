@@ -53,10 +53,11 @@ IV later would have written in memory that is of something else.
    says so.** Several devices may be one token, whose serial number is that of the
    one that answers: when it is replaced, every reference would be of another token.
    With the label, exactly one token must have it each time it is looked for. The
-   price is that two groups with one label are not told apart. A reference says by
-   which of the two it was made (its first byte), and one of the other kind is
-   `Internal`, not `KeyNotFound`: the key may be there, and a *Destroy* must not
-   believe that it is gone.
+   price is that two groups with one label are not told apart: in the wrong one a
+   *Destroy* ends well, and the key stays in the other. A reference says by which of
+   the two it was made (its first byte), and one of the other kind is `Internal`,
+   not `KeyNotFound`: the key may be there, and a *Destroy* must not believe that
+   it is gone.
 
 ## Consequences
 
