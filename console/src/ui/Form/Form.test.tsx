@@ -104,10 +104,27 @@ test("what was found before it was sent is said too, and what is a warning is no
   expect(level).toBeValid();
   rerender(form([found("log_level", "is not one of them")]));
   expect(level).toHaveAccessibleDescription("is not one of them");
+  expect(screen.getByText("1 thing to mend").closest("[tabindex='-1']")).toHaveFocus();
   // The same said again does not take the focus away from who writes.
   level.focus();
   rerender(form([found("log_level", "is not one of them")]));
   expect(level).toHaveFocus();
+});
+
+test("what was found before is not said twice when it is sent, and takes no focus when the page opens", async () => {
+  const refused = Object.assign(new Error("It is not valid."), {
+    problem: { errors: [found("a", "is missing"), found("b", "is missing")] },
+  });
+  render(
+    <Form
+      submitLabel="Save"
+      errors={[found("a", "is missing")]}
+      onSubmit={() => Promise.reject(refused)}
+    />,
+  );
+  expect(document.body).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("2 things to mend")).toBeInTheDocument();
 });
 
 test("what was said of a list is forgotten when its items are others", async () => {

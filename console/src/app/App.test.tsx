@@ -276,7 +276,10 @@ test("a screen that breaks leaves the navigation standing", async () => {
 test("the gallery opens in the development build", async () => {
   serve({ "GET /api/v1/session": { json: session } });
   open("/components");
-  expect(await screen.findByRole("heading", { level: 1, name: "Components" })).toBeInTheDocument();
+  // It is brought when it is asked for, and it is every component.
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Components" }, { timeout: 20_000 }),
+  ).toBeInTheDocument();
   // Some of the examples are whole pages, and the window still has the name of this one.
   expect(screen.getByRole("heading", { level: 2, name: "PlainPage" })).toBeInTheDocument();
   expect(Array.from(document.querySelectorAll("title"), (it) => it.textContent)).toEqual([
@@ -286,4 +289,4 @@ test("the gallery opens in the development build", async () => {
   expect(screen.getAllByRole("heading", { level: 2 }).map((it) => it.textContent)).toEqual([
     "Button",
   ]);
-});
+}, 30_000);

@@ -34,8 +34,12 @@ test("a certificate is read from its text, and it says which one it is", async (
   expect(await screen.findByText(certificate.sha256)).toBeInTheDocument();
   expect(screen.getByText(certificate.serialNumber)).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent(/^\{"kind":"CERTIFICATE","bytes":"30820187/);
-  await userEvent.click(screen.getByRole("button", { name: "Choose another" }));
+  // The box is gone, and the keyboard goes on from what there is.
+  const another = screen.getByRole("button", { name: "Choose another" });
+  expect(another).toHaveFocus();
+  await userEvent.click(another);
   expect(box()).toHaveValue("");
+  expect(box()).toHaveFocus();
 });
 
 test("it is read from a file too, in PEM or not", async () => {

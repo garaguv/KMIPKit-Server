@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type Ref, useId } from "react";
 
 import { classes } from "../classes";
 import hidden from "../VisuallyHidden.module.css";
@@ -11,6 +11,7 @@ export interface FieldGroupProps extends Omit<FieldOptions, "unfinished"> {
   choice?: boolean | undefined;
   /** What is inside has places of its own, and what the server says of them is there. */
   onlyHere?: boolean;
+  ref?: Ref<HTMLDivElement>;
   children: ReactNode;
 }
 
@@ -25,12 +26,14 @@ export function FieldGroup({
   actions,
   choice = false,
   onlyHere = false,
+  ref,
   children,
 }: FieldGroupProps) {
   const id = useId();
   const { invalid, describedBy, under } = useUnder({ hint, error, path, onlyHere });
   return (
     <div
+      ref={ref}
       role={choice ? "radiogroup" : "group"}
       aria-labelledby={id}
       aria-describedby={describedBy}

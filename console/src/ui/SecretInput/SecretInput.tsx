@@ -6,6 +6,7 @@ import { Button } from "../Button/Button";
 import { Code } from "../Code/Code";
 import type { FieldOptions } from "../Field/Field";
 import { FieldGroup } from "../Field/FieldGroup";
+import { useFocusKept } from "../focus";
 import { Inline } from "../Inline/Inline";
 import { useLatest } from "../latest";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
@@ -56,12 +57,15 @@ export function SecretInput(props: SecretInputProps) {
   const [before, setBefore] = useState(isKept(value) ? value : undefined);
   if (isKept(value) && value.from !== before?.from) setBefore(value);
 
-  if (value === undefined || writing) {
+  const asks = value === undefined || writing;
+  const shown = useFocusKept(asks ? "asks" : isKept(value) ? "kept" : "new");
+
+  if (asks) {
     const done = () => {
       setWriting(false);
     };
     return (
-      <FieldGroup {...group} required={required}>
+      <FieldGroup {...group} ref={shown} required={required}>
         {props.format === "password_hash" ? (
           <NewPassword
             required={required === true || writing}
@@ -84,7 +88,7 @@ export function SecretInput(props: SecretInputProps) {
     );
   }
   return (
-    <FieldGroup {...group} required={required}>
+    <FieldGroup {...group} ref={shown} required={required}>
       <Inline>
         {isKept(value) ? (
           <>

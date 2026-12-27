@@ -32,10 +32,12 @@ test("one that is set says where, and stays as it is unless another is given", a
   expect(screen.getByText("It is set")).toBeInTheDocument();
   expect(screen.getByText(kept.from)).toBeInTheDocument();
   await press("Give another");
+  expect(screen.getByLabelText(/^New password/)).toHaveFocus();
   // Half way nothing is sent: it would not be known which of the two it is.
   await press("Save");
   expect(onSubmit).not.toHaveBeenCalled();
   await press("Cancel");
+  expect(screen.getByRole("button", { name: "Give another" })).toHaveFocus();
   await press("Save");
   expect(onSubmit).toHaveBeenCalledOnce();
   expect(said()).toEqual(kept);

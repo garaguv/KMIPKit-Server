@@ -41,7 +41,13 @@ export function Form({
   const sure = useRef(false);
 
   const wrong = useMemo(
-    () => [...errors, ...refused].filter((it) => !forgotten.includes(it)),
+    () =>
+      [...errors, ...refused].filter(
+        (it, at, all) =>
+          !forgotten.includes(it) &&
+          // What was found before it was sent, and is found again.
+          all.findIndex(({ path, why }) => path === it.path && why === it.why) === at,
+      ),
     [errors, refused, forgotten],
   );
   const context = useMemo(
@@ -62,8 +68,10 @@ export function Form({
   // Whoever sent it is at the end of the form, and what is wrong is said at the top. By what it says, because
   // a screen may make the same list each time it is drawn.
   const said = JSON.stringify([...errors, ...refused]);
+  const saidBefore = useRef(said);
   useEffect(() => {
-    summary.current?.focus();
+    if (saidBefore.current !== said) summary.current?.focus();
+    saidBefore.current = said;
   }, [said]);
 
   async function send() {

@@ -7,6 +7,7 @@ import { Button } from "../Button/Button";
 import { Code } from "../Code/Code";
 import type { FieldOptions } from "../Field/Field";
 import { FieldGroup } from "../Field/FieldGroup";
+import { useFocusKept } from "../focus";
 import { KeyValueList } from "../KeyValueList/KeyValueList";
 import { useLatest } from "../latest";
 import { TextArea } from "../TextArea/TextArea";
@@ -50,6 +51,7 @@ export function PemInput({ value, onChange, accept, required, ...group }: PemInp
   const [text, setText] = useState("");
   const [refused, setRefused] = useState<string>();
   const give = useLatest(onChange);
+  const shown = useFocusKept(value === undefined ? "asks" : "read");
 
   /** Takes what there is, if it is one thing and the one that is asked for. */
   async function take(blocks: readonly PemBlock[]) {
@@ -72,7 +74,7 @@ export function PemInput({ value, onChange, accept, required, ...group }: PemInp
   if (value !== undefined) {
     const { certificate } = value;
     return (
-      <FieldGroup {...group} required={required}>
+      <FieldGroup {...group} ref={shown} required={required}>
         <KeyValueList
           items={[
             { label: t.pemInput.what, value: <Code>{value.kind}</Code> },
@@ -98,7 +100,7 @@ export function PemInput({ value, onChange, accept, required, ...group }: PemInp
     );
   }
   return (
-    <FieldGroup {...group} required={required} error={refused ?? group.error}>
+    <FieldGroup {...group} ref={shown} required={required} error={refused ?? group.error}>
       <TextArea
         label={t.pemInput.text}
         // What is still here was not read.
