@@ -1499,6 +1499,19 @@
           "page": "docs/configuration.md#plugin-where-the-keys-are"
         },
         {
+          "kind": "boolean",
+          "id": "plugin.may_destroy_later",
+          "key": "may_destroy_later",
+          "path": "plugin.may_destroy_later",
+          "summary": "Whether Destroy is offered with a backend that erases a key some time after it is asked.",
+          "description": "It changes nothing with a backend that erases at once. When a key will be erased is in the audit trail, in the line of its Destroy.",
+          "warning": "With `true`, a client is told that a key was destroyed while its material still exists. Until the backend erases it, somebody with access to the backend may bring it back, and use it there.",
+          "required": false,
+          "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#a-backend-that-erases-later"
+        },
+        {
           "kind": "cases",
           "id": "plugin.settings",
           "key": "settings",

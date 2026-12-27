@@ -213,7 +213,8 @@ it, whatever names that identifier is answered *Object Not Found*.
   names it is answered *Invalid Message*, and *Query* does not offer it
   to them.
 - With a backend that erases its keys some days after it is asked, it is
-  not offered, as *Destroy* is not ([`journal.md`](journal.md)).
+  not offered. *Destroy* is, if
+  [a setting](configuration.md#a-backend-that-erases-later) allows it.
 - Like every operation that changes something, it asks first whether its
   answer fits in the *Maximum Response Size* of the request, and removes
   nothing if it does not.
