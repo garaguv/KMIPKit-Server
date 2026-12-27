@@ -56,10 +56,9 @@ what was sent out fits: lines 1 to 48213, and the server sent up to 48213
 
   If the chain has a key, the auditor needs it, and who has it can also make
   hashes with it.
-- After the configuration file go the files that were sent out, from the
-  oldest to the newest: some or all. Their lines must follow one another, and
-  in another order they are not checked. With no file, only the chain is
-  checked.
+- After the configuration file go the files that were sent out, in any order and
+  of all the [nodes](nodes.md): some or all. Between the first of their lines and the
+  last none may be missing. With no file, only the chain is checked.
 - **Write down how many lines there were and the last hash.** The next time,
   the line at that place must have it. It is the smallest thing that can be
   kept outside.
@@ -82,7 +81,7 @@ what was sent out fits: lines 1 to 48213, and the server sent up to 48213
 | `is not the one the server ended the chain with` | The chain, or the row that says where it ends, was written again |
 | `was sent out and is not in the catalogue` | The end was cut, and the chain made to match |
 | `is not the one that was sent out` | The line was changed here or in the file |
-| `is not in the files, and … is` | A file is missing, or a line was taken out of one |
+| `is not in the files, and … is` | A file is missing, that of another node perhaps, or a line was taken out of one |
 
 **A database restored from a copy is broken too**, against the files from
 before: the lines written after the copy are in the files alone. If the server
@@ -136,8 +135,9 @@ Each line is a JSON object:
 - **`stdout`** has these lines and nothing else: the log goes to the standard
   error. A line counts as sent when the pipe took it, which is before whoever
   reads it has saved it.
-- One server sends. Two servers on one catalogue send each line once between
-  them, so neither place has them all.
+- **With [several nodes](nodes.md) each line is sent once, by any of them.** So no
+  node has them all: keep what every one of them sent, and give `audit verify` the
+  files of all.
 
 There is no syslog over TLS (RFC 5425): the program that collects the logs of
 the machine can take the file or the standard output there.

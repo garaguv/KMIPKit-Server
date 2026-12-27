@@ -13,6 +13,18 @@
 
 pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL SERIALIZABLE";
 
+/// Right after [`BEGIN`], for a change that lost: one at a time among all the
+/// servers of the catalogue. It is a lock on a table, which nothing else takes
+/// like this, and not an advisory lock: `LOCK` is the one way to wait before a
+/// serializable transaction sees the catalogue, and what it saw before its
+/// turn would make it lose again.
+pub(crate) const BEGIN_TURN: &str = "\
+    SET LOCAL lock_timeout = '5s'; \
+    LOCK TABLE meta IN SHARE UPDATE EXCLUSIVE MODE; \
+    SET LOCAL lock_timeout TO DEFAULT";
+
+pub(crate) const CLOCK_ALL_TENANTS: &str = "SELECT clock_timestamp()";
+
 pub(crate) const INSERT_OBJECT: &str = "\
     INSERT INTO objects \
         (tenant, id, object_type, state, owner, key_ref, key_class, key_format, public_part, \
@@ -141,6 +153,10 @@ pub(crate) const JOURNAL_RETRY: &str = "\
         due_at = clock_timestamp() + $4::bigint * interval '1 millisecond' \
     WHERE tenant = $1 AND seq = $2 AND phase = 'open'";
 
+pub(crate) const JOURNAL_TAKE: &str = "\
+    UPDATE journal SET due_at = clock_timestamp() + $3::bigint * interval '1 millisecond' \
+    WHERE tenant = $1 AND seq = $2 AND phase = 'open' AND due_at <= clock_timestamp()";
+
 pub(crate) const JOURNAL_EXISTS: &str = "SELECT 1 FROM journal WHERE tenant = $1 AND seq = $2";
 
 /// The columns of an open row. The two times are counted here, by the
@@ -151,7 +167,7 @@ macro_rules! journal_entry {
             "SELECT seq, tenant, object_id, kind, attempts, last_error, \
                 (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, \
                 (EXTRACT(EPOCH FROM due_at - clock_timestamp()) * 1000)::bigint, \
-                key_label \
+                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint \
             FROM journal WHERE phase = 'open' AND ",
             $rest
         )
@@ -200,8 +216,9 @@ macro_rules! audit_line {
     };
 }
 
-/// In the order of their key: two servers that count at once wait for one
-/// another, and never each for the other.
+/// **In the order of their key, whatever the order they are given in**: two
+/// servers that add to the same two counters wait for one another, and never
+/// each for the other, which PostgreSQL ends by refusing one of them.
 pub(crate) const ADD_USES: &str = "\
     INSERT INTO counters (tenant, object_id, name, uses) \
     SELECT objects.tenant, id, name, uses \
@@ -226,12 +243,36 @@ pub(crate) const OBJECTS_WITH_KEY: &str = "\
 pub(crate) const KNOWN_KEYS: &str =
     "SELECT key_ref FROM objects WHERE tenant = $1 AND key_ref = ANY($2)";
 
+// The nodes of a server that are alive, which the locks of their connections
+// say, and the change of the schema, which waits for them to be gone (decision
+// 0081). The first lock is of the catalogue, by the number of its schema; the
+// second says which node has it. 0x4b4d4950 is "KMIP" in ASCII.
+
+/// Not in the statement that reads the schema: that one would see it as it was
+/// before the wait.
+pub(crate) const NODE_JOINS_ALL_TENANTS: &str = "\
+    SELECT pg_advisory_lock_shared(x'4b4d4950'::int4, current_schema()::regnamespace::oid::int4), \
+        pg_advisory_lock_shared(current_schema()::regnamespace::oid::int4, $1::int4)";
+
+pub(crate) const NODES_ARE_GONE_ALL_TENANTS: &str = "\
+    SELECT pg_try_advisory_lock(x'4b4d4950'::int4, current_schema()::regnamespace::oid::int4)";
+
+pub(crate) const NODES_MAY_JOIN_ALL_TENANTS: &str = "\
+    SELECT pg_advisory_unlock(x'4b4d4950'::int4, current_schema()::regnamespace::oid::int4)";
+
+pub(crate) const NODES_ALL_TENANTS: &str = "\
+    SELECT count(DISTINCT objid) FROM pg_locks \
+    WHERE locktype = 'advisory' AND objsubid = 2 AND granted \
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+        AND classid = current_schema()::regnamespace::oid";
+
 // The chain of the audit trail. Its transactions, and those of the two
 // statements above, are not serializable: they
 // take the lock of the one row of `audit_chain`, and a request that writes
-// lines meanwhile is not told it lost to them.
+// lines meanwhile is not told it lost to them. Nor are those that only add
+// lines and uses ([`ADD_USES`]), of which two are often at one counter.
 
-pub(crate) const BEGIN_CHAIN: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
+pub(crate) const BEGIN_READ_COMMITTED: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
 
 pub(crate) const CHAIN_LOCK_ALL_TENANTS: &str = "SELECT place, hash FROM audit_chain FOR UPDATE";
 
@@ -333,7 +374,7 @@ pub(crate) const JOURNAL_LEAVE_ALL_TENANTS: &str = "\
     WHERE phase = 'open' \
     RETURNING seq, tenant, object_id, kind, attempts, last_error, \
         (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, 0::bigint, \
-        key_label";
+        key_label, 0::bigint";
 
 /// Whether the foreign keys are there, which `pg_restore` makes the last.
 pub(crate) const WHOLE_ALL_TENANTS: &str = "\
@@ -381,9 +422,9 @@ mod tests {
                 );
             }
         }
-        // Those of the chain and of the place of the catalogue, which are of
-        // the server.
-        let of_the_server = ["CHAIN_", "META_", "HOME_", "WHOLE_"];
+        // Those of the chain, of the place of the catalogue, of its clock and of
+        // the nodes, which are of the server.
+        let of_the_server = ["CHAIN_", "META_", "HOME_", "WHOLE_", "CLOCK_", "NODE"];
         all_tenants.retain(|name| !of_the_server.iter().any(|start| name.starts_with(start)));
         assert_eq!(
             all_tenants,

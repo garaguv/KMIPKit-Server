@@ -834,16 +834,16 @@ impl Core {
                 entry.object.0,
                 entry.open_for.as_secs()
             );
-            if !self.take_row(entry) {
+            let Some(mut entry) = self.take_row(entry) else {
                 continue;
-            }
+            };
             match entry.kind {
                 JournalKind::Create | JournalKind::Import | JournalKind::Replace => {
-                    self.settle_unowned(entry);
+                    self.settle_unowned(&mut entry);
                 }
-                JournalKind::Destroy => self.settle_destruction(entry),
-                JournalKind::State => self.settle_state(entry),
-                JournalKind::Attributes => self.settle_attributes(entry),
+                JournalKind::Destroy => self.settle_destruction(&entry),
+                JournalKind::State => self.settle_state(&entry),
+                JournalKind::Attributes => self.settle_attributes(&entry),
             }
         }
         // Looked for again, and not whether any is due: a request may leave
@@ -858,29 +858,38 @@ impl Core {
             && (due.is_empty() || read().is_ok_and(|left| whole(&left) && !still_due(left)))
     }
 
-    /// Writes the row of an operation the backend is about to be told
-    /// again, before it is: from then on the request that opened it, if it
-    /// is still alive in another node, cannot end it as something that was
-    /// not done ([`still_ours`]). A creation is taken by
-    /// [`undo`](Core::undo), and one write is enough. Says whether the row
-    /// is still open.
-    fn take_row(&self, entry: &JournalEntry) -> bool {
+    /// Takes a row for as long as [`owned`](Core::owned) says, which is longer
+    /// than the backend may take: the tasks of the other nodes leave it alone
+    /// until then, and this one writes in it only while it has it
+    /// ([`has_row`]). `None` if another was first, or its request ended it.
+    ///
+    /// The row of an operation the backend is about to be told again is
+    /// written too: from then on the request that opened it, if it is still
+    /// alive in another node, cannot end it as something that was not done
+    /// ([`still_ours`]). That of a creation is written by
+    /// [`undo`](Core::undo).
+    fn take_row(&self, entry: &JournalEntry) -> Option<JournalEntry> {
         let undone = matches!(
             entry.kind,
             JournalKind::Create | JournalKind::Import | JournalKind::Replace
         );
-        if undone || entry.attempts > 0 {
-            return true;
-        }
-        let taken =
-            self.transact(|tx| tx.journal_retry(&entry.tenant, entry.id, "settling", self.owned()));
+        let taken = self.transact(|tx| {
+            if !tx.journal_take(&entry.tenant, entry.id, self.owned())? {
+                return Ok(None);
+            }
+            if !undone && entry.attempts == 0 {
+                tx.journal_retry(&entry.tenant, entry.id, "settling", self.owned())?;
+            }
+            now_due_at(tx, entry).map(Some)
+        });
         match taken {
-            Ok(()) => true,
-            // Its request ended it.
-            Err(StoreError::Conflict) => false,
+            Ok(due_at) => due_at.map(|due_at| JournalEntry {
+                due_at,
+                ..entry.clone()
+            }),
             Err(error) => {
                 self.catalogue_failed(entry, &error);
-                false
+                None
             }
         }
     }
@@ -888,8 +897,8 @@ impl Core {
     /// The keys with the label of the row are of no object, and are destroyed:
     /// a creation that was not answered "success" is undone, and what an
     /// *Import* replaced is finished.
-    fn settle_unowned(&self, entry: &JournalEntry) {
-        let (id, label) = (&entry.object, entry.label());
+    fn settle_unowned(&self, entry: &mut JournalEntry) {
+        let (id, label) = (&entry.object.clone(), &entry.label().clone());
         let replaced = entry.kind == JournalKind::Replace;
         // The object and the end of its row are saved together, so an open
         // row has no object with that key. Looked at all the same: a key the
@@ -983,18 +992,19 @@ impl Core {
     /// process `working` says the same sooner.
     fn undo(
         &self,
-        entry: &JournalEntry,
+        entry: &mut JournalEntry,
         found: &[Found],
         context: &Context<'_>,
     ) -> Result<Result<(), BackendError>, StoreError> {
-        let (tenant, id, label) = (entry.tenant.as_str(), &entry.object, entry.label());
-        self.transact(|tx| {
-            tx.journal_retry(tenant, entry.id, "undoing", self.owned())?;
-            match tx.object(tenant, id)? {
-                Some(stored) if stored.object.label() == label => Err(StoreError::Conflict),
-                _ => Ok(()),
+        entry.due_at = self.transact(|tx| {
+            has_row(tx, entry)?;
+            tx.journal_retry(&entry.tenant, entry.id, "undoing", self.owned())?;
+            match tx.object(&entry.tenant, &entry.object)? {
+                Some(stored) if stored.object.label() == entry.label() => Err(StoreError::Conflict),
+                _ => now_due_at(tx, entry),
             }
         })?;
+        let (tenant, label) = (entry.tenant.as_str(), entry.label());
         // Every key with the label: a backend does not keep it unique.
         let keeps = self.keeps_state();
         for key in found {
@@ -1014,6 +1024,7 @@ impl Core {
         };
         let line = own_line(context.request, entry, &format!("{said}: {note}"));
         self.transact(|tx| {
+            has_row(tx, entry)?;
             tx.journal_close(tenant, entry.id, end, Some(note))?;
             tx.audit(tenant, std::slice::from_ref(&line))
         })
@@ -1041,8 +1052,21 @@ impl Core {
         match gone {
             Ok(_) => {
                 let line = own_line(request, entry, "success: finished by the journal");
-                let noted = self
-                    .transact(|tx| note_destroyed(tx, &entry.tenant, id, entry.id, &line, false));
+                let noted = self.transact(|tx| {
+                    // Ended by another, the key is gone all the same, and it
+                    // is noted if that one did not. Taken by another, that one
+                    // notes it.
+                    match tx.journal_open_on(&entry.tenant, id)? {
+                        Some(now) if now.due_at != entry.due_at => Err(StoreError::Conflict),
+                        None if tx
+                            .object(&entry.tenant, id)?
+                            .is_none_or(|stored| stored.object.key.is_none()) =>
+                        {
+                            Ok(())
+                        }
+                        _ => note_destroyed(tx, &entry.tenant, id, entry.id, &line, false),
+                    }
+                });
                 if let Err(error) = noted {
                     self.catalogue_failed(entry, &error);
                 }
@@ -1070,6 +1094,7 @@ impl Core {
         let line = own_line(own_request(), entry, &format!("{outcome}: {note}"));
         let note = said.map_or(note.to_owned(), |said| format!("{note}: {said}"));
         let ended = self.transact(|tx| {
+            has_row(tx, entry)?;
             tx.journal_close(&entry.tenant, entry.id, end, Some(&note))?;
             tx.audit(&entry.tenant, std::slice::from_ref(&line))
         });
@@ -1114,17 +1139,27 @@ impl Core {
     }
 
     /// The catalogue did not let an attempt end. If it does not take the
-    /// note either, the row is as it was: due.
+    /// note either, the row is due again when the time it was taken for passes.
+    /// A row that another has since ([`has_row`]) is left to it.
     fn catalogue_failed(&self, entry: &JournalEntry, error: &StoreError) {
+        if *error == StoreError::Conflict {
+            log::info!("the journal: {}: another node is at it", entry.object.0);
+            return;
+        }
         log::warn!("the journal: {}: {error}", entry.object.0);
         self.soon(entry, &format!("the catalogue failed: {error}"));
     }
 
     fn again(&self, entry: &JournalEntry, why: &str, again: Duration) {
         log::info!("the journal: {}: {why}", entry.object.0);
-        let noted = self.transact(|tx| tx.journal_retry(&entry.tenant, entry.id, why, again));
-        if let Err(error) = noted {
-            log::warn!("the journal: {}: {error}", entry.object.0);
+        let noted = self.transact(|tx| {
+            has_row(tx, entry)?;
+            tx.journal_retry(&entry.tenant, entry.id, why, again)
+        });
+        match noted {
+            // Another has it, or ended it.
+            Ok(()) | Err(StoreError::Conflict) => {}
+            Err(error) => log::warn!("the journal: {}: {error}", entry.object.0),
         }
     }
 }
@@ -1132,6 +1167,24 @@ impl Core {
 /// The open row of an object, if it has one.
 fn open_row(tx: &mut dyn Transaction, id: &ObjectId) -> Result<Option<JournalId>, StoreError> {
     Ok(tx.journal_open_on(TENANT, id)?.map(|entry| entry.id))
+}
+
+/// When the row of `entry` is due, as the transaction has left it.
+fn now_due_at(tx: &mut dyn Transaction, entry: &JournalEntry) -> Result<i64, StoreError> {
+    match tx.journal_open_on(&entry.tenant, &entry.object)? {
+        Some(now) if now.id == entry.id => Ok(now.due_at),
+        _ => Err(StoreError::Conflict),
+    }
+}
+
+/// [`StoreError::Conflict`] if a task does not have the row of `entry` any
+/// more: it was so slow that its time passed, and another node took it, or its
+/// request ended it. In the transaction that writes, as [`still_ours`].
+fn has_row(tx: &mut dyn Transaction, entry: &JournalEntry) -> Result<(), StoreError> {
+    match now_due_at(tx, entry)? == entry.due_at {
+        true => Ok(()),
+        false => Err(StoreError::Conflict),
+    }
 }
 
 /// The answer of a request whose row a task has taken ([`still_ours`]). The

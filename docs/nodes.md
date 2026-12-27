@@ -1,0 +1,207 @@
+# Several nodes of one server
+
+A **node** is a machine, or a container, that runs `kmipkit-server`. Two or
+three nodes with the same configuration, the same backend and the same
+PostgreSQL are **one server**: a client connects to any of them and finds the
+same objects, under the same rules.
+
+You want it for one reason: **a node can stop, for an update or because it
+fails, and the clients go on with the others.**
+
+**It is not to go faster.** On one machine, three nodes did no more in a second than
+one. On several machines nobody has measured it. See [How fast it is](#how-fast-it-is).
+
+You do not need it to begin with. One node is a whole server, needs none of
+what this page says, and a second one can come later without changing the first.
+
+```text
+                      +--> node 1 --+--> PostgreSQL (one catalogue)
+clients --> balancer -+             |
+                      +--> node 2 --+--> the backend (one)
+```
+
+The nodes do not talk to each other, and none is the chief. What they share is
+in PostgreSQL.
+
+> [!WARNING]
+> **PostgreSQL and the backend are still one each.** If either stops, every node
+> stops serving what needs it. Several nodes protect from the loss of a node, and
+> of nothing else.
+
+## What it needs
+
+| What | Why |
+|---|---|
+| **The same configuration file** in every node, but for the addresses and paths of each machine | Nothing compares them. A client that is in one file and not in the other gets in or not by chance |
+| **The same `catalogue`** block: database and `schema` | It is what makes them one server. A node with another plugin, or another `audit.key_file`, does not start |
+| **The same backend**, and what the plugin needs to open it: with the software plugin, the same master key file in each | A node that opens another backend does not find the keys. The server cannot tell |
+| **A connection to PostgreSQL of its own, not through a pooler** in transaction or statement mode, such as PgBouncer | The nodes know of each other by locks that last as long as a connection. Such a pooler gives them to somebody else. The server cannot tell |
+| **Clocks that agree**, with NTP | A date of a key comes when the clock of the node that is asked says. See the warning below |
+| **A balancer of TCP**, which passes the bytes and does not open the TLS | Each node checks the certificate of the client itself |
+| The name of the balancer in the certificate of every node | The clients connect to that name |
+| Room in PostgreSQL: `max_connections` for all of them together | Each node opens its own, up to one for each request at once |
+
+> [!WARNING]
+> **A clock that is late lets a key be used after its *Deactivation Date*.** Each
+> node compares its clock with that of PostgreSQL when it starts and every
+> `journal.interval_seconds`. If they are more than 5 seconds apart its log has a
+> `WARN`, and it goes on serving.
+
+> [!WARNING]
+> **The balancer has to keep the address of the client.** If the nodes see that of
+> the balancer, all the clients are one address for them, and one client that fails
+> makes the others wait:
+>
+> - **The wrong passwords** count by user *and address*. Somebody who guesses the
+>   password of a user makes that user wait wherever it comes from. If the address
+>   cannot be kept, lower `limits.password_longest_wait_seconds`, which is how long
+>   that lasts.
+> - **The TLS handshakes under way** of one address are half of
+>   `limits.max_connections` at most. One client that opens many and says nothing
+>   takes the places of all. Raise `max_connections`, and lower
+>   `handshake_timeout_seconds`.
+>
+> The PROXY protocol, by which a balancer tells the address, is not supported yet.
+
+`kmipkit-server health <address>` asks a node whether it attends, without a
+certificate, and is what a balancer that can run a command should use. One that
+only opens a connection does not see a node that hangs.
+
+## What each thing does with several nodes
+
+**The same in every node, at once.** It is in the catalogue, and PostgreSQL
+sees that two nodes do not write over each other:
+
+- The objects, their attributes, states and names, and *Locate*.
+- **The *Usage Limits* of a key.** One that may be used 20 times is used 20 times
+  between all the nodes, and not 20 in each.
+- **The [counters](objects.md#the-counters) of a key** (KMIP 3.0): each use through any node is counted, once.
+- The [defaults](objects.md#what-a-client-leaves-out) that *Set Defaults* leaves.
+- The users and the groups made by KMIP. One that is destroyed does not come in
+  through another node.
+- One operation at a time on one object. A request waits for another, whatever
+  node it is in.
+- That a catalogue was restored from a copy, and the yes to it, which is said in one
+  node. The others know in `journal.interval_seconds`.
+
+**What a node does by itself, from time to time:**
+
+| Task | With several nodes |
+|---|---|
+| The [journal](journal.md): ending what was left half done | Every node looks. One takes each operation, for twice `plugin.timeout_seconds`, and the others leave it alone. If it dies, or is slower than that, another takes it then, and what the slow one finds at last is not written |
+| The [comparison](compare.md) with the backend | Each node does its own when it starts and every `compare.interval_seconds`: the backend is asked as many times as there are nodes. What is found is noted once |
+| The [chain of the audit trail](audit.md) | It is one, with the lines of all, whichever node gives them their places |
+| Sending the audit trail out | Each line is sent once, by any of the nodes. **What was sent is the lines of all the nodes together**: `audit verify` takes the files of all, in any order |
+
+**What each node has for itself:**
+
+| What | So |
+|---|---|
+| `limits`, and `streams.max_per_client` | They are of each node. A client may have `max_connections_per_client` in each |
+| The calls to the backend at once | With `max_concurrent: 64` and three nodes, the backend may get 192. Divide what it stands between them |
+| The wrong passwords and their waits | Each node counts its own: **with N nodes, whoever guesses has N times the guesses**. With the defaults, that is 5 and then one every 15 minutes in each. For as many as one node gives, divide `limits.password_failures` by N and multiply `limits.password_longest_wait_seconds` by N. Guessing still needs the certificate of the client |
+| `status`, `metrics`, `compare` and `key adopt` | They ask one node, by its `status_socket`. How that node is, and what it answered, are of it. What waits in the journal and in the audit trail, and the objects, are of the catalogue: **every node says the same number, so do not add them up** |
+| Whether the backend answers | Each node finds out for itself. One that lost its way to the backend refuses what needs it, and the balancer does not know: look at `kmipkit-server status` in each |
+
+> [!WARNING]
+> **The configuration is read by each node on its own.** A client that you take out
+> of the file, or a certificate that you add to `denied_certificates`, **still gets
+> in through every node that has not read the file again**. Change the file in all of them,
+> send `SIGHUP` to all of them, and look at the `status` of each
+> ([configuration](configuration.md#reading-the-file-again)).
+
+These act on the catalogue or the backend, so they are for all the nodes though
+you say them to one:
+
+> [!WARNING]
+> `kmipkit-server key adopt --apply` gives the keys to a client in every node.
+> `kmipkit-server restored accept` lets every node serve again, and closes what
+> any of them had half done. `kmipkit-server restored <file>` makes every node
+> stop performing in a few seconds.
+
+## What does not work yet
+
+> [!WARNING]
+> **A client that listens hears of one node.** After a *Set Endpoint Role*, it is
+> told what changes through the node it is connected to. **What another node changed
+> is not told, and nothing says that something is missing.** With several nodes, do
+> not rely on *Notify* or *Put*: ask for what you need to know.
+
+- **Data in several requests** (a *Correlation Value*, in *Encrypt*, *Decrypt*,
+  *Sign*, *Signature Verify* and *MAC*) goes on only in the node where it began. In another the client is
+  answered *Invalid Correlation Value*, and begins again. **A client that keeps its
+  connection stays on its node**, and does not notice; one that opens a connection
+  for each request does. If the node stops, the data begins again too.
+- ***Hash* in several requests** is the same: it goes on only in the node where it
+  began.
+- **A ticket of *Login*** is good only in the node that gave it. In another the client is
+  answered *Invalid Ticket*, and logs in again. **A client with several connections has
+  them in several nodes**, so there its ticket fails now and then: give the user name and
+  the password in each request instead.
+- **A TLS session is not resumed in another node.** The client makes a whole
+  handshake, which is slower. Nothing fails.
+- There is no guide yet for a given balancer.
+
+## When a node falls
+
+- **Its connections are cut.** A client connects again and gets another node.
+- **A request that was not answered may have been done or not**, as when a server
+  alone falls. The journal ends it: a key that was being made is undone, and a
+  destruction is finished. Another node does it when the time of that request passes,
+  twice `plugin.timeout_seconds`: a minute, with the default. Until then another
+  operation on that object waits, and may be refused.
+- **If the machine vanished**, or its network, PostgreSQL finds out in 40 seconds.
+  Until then what that node was writing at that moment is locked.
+- Nothing has to be done in the others. The node starts again as it did.
+
+## Updating the nodes
+
+Look first in [`CHANGELOG.md`](../CHANGELOG.md) whether the new version **changes
+the schema** of the catalogue.
+
+- **If it does not**, one by one: stop a node, start it with the new version, look
+  that its `status` is well, and go to the next.
+- **If it does, all have to stop.**
+  1. Make a [copy of the catalogue](backup.md): there is no way back but it.
+  2. Stop every node.
+  3. Start one with the new version. It changes the schema, and says that it listens.
+  4. Start the others with the new version.
+
+You cannot do it wrong in silence. A new version that has to change the schema
+waits 5 seconds for the others to go, and if they do not it **does not start and
+changes nothing**:
+
+```text
+the catalogue: this version changes the schema of the catalogue, and 2 other nodes
+that are running use it. Nothing was changed. Stop all of them, start this one, and
+then start the others with this version (docs/nodes.md)
+```
+
+- `kmipkit-server audit verify` counts as a node while it runs.
+- A node whose machine vanished counts for 40 seconds more.
+- An old version does not start on a schema that is newer. One that was running and
+  had lost PostgreSQL meanwhile does not write on it either: it checks the schema on
+  each new connection, and answers *General Failure* until it is updated.
+- Versions from before this page do not say that they are running. Stop them all.
+
+## How fast it is
+
+**The same as one node**, as far as it was measured: with one, two and three on one
+laptop, a *Get*, an *Encrypt* and a *Create* gave the same but for the noise
+([the numbers](performance.md#several-nodes)). So did 24 clients with one key, whose
+counter all the nodes write. Creations that lose to each other take
+turns among all the nodes, so more nodes do not make more keys. What holds back a *Get*
+and an *Encrypt* is not known. With the nodes and PostgreSQL on machines of their own,
+nobody has measured it.
+
+## How it was tried
+
+Two or three cores, or two whole servers, on one PostgreSQL and one backend, in one machine:
+`server/kmipkit-server-core/tests/nodes.rs` and `journal.rs`,
+`server/kmipkit-server-postgres/tests/postgres.rs`, and
+`two_nodes_are_one_server_and_one_is_enough` in `server/kmipkit-server/tests/server.rs`,
+where one of the two is killed. **What was not tried**: machines apart, a balancer, a
+network that is cut in the middle, and two versions that were released, because there is none yet.
+
+The reasons are in
+[decision 0081](decisions/0081-several-nodes-of-one-server.md).

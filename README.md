@@ -55,8 +55,8 @@ guide, with Docker and without it.
 **What it does not do**, among others: it does not encrypt with RSA, does
 not wrap keys and does not replace a key by itself when a date comes; it asks
 for no list of revoked certificates; it has no
-JSON, XML nor HTTPS; it runs as one node,
-with no other to take its place; and nobody has tried it with an HSM: its
+JSON, XML nor HTTPS; with [several nodes](docs/nodes.md), data in several
+requests goes on only in the node where it began; and nobody has tried it with an HSM: its
 PKCS#11 plugin was tried with SoftHSM, which is a program. As it
 is configured by default it claims no KMIP profile, because of the TLS they ask
 for ([which it can claim](docs/configuration.md#the-profiles-of-kmip)).
@@ -167,7 +167,8 @@ when it may not, and [`docs/hash.md`](docs/hash.md) how it asks a hash and
 random bytes. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
-[`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
+[`docs/nodes.md`](docs/nodes.md) has how two or three servers are one, so that one
+can stop. [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
 it, and why a restored one waits for somebody to say yes.
 [`docs/metrics.md`](docs/metrics.md) has the numbers the server gives to
 Prometheus, and the alarms worth having.

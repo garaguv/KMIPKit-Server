@@ -790,6 +790,41 @@ fn a_key_is_created_and_destroyed_and_the_catalogue_says_so_after_a_restart() {
 }
 
 /// The TLS of the file is the one spoken, and no other.
+/// Two servers with one file, on one catalogue: what is made by one is there
+/// for the other, and when one is killed the other goes on. The audit trail
+/// of the two is one, and whole.
+#[test]
+fn two_nodes_are_one_server_and_one_is_enough() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue);
+    let (killed, _said, _log, first) = folder.start(&configuration);
+    let (server, said, mut log, second) = folder.start(&configuration);
+    let mut clients = [connect(&folder, first), connect(&folder, second)];
+    let ids: Vec<_> = (0..6)
+        .map(|number| {
+            let made = clients[number % 2]
+                .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+                .cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT)
+                .send();
+            made.unwrap().unique_identifier
+        })
+        .collect();
+    clients[1].destroy(ids[0].clone()).send().unwrap();
+    clients[0].destroy(ids[1].clone()).send().unwrap();
+    signal(&killed, "-KILL");
+    drop(killed);
+    clients[0].destroy(ids[2].clone()).send().unwrap_err();
+    for id in &ids[2..] {
+        clients[1].destroy(id.clone()).send().unwrap();
+    }
+    stop(server, said, &mut log);
+    let mut sql = catalogue.client();
+    let left = "SELECT count(*) FROM objects WHERE key_ref IS NOT NULL OR state <> 5";
+    assert_eq!(sql.query_one(left, &[]).unwrap().get::<_, i64>(0), 0);
+    let (ended, said) = audit_verify(&folder, &configuration, &[]);
+    assert_eq!(ended, Some(0), "{said}");
+}
+
 #[test]
 fn the_tls_is_the_one_the_file_says() {
     let (folder, catalogue) = (Folder::new(), TestCatalogue::new());

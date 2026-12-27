@@ -37,6 +37,9 @@ scrape_configs:
 - **Who reads them learns no name**: not of a client, a user, an object or a key, no
   identifier, no address and no text of an error. They do learn how much the server
   is used, for what, and when it is failing.
+- **With [several nodes](nodes.md), ask each one.** What it counts is its own, but what
+  waits in the journal and in the audit trail and how many objects there are is of the catalogue, and every
+  node says the same: use `max` for those, and not `sum`.
 - One path, `/metrics`, and one method, `GET`. Anything else is answered 404 or 405.
 - **It does not share the limits of KMIP.** It has its own port and its own threads, so
   it answers when `limits.max_connections` is reached. It attends four connections
