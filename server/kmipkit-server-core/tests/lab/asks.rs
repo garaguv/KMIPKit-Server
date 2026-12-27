@@ -6,8 +6,8 @@ use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::operations::{
     CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DecryptRequest, EncryptRequest,
-    EncryptResponse, ExportRequest, MacRequest, MacResponse, MacVerifyRequest, SignRequest,
-    SignResponse, SignatureVerifyRequest,
+    EncryptResponse, ExportRequest, HashRequest, MacRequest, MacResponse, MacVerifyRequest,
+    RngRetrieveRequest, RngSeedRequest, SignRequest, SignResponse, SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm};
 
@@ -396,6 +396,25 @@ pub const ASKS: &[Ask] = &[
             ..MacVerifyRequest::default()
         };
         RequestBatchItem::new(Operation::MacVerify, request.encode(v).unwrap())
+    }),
+    ask!(Hash, "", |_, v| {
+        let request = HashRequest {
+            cryptographic_parameters: sha256(),
+            data: Some(DATA.to_vec().into()),
+            correlation_value: None,
+            init_indicator: None,
+            final_indicator: None,
+        };
+        RequestBatchItem::new(Operation::Hash, request.encode(v).unwrap())
+    }),
+    ask!(RngRetrieve, "", |_, v| {
+        let request = RngRetrieveRequest { data_length: 32 };
+        RequestBatchItem::new(Operation::RngRetrieve, request.encode(v).unwrap())
+    }),
+    ask!(RngSeed, "", |_, v| {
+        let data = DATA.to_vec().into();
+        let request = RngSeedRequest { data };
+        RequestBatchItem::new(Operation::RngSeed, request.encode(v).unwrap())
     }),
     ask!(CreateCredential, "", |_, v| credential(v)),
     ask!(CreateGroup, "", |lab, v| group(v, new_name(lab))),

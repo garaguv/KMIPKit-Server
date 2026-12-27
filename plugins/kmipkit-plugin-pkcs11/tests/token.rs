@@ -958,8 +958,7 @@ fn openssl_verifies_the_signatures_of_the_curves() {
     }
 }
 
-/// No client reaches it through the server yet, which decrypts with
-/// symmetric keys only: it is tried here.
+/// With each hash the token has: SoftHSM, with SHA-1 alone.
 #[test]
 #[ignore = "needs a PKCS#11 token: its settings in KMIPKIT_PKCS11_SETTINGS"]
 fn a_private_key_decrypts_what_openssl_encrypted_with_oaep() {

@@ -62,4 +62,5 @@ record supersedes the old one and both stay.
 | [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
 | [0076](0076-a-plugin-as-a-c-library.md) | A plugin as a C library | Accepted |
+| [0079](0079-hash-random-and-rsa-that-encrypts.md) | Hash, random bytes, and RSA that encrypts | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |

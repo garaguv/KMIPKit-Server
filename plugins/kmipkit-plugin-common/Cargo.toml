@@ -11,7 +11,7 @@ publish = false
 # All are in the build already (decision 0016).
 [dependencies]
 kmipkit-plugin = { path = "../../contract/kmipkit-plugin" }
-# Hashes, public keys, and the verification of a signature.
+# Hashes, public keys, the verification of a signature, and OAEP.
 openssl = "0.10"
 # Who the process runs as: the owner the file of a secret must have.
 rustix = { version = "1.1", features = ["process"] }

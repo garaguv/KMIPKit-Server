@@ -184,5 +184,6 @@ and a *Re-key Key Pair* for those and for the two it replaces.
 
 - No Ed25519, no DSA, no curve of others (secp256k1), and none of the
   algorithms after quantum computers that KMIP 3.0 names.
-- No CMAC, no *Hash*, and no encryption with RSA.
+- No CMAC. *Hash* is in [`hash.md`](hash.md), and RSA that encrypts in
+  [`crypt.md`](crypt.md#with-a-key-of-rsa).
 - *Signature Verify* does not answer the data recovered from a signature.
