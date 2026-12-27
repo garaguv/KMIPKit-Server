@@ -317,7 +317,7 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
         assert!(answer.profile_information.is_empty());
         assert_eq!(answer.rng_parameters, [unknown_generator()]);
         assert!(answer.extension_information.is_empty());
-        assert!(answer.defaults_information.is_none());
+        assert_eq!(answer.defaults_information, Some(Default::default()));
     }
     let mut unknown = query(Version::V2_1, &[]);
     unknown.payload = vec![Ttlv::new(

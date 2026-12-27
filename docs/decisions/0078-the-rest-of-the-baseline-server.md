@@ -103,6 +103,13 @@ servers that use one key at once, who do wait for each other's row.
     operation, and has every object, attribute and query function, that the profile asks for. It will
     say the profile when the draft no longer contradicts itself.
 
+The cases that are not mandatory, of KMIP 2.1 and 3.0, played by hand with `objects.set_defaults` on:
+TC-MD-1, 2 and 21 pass, and TC-REKEY-1 to 8. TC-LOGIN-1 to 3 pass without the list of operations that
+one of their steps expects, which is that of the server they were written with. TC-PING-1 and
+TC-REKEY-9 to 12 want a *Server Correlation Value* where the mandatory cases have none
+([decision 0017](0017-the-journal-and-the-gate.md)). TC-MD-3 to 6 set defaults for an *Object
+Group*, and TC-MD-22 to 24 are of *Set Constraints*.
+
 ## What is not done
 
 - The change to *Deactivated* of KMIP 3.0 when the *Usage Limits* of a key end: such a key

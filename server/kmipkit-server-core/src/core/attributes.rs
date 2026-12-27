@@ -716,7 +716,8 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
 /// Adds the five counters of KMIP 3.0 to what is said of an object: those it
 /// was imported with, and what was counted here.
 pub(super) fn add_counters(said: &mut Vec<Given>, counted: &[(String, i64)]) {
-    let counters: [(Tag, fn(i64) -> Given); 5] = [
+    type Named = (Tag, fn(i64) -> Given);
+    let counters: [Named; 5] = [
         (Tag::CertifyCounter, Given::CertifyCounter),
         (Tag::DecryptCounter, Given::DecryptCounter),
         (Tag::EncryptCounter, Given::EncryptCounter),

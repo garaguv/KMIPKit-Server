@@ -434,8 +434,7 @@ impl Responder {
                     session.from,
                     asked,
                     &request,
-                    &correlation,
-                    number,
+                    (&correlation, number),
                 );
                 let turns = |item: &ResponseBatchItem| {
                     item.is_success() && item.operation == Some(Operation::SetEndpointRole.into())
@@ -749,8 +748,7 @@ impl Responder {
         from: Option<IpAddr>,
         asker: Asker,
         request: &RequestMessage,
-        correlation: &str,
-        number: RequestId,
+        (correlation, number): (&str, RequestId),
     ) -> ResponseMessage {
         let client = identity.name.as_str();
         let has_users = !known.clients.users_of(client).is_empty();
@@ -1169,7 +1167,9 @@ impl Responder {
                 }
                 Some(QueryFunction::QueryDefaultsInformation) => {
                     let request = SetDefaultsRequest {
-                        defaults_information: self.operations.defaults()?,
+                        // Empty, and not left out, when there are none
+                        // (TC-MD-1).
+                        defaults_information: Some(self.operations.defaults()?.unwrap_or_default()),
                     };
                     // What this version cannot write is left out, as an
                     // attribute is.
