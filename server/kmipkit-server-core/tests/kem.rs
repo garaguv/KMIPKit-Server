@@ -8,7 +8,7 @@
 use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
 use kmipkit::protocol::operations::{
     DecapsulateRequest, DecapsulateResponse, EncapsulateRequest, EncapsulateResponse, GetRequest,
-    GetResponse, QueryRequest, QueryResponse,
+    GetResponse, GetUsageAllocationRequest, QueryRequest, QueryResponse,
 };
 use kmipkit::spec::UniqueIdentifier::IdPlaceholder;
 use kmipkit::spec::{KemAlgorithm, QueryFunction, SecretDataType, UsageLimitsUnit};
@@ -20,6 +20,7 @@ use lab::asks::{kem_key, kem_private, kem_public};
 use lab::*;
 
 const V: Version = Version::V3_0;
+const VERSIONS: [Version; 3] = [Version::V2_0, Version::V2_1, Version::V3_0];
 type Usage = CryptographicUsageMask;
 
 /// A backend that keeps no state: a key is made with its dates.
@@ -330,6 +331,49 @@ fn only_encapsulating_takes_of_the_usage_limits() {
         assert_eq!(refused, ResultReason::PermissionDenied, "{unit:?}");
     }
     lab.settled();
+}
+
+/// *Get Usage Allocation* and *Encapsulate* say the same of a public key: what
+/// one takes for a use that protects, the other does too. A private key that
+/// only decapsulates has no units to give.
+#[test]
+fn an_allocation_is_of_the_public_keys_that_encapsulate() {
+    let lab = lab();
+    let with = |mask| {
+        vec![
+            Attribute::CryptographicUsageMask(mask),
+            Attribute::UsageLimits(UsageLimits {
+                total: 5,
+                count: None,
+                unit: UsageLimitsUnit::Object.into(),
+            }),
+        ]
+    };
+    let allocate = |version, id: &str| {
+        let request = GetUsageAllocationRequest {
+            unique_identifier: Some(Identifier::Id(id.to_owned())),
+            usage_limits_count: 1,
+        };
+        let payload = request.encode(version).unwrap();
+        let item = RequestBatchItem::new(Operation::GetUsageAllocation, payload);
+        lab.one("lab", version, item).map(|_| ())
+    };
+    let refused = Err(ResultReason::InvalidObjectType);
+    for (mask, private_mask, protects) in [
+        (Usage::KEY_AGREEMENT, Usage::KEY_AGREEMENT, true),
+        (Usage::WRAP_KEY, Usage::UNWRAP_KEY, true),
+        (Usage::VERIFY, Usage::DECRYPT, false),
+    ] {
+        let public = kem_public(&lab, with(mask));
+        let private = kem_private(&lab, with(private_mask));
+        let used = lab.encapsulate(&encapsulate(&public, vec![]));
+        assert_eq!(used.is_ok(), protects, "{mask:?}");
+        for version in VERSIONS {
+            let expected = if protects { Ok(()) } else { refused };
+            assert_eq!(allocate(version, &public), expected, "{mask:?}");
+            assert_eq!(allocate(version, &private), refused, "{private_mask:?}");
+        }
+    }
 }
 
 /// Whatever is wrong with the data the client is told the same, also of a

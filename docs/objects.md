@@ -540,7 +540,7 @@ itself asks for them first, with *Get Usage Allocation*:
 |---|---|
 | More than there is left | *Usage Limit Exceeded*, and nothing is taken |
 | The key has no *Usage Limits* | *Attribute Not Found* |
-| Its *Cryptographic Usage Mask* has no use that protects | *Invalid Object Type* |
+| Its *Cryptographic Usage Mask* has no use that protects. *Key Agreement* is one in a public key, which encapsulates with it, and not in a private key | *Invalid Object Type* |
 | It is not Active, or its *Protect Stop Date* has come | *Permission Denied* |
 | A count of 0 or less | *Invalid Field* |
 
