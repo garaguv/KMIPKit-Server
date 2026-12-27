@@ -1,0 +1,225 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { createMemoryRouter } from "react-router";
+
+import {
+  act,
+  expectAccessible,
+  renderAlone,
+  type Said,
+  screen,
+  serve,
+  session,
+  userEvent,
+  waitFor,
+  within,
+} from "#test";
+
+import { App } from "./App";
+import { routes } from "./routes";
+import { screens } from "./screens";
+
+const signedOut: Said = { status: 401, code: "not_signed_in", product: { name: "Example KMS" } };
+
+function open(path = "/") {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  return { router, ...renderAlone(<App router={router} />) };
+}
+
+async function signIn(user = "ana") {
+  await userEvent.type(await screen.findByRole("textbox", { name: "User" }), user);
+  await userEvent.type(screen.getByLabelText(/^Password/), "a password{Enter}");
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("the page waits for the server to say who is here, and says so", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  const { container } = open();
+  expect(screen.getByRole("status")).toHaveTextContent("Asking the server who is here");
+  await expectAccessible(container);
+});
+
+test("if the server does not answer it says so, and tries again", async () => {
+  let said: Said = { status: 503, code: "overloaded", detail: "Too many connections." };
+  serve({ "GET /api/v1/session": () => said });
+  const { container } = open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Too many connections.");
+  await expectAccessible(container);
+  said = { json: session };
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+});
+
+test("whoever may not look is told, and sees nothing else", async () => {
+  serve({ "GET /api/v1/session": { json: { ...session, may: [] } } });
+  open();
+  expect(
+    await screen.findByRole("heading", { name: "You may not use the console" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+test("signing in with the keyboard opens the screen that was asked for", async () => {
+  const asked = serve({
+    "GET /api/v1/session": signedOut,
+    "POST /api/v1/session": { json: { ...session, notices: ["Not for production."] } },
+  });
+  const { container } = open("/objects");
+  const user = await screen.findByRole("textbox", { name: "User" });
+  expect(screen.getByText("Example KMS")).toBeInTheDocument();
+  expect(screen.queryByText(/session ended/)).toBeNull();
+  await expectAccessible(container);
+  await userEvent.tab();
+  expect(user).toHaveFocus();
+  await userEvent.keyboard("ana{Tab}a password{Enter}");
+  expect(await screen.findByRole("heading", { level: 1, name: "Objects" })).toBeInTheDocument();
+  expect(asked.at(-1)?.body).toEqual({ user: "ana", password: "a password" });
+  const bar = screen.getByRole("banner");
+  expect(bar).toHaveTextContent("Example KMS");
+  expect(bar).toHaveTextContent("ana of operations");
+  expect(screen.getByRole("complementary")).toHaveTextContent("Not for production.");
+  await expectAccessible(container);
+});
+
+test.each<[string, Said, string]>([
+  [
+    "a wrong user or password",
+    { status: 401, code: "wrong_user_or_password", detail: "The user or the password is wrong." },
+    "The user or the password is wrong.",
+  ],
+  [
+    "too many attempts",
+    { status: 429, code: "too_many_attempts", detail: "too many wrong passwords", retryAfter: 30 },
+    "Too many attempts. Try again in 30 seconds.",
+  ],
+  [
+    "no catalogue",
+    { status: 503, code: "catalogue_unavailable", detail: "The catalogue does not answer." },
+    "The catalogue does not answer.",
+  ],
+])("who does not get in is told why, and the password is not kept: %s", async (_, said, text) => {
+  serve({ "GET /api/v1/session": signedOut, "POST /api/v1/session": said });
+  const { container } = open();
+  await signIn();
+  expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  expect(screen.getByLabelText(/^Password/)).toHaveValue("");
+  expect(screen.getByRole("textbox", { name: "User" })).toHaveValue("ana");
+  expect(screen.queryByText(/session ended/)).toBeNull();
+  await expectAccessible(container);
+});
+
+test("when the session ends the screens go away, and the page says it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let said: Said = { json: session };
+  serve({ "GET /api/v1/session": () => said });
+  open("/objects");
+  await screen.findByRole("heading", { level: 1, name: "Objects" });
+  said = signedOut;
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(screen.getByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Your session ended.");
+  expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+test("signing out goes back to signing in, and does not say that the session ended", async () => {
+  serve({ "GET /api/v1/session": { json: session }, "DELETE /api/v1/session": { status: 204 } });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("if signing out fails it says so, and who was here still is", async () => {
+  serve({
+    "GET /api/v1/session": { json: session },
+    "DELETE /api/v1/session": { status: 503, code: "overloaded", detail: "Too many connections." },
+  });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText("Could not sign out: Too many connections.")).toBeInTheDocument();
+  expect(screen.getByRole("navigation")).toBeInTheDocument();
+});
+
+test("when little is left of the session it is said once, without taking the focus", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let idle = 180;
+  serve({
+    "GET /api/v1/session": () => ({
+      json: { ...session, ends_in: { idle_seconds: idle, longest_seconds: 28800 } },
+    }),
+  });
+  open();
+  await screen.findByRole("heading", { level: 1 });
+  const messages = screen.getByRole("log");
+  expect(messages).toBeEmptyDOMElement();
+  const minute = async (left: number) => {
+    idle = left;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+  };
+  await minute(120);
+  expect(messages).toHaveTextContent("Your session ends in 2 minutes if you do nothing here.");
+  expect(document.body).toHaveFocus();
+  await minute(60);
+  expect(within(messages).getAllByRole("button")).toHaveLength(1);
+  // The page was used, and then left again.
+  await minute(900);
+  await minute(100);
+  expect(within(messages).getAllByRole("button")).toHaveLength(2);
+});
+
+test("every screen of the navigation opens, with its name as its heading", async () => {
+  serve({ "GET /api/v1/session": { json: session } });
+  open();
+  const navigation = await screen.findByRole("navigation", { name: "Screens" });
+  for (const { label } of screens) {
+    await userEvent.click(within(navigation).getByRole("link", { name: label }));
+    const heading = await screen.findByRole("heading", { level: 1, name: label });
+    if (label !== "Overview") expect(heading).toHaveFocus();
+    await waitFor(() => {
+      expect(document.title).toBe(`${label} · Example KMS`);
+    });
+  }
+});
+
+test("a path of no screen says so", async () => {
+  serve({ "GET /api/v1/session": { json: session } });
+  open("/nothing/here");
+  expect(await screen.findByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
+  expect(screen.getByText("/nothing/here")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: "Go to the overview" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+});
+
+test("a screen that breaks leaves the navigation standing", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  serve({ "GET /api/v1/session": { json: session } });
+  const broken = routes.map((shell) => ({
+    ...shell,
+    children: shell.children?.map((inside) => ({
+      ...inside,
+      children: [
+        {
+          path: "/",
+          Component: () => {
+            throw new Error("Something is wrong.");
+          },
+        },
+      ],
+    })),
+  }));
+  renderAlone(<App router={createMemoryRouter(broken as typeof routes)} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Something is wrong.");
+  expect(screen.getByRole("navigation")).toBeInTheDocument();
+});
+
+test("the gallery opens in the development build", async () => {
+  serve({ "GET /api/v1/session": { json: session } });
+  open("/components");
+  expect(await screen.findByRole("heading", { level: 1, name: "Components" })).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Component" }), "Button");
+  expect(screen.getAllByRole("heading", { level: 2 }).map((it) => it.textContent)).toEqual([
+    "Button",
+  ]);
+});
