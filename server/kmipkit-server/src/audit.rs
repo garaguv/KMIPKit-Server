@@ -80,8 +80,9 @@ impl Outside {
 fn json(line: &Chained) -> Value {
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
     let audited = &line.audited;
-    json!({
-        "version": 1,
+    let door = &audited.line.door;
+    let mut object = json!({
+        "version": if door.is_some() { 2 } else { 1 },
         "place": line.place,
         "number": line.number,
         "at_microseconds": microseconds(audited.at),
@@ -94,7 +95,13 @@ fn json(line: &Chained) -> Value {
         "outcome": audited.line.outcome,
         "line_hash": hex(&line.line_hash),
         "hash": hex(&line.hash),
-    })
+    });
+    // Not there, and not `null`, in the lines from before: what was sent of
+    // them has to be the same.
+    if let Some(door) = door {
+        object["door"] = json!(door);
+    }
+    object
 }
 
 fn rewritten(place: u64) -> String {
@@ -448,6 +455,7 @@ mod tests {
                 request: RequestId([number; 16]),
                 client: Some("a \"client\"\n".to_owned()),
                 user: Some("ana".to_owned()),
+                door: (number % 2 == 0).then(|| "https json".to_owned()),
                 operation: "Create".to_owned(),
                 object: None,
                 outcome: Some("failed: ItemNotFound".to_owned()),

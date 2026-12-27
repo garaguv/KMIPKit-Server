@@ -50,6 +50,8 @@ impl Sent {
             request: RequestId([number; 16]),
             client: Some("a \"client\"\n".to_owned()),
             user: None,
+            // Lines of both versions.
+            door: (number % 2 == 0).then(|| "https json".to_owned()),
             operation: "Create".to_owned(),
             object: None,
             outcome: Some("success".to_owned()),

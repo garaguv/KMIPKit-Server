@@ -115,6 +115,7 @@ impl Desk {
             guard: guard.expect("random bytes"),
             tickets: super::tickets::Tickets::new(limits.ticket_longest, limits.tickets_per_user),
             basic_suite: true,
+            https: false,
             vendor: "KMIPKit".to_owned(),
             information: Default::default(),
             operations,

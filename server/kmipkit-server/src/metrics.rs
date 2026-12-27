@@ -460,6 +460,7 @@ mod tests {
             certificate_file,
             key_file,
             client_ca_file,
+            https: None,
             minimum_tls: kmipkit::transport::tls::TlsVersion::Tls12,
             tls13_suites: Vec::new(),
             limits: Limits::default(),

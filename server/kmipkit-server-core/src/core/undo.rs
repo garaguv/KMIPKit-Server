@@ -6,7 +6,7 @@ use kmipkit::spec::{Operation, Tag};
 use kmipkit_plugin::RequestId;
 
 use super::{Core, TENANT, catalogue_refusal};
-use crate::door::Step;
+use crate::door::{Step, Way};
 use crate::store::{AuditLine, StoreError};
 
 impl Core {
@@ -41,6 +41,7 @@ impl Core {
         &self,
         client: &str,
         user: Option<&str>,
+        door: Way,
         request: RequestId,
         steps: &[Step],
     ) -> Result<(), Refusal> {
@@ -61,6 +62,7 @@ impl Core {
                         request,
                         client: Some(client.to_owned()),
                         user: user.map(str::to_owned),
+                        door: Some(door.text().to_owned()),
                         operation: format!("undo: {}", step.operation),
                         object: Some(id.clone()),
                         outcome: Some("success".to_owned()),

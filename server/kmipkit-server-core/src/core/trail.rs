@@ -115,6 +115,7 @@ mod tests {
             request: RequestId([number; 16]),
             client: Some("lab".to_owned()),
             user: None,
+            door: None,
             operation: "Encrypt".to_owned(),
             object: None,
             outcome: Some("success".to_owned()),

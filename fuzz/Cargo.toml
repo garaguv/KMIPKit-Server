@@ -49,6 +49,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "https"
+path = "fuzz_targets/https.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "plugin_messages"
 path = "fuzz_targets/plugin_messages.rs"
 test = false
@@ -75,3 +82,7 @@ path = "fuzz_targets/audit_lines.rs"
 test = false
 doc = false
 bench = false
+
+# As in the root: `cargo xtask check` compares them.
+[patch.crates-io]
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "bedb5b5390b539512d8edec03e519bf4257da1a5" }

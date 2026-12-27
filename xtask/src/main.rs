@@ -11,8 +11,9 @@
 //! And one keeps what is made for tests out of what runs (docs/decisions/0082):
 //! nothing but a test has the fake plugin, whose ML-KEM nobody has audited.
 //!
-//! All read what Cargo itself says of the workspace (`cargo metadata`), not
-//! the text of the manifests.
+//! The three read what Cargo itself says of the workspace (`cargo metadata`), not
+//! the text of the manifests. A fourth looks at what is taken from KMIPKit
+//! before it is published (docs/decisions/0006).
 
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -163,15 +164,63 @@ fn workspace_packages() -> Result<Vec<Package>, String> {
     Ok(packages)
 }
 
+/// The lines of a manifest that replace a crate.
+fn replaced(manifest: &str) -> impl Iterator<Item = &str> {
+    manifest
+        .lines()
+        .skip_while(|line| !line.starts_with("[patch."))
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
+/// What is taken from KMIPKit instead of crates.io (docs/decisions/0006): one
+/// commit of it, never a branch, and nothing once a version is released, which
+/// is when the first heading of the changelog is no longer `Unreleased`.
+fn replacements(manifest: &str, changelog: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for line in replaced(manifest) {
+        let of_kmipkit = line.contains("git = \"https://github.com/garaguv/KMIPKit\"");
+        let commit = line
+            .split_once("rev = \"")
+            .and_then(|(_, rest)| rest.split_once('"'));
+        let whole = |(rev, _): (&str, &str)| {
+            rev.len() == 40 && rev.bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        if !of_kmipkit || !commit.is_some_and(whole) {
+            problems.push(format!(
+                "a replacement is one commit of KMIPKit, whole: {line}"
+            ));
+        }
+        let first = changelog.lines().find(|line| line.starts_with("## "));
+        if first != Some("## Unreleased") {
+            problems.push(format!(
+                "a version is not released with a replacement: {line}"
+            ));
+        }
+    }
+    problems
+}
+
 fn check() -> Result<(), String> {
     let packages = workspace_packages()?;
     let mut problems = contract_stands_alone(&packages);
     problems.extend(licences_follow_folders(&packages));
     problems.extend(the_fake_stays_in_tests(&packages));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let read = |name: &str| {
+        std::fs::read_to_string(root.join(name)).map_err(|error| format!("{name}: {error}"))
+    };
+    let (manifest, fuzz) = (read("Cargo.toml")?, read("fuzz/Cargo.toml")?);
+    problems.extend(replacements(&manifest, &read("CHANGELOG.md")?));
+    // A workspace of its own, with a replacement of its own.
+    if !replaced(&manifest).eq(replaced(&fuzz)) {
+        problems.push("fuzz/Cargo.toml does not replace what Cargo.toml does".to_owned());
+    }
     if problems.is_empty() {
         println!(
-            "check: {} packages, the licence of each is its folder's, contract/ stands alone and \
-             only tests have the fake plugin",
+            "check: {} packages, the licence of each is its folder's, contract/ stands \
+             alone, only tests have the fake plugin and nothing is replaced but by a commit",
             packages.len()
         );
         Ok(())
@@ -276,6 +325,28 @@ mod tests {
             assert_eq!(problems.len(), 1, "{problems:?}");
             assert!(problems[0].contains("kmipkit-plugin-check"));
             assert!(problems[0].contains(outside));
+        }
+    }
+
+    #[test]
+    fn a_replacement_is_a_commit_and_is_in_no_version() {
+        let with =
+            |line: &str| format!("[a]\nb = 1\n\n[patch.crates-io]\n# why\n{line}\n\n[c]\nd = 1\n");
+        let git = "git = \"https://github.com/garaguv/KMIPKit\"";
+        let good = with(&format!(
+            "kmipkit = {{ {git}, rev = \"{}\" }}",
+            "0a".repeat(20)
+        ));
+        let open = "# Changelog\n\n## Unreleased\n\n## 0.1.0\n";
+        assert!(replacements("[a]\nb = 1\n", "## 0.1.0\n").is_empty());
+        assert!(replacements(&good, open).is_empty());
+        assert_eq!(replacements(&good, "## 0.1.0 (2027-01-01)\n").len(), 1);
+        for wrong in [
+            format!("kmipkit = {{ {git}, branch = \"main\" }}"),
+            format!("kmipkit = {{ {git}, rev = \"0a0a0a0\" }}"),
+            "kmipkit = { path = \"../KMIPKit\" }".to_owned(),
+        ] {
+            assert_eq!(replacements(&with(&wrong), open).len(), 1, "{wrong}");
         }
     }
 

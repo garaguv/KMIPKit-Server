@@ -687,6 +687,10 @@ pub struct AuditLine {
     /// [`UNKNOWN_USER`](crate::door::clients::UNKNOWN_USER), and never a text
     /// a client made up. `None` when it gave no user.
     pub user: Option<String>,
+    /// The door the request came by and the encoding of its messages
+    /// ([`Way::text`](crate::door::Way::text)). `None` on a line of no request,
+    /// and on those that are older than this field.
+    pub door: Option<String>,
     /// What was asked: the name of the operation.
     pub operation: String,
     /// The object it was about.

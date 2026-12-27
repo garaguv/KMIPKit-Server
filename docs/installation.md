@@ -33,8 +33,9 @@ docker compose --file deploy/compose.yaml up --build --detach --wait
 The first line makes the password of PostgreSQL, in a file that is not
 committed ([`deploy/.env.example`](../deploy/.env.example)). The second
 builds the image, which takes some minutes the first time, and ends when
-the server listens. It listens on `127.0.0.1:5696`, for this machine and
-nobody else. For another port, write `KMIP_PORT=5796` in `deploy/.env`.
+the server listens. It listens on `127.0.0.1:5696`, and over HTTPS on
+`127.0.0.1:5697`, for this machine and nobody else. For other ports, write
+`KMIP_PORT=5796` and `KMIP_HTTPS_PORT=5797` in `deploy/.env`.
 
 Take out what a client needs:
 
@@ -131,6 +132,9 @@ kmipkit-server lab <lab file> <folder>
   Any other setting may be written, with the same meaning and default.
 - **It listens on `127.0.0.1:5696`** unless `listen.address` says otherwise.
   If it is asked to listen beyond the machine it does, and warns each time.
+  With `listen.https` it opens [the door over
+  HTTPS](configuration.md#listenhttps-a-second-door-over-https) too, with the same
+  certificates.
 - **The clients may ask for every operation**, *Obliterate* too. None
   sees the objects of another, and none has the special permission to decrypt
   with a key that is *Deactivated* or *Compromised*
