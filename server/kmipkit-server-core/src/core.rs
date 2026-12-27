@@ -120,6 +120,9 @@ pub struct Settings {
     /// How long one call to the plugin may take, its wait for a place
     /// among the calls of the others included. 30 seconds.
     pub call_timeout: Duration,
+    /// Whether *Destroy* is offered with a backend that erases a key some time
+    /// after it is asked. False: the key is still there until then.
+    pub may_destroy_later: bool,
     /// How often the task of the journal looks at what was left half done,
     /// and at the health of the backend. 5 seconds.
     pub journal_interval: Duration,
@@ -183,6 +186,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             call_timeout: Duration::from_secs(30),
+            may_destroy_later: false,
             journal_interval: Duration::from_secs(5),
             journal_look_for: Duration::from_secs(300),
             locate_most: 1000,
@@ -252,17 +256,25 @@ impl Core {
         if capabilities.declares(Declared::CreateKeyPair) {
             operations.extend([Operation::CreateKeyPair, Operation::ReKeyKeyPair]);
         }
-        // A backend that erases a key some days later is accepted "only if
-        // the configuration allows it" (the contract), and no setting
-        // allows it yet: its keys are not destroyed through KMIP.
-        // Nor removed: an Obliterate destroys the key of its object.
+        // A backend that erases a key some time later is accepted "only if
+        // the configuration allows it" (the contract), and for a Destroy
+        // alone: an Obliterate would leave nothing that says that the key is
+        // still there (decision 0087).
         match capabilities.destroy {
             DestroyKind::Immediate => {
                 operations.extend([Operation::Destroy, Operation::Obliterate]);
             }
+            _ if settings.may_destroy_later => {
+                log::warn!(
+                    "the backend erases its keys some time after a Destroy: until then somebody \
+                     with access to it may bring them back. Obliterate is not offered"
+                );
+                operations.push(Operation::Destroy);
+            }
             _ => log::warn!(
-                "the backend destroys its keys later, which this server does not accept yet: \
-                 Destroy and Obliterate are not offered"
+                "the backend erases its keys some time after it is asked, and \
+                 plugin.may_destroy_later does not allow it: Destroy and Obliterate are not \
+                 offered"
             ),
         }
         if capabilities.declares(Declared::Crypt) {

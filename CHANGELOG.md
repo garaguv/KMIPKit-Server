@@ -859,3 +859,6 @@ released yet.
   object that has it already is as it was, but a *Re-key* of an AES-128 key that has it is refused
   until the attribute is taken away.
 - *Application Specific Information* is kept, and *Group Link* on any object in KMIP 3.0.
+- **`plugin.may_destroy_later`** (decision 0087): with a backend that erases a key some
+  time after it is asked, *Destroy* is offered if this is `true`. It is `false` unless
+  it is written: the material still exists until the date that the audit trail says.
