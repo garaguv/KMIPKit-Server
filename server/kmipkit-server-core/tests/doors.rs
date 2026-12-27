@@ -69,6 +69,7 @@ impl Open {
                 accept_other_forms: false,
             }),
             minimum_tls: TlsVersion::Tls12,
+            balancers: Vec::new(),
             tls13_suites: Vec::new(),
             limits: Limits::default(),
         };

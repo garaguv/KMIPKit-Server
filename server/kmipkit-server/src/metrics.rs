@@ -135,6 +135,7 @@ impl<'a> Metrics<'a> {
         let refused = [
             ("limit", &counts.too_many),
             ("handshake_limit", &counts.too_many_handshakes),
+            ("balancer_header", &counts.no_header),
             ("client_limit", &counts.too_many_of_the_client),
             ("tls", &counts.tls),
             ("silent", &counts.silent),
@@ -462,6 +463,7 @@ mod tests {
             client_ca_file,
             https: None,
             minimum_tls: kmipkit::transport::tls::TlsVersion::Tls12,
+            balancers: Vec::new(),
             tls13_suites: Vec::new(),
             limits: Limits::default(),
         };

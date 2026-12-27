@@ -888,3 +888,7 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
   gives it yet**, and its screens are empty: they come next.
+- **Behind a balancer the server can know the address of each client** (decision 0085):
+  `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
+  Without the setting nothing changes. A connection from one that is named and does not say it is closed.
+  [`docs/nodes.md`](docs/nodes.md#the-balancer) says what a balancer has to do, with an example for HAProxy.

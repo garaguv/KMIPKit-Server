@@ -22,6 +22,16 @@ pub fn connect(
     authority: &Authority,
     identity: &Identity,
 ) -> Result<SslStream<TcpStream>, String> {
+    connect_after(&[], address, authority, identity)
+}
+
+/// The same, after these bytes, as a balancer sends some.
+pub fn connect_after(
+    before: &[u8],
+    address: (&str, u16),
+    authority: &Authority,
+    identity: &Identity,
+) -> Result<SslStream<TcpStream>, String> {
     let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
     let authority = X509::from_pem(&authority.pem()).unwrap();
     tls.cert_store_mut().add_cert(authority).unwrap();
@@ -29,10 +39,11 @@ pub fn connect(
     tls.set_certificate(&certificate).unwrap();
     let key = openssl::pkey::PKey::private_key_from_pem(&identity.key_pem()).unwrap();
     tls.set_private_key(&key).unwrap();
-    let tcp = TcpStream::connect(address).map_err(|e| e.to_string())?;
+    let mut tcp = TcpStream::connect(address).map_err(|e| e.to_string())?;
     tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     // Without it a write of two parts waits for the other end, 40 ms.
     tcp.set_nodelay(true).unwrap();
+    tcp.write_all(before).map_err(|e| e.to_string())?;
     let tls = tls.build().connect("localhost", tcp);
     tls.map_err(|error| error.to_string())
 }
