@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "code": "not_allowed",
+  "detail": "this client may look, and not change anything"
+}
