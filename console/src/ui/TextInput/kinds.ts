@@ -1,3 +1,5 @@
+import { isHost } from "#lib/path";
+
 import type { useTexts } from "../texts";
 
 /**
@@ -31,11 +33,10 @@ export function wrongIn(
       const [, six, host = "", port = ""] = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d+)$/.exec(text) ?? [];
       if (port === "") return t.address;
       if (Number(port) > 65_535) return t.port;
-      if (six !== undefined) return URL.canParse(`http://[${six}]`) ? undefined : t.address;
-      if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && URL.canParse(`http://${host}`))
-        return undefined;
+      if (six !== undefined) return isHost(`[${six}]`) ? undefined : t.address;
+      if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && isHost(host)) return undefined;
       if (kind === "ip-address") return t.ipAddress;
-      return /^[\w.-]+$/.test(host) && URL.canParse(`http://${host}`) ? undefined : t.address;
+      return /^[\w.-]+$/.test(host) && isHost(host) ? undefined : t.address;
     }
     case "sha256": {
       const digits = text.replaceAll(":", "");
