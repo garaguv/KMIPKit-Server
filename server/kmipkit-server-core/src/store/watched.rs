@@ -257,6 +257,19 @@ impl Transaction for WatchedTransaction<'_> {
         self.inner.audit(tenant, lines)
     }
 
+    // A use is no change of the object: nobody is told of it.
+    fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError> {
+        self.inner.count(tenant, uses)
+    }
+
+    fn counted(
+        &mut self,
+        tenant: &str,
+        object: &ObjectId,
+    ) -> Result<Vec<(String, i64)>, StoreError> {
+        self.inner.counted(tenant, object)
+    }
+
     fn audit_of_object(
         &mut self,
         tenant: &str,

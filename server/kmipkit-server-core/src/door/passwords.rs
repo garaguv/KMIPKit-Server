@@ -17,6 +17,7 @@ use openssl::sha::Sha256;
 
 use super::clients::UNKNOWN_USER;
 use super::locked;
+use super::tickets::Not;
 
 /// What a hash is made with, and the least one is read with: what OWASP
 /// asks of PBKDF2 with HMAC-SHA-256.
@@ -204,11 +205,7 @@ impl Guard {
 
         let key = key(client, name, from);
         let _turn = locked(&self.turns[usize::from(key[0]) % self.turns.len()]);
-        let now = (self.clock)();
-        if locked(&self.failures)
-            .get(&key)
-            .is_some_and(|failures| now < failures.until)
-        {
+        if self.waits(&key) {
             log::debug!("{client:?}: a password was not looked at: its user has to wait");
             return false;
         }
@@ -235,6 +232,46 @@ impl Guard {
             self.failed(key);
         }
         right
+    }
+
+    /// What `look` finds of a ticket a client brings, which waits as a
+    /// password does after too many that were never given.
+    pub(super) fn ticket<T>(
+        &self,
+        client: &str,
+        from: Option<IpAddr>,
+        look: impl FnOnce(Instant) -> Result<T, Not>,
+    ) -> Result<T, Not> {
+        let key = tickets_key(client, from);
+        if self.waits(&key) {
+            log::debug!("{client:?}: a ticket was not looked at: its client has to wait");
+            return Err(Not::Unknown);
+        }
+        let found = look((self.clock)());
+        match &found {
+            Err(Not::Unknown) => {
+                log::warn!("{client:?}: a ticket that was not given to it");
+                self.failed(key);
+            }
+            // One that is over is no guess.
+            Err(_) => {}
+            Ok(_) => _ = locked(&self.failures).remove(&key),
+        }
+        found
+    }
+
+    /// Somebody logged in, with what a login asks for: the tickets that
+    /// failed before were those of a server that stopped, and the new one
+    /// does not wait for them.
+    pub(super) fn logged_in(&self, client: &str, from: Option<IpAddr>) -> Instant {
+        locked(&self.failures).remove(&tickets_key(client, from));
+        (self.clock)()
+    }
+
+    fn waits(&self, key: &[u8; 32]) -> bool {
+        let now = (self.clock)();
+        let all = locked(&self.failures);
+        all.get(key).is_some_and(|failures| now < failures.until)
     }
 
     fn proof(&self, hash: &PasswordHash, password: &str) -> [u8; 32] {
@@ -290,6 +327,12 @@ fn key(client: &str, user: &str, from: Option<IpAddr>) -> [u8; 32] {
             .as_bytes(),
     );
     key.finish()
+}
+
+/// The failures of the tickets of a client. No client has an empty name, so
+/// this is of no user.
+fn tickets_key(client: &str, from: Option<IpAddr>) -> [u8; 32] {
+    key("", client, from)
 }
 
 #[cfg(test)]

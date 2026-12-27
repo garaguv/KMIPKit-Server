@@ -5,7 +5,8 @@
 mod lab;
 
 use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
-use kmipkit::protocol::operations::{EncryptRequest, EncryptResponse};
+use kmipkit::protocol::credential::Ticket;
+use kmipkit::protocol::operations::{EncryptRequest, EncryptResponse, LoginRequest, LoginResponse};
 use kmipkit::spec::{BlockCipherMode, UsageLimitsUnit};
 use lab::*;
 
@@ -76,6 +77,30 @@ fn a_usage_limit_is_spent_once_between_two_nodes() {
             matches!(&limits[..], [Attribute::UsageLimits(limits)] if limits.count == Some(0)),
             "{limits:?}"
         );
+    }
+}
+
+/// Every use of a key writes its counter, one row for all the nodes. They wait
+/// for each other there: none is refused for it, and none is lost.
+#[test]
+fn the_uses_of_one_key_through_two_nodes_are_all_counted() {
+    let one = Lab::new();
+    let nodes = [&one, &one.node()];
+    let active = vec![Attribute::ActivationDate(5)];
+    let id = one.create_with(V, active).unwrap();
+    std::thread::scope(|scope| {
+        for client in 0..16 {
+            let (node, id) = (nodes[client % 2], &id);
+            scope.spawn(move || {
+                for _ in 0..25 {
+                    encrypt(node, sixteen_bytes(id)).unwrap();
+                }
+            });
+        }
+    });
+    for node in nodes {
+        let counted = node.attributes_as("lab", Version::V3_0, &id, &[Tag::EncryptCounter]);
+        assert_eq!(counted.unwrap(), [Attribute::EncryptCounter(400)]);
     }
 }
 
@@ -195,7 +220,7 @@ fn a_task_whose_time_passed_does_not_end_the_row() {
 
 /// What a page says that does not go from a node to the other.
 #[test]
-fn long_data_a_listener_and_wrong_passwords_are_of_one_node() {
+fn long_data_a_listener_a_ticket_and_wrong_passwords_are_of_one_node() {
     let one = Lab::new();
     let two = one.node();
     let id = limited(&one, 5);
@@ -228,6 +253,25 @@ fn long_data_a_listener_and_wrong_passwords_are_of_one_node() {
     let changes = heard.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(changes[0].after.id.0, mine);
     assert!(heard.try_recv().is_err());
+
+    // Whoever logs in has a ticket for that node, and logs in again in the
+    // other.
+    let as_a_ticket = |node: &Lab, ticket: &Ticket| {
+        let mut request = RequestMessage::new(V, vec![create_item(V)]);
+        request.header.credentials = vec![Credential::Ticket(ticket.clone())];
+        answer_of(&node.ask_as("lab", &request), 0).map(drop)
+    };
+    let log_in = |node: &Lab| {
+        let login = LoginRequest::default().encode(V).unwrap();
+        let fields = node.one("lab", V, RequestBatchItem::new(Operation::Login, login));
+        LoginResponse::decode(&fields.unwrap(), V).unwrap().ticket
+    };
+    let ticket = log_in(&one);
+    as_a_ticket(&one, &ticket).unwrap();
+    let not_good = as_a_ticket(&two, &ticket);
+    assert_eq!(not_good, Err(ResultReason::InvalidTicket));
+    as_a_ticket(&two, &log_in(&two)).unwrap();
+    as_a_ticket(&one, &ticket).unwrap();
 
     // A user that has to wait in one, for its wrong passwords, does not in the
     // other.

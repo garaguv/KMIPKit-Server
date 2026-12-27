@@ -192,6 +192,8 @@ impl Turned {
                         placeholder: &mut None,
                         undo: None,
                         has_users: false,
+                        login: None,
+                        from: None,
                         makes_users: false,
                         header: &response_header(version, &correlation),
                         left: responder.max_response_bytes,

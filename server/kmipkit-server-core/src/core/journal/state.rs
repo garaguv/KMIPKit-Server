@@ -113,12 +113,14 @@ impl Core {
             |tx, ()| self.hold(tx, row),
             |tx, ()| {
                 let stored = tx.object(TENANT, id)?;
-                // If the task did it instead, the reason of a Revoke is
-                // lost, and the client is not told that it is there.
-                let reason = change
-                    .set
-                    .iter()
-                    .find(|set| matches!(set, Given::RevocationReason(_)));
+                // If the task did it instead, the reason of a Revoke or of
+                // a Deactivate is lost, and the client is not told that it is there.
+                let reason = change.set.iter().find(|set| {
+                    matches!(
+                        set,
+                        Given::RevocationReason(_) | Given::DeactivationReason(_)
+                    )
+                });
                 Ok(stored.is_some_and(|stored| {
                     let has = |reason| attributes::has(&stored.object.attributes, reason);
                     stored.object.state == change.state && reason.is_none_or(has)
@@ -242,7 +244,7 @@ impl Core {
         let change = Change {
             state,
             // shortcut: the date is when the journal settles it, and a
-            // Revoke that deactivated loses its reason, which only the
+            // Revoke or a Deactivate loses its reason, which only the
             // request had; the journal keeps what a request asked when a
             // plugin that keeps State needs more.
             set: vec![date, Given::LastChangeDate(now)],

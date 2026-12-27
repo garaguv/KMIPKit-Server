@@ -68,6 +68,8 @@ stop the server.
 | Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
 | A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off`, `a_user_made_by_kmip_that_listens_is_looked_at_before_each_message` |
 | Guessing the password of a user of the same client: each failure makes the next wait longer | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one` |
+| Changing what the server does for the others: *Set Defaults* is off unless the file turns it on, and then for the clients the file says | [`defaults.rs`](../server/kmipkit-server-core/src/core/defaults.rs) | `what_is_set_is_for_every_client_and_every_version_until_it_is_taken_out`, `what_is_not_written_is_denied_whatever_the_server_can_do` |
+| Using the [ticket](configuration.md#tickets) of another client or on another certificate, one that is over, or one whose user was destroyed or has another password; and guessing one | [`tickets.rs`](../server/kmipkit-server-core/src/door/tickets.rs), `request.rs` | `a_ticket_stands_for_its_user_and_its_password_and_for_nothing_else`, `a_ticket_of_a_user_that_was_made_ends_with_it`, `whoever_guesses_a_ticket_waits` |
 
 **What is not stopped:**
 
@@ -226,6 +228,7 @@ The secrets are not in the log, in an error, or in the audit trail:
 |---|---|
 | The secrets of the configuration | `a_secret_is_in_no_error`, `the_password_is_in_no_error_and_in_no_log` |
 | The password of a user | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
+| A ticket of *Login* | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_ticket_of_a_user_that_was_made_ends_with_it` |
 | What a client encrypts or signs | `what_is_encrypted_is_nowhere_but_in_the_answers`, `what_is_signed_is_nowhere_but_in_the_answers` |
 | The rows of the catalogue, in an error of PostgreSQL | `an_error_of_the_server_does_not_repeat_the_row` |
 

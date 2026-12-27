@@ -154,7 +154,7 @@ fn create_refuses_what_it_would_not_keep() {
         refused([all(), vec![length.clone()]].concat()),
         ResultReason::AttributeSingleValued
     );
-    let not_kept = [all(), vec![Attribute::RotateInterval(60)]].concat();
+    let not_kept = [all(), vec![Attribute::Pkcs12FriendlyName("a".into())]].concat();
     assert_eq!(refused(not_kept), ResultReason::UnsupportedAttribute);
     let lease = [all(), vec![Attribute::LeaseTime(60)]].concat();
     assert_eq!(refused(lease), ResultReason::AttributeReadOnly);
@@ -781,7 +781,7 @@ fn landing_late(statement_timeout: Duration) -> Lab {
     // that of the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 3);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 4);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);
@@ -1448,8 +1448,10 @@ fn query_offers_what_the_backend_declares() {
         Operation::AdjustAttribute,
         Operation::DeleteAttribute,
         Operation::Check,
+        Operation::GetUsageAllocation,
         Operation::Locate,
         Operation::Activate,
+        Operation::Deactivate,
         Operation::Revoke,
         Operation::Hash,
         Operation::RngRetrieve,

@@ -203,7 +203,8 @@ pub(crate) const INSERT_AUDIT: &str = "\
     OVERRIDING SYSTEM VALUE \
     SELECT $1::text, line.* FROM unnest($2::bigint[], $3::timestamptz[], $4::bytea[], \
         $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], \
-        $10::bytea[]) AS line";
+        $10::bytea[]) AS line \
+    RETURNING seq";
 
 /// The columns of a line, in the order `chain::audited` reads them.
 macro_rules! audit_line {
@@ -214,6 +215,19 @@ macro_rules! audit_line {
         )
     };
 }
+
+/// In the order of their key: two servers that count at once wait for one
+/// another, and never each for the other.
+pub(crate) const ADD_USES: &str = "\
+    INSERT INTO counters (tenant, object_id, name, uses) \
+    SELECT objects.tenant, id, name, uses \
+    FROM unnest($2::text[], $3::text[], $4::bigint[]) AS used (object_id, name, uses) \
+        JOIN objects ON tenant = $1 AND id = object_id \
+    ORDER BY id, name \
+    ON CONFLICT (tenant, object_id, name) DO UPDATE SET uses = counters.uses + excluded.uses";
+
+pub(crate) const USES: &str =
+    "SELECT name, uses FROM counters WHERE tenant = $1 AND object_id = $2 AND uses <> 0";
 
 pub(crate) const SELECT_AUDIT: &str =
     audit_line!(" FROM audit WHERE tenant = $1 AND object_id = $2 ORDER BY seq");
@@ -362,9 +376,9 @@ pub(crate) const JOURNAL_LEAVE_ALL_TENANTS: &str = "\
 
 /// Whether the foreign keys are there, which `pg_restore` makes the last.
 pub(crate) const WHOLE_ALL_TENANTS: &str = "\
-    SELECT count(*) = 2 FROM pg_constraint \
+    SELECT count(*) = 3 FROM pg_constraint \
     WHERE connamespace = current_schema()::regnamespace \
-        AND conname IN ('attributes_object', 'names_object')";
+        AND conname IN ('attributes_object', 'names_object', 'counters_object')";
 
 #[cfg(test)]
 mod tests {

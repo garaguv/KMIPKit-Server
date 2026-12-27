@@ -164,6 +164,9 @@ const RULES: &[Rule] = &[
     server(Tag::AlwaysSensitive),
     server(Tag::CertificateLength),
     server(Tag::CertificateType),
+    // KMIP 3.0, section 4.13: they are in a table of their own
+    // ([`add_counters`]), and here with what an Import said.
+    server(Tag::CertifyCounter),
     once(Tag::Comment).free(),
     server(Tag::CompromiseDate),
     server(Tag::CompromiseOccurrenceDate),
@@ -177,8 +180,11 @@ const RULES: &[Rule] = &[
     many(Tag::CryptographicParameters).free(),
     once(Tag::CryptographicUsageMask),
     once(Tag::DeactivationDate).changed(Change::InUse),
+    server(Tag::DeactivationReason),
     once(Tag::Description).free(),
+    server(Tag::DecryptCounter),
     server(Tag::DestroyDate),
+    server(Tag::EncryptCounter),
     server_many(Tag::Digest),
     server(Tag::DigitalSignatureAlgorithm),
     // KMIP 3.0, sections 4.26 and 4.61: "Yes (but only from True to
@@ -228,13 +234,20 @@ const RULES: &[Rule] = &[
     once(Tag::RandomNumberGenerator),
     server(Tag::RevocationReason),
     // KMIP 2.1 and 3.0, "when object is rotated": a *Re-key* sets them
-    // (decision 0061). The other Rotate attributes ask the server to rotate
-    // by itself, which it does not do.
+    // (decision 0061). The others are of the client: for a rotation the
+    // server does by itself, which it does not do, so `given` refuses what
+    // would ask for one, and the name of the set.
+    once(Tag::RotateAutomatic),
     server(Tag::RotateDate),
     server(Tag::RotateGeneration),
+    once(Tag::RotateInterval),
     server(Tag::RotateLatest),
+    once(Tag::RotateName).free(),
+    once(Tag::RotateOffset),
     once(Tag::Sensitive).changed(Change::Always),
     server(Tag::ShortUniqueIdentifier),
+    server(Tag::SignCounter),
+    server(Tag::SignatureVerifyCounter),
     server(Tag::State),
     server(Tag::UniqueIdentifier),
     server(Tag::X509CertificateIdentifier),
@@ -303,6 +316,13 @@ pub(super) fn given(attributes: &[Given]) -> Result<Vec<Given>, Refusal> {
         }
         seen.push(rule.tag);
         checked.push(attribute);
+    }
+    // KMIP 3.0, section 4.57: the two together are a key that is replaced by
+    // itself when its time comes, and nobody would.
+    let rotates = |given: &Given| matches!(given, Given::RotateAutomatic(true));
+    if checked.iter().any(rotates) && seen.contains(&Tag::RotateInterval) {
+        let why = "this server rotates no key by itself: ask for a Re-key";
+        return Err(refusal(ResultReason::FeatureNotSupported, why));
     }
     Ok(checked)
 }
@@ -422,6 +442,12 @@ pub(super) fn sought(attribute: &Given) -> Result<(Condition, Option<i64>), Refu
         // numbers inside one value, which the catalogue does not have as
         // numbers; it gets them when an operation counts the use of a key.
         let why = "this server does not search by Usage Limits yet";
+        return Err(refusal(ResultReason::FeatureNotSupported, why));
+    }
+    if tag.is_some_and(|tag| tag.name().ends_with(" Counter")) {
+        // shortcut: the uses are in a table that a search does not join, for
+        // when somebody asks for it.
+        let why = "this server does not search by the counters";
         return Err(refusal(ResultReason::FeatureNotSupported, why));
     }
     let row = kept(&attribute)?;
@@ -685,6 +711,37 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
         }
     }
     Ok(all)
+}
+
+/// Adds the five counters of KMIP 3.0 to what is said of an object: those it
+/// was imported with, and what was counted here.
+pub(super) fn add_counters(said: &mut Vec<Given>, counted: &[(String, i64)]) {
+    type Named = (Tag, fn(i64) -> Given);
+    let counters: [Named; 5] = [
+        (Tag::CertifyCounter, Given::CertifyCounter),
+        (Tag::DecryptCounter, Given::DecryptCounter),
+        (Tag::EncryptCounter, Given::EncryptCounter),
+        (Tag::SignCounter, Given::SignCounter),
+        (Tag::SignatureVerifyCounter, Given::SignatureVerifyCounter),
+    ];
+    for (tag, given) in counters {
+        let here = counted.iter().find(|(name, _)| name == tag.name());
+        let mut uses = here.map_or(0, |(_, uses)| *uses);
+        said.retain(|said| match said {
+            Given::CertifyCounter(had)
+            | Given::DecryptCounter(had)
+            | Given::EncryptCounter(had)
+            | Given::SignCounter(had)
+            | Given::SignatureVerifyCounter(had)
+                if said.tag() == tag =>
+            {
+                uses = uses.saturating_add(*had);
+                false
+            }
+            _ => true,
+        });
+        said.push(given(uses));
+    }
 }
 
 /// Whether a reference of *Get Attributes* names this attribute.
@@ -1000,7 +1057,7 @@ mod tests {
             assert_eq!(reason(given(&[read_only])), ResultReason::AttributeReadOnly);
         }
         // Valid in the specification, and not kept here.
-        let not_kept = Given::RotateInterval(60);
+        let not_kept = Given::Pkcs12FriendlyName("a".into());
         assert_eq!(
             reason(given(&[not_kept])),
             ResultReason::UnsupportedAttribute
@@ -1010,6 +1067,17 @@ mod tests {
             reason(given(&[unknown])),
             ResultReason::UnsupportedAttribute
         );
+        // What asks the server to rotate by itself is refused; what only
+        // describes a rotation is kept.
+        let (automatic, interval) = (Given::RotateAutomatic, Given::RotateInterval(60));
+        let asks = [automatic(true), interval.clone()];
+        assert_eq!(reason(given(&asks)), ResultReason::FeatureNotSupported);
+        for says in [
+            [automatic(false), interval],
+            [automatic(true), Given::RotateOffset(1)],
+        ] {
+            assert_eq!(given(&says).unwrap(), says);
+        }
         // The count of a new object is its total, whatever the client says.
         let limits = |count| {
             Given::UsageLimits(UsageLimits {

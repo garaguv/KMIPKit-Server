@@ -1,11 +1,12 @@
-//! The changes of state a client asks for: *Activate* and *Revoke*.
+//! The changes of state a client asks for: *Activate*, *Deactivate* and
+//! *Revoke*.
 //!
 //! The table of states is that of the attribute *State* (KMIP 2.0, section
 //! 4.50; 2.1, section 4.57; 3.0, section 4.67). The transitions a date
 //! makes are counted when the state is read (`attributes::state_at`); the
-//! one *Destroy* makes is the journal's. The two here are decided by
-//! [`activation`] and [`revocation`], which touch nothing, and applied by
-//! [`Core::change_state`]:
+//! one *Destroy* makes is the journal's. The three here are decided by
+//! [`activation`], [`deactivation`] and [`revocation`], which touch
+//! nothing, and applied by [`Core::change_state`]:
 //!
 //! - In the catalogue alone, when the backend has no state of its own or
 //!   the object has no key in it.
@@ -14,10 +15,10 @@
 //!   the catalogue at once, and the backend is told afterwards.
 
 use kmipkit::Version;
-use kmipkit::protocol::attributes::{Attribute as Given, RevocationReason};
-use kmipkit::protocol::operations::{ActivateRequest, Payload, RevokeRequest};
+use kmipkit::protocol::attributes::{Attribute as Given, DeactivationReason, RevocationReason};
+use kmipkit::protocol::operations::{ActivateRequest, DeactivateRequest, Payload, RevokeRequest};
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{ResultReason, RevocationReasonCode, State};
+use kmipkit::spec::{DeactivationReasonCode, ResultReason, RevocationReasonCode, State};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{ObjectId, StateChange};
 
@@ -73,6 +74,58 @@ pub(super) fn activation(state: Option<State>, now: i64) -> Result<Change, Refus
         }),
         _ => Err(wrong(state, "activated")),
     }
+}
+
+/// *Deactivate* (KMIP 3.0, section 6.1.14), of an object that is Active: the
+/// only state the table of states goes to Deactivated from.
+///
+/// "The Deactivation Date is set to the current date and time", unless the
+/// request "specifies the date on which the deactivation occurred": one the
+/// object was Active at, which is no later than now.
+pub(super) fn deactivation(
+    state: Option<State>,
+    asked: &DeactivateRequest,
+    attributes: &[Given],
+    now: i64,
+) -> Result<Change, Refusal> {
+    let unspecified = || DeactivationReason {
+        code: DeactivationReasonCode::Unspecified.into(),
+        message: None,
+    };
+    let reason = asked.deactivation_reason.clone();
+    let reason = reason.unwrap_or_else(unspecified);
+    if reason.code.known().is_none() {
+        let why = "unknown Deactivation Reason Code";
+        return Err(refusal(ResultReason::InvalidField, why));
+    }
+    if state != Some(State::Active) {
+        return Err(wrong(state, "deactivated"));
+    }
+    let date = asked.deactivation_date.unwrap_or(now);
+    let since = attributes.iter().find_map(|attribute| match attribute {
+        Given::ActivationDate(date) => Some(*date),
+        _ => None,
+    });
+    if date > now || since.is_some_and(|since| date < since) {
+        let why = "the Deactivation Date is not one the object was Active at";
+        return Err(refusal(ResultReason::InvalidField, why));
+    }
+    let message = reason.message.clone();
+    Ok(Change {
+        state: State::Deactivated,
+        set: vec![
+            Given::DeactivationDate(date),
+            Given::DeactivationReason(reason),
+            Given::LastChangeDate(now),
+        ],
+        // The contract deactivates with this reason (`StateChange::Revoke`).
+        tell: StateChange::Revoke {
+            reason: RevocationReasonCode::Unspecified.into(),
+            compromised_at: None,
+            message,
+        },
+        at_once: false,
+    })
 }
 
 /// What a *Revoke* asks.
@@ -249,6 +302,25 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         self.change_state(call, &id, |state, _, now| activation(state, now))?;
+        call.answered(id.0);
+        Ok(payload)
+    }
+
+    /// *Deactivate*.
+    pub(super) fn deactivate(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        let read = DeactivateRequest::decode(&call.item.payload, call.version)
+            .map_err(invalid)
+            .and_then(|asked| {
+                let id = named(call, Some(asked.unique_identifier.clone()))?;
+                Ok((self.answer_of_a_change(call, &id)?, id, asked))
+            });
+        let (payload, id, asked) = match read {
+            Ok(read) => read,
+            Err(refused) => return self.refuse(call, refused),
+        };
+        self.change_state(call, &id, |state, kept, now| {
+            deactivation(state, &asked, kept, now)
+        })?;
         call.answered(id.0);
         Ok(payload)
     }

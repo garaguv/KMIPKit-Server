@@ -618,7 +618,7 @@ mod tests {
             Err(ResultReason::ReadOnlyAttribute)
         );
         assert_eq!(
-            add(&[], Given::RotateInterval(60)),
+            add(&[], Given::Pkcs12FriendlyName("a".into())),
             Err(ResultReason::InvalidAttribute)
         );
     }
@@ -665,7 +665,7 @@ mod tests {
             Err(ResultReason::AttributeReadOnly)
         );
         assert_eq!(
-            modify(&[], None, Given::RotateInterval(60)),
+            modify(&[], None, Given::Pkcs12FriendlyName("a".into())),
             Err(ResultReason::AttributeNotFound)
         );
     }
@@ -688,7 +688,7 @@ mod tests {
             Err(ResultReason::ReadOnlyAttribute)
         );
         assert_eq!(
-            set(&[], Given::RotateInterval(60)),
+            set(&[], Given::Pkcs12FriendlyName("a".into())),
             Err(ResultReason::FeatureNotSupported)
         );
     }
@@ -812,7 +812,7 @@ mod tests {
             Err(ResultReason::ReadOnlyAttribute)
         );
         assert_eq!(
-            adjust(&[], Tag::RotateInterval.into(), up, None),
+            adjust(&[], Tag::Pkcs12FriendlyName.into(), up, None),
             Err(ResultReason::UnsupportedAttribute)
         );
     }

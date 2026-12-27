@@ -113,6 +113,7 @@ impl Desk {
             max_batch_items: limits.max_batch_items,
             max_response_bytes: limits.max_response_bytes,
             guard: guard.expect("random bytes"),
+            tickets: super::tickets::Tickets::new(limits.ticket_longest, limits.tickets_per_user),
             basic_suite: true,
             vendor: "KMIPKit".to_owned(),
             information: Default::default(),

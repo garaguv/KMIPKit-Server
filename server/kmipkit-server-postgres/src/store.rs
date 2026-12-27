@@ -14,7 +14,7 @@ use kmipkit_server_core::store::{
     Waiting,
 };
 use postgres::error::SqlState;
-use postgres::types::ToSql;
+use postgres::types::{ToSql, Type};
 use postgres::{Client, Row};
 
 use crate::config::{Connection, PostgresConfig, unavailable};
@@ -660,6 +660,41 @@ impl Transaction for PgTransaction<'_> {
                 }
             }
             chain::add(client, key, tenant, lines)
+        })
+    }
+
+    fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError> {
+        self.step(|client| {
+            for (object, counter, _) in uses {
+                name("the identifier of the object", &object.0)?;
+                name("a counter", counter)?;
+            }
+            let ids: Vec<&str> = uses.iter().map(|used| used.0.0.as_str()).collect();
+            let names: Vec<&str> = uses.iter().map(|used| used.1).collect();
+            let times: Vec<i64> = uses.iter().map(|used| used.2).collect();
+            // One question, as the lines it goes with (`chain::add`).
+            let done = client.query_typed(
+                sql::ADD_USES,
+                &[
+                    (&tenant, Type::TEXT),
+                    (&ids, Type::TEXT_ARRAY),
+                    (&names, Type::TEXT_ARRAY),
+                    (&times, Type::INT8_ARRAY),
+                ],
+            );
+            done.map(drop).map_err(error)
+        })
+    }
+
+    fn counted(
+        &mut self,
+        tenant: &str,
+        object: &ObjectId,
+    ) -> Result<Vec<(String, i64)>, StoreError> {
+        self.step(|client| {
+            let rows = client.query(sql::USES, &[&tenant, &object.0]);
+            let rows = rows.map_err(error)?;
+            Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
         })
     }
 

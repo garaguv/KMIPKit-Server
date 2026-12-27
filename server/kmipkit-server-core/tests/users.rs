@@ -2,10 +2,11 @@
 //! catalogue: who makes them, what they may do, who sees them, and what a cut
 //! leaves (decision 0070).
 
-use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::objects::{Certificate, PasswordCredential};
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, QueryResponse,
+    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, LoginRequest, LoginResponse,
+    QueryResponse,
 };
 use kmipkit::spec::{
     CertificateType, CredentialType, ObjectClass, ObjectClassMask, StorageStatusMask,
@@ -51,7 +52,7 @@ fn desk(lab: &Lab) -> Desk {
         permissions.allow(client, but_get.collect());
         if client != "off" {
             let mut makers = MAKERS.to_vec();
-            makers.push(Operation::Get);
+            makers.extend([Operation::Get, Operation::Login]);
             clients.allow_made_users(client, vec![("makers".to_owned(), makers)]);
         }
     }
@@ -78,7 +79,6 @@ impl House {
         user: Option<(&str, &str)>,
         mut request: RequestMessage,
     ) -> ResponseMessage {
-        let identity = Client::new(client, [7; 32], "CN=a client", "CN=the authority");
         request.header.credentials = user
             .map(|(username, password)| Credential::UsernameAndPassword {
                 username: username.to_owned(),
@@ -86,6 +86,18 @@ impl House {
             })
             .into_iter()
             .collect();
+        self.sent(client, certificate, &request)
+    }
+
+    /// The same, with the credentials the request has.
+    fn sent(
+        &self,
+        client: &str,
+        certificate: Option<[u8; 32]>,
+        request: &RequestMessage,
+    ) -> ResponseMessage {
+        let identity = certificate.unwrap_or([7; 32]);
+        let identity = Client::new(client, identity, "CN=a client", "CN=the authority");
         let bytes = ttlv::encode(&request.encode().unwrap()).unwrap();
         let answer = self.desk.answer_to(&identity, certificate, &bytes);
         ResponseMessage::decode(&ttlv::decode(&answer).unwrap()).unwrap()
@@ -551,6 +563,70 @@ fn a_user_with_a_certificate_comes_with_it() {
     assert_eq!(ask(Some(hash), None, create()), Err(NOBODY));
     house.destroy(&alone).unwrap();
     house.make(certificate_item(&der)).unwrap();
+}
+
+/// A ticket gives what its user may now, and nothing once the user is not
+/// there: whatever it is that makes it so.
+#[test]
+fn a_ticket_of_a_user_that_was_made_ends_with_it() {
+    let house = House::new();
+    let makers = house.group("makers");
+    let log_in = |certificate, user| {
+        let login = item(Operation::Login, &LoginRequest::default());
+        let request = RequestMessage::new(V, vec![login]);
+        let fields = answer_of(&house.send("house", certificate, user, request), 0);
+        LoginResponse::decode(&fields.unwrap(), V).unwrap().ticket
+    };
+    let ask = |certificate, ticket: &Ticket, item| {
+        let mut request = RequestMessage::new(V, vec![item]);
+        request.header.credentials = vec![Credential::Ticket(ticket.clone())];
+        answer_of(&house.sent("house", certificate, &request), 0).map(drop)
+    };
+    let create = || create_item(V);
+    let bad = Err(ResultReason::InvalidTicket);
+
+    // With a password.
+    let password = house.password("the password of ana");
+    let links = [credential_of(&password), in_group(&makers)];
+    let ana = house.user("ana", &links).unwrap();
+    let ticket = log_in(None, Some(("ana", "the password of ana")));
+    assert_eq!(ask(None, &ticket, create()), Ok(()));
+    // Not what a user of the file may, nor what its client may and it not.
+    assert_eq!(ask(None, &ticket, group_item(named("x"))), Err(DENIED));
+    let ping = || RequestBatchItem::new(Operation::Ping, Vec::new());
+    assert_eq!(ask(None, &ticket, ping()), Err(DENIED));
+    house.destroy(&ana).unwrap();
+    assert_eq!(ask(None, &ticket, create()), bad);
+    // Another with the same name and the same password is another.
+    let password = house.password("the password of ana");
+    let ana = [credential_of(&password), in_group(&makers)];
+    house.user("ana", &ana).unwrap();
+    assert_eq!(ask(None, &ticket, create()), bad);
+    let ticket = log_in(None, Some(("ana", "the password of ana")));
+    assert_eq!(ask(None, &ticket, create()), Ok(()));
+
+    // With a certificate alone: on its connection, and no other.
+    let (der, hash) = certificate("one");
+    let alone = house.make(certificate_item(&der)).unwrap();
+    let links = [credential_of(&alone), in_group(&makers)];
+    let robot = house.user("robot", &links).unwrap();
+    let ticket = log_in(Some(hash), None);
+    assert_eq!(ask(Some(hash), &ticket, create()), Ok(()));
+    assert_eq!(ask(None, &ticket, create()), bad);
+    house.destroy(&robot).unwrap();
+    assert_eq!(ask(Some(hash), &ticket, create()), Err(NOBODY));
+
+    // That of a user of the file makes users, as its password does.
+    let ticket = log_in(None, ADMIN);
+    assert_eq!(ask(None, &ticket, group_item(named("y"))), Ok(()));
+    // No value of a ticket is anywhere in the audit trail.
+    let lines = format!("{:?}", house.lab.audit());
+    let value: String = ticket
+        .ticket_value
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert!(!lines.to_lowercase().contains(&value));
 }
 
 #[test]

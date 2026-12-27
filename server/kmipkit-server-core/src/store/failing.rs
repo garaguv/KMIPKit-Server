@@ -302,6 +302,18 @@ impl Transaction for FailingTransaction<'_> {
         self.write()?.audit(tenant, lines)
     }
 
+    fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError> {
+        self.write()?.count(tenant, uses)
+    }
+
+    fn counted(
+        &mut self,
+        tenant: &str,
+        object: &ObjectId,
+    ) -> Result<Vec<(String, i64)>, StoreError> {
+        self.read()?.counted(tenant, object)
+    }
+
     fn audit_of_object(
         &mut self,
         tenant: &str,

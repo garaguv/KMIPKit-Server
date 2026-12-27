@@ -532,6 +532,13 @@ fn only_a_signature_takes_of_the_usage_limits() {
     for _ in 0..3 {
         assert!(lab.is_valid(&verify(&pair.public, DATA, &signature)));
     }
+    // Counted all the same (KMIP 3.0, section 4.13), each key its uses.
+    let private = lab.attributes(Version::V3_0, &pair.private);
+    let public = lab.attributes(Version::V3_0, &pair.public);
+    assert!(private.contains(&Attribute::SignCounter(2)));
+    assert!(private.contains(&Attribute::SignatureVerifyCounter(0)));
+    assert!(public.contains(&Attribute::SignCounter(0)));
+    assert!(public.contains(&Attribute::SignatureVerifyCounter(3)));
 }
 
 #[test]

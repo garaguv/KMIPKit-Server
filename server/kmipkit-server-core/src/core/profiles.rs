@@ -1,6 +1,9 @@
 //! Which server profiles this server fulfils as it is running, for *Query
 //! Profiles* (decision 0069).
 //!
+//! None of KMIP 3.0: a mandatory case of its *Baseline Server*, BL-M-20-30,
+//! contradicts the specification and does not pass (decision 0078).
+//!
 //! A profile is here if the continuous integration plays its mandatory cases
 //! of KMIP 2.0 and 2.1 and they pass. It is said if the server has every
 //! operation and object the profile names, and the backend, every key that

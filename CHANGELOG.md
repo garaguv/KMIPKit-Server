@@ -796,6 +796,26 @@ released yet.
     for hours: 40 seconds.
   - The server may no longer reach PostgreSQL through a pooler that shares sessions
     (PgBouncer in transaction mode).
+- **The rest of the operations of a Baseline Server of KMIP 3.0** (decision 0078).
+  - *Deactivate*, of KMIP 3.0, with its *Deactivation Reason*. A plugin that keeps the state
+    of its keys is told as of the *Revoke* that deactivates in KMIP 2.x.
+  - *Get Usage Allocation*: units of the *Usage Limits* of a key for what a client protects by
+    itself.
+  - *Login* and *Logout*: a ticket in the place of the user name and the password, on the
+    same certificate, for an hour at most (`limits.ticket_longest_seconds`). It ends with
+    its user, with its password and with the server.
+  - *Ping*, since KMIP 2.1.
+  - *Set Defaults*: the algorithm, the length and the uses of the keys that a client asks for
+    without saying them. **It is for every client, so it is off** unless
+    `objects.set_defaults` turns it on, and it is a permission of its own. *Query* says the
+    defaults, and a server that starts says who set them. *Get Constraints* answers that there
+    are none.
+  - No client can be called `(server)` any more.
+  - The five counters of KMIP 3.0: how many times a key was used, in any version. The
+    schema of the catalogue goes from 8 to 9 when the server starts, and what was used before
+    is counted from the audit trail.
+  - *Rotate Automatic*, *Rotate Interval*, *Rotate Name* and *Rotate Offset* are kept, and a
+    *Re-key* copies them. The server replaces no key by itself, and refuses to be asked for it.
 - ***Hash*, *RNG Retrieve* and *RNG Seed*** (decision 0079,
   [`docs/hash.md`](docs/hash.md)). *Hash* has SHA-2, SHA-3 and SHA-1, and MD5 only if
   `hash.md5` turns it on, with whole data or in several requests. The random bytes are of
