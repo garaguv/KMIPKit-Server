@@ -279,5 +279,4 @@ gRPC and of its socket are not erased.
   ([decision 0079](decisions/0079-hash-random-and-rsa-that-encrypts.md)), and
   *Encapsulate* and *Decapsulate* of KMIP 3.0.
 - In KMIP 3.0, a key whose *Usage Limits* are reached is still *Active*.
-- *Get Usage Allocation* is not performed.
 - Data in several requests is known to the process that began it alone.

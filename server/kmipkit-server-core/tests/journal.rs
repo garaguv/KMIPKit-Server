@@ -154,7 +154,7 @@ fn create_refuses_what_it_would_not_keep() {
         refused([all(), vec![length.clone()]].concat()),
         ResultReason::AttributeSingleValued
     );
-    let not_kept = [all(), vec![Attribute::RotateInterval(60)]].concat();
+    let not_kept = [all(), vec![Attribute::Pkcs12FriendlyName("a".into())]].concat();
     assert_eq!(refused(not_kept), ResultReason::UnsupportedAttribute);
     let lease = [all(), vec![Attribute::LeaseTime(60)]].concat();
     assert_eq!(refused(lease), ResultReason::AttributeReadOnly);
@@ -766,20 +766,22 @@ fn cutting_the_commit(to: (String, u16), cut: usize) -> u16 {
 }
 
 /// A lab whose catalogue is still at the commit of an object when the
-/// connection is lost, and saves it a second later.
-fn landing_late(statement_timeout: Duration) -> Lab {
+/// connection is lost, and saves it when this function of SQL returns.
+fn landing_late(statement_timeout: Duration, until: &str) -> Lab {
     let mut lab = Lab::new();
-    let slow = "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql \
-                AS $$ BEGIN PERFORM pg_sleep(1); RETURN NULL; END $$; \
-                CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON objects \
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()";
-    lab.catalogue.client().batch_execute(slow).unwrap();
+    let slow = format!(
+        "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql \
+         AS $$ BEGIN PERFORM {until}; RETURN NULL; END $$; \
+         CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON objects \
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()"
+    );
+    lab.catalogue.client().batch_execute(&slow).unwrap();
     // The first commit of the server is that of its look at whether the
     // catalogue was restored, the second that of the intention, and the third
     // that of the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 3);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 4);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);
@@ -790,7 +792,7 @@ fn landing_late(statement_timeout: Duration) -> Lab {
 /// that then exists.
 #[test]
 fn a_commit_that_lands_late_is_waited_for() {
-    let lab = landing_late(Duration::from_secs(30));
+    let lab = landing_late(Duration::from_secs(30), "pg_sleep(1)");
     let asked = Instant::now();
     let key = lab.create().unwrap();
     assert!(asked.elapsed() >= Duration::from_secs(1), "it was cut");
@@ -803,12 +805,20 @@ fn a_commit_that_lands_late_is_waited_for() {
 /// it was saved, and the key is not touched.
 #[test]
 fn a_commit_that_lands_after_the_wait_is_not_known() {
-    let lab = landing_late(Duration::from_millis(100));
+    // The test holds the commit, however slow the machine is.
+    let lock = "pg_advisory_lock(hashtext(current_schema()))";
+    let lab = landing_late(Duration::from_millis(100), lock);
+    let mut holder = lab.catalogue.client();
+    holder.batch_execute(&format!("SELECT {lock}")).unwrap();
     assert_eq!(lab.create().unwrap_err(), ResultReason::GeneralFailure);
     assert!(lab.objects().is_empty(), "it has not landed yet");
     assert_eq!(lab.keys().len(), 1);
-    std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(lab.objects().len(), 1);
+    drop(holder);
+    let start = Instant::now();
+    while lab.objects().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30), "it never landed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(lab.phases(), ["done"]);
     lab.settled();
 }
@@ -1444,8 +1454,10 @@ fn query_offers_what_the_backend_declares() {
         Operation::AdjustAttribute,
         Operation::DeleteAttribute,
         Operation::Check,
+        Operation::GetUsageAllocation,
         Operation::Locate,
         Operation::Activate,
+        Operation::Deactivate,
         Operation::Revoke,
         Operation::Hash,
         Operation::RngRetrieve,

@@ -318,7 +318,7 @@ impl Core {
         );
         if let Err(refused) = made {
             let said = said(Some(&refused));
-            return self.answer_said(call, &asked.id, said, Err(refused));
+            return self.answer_said(call, &asked.id, said, None, Err(refused));
         }
         let payload = answer(&id, call, what, data.into_inner())?;
         *call.placeholder = Some(id.0);

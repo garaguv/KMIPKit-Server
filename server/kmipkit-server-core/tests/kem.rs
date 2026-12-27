@@ -100,6 +100,17 @@ impl Lab {
     }
 }
 
+fn counter(attribute: &Attribute) -> Option<i64> {
+    match attribute {
+        Attribute::CertifyCounter(uses)
+        | Attribute::DecryptCounter(uses)
+        | Attribute::EncryptCounter(uses)
+        | Attribute::SignCounter(uses)
+        | Attribute::SignatureVerifyCounter(uses) => Some(*uses),
+        _ => None,
+    }
+}
+
 /// What the holder of the key gets with OpenSSL.
 fn recovered(data: &[u8]) -> Vec<u8> {
     let mut secret = vec![0; 256];
@@ -143,6 +154,14 @@ fn both_parties_have_the_same_secret_as_a_new_object_each() {
         all.any(|one| matches!(one, Attribute::RandomNumberGenerator(_)))
     };
     assert!(random(&of_ours) && !random(&of_theirs));
+
+    // KMIP has no counter for these two, and they count in no other.
+    for id in [&public, &private] {
+        let said = lab.attributes(V, id);
+        let counters: Vec<i64> = said.iter().filter_map(counter).collect();
+        assert_eq!(counters, [0; 5]);
+    }
+    assert!(of_ours.iter().all(|one| counter(one).is_none()));
 
     // Another secret each time, and the ID Placeholder is the new one.
     let (other, more) = lab.encapsulate(&encapsulate(&public, vec![])).unwrap();

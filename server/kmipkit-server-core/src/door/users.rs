@@ -92,6 +92,10 @@ impl Permissions for OfGroups<'_> {
 /// How the owner of the users of a client starts. No client may be called so.
 pub const USERS_OWNER: &str = "(users) ";
 
+/// The owner of what an operation set for the whole server. No client is
+/// called so.
+pub const SERVER_OWNER: &str = "(server)";
+
 /// The owner the catalogue keeps the users, groups and credentials of a client
 /// under: none a request ever has the permission to see.
 pub fn users_owner(client: &str) -> String {

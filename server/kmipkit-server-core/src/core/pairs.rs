@@ -216,10 +216,16 @@ impl Core {
         let half = |own: Option<Vec<Given>>| {
             let own = own.unwrap_or_default();
             few(own.len(), &self.settings)?;
-            self.half(&attributes::merged(&common, &own))
+            Ok(attributes::merged(&common, &own))
         };
-        let private = half(request.private_key_attributes)?;
-        let public = half(request.public_key_attributes)?;
+        let [private, public] = self.with_defaults([
+            (
+                ObjectType::PrivateKey,
+                half(request.private_key_attributes)?,
+            ),
+            (ObjectType::PublicKey, half(request.public_key_attributes)?),
+        ])?;
+        let (private, public) = (self.half(&private)?, self.half(&public)?);
         let asked = self.pair_of(private, public, attributes::now())?;
         // Together: a Name in the Common Attributes would be of two objects.
         let given = [&asked.private.given[..], &asked.public.given[..]].concat();

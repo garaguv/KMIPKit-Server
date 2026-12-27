@@ -291,7 +291,15 @@ fn a_client_of_the_library_is_answered_in_each_version() {
             "Interop",
             "Log",
             "Set Endpoint Role",
+            "Ping",
+            "Login",
+            "Logout",
+            "Get Constraints",
         ];
+        let mut own = own.to_vec();
+        if version == Version::V2_0 {
+            own.retain(|name| !["Ping", "Get Constraints"].contains(name));
+        }
         assert_eq!(names, own);
         assert!(answer.object_types.is_empty());
 

@@ -8,14 +8,15 @@
 //! that whatever cuts it in between leaves a row that says what to finish
 //! or undo. [`Core::run`] is the task that does it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{ObjectType, Operation, ProfileName, ResultReason};
+use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
@@ -32,6 +33,7 @@ pub(crate) mod attributes;
 mod change;
 pub mod compare;
 mod crypt;
+mod defaults;
 mod hash;
 mod import;
 mod journal;
@@ -124,6 +126,9 @@ pub struct Settings {
     pub most_attributes: usize,
     /// The most bytes the attributes of an object have together. 1 MiB.
     pub most_attribute_bytes: usize,
+    /// Whether *Set Defaults* is performed, and what it left is used. False:
+    /// it changes what the server does for every client.
+    pub set_defaults: bool,
     /// The most data one use of a key in several requests takes, in all of
     /// them. 16 MiB.
     pub stream_max_bytes: usize,
@@ -167,6 +172,7 @@ impl Default for Settings {
             lease_time: 3600,
             most_attributes: 1000,
             most_attribute_bytes: 1024 * 1024,
+            set_defaults: false,
             stream_max_bytes: 16 << 20,
             stream_idle: Duration::from_secs(60),
             streams_per_client: 16,
@@ -275,12 +281,17 @@ impl Core {
             Operation::AdjustAttribute,
             Operation::DeleteAttribute,
             Operation::Check,
+            Operation::GetUsageAllocation,
             Operation::Locate,
             Operation::Activate,
+            Operation::Deactivate,
             Operation::Revoke,
         ]);
         // No key is used: the core does them with any backend.
         operations.extend([Operation::Hash, Operation::RngRetrieve, Operation::RngSeed]);
+        if settings.set_defaults {
+            operations.push(Operation::SetDefaults);
+        }
         let all = [&door::OPERATIONS, operations.as_slice()].concat();
         let profiles = profiles::fulfilled(&all, &OBJECT_TYPES, capabilities);
         // The door offers them to the clients that may have users.
@@ -311,6 +322,7 @@ impl Core {
         if let Err(error) = core.look_whether_restored() {
             core.hold_unasked(&error);
         }
+        core.tell_defaults();
         core
     }
 
@@ -582,8 +594,31 @@ impl Core {
     /// lines of the requests that end at once are written together
     /// ([`trail`]).
     fn audit_line(&self, line: &AuditLine) -> Result<(), Refusal> {
+        self.audit_use(line, None)
+    }
+
+    /// The same, for the line of a use of a key, which is counted with it.
+    fn audit_use(&self, line: &AuditLine, counter: Option<Tag>) -> Result<(), Refusal> {
         self.trail
-            .write(line, |lines| self.transact(|tx| tx.audit(TENANT, lines)))
+            .write((line.clone(), counter), |lines| {
+                let mut uses = BTreeMap::new();
+                for (line, counter) in lines {
+                    if let (Some(id), Some(counter)) = (&line.object, counter) {
+                        *uses.entry((id, counter.name())).or_insert(0) += 1;
+                    }
+                }
+                let uses = uses.into_iter();
+                let uses: Vec<_> = uses.map(|((id, name), n)| (id.clone(), name, n)).collect();
+                let lines: Vec<_> = lines.iter().map(|(line, _)| line.clone()).collect();
+                self.transact(|tx| {
+                    tx.audit(TENANT, &lines)?;
+                    // The commit of a use that is counted nowhere is as it was.
+                    match uses.is_empty() {
+                        true => Ok(()),
+                        false => tx.count(TENANT, &uses),
+                    }
+                })
+            })
             .map_err(|error| {
                 log::error!(
                     "request {}: the audit trail cannot be written: {error}",
@@ -691,8 +726,10 @@ impl Operations for Core {
             Some(Operation::AdjustAttribute) => self.adjust_attribute(call),
             Some(Operation::DeleteAttribute) => self.delete_attribute(call),
             Some(Operation::Check) => self.check(call),
+            Some(Operation::GetUsageAllocation) => self.get_usage_allocation(call),
             Some(Operation::Locate) => self.locate(call),
             Some(Operation::Activate) => self.activate(call),
+            Some(Operation::Deactivate) => self.deactivate(call),
             Some(Operation::Revoke) => self.revoke(call),
             Some(Operation::Encrypt) => self.encrypt(call),
             Some(Operation::Decrypt) => self.decrypt(call),
@@ -700,6 +737,7 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::SetDefaults) => self.set_defaults(call),
             Some(Operation::Hash) => self.hash(call),
             Some(Operation::RngRetrieve) => self.rng_retrieve(call),
             Some(Operation::RngSeed) => self.rng_seed(call),
@@ -746,6 +784,10 @@ impl Operations for Core {
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         self.find_user(clients, who)
+    }
+
+    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
+        self.defaults_set()
     }
 
     fn undoes(&self, operation: Operation) -> bool {

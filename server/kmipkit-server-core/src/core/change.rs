@@ -8,6 +8,7 @@
 //! catalogue alone, which is one transaction with its line of the audit
 //! trail.
 
+use kmipkit::Version;
 use kmipkit::protocol::Error as Unreadable;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::Attribute as Given;
@@ -17,14 +18,14 @@ use kmipkit::protocol::operations::{
     SetAttributeRequest,
 };
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{Mask, ResultReason, Tag};
+use kmipkit::spec::{Mask, ObjectType, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
 
 use super::attributes::{self, Asked, At, Changed};
 use super::operations::{
     attribute_bytes, first, identifier, invalid, named, no_dates, refusal, room, too_large, visible,
 };
-use super::{Core, catalogue_refusal, journal};
+use super::{Core, TENANT, catalogue_refusal, journal};
 use crate::door::Call;
 use crate::store::{Object, Stored};
 
@@ -158,6 +159,33 @@ impl Core {
         Ok(payload)
     }
 
+    /// Every attribute of an object that has a value, as `version` says them:
+    /// what is kept with it ([`attributes::all`]), and since KMIP 3.0 its
+    /// counters, "SHALL be present for Certificates, Certificate Requests,
+    /// Private keys, Public keys and Symmetric keys" (section 4.13).
+    pub(super) fn said_of(&self, object: &Object, version: Version) -> Result<Vec<Given>, Refusal> {
+        let mut said = attributes::all(object, version, attributes::now())?;
+        let counts = matches!(
+            object.object_type.known(),
+            Some(
+                ObjectType::Certificate
+                    | ObjectType::CertificateRequest
+                    | ObjectType::PrivateKey
+                    | ObjectType::PublicKey
+                    | ObjectType::SymmetricKey
+            )
+        );
+        if version == Version::V3_0 && counts {
+            let counted = self.transact(|tx| tx.counted(TENANT, &object.id));
+            let counted = counted.map_err(|error| {
+                log::error!("the counters of an object: {error}");
+                catalogue_refusal("the catalogue is not available")
+            })?;
+            attributes::add_counters(&mut said, &counted);
+        }
+        Ok(said)
+    }
+
     /// *Get Attribute List* (KMIP 2.1, section 6.1.21): the names of the
     /// attributes the object has, as the version of the request names
     /// them, each once.
@@ -170,7 +198,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
-            let said = attributes::all(&stored.object, call.version, attributes::now())?;
+            let said = self.said_of(&stored.object, call.version)?;
             let response = GetAttributeListResponse {
                 unique_identifier: Identifier::Id(id.0.clone()),
                 attribute_references: attributes::listed(&said, call.version),

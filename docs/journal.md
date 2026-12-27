@@ -20,7 +20,7 @@ The code is `kmipkit_server_core::core` (the journal) and
 [decision 0017](decisions/0017-the-journal-and-the-gate.md). Today the
 journal carries *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register* and *Import*
 of what has a secret, *Encapsulate* and *Decapsulate*, *Destroy* and *Obliterate*, and the changes of state of a key
-whose backend has states of its own: *Activate* and *Revoke*
+whose backend has states of its own: *Activate*, *Deactivate* and *Revoke*
 ([decision 0019](decisions/0019-a-change-of-state-and-the-backend.md)).
 A certificate and a public key have nothing in the backend: registering
 one, destroying it and removing it are one transaction of the catalogue
@@ -81,6 +81,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Destroy* | `destroy` | 8 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
 | *Activate* | `state` | 8 | `set_state` |
+| *Deactivate* | `state` | 8 | `set_state` |
 | *Revoke*, deactivates | `state` | 8 | `set_state` |
 | *Revoke*, a compromise | `state` | 7 | `set_state` |
 | *Add Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
@@ -92,7 +93,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Decapsulate* | `create` | 9 | `decapsulate` |
 | *Decapsulate*, born Active | `create` | 11 | `decapsulate`, `set_state` |
 
-With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Create Credential*; *Create Group*; *Create User*.
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Get Usage Allocation*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->
 
 **Each of those writes and calls is cut by a test**, and those of the task
@@ -257,7 +258,7 @@ The audit lines and the rows of the journal of an object that was
 removed stay
 (`obliterate_removes_the_object_and_its_key_and_the_audit_trail_stays`).
 
-### A change of state: *Activate* and *Revoke*
+### A change of state: *Activate*, *Deactivate* and *Revoke*
 
 The journal carries a change of state only when the backend keeps the
 state of its keys (`keeps` has *State*) and the object has a key in it.
@@ -270,8 +271,8 @@ The tests of this section are in
 `server/kmipkit-server-core/tests/states.rs`. There are two orders, and
 each has its rule.
 
-**The backend first**: *Activate*, and the *Revoke* of KMIP 2.x that
-deactivates. The steps are the three above, with `set_state` as the call.
+**The backend first**: *Activate*, the *Deactivate* of KMIP 3.0 and the
+*Revoke* of KMIP 2.x that deactivates. The steps are the three above, with `set_state` as the call.
 If the backend refuses, the catalogue does not change. What is left open
 is settled by what the backend says:
 
@@ -288,12 +289,13 @@ is settled by what the backend says:
 | The commit of step 3 is cut half way, and it was saved | Success | The new state in both | Nobody: the request finds it | `activate_when_the_commit_is_cut_half_way` |
 | The task finds the backend in a state no change of the server explains | — | The two differ | Nobody. The task ends the row "failed" with the note `THE STATES DIFFER`, and an error in the log | `states_that_differ_with_no_change_to_explain_it_are_reported_and_left` |
 
-A *Revoke* that deactivated, and that the task finishes, **loses its
+A *Revoke* that deactivated or a *Deactivate*, and that the task finishes, **loses its
 reason**: only the request had it, and the client was told it failed
 (`a_deactivation_whose_answer_is_lost_is_finished_without_its_reason`).
 A request that finds its change made, and not its reason, is told it failed
 too.
-The object is Deactivated, with its date, and has no *Revocation Reason*.
+The object is Deactivated, with its date, and has no *Revocation Reason* nor
+*Deactivation Reason*.
 
 **The catalogue first**: a compromise, which is a *Revoke* with the
 reason *Key Compromise* or *CA Compromise* and, in KMIP 3.0, every

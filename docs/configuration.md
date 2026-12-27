@@ -27,10 +27,12 @@ yourself.
 
 What works today, in KMIP 2.0, 2.1 and 3.0:
 
-- *Discover Versions*, *Query*, *Interop* and *Log*;
+- *Discover Versions*, *Query*, *Interop* and *Log*, and since KMIP 2.1 *Ping*;
+- *Login* and *Logout* ([Tickets](#tickets));
+- since KMIP 2.1 *Get Constraints*, and *Set Defaults* if `objects.set_defaults` turns it on;
 - *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*,
-  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Obliterate*;
-- *Locate*, *Check*, and *Get Attributes*, *Get Attribute List*, *Add*,
+  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Deactivate* and *Obliterate*;
+- *Locate*, *Check*, *Get Usage Allocation*, and *Get Attributes*, *Get Attribute List*, *Add*,
   *Modify*, *Set*, *Adjust* and *Delete Attribute*;
 - *Encrypt* and *Decrypt* with a symmetric key ([`crypt.md`](crypt.md));
 - *Sign* and *Signature Verify*, *MAC* and *MAC Verify*
@@ -92,6 +94,8 @@ limits:
   shutdown_timeout_seconds: 10
   password_failures: 5
   password_longest_wait_seconds: 900
+  ticket_longest_seconds: 3600
+  tickets_per_user: 16
 
 clients:
   - name: backup
@@ -173,6 +177,7 @@ objects:
   lease_time_seconds: 3600
   max_attributes: 1000
   max_attribute_bytes: 1048576
+  set_defaults: false
 
 streams:
   max_bytes: 16777216
@@ -261,8 +266,9 @@ in. With it, and the software plugin, the server says *Baseline Server*,
 *Symmetric Key Lifecycle Server*, *Symmetric Key Foundry Server*, *Asymmetric Key
 Lifecycle Server*, *Basic Cryptographic Server*, *RNG Cryptographic Server* and
 *Advanced Cryptographic Server*, each of KMIP 2.0 and of 2.1.
-None of KMIP 3.0, whose *Baseline Server* asks for operations that are not there
-yet. With a backend that does less it says less: no profile with the PKCS#11
+**None of KMIP 3.0**, though the server has all that its *Baseline Server* asks for: one of its
+mandatory cases, BL-M-20-30, expects another answer than the specification gives, and does
+not pass ([decision 0078](decisions/0078-the-rest-of-the-baseline-server.md)). With a backend that does less it says less: no profile with the PKCS#11
 plugin nor with the KMIP bridge.
 
 It is what the server finds of itself, and not a certification of anybody. The
@@ -286,6 +292,8 @@ Each is a whole number, 1 or more.
 | `shutdown_timeout_seconds` | 10 | How long the requests being answered have to end when the server is told to stop | The server stops without them |
 | `password_failures` | 5 | Wrong passwords in a row, of one [user](#users-and-passwords) from one address, that bring no wait. 100 at most | The next one brings a wait of a second, and each one after it doubles it |
 | `password_longest_wait_seconds` | 900 | The longest of those waits | It grows no more |
+| `ticket_longest_seconds` | 3600 | The longest a [ticket](#tickets) lasts, and how long one lasts that asks for nothing. 86400 at most | *Invalid Field*, to a *Login* that asks for more |
+| `tickets_per_user` | 16 | Tickets of one user of one client that are good at once. 1000 at most | *Server Limit Exceeded*, to the next *Login* |
 
 A client that keeps a connection open and silent for longer than
 `idle_timeout_seconds` finds it closed, and connects again.
@@ -446,7 +454,8 @@ than 600000 iterations is refused.
 *Query*, *Discover Versions* or *Interop*: KMIP says that questions about what a server
 does "SHOULD NOT require authentication", and the OASIS test cases send the marks
 of *Interop*, which change nothing, with no credential. They still need the certificate and
-the permission. Another kind of credential, or more than one, is refused.
+the permission. A [ticket](#tickets) does in the place of the password. Another kind of
+credential, or more than one, is refused.
 
 **Whoever guesses waits.** After `password_failures` wrong ones in a row of a user
 from an address, the next brings a wait of one second, and each one after it
@@ -463,6 +472,33 @@ type passwords where the name goes.
 
 **It costs time.** The first request of a connection takes a tenth of a second or more
 of a processor more; the next ones do not. Keep connections open.
+
+### Tickets
+
+*Login* gives a ticket, and *Logout* ends it. A client sends it in the *Ticket* credential,
+in the place of its user name and its password, and does not have to keep the password at
+hand. A client with no users may have one too. Both operations are given by name in
+`operations`, as any other; without `Login` there are no tickets
+([decision 0078](decisions/0078-the-rest-of-the-baseline-server.md)).
+
+- **It gives nothing that who logged in does not have.** It is good only on a connection with
+  the same client certificate. The user is looked up again in each request: if it is not
+  there, or its password is another, the ticket is over; and its permissions are those it has
+  then. A certificate that expires or is denied ends the connection, as always.
+- **It lasts** what the *Lease Time* of the *Login* says, an interval or a date, and
+  `ticket_longest_seconds` at most and if it says nothing or 0. A *Request Count* is for
+  so many requests, whatever each has in it; two at once never take the last one both.
+- **A ticket gives no other ticket**: *Permission Denied*. When it is over, whoever wants
+  another gives the password again. Nor does it open a connection the server tells of
+  changes: *Set Endpoint Role* needs the password.
+- *Logout* ends the ticket it names, and no other of the same user.
+- **It is a secret.** Whoever has it, and the key of the certificate, is that user until it
+  is over. The server keeps its SHA-256 and never its value, and writes neither in the log, the
+  audit trail or the catalogue. After `password_failures` tickets in a row that were never
+  given to the client, from an address, its tickets wait as the passwords do.
+- **They are in the memory of the process.** A restart ends all of them, and one server does not know
+  those of another. `SIGHUP` does not end them.
+- *Usage Limits* in a *Login*: *Feature Not Supported*.
 
 ### Users made by KMIP
 
@@ -781,6 +817,19 @@ The block is optional.
 | `lease_time_seconds` | 3600 | The *Lease Time* of every object made from then on: the longest lease the server would give for it, which a *Check* is held to. The server grants no lease yet (*Obtain Lease*), so today it is what a client reads and no more. From 1 to 4294967295 |
 | `max_attributes` | 1000 | The most attributes an object may have. Those the server gives are counted when a client adds one more, and not when the object is made. More is *Server Limit Exceeded*; an object that has more already keeps them, and may lose some. From 1 to 10000 |
 | `max_attribute_bytes` | 1048576 (1 MiB) | The most bytes the attributes of an object may have together, counted in the same way. From 1 to 4294967295 |
+| `set_defaults` | `false` | `true`: the operation *Set Defaults* is performed, for the clients that have `SetDefaults` in their `operations`, and the defaults it set are used. `false`: neither, and *Query* does not offer it |
+
+> [!WARNING]
+> **With `set_defaults: true`, a client changes the keys of every other client.** The
+> algorithm, the length and the uses that a *Set Defaults* leaves are those of each key that
+> anybody asks for without saying them, from then on and after a restart. Leave it out unless
+> that is what you want, and give `SetDefaults` to one client, that of an administrator.
+> [`objects.md`](objects.md#what-a-client-leaves-out) says what may have a default, how to see
+> what there is and how to put it back.
+
+**The other limits of the server are those of this file.** No operation changes them: *Set
+Constraints* is not performed, and *Get Constraints* answers that there are none, which are
+those that operation would set.
 
 ## `streams`: data in several requests
 
@@ -873,8 +922,10 @@ escaped: a client cannot write a line of its own in the log.
 | A batch | Its items in order. After a failure the batch stops, or goes on if the request says *Continue* |
 | *Batch Error Continuation Option* *Undo*, with an item before the last that cannot be undone | *Feature Not Supported*, and nothing is performed. What can be undone is in [decision 0024](decisions/0024-the-undo-of-a-batch.md): what changes nothing, and what changes the catalogue alone |
 | *Asynchronous Indicator* *Mandatory* | *Feature Not Supported* |
-| Credentials in the header, from a client with no `users` | *Authentication Not Successful*: a client is its certificate, and a password nobody checks is not accepted |
+| A user name and a password in the header, from a client with no `users` | *Authentication Not Successful*: a client is its certificate, and a password nobody checks is not accepted |
 | No credential, a wrong one, one of another kind or more than one, from a client with `users` | *Authentication Not Successful*, for every item. With none, a request of *Query*, *Discover Versions* and *Interop* alone is answered ([Users and passwords](#users-and-passwords)) |
+| A ticket that was not given to this client on this certificate, that is over, or whose user is no longer the one that logged in | *Invalid Ticket*, for every item ([Tickets](#tickets)) |
+| A ticket whose *Request Count* was used | *Usage Limit Exceeded*, for every item |
 | A critical *Message Extension* | *Unknown Message Extension*, for every item of the request |
 | A response larger than *Maximum Response Size* | The item that makes it larger fails with *Response Too Large* |
 

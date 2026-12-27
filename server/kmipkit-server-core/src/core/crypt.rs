@@ -22,12 +22,13 @@ use kmipkit::Secret;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, CryptographicParameters, UsageLimits};
 use kmipkit::protocol::operations::{
-    Data, DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse, Payload,
+    Data, DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse,
+    GetUsageAllocationRequest, Payload,
 };
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Mask, ObjectType,
-    ResultReason, State, UsageLimitsUnit,
+    ResultReason, State, Tag, UsageLimitsUnit,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Step, StreamRef};
@@ -84,6 +85,18 @@ impl Use {
                 CryptographicUsageMask::KEY_AGREEMENT,
                 CryptographicUsageMask::UNWRAP_KEY,
             ],
+        }
+    }
+
+    /// Where it is counted (KMIP 3.0, section 4.13), which has no counter for
+    /// a *MAC*, an *Encapsulate* or a *Decapsulate*.
+    fn counter(self) -> Option<Tag> {
+        match self {
+            Use::Encrypt => Some(Tag::EncryptCounter),
+            Use::Decrypt => Some(Tag::DecryptCounter),
+            Use::Sign => Some(Tag::SignCounter),
+            Use::Verify => Some(Tag::SignatureVerifyCounter),
+            Use::Mac | Use::VerifyMac | Use::Encapsulate | Use::Decapsulate => None,
         }
     }
 
@@ -501,6 +514,56 @@ fn usable(
     Ok((kept, special))
 }
 
+/// The *Usage Limits* of an object that may be used now to apply
+/// cryptographic protection. The reasons are those of the table of errors of
+/// *Get Usage Allocation*, which has none for the state.
+fn may_protect(call: &Call<'_>, object: &Object, kept: &[Given]) -> Result<UsageLimits, Refusal> {
+    const PROTECTS: [CryptographicUsageMask; 8] = [
+        CryptographicUsageMask::SIGN,
+        CryptographicUsageMask::ENCRYPT,
+        CryptographicUsageMask::WRAP_KEY,
+        CryptographicUsageMask::MAC_GENERATE,
+        CryptographicUsageMask::CERTIFICATE_SIGN,
+        CryptographicUsageMask::CRL_SIGN,
+        CryptographicUsageMask::FPE_ENCRYPT,
+        CryptographicUsageMask::UNRESTRICTED,
+    ];
+    let mask = first!(kept, CryptographicUsageMask);
+    if !mask.is_some_and(|mask| PROTECTS.iter().any(|one| mask.contains(*one))) {
+        let why = "the object is not one that applies cryptographic protection";
+        return Err(refusal(ResultReason::InvalidObjectType, why));
+    }
+    let limits = first!(kept, UsageLimits).ok_or_else(|| {
+        let why = "the object has no Usage Limits";
+        refusal(ResultReason::AttributeNotFound, why)
+    })?;
+    let now = attributes::now();
+    let state = attributes::state_at(object.state.known(), kept, call.version, now);
+    let stopped = first!(kept, ProtectStopDate).is_some_and(|date| date <= now);
+    if state != Some(State::Active) || stopped {
+        let why = "the object applies no cryptographic protection now: its state or its dates";
+        return Err(refusal(ResultReason::PermissionDenied, why));
+    }
+    Ok(limits)
+}
+
+/// Takes these units from the *Usage Limits* of an object.
+fn take(
+    object: &mut Object,
+    mut limits: UsageLimits,
+    units: i64,
+    too_much: impl Fn() -> Refusal,
+) -> Result<(), Refusal> {
+    let left = limits.count.unwrap_or(limits.total);
+    let left = left.checked_sub(units).filter(|left| *left >= 0);
+    limits.count = Some(left.ok_or_else(too_much)?);
+    let changed = Given::LastChangeDate(attributes::now());
+    for changed in [Given::UsageLimits(limits), changed] {
+        attributes::set(&mut object.attributes, &changed)?;
+    }
+    Ok(())
+}
+
 /// The key of an object in the backend: its label and its reference.
 pub(super) fn key_of(object: &Object) -> Result<(ObjectId, KeyRef), Refusal> {
     object.keyed().ok_or_else(|| {
@@ -618,7 +681,12 @@ impl Core {
         if let Some(state) = special {
             said.push_str(&format!(" ({state:?} key)"));
         }
-        let payload = self.answer_said(call, piece.id, said, done)?;
+        // Once for each operation: long data, with its last piece.
+        let counter = match (&done, piece.part) {
+            (Ok(_), Part::Whole | Part::Last(_)) => piece.what.counter(),
+            _ => None,
+        };
+        let payload = self.answer_said(call, piece.id, said, counter, done)?;
         // Only now: a client that is refused, because its answer does not
         // fit or its line was not written, may send the piece again, and
         // the backend has had it once.
@@ -790,18 +858,47 @@ impl Core {
         self.alter_said(call, piece.id, None, |stored| {
             let mut object = visible(call, stored)?.clone();
             let (kept, _) = usable(call, &object, piece.what)?;
-            let Some(mut limits) = first!(kept, UsageLimits) else {
+            let Some(limits) = first!(kept, UsageLimits) else {
                 return Ok(Some(object));
             };
-            let left = limits.count.unwrap_or(limits.total);
-            let left = left.checked_sub(units).filter(|left| *left >= 0);
-            limits.count = Some(left.ok_or_else(not_that_much)?);
-            let changed = Given::LastChangeDate(attributes::now());
-            for changed in [Given::UsageLimits(limits), changed] {
-                attributes::set(&mut object.attributes, &changed)?;
-            }
+            take(&mut object, limits, units, not_that_much)?;
             Ok(Some(object))
         })
+    }
+
+    /// *Get Usage Allocation* (KMIP 2.0, section 6.1.22; 2.1, 6.1.23; 3.0,
+    /// 6.1.29): units of the *Usage Limits* of a key for what the client is
+    /// going to protect by itself. They are taken for good, in one
+    /// transaction with the line of the audit trail: "the server SHALL
+    /// assume that the entire allocated amount is going to be consumed".
+    pub(super) fn get_usage_allocation(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        let read = GetUsageAllocationRequest::decode(&call.item.payload, call.version)
+            .map_err(invalid)
+            .and_then(|request| {
+                let id = named(call, request.unique_identifier)?;
+                if request.usage_limits_count <= 0 {
+                    let why = "an allocation is of one unit or more";
+                    return Err(refusal(ResultReason::InvalidField, why));
+                }
+                let payload = self.answer_of_a_change(call, &id)?;
+                Ok((payload, id, request.usage_limits_count))
+            });
+        let (payload, id, units) = match read {
+            Ok(read) => read,
+            Err(refused) => return self.refuse(call, refused),
+        };
+        self.alter(call, &id, |stored| {
+            let mut object = visible(call, stored)?.clone();
+            let kept = attributes::read_all(&object)?;
+            let limits = may_protect(call, &object, &kept)?;
+            take(&mut object, limits, units, || {
+                let why = "the Usage Limits of the key do not have that much left";
+                refusal(ResultReason::UsageLimitExceeded, why)
+            })?;
+            Ok(Some(object))
+        })?;
+        call.answered(id.0);
+        Ok(payload)
     }
 
     /// The call to the backend, and the answer. No lock is held and no

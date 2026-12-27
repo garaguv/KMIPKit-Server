@@ -4,14 +4,16 @@
 //! ciphers are the plugin's, and its tests and the OASIS cases have them
 //! (`kmipkit-server/tests/server.rs`).
 
-use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
+use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{
-    DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse,
+    DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse, GetUsageAllocationRequest,
+    GetUsageAllocationResponse,
 };
 use kmipkit::spec::{BatchErrorContinuationOption, BlockCipherMode, UsageLimitsUnit};
 
 mod lab;
+use lab::makings::{COME, aes, importing, limits, pair_with};
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -158,14 +160,6 @@ impl Lab {
                 _ => None,
             })
     }
-}
-
-fn limits(total: i64, unit: UsageLimitsUnit) -> Attribute {
-    Attribute::UsageLimits(UsageLimits {
-        total,
-        count: None,
-        unit: unit.into(),
-    })
 }
 
 #[test]
@@ -868,6 +862,114 @@ fn usage_limits_are_taken_before_and_only_by_what_protects() {
     assert_eq!(refused.unwrap_err(), ResultReason::PermissionDenied);
 }
 
+fn allocation(version: Version, id: &str, units: i64) -> RequestBatchItem {
+    let request = GetUsageAllocationRequest {
+        unique_identifier: Some(Identifier::Id(id.to_owned())),
+        usage_limits_count: units,
+    };
+    let payload = request.encode(version).unwrap();
+    RequestBatchItem::new(Operation::GetUsageAllocation, payload)
+}
+
+/// Units for what a client protects by itself, in the three versions: never
+/// more than the total, however many ask at once, and with what the server
+/// takes when it encrypts.
+#[test]
+fn an_allocation_is_taken_from_the_usage_limits_and_never_twice() {
+    use ResultReason::{
+        AttributeNotFound, InvalidField, InvalidObjectType, ItemNotFound, ObjectNotFound,
+        PermissionDenied, UsageLimitExceeded,
+    };
+    let lab = lab();
+    let ask = |version, id: &str, units| {
+        let fields = lab.one("lab", version, allocation(version, id, units))?;
+        let answer = GetUsageAllocationResponse::decode(&fields, version).unwrap();
+        assert_eq!(answer.unique_identifier, Identifier::Id(id.to_owned()));
+        Ok(())
+    };
+    let id = lab.key(vec![limits(10, UsageLimitsUnit::Byte)]);
+    for version in VERSIONS {
+        ask(version, &id, 2).unwrap();
+        assert_eq!(ask(version, &id, 9), Err(UsageLimitExceeded));
+        assert_eq!(ask(version, &id, i64::MAX), Err(UsageLimitExceeded));
+        for none in [0, -1, i64::MIN] {
+            assert_eq!(ask(version, &id, none), Err(InvalidField));
+        }
+        let other = lab.one("other", version, allocation(version, &id, 1));
+        assert!(matches!(other, Err(ObjectNotFound | ItemNotFound)));
+    }
+    lab.encrypt(&encrypt(&id, b"123")).unwrap();
+    assert_eq!(lab.count_left(&id), Some(1));
+    ask(V, &id, 1).unwrap();
+    assert_eq!(ask(V, &id, 1), Err(UsageLimitExceeded));
+
+    // At once, no more than there are.
+    let id = lab.key(vec![limits(5, UsageLimitsUnit::Object)]);
+    let done: usize = std::thread::scope(|scope| {
+        let all: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| ask(V, &id, 1).is_ok()))
+            .collect();
+        let done = all.into_iter().map(|one| usize::from(one.join().unwrap()));
+        done.sum()
+    });
+    assert_eq!((done, lab.count_left(&id)), (5, Some(0)));
+
+    // What has none, what protects nothing, and what does not protect now.
+    assert_eq!(ask(V, &lab.key(vec![]), 1), Err(AttributeNotFound));
+    let some = || limits(5, UsageLimitsUnit::Byte);
+    let come = Attribute::ActivationDate(COME);
+    let (_, public) = pair_with(&lab, vec![], vec![some(), come]).unwrap();
+    assert_eq!(ask(V, &public, 1), Err(InvalidObjectType));
+    let new = lab.create_with(V, vec![some()]).unwrap();
+    assert_eq!(ask(V, &new, 1), Err(PermissionDenied));
+    let stopped = lab.key(vec![some(), Attribute::ProtectStopDate(COME + 1)]);
+    assert_eq!(ask(V, &stopped, 1), Err(PermissionDenied));
+    assert_eq!(lab.count_left(&stopped), Some(5));
+}
+
+/// One transaction: a cut at any of its writes gives nothing or takes once,
+/// and what is asked again is another allocation.
+#[test]
+fn an_allocation_that_is_cut_never_gives_more_than_it_took() {
+    let lab = lab();
+    let id = lab.key(vec![limits(100, UsageLimitsUnit::Byte)]);
+    let ask = || lab.one("lab", V, allocation(V, &id, 10));
+    lab.store.fail_at(0);
+    ask().unwrap();
+    let writes = lab.store.writes();
+    let mut left = 90;
+    for write in 1..=writes {
+        for unheard in [false, true] {
+            match unheard {
+                true => lab.store.lose_the_answer_at(write),
+                false => lab.store.fail_at(write),
+            }
+            let told = ask();
+            lab.store.fail_at(0);
+            let now = lab.count_left(&id).unwrap();
+            assert!(
+                now == left - 10 || (now == left && told.is_err()),
+                "{write}"
+            );
+            left = now;
+        }
+    }
+}
+
+/// A batch that is undone gave nothing: its allocation goes back.
+#[test]
+fn an_allocation_of_a_batch_that_is_undone_goes_back() {
+    let lab = lab();
+    let id = lab.key(vec![limits(10, UsageLimitsUnit::Byte)]);
+    let mut request = batch(V, vec![allocation(V, &id, 4), activate_item(V, Some(&id))]);
+    request.header.batch_error_continuation_option =
+        Some(BatchErrorContinuationOption::Undo.into());
+    let response = lab.ask_as("lab", &request);
+    let first = response.batch_items[0].result_status.known();
+    assert_eq!(first, Some(ResultStatus::OperationUndone));
+    assert_eq!(lab.count_left(&id), Some(10));
+}
+
 /// What a use that failed took is given back by a batch that is undone: the
 /// client has no output (decision 0026, point 6).
 #[test]
@@ -1032,4 +1134,158 @@ fn a_backend_that_does_not_encrypt_offers_neither() {
     assert_eq!(offered(&none), ([false; 2], Some(true)));
     let refused = lab.encrypt(&encrypt("any", CLEAR)).unwrap_err();
     assert_eq!(refused, ResultReason::OperationNotSupported);
+}
+
+/// The five counters, as KMIP 3.0 says them: *Certify*, *Decrypt*, *Encrypt*,
+/// *Sign* and *Signature Verify*. No other version has them.
+fn counters(lab: &Lab, id: &str) -> [i64; 5] {
+    for version in [Version::V2_0, V] {
+        let said = lab.attributes(version, id);
+        assert!(
+            said.iter()
+                .all(|one| !one.tag().to_string().ends_with("Counter"))
+        );
+    }
+    let said = lab.attributes(Version::V3_0, id);
+    let all = said.iter().filter_map(|one| match one {
+        Attribute::CertifyCounter(uses)
+        | Attribute::DecryptCounter(uses)
+        | Attribute::EncryptCounter(uses)
+        | Attribute::SignCounter(uses)
+        | Attribute::SignatureVerifyCounter(uses) => Some(*uses),
+        _ => None,
+    });
+    let all: Vec<i64> = all.collect();
+    all.try_into().unwrap()
+}
+
+/// Every use of every version is counted once, with its line of the audit
+/// trail: long data with its last piece, and none that failed.
+#[test]
+fn a_use_is_counted_once_when_it_is_done() {
+    let lab = lab();
+    let id = lab.key(vec![limits(1000, UsageLimitsUnit::Byte)]);
+    assert_eq!(counters(&lab, &id), [0; 5]);
+    let made = lab.encrypt(&encrypt(&id, CLEAR)).unwrap();
+    for version in Version::ALL {
+        lab.encrypt_as("lab", version, &encrypt(&id, CLEAR))
+            .unwrap();
+        lab.decrypt_as("lab", version, &decrypt(&id, &made))
+            .unwrap();
+    }
+    assert_eq!(counters(&lab, &id), [0, 3, 4, 0, 0]);
+    let value = lab.begin("lab", &id).unwrap();
+    lab.encrypt(&more_to_encrypt(&id, &value, b"more", false))
+        .unwrap();
+    assert_eq!(counters(&lab, &id), [0, 3, 4, 0, 0]);
+    lab.encrypt(&more_to_encrypt(&id, &value, b"more", true))
+        .unwrap();
+    assert_eq!(counters(&lab, &id), [0, 3, 5, 0, 0]);
+    // The backend refuses it, or the server does.
+    let refused = Cut::Refused(ErrorKind::Unavailable);
+    lab.cuts.next("crypt", refused);
+    lab.encrypt(&encrypt(&id, CLEAR)).unwrap_err();
+    lab.encrypt(&encrypt(&id, &[0; 2000])).unwrap_err();
+    assert_eq!(counters(&lab, &id), [0, 3, 5, 0, 0]);
+
+    // At once, and none is lost.
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| lab.encrypt(&encrypt(&id, b"1")).unwrap());
+        }
+    });
+    assert_eq!(counters(&lab, &id), [0, 3, 13, 0, 0]);
+
+    // A client cannot say how many, nor search by them yet.
+    let version = Version::V3_0;
+    let set = Change::Set(Attribute::EncryptCounter(0)).item(version, Some(&id));
+    let refused = lab.one("lab", version, set).unwrap_err();
+    assert_eq!(refused, ResultReason::ReadOnlyAttribute);
+    let sought = lab.locate_as(
+        "lab",
+        Version::V3_0,
+        &locate_request(vec![Attribute::EncryptCounter(13)]),
+    );
+    assert_eq!(sought.unwrap_err(), ResultReason::FeatureNotSupported);
+}
+
+/// A key takes its counters with it to another server, and the one that takes
+/// its place begins from its own.
+#[test]
+fn the_counters_go_with_an_import_and_not_to_the_key_that_replaces_it() {
+    let lab = lab();
+    let import = |uses: i64| {
+        let mut said = key_attributes();
+        said.push(Attribute::ActivationDate(1));
+        said.push(Attribute::EncryptCounter(uses));
+        lab.import(Version::V3_0, &importing("one", &aes(1), said, Some(true)))
+    };
+    import(5).unwrap();
+    lab.encrypt(&encrypt("one", CLEAR)).unwrap();
+    assert_eq!(counters(&lab, "one"), [0, 0, 6, 0, 0]);
+    let out = lab.export_as("lab", Version::V3_0, "one").unwrap();
+    assert!(out.attributes.contains(&Attribute::EncryptCounter(6)));
+    assert_eq!(import(-1), Err(ResultReason::InvalidAttributeValue));
+    import(2).unwrap();
+    assert_eq!(counters(&lab, "one"), [0, 0, 2, 0, 0]);
+}
+
+/// A counter is saved with the line of the use, or neither is: after a cut it
+/// says what the audit trail does, and never less than before.
+#[test]
+fn a_cut_leaves_the_counter_and_the_audit_trail_with_the_same_uses() {
+    let lab = lab();
+    let id = lab.key(vec![]);
+    let mut before = 0;
+    // The look at the key, the line, the count, the commit; and none.
+    for write in 1..=5 {
+        for unheard in [false, true] {
+            match unheard {
+                true => lab.store.lose_the_answer_at(write),
+                false => lab.store.fail_at(write),
+            }
+            let told = lab.encrypt(&encrypt(&id, CLEAR));
+            lab.store.fail_at(0);
+            let lines = lab.audit();
+            let done = lines
+                .iter()
+                .filter(|line| line.1 == "Encrypt" && line.3 == "success");
+            let [_, _, counted, ..] = counters(&lab, &id);
+            assert_eq!(counted, done.count() as i64, "{write}");
+            assert!(counted >= before + i64::from(told.is_ok()), "{write}");
+            before = counted;
+        }
+    }
+    assert_eq!(before, 3);
+}
+
+/// The numbers of decision 0078: how many times a second one key encrypts,
+/// for one client and for sixteen at once.
+///
+///     cargo test --release -p kmipkit-server-core --test crypt -- --ignored --nocapture
+#[test]
+#[ignore = "it measures, and takes half a minute"]
+fn how_many_times_a_second_one_key_encrypts() {
+    let lab = lab();
+    let id = lab.key(vec![]);
+    let time = std::time::Duration::from_secs(4);
+    for clients in [1, 16, 1, 16, 1, 16] {
+        let until = std::time::Instant::now() + time;
+        let done: usize = std::thread::scope(|scope| {
+            let uses = || {
+                let mut done = 0;
+                while std::time::Instant::now() < until {
+                    lab.encrypt(&encrypt(&id, CLEAR)).unwrap();
+                    done += 1;
+                }
+                done
+            };
+            let clients: Vec<_> = (0..clients).map(|_| scope.spawn(uses)).collect();
+            clients.into_iter().map(|one| one.join().unwrap()).sum()
+        });
+        println!(
+            "{clients} at once: {} a second",
+            done as u64 / time.as_secs()
+        );
+    }
 }

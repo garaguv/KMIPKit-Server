@@ -133,7 +133,11 @@ of their own.
   derived from it (SP 800-56B, section 5.5).
 - **The server has every operation of the *Advanced Cryptographic Server* of KMIP 3.0,
   and does not say the profile** in *Query*. The profile asks for the *Baseline Server*
-  of 3.0 (Profiles 3.0, section 5.9.5), and no profile of 3.0 is said until that one is
-  done ([0069](0069-the-baseline-server.md), point 11).
+  of 3.0 (Profiles 3.0, section 5.9.5), and that one is not said: its mandatory case
+  BL-M-20-30 contradicts the specification and does not pass
+  ([0078](0078-the-rest-of-the-baseline-server.md)).
+- Neither operation is counted: KMIP 3.0 (section 4.13) has a counter for *Certify*,
+  *Decrypt*, *Encrypt*, *Sign* and *Signature Verify*, each for its operation, and none
+  for these.
 - To encapsulate proves nothing of who can decapsulate: a backend may have one of the
   two and not the other. The page says to try both ways first.

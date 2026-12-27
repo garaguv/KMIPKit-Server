@@ -6,12 +6,13 @@ use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DecapsulateRequest,
-    DecryptRequest, EncapsulateRequest, EncryptRequest, EncryptResponse, ExportRequest,
-    HashRequest, MacRequest, MacResponse, MacVerifyRequest, RngRetrieveRequest, RngSeedRequest,
-    SignRequest, SignResponse, SignatureVerifyRequest,
+    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DeactivateRequest,
+    DecapsulateRequest, DecryptRequest, EncapsulateRequest, EncryptRequest, EncryptResponse,
+    ExportRequest, GetUsageAllocationRequest, HashRequest, MacRequest, MacResponse,
+    MacVerifyRequest, RngRetrieveRequest, RngSeedRequest, SignRequest, SignResponse,
+    SignatureVerifyRequest,
 };
-use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm};
+use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm, UsageLimitsUnit};
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::{Padding, Rsa};
 use std::sync::OnceLock;
@@ -387,6 +388,14 @@ pub const ASKS: &[Ask] = &[
     }),
     ask!(Obliterate, "", |lab, v| obliterate_item(v, &key(lab))),
     ask!(Activate, "", |lab, v| activate_item(v, Some(&key(lab)))),
+    ask!(Deactivate, "", |lab, v| {
+        let request = DeactivateRequest {
+            unique_identifier: Identifier::Id(active(lab)),
+            deactivation_reason: None,
+            deactivation_date: None,
+        };
+        RequestBatchItem::new(Operation::Deactivate, request.encode(v).unwrap())
+    }),
     ask!(Revoke, "deactivates", |lab, v| {
         let id = active(lab);
         revoke(&id, v, RevocationReasonCode::CessationOfOperation)
@@ -436,6 +445,15 @@ pub const ASKS: &[Ask] = &[
     }),
     ask!(Check, "", |lab, v| {
         check_item(v, Some(&key(lab)), Some(CryptographicUsageMask::ENCRYPT))
+    }),
+    ask!(GetUsageAllocation, "", |lab, v| {
+        let limits = makings::limits(10, UsageLimitsUnit::Byte);
+        let id = lab.create_with(Version::V2_1, [come(), vec![limits]].concat());
+        let request = GetUsageAllocationRequest {
+            unique_identifier: named(&id.unwrap()),
+            usage_limits_count: 4,
+        };
+        RequestBatchItem::new(Operation::GetUsageAllocation, request.encode(v).unwrap())
     }),
     ask!(Locate, "", |lab, v| {
         key(lab);
