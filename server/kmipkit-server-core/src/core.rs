@@ -239,8 +239,10 @@ impl Core {
             Operation::AdjustAttribute,
             Operation::DeleteAttribute,
             Operation::Check,
+            Operation::GetUsageAllocation,
             Operation::Locate,
             Operation::Activate,
+            Operation::Deactivate,
             Operation::Revoke,
         ]);
         // The door offers them to the clients that may have users.
@@ -653,8 +655,10 @@ impl Operations for Core {
             Some(Operation::AdjustAttribute) => self.adjust_attribute(call),
             Some(Operation::DeleteAttribute) => self.delete_attribute(call),
             Some(Operation::Check) => self.check(call),
+            Some(Operation::GetUsageAllocation) => self.get_usage_allocation(call),
             Some(Operation::Locate) => self.locate(call),
             Some(Operation::Activate) => self.activate(call),
+            Some(Operation::Deactivate) => self.deactivate(call),
             Some(Operation::Revoke) => self.revoke(call),
             Some(Operation::Encrypt) => self.encrypt(call),
             Some(Operation::Decrypt) => self.decrypt(call),

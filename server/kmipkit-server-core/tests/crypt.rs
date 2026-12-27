@@ -4,14 +4,16 @@
 //! ciphers are the plugin's, and its tests and the OASIS cases have them
 //! (`kmipkit-server/tests/server.rs`).
 
-use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
+use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{
-    DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse,
+    DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse, GetUsageAllocationRequest,
+    GetUsageAllocationResponse,
 };
 use kmipkit::spec::{BatchErrorContinuationOption, BlockCipherMode, UsageLimitsUnit};
 
 mod lab;
+use lab::makings::{COME, limits, pair_with};
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -158,14 +160,6 @@ impl Lab {
                 _ => None,
             })
     }
-}
-
-fn limits(total: i64, unit: UsageLimitsUnit) -> Attribute {
-    Attribute::UsageLimits(UsageLimits {
-        total,
-        count: None,
-        unit: unit.into(),
-    })
 }
 
 #[test]
@@ -866,6 +860,114 @@ fn usage_limits_are_taken_before_and_only_by_what_protects() {
     lab.cuts.next("crypt", Cut::Panic);
     let refused = lab.encrypt(&encrypt(&id, CLEAR));
     assert_eq!(refused.unwrap_err(), ResultReason::PermissionDenied);
+}
+
+fn allocation(version: Version, id: &str, units: i64) -> RequestBatchItem {
+    let request = GetUsageAllocationRequest {
+        unique_identifier: Some(Identifier::Id(id.to_owned())),
+        usage_limits_count: units,
+    };
+    let payload = request.encode(version).unwrap();
+    RequestBatchItem::new(Operation::GetUsageAllocation, payload)
+}
+
+/// Units for what a client protects by itself, in the three versions: never
+/// more than the total, however many ask at once, and with what the server
+/// takes when it encrypts.
+#[test]
+fn an_allocation_is_taken_from_the_usage_limits_and_never_twice() {
+    use ResultReason::{
+        AttributeNotFound, InvalidField, InvalidObjectType, ItemNotFound, ObjectNotFound,
+        PermissionDenied, UsageLimitExceeded,
+    };
+    let lab = lab();
+    let ask = |version, id: &str, units| {
+        let fields = lab.one("lab", version, allocation(version, id, units))?;
+        let answer = GetUsageAllocationResponse::decode(&fields, version).unwrap();
+        assert_eq!(answer.unique_identifier, Identifier::Id(id.to_owned()));
+        Ok(())
+    };
+    let id = lab.key(vec![limits(10, UsageLimitsUnit::Byte)]);
+    for version in VERSIONS {
+        ask(version, &id, 2).unwrap();
+        assert_eq!(ask(version, &id, 9), Err(UsageLimitExceeded));
+        assert_eq!(ask(version, &id, i64::MAX), Err(UsageLimitExceeded));
+        for none in [0, -1, i64::MIN] {
+            assert_eq!(ask(version, &id, none), Err(InvalidField));
+        }
+        let other = lab.one("other", version, allocation(version, &id, 1));
+        assert!(matches!(other, Err(ObjectNotFound | ItemNotFound)));
+    }
+    lab.encrypt(&encrypt(&id, b"123")).unwrap();
+    assert_eq!(lab.count_left(&id), Some(1));
+    ask(V, &id, 1).unwrap();
+    assert_eq!(ask(V, &id, 1), Err(UsageLimitExceeded));
+
+    // At once, no more than there are.
+    let id = lab.key(vec![limits(5, UsageLimitsUnit::Object)]);
+    let done: usize = std::thread::scope(|scope| {
+        let all: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| ask(V, &id, 1).is_ok()))
+            .collect();
+        let done = all.into_iter().map(|one| usize::from(one.join().unwrap()));
+        done.sum()
+    });
+    assert_eq!((done, lab.count_left(&id)), (5, Some(0)));
+
+    // What has none, what protects nothing, and what does not protect now.
+    assert_eq!(ask(V, &lab.key(vec![]), 1), Err(AttributeNotFound));
+    let some = || limits(5, UsageLimitsUnit::Byte);
+    let come = Attribute::ActivationDate(COME);
+    let (_, public) = pair_with(&lab, vec![], vec![some(), come]).unwrap();
+    assert_eq!(ask(V, &public, 1), Err(InvalidObjectType));
+    let new = lab.create_with(V, vec![some()]).unwrap();
+    assert_eq!(ask(V, &new, 1), Err(PermissionDenied));
+    let stopped = lab.key(vec![some(), Attribute::ProtectStopDate(COME + 1)]);
+    assert_eq!(ask(V, &stopped, 1), Err(PermissionDenied));
+    assert_eq!(lab.count_left(&stopped), Some(5));
+}
+
+/// One transaction: a cut at any of its writes gives nothing or takes once,
+/// and what is asked again is another allocation.
+#[test]
+fn an_allocation_that_is_cut_never_gives_more_than_it_took() {
+    let lab = lab();
+    let id = lab.key(vec![limits(100, UsageLimitsUnit::Byte)]);
+    let ask = || lab.one("lab", V, allocation(V, &id, 10));
+    lab.store.fail_at(0);
+    ask().unwrap();
+    let writes = lab.store.writes();
+    let mut left = 90;
+    for write in 1..=writes {
+        for unheard in [false, true] {
+            match unheard {
+                true => lab.store.lose_the_answer_at(write),
+                false => lab.store.fail_at(write),
+            }
+            let told = ask();
+            lab.store.fail_at(0);
+            let now = lab.count_left(&id).unwrap();
+            assert!(
+                now == left - 10 || (now == left && told.is_err()),
+                "{write}"
+            );
+            left = now;
+        }
+    }
+}
+
+/// A batch that is undone gave nothing: its allocation goes back.
+#[test]
+fn an_allocation_of_a_batch_that_is_undone_goes_back() {
+    let lab = lab();
+    let id = lab.key(vec![limits(10, UsageLimitsUnit::Byte)]);
+    let mut request = batch(V, vec![allocation(V, &id, 4), activate_item(V, Some(&id))]);
+    request.header.batch_error_continuation_option =
+        Some(BatchErrorContinuationOption::Undo.into());
+    let response = lab.ask_as("lab", &request);
+    let first = response.batch_items[0].result_status.known();
+    assert_eq!(first, Some(ResultStatus::OperationUndone));
+    assert_eq!(lab.count_left(&id), Some(10));
 }
 
 /// What a use that failed took is given back by a batch that is undone: the

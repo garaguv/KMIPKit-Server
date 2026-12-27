@@ -104,6 +104,7 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
             Tag::AlwaysSensitive
             | Tag::CompromiseDate
             | Tag::CompromiseOccurrenceDate
+            | Tag::DeactivationReason
             | Tag::DestroyDate
             | Tag::Digest
             | Tag::InitialDate
@@ -173,6 +174,10 @@ impl Imported {
         let reason = first!(theirs, RevocationReason).map(|reason| reason.code);
         if reason.is_some_and(|reason| reason.known().is_none()) {
             return Err(wrong("unknown Revocation Reason Code"));
+        }
+        let deactivated = first!(theirs, DeactivationReason).map(|reason| reason.code);
+        if deactivated.is_some_and(|reason| reason.known().is_none()) {
+            return Err(wrong("unknown Deactivation Reason Code"));
         }
         let compromised = first!(theirs, CompromiseDate).is_some()
             || first!(theirs, CompromiseOccurrenceDate).is_some()

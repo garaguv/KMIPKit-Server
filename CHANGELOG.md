@@ -753,3 +753,8 @@ released yet.
   password, from a client that has users: until now *Interop* did.
 - The lab has a fifth client, `administrator`, with the user and password of the OASIS
   test cases. A lab that was made before makes all its certificates again.
+- **The rest of the operations of a Baseline Server of KMIP 3.0** (decision 0078).
+  - *Deactivate*, of KMIP 3.0, with its *Deactivation Reason*. A plugin that keeps the state
+    of its keys is told as of the *Revoke* that deactivates in KMIP 2.x.
+  - *Get Usage Allocation*: units of the *Usage Limits* of a key for what a client protects by
+    itself.

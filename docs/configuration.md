@@ -29,8 +29,8 @@ What works today, in KMIP 2.0, 2.1 and 3.0:
 
 - *Discover Versions*, *Query*, *Interop* and *Log*;
 - *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*,
-  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Obliterate*;
-- *Locate*, *Check*, and *Get Attributes*, *Get Attribute List*, *Add*,
+  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Deactivate* and *Obliterate*;
+- *Locate*, *Check*, *Get Usage Allocation*, and *Get Attributes*, *Get Attribute List*, *Add*,
   *Modify*, *Set*, *Adjust* and *Delete Attribute*;
 - *Encrypt* and *Decrypt* with a symmetric key ([`crypt.md`](crypt.md));
 - *Sign* and *Signature Verify*, *MAC* and *MAC Verify*

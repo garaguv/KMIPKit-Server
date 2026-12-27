@@ -176,6 +176,7 @@ const RULES: &[Rule] = &[
     many(Tag::CryptographicParameters).free(),
     once(Tag::CryptographicUsageMask),
     once(Tag::DeactivationDate).changed(Change::InUse),
+    server(Tag::DeactivationReason),
     once(Tag::Description).free(),
     server(Tag::DestroyDate),
     server_many(Tag::Digest),

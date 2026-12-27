@@ -37,6 +37,8 @@ attributes; where they differ, this page says so.
 | *Check* | Whether the object may be used as the request says: see "A change of an attribute" | 2.0, 2.1, 3.0 |
 | *Locate* | The objects of the client that have the attributes it names: see "A search" | 2.0, 2.1, 3.0 |
 | *Activate* | A Pre-Active object becomes Active | 2.0, 2.1, 3.0 |
+| *Deactivate* | An Active object becomes Deactivated: see "The state" | 3.0 |
+| *Get Usage Allocation* | Units of the *Usage Limits* of a key, for what the client protects by itself: see "The units of a key" | 2.0, 2.1, 3.0 |
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
@@ -239,6 +241,7 @@ attribute".
 | Cryptographic Parameters | 4.16 | Client | Many | The first is what *Encrypt* and *Decrypt* use when the request has none ([`crypt.md`](crypt.md)) |
 | Cryptographic Usage Mask | 4.17 | Client | One | Needed by *Create*, and given to the backend. *Encrypt* and *Decrypt* obey it |
 | Deactivation Date | 4.18 | Client | One | See "The state". Refused when the backend keeps *State* |
+| Deactivation Reason | 4.21 of 3.0 | Server | One | The reason of the *Deactivate*, with its message. KMIP 3.0 alone |
 | Description | 4.19 | Client | One | |
 | Destroy Date | 4.20 | Server | One | When *Destroy* succeeded |
 | Digest | 4.21 | Server | Many | See "The Digest" |
@@ -404,6 +407,7 @@ it asks (section 4.57; KMIP 2.0, section 4.50; KMIP 3.0, section 4.67).
 | Pre-Active | Active | The *Activation Date* has come. One that had already come when the object was made makes it Active at once, and stays as the client gave it |
 | Active | Deactivated | The *Deactivation Date* has come |
 | Active | Deactivated | In KMIP 2.x only: *Revoke* with a reason that is no compromise. The *Deactivation Date* becomes that moment |
+| Active | Deactivated | In KMIP 3.0 only: *Deactivate*. The *Deactivation Date* becomes that moment, or the one the request gives, which is not to come nor before the *Activation Date* |
 | Active | Deactivated | In KMIP 3.0 only: the *Protect Stop Date* has come |
 | Pre-Active, Active, Deactivated | Compromised | *Revoke* for a compromise: in KMIP 2.x, the reason *Key Compromise* or *CA Compromise*; in KMIP 3.0, any *Revoke* |
 | Pre-Active, Deactivated | Destroyed | *Destroy* |
@@ -413,7 +417,7 @@ it asks (section 4.57; KMIP 2.0, section 4.50; KMIP 3.0, section 4.67).
 - "Only the transitions described above are permitted". Any other step
   is answered *Wrong Key Lifecycle State*: *Activate* of an object that
   is not Pre-Active, *Destroy* of an Active one (section 6.1.15), a
-  *Revoke* that would deactivate an object that is not Active, a second
+  *Revoke* or a *Deactivate* of an object that is not Active, a second
   compromise. *Destroy* of a destroyed object is answered *Object
   Destroyed* (section 11.46).
 - **A client of KMIP 2.0 is told *Permission Denied*** where one of 2.1
@@ -430,7 +434,9 @@ it asks (section 4.57; KMIP 2.0, section 4.50; KMIP 3.0, section 4.67).
 - **KMIP 3.0 does not deactivate with *Revoke***: every *Revoke* of 3.0
   compromises (section 6.1.51 of KMIP 3.0), and with no reason the reason
   is *Unspecified*. To deactivate, 3.0 has the operation *Deactivate*,
-  which this server does not have yet.
+  whose reason is kept in the *Deactivation Reason*: *Unspecified* if it gives
+  none. A client of KMIP 2.x sees the state and the date, and not that reason,
+  which its version does not have.
 - A compromise sets the *Compromise Date* and the *Compromise Occurrence
   Date*, which is the one of the request or else the *Initial Date*. In
   KMIP 2.x a request that gives that date with another reason is answered
@@ -454,12 +460,32 @@ has come. So for a key such a plugin has:
 A public key and a certificate are of the catalogue, and take any date. The
 software plugin keeps no state, and takes them all.
 
-Such a plugin is told of *Activate* and of *Revoke* through the journal:
+Such a plugin is told of *Activate*, of *Deactivate* and of *Revoke* through the journal:
 [`journal.md`](journal.md), "A change of state", has what happens when
 that is cut, and
 [decision 0019](decisions/0019-a-change-of-state-and-the-backend.md) the
 reasons. A compromise is written in the catalogue first, and the client
 is answered, whatever the backend does.
+
+## The units of a key
+
+A key with *Usage Limits* protects so many bytes, or so many objects, and no more. What the
+server does with it, an *Encrypt*, a *Sign* or a *MAC*, takes its units by itself
+([`crypt.md`](crypt.md)). A client that takes the key out with *Get* and protects with it by
+itself asks for them first, with *Get Usage Allocation*:
+
+- They are taken when they are answered, for good. Nothing gives back what the
+  client did not use, nor what a lost answer had. Asked again, they are others.
+- Several clients at once never get more than there are.
+- Do not ask for what the server is going to encrypt: it would be counted twice.
+
+| What is wrong | The answer |
+|---|---|
+| More than there is left | *Usage Limit Exceeded*, and nothing is taken |
+| The key has no *Usage Limits* | *Attribute Not Found* |
+| Its *Cryptographic Usage Mask* has no use that protects | *Invalid Object Type* |
+| It is not Active, or its *Protect Stop Date* has come | *Permission Denied* |
+| A count of 0 or less | *Invalid Field* |
 
 ## A key that replaces another
 
@@ -639,6 +665,5 @@ the request names, the most recently created first
   public key a *Link* names.
 - A search by a part of a structure, such as a *Link* without its type,
   and a search by *Usage Limits*.
-- The 3.0 transitions to Deactivated by a *Usage Limit* and by the
-  operation *Deactivate*.
+- The 3.0 transition to Deactivated by a *Usage Limit*.
 - No task takes a date to a backend that keeps *State*.
