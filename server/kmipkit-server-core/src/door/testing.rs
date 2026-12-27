@@ -77,6 +77,12 @@ impl Identity {
     }
 }
 
+/// The hash of a password that takes no time to check, and none to guess: for
+/// a laboratory that asks thousands of requests.
+pub fn cheap_hash(password: &str) -> super::PasswordHash {
+    super::PasswordHash::with(password, 1).expect("OpenSSL derives a key")
+}
+
 /// The door without a connection: what it answers a request of a client
 /// it has let in, with the limits of [`Limits::default`](super::Limits).
 pub struct Desk(super::request::Responder, super::Known);
@@ -124,7 +130,18 @@ impl Desk {
 
     /// The response to a request of `client`, as its bytes in TTLV.
     pub fn answer(&self, client: &kmipkit_plugin::Client, request: &[u8]) -> Vec<u8> {
-        let mut session = super::request::Session::default();
+        self.answer_to(client, None, request)
+    }
+
+    /// The same, on the connection of a user made by KMIP: the SHA-256 of its
+    /// certificate.
+    pub fn answer_to(
+        &self,
+        client: &kmipkit_plugin::Client,
+        certificate: Option<[u8; 32]>,
+        request: &[u8],
+    ) -> Vec<u8> {
+        let mut session = super::request::Session::new(None, certificate);
         let response = self.0.respond(&self.1, client, &mut session, request);
         response.to_vec()
     }

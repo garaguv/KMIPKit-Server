@@ -38,6 +38,11 @@ The exact text of the interface is in the code:
    that grows from a millisecond. The wait matters: while the
    transaction that won is finishing its commit, PostgreSQL answers the
    one that lost with a serialization failure as many times as it asks.
+   **Two changes that have nothing in common lose to each other too**, because
+   PostgreSQL knows what was read by whole pages of an index: any two creations
+   at once, above all on a small catalogue. So a change that lost keeps the
+   others of its server waiting until it is over, and those that only read do
+   not wait ([`performance.md`](performance.md#many-creations-at-once)).
 4. **A query names its tenant.** It is the first argument of every
    method. The exceptions are `journal_due_all_tenants`, for the
    server's own task, and `accept_restored`, for its operator. What belongs
@@ -166,6 +171,15 @@ length it came with. A public key and a certificate have nothing secret
 and are whole there, in the clear. The core writes it and reads it
 ([`objects.md`](objects.md), "What an object is made of"); a destroyed
 object has none.
+
+**One row has something else there: the credential of a user that KMIP made**
+([decision 0070](decisions/0070-users-made-by-kmip.md)). Of a password it is its
+salted hash, the text the configuration file has of a user that is written in
+it, and never the password. Whoever reads the table, or a copy of it, can try to
+guess the password on a machine of their own: keep both as that file is kept.
+*Destroy* takes the hash out of the row, and not out of the copies made before.
+These users, their groups and credentials are rows of `objects` whose owner is
+`(users) ` and the name of the client. No client can have such a name.
 
 A reference is still not shown: no error and no log holds one.
 

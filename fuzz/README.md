@@ -11,7 +11,7 @@ last nightly run kept ([`fuzz.yml`](../.github/workflows/fuzz.yml)).
 
 | Fuzzer | What it reads |
 |---|---|
-| `request` | A request of KMIP, already read by the library, to the core on a real catalogue and the fake backend, while a write of the catalogue or a call to the backend fails. After it the journal is settled, the backend has the keys of the objects and no other, and what was answered *Success* was done. |
+| `request` | A request of KMIP, already read by the library, from a client, from the one that makes users or from a user made by KMIP, to the core on a real catalogue and the fake backend, while a write of the catalogue or a call to the backend fails. After it the journal is settled, the backend has the keys of the objects and no other, and what was answered *Success* was done. |
 | `plugin_messages` | Any bytes as the request and as the answer of every call of a plugin in a process of its own. What is read of an answer is written and read again. |
 | `plugin_answers` | Any bytes as the answer to one call, through the socket, to a server in the middle of an operation. Afterwards the journal is settled. |
 | `config` | Any text as the file of a server, of a lab, and as what `check-plugin` and `audit verify` read of it. |

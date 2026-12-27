@@ -31,7 +31,7 @@ a draft.
 |---|---:|---:|---:|
 | 2.0 | 59 | 57 | 2 |
 | 2.1 | 59 | 58 | 1 |
-| 3.0 | 68 | 60 | 8 |
+| 3.0 | 68 | 66 | 2 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -43,13 +43,7 @@ these that passed.
 | CS-AC-M-6-20 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
 | CS-BC-M-13-20 | The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026) |
 | CS-AC-M-6-21 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.1, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
-| BL-M-15-30 | Users: it enters with the user name and password of an administrator and asks Create Credential (KMIP 3.0, section 6.1.9), of a password. The users of this server are written in its file, and the lab has none (decision 0062) |
-| BL-M-16-30 | Users: as BL-M-15-30, with the credential of a certificate (KMIP 3.0, section 6.1.9) |
-| BL-M-17-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password |
-| BL-M-18-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a certificate |
-| BL-M-19-30 | Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password and a certificate |
 | BL-M-20-30 | The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020) |
-| BL-M-21-30 | Users: it enters as BL-M-15-30 and asks Create Group (KMIP 3.0, section 6.1.10) |
 | CS-AC-M-6-30 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 3.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
 
 The reasons are those of the files in [`conformance/`](../conformance).
@@ -74,13 +68,13 @@ The reasons are those of the files in [`conformance/`](../conformance).
 | BL-M-12 | pass | pass | pass |
 | BL-M-13 | pass | pass | pass |
 | BL-M-14 | | | pass |
-| BL-M-15 | | | **fails** |
-| BL-M-16 | | | **fails** |
-| BL-M-17 | | | **fails** |
-| BL-M-18 | | | **fails** |
-| BL-M-19 | | | **fails** |
+| BL-M-15 | | | pass |
+| BL-M-16 | | | pass |
+| BL-M-17 | | | pass |
+| BL-M-18 | | | pass |
+| BL-M-19 | | | pass |
 | BL-M-20 | | | **fails** |
-| BL-M-21 | | | **fails** |
+| BL-M-21 | | | pass |
 
 **Symmetric Key Lifecycle Server**
 

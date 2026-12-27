@@ -84,6 +84,37 @@ With 300 000 lines that were in the catalogue before the chain, and no key:
 | Giving them their places, with the server attending | 7.4 s |
 | `kmipkit-server audit verify` | 1.0 s, with 15 MB of memory |
 
+## Many creations at once
+
+Measured on 2026-12-26, on the same laptop with other programs running: the core
+in a debug build, with the fake backend, which takes no time, and the PostgreSQL
+of the tests. 320 *Create* of an AES-256 key, shared among the clients. **How many
+were refused**, with *General Failure* and "the creation took too long", before
+the changes that lose to each other took turns, and with it:
+
+| Objects in the catalogue | 1 client | 4 | 16 | 64 |
+|---|---:|---:|---:|---:|
+| 0, before | 0 | 24 | 89 | 145 |
+| 100, before | 0 | 5 | 56 | 113 |
+| 10 000, before | 0 | 5 | 19 | 133 |
+| Any of the three, now | 0 | 0 | 0 | 0 |
+
+- **Any two creations at once lose to each other in PostgreSQL.** Transactions are
+  serializable ([decision 0012](decisions/0012-serializable-transactions-and-a-version-per-object.md)),
+  and PostgreSQL knows what each one read by whole pages of an index. Each reads the
+  page of the open rows of the journal, the one of its last rows and, for the
+  foreign key of its attributes, one of the objects. The first two are the same page
+  for all with any number of objects; the third, on a small catalogue. No setting of
+  PostgreSQL nor an `ANALYZE` changes it.
+- **So the changes of one server that lose go one after the other**, and more
+  clients do not make more keys in a second: the 320 took from 6 to 10 seconds with
+  any number of them. **On a large catalogue that is slower than before**: with 10 000
+  objects and 16 clients, 9 seconds and none refused, and before 4 with 19 refused.
+  What only reads goes on beside them.
+- **Two servers on one catalogue** do not wait for each other: they try again, up to
+  16 times. On an empty catalogue, with the clients halved between two, 1 of the 320
+  was refused with 4 clients, 1 with 16 and 6 with 64.
+
 ## What was not measured
 
 - *Encrypt* with several clients at once: `kmipkit-bench` does not. It

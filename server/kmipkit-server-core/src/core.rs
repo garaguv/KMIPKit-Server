@@ -19,7 +19,7 @@ use kmipkit::spec::{ObjectType, Operation, ProfileName, ResultReason};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
-use crate::door::{self, Call, Operations, Step};
+use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, Who};
 use crate::gate::Gate;
 use crate::store::{
     AuditLine, Change, Changes, ObjectId, Store, StoreError, Transaction, WatchedStore,
@@ -45,7 +45,9 @@ mod signing;
 mod states;
 mod tell;
 mod trail;
+mod turn;
 mod undo;
+mod users;
 
 /// The objects a client may have.
 const OBJECT_TYPES: [ObjectType; 6] = [
@@ -62,8 +64,10 @@ const TENANT: &str = Context::DEFAULT_TENANT;
 
 /// How many times a transaction that lost to another is tried again
 /// (decision 0012: `Conflict` is ordinary), each after a wait twice as
-/// long as the one before, from a millisecond: a quarter of a second in
-/// all.
+/// long as the one before, from a millisecond to 32: four tenths of a second
+/// in all. Many tries, and not long waits, are what helps against another
+/// server on the same catalogue, whose changes do not wait for the [`turn`] of
+/// this one.
 ///
 /// The wait is not a courtesy. PostgreSQL answers a serialization failure
 /// in the place of a unique violation while the transaction that won is
@@ -72,11 +76,11 @@ const TENANT: &str = Context::DEFAULT_TENANT;
 /// again at once is told the same, as many times as it asks: two requests
 /// that took one *Name* at once were seen to use six tries in a few
 /// milliseconds (`tests/attributes.rs`).
-const CONFLICT_RETRIES: u32 = 8;
+const CONFLICT_RETRIES: u32 = 16;
 
 /// Waits before the try number `tries` of a transaction that lost.
 fn wait_to_try_again(tries: u32) {
-    std::thread::sleep(Duration::from_millis(1 << tries));
+    std::thread::sleep(Duration::from_millis(1 << tries.min(5)));
 }
 
 /// How many times, and how far apart, the catalogue is read again after a
@@ -191,6 +195,10 @@ pub struct Core {
     audit_sent: Mutex<Instant>,
     /// Whether the catalogue was restored from a copy.
     held: Mutex<restored::Held>,
+    /// Held while the catalogue is asked it: the last answer is the newest.
+    looking: Mutex<()>,
+    /// Whose turn it is, of the changes that lost to another.
+    turns: turn::Turns,
 }
 
 impl Core {
@@ -254,6 +262,8 @@ impl Core {
         ]);
         let all = [&door::OPERATIONS, operations.as_slice()].concat();
         let profiles = profiles::fulfilled(&all, &OBJECT_TYPES, capabilities);
+        // The door offers them to the clients that may have users.
+        operations.extend(MAKE_USERS);
         // Until the task asks it: what whoever opened the gate was told.
         let health = match gate.is_down() {
             true => Health::Down("it was down when the server started".to_owned()),
@@ -272,6 +282,8 @@ impl Core {
             watched: Mutex::default(),
             audit_sent: Mutex::new(Instant::now()),
             held: Mutex::default(),
+            looking: Mutex::default(),
+            turns: turn::Turns::default(),
         };
         // Before anybody asks for anything. If the catalogue does not say, it is
         // held until a pass is told.
@@ -306,7 +318,26 @@ impl Core {
 
     /// The task of the server: until `stop` is set, a [`pass`](Core::pass)
     /// now and one every [`Settings::journal_interval`].
+    ///
+    /// As often, and in a thread of its own, it looks at whether the catalogue
+    /// was restored: a pass waits for the backend, and with one that is down it
+    /// does not get to the journal. What only the catalogue answers would go
+    /// on being answered from the old one.
     pub fn run(&self, stop: &AtomicBool) {
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    if let Err(error) = self.look_whether_restored() {
+                        log::warn!("nobody knows whether the catalogue was restored: {error}");
+                    }
+                    self.wait_for_the_next(stop);
+                }
+            });
+            self.run_passes(stop);
+        });
+    }
+
+    fn run_passes(&self, stop: &AtomicBool) {
         let mut before = Health::Ok;
         while !stop.load(Ordering::SeqCst) {
             let health = self.pass_until(stop);
@@ -320,10 +351,14 @@ impl Core {
                 }
                 before = health;
             }
-            let until = Instant::now() + self.settings.journal_interval;
-            while Instant::now() < until && !stop.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            self.wait_for_the_next(stop);
+        }
+    }
+
+    fn wait_for_the_next(&self, stop: &AtomicBool) {
+        let until = Instant::now() + self.settings.journal_interval;
+        while Instant::now() < until && !stop.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -392,6 +427,26 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
+        self.tried(work, || ())
+    }
+
+    /// The same, for one of a request that changes an object or its row of the
+    /// journal: in its [`turn`], once it lost.
+    fn change<T>(
+        &self,
+        work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut turn = self.turns.begin();
+        self.tried(work, || turn.take())
+    }
+
+    /// Tries `work` until it is saved or fails, with `lost` each time that
+    /// another change wins.
+    fn tried<T>(
+        &self,
+        work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
+        mut lost: impl FnMut(),
+    ) -> Result<T, StoreError> {
         let mut tries = 0;
         loop {
             let mut transaction = self.store.begin()?;
@@ -401,6 +456,7 @@ impl Core {
             };
             match done {
                 Err(StoreError::Conflict) if tries < CONFLICT_RETRIES => {
+                    lost();
                     wait_to_try_again(tries);
                     tries += 1;
                 }
@@ -409,8 +465,8 @@ impl Core {
         }
     }
 
-    /// Saves `work`, and when its commit fails finds out whether it was
-    /// saved all the same.
+    /// Saves `work`, a [`change`](Core::change), and when its commit fails
+    /// finds out whether it was saved all the same.
     ///
     /// A commit that is cut half way, the connection lost while it was on
     /// its way, may have been saved or not, and **may still be saved**:
@@ -431,6 +487,7 @@ impl Core {
         saved: impl Fn(&mut dyn Transaction, &T) -> Result<bool, StoreError>,
     ) -> Saved<T> {
         let mut tries = 0;
+        let mut turn = self.turns.begin();
         let (failure, sent) = loop {
             let mut transaction = match self.store.begin() {
                 Ok(transaction) => transaction,
@@ -447,9 +504,11 @@ impl Core {
             if failure != StoreError::Conflict || tries >= CONFLICT_RETRIES {
                 break (failure, sent);
             }
+            turn.take();
             wait_to_try_again(tries);
             tries += 1;
         };
+        drop(turn);
         // Any other failure says that nothing was saved (`store`, rules 1
         // and 2).
         let (Some(value), StoreError::Unavailable(_)) = (sent, &failure) else {
@@ -620,6 +679,9 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::CreateCredential) => self.create_credential(call),
+            Some(Operation::CreateGroup) => self.create_group(call),
+            Some(Operation::CreateUser) => self.create_user(call),
             // The door asks for nothing that is not in the list.
             _ => {
                 let why = format!("this server does not perform {}", call.item.operation);
@@ -654,6 +716,10 @@ impl Operations for Core {
             return Err(catalogue_refusal("nothing is performed now"));
         }
         self.told(call, changes, change)
+    }
+
+    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+        self.find_user(clients, who)
     }
 
     fn undoes(&self, operation: Operation) -> bool {

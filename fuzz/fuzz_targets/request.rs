@@ -6,8 +6,9 @@
 //! has no row that the task cannot end; the keys of the backend are those of
 //! the objects; and what was answered "success" was done.
 //!
-//! The input is two bytes, which say what fails, and the TTLV of the request,
-//! whose identifiers are the names of `lab::asks::slot_name`. The library
+//! The input is two bytes, which say what fails and who asks, and the TTLV of
+//! the request, whose identifiers are the names of `lab::asks::slot_name`. One
+//! with a credential is of the client that makes users, with the right one. The library
 //! fuzzes its own decoder: here it is the tree that changes, not its bytes.
 #![no_main]
 
@@ -16,7 +17,11 @@ mod lab;
 
 use std::sync::Mutex;
 
-use lab::asks::{each_text, slot_name, slots};
+use kmipkit::protocol::objects::Certificate;
+use kmipkit::protocol::operations::CreateCredentialRequest;
+use kmipkit::spec::{CertificateType, CredentialType};
+use kmipkit_server_core::door::certificates::Identity;
+use lab::asks::{each_text, group, made, slot_name, slots, user};
 use lab::*;
 use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 
@@ -24,6 +29,8 @@ use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 struct Server {
     lab: Lab,
     slots: [String; 4],
+    /// The certificate of a user made by KMIP.
+    certificate: [u8; 32],
     /// As they were made: a server whose objects changed is made again, so
     /// that a request finds the same in every run.
     before: Vec<Object>,
@@ -36,8 +43,14 @@ impl Server {
         lab.settings.call_timeout = Duration::from_millis(200);
         lab.restart();
         let slots = slots(&lab);
+        let certificate = with_a_certificate(&lab);
         let before = slots.iter().map(|id| lab.stored(id)).collect();
-        Server { lab, slots, before }
+        Server {
+            lab,
+            slots,
+            certificate,
+            before,
+        }
     }
 
     /// Whether the objects a request may name are as they were, and there are
@@ -49,6 +62,54 @@ impl Server {
         };
         objects.len() < 40 && self.slots.iter().zip(&self.before).all(as_it_was)
     }
+}
+
+/// Makes a user that may do what its client may but make others, and comes with
+/// a certificate, whose SHA-256 it gives. Nothing is hashed for it, as it is for
+/// a password.
+fn with_a_certificate(lab: &Lab) -> [u8; 32] {
+    let authority = Identity::authority("a user", (-1, 30)).unwrap();
+    let der = authority.certificate().to_der().unwrap();
+    let request = CreateCredentialRequest {
+        credential_type: CredentialType::Certificate.into(),
+        attributes: Vec::new(),
+        credential: ManagedObject::Certificate(Certificate::new(
+            CertificateType::X509,
+            der.clone(),
+        )),
+    };
+    let version = Version::V3_0;
+    let payload = request.encode(version).unwrap();
+    let credential = RequestBatchItem::new(Operation::CreateCredential, payload);
+    let credential = made(lab, version, credential);
+    let name = Attribute::Name(Name::new(MAKERS));
+    let group = made(lab, version, group(version, name));
+    made(lab, version, user(lab, version, credential, Some(group)));
+    openssl::sha::sha256(&der)
+}
+
+/// The first item with this tag, at any depth.
+fn first(item: &mut ttlv::Ttlv, tag: Tag) -> Option<&mut ttlv::Ttlv> {
+    if item.tag == tag {
+        return Some(item);
+    }
+    match &mut item.value {
+        ttlv::Value::Structure(items) => items.iter_mut().find_map(|item| first(item, tag)),
+        _ => None,
+    }
+}
+
+/// Whether a message gives a credential, and then the right one in its place:
+/// after some that were wrong the server would look at none.
+fn authenticated(message: &mut ttlv::Ttlv) -> bool {
+    let Some(given) = first(message, Tag::Authentication) else {
+        return false;
+    };
+    let mut right = RequestMessage::new(Version::V3_0, vec![create_item(Version::V3_0)]);
+    right.header.credentials.push(of_the_manager());
+    let mut right = right.encode().unwrap();
+    given.clone_from(first(&mut right, Tag::Authentication).unwrap());
+    true
 }
 
 /// Not of the thread: what is of it is dropped when the fuzzer ends, after
@@ -81,13 +142,19 @@ fn cut_a_call(lab: &Lab, which: u8) {
 }
 
 fn ask(server: &mut Server, how: u8, which: u8, message: &ttlv::Ttlv) {
-    let Server { lab, slots, .. } = server;
+    let Server {
+        lab,
+        slots,
+        certificate,
+        ..
+    } = server;
     let mut message = message.clone();
     each_text(&mut message, &|text| {
         if let Some(slot) = (0..slots.len()).find(|slot| *text == slot_name(*slot)) {
             text.clone_from(&slots[slot]);
         }
     });
+    let manager = authenticated(&mut message);
     let bytes = ttlv::encode(&message).expect("what was read can be written");
 
     let write = u64::from(which % 32) + 1;
@@ -106,8 +173,13 @@ fn ask(server: &mut Server, how: u8, which: u8, message: &ttlv::Ttlv) {
         }
         _ => cut_a_call(lab, which),
     }
-    let client = Client::new("lab", [7; 32], "CN=a client", "CN=the authority");
-    let response = lab.desk.answer(&client, &bytes);
+    let (client, certificate) = match (manager, how / 6 % 2) {
+        (true, _) => (MANAGER, None),
+        (false, 0) => ("lab", None),
+        (false, _) => (MANAGER, Some(*certificate)),
+    };
+    let client = Client::new(client, [7; 32], "CN=a client", "CN=the authority");
+    let response = lab.desk.answer_to(&client, certificate, &bytes);
     let response = ttlv::decode(&response).expect("the server writes TTLV");
     let response = ResponseMessage::decode(&response).expect("the server writes a response");
 
@@ -306,7 +378,7 @@ fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
         return fuzzer_mutate(data, size, max_size);
     };
     if dice.below(3) == 0 {
-        data[0] = dice.below(6) as u8;
+        data[0] = dice.below(12) as u8;
         data[1] = dice.below(256) as u8;
     }
     for _ in 0..=dice.below(4) {

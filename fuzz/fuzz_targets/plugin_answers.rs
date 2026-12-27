@@ -22,7 +22,7 @@ use kmipkit_server_grpc::{PluginProcess, Socket};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
-use lab::asks::{ASKS, CALLS, version};
+use lab::asks::{ASKS, CALLS, client, version};
 use lab::*;
 use libfuzzer_sys::fuzz_target;
 
@@ -79,7 +79,7 @@ fuzz_target!(|data: &[u8]| {
     served.calls();
     served.next(call, Fault::Answers(message.to_vec()));
     // Whatever it answers: `ask_as` reads the response.
-    lab.ask_as("lab", &RequestMessage::new(version, vec![item]));
+    lab.ask_as(client(ask), &RequestMessage::new(version, vec![item]));
     // If nobody made that call yet, the task may.
     if !served.calls().iter().any(|made| made == call) {
         lab.pass();

@@ -721,6 +721,15 @@ released yet.
   - Each start says the version, the licence (AGPL-3.0-only) and where the source is;
     *Query* says it in *Build Level*.
   - `kmipkit-server status` has one more line, the last: the program and its version.
+- **Clients that create keys at the same time all get them.** Before, with 4 clients or
+  more, some were refused with "the creation took too long, and the server undoes it",
+  above all on an empty catalogue: [`docs/performance.md`](docs/performance.md#many-creations-at-once)
+  has the numbers. The changes of a server that lose to each other in PostgreSQL now go
+  one after the other. What protects them is the same. With two servers on one catalogue
+  it can still happen.
+- **A catalogue that goes back while the server runs is held in
+  `journal.interval_seconds` also when the backend is down.** Before, it was not until
+  the backend was back, and the server answered from the old catalogue meanwhile.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull
@@ -734,6 +743,16 @@ released yet.
     now, and says to name the files from the oldest to the newest.
   - It compares very long lines before it has read many: a file made on purpose
     could take gigabytes of memory.
+- **Users made with KMIP** (decision 0070): *Create Credential*, *Create Group* and
+  *Create User*, of KMIP 3.0. **Off unless the configuration turns them on** for a
+  client, with `kmip_users`. Only a user written in the file makes them; one that was
+  made may do what the file writes for its groups, and with no group nothing. It comes
+  in with a password, a certificate or both, and *Destroy* ends it at once. No client
+  can be called `(users) ` and something else any more.
+- A request of nothing but *Interop*, *Query* and *Discover Versions* needs no
+  password, from a client that has users: until now *Interop* did.
+- The lab has a fifth client, `administrator`, with the user and password of the OASIS
+  test cases. A lab that was made before makes all its certificates again.
 - **What the *Baseline Server* of KMIP 2.0 and 2.1 still asked for** (decision
   0069):
   - A certificate has the attributes the standard says the server sets: *Cryptographic

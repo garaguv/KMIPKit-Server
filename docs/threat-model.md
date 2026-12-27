@@ -16,6 +16,7 @@ does not. A test here is the name of a function: `git grep` finds it.
 | The catalogue: owner, state, dates, usage mask, names and attributes of each object | PostgreSQL, **in the clear** | Its permissions, and those of the machine |
 | The audit trail | PostgreSQL, and where `audit.send_to` says | A chain of hashes ([`audit.md`](audit.md)) |
 | Who each client is and what it may do | The configuration file | Its permissions |
+| The [users made by KMIP](configuration.md#users-made-by-kmip), if they are turned on | PostgreSQL, and what their groups may do in the configuration file | As the catalogue. Of a password there is a salted hash |
 
 | Boundary | Who is on the other side | What is asked of it |
 |---|---|---|
@@ -64,6 +65,8 @@ stop the server.
 | A statement of SQL in a name or in an attribute | [`sql.rs`](../server/kmipkit-server-postgres/src/sql.rs) | `what_a_client_sends_is_a_value_and_never_a_statement`, `requests_have_no_statement_outside_this_file` |
 | A request that is too large, too deep, too slow or not KMIP, and too many connections | `door.rs`, `request.rs` | `the_limits_of_a_request_are_kept`, `a_request_larger_than_the_limit_is_refused_and_the_connection_closed`, `a_client_that_falls_silent_is_cut_between_requests_and_inside_one`, `requests_damaged_at_random_are_always_answered`, `no_more_connections_of_one_client_than_its_limit` |
 | A connection that was open when its certificate was denied, or expired | `door.rs` | `a_certificate_that_is_denied_loses_its_connections`, `a_connection_ends_with_its_certificate`, `a_connection_that_listens_ends_with_its_certificate` |
+| Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
+| A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off`, `a_user_made_by_kmip_that_listens_is_looked_at_before_each_message` |
 | Guessing the password of a user of the same client: each failure makes the next wait longer | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one` |
 
 **What is not stopped:**
@@ -73,8 +76,11 @@ stop the server.
   for no list of revoked certificates.
 - **What a client may do, it may do to everything it owns.** There is no
   permission for one object. Two programs with the same client name share all.
-- **A user is a name in the audit trail and not a permission**: each user of a
-  client can do what the client can.
+- **A user of the configuration file is a name in the audit trail and not a
+  permission**: it can do what the client can. One made by KMIP can do less, and sees
+  every object of the client all the same.
+- **The password of a user of the file, where users can be made**, makes others that
+  stay after it is changed: look at the audit trail for each *Create User*.
 - **Learning that a name or an identifier is taken** by an object it may not see:
   a *Name* is of one object, and an *Import* does not take the identifier of
   another. And no promise is made about time: a refusal for an object of another
@@ -93,13 +99,14 @@ They want a key, or to hide something.
 |---|---|---|
 | Opening with the software plugin a reference that was changed, or put on another object | [`seal.rs`](../plugins/kmipkit-plugin-software/src/seal.rs) | `a_reference_changed_anywhere_does_not_open`, `a_reference_pasted_on_another_object_does_not_open` |
 | Changing the audit trail unseen, **if there is an `audit.key_file`** | [`chain.rs`](../server/kmipkit-server-core/src/store/chain.rs) | `whoever_writes_in_the_table_is_found`, `a_line_the_server_did_not_write_is_chained_and_found` |
-| Putting an old copy of the catalogue in its place with `pg_restore`, to have back what was destroyed or revoked: the server performs nothing until somebody accepts it | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs) | `a_catalogue_restored_from_a_copy_says_so_until_it_is_accepted`, `a_catalogue_that_goes_back_under_a_server_is_held_by_it` |
+| Putting an old copy of the catalogue in its place with `pg_restore`, to have back what was destroyed or revoked: the server performs nothing until somebody accepts it | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs) | `a_catalogue_restored_from_a_copy_says_so_until_it_is_accepted`, `a_catalogue_that_goes_back_under_a_server_is_held_by_it`, `a_catalogue_that_goes_back_while_the_backend_is_away_is_held_too` |
 
 **What is not stopped:**
 
 - **Making the server give them a key, or use it.** They change the owner of an
   object, its state, its usage mask or whether it may leave, or put an old row
-  back. The server believes it. It cannot see a disk or a virtual machine that was put
+  back. Where users can be made by KMIP, they make one, with any group. The server
+  believes it. It cannot see a disk or a virtual machine that was put
   back either ([`backup.md`](backup.md#restoring-it)), nor a mark of a restore that was
   taken out. Only the audit trail is chained: a change in any
   other table is not found.
@@ -122,6 +129,9 @@ A backup, a replica, a disk that was thrown away.
 
 - **Everything else is in the clear**: clients, users, names, attributes, dates,
   public keys, certificates and the audit trail.
+- **Guessing the password of a user made by KMIP**, against its hash: PBKDF2 with a
+  salt and 600000 iterations, as those of the configuration file. *Destroy* takes it out,
+  and not from the copies made before.
 - **Guessing a secret that can be guessed.** KMIP has a server keep the
   [*Digest*](objects.md#the-digest) of an object (KMIP 2.1, section 4.21): the
   SHA-256 of its material, with no key and no salt. Whoever has it tries
@@ -202,7 +212,7 @@ The secrets are not in the log, in an error, or in the audit trail:
 | Which | Test |
 |---|---|
 | The secrets of the configuration | `a_secret_is_in_no_error`, `the_password_is_in_no_error_and_in_no_log` |
-| The password of a user | `a_user_is_in_the_audit_trail_and_its_password_nowhere` |
+| The password of a user | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
 | What a client encrypts or signs | `what_is_encrypted_is_nowhere_but_in_the_answers`, `what_is_signed_is_nowhere_but_in_the_answers` |
 | The rows of the catalogue, in an error of PostgreSQL | `an_error_of_the_server_does_not_repeat_the_row` |
 

@@ -25,18 +25,43 @@ use kmipkit::{Secret, Version};
 use kmipkit_plugin::Client;
 
 use super::Known;
+use super::clients::{Permissions, seen};
 use super::passwords::User;
 use super::request::{Call, Responder, response_header};
+use super::users::{MadeUser, OfGroups};
 use crate::store::Changes;
+
+/// Who a connection that listens is of, as it proved when it asked.
+pub(super) enum Of {
+    /// Its client, that has no users.
+    Client,
+    /// A user of the configuration file.
+    User(User),
+    /// A user made by KMIP, with the SHA-256 of the certificate of the
+    /// connection if that is a credential of it.
+    Made(MadeUser, Option<[u8; 32]>),
+}
+
+impl Of {
+    fn user(&self) -> Option<&str> {
+        match self {
+            Of::Client => None,
+            Of::User(user) => Some(&user.name),
+            Of::Made(user, _) => Some(&user.name),
+        }
+    }
+}
 
 /// An exchange of roles the client was answered *Success*.
 pub(super) struct Turned {
     /// The version of its request, which is that of the server's.
     pub version: Version,
-    /// The user it was of.
-    pub user: Option<User>,
+    pub of: Of,
     pub changes: Receiver<Changes>,
 }
+
+/// Why the loop ends when `known` is `None`.
+const OVER: &str = "closed here, or its certificate has expired";
 
 /// Sends one request, and reads its answer: the payload, or `None` if the
 /// client refused it. An error is the end of the connection.
@@ -82,6 +107,7 @@ impl Turned {
         known: impl Fn() -> Option<Arc<Known>>,
     ) -> Result<(), String> {
         let version = self.version;
+        let client = identity.name.as_str();
         let written = |payload: Result<Vec<Ttlv>, Unreadable>| payload.map_err(|e| e.to_string());
         let query = QueryRequest {
             query_functions: vec![QueryFunction::QueryOperations.into()],
@@ -118,26 +144,33 @@ impl Turned {
                     return Err("a change it had to be told was missed".to_owned());
                 }
             };
-            let known = known().ok_or("closed here, or its certificate has expired")?;
-            // Its password was looked at when it asked to listen, and it is
-            // asked no other: it stands while it is the one it has.
-            let client = identity.name.as_str();
-            let users = known.clients.users_of(client);
-            let stands = match &self.user {
-                Some(user) => users.contains(user),
-                None => users.is_empty(),
-            };
-            if !stands {
-                return Err("its user is another now, or is gone".to_owned());
-            }
             let Some(changes) = changes else {
+                let known = known().ok_or(OVER)?;
+                responder.still(&known, client, &self.of)?;
                 let any = written(DiscoverVersionsRequest::default().encode(version))?;
                 ask(connection, version, Operation::DiscoverVersions, any)?;
                 continue;
             };
             for change in changes.iter() {
                 for (tell, asks) in &tells {
-                    if !known.permissions.may(client, *asks) {
+                    let known = known().ok_or(OVER)?;
+                    // Of the others there is nothing to ask the catalogue.
+                    let owner = Some((change.after.owner.as_str(), ()));
+                    if seen(&*known.permissions, client, owner).is_err() {
+                        continue;
+                    }
+                    // Before each message: the client may take its time to
+                    // answer the one before.
+                    let of_groups = responder.still(&known, client, &self.of)?;
+                    let of_groups = of_groups.map(|operations| OfGroups {
+                        client: &*known.permissions,
+                        operations,
+                    });
+                    let permissions: &dyn Permissions = match &of_groups {
+                        Some(of_groups) => of_groups,
+                        None => &*known.permissions,
+                    };
+                    if !permissions.may(client, *asks) {
                         continue;
                     }
                     let get = GetRequest {
@@ -148,9 +181,10 @@ impl Turned {
                     let (correlation, request) = responder.correlation();
                     let mut call = Call {
                         client,
-                        user: self.user.as_ref().map(|user| user.name.as_str()),
+                        user: self.of.user(),
+                        manager: None,
                         identity,
-                        permissions: &*known.permissions,
+                        permissions,
                         version,
                         correlation: &correlation,
                         request,
@@ -158,6 +192,7 @@ impl Turned {
                         placeholder: &mut None,
                         undo: None,
                         has_users: false,
+                        makes_users: false,
                         header: &response_header(version, &correlation),
                         left: responder.max_response_bytes,
                     };

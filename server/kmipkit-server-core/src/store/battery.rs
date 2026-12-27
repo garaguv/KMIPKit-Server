@@ -1821,7 +1821,7 @@ pub fn a_listener_hears_what_is_saved_from_then_on(opener: &Opener<'_>) {
     };
     for told in [&first, &second] {
         let told = told.try_recv().expect("it is told");
-        assert_eq!(told[..], [changed.clone()]);
+        assert_eq!(told.as_slice(), std::slice::from_ref(&changed));
     }
 
     // What is not saved is not told.

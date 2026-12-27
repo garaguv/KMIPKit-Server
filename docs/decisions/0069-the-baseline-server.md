@@ -58,7 +58,12 @@ missing:
    is *Sensitive* does not leave, and there is a line in the audit trail before
    anything is sent. In both, of the objects the client sees. The permissions are looked at each time, so
    that a client that was taken out, or that lost one, hears nothing more. So is the
-   user that asked, with its password: the connection ends when it has another.
+   user that asked, with its password: the connection ends when it has another. A user
+   made by KMIP ([decision 0070](0070-users-made-by-kmip.md)) is asked for in the
+   catalogue before each message, with its password and its certificate, and is told
+   what its groups may *Get* and *Get Attributes* of. If the catalogue does not
+   answer, the connection ends. It ends too when `SetEndpointRole` is taken away. Nobody
+   is told of the users, groups and credentials themselves.
    A new key is not sent if it does not replace another: who made it has its
    identifier, and nobody else sees it.
 7. **The changes are taken where they are saved**, in a layer over the catalogue that

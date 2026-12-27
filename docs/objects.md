@@ -40,6 +40,7 @@ attributes; where they differ, this page says so.
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
+| *Create Credential*, *Create Group*, *Create User* | The users of a client, if the configuration turns them on: see [`configuration.md`](configuration.md#users-made-by-kmip) | 3.0 |
 
 - In KMIP 2.x a request that names no object means the *ID Placeholder*:
   the object an earlier item of the same batch left (section 6.1). In
@@ -254,7 +255,7 @@ attribute".
 | Name | 4.32 | Client | Many | A structure in KMIP 2.x, a text in 3.0. Of one object of the server: see "A name" |
 | Never Extractable | 4.33 | Server | One | True if *Extractable* was false from the start |
 | NIST Key Type | 4.34 | Client | Many | |
-| Object Class | 3.0, 4.40 | Server | One | *User*. KMIP 3.0 only |
+| Object Class | 3.0, 4.40 | Server | One | *User*, and *System* of a user, a group and a credential. KMIP 3.0 only |
 | Object Group | 4.35 | Client | Many | KMIP 2.0 and 2.1 only |
 | Object Type | 4.36 | Server | One | |
 | Opaque Data Type | 4.37 | Server | One | The one of the opaque object |
@@ -607,7 +608,7 @@ the request names, the most recently created first
 | *Offset Items* | How many of the first to leave out: the next page |
 | *Storage Status Mask* | Without it, only objects that are not destroyed. With *Destroyed Storage*, the destroyed ones; with both, all. This server archives nothing |
 | *Object Group Member* (2.x) | *Fresh*, with an *Object Group*: the members of the group no *Get* has served. *Default*: *Feature Not Supported* |
-| *Object Class Mask* (3.0) | Every object of this server is a User object: a mask without it finds nothing |
+| *Object Class Mask* (3.0) | Without it, or with *User*, the objects of the client. With *System*, the users, groups and credentials it made, for [who may see them](configuration.md#users-made-by-kmip); for anybody else, nothing |
 
 - ***Located Items*** is how many objects the whole search finds,
   whatever the page. The server counts up to a number, 10000 unless the
@@ -643,7 +644,9 @@ answers ([decision 0069](decisions/0069-the-baseline-server.md)). It is what
 
 A client that is asked for a user and its password gives them with the *Set
 Endpoint Role*. It is let go when the file is read again and that user is not there,
-or has another password. Any client that listens is let go when its certificate
+or has another password. A user [made by KMIP](decisions/0070-users-made-by-kmip.md) is
+looked for before each message: it is told what its groups may see, and is let go once it
+is destroyed, or its name has another password or certificate. Any client that listens is let go when its certificate
 expires.
 
 The connection does not get its role back but in the first case: a client that

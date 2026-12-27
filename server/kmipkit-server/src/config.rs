@@ -13,8 +13,10 @@ use std::time::Duration;
 use kmipkit::spec::{Enumeration, Operation, State};
 use kmipkit::transport::tls::TlsVersion;
 use kmipkit_server_core::core;
+use kmipkit_server_core::door::users::{USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
-    Clients, Enrolment, Limits, PasswordHash, Settings, WrittenPermissions, sha256_from_hex,
+    Clients, Enrolment, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
+    sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
 use kmipkit_server_grpc::Socket;
@@ -205,11 +207,18 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
     let mut clients = Vec::new();
     for name in lab::CLIENTS {
         let operations = Operation::ENTRIES.iter().map(|entry| text(entry.wire_name));
-        clients.push(map(vec![
+        let mut client = vec![
             ("name", text(name)),
             ("issuer_and_subject_of", path(lab.client(name))?),
             ("operations", Node::List(operations.collect())),
-        ]));
+        ];
+        if name == lab::ADMINISTRATOR {
+            let hash = PasswordHash::of(lab::PASSWORD)?.text();
+            let user = map(vec![("name", text(name)), ("password_hash", text(&hash))]);
+            client.push(("users", Node::List(vec![user])));
+            client.push(("kmip_users", map(Vec::new())));
+        }
+        clients.push(map(client));
     }
     let master_key = map(vec![
         ("number", number("1")),
@@ -531,15 +540,11 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         if clients.has(&name, &enrolment) {
             return Err(client.wrong("name", "this client, or its certificate, is written twice"));
         }
-        let mut operations = Vec::new();
-        for operation in client.list("operations")? {
-            let known = match &operation {
-                Node::Text(name, _) => Operation::from_wire_name(name),
-                _ => None,
-            };
-            let unknown = "not an operation of KMIP, written as in JSON and XML: DiscoverVersions";
-            operations.push(known.ok_or_else(|| client.wrong("operations", unknown))?);
+        if name.starts_with(USERS_OWNER) {
+            let why = format!("no client is called {USERS_OWNER}and something else");
+            return Err(client.wrong("name", &why));
         }
+        let operations = operations(&mut client)?;
         let mut states = Vec::new();
         for state in client.list("process_with_keys")? {
             // No other state ever processes, so no other can be written.
@@ -551,7 +556,9 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
             let unknown = "one of Deactivated and Compromised";
             states.push(known.ok_or_else(|| client.wrong("process_with_keys", unknown))?);
         }
-        for (number, user) in client.list("users")?.into_iter().enumerate() {
+        let users = client.list("users")?;
+        let client_has_users = !users.is_empty();
+        for (number, user) in users.into_iter().enumerate() {
             let mut user = Section::of(client.name(&format!("users[{number}]")), user)?;
             let called = user.required("name")?;
             name_fits(&called).map_err(|why| user.wrong("name", &why))?;
@@ -560,6 +567,17 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
             let added = clients.add_user(&name, called, hash);
             added.map_err(|why| user.wrong("name", why))?;
             user.end()?;
+        }
+        if let Some(made) = client.section("kmip_users")? {
+            // Who has none is asked for no password: a user it made could
+            // leave its own out, and be the client.
+            if !client_has_users {
+                let why = "the client has no users: the first one, who makes the others, is \
+                           written here";
+                return Err(client.wrong("kmip_users", why));
+            }
+            name_fits(&users_owner(&name)).map_err(|why| client.wrong("name", &why))?;
+            clients.allow_made_users(&name, groups(made, &operations)?);
         }
         client.end()?;
         clients.enrol(&name, enrolment);
@@ -691,6 +709,51 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         metrics,
         log_level,
     })
+}
+
+/// The operations a client, or a group, may ask for.
+fn operations(section: &mut Section) -> Result<Vec<Operation>, String> {
+    let mut operations = Vec::new();
+    for operation in section.list("operations")? {
+        let known = match &operation {
+            Node::Text(name, _) => Operation::from_wire_name(name),
+            _ => None,
+        };
+        let unknown = "not an operation of KMIP, written as in JSON and XML: DiscoverVersions";
+        operations.push(known.ok_or_else(|| section.wrong("operations", unknown))?);
+    }
+    Ok(operations)
+}
+
+/// The block `kmip_users` of a client that may ask for `client`: what the
+/// users in each group may.
+fn groups(
+    mut made: Section,
+    client: &[Operation],
+) -> Result<Vec<(String, Vec<Operation>)>, String> {
+    let mut groups: Vec<(String, Vec<Operation>)> = Vec::new();
+    for (number, group) in made.list("groups")?.into_iter().enumerate() {
+        let mut group = Section::of(made.name(&format!("groups[{number}]")), group)?;
+        let name = group.required("name")?;
+        name_fits(&name).map_err(|why| group.wrong("name", &why))?;
+        if groups.iter().any(|(written, _)| *written == name) {
+            return Err(group.wrong("name", "this group is written twice"));
+        }
+        let may = operations(&mut group)?;
+        // Whoever makes users chooses their groups.
+        if may.iter().any(|operation| MAKE_USERS.contains(operation)) {
+            let why = "only a user written in this file makes users, groups and credentials";
+            return Err(group.wrong("operations", why));
+        }
+        if !may.iter().all(|operation| client.contains(operation)) {
+            let why = "a group may ask for nothing its client may not";
+            return Err(group.wrong("operations", why));
+        }
+        group.end()?;
+        groups.push((name, may));
+    }
+    made.end()?;
+    Ok(groups)
 }
 
 /// The one certificate a client or a denial is of, by its fingerprint or by

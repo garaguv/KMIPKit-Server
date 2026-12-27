@@ -78,9 +78,20 @@ fn not_yet(why: impl Into<String>) -> Refusal {
 /// The *Digest* of an object (KMIP 2.1, section 4.21): SHA-256 of its
 /// material in the format it has, which a key and a secret datum name.
 fn digest(material: &[u8], format: Option<Enumerated<KeyFormatType>>) -> Given {
+    digest_is(openssl::sha::sha256(material).to_vec(), format)
+}
+
+/// The *Digest* of the certificate whose DER has this SHA-256: what it is kept
+/// with, and what the user it is a credential of is looked for by.
+pub(super) fn certificate_digest(hash: Vec<u8>) -> Given {
+    digest_is(hash, Some(KeyFormatType::X509.into()))
+}
+
+/// The *Digest* that has this SHA-256.
+fn digest_is(hash: Vec<u8>, format: Option<Enumerated<KeyFormatType>>) -> Given {
     Given::Digest(Digest {
         hashing_algorithm: HashingAlgorithm::Sha256.into(),
-        digest_value: Some(openssl::sha::sha256(material).to_vec()),
+        digest_value: Some(hash),
         key_format_type: format,
     })
 }
@@ -390,8 +401,8 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
             }
             said = said_by_certificate(&certificate.certificate_value)?;
             said.push(Given::CertificateType(certificate.certificate_type));
-            let format = Some(KeyFormatType::X509.into());
-            said.push(digest(&certificate.certificate_value, format));
+            let hash = openssl::sha::sha256(&certificate.certificate_value);
+            said.push(certificate_digest(hash.to_vec()));
             (None, object.clone(), None)
         }
         ManagedObject::PrivateKey(block) => {

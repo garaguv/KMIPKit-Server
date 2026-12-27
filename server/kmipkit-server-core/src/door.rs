@@ -33,11 +33,13 @@ pub mod request;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod turned;
+pub mod users;
 
 pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step};
+pub use users::{MAKE_USERS, MadeUser, Manager, Who};
 
 /// Where the server listens, and as whom.
 #[derive(Debug, Clone)]
@@ -230,6 +232,24 @@ struct Shared {
     stopping: AtomicBool,
 }
 
+impl Shared {
+    /// The client of the user made by KMIP this certificate is a credential
+    /// of. The catalogue is asked with no lock taken, and only about one that
+    /// is neither enrolled nor denied.
+    fn made(&self, certificate: &[u8]) -> Option<String> {
+        let known = Arc::clone(&locked(&self.inside).known);
+        let clients = known.clients.making_users();
+        let (found, _) = known.clients.of_certificate(certificate, None);
+        if clients.is_empty() || found.err() != Some(clients::NOT_ENROLLED) {
+            return None;
+        }
+        let who = Who::Certificate(&openssl::sha::sha256(certificate));
+        let user = self.responder.operations.made_user(&clients, &who);
+        // The catalogue failed, which the core said in the log: of nobody.
+        user.ok().flatten().map(|user| user.client)
+    }
+}
+
 /// The clients, and their connections.
 struct Inside {
     known: Arc<Known>,
@@ -250,6 +270,8 @@ struct Open {
     /// Its certificate, in DER.
     certificate: Vec<u8>,
     client: String,
+    /// The client of the user made by KMIP its certificate is of, if it is.
+    made: Option<String>,
     peer: String,
     closer: Closer,
 }
@@ -366,7 +388,9 @@ impl Door {
         let Inside { known, open, .. } = &mut *inside;
         let before = open.len();
         open.retain(|_, connection| {
-            let (found, fingerprint) = known.clients.of_certificate(&connection.certificate);
+            let (found, fingerprint) = known
+                .clients
+                .of_certificate(&connection.certificate, connection.made.as_deref());
             let why = match found {
                 Ok(client) if client.name == connection.client => return true,
                 Ok(_) => "is of another client now",
@@ -536,9 +560,13 @@ impl Place {
         self.handshake_is_over();
         let certificate = connection.peer_certificate().unwrap_or_default();
         let read = X509::from_der(&certificate);
+        let made = shared.made(&certificate);
+        // From here on the connection is of that user and of nobody else.
+        let of_user = made.is_some().then(|| openssl::sha::sha256(&certificate));
         let (identity, fingerprint, number) = {
             let mut inside = locked(&shared.inside);
-            let (found, fingerprint) = inside.known.clients.of_certificate(&certificate);
+            let clients = &inside.known.clients;
+            let (found, fingerprint) = clients.of_certificate(&certificate, made.as_deref());
             let identity = match found {
                 Ok(identity) => identity,
                 Err(why) => {
@@ -557,6 +585,7 @@ impl Place {
             let open = Open {
                 certificate,
                 client: identity.name.clone(),
+                made,
                 peer: peer.clone(),
                 closer: connection.closer(),
             };
@@ -579,7 +608,7 @@ impl Place {
         }
         count(&shared.counts.accepted);
         log::debug!("{peer}: {client:?} connected, certificate SHA-256 {fingerprint}");
-        let mut session = request::Session::new(address.map(|peer| machine(peer.ip())));
+        let mut session = request::Session::new(address.map(|peer| machine(peer.ip())), of_user);
         loop {
             let request = match connection.receive() {
                 Ok(Some(request)) => Secret::new(request),

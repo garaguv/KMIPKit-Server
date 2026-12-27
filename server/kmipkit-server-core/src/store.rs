@@ -399,7 +399,9 @@ pub struct Object {
     /// What of it is not secret, which the core writes and reads: the
     /// object as KMIP writes it, without the secret the plugin keeps. A
     /// certificate and a public key are whole here, until they are
-    /// destroyed. Never anything secret.
+    /// destroyed. Never a password nor anything else secret, with one
+    /// exception that is not for everybody either: of a password that is the
+    /// credential of a user (decision 0070), its salted hash.
     pub public: Option<Vec<u8>>,
     /// The label of its key in the backend, when it is not its identifier:
     /// of an object that was imported (decision 0065). What is said to the

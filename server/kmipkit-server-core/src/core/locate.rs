@@ -27,14 +27,15 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{Ttlv, Value};
 
 use super::operations::{identifier, invalid, refusal, too_large};
-use super::{Core, TENANT, attributes, catalogue_refusal};
+use super::{Core, TENANT, attributes, catalogue_refusal, users};
+use crate::door::users::users_owner;
 use crate::door::{Call, Operations};
 use crate::store::{Condition, Match, ObjectId, Search, StateAt};
 
 /// The states of an object that is on-line, and of one that is destroyed
 /// (KMIP 2.1, section 12.3, *Storage Status Mask*). This server archives
 /// nothing.
-const ON_LINE: [State; 4] = [
+pub(super) const ON_LINE: [State; 4] = [
     State::PreActive,
     State::Active,
     State::Deactivated,
@@ -127,9 +128,17 @@ impl Core {
         possible &= on_line || destroyed;
 
         // KMIP 3.0, section 6.1.34: "If omitted, then only User Objects
-        // SHALL be returned", and every object of this server is one.
+        // SHALL be returned". The System Objects are the users, the groups
+        // and the credentials, whose owner is another.
         let class = request.object_class_mask.unwrap_or(ObjectClassMask::USER);
-        possible &= class.contains(ObjectClassMask::USER);
+        if !class.contains(ObjectClassMask::USER) {
+            search.owners.clear();
+        }
+        let of_users = users_owner(call.client);
+        if class.contains(ObjectClassMask::SYSTEM) && users::manages(call, &of_users) {
+            search.owners.push(of_users);
+        }
+        possible &= !search.owners.is_empty();
 
         match request.object_group_member.map(|member| member.known()) {
             None => {}

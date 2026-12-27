@@ -439,7 +439,7 @@ impl Core {
             discard(backend, keeps, &context, label, key)
         });
         let noted = match gone {
-            Ok(()) => self.transact(|tx| {
+            Ok(()) => self.change(|tx| {
                 tx.journal_close(TENANT, *row, JournalEnd::Done, None)?;
                 let said = format!("success: {REPLACED_GONE}");
                 tx.audit(TENANT, &[asked.line(id, Some(said))])
@@ -479,7 +479,7 @@ impl Core {
             [StateChange::Activate] => "the key was made, and its activation sent",
             _ => "the key was made, and its state sent",
         };
-        let noted = self.transact(|tx| {
+        let noted = self.change(|tx| {
             still_ours(tx, id, row, 0)?;
             tx.journal_retry(TENANT, row, sent, self.owned())
         });
@@ -534,7 +534,7 @@ impl Core {
         let noted = match undone {
             Ok(()) => {
                 let line = asked.line(id, Some("failed: undone".to_owned()));
-                self.transact(|tx| {
+                self.change(|tx| {
                     still_ours(tx, id, row, written)?;
                     tx.journal_close(TENANT, row, JournalEnd::Undone, Some(why))?;
                     tx.audit(TENANT, std::slice::from_ref(&line))

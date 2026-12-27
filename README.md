@@ -34,7 +34,7 @@ docker compose --file deploy/compose.yaml cp server:/home/nonroot/lab/clients la
 ```
 
 A server listens on `127.0.0.1:5696`, for this machine alone, with its
-PostgreSQL. `lab-clients` has the certificates of four clients. **They are
+PostgreSQL. `lab-clients` has the certificates of five clients. **They are
 test certificates, made on the spot, and so is the master key: never give
 it a real key.** [`docs/installation.md`](docs/installation.md) is the
 guide, with Docker and without it.
@@ -48,13 +48,13 @@ guide, with Docker and without it.
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
 | MACs, with the software plugin | HMAC with SHA-2 |
-| Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too |
+| Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
 | Transport | TTLV over TLS 1.2 or later |
 
 **What it does not do**, among others: it does not encrypt with RSA, does
 not wrap keys and does not replace a key by itself when a date comes; it asks
-for no list of revoked certificates; it has no operations to make users, no
+for no list of revoked certificates; it has no
 JSON, XML nor HTTPS; it runs as one node,
 with no other to take its place; and nobody has tried it with an HSM: its
 PKCS#11 plugin was tried with SoftHSM, which is a program. As it

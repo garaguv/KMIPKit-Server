@@ -79,11 +79,22 @@ fn requests() {
     let mut corpus = Corpus::of("request");
     for version in Version::ALL {
         for ask in ASKS {
-            if ask.operation == Operation::Obliterate && version != Version::V3_0 {
+            if !ask.operation.is_defined_in(version) {
                 continue;
             }
-            let one = RequestMessage::new(version, vec![(ask.item)(&lab, version)]);
+            let mut one = RequestMessage::new(version, vec![(ask.item)(&lab, version)]);
+            if asks::client(ask) == MANAGER {
+                one.header.credentials.push(of_the_manager());
+            }
             corpus.add(&request(&lab, &slots, &one));
+        }
+        // A user and what it has, in one batch.
+        if version == Version::V3_0 {
+            let user = asks::user(&lab, version, Identifier::placeholder(), None);
+            let items = vec![asks::credential(version), user];
+            let mut both = RequestMessage::new(version, items);
+            both.header.credentials.push(of_the_manager());
+            corpus.add(&request(&lab, &slots, &both));
         }
         // A whole life in one batch, and one that is undone.
         let id = (version == Version::V3_0).then_some(LEFT);
@@ -143,7 +154,7 @@ fn messages_of_a_plugin() {
         let version = asks::version(ask);
         let item = (ask.item)(&lab, version);
         add(None);
-        lab.one("lab", version, item).unwrap();
+        lab.one(asks::client(ask), version, item).unwrap();
         add(Some(number));
     }
     // The calls the task makes.
