@@ -2,25 +2,44 @@
 //! gives in the place of its user name and its password
 //! (`docs/decisions/0078-the-rest-of-the-baseline-server.md`).
 //!
-//! A ticket is a secret, and only its SHA-256 is here, in the memory of this
-//! process and nowhere else. It says who logged in, and nothing of what they
-//! may do: that is looked at again in each request.
+//! A ticket is a secret, and only its SHA-256 is kept, in the catalogue, where
+//! every node finds it (decision 0083). It says who logged in, and nothing of
+//! what they may do: that is looked at again in each request.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kmipkit::Secret;
 use kmipkit::protocol::credential::Ticket;
 use kmipkit::protocol::operations::{LeaseTime, LoginRequest};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{ResultReason, TicketType};
-use openssl::memcmp;
 use openssl::rand::rand_bytes;
 use openssl::sha::sha256;
 
-use super::locked;
 use super::passwords::PasswordHash;
+use crate::store::KeptTicket;
+
+/// Where the tickets are kept: the catalogue. An error is that it could not be
+/// asked.
+pub trait TicketKeeper {
+    /// [`keep_ticket`](crate::store::Transaction::keep_ticket).
+    fn keep(
+        &self,
+        ticket: &KeptTicket,
+        lasts: Duration,
+        longest: Duration,
+        most: u32,
+    ) -> Result<bool, Refusal>;
+
+    /// [`ticket`](crate::store::Transaction::ticket).
+    fn find(&self, value: &[u8; 32]) -> Result<Option<(KeptTicket, bool)>, Refusal>;
+
+    /// [`use_ticket`](crate::store::Transaction::use_ticket).
+    fn take(&self, value: &[u8; 32]) -> Result<bool, Refusal>;
+
+    /// [`end_ticket`](crate::store::Transaction::end_ticket).
+    fn end(&self, value: &[u8; 32], longest: Duration) -> Result<bool, Refusal>;
+}
 
 /// Whom a ticket stands for: what they proved when they logged in, and have
 /// to be still.
@@ -28,29 +47,20 @@ use super::passwords::PasswordHash;
 pub(super) struct Holder {
     /// The SHA-256 of the certificate of the connection.
     pub certificate: [u8; 32],
-    /// The user, and the password it had if it has one. `None` for a client
-    /// with no users.
-    pub user: Option<(String, Option<PasswordHash>)>,
+    /// The user, and [`verifier`] of the password it had if it has one. `None`
+    /// for a client with no users.
+    pub user: Option<(String, Option<[u8; 32]>)>,
 }
 
-/// One ticket that was given.
-struct Given {
-    /// The SHA-256 of its value.
-    value: [u8; 32],
-    holder: Holder,
-    until: Instant,
-    /// How many requests it is still good for, if there is a limit.
-    left: Option<u32>,
-}
-
-impl Given {
-    fn is_over(&self, now: Instant) -> bool {
-        self.until <= now || self.left == Some(0)
-    }
+/// What a ticket keeps of the password of its user, to know that it is the
+/// same still: the SHA-256 of what the server keeps to check it, which has a
+/// salt of its own. Never of the password.
+pub(super) fn verifier(password: &PasswordHash) -> [u8; 32] {
+    sha256(password.text().as_bytes())
 }
 
 /// Why a ticket is not taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Not {
     /// It was never given to this client on this certificate, or so long ago
     /// that it is forgotten: whoever sends it may be guessing.
@@ -59,6 +69,8 @@ pub(super) enum Not {
     Over,
     /// Its *Request Count* was used.
     Spent,
+    /// Nobody knows: the catalogue could not be asked.
+    Away(String),
 }
 
 impl Not {
@@ -73,40 +85,31 @@ impl Not {
                 ResultReason::UsageLimitExceeded,
                 "the ticket was for fewer requests",
             ),
+            Not::Away(why) => Refusal::new(ResultReason::GeneralFailure, why),
         }
     }
 }
 
-/// The tickets this server has given.
-//
-// shortcut: they are in the memory of one process, so a ticket is of no use
-// after a restart nor in another node; the catalogue keeps them when several
-// nodes attend the same clients (piece 42 of the design).
+/// What the configuration says of the tickets.
 pub(crate) struct Tickets {
     /// The longest one lasts.
     longest: Duration,
     /// How many of one user of one client are good at once.
     most: usize,
-    /// By the name of the client.
-    all: Mutex<HashMap<String, Vec<Given>>>,
 }
 
 impl Tickets {
     pub(crate) fn new(longest: Duration, most: usize) -> Tickets {
-        Tickets {
-            longest,
-            most,
-            all: Mutex::default(),
-        }
+        Tickets { longest, most }
     }
 
     /// *Login*: a new ticket of `holder`.
     pub(super) fn give(
         &self,
+        keeper: &dyn TicketKeeper,
         client: &str,
         holder: &Holder,
         asked: &LoginRequest,
-        now: Instant,
     ) -> Result<Ticket, Refusal> {
         let field = |why: &str| Refusal::new(ResultReason::InvalidField, why);
         if asked.usage_limits.is_some() {
@@ -145,34 +148,20 @@ impl Tickets {
         })?;
         let value = Secret::new(value);
 
-        let mut all = locked(&self.all);
-        let tickets = all.entry(client.to_owned()).or_default();
-        // One that is over is remembered for as long as it could have lasted,
-        // so that whoever still sends it is not taken for one that guesses.
-        tickets.retain(|given| given.until + self.longest > now);
-        let same = |given: &Given| {
-            let name = |holder: &Holder| holder.user.as_ref().map(|user| user.0.clone());
-            name(&given.holder) == name(holder)
+        let (user, verifier) = holder.user.clone().unzip();
+        let ticket = KeptTicket {
+            value: sha256(&value),
+            client: client.to_owned(),
+            certificate: holder.certificate,
+            user,
+            verifier: verifier.flatten(),
+            uses_left: left,
         };
-        let good = tickets
-            .iter()
-            .filter(|given| same(given) && !given.is_over(now));
-        if good.count() >= self.most {
+        let most = u32::try_from(self.most).unwrap_or(u32::MAX);
+        if !keeper.keep(&ticket, lasts, self.longest, most)? {
             let why = "this user has too many tickets: a Logout ends one";
             return Err(Refusal::new(ResultReason::ServerLimitExceeded, why));
         }
-        if tickets.iter().filter(|given| same(given)).count() >= 2 * self.most {
-            let oldest = tickets
-                .iter()
-                .position(|given| same(given) && given.is_over(now));
-            oldest.map(|oldest| tickets.remove(oldest));
-        }
-        tickets.push(Given {
-            value: sha256(&value),
-            holder: holder.clone(),
-            until: now + lasts,
-            left,
-        });
         Ok(Ticket {
             ticket_type: TicketType::Login.into(),
             ticket_value: value,
@@ -180,74 +169,130 @@ impl Tickets {
     }
 
     /// Whom a ticket of this client stands for, on a connection with this
-    /// certificate. It is not used yet: [`take`](Tickets::take).
-    pub(super) fn holder(
+    /// certificate. It is not used yet: [`take`](Good::take).
+    pub(super) fn good<'a>(
         &self,
+        keeper: &'a dyn TicketKeeper,
         client: &str,
         certificate: &[u8; 32],
         ticket: &Ticket,
-        now: Instant,
-    ) -> Result<Holder, Not> {
-        self.with(client, certificate, ticket, now, |given| {
-            given.holder.clone()
-        })
-    }
-
-    /// Uses it for one request, which is counted here and at once: two that
-    /// come together never have the last one both.
-    pub(super) fn take(
-        &self,
-        client: &str,
-        certificate: &[u8; 32],
-        ticket: &Ticket,
-        now: Instant,
-    ) -> Result<(), Not> {
-        self.with(client, certificate, ticket, now, |given| {
-            match &mut given.left {
-                Some(0) => return Err(Not::Spent),
-                Some(left) => *left -= 1,
-                None => {}
-            }
-            Ok(())
-        })?
+    ) -> Result<Good<'a>, Not> {
+        let found = keeper.find(&sha256(&ticket.ticket_value)).map_err(away)?;
+        let (kept, over) = found.ok_or(Not::Unknown)?;
+        if kept.client != client
+            || kept.certificate != *certificate
+            || ticket.ticket_type != TicketType::Login
+        {
+            return Err(Not::Unknown);
+        }
+        match over {
+            true => Err(Not::Over),
+            false => Ok(Good { keeper, kept }),
+        }
     }
 
     /// *Logout*: ends it, and no other of the same user.
     pub(super) fn end(
         &self,
+        keeper: &dyn TicketKeeper,
         client: &str,
         certificate: &[u8; 32],
         ticket: &Ticket,
-        now: Instant,
     ) -> Result<(), Not> {
-        self.with(client, certificate, ticket, now, |given| given.until = now)
+        let good = self.good(keeper, client, certificate, ticket)?;
+        let ended = keeper.end(&good.kept.value, self.longest).map_err(away)?;
+        ended.then_some(()).ok_or(Not::Over)
+    }
+}
+
+fn away(refusal: Refusal) -> Not {
+    Not::Away(refusal.message.to_string())
+}
+
+/// A ticket whose time has not come.
+pub(super) struct Good<'a> {
+    keeper: &'a dyn TicketKeeper,
+    kept: KeptTicket,
+}
+
+impl Good<'_> {
+    pub(super) fn holder(&self) -> Holder {
+        let user = self.kept.user.clone();
+        Holder {
+            certificate: self.kept.certificate,
+            user: user.map(|user| (user, self.kept.verifier)),
+        }
     }
 
-    fn with<T>(
+    /// Uses it for one request. If it has a limit it is counted here and at
+    /// once: two that come together, to any node, never have the last one both.
+    pub(super) fn take(&self) -> Result<(), Not> {
+        match self.kept.uses_left {
+            None => Ok(()),
+            Some(0) => Err(Not::Spent),
+            Some(_) => match self.keeper.take(&self.kept.value).map_err(away)? {
+                true => Ok(()),
+                // Another request had the last one, or ended it.
+                false => match self.keeper.find(&self.kept.value).map_err(away)? {
+                    Some((_, false)) => Err(Not::Spent),
+                    _ => Err(Not::Over),
+                },
+            },
+        }
+    }
+}
+
+/// Tickets with no catalogue, and with a clock that is moved. What the
+/// catalogue does with them is tried in the battery of the store.
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct InMemory {
+    now: std::sync::Mutex<Duration>,
+    /// Each with when it is over.
+    all: std::sync::Mutex<Vec<(KeptTicket, Duration)>>,
+}
+
+#[cfg(test)]
+impl InMemory {
+    pub(super) fn later(&self, by: Duration) {
+        *super::locked(&self.now) += by;
+    }
+}
+
+#[cfg(test)]
+impl TicketKeeper for InMemory {
+    fn keep(
         &self,
-        client: &str,
-        certificate: &[u8; 32],
-        ticket: &Ticket,
-        now: Instant,
-        act: impl FnOnce(&mut Given) -> T,
-    ) -> Result<T, Not> {
-        let value = sha256(&ticket.ticket_value);
-        let mut all = locked(&self.all);
-        let tickets = all.get_mut(client).into_iter().flatten();
-        let mut found = None;
-        // Every one is compared, in the same time.
-        for given in tickets {
-            let same = memcmp::eq(&given.value, &value);
-            if same & memcmp::eq(&given.holder.certificate, certificate) {
-                found = Some(given);
-            }
-        }
-        match found {
-            None => Err(Not::Unknown),
-            Some(_) if ticket.ticket_type != TicketType::Login => Err(Not::Unknown),
-            Some(given) if given.until <= now => Err(Not::Over),
-            Some(given) => Ok(act(given)),
-        }
+        new: &KeptTicket,
+        lasts: Duration,
+        _: Duration,
+        _: u32,
+    ) -> Result<bool, Refusal> {
+        let until = *super::locked(&self.now) + lasts;
+        super::locked(&self.all).push((new.clone(), until));
+        Ok(true)
+    }
+
+    fn find(&self, value: &[u8; 32]) -> Result<Option<(KeptTicket, bool)>, Refusal> {
+        let now = *super::locked(&self.now);
+        let all = super::locked(&self.all);
+        let found = all.iter().find(|(ticket, _)| ticket.value == *value);
+        Ok(found.map(|(ticket, until)| (ticket.clone(), *until <= now)))
+    }
+
+    fn take(&self, value: &[u8; 32]) -> Result<bool, Refusal> {
+        let mut all = super::locked(&self.all);
+        let found = all.iter_mut().find(|(ticket, _)| ticket.value == *value);
+        let left = found.and_then(|(ticket, _)| ticket.uses_left.as_mut());
+        let left = left.filter(|left| **left > 0);
+        Ok(left.map(|left| *left -= 1).is_some())
+    }
+
+    fn end(&self, value: &[u8; 32], _: Duration) -> Result<bool, Refusal> {
+        let now = *super::locked(&self.now);
+        let mut all = super::locked(&self.all);
+        let found = all.iter_mut().find(|(ticket, _)| ticket.value == *value);
+        Ok(found.map(|(_, until)| *until = now).is_some())
     }
 }
 
@@ -275,35 +320,40 @@ mod tests {
 
     #[test]
     fn a_ticket_is_of_its_client_and_its_certificate_until_its_time_comes() {
-        let (tickets, now) = (Tickets::new(HOUR, 4), Instant::now());
-        let give = |asked: &LoginRequest| tickets.give("lab", &holder("ana"), asked, now);
+        let (tickets, kept) = (Tickets::new(HOUR, 4), InMemory::default());
+        let give = |asked: &LoginRequest| tickets.give(&kept, "lab", &holder("ana"), asked);
         let ticket = give(&asked(Some(LeaseTime::Interval(60)), None)).unwrap();
         let other = give(&asked(None, None)).unwrap();
         assert!(ticket.ticket_value != other.ticket_value);
-        let of = |client, certificate, ticket, seconds| {
-            let then = now + Duration::from_secs(seconds);
-            tickets.holder(client, certificate, ticket, then).err()
-        };
-        assert_eq!(of("lab", &CERTIFICATE, &ticket, 59), None);
-        assert_eq!(of("lab", &CERTIFICATE, &ticket, 60), Some(Not::Over));
-        assert_eq!(of("lab", &CERTIFICATE, &other, 3599), None);
-        assert_eq!(of("lab", &CERTIFICATE, &other, 3600), Some(Not::Over));
-        assert_eq!(of("another", &CERTIFICATE, &ticket, 0), Some(Not::Unknown));
-        assert_eq!(of("lab", &[8; 32], &ticket, 0), Some(Not::Unknown));
+        let of =
+            |client, certificate, ticket| tickets.good(&kept, client, certificate, ticket).err();
+        assert_eq!(of("another", &CERTIFICATE, &ticket), Some(Not::Unknown));
+        assert_eq!(of("lab", &[8; 32], &ticket), Some(Not::Unknown));
         let mut wrong = ticket.clone();
         wrong.ticket_value = Secret::new(vec![0; 32]);
-        assert_eq!(of("lab", &CERTIFICATE, &wrong, 0), Some(Not::Unknown));
-        // One that ends says nothing of the other.
-        tickets.end("lab", &CERTIFICATE, &ticket, now).unwrap();
-        assert_eq!(of("lab", &CERTIFICATE, &ticket, 0), Some(Not::Over));
-        assert_eq!(of("lab", &CERTIFICATE, &other, 0), None);
+        assert_eq!(of("lab", &CERTIFICATE, &wrong), Some(Not::Unknown));
+        // Nobody else ends it.
+        let end = |client, ticket| tickets.end(&kept, client, &CERTIFICATE, ticket);
+        assert_eq!(end("another", &ticket), Err(Not::Unknown));
+        kept.later(Duration::from_secs(59));
+        assert_eq!(of("lab", &CERTIFICATE, &ticket), None);
+        kept.later(Duration::from_secs(1));
+        assert_eq!(of("lab", &CERTIFICATE, &ticket), Some(Not::Over));
+        // One that is over says nothing of the other.
+        let third = give(&asked(None, None)).unwrap();
+        assert_eq!(end("lab", &third), Ok(()));
+        assert_eq!(end("lab", &third), Err(Not::Over));
+        kept.later(Duration::from_secs(3539));
+        assert_eq!(of("lab", &CERTIFICATE, &other), None);
+        kept.later(Duration::from_secs(1));
+        assert_eq!(of("lab", &CERTIFICATE, &other), Some(Not::Over));
     }
 
     #[test]
     fn what_a_ticket_cannot_be_is_refused() {
-        let (tickets, now) = (Tickets::new(HOUR, 4), Instant::now());
+        let (tickets, kept) = (Tickets::new(HOUR, 4), InMemory::default());
         let give = |asked: &LoginRequest| {
-            let given = tickets.give("lab", &holder("ana"), asked, now);
+            let given = tickets.give(&kept, "lab", &holder("ana"), asked);
             given.map(drop).map_err(|refusal| refusal.reason)
         };
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -318,45 +368,25 @@ mod tests {
             assert_eq!(give(wrong), Err(ResultReason::InvalidField), "{wrong:?}");
         }
         give(&asked(Some(LeaseTime::DateTime(epoch + 60)), None)).unwrap();
-        // No more than its most, until one is over.
-        for _ in 0..3 {
-            give(&asked(Some(LeaseTime::Interval(3600)), Some(1))).unwrap();
-        }
-        let full = Err(ResultReason::ServerLimitExceeded);
-        assert_eq!(give(&asked(None, None)), full);
-        let another = tickets.give("lab", &holder("bo"), &asked(None, None), now);
-        tickets
-            .end("lab", &CERTIFICATE, &another.unwrap(), now)
-            .unwrap();
-        assert_eq!(give(&asked(None, None)), full);
     }
 
-    /// Whoever logs in and out for ever does not fill the memory.
+    /// What is kept says neither the ticket nor the password, nor what the
+    /// server checks the password with.
     #[test]
-    fn those_that_are_over_are_forgotten() {
-        let (tickets, now) = (Tickets::new(HOUR, 4), Instant::now());
-        for _ in 0..50 {
-            let ticket = tickets.give("lab", &holder("ana"), &asked(None, None), now);
-            let ticket = ticket.unwrap();
-            tickets.end("lab", &CERTIFICATE, &ticket, now).unwrap();
-        }
-        assert!(locked(&tickets.all)["lab"].len() <= 8);
-    }
-
-    #[test]
-    fn two_requests_at_once_never_have_the_last_one_both() {
-        let (tickets, now) = (Tickets::new(HOUR, 4), Instant::now());
-        let ticket = tickets.give("lab", &holder("ana"), &asked(None, Some(5)), now);
-        let ticket = ticket.unwrap();
-        let taken: usize = std::thread::scope(|scope| {
-            let take = || tickets.take("lab", &CERTIFICATE, &ticket, now).is_ok();
-            let all: Vec<_> = (0..16).map(|_| scope.spawn(take)).collect();
-            all.into_iter()
-                .map(|one| usize::from(one.join().unwrap()))
-                .sum()
-        });
-        assert_eq!(taken, 5);
-        let refused = tickets.take("lab", &CERTIFICATE, &ticket, now);
-        assert_eq!(refused, Err(Not::Spent));
+    fn what_is_kept_of_a_ticket_is_no_secret() {
+        let (tickets, kept) = (Tickets::new(HOUR, 4), InMemory::default());
+        let password = PasswordHash::with("the password of ana", 1).unwrap();
+        let mut ana = holder("ana");
+        ana.user = Some(("ana".to_owned(), Some(verifier(&password))));
+        let ticket = tickets.give(&kept, "lab", &ana, &asked(None, Some(1)));
+        let (one, _) = super::super::locked(&kept.all)[0].clone();
+        assert_eq!(one.value, sha256(&ticket.unwrap().ticket_value));
+        let verifier = one.verifier.unwrap();
+        assert_ne!(verifier, sha256(b"the password of ana"));
+        assert!(
+            !password
+                .text()
+                .contains(&openssl::base64::encode_block(&verifier)[..40])
+        );
     }
 }

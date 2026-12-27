@@ -9,9 +9,9 @@ use kmipkit::spec::{Enumeration, State, Tag};
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeyClass,
-    KeyRef, Match, Object, ObjectId, Search, SearchKey, Store, StoreError, Stored, Transaction,
-    Waiting,
+    Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
+    KeyClass, KeyRef, Match, Object, ObjectId, Search, SearchKey, Store, StoreError, Stored,
+    Transaction, Waiting,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -639,8 +639,101 @@ impl Transaction for PgTransaction<'_> {
             if accepted.map_err(error)? == 0 {
                 return Err(StoreError::NotFound);
             }
+            let ended = client.execute(sql::END_TICKETS_ALL_TENANTS, &[]);
+            ended.map_err(error)?;
             let left = client.query(sql::JOURNAL_LEAVE_ALL_TENANTS, &[&note]);
             left.map_err(error)?.iter().map(journal_entry).collect()
+        })
+    }
+
+    fn keep_ticket(
+        &mut self,
+        tenant: &str,
+        ticket: &KeptTicket,
+        lasts: Duration,
+        longest: Duration,
+        most: u32,
+    ) -> Result<bool, StoreError> {
+        let (until, forget) = (milliseconds(lasts)?, milliseconds(lasts + longest)?);
+        self.step(|client| {
+            name("the tenant", tenant)?;
+            name("the client of a ticket", &ticket.client)?;
+            if let Some(user) = &ticket.user {
+                name("the user of a ticket", user)?;
+            }
+            let of: [&(dyn ToSql + Sync); 3] = [&tenant, &ticket.client, &ticket.user];
+            let forgotten = client.execute(sql::FORGET_TICKETS, &of[..1]);
+            forgotten.map_err(error)?;
+            let good = client.query_one(sql::GOOD_TICKETS, &of).map_err(error)?;
+            let (good, most) = (get::<i64>(&good, 0)?, i64::from(most));
+            if good >= most {
+                return Ok(false);
+            }
+            let over = 2 * most - good - 1;
+            let [tenant, of_client, user] = of;
+            let forgotten =
+                client.execute(sql::FORGET_OLD_TICKETS, &[tenant, of_client, user, &over]);
+            forgotten.map_err(error)?;
+            let kept = client.execute(
+                sql::INSERT_TICKET,
+                &[
+                    tenant,
+                    of_client,
+                    user,
+                    &&ticket.value[..],
+                    &&ticket.certificate[..],
+                    &ticket.verifier.as_ref().map(|verifier| &verifier[..]),
+                    &ticket.uses_left.map(i64::from),
+                    &until,
+                    &forget,
+                ],
+            );
+            kept.map_err(error)?;
+            Ok(true)
+        })
+    }
+
+    fn ticket(
+        &mut self,
+        tenant: &str,
+        value: &[u8; 32],
+    ) -> Result<Option<(KeptTicket, bool)>, StoreError> {
+        self.step(|client| {
+            let row = client.query_opt(sql::TICKET, &[&tenant, &&value[..]]);
+            let Some(row) = row.map_err(error)? else {
+                return Ok(None);
+            };
+            let hash = |bytes: Vec<u8>| <[u8; 32]>::try_from(bytes).map_err(|_| shape());
+            let left = get::<Option<i64>>(&row, 4)?.map(u32::try_from);
+            let ticket = KeptTicket {
+                value: *value,
+                client: get(&row, 0)?,
+                certificate: hash(get(&row, 1)?)?,
+                user: get(&row, 2)?,
+                verifier: get::<Option<_>>(&row, 3)?.map(hash).transpose()?,
+                uses_left: left.transpose().map_err(|_| shape())?,
+            };
+            Ok(Some((ticket, get(&row, 5)?)))
+        })
+    }
+
+    fn use_ticket(&mut self, tenant: &str, value: &[u8; 32]) -> Result<bool, StoreError> {
+        self.step(|client| {
+            let used = client.execute(sql::USE_TICKET, &[&tenant, &&value[..]]);
+            Ok(used.map_err(error)? == 1)
+        })
+    }
+
+    fn end_ticket(
+        &mut self,
+        tenant: &str,
+        value: &[u8; 32],
+        longest: Duration,
+    ) -> Result<bool, StoreError> {
+        let forget = milliseconds(longest)?;
+        self.step(|client| {
+            let ended = client.execute(sql::END_TICKET, &[&tenant, &&value[..], &forget]);
+            Ok(ended.map_err(error)? == 1)
         })
     }
 
