@@ -73,6 +73,16 @@ Three profiles ask for what the server did not have (KMIP Profiles 2.0, 2.1 and
 - ***Query* may say two profiles more**, of KMIP 2.0 and 2.1, by the rules of
   [decision 0069](0069-the-baseline-server.md): *RNG Cryptographic Server* and
   *Advanced Cryptographic Server*.
+- **CS-AC-M-OAEP-1, 3, 5, 7 and 9 of KMIP 2.0 and 2.1 are expected to fail,
+  because of the player of KMIPKit.** They encrypt, and have as the answer the data
+  of one run. OAEP is random (RFC 8017, section 7.1.1), and "the operation
+  inherently contains variable output" (Profiles 2.1, section 4.1.1). The cases 2,
+  4, 6, 8 and 10 decrypt that same data, and pass, and so do all of 3.0, which have
+  a symbol there. So the profile is said, as *Basic Cryptographic Server* is with
+  CS-BC-M-13.
+- **The battery of KMIPKit says that three hashes are wrong with *RSA-OAEP*.** It names
+  SHA-256, SHA-384 or SHA-512 and says nothing of the mask, and expects a mask with
+  the same hash. The standard says SHA-1. When it names the mask, it passes.
 - **The *Advanced Cryptographic Server* of KMIP 3.0 is not whole.** *Decapsulate*
   uses a private key to make a new *Secret Data*, and the contract has no call for
   it. It needs a new version of the contract.

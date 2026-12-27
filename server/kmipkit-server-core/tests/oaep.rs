@@ -283,5 +283,7 @@ fn an_encryption_takes_from_the_usage_limits_and_is_audited() {
     assert_eq!(spent, ResultReason::PermissionDenied);
     let lines = lab.audit();
     let uses = lines.iter().filter(|line| line.1 == "Encrypt" && line.2);
-    assert_eq!(uses.count(), 2, "{lines:?}");
+    let outcomes: Vec<&str> = uses.map(|line| line.3.as_str()).collect();
+    // The first line is of the limits it took.
+    assert_eq!(outcomes, ["-", "success", "failed: PermissionDenied"]);
 }
