@@ -139,10 +139,12 @@ fn restrains(tag: Option<Tag>) -> bool {
 fn taken(given: &Given) -> Result<Option<Attribute>, String> {
     let tag = given.tag().known();
     let row = match given {
-        // The server alone sets these, when a *Revoke* asks it. The backend
+        // The server alone sets these, when a *Revoke* or a *Deactivate*
+        // asks it. The backend
         // had one.
         Given::CompromiseDate(_)
         | Given::CompromiseOccurrenceDate(_)
+        | Given::DeactivationReason(_)
         | Given::RevocationReason(_) => attributes::kept(given),
         // What is left of them, which a new object has whole.
         Given::UsageLimits(UsageLimits {

@@ -50,6 +50,7 @@ macro_rules! store_battery {
             the_journal_has_one_operation_open_per_object,
             the_journal_waits_and_looks_again,
             audit_lines_stay_as_written,
+            the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
             a_catalogue_belongs_to_one_plugin,
             opened_at_once_it_is_made_once,
@@ -1487,6 +1488,47 @@ pub fn the_journal_waits_and_looks_again(opener: &Opener<'_>) {
     })
     .expect("giving up");
     assert_eq!(due(), ["in flight"]);
+}
+
+/// Uses are added up for each object and counter, saved or not with the rest,
+/// and leave with the object.
+pub fn the_uses_of_an_object_add_up_and_go_with_it(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let (used, other, gone) = (id("used"), id("other"), id("gone"));
+    let read = |tenant: &str, id: &ObjectId| {
+        let mut read = change(store, |t| t.counted(tenant, id)).expect("the counters");
+        read.sort();
+        read
+    };
+    insert(store, TENANT, &key("used"));
+    insert(store, TENANT, &key("other"));
+    assert_eq!(read(TENANT, &used), []);
+    // One that is not there does not stop the others.
+    let uses = [
+        (used.clone(), "Encrypt Counter", 2),
+        (gone.clone(), "Encrypt Counter", 5),
+        (used.clone(), "Decrypt Counter", 1),
+        (other.clone(), "Encrypt Counter", 7),
+    ];
+    change(store, |t| t.count(TENANT, &uses)).expect("counted");
+    change(store, |t| t.count(TENANT, &uses[..1])).expect("counted again");
+    change(store, |t| t.count("another tenant", &uses)).expect("of nobody");
+    change(store, |t| t.count(TENANT, &[])).expect("nothing");
+    // Not saved, not counted.
+    let mut dropped = store.begin().expect("begin");
+    dropped.count(TENANT, &uses).expect("counted");
+    drop(dropped);
+    let of = |name: &str, uses| (name.to_owned(), uses);
+    let expected = [of("Decrypt Counter", 1), of("Encrypt Counter", 4)];
+    assert_eq!(read(TENANT, &used), expected);
+    assert_eq!(read(TENANT, &other), [of("Encrypt Counter", 7)]);
+    assert_eq!(read(TENANT, &gone), []);
+    assert_eq!(read("another tenant", &used), []);
+    // Another object with the identifier begins from nothing.
+    change(store, |t| t.delete_object(TENANT, 1, &used)).expect("removed");
+    insert(store, TENANT, &key("used"));
+    assert_eq!(read(TENANT, &used), []);
 }
 
 /// The audit lines of an object come back as written, in the order

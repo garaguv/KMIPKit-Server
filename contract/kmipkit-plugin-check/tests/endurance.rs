@@ -41,7 +41,8 @@ fn failed(report: &Report) -> Vec<u8> {
 
 /// What each fault of this part must be caught for.
 const FAULTS: [(Fault, u8, &str); 17] = [
-    (Fault::MixesCalls, 15, "wrong answers"),
+    // A mixed call gives a wrong answer or a refusal, as the threads fall.
+    (Fault::MixesCalls, 15, "uses of one key at the same time"),
     (Fault::StaysFull, 15, "after 17 calls at the same time"),
     (Fault::SlowWhenShort, 16, "a creation with a deadline of"),
     (Fault::CreatesWhenShort, 16, "and left a key"),

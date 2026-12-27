@@ -3,6 +3,7 @@
 //! version, its dates, what is refused, and what is left when anything is
 //! cut or changes meanwhile (decision 0061).
 
+use kmipkit::protocol::attributes::RotateName;
 use kmipkit::protocol::attributes::{Link, UsageLimits, VendorAttribute};
 use kmipkit::protocol::operations::{ReKeyKeyPairRequest, ReKeyRequest, ReKeyResponse};
 use kmipkit::spec::{LinkType, ProtectionStorageMask, UsageLimitsUnit};
@@ -412,7 +413,7 @@ fn a_re_key_is_refused_with_a_reason_of_its_table_and_makes_nothing() {
         (with(&old, vec![Attribute::InitialDate(1)]), InvalidField),
         (with(&old, vec![twice("a"), twice("b")]), InvalidField),
         (
-            with(&old, vec![Attribute::RotateInterval(60)]),
+            with(&old, vec![Attribute::Pkcs12FriendlyName("a".into())]),
             FeatureNotSupported,
         ),
         (
@@ -720,4 +721,36 @@ fn a_key_that_another_operation_has_is_waited_for() {
         assert_eq!(answer.map(drop), told);
     }
     lab.settled();
+}
+
+/// The four *Rotate* attributes a client gives go to the new key, and a key
+/// that would have to be replaced by itself is not made.
+#[test]
+fn what_a_client_says_of_the_rotation_goes_to_the_new_key() {
+    let lab = Lab::new();
+    for version in [Version::V2_1, Version::V3_0] {
+        let given = vec![
+            Attribute::RotateAutomatic(false),
+            Attribute::RotateInterval(60),
+            Attribute::RotateName(RotateName::new("the set")),
+            Attribute::RotateOffset(10),
+        ];
+        let old = lab.create_with(version, given.clone()).unwrap();
+        let new = lab.re_key("lab", version, &of_key(&old)).unwrap();
+        for id in [&old, &new] {
+            let said = lab.attributes(version, id);
+            assert!(given.iter().all(|given| said.contains(given)), "{said:?}");
+        }
+        let changed = lab.change(&new, Change::Set(Attribute::RotateInterval(70)));
+        changed.unwrap_err();
+        let name = Attribute::RotateName(RotateName::new("another"));
+        lab.change(&new, Change::Set(name.clone())).unwrap();
+        assert!(lab.attributes(version, &new).contains(&name));
+        let itself = vec![
+            Attribute::RotateAutomatic(true),
+            Attribute::RotateInterval(60),
+        ];
+        let refused = lab.create_with(version, itself).unwrap_err();
+        assert_eq!(refused, ResultReason::FeatureNotSupported);
+    }
 }

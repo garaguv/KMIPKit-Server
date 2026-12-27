@@ -8,10 +8,16 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use kmipkit::spec::Tag;
+
 use crate::store::{AuditLine, StoreError};
 
 /// What became of a line, for the thread that waits for it.
 type Written = Arc<OnceLock<Result<(), StoreError>>>;
+
+/// A line, and the counter of its object it adds one to, if it is the line of
+/// a use that is counted: both are saved, or neither.
+pub(super) type Line = (AuditLine, Option<Tag>);
 
 #[derive(Default)]
 pub(super) struct Trail {
@@ -22,7 +28,7 @@ pub(super) struct Trail {
 
 #[derive(Default)]
 struct Waiting {
-    lines: Vec<(AuditLine, Written)>,
+    lines: Vec<(Line, Written)>,
     /// Whether a thread is writing a group now.
     writing: bool,
 }
@@ -32,12 +38,12 @@ impl Trail {
     /// writes it. `save` is one transaction: all its lines or none.
     pub(super) fn write(
         &self,
-        line: &AuditLine,
-        save: impl Fn(&[AuditLine]) -> Result<(), StoreError>,
+        line: Line,
+        save: impl Fn(&[Line]) -> Result<(), StoreError>,
     ) -> Result<(), StoreError> {
         let mine = Written::default();
         let mut waiting = self.lock();
-        waiting.lines.push((line.clone(), Arc::clone(&mine)));
+        waiting.lines.push((line, Arc::clone(&mine)));
         loop {
             if let Some(written) = mine.get() {
                 return written.clone();
@@ -104,27 +110,28 @@ mod tests {
 
     use super::*;
 
-    fn line(number: u8) -> AuditLine {
-        AuditLine {
+    fn line(number: u8) -> Line {
+        let line = AuditLine {
             request: RequestId([number; 16]),
             client: Some("lab".to_owned()),
             user: None,
             operation: "Encrypt".to_owned(),
             object: None,
             outcome: Some("success".to_owned()),
-        }
+        };
+        (line, None)
     }
 
     /// Writes line 0, which `save` holds until the others wait, and then
     /// lines 1 to `others` at once: what each was answered, and the groups.
     fn at_once(
         others: u8,
-        save: impl Fn(&[AuditLine]) -> Result<(), StoreError> + Sync,
+        save: impl Fn(&[Line]) -> Result<(), StoreError> + Sync,
     ) -> (Vec<Result<(), StoreError>>, Vec<usize>) {
         let (trail, groups) = (Trail::default(), Mutex::new(Vec::new()));
-        let save = |lines: &[AuditLine]| {
+        let save = |lines: &[Line]| {
             groups.lock().unwrap().push(lines.len());
-            while lines[0].request.0[0] == 0 && trail.lock().lines.len() < others.into() {
+            while lines[0].0.request.0[0] == 0 && trail.lock().lines.len() < others.into() {
                 std::thread::sleep(Duration::from_millis(1));
             }
             save(lines)
@@ -134,7 +141,7 @@ mod tests {
                 .map(|number| {
                     let writer = scope.spawn({
                         let (trail, save) = (&trail, &save);
-                        move || trail.write(&line(number), save)
+                        move || trail.write(line(number), save)
                     });
                     while number == 0 && !trail.lock().writing {
                         std::thread::sleep(Duration::from_millis(1));
@@ -173,7 +180,7 @@ mod tests {
     fn a_line_the_catalogue_cannot_hold_fails_alone() {
         let bad = || StoreError::Invalid("a text".to_owned());
         let (answers, _) = at_once(4, |lines| {
-            let holds = lines.iter().all(|line| line.request.0[0] != 2);
+            let holds = lines.iter().all(|line| line.0.request.0[0] != 2);
             holds.then_some(()).ok_or_else(bad)
         });
         assert_eq!(answers, [Ok(()), Ok(()), Err(bad()), Ok(()), Ok(())]);

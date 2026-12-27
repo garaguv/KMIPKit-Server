@@ -6,8 +6,8 @@ mod lab;
 use kmipkit::protocol::attributes::{CryptographicParameters, Link, Name};
 use kmipkit::protocol::message::ResponseBatchItem;
 use kmipkit::protocol::operations::{
-    DecryptRequest, EncryptRequest, ExportRequest, MacRequest, MacVerifyRequest, SignRequest,
-    SignatureVerifyRequest,
+    DeactivateRequest, DecryptRequest, EncryptRequest, ExportRequest, GetUsageAllocationRequest,
+    MacRequest, MacVerifyRequest, SignRequest, SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm, LinkType, PaddingMethod};
 use lab::makings::{aes, importing, of_key, of_pair, pair_of};
@@ -78,6 +78,15 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
         }),
         compromise_occurrence_date: None,
     };
+    let units = GetUsageAllocationRequest {
+        unique_identifier: named(),
+        usage_limits_count: 1,
+    };
+    let deactivate = DeactivateRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        deactivation_reason: None,
+        deactivation_date: None,
+    };
     let list = GetAttributeListRequest {
         unique_identifier: named(),
     };
@@ -107,6 +116,8 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
         asked(Operation::MacVerify, verify_mac.encode(V)),
         asked(Operation::ReKey, of_key(id).encode(V)),
         asked(Operation::ReKeyKeyPair, of_pair(id).encode(V)),
+        asked(Operation::GetUsageAllocation, units.encode(V)),
+        asked(Operation::Deactivate, deactivate.encode(V)),
         asked(Operation::Revoke, revoke.encode(V)),
         destroy_item(V, some),
         obliterate_item(V, id),
@@ -175,7 +186,7 @@ fn no_operation_says_or_does_anything_to_the_object_of_another() {
     assert_eq!((lab.rows(), lab.keys()), (rows, keys));
 
     // The same requests are good: of its owner, none is of an object that is
-    // not there. The three that end it are the last.
+    // not there. Those that end it are the last.
     for id in ids {
         for item in every(id) {
             let operation = item.operation;

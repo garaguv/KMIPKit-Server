@@ -133,6 +133,32 @@ fn the_private_key_decrypts_what_the_public_key_encrypted_in_every_version() {
     }
 }
 
+/// Each key counts its own uses, as one of AES does (decision 0078).
+#[test]
+fn an_encrypt_with_a_public_key_adds_one_to_its_counter() {
+    let lab = lab();
+    let (private, public) = lab.rsa(vec![]);
+    let counted = |id: &str| {
+        let said = lab.attributes(Version::V3_0, id);
+        let one = |tag: Tag| match said.iter().find(|one| one.tag() == tag) {
+            Some(Attribute::EncryptCounter(uses) | Attribute::DecryptCounter(uses)) => *uses,
+            other => panic!("not a counter: {other:?}"),
+        };
+        (one(Tag::EncryptCounter), one(Tag::DecryptCounter))
+    };
+    assert_eq!((counted(&public), counted(&private)), ((0, 0), (0, 0)));
+    let made = encrypt(&public, oaep(H::Sha256), CLEAR);
+    let made = lab.encrypt(V, &made).unwrap();
+    assert_eq!((counted(&public), counted(&private)), ((1, 0), (0, 0)));
+    lab.decrypt(V, &decrypt(&private, oaep(H::Sha256), &made))
+        .unwrap();
+    assert_eq!((counted(&public), counted(&private)), ((1, 0), (0, 1)));
+    // One that fails is not counted.
+    lab.decrypt(V, &decrypt(&private, oaep(H::Sha256), &[1; 256]))
+        .unwrap_err();
+    assert_eq!((counted(&public), counted(&private)), ((1, 0), (0, 1)));
+}
+
 #[test]
 fn the_parameters_may_be_those_of_the_key() {
     let lab = lab();

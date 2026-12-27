@@ -352,7 +352,7 @@ impl Core {
             Ok(made) => made,
             Err(refused) => return self.refuse(call, refused),
         };
-        let line = done_line(call, &object.id);
+        let line = done_line(call, Some(&object.id));
         let done = self.transact(|tx| {
             if let Err(refused) = allowed(tx)? {
                 return Ok(Err(refused));
@@ -410,7 +410,7 @@ impl Core {
             }
             let version = stored.as_ref().map_or(0, |stored| stored.version);
             tx.replace_object(TENANT, version, &object)?;
-            tx.audit(TENANT, &[done_line(call, id)])?;
+            tx.audit(TENANT, &[done_line(call, Some(id))])?;
             Ok(Ok(()))
         });
         match done {
@@ -532,13 +532,13 @@ fn unmade(call: &Call<'_>, stored: Option<&Stored>) -> Result<Object, Refusal> {
     Ok(object)
 }
 
-fn done_line(call: &Call<'_>, id: &ObjectId) -> AuditLine {
+pub(super) fn done_line(call: &Call<'_>, id: Option<&ObjectId>) -> AuditLine {
     AuditLine {
         request: call.request,
         client: Some(call.client.to_owned()),
         user: call.user.map(str::to_owned),
         operation: call.item.operation.to_string(),
-        object: Some(id.clone()),
+        object: id.cloned(),
         outcome: Some(outcome(None)),
     }
 }

@@ -356,7 +356,9 @@ impl Core {
                 if request.protection_storage_masks.is_some() {
                     return Err(no_masks());
                 }
-                let mut wanted = wanted(&request.attributes, &self.settings)?;
+                let asked = [(ObjectType::SymmetricKey, request.attributes)];
+                let [asked] = self.with_defaults(asked)?;
+                let mut wanted = wanted(&asked, &self.settings)?;
                 let key = key_wanted(&wanted.given)?;
                 made_here(&mut wanted)?;
                 if wanted.dated && self.keeps_state() {
@@ -559,25 +561,28 @@ impl Core {
         found: Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         let said = outcome(found.as_ref().err());
-        self.answer_said(call, id, said, found)
+        self.answer_said(call, id, said, None, found)
     }
 
-    /// [`answer`](Core::answer), with what the line says of how it went.
+    /// [`answer`](Core::answer), with what the line says of how it went, and
+    /// the counter of the object that goes up with it.
     pub(super) fn answer_said<T>(
         &self,
         call: &Call<'_>,
         id: &ObjectId,
         said: String,
+        counter: Option<Tag>,
         found: Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        self.audit_line(&AuditLine {
+        let line = AuditLine {
             request: call.request,
             client: Some(call.client.to_owned()),
             user: call.user.map(str::to_owned),
             operation: call.item.operation.to_string(),
             object: Some(id.clone()),
             outcome: Some(said),
-        })?;
+        };
+        self.audit_use(&line, counter)?;
         found
     }
 
@@ -690,7 +695,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
-            let mut said = attributes::all(&stored.object, call.version, attributes::now())?;
+            let mut said = self.said_of(&stored.object, call.version)?;
             if !references.is_empty() {
                 let named = |attribute: &Given| {
                     let names = |reference| attributes::names(reference, attribute);

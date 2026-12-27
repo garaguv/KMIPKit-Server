@@ -102,8 +102,14 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
         Some(Tag::KeyFormatType) => object == ObjectType::Certificate,
         Some(
             Tag::AlwaysSensitive
+            | Tag::CertifyCounter
+            | Tag::DecryptCounter
+            | Tag::EncryptCounter
+            | Tag::SignCounter
+            | Tag::SignatureVerifyCounter
             | Tag::CompromiseDate
             | Tag::CompromiseOccurrenceDate
+            | Tag::DeactivationReason
             | Tag::DestroyDate
             | Tag::Digest
             | Tag::InitialDate
@@ -173,6 +179,10 @@ impl Imported {
         let reason = first!(theirs, RevocationReason).map(|reason| reason.code);
         if reason.is_some_and(|reason| reason.known().is_none()) {
             return Err(wrong("unknown Revocation Reason Code"));
+        }
+        let deactivated = first!(theirs, DeactivationReason).map(|reason| reason.code);
+        if deactivated.is_some_and(|reason| reason.known().is_none()) {
+            return Err(wrong("unknown Deactivation Reason Code"));
         }
         let compromised = first!(theirs, CompromiseDate).is_some()
             || first!(theirs, CompromiseOccurrenceDate).is_some()
@@ -294,6 +304,11 @@ impl Core {
                 Given::ObjectType(said) => *said == object_type,
                 Given::ObjectClass(said) => *said == ObjectClass::User,
                 Given::AlwaysSensitive(always) => !always || wanted.sensitive,
+                Given::CertifyCounter(uses)
+                | Given::DecryptCounter(uses)
+                | Given::EncryptCounter(uses)
+                | Given::SignCounter(uses)
+                | Given::SignatureVerifyCounter(uses) => *uses >= 0,
                 Given::NeverExtractable(never) => !never || !wanted.extractable,
                 Given::KeyFormatType(said) => {
                     matches!(said.known(), Some(KeyFormatType::Raw | KeyFormatType::X509))
@@ -566,7 +581,7 @@ impl Core {
             let response = ExportResponse {
                 object_type: object.object_type,
                 unique_identifier: Identifier::Id(id.0.clone()),
-                attributes: attributes::all(object, call.version, attributes::now())?,
+                attributes: self.said_of(object, call.version)?,
                 object: whole,
                 raw_ttlv: Raw::default(),
                 raw_json: Raw::default(),
