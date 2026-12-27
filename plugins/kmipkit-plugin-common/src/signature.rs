@@ -24,6 +24,7 @@ use openssl::rsa::Padding;
 use openssl::sign::RsaPssSaltlen;
 
 use crate::error;
+use crate::ml_kem::Set;
 use crate::streams::{Streams, other_use};
 
 /// The RSA keys that sign, and those that verify.
@@ -110,13 +111,22 @@ fn failed(_: ErrorStack) -> BackendError {
     error(ErrorKind::Internal, "OpenSSL failed with a key")
 }
 
-/// What a key says it is, if it is one the plugins sign or verify with: the
+/// What a key says it is, if it is one the plugins know: the
 /// [`KeySpec`] of its private half.
 pub fn spec_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<KeySpec> {
     let (algorithm, curve) = match key.id() {
         Id::RSA => (CryptographicAlgorithm::Rsa, None),
         Id::EC => (CryptographicAlgorithm::Ec, Some(curve_of(key)?)),
-        _ => return None,
+        // Its length is that of the private half, whichever this is.
+        _ => {
+            let set = Set::of(key)?;
+            let algorithm = Some(set.algorithm.into());
+            return Some(KeySpec::new(
+                KeyClass::Private,
+                algorithm,
+                set.private_bits(),
+            ));
+        }
     };
     let mut spec = KeySpec::new(KeyClass::Private, Some(algorithm.into()), key.bits());
     spec.curve = curve.map(Enumerated::Known);

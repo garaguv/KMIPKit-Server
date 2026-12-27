@@ -611,10 +611,12 @@ dependencies = [
 name = "kmipkit-plugin-software"
 version = "0.1.0"
 dependencies = [
+ "foreign-types",
  "kmipkit-plugin",
  "kmipkit-plugin-check",
  "kmipkit-plugin-common",
  "openssl",
+ "openssl-sys",
  "serde_json",
  "zeroize",
 ]

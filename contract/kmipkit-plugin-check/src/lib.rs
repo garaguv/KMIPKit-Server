@@ -134,6 +134,7 @@
 //! constant time, or what a plugin writes in its own log.
 
 mod checks;
+pub mod ml_kem;
 mod report;
 mod watch;
 

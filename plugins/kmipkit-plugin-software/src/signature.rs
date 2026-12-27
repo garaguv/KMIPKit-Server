@@ -5,6 +5,7 @@
 //! |---|---|---|---|
 //! | RSA | 2048, 3072 and 4096 bits | from 2048 to 8192 bits | from 1024 to 8192 bits |
 //! | EC | P-256, P-384 and P-521 | the same | the same |
+//! | ML-KEM | 512, 768 and 1024 | never | never |
 //!
 //! RSA signs with PKCS#1 v1.5 or PSS, and a curve with ECDSA, both with
 //! SHA-224, SHA-256, SHA-384 or SHA-512. SHA-1 and RSA of less than 2048
@@ -22,6 +23,7 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit_plugin::{BackendError, Crypt, Crypted, ErrorKind, KeyClass, KeySpec};
+use kmipkit_plugin_common::ml_kem::{SEED_BYTES, Set, is_there};
 use kmipkit_plugin_common::oaep::Oaep;
 pub(crate) use kmipkit_plugin_common::signature::CURVES;
 use kmipkit_plugin_common::signature::{Plan, Scheme, spec_of};
@@ -30,7 +32,9 @@ use openssl::error::ErrorStack;
 use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private};
 use openssl::pkey_ctx::PkeyCtx;
+use openssl::rand::rand_priv_bytes;
 use openssl::rsa::Rsa;
+use zeroize::Zeroizing;
 
 use crate::error;
 
@@ -101,6 +105,14 @@ impl PrivateKey {
                     .and_then(|group| EcKey::generate(&group))
                     .and_then(PKey::from_ec_key)
             }
+            // FIPS 203, algorithm 19: a pair is made of 64 random bytes.
+            (Some(_), None) => {
+                let set = Set::named(spec.algorithm)
+                    .filter(|set| is_there() && spec.length_bits == set.private_bits())
+                    .ok_or_else(|| not_made(spec))?;
+                let mut seed = Zeroizing::new([0; SEED_BYTES]);
+                rand_priv_bytes(seed.as_mut_slice()).and_then(|()| set.from_seed(&seed))
+            }
             _ => return Err(not_made(spec)),
         };
         PrivateKey::of(made.map_err(failed)?).ok_or_else(|| not_made(spec))
@@ -160,6 +172,8 @@ impl PrivateKey {
                 let pkcs1 = rsa.private_key_to_der().map_err(failed)?;
                 (KeyFormatType::Pkcs1, Secret::new(pkcs1))
             }
+            // KMIP says no default for ML-KEM: decision 0082 does.
+            None if Set::of(&self.key).is_some() => (KeyFormatType::Pkcs8, self.pkcs8()?),
             None => return Ok(None),
             // A structure is hashed as the TTLV of its Key Material.
             Some(curve) => {
