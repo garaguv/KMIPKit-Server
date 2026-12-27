@@ -18,7 +18,8 @@ it claims none.
 | Signatures | RSA of 2048 and 3072 bits, and the three curves, verified by OpenSSL | RSA of 4096 bits and more. PSS with a mask of another hash: SoftHSM refuses it |
 | MACs | The four HMAC, against OpenSSL | |
 | RSA-OAEP | With SHA-1, of data OpenSSL encrypted | With SHA-2: SoftHSM refuses it |
-| The IV of a token that chooses its own | With a library that does so on purpose | One that really does |
+| The IV of a token that chooses its own | With a library that does so on purpose: it writes over the one it is given, wants zeros, says nothing, or writes it when the data ends | One that really does |
+| A token that refuses a template for an attribute its keys do not have | With a library that refuses it on purpose, in front of SoftHSM | One that really does |
 | The token is taken out and put in again | With a library that says so on purpose, in front of SoftHSM | A real one, pulled out |
 | An answer that is lost, a device that fails | The same | The errors of a real device |
 | A wrong PIN, a PIN that is locked or in its last try | Wrong: SoftHSM, which never locks. The other two: the flags, set on purpose | A token that locks |
@@ -84,6 +85,16 @@ longest salt) it asks and refuses the same as the software plugin.
   IV. An HSM that chooses its own for GCM writes it over the one it is given:
   the plugin answers that one. If the request gave an IV and the token used
   another, the answer is an error.
+- **Some HSMs take only zeros for the IV of GCM**, which means that they choose
+  it. When a token refuses the random bytes, and only if the request gave no IV,
+  the plugin asks once more with zeros, and answers the IV the token wrote. If
+  the zeros are still there, the data may be encrypted with them, and two
+  messages with one IV break GCM: the answer is an error, and what was
+  encrypted goes nowhere.
+- **Long data in GCM needs a token that keeps the IV it was given.** The client
+  is told the IV with the first piece. If the token has written another by the
+  end of a later one, that piece is an error, and there is no tag. Such a token
+  encrypts whole data only.
 - **The tag of GCM** is at the end of the ciphertext in PKCS#11, and apart in
   KMIP: the plugin cuts it and puts it back.
 - **PSS** needs its hash, its salt and its mask from the request or from the
@@ -101,13 +112,13 @@ longest salt) it asks and refuses the same as the software plugin.
 | In KMIP | In the token |
 |---|---|
 | The *Unique Identifier* | `CKA_LABEL`, as text |
-| | `CKA_ID`: 16 random bytes |
+| | `CKA_ID`: `KMIPKit`, a byte with the MAC the key is for, or 0, and 16 random bytes |
 | The *Cryptographic Usage Mask* | `CKA_ENCRYPT`, `CKA_DECRYPT`, `CKA_SIGN`, `CKA_VERIFY`, `CKA_WRAP`, `CKA_UNWRAP`, `CKA_DERIVE` |
-| The algorithm of a key of a MAC | `CKA_ALLOWED_MECHANISMS`, with that one |
+| The algorithm of a key of a MAC | `CKA_ALLOWED_MECHANISMS`, with that one. In a token that does not have it, the `CKA_ID` alone |
 | A private key | Two objects, `CKO_PRIVATE_KEY` and `CKO_PUBLIC_KEY`, with the same label and `CKA_ID` |
 
-The catalogue has the serial number of the token and the `CKA_ID`, never a
-slot. A token that is moved to another slot, or put in another machine with
+The catalogue has the serial number of the token, or its label, and the `CKA_ID`,
+never a slot. A token that is moved to another slot, or put in another machine with
 its serial number, is the same token.
 
 **Do not change the label nor the `CKA_ID` of a key with another tool.** The
@@ -122,10 +133,46 @@ it. A key without a label, or whose label is not text, is left out.
 then reads it from the token. A key that is not so is destroyed, and the
 creation is refused.
 
+**A key does what was asked, and nothing else.** The uses are read from the token
+too. If it gave the key one more, or one less, the key is destroyed and the
+creation is refused.
+
+**A token may refuse a whole template for one attribute** that its keys do not have:
+that a key on a curve does not decrypt, or that a public object is not
+`CKA_PRIVATE`. The plugin then asks once more without what only says no to a
+thing that kind of key never does. It never leaves out what holds the key in the
+token, and reads the uses as above.
+
+**In a token with no `CKA_ALLOWED_MECHANISMS`, the plugin holds a key to its MAC,
+and the token does not.** The server cannot make another HMAC with it. A program
+with the PIN can.
+
 **Who has the PIN can use every key of the token**, and destroy it, with any
 program. The PIN protects from who has the machine and not the PIN. An
 attacker who gets into the process of the plugin uses the keys while they are
 there, and does not take them.
+
+### A token that is several devices
+
+Some makers give several devices as one token: a group with the same keys in each.
+Its serial number may be that of the device that answers, and change when one is
+replaced. The catalogue has that number in every reference, so to the server
+every key would be gone. **Ask the maker what the number is before the first key.**
+
+With `known_by: label`, the catalogue has the label in its place, and the serial
+number is not looked at.
+
+- When it opens, and each time it finds the token again, exactly one token must have
+  the label. If two do, it does not open.
+- **What is lost: two groups with the same label are not told apart.** If the library
+  is pointed at another one with that label, the plugin does not say that it is
+  another token: it says that each key is not there. Give each group a label of its
+  own.
+- **The label cannot change**, for the same reason.
+- `serial` is not taken with it.
+
+**A catalogue is of one of the two.** If the setting changes with keys made, each
+of them is *General Failure*, and none is said to be gone nor is destroyed. Put it back.
 
 ## Bringing a key from outside
 
@@ -151,9 +198,11 @@ that is not here is an error, and so is a value out of its range.
 | `library` | none: it must be given | a path from the root | The PKCS#11 library of the token, a `.so` of its vendor. It runs in the process of the plugin, beside the PIN. **Nobody but root and the user the plugin runs as may write it, nor any folder of its path**, links followed: else it is not loaded. A folder with the sticky bit, as `/tmp`, is not enough |
 | `token` | none: it must be given | a text | The label of the token |
 | `serial` | none | a text | Its serial number. Needed if two tokens have that label |
+| `known_by` | `serial` | `serial`, `label` | By what the catalogue knows the token. [See below](#a-token-that-is-several-devices). **Do not change it with keys** |
 | `pin_file` | none: one of the two | a path from the root | The file of the PIN, of the user of the plugin and mode 0600 |
 | `pin_credential` | none: one of the two | a name | The credential of systemd that has the PIN |
 | `import` | `false` | `true`, `false` | Whether *Register* and *Import* may bring a key to the token |
+| `other_keys` | `true` | `true`, `false` | Whether the list of the keys of the token has those the plugin did not make, which is what [`adopt`](adopt.md) and [`compare`](compare.md) see. With `false`, only those with a `CKA_ID` of the plugin. It takes no right away: who has the PIN has every key |
 | `sessions` | 8 | 1 to 512 | How many calls it takes at the same time, each with a session of the token. An HSM says how many it does well. Over 64, raise [`plugin.max_concurrent`](configuration.md#how-far-the-server-goes-with-it) too |
 | `max_message_bytes` | 1048576 (1 MiB) | 1 to 67108864 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces. Over 16 MiB, raise `plugin.max_message_bytes` too |
 | `max_streams` | 16 | 1 to 512 | How many long data may be half way at the same time. Each has a session of its own, but for signatures, which are hashed in the plugin |
@@ -292,7 +341,7 @@ does not open with this one, and its keys are not taken to the token.
 
 **Keep a copy of the token** as its vendor says. The catalogue has references,
 and not one key: without the token, or with one whose serial number is
-another, no key opens. A copy in another token has another serial number:
+another, no key opens (but see [`known_by`](#a-token-that-is-several-devices)). A copy in another token has another serial number:
 this version does not take it.
 
 ### With SoftHSM, in a laboratory
@@ -337,15 +386,15 @@ plugin:
 |---|---|
 | `BadSettings` | The plugin does not open: settings that cannot be, a library that does not load or that others can write, a file of the PIN that is open to others, a PIN the token refuses or wants changed, few sessions |
 | `Unavailable` | No token, no login, a device that fails while it reads. A key the token knew when the call looked for it and not when it used it: destroyed meanwhile, or the login ended, and the next call says which. Also, a call that arrives after its deadline |
-| `KeyNotFound` | The token has no key with that `CKA_ID`. Or the reference is of another token |
+| `KeyNotFound` | The token has no key with that `CKA_ID`. Or the reference is of another token: another serial number, or another label with `known_by: label` |
 | `Denied` | The label of the key is of another object, or the token says that the key is not for this use, cannot be changed or cannot be destroyed |
 | `AlreadyExists` | A key of the token has the label |
 | `UnsupportedParameters` | What the token does not do, or the plugin does not ask for |
 | `BadParameters` | Parameters that cannot be, or long data that is not known, ended or waited too long |
-| `CryptoFailure` | The data did not decrypt: its tag, its padding or its length, without saying which |
+| `CryptoFailure` | The data did not decrypt: its tag, its padding or its length, without saying which. With a private key, any failure of the decryption that is not of the device, the session or the key, whatever code the token gives it: a client that could tell them apart could find out the plaintext |
 | `NoSpace` | The token is full, or `max_streams` long data are half way already |
 | `OutcomeUnknown` | The token failed while it changed something |
-| `Internal` | Two keys where there must be one, or an answer the plugin does not understand |
+| `Internal` | Two keys where there must be one, or an answer the plugin does not understand. `CKR_FUNCTION_FAILED` among them, which a busy token gives: it does not say that the data is damaged. Or `known_by` was another when the key was made |
 
 The detail, in the log of the server, has the function and the code of PKCS#11
 (`C_SignInit answered CKR MechanismInvalid`).

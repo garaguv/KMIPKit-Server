@@ -6,7 +6,8 @@
 //! are opened when a call needs one and kept for the next.
 //!
 //! Nothing here remembers a slot for longer than it is good: a token is found
-//! by its serial number each time its sessions are lost.
+//! by its label and its serial number, or by its label alone (`known_by`), each
+//! time its sessions are lost.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,7 +22,8 @@ use kmipkit_plugin::{BackendError, Context, ErrorKind, Health};
 use zeroize::Zeroizing;
 
 use crate::failure::{error, read};
-use crate::settings::{Settings, wrong};
+use crate::keys::Known;
+use crate::settings::{KnownBy, Settings, wrong};
 
 /// The library, initialized. Dropping it finalizes it: the next `open`
 /// starts from nothing.
@@ -35,7 +37,7 @@ impl Drop for Library {
     }
 }
 
-/// The PIN a token refused, and the serial number of the token.
+/// The PIN a token refused, and what the token is known by.
 ///
 /// **A PIN that was refused is never given to that token again by this
 /// process**: a few wrong ones lock a token, and a server that is asked to
@@ -55,10 +57,10 @@ impl Refused {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn has(&self, serial: &str, pin: &str) -> bool {
+    fn has(&self, name: &str, pin: &str) -> bool {
         self.lock()
             .as_ref()
-            .is_some_and(|(token, refused)| token == serial && **refused == *pin)
+            .is_some_and(|(token, refused)| token == name && **refused == *pin)
     }
 }
 
@@ -87,7 +89,8 @@ pub(crate) struct Token {
     library: Library,
     /// With a library that is not thread safe, one thread at a time.
     turn: Option<Mutex<()>>,
-    pub(crate) serial: String,
+    /// Which token the references say.
+    pub(crate) known: Known,
     label: String,
     settings: Settings,
     refused: Arc<Refused>,
@@ -136,7 +139,14 @@ impl Token {
             }),
             library,
             turn,
-            serial: about.serial_number().to_owned(),
+            known: Known {
+                by: settings.known_by,
+                name: match settings.known_by {
+                    KnownBy::Serial => about.serial_number(),
+                    KnownBy::Label => about.label(),
+                }
+                .to_owned(),
+            },
             label: about.label().to_owned(),
             settings: settings.clone(),
             refused,
@@ -227,7 +237,11 @@ impl Token {
             // closed now, before one is opened: a piece of long data that
             // came later would go into the session of another client.
             (self.lost)();
-            let (slot, _) = find(&self.library.0, &self.label, Some(&self.serial))
+            let serial = match self.known.by {
+                KnownBy::Serial => Some(self.known.name.as_str()),
+                KnownBy::Label => None,
+            };
+            let (slot, _) = find(&self.library.0, &self.label, serial)
                 .map_err(|lost| error(ErrorKind::Unavailable, lost.detail))?;
             state.slot = slot;
             state.anchor = Some(self.library.0.open_rw_session(slot).map_err(read)?);
@@ -270,10 +284,6 @@ impl Token {
                  risk it: log in with another tool",
             ),
             (
-                !about.user_pin_initialized(),
-                "the token has no PIN of a user yet",
-            ),
-            (
                 about.protected_authentication_path(),
                 "the token takes its PIN from a device of its own, which nobody is at",
             ),
@@ -285,7 +295,7 @@ impl Token {
         // It is read each time, and is in memory only until it is used.
         let pin = self.settings.pin.read();
         let pin = pin.map_err(|why| NoLogin::Pin(format!("the file of the PIN: {why}")))?;
-        if self.refused.has(&self.serial, &pin) {
+        if self.refused.has(&self.known.name, &pin) {
             let why = "the token refused this PIN before, and it is not tried again";
             return Err(NoLogin::Pin(why.to_owned()));
         }
@@ -318,15 +328,19 @@ impl Token {
                 | RvError::PinLenRange
                 | RvError::PinExpired
                 | RvError::PinLocked
-                | RvError::PinTooWeak
-                | RvError::UserPinNotInitialized),
+                | RvError::PinTooWeak),
                 _,
             )) => {
-                *self.refused.lock() = Some((self.serial.clone(), pin));
+                *self.refused.lock() = Some((self.known.name.clone(), pin));
                 Err(NoLogin::Pin(format!(
                     "the token refuses the PIN: CKR {reason:?}"
                 )))
             }
+            // The flag that says it is not looked at before: there are tokens
+            // that have a PIN and do not set it. No PIN was wrong here.
+            Err(Error::Pkcs11(RvError::UserPinNotInitialized, _)) => Err(NoLogin::Pin(
+                "the token has no PIN of a user yet".to_owned(),
+            )),
             Err(failed) => Err(NoLogin::Other(read(failed))),
         }
     }
@@ -420,7 +434,8 @@ fn find(
             "no slot has the token of \"token\", with the serial number of \"serial\" if it is said",
         )),
         _ => Err(wrong(
-            "more than one token has the label of \"token\": say its \"serial\"",
+            "more than one token has the label of \"token\": say its \"serial\", unless they are \
+             known by the label",
         )),
     }
 }
