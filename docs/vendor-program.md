@@ -14,7 +14,7 @@ builds it, starts it and speaks KMIP to it:
 
 > **Not for production**, as the server it is built on: no external audit, and
 > one maintainer. Nothing is released. The three names this page uses of the
-> library (`main`, `Product` and `BuiltIn`) are not stable: until version 1.0, any
+> library (`main`, `Product`, `BuiltIn` and `settings`) are not stable: until version 1.0, any
 > version may change them.
 
 ## First, the licence
@@ -75,6 +75,7 @@ program ends.
 ```rust
 use std::process::ExitCode;
 
+use kmipkit_server::settings::{Setting, block, count, file};
 use kmipkit_server::{BuiltIn, Product};
 
 mod plugin;
@@ -91,8 +92,25 @@ static ACME: Product = Product {
         check: |settings| plugin::Settings::read(settings).map(drop),
         files: &[],
         secret_files: &["pin_file"],
+        about: "Keeps the keys in the device of Acme.",
+        settings: Some(settings),
     }],
 };
+
+/// The settings of the plugin, for the web console.
+fn settings() -> Setting {
+    let settings = vec![
+        count("slot", "The slot of the device.", None, 7)
+            .minimum(0)
+            .required(),
+        file("pin_file", "The file with the PIN, in one line.")
+            .private()
+            .required(),
+    ];
+    block("settings", "The settings of the plugin of Acme.", settings)
+        .required()
+        .page("https://example.com/acme-kms/settings")
+}
 
 fn main() -> ExitCode {
     kmipkit_server::main(&ACME)
@@ -120,6 +138,8 @@ server treats it:
 | `check` | Says whether the settings are right, and opens nothing. `validate`, each start and each time the file is read again ask it |
 | `files` | The settings that are the path of a file. One that does not start at the root is taken from the folder of the configuration file |
 | `secret_files` | The same, for files with a secret. The server refuses one that others than its owner can open, before your plugin sees it |
+| `about` | What your plugin does, in one line, for whoever chooses it in the web console |
+| `settings` | Your settings, described for the web console with the functions of `kmipkit_server::settings`. [Below](#its-settings) |
 
 ### Its settings
 
@@ -141,6 +161,10 @@ says how the YAML becomes JSON.
   cannot do it for you: it does not know your settings.
 - **A secret is never a setting.** It is in a file of its own, and the setting is
   its path.
+- **Describe each one in `settings`** if your program has the web console: its name, what
+  it is, its limits, its default, and whether it is required. The console draws its form
+  from that. One you do not describe is never shown there, because it may be a secret: the
+  console says that it is set, and not what it is. With `settings: None` it says so of all.
 - **An error quotes no value.** It is shown on the terminal and in the log. Mind the
   errors of `serde`, which quote what they found: name the setting and say what it
   must be.

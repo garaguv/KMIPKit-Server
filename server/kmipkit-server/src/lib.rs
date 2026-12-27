@@ -2,7 +2,7 @@
 //! `kmipkit-server` and for that of a vendor, which gives it a name of its own
 //! and the plugin compiled into it. `docs/vendor-program.md` is the guide.
 //!
-//! [`main`], [`Product`] and [`BuiltIn`] are all of it, and they are not
+//! [`main`], [`Product`], [`BuiltIn`] and [`settings`] are all of it, and they are not
 //! stable: before version 1.0 any of them may change in any version.
 //!
 //! **This package is under the AGPL-3.0-only.** A program that is built with it
@@ -72,6 +72,7 @@ mod product;
 mod program;
 mod reload;
 mod restored;
+pub mod settings;
 mod status;
 
 pub use plugin::BuiltIn;
@@ -126,6 +127,8 @@ const NOT_COVERED: &str = "It does not cover: a stolen certificate, which is the
 ///         check: |_| Ok(()),
 ///         files: &[],
 ///         secret_files: &[],
+///         about: "Keeps the keys in memory, and forgets them.",
+///         settings: None,
 ///     }],
 /// };
 ///

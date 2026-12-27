@@ -15,6 +15,7 @@ use kmipkit_server_grpc::{Limits, PluginProcess, Socket};
 use serde_json::Value;
 
 use crate::config::private;
+use crate::settings::Setting;
 
 /// A plugin in a process of its own: where it is, and how far the server
 /// goes with it.
@@ -49,6 +50,14 @@ pub struct BuiltIn {
     /// others than its owner can open it. A secret is in a file of its own,
     /// and never in the settings.
     pub secret_files: &'static [&'static str],
+    /// What it does, in one line, for who chooses one in the web console.
+    pub about: &'static str,
+    /// Its settings, described for the web console: a [`block`](crate::settings::block)
+    /// called `settings`, made with the functions of
+    /// [`settings`](crate::settings). A setting it leaves out, and all of them
+    /// with `None`, are never shown there: the console says that there is
+    /// something, and not what.
+    pub settings: Option<fn() -> Setting>,
 }
 
 /// The plugin called `name`, if the program has it.
