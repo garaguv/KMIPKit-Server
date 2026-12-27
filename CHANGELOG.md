@@ -743,3 +743,13 @@ released yet.
     now, and says to name the files from the oldest to the newest.
   - It compares very long lines before it has read many: a file made on purpose
     could take gigabytes of memory.
+- **Users made with KMIP** (decision 0070): *Create Credential*, *Create Group* and
+  *Create User*, of KMIP 3.0. **Off unless the configuration turns them on** for a
+  client, with `kmip_users`. Only a user written in the file makes them; one that was
+  made may do what the file writes for its groups, and with no group nothing. It comes
+  in with a password, a certificate or both, and *Destroy* ends it at once. No client
+  can be called `(users) ` and something else any more.
+- A request of nothing but *Interop*, *Query* and *Discover Versions* needs no
+  password, from a client that has users: until now *Interop* did.
+- The lab has a fifth client, `administrator`, with the user and password of the OASIS
+  test cases. A lab that was made before makes all its certificates again.

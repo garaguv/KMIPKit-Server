@@ -24,6 +24,9 @@ use super::passwords::{PasswordHash, User};
 /// goes.
 pub const UNKNOWN_USER: &str = "(unknown)";
 
+/// Why a certificate nothing is written about is of nobody.
+pub(super) const NOT_ENROLLED: &str = "is not enrolled";
+
 /// How a certificate was enrolled, or denied.
 pub enum Enrolment {
     /// This certificate and no other: the SHA-256 of its DER encoding.
@@ -225,6 +228,9 @@ pub struct Clients {
     enrolled: Vec<(Enrolment, String)>,
     denied: Vec<Enrolment>,
     users: HashMap<String, Vec<User>>,
+    /// The clients that may have users made by KMIP, each with what the users
+    /// in a group of this name may ask for.
+    groups: HashMap<String, Vec<(String, Vec<Operation>)>>,
 }
 
 impl Clients {
@@ -265,6 +271,30 @@ impl Clients {
     /// Whether there is a client called so.
     pub(crate) fn has_client(&self, name: &str) -> bool {
         self.enrolled.iter().any(|(_, client)| client == name)
+    }
+
+    /// Lets the client have users made by KMIP. One in a group with one of
+    /// these names may ask for its operations, if the client may too; one
+    /// that is in none may ask for nothing.
+    pub fn allow_made_users(&mut self, client: &str, groups: Vec<(String, Vec<Operation>)>) {
+        self.groups.insert(client.to_owned(), groups);
+    }
+
+    /// The clients that may have users made by KMIP.
+    pub(super) fn making_users(&self) -> Vec<&str> {
+        self.groups.keys().map(String::as_str).collect()
+    }
+
+    /// Whether the client may have users made by KMIP.
+    pub(super) fn makes_users(&self, client: &str) -> bool {
+        self.groups.contains_key(client)
+    }
+
+    /// What is written for these groups of the client.
+    pub(super) fn may_in(&self, client: &str, groups: &[String]) -> Vec<Operation> {
+        let written = self.groups.get(client).into_iter().flatten();
+        let written = written.filter(|(name, _)| groups.contains(name));
+        written.flat_map(|(_, all)| all.iter().copied()).collect()
     }
 
     /// Whether this name, or these certificates, are enrolled already.
@@ -318,6 +348,18 @@ impl Clients {
                 let text = format!("user {:?} of client {client:?}", user.name);
                 all.push((text, user.password.text()));
             }
+            if let Some(groups) = self.groups.get(client) {
+                let text = format!("client {client:?} may have users made by KMIP");
+                all.push((text, String::new()));
+                for (group, may) in groups {
+                    let may = may.iter().map(|one| one.wire_name().to_owned()).collect();
+                    let text = format!(
+                        "users in the group {group:?} of client {client:?} may ask for {}",
+                        names(may)
+                    );
+                    all.push((text, String::new()));
+                }
+            }
         }
         let denied = self.denied.iter();
         all.extend(denied.map(|denied| (format!("denied: {}", denied.text()), String::new())));
@@ -327,12 +369,18 @@ impl Clients {
     /// The client the certificate `der` is of, or why it is of none, and the
     /// fingerprint of the certificate, for the log. One that is denied is of
     /// none. A fingerprint wins over a serial number, and that over a
-    /// subject: the most exact of the three.
+    /// subject: the most exact of the three. One that is not enrolled may be
+    /// a credential of a user made by KMIP: `made` is the client of that
+    /// user, and it counts only while that client may have them.
     ///
     /// The client is as a plugin is told of it (`kmipkit_plugin::Client`).
     /// Its subject and its issuer are texts for the log of a backend: the
     /// server compares neither (decision 0014).
-    pub(crate) fn of_certificate(&self, der: &[u8]) -> (Result<Client, &'static str>, String) {
+    pub(crate) fn of_certificate(
+        &self,
+        der: &[u8],
+        made: Option<&str>,
+    ) -> (Result<Client, &'static str>, String) {
         let digest = openssl::sha::sha256(der);
         let Ok(certificate) = X509::from_der(der) else {
             return (Err("cannot be read"), "unreadable".to_owned());
@@ -346,11 +394,13 @@ impl Clients {
             .iter()
             .filter(|(enrolment, _)| is_it(enrolment));
         let found = fits.min_by_key(|(enrolment, _)| enrolment.rank());
-        let client = found.map(|(_, name)| {
+        let made = made.filter(|client| self.makes_users(client));
+        let name = found.map(|(_, name)| name.as_str()).or(made);
+        let client = name.map(|name| {
             let (subject, issuer) = (certificate.subject_name(), certificate.issuer_name());
             Client::new(name, digest, text_of(subject), text_of(issuer))
         });
-        (client.ok_or("is not enrolled"), hex(&digest))
+        (client.ok_or(NOT_ENROLLED), hex(&digest))
     }
 }
 
@@ -491,7 +541,7 @@ mod tests {
         let pem = one.to_pem().unwrap();
         let mut clients = Clients::default();
         clients.enrol("app", Enrolment::issuer_and_subject_of(&pem, &pem).unwrap());
-        let (found, _) = clients.of_certificate(&twin.to_der().unwrap());
+        let (found, _) = clients.of_certificate(&twin.to_der().unwrap(), None);
         assert!(found.is_err());
         let left = ErrorStack::get();
         assert!(left.errors().is_empty(), "{left}");
@@ -549,7 +599,7 @@ mod tests {
 
     /// Of `certificate`, whose client the clients are asked for.
     fn client_of(clients: &Clients, certificate: &X509) -> Result<String, &'static str> {
-        let (found, _) = clients.of_certificate(&certificate.to_der().unwrap());
+        let (found, _) = clients.of_certificate(&certificate.to_der().unwrap(), None);
         found.map(|client| client.name)
     }
 

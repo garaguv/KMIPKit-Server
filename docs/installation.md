@@ -115,6 +115,7 @@ kmipkit-server lab <lab file> <folder>
    |---|---|
    | `clients/test-ca.pem` | The authority that signed the certificates. **Its key is written nowhere**: nothing else can be signed with it |
    | `clients/test-client-1.pem` and `.key`, to `test-client-4` | Four clients |
+   | `clients/test-administrator.pem` and `.key` | A fifth, which has to give a user and a password too: `administrator` and `password`, those of the OASIS test cases. It may [make users](configuration.md#users-made-by-kmip) |
    | `test-server.pem` and `.key` | The certificate of the server, for `localhost` and `127.0.0.1` |
    | `test-master.key` | The master key of the software plugin |
 
@@ -129,7 +130,7 @@ kmipkit-server lab <lab file> <folder>
   Any other setting may be written, with the same meaning and default.
 - **It listens on `127.0.0.1:5696`** unless `listen.address` says otherwise.
   If it is asked to listen beyond the machine it does, and warns each time.
-- **The four clients may ask for every operation**, *Obliterate* too. None
+- **The clients may ask for every operation**, *Obliterate* too. None
   sees the objects of another, and none has the special permission to decrypt
   with a key that is *Deactivated* or *Compromised*
   ([`crypt.md`](crypt.md#a-key-that-is-no-longer-active)).

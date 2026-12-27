@@ -245,6 +245,10 @@ const RULES: &[Rule] = &[
     once(Tag::UsageLimits).free(),
 ];
 
+/// What only the users, groups and credentials of `core/users.rs` have, which
+/// a client gives when it makes one and never to another object.
+const OF_USERS: [Tag; 3] = [Tag::CredentialLink, Tag::CredentialType, Tag::GroupLink];
+
 /// The rule of every *Vendor Attribute* a client may name (section 4.60):
 /// it is the client's, to add, change and delete, with as many values as
 /// it gives.
@@ -407,7 +411,7 @@ pub(super) fn sought(attribute: &Given) -> Result<(Condition, Option<i64>), Refu
     let (attribute, tag) = as_kept(attribute);
     if let Given::Vendor(vendor) = &attribute {
         vendor_id(&vendor.vendor_identification)?;
-    } else if tag.and_then(rule).is_none() {
+    } else if tag.and_then(rule).is_none() && !tag.is_some_and(|tag| OF_USERS.contains(&tag)) {
         let name = tag.map_or("of an unknown tag", Enumeration::name);
         let why = format!("this server keeps no attribute {name} to search by");
         return Err(refusal(ResultReason::InvalidAttribute, why));

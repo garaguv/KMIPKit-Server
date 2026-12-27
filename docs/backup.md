@@ -32,7 +32,8 @@ the tool you use for the others, and keep that key apart.
 | Names, attributes, owners, states, dates, certificates, public keys, and the audit trail | Whoever has the copy |
 | Keys of the software plugin | Whoever has the copy **and** the master key that sealed them. **A key you destroyed is still in the copies from before**: it is gone when they are, or when the master key is |
 | The references to the keys of an HSM or of another KMIP server | They are not keys. They serve who can also enter that backend |
-| The passwords of the users, and of PostgreSQL | They are not there. They are in the files of the configuration, those of the users as hashes |
+| The passwords of the users of the configuration file, and of PostgreSQL | They are not there. They are in the files of the configuration, those of the users as hashes |
+| The passwords of the [users made by KMIP](configuration.md#users-made-by-kmip) | Their hashes are there, salted: whoever has the copy can try guesses against them |
 
 ## Making a copy
 
@@ -125,6 +126,7 @@ stop the server first, as step 1 says.
 | The same, in a backend with no states: a PKCS#11 token, the software plugin | **Nothing shows it** | **It lets the key be used as yesterday.** *Revoke* it again |
 | A key was replaced twice | Two `unknown` | The key of the copy has its name again: who looks for the name finds the old key |
 | Attributes and names changed | Nothing, but those the backend keeps | They are those of the copy |
+| A [user made by KMIP](configuration.md#users-made-by-kmip) was destroyed | **Nothing shows it** | **It lets the user in again**, with the password it had. *Destroy* it again before you let the others in |
 | With the software plugin, a key was destroyed | **Nothing**: the key was in the catalogue, and came back with it | *Destroy* it again |
 
 An identifier the server gave since is not given again: they are random.

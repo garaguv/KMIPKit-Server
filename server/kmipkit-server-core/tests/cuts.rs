@@ -10,7 +10,7 @@
 //! `docs/journal.md` and in the tests it names.
 
 mod lab;
-use lab::asks::{ASKS, Ask, version};
+use lab::asks::{ASKS, Ask, client, version};
 use lab::*;
 
 /// The kinds of row there are, and the test that cuts each.
@@ -79,7 +79,7 @@ fn whole(lab: &Lab, ask: &Ask) -> (Steps, Vec<String>, Vec<String>) {
     let rows = lab.rows().len();
     lab.store.fail_at(0);
     lab.cuts.calls();
-    let told = lab.one("lab", version(ask), item);
+    let told = lab.one(client(ask), version(ask), item);
     let writes = lab.store.writes();
     let calls = lab.cuts.calls();
     assert!(told.is_ok(), "{:?}, {}: {told:?}", ask.operation, ask.how);

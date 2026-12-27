@@ -25,7 +25,19 @@ pub const ADDRESS: &str = "127.0.0.1:5696";
 /// The clients of the lab. Several, to see that one does not see the
 /// objects of another; and because the OASIS cases of each version of KMIP
 /// want a server with no other's objects (`cargo xtask conformance`).
-pub const CLIENTS: [&str; 4] = ["client-1", "client-2", "client-3", "client-4"];
+pub const CLIENTS: [&str; 5] = [
+    "client-1",
+    "client-2",
+    "client-3",
+    "client-4",
+    ADMINISTRATOR,
+];
+
+/// The client of the lab that is asked for a password and may make users, and
+/// its one user: those of the OASIS cases (BL-M-15-30). Everybody knows the
+/// password, which is why no other server has it unless its file does.
+pub const ADMINISTRATOR: &str = "administrator";
+pub const PASSWORD: &str = "password";
 
 /// For how many days the certificates are valid.
 const DAYS: i64 = 60;
@@ -46,9 +58,11 @@ impl Lab {
         if !lab.master_key().try_exists().map_err(wrong)? {
             kmipkit_plugin_software::create_master_key_file(&lab.master_key()).map_err(wrong)?;
         }
-        // Written the last: with it, the rest is there.
+        // Written the last: with it, the rest is there, but for a client that a
+        // lab made by an older version does not have.
+        let every_client = CLIENTS.iter().all(|name| lab.client(name).exists());
         let made = match std::fs::read(lab.authority()) {
-            Ok(pem) => is_valid_in(&pem, 1).unwrap_or(false),
+            Ok(pem) => every_client && is_valid_in(&pem, 1).unwrap_or(false),
             Err(_) => false,
         };
         if !made {
@@ -110,6 +124,11 @@ mod tests {
         // Nothing to do: nothing is touched.
         let lab = Lab::make(&folder).unwrap();
         assert_eq!(read(lab.client("client-1")), client);
+
+        // A lab with a client less.
+        std::fs::remove_file(lab.client(ADMINISTRATOR)).unwrap();
+        let lab = Lab::make(&folder).unwrap();
+        assert!(lab.client(ADMINISTRATOR).exists());
 
         // An authority that ended, and one that is cut short.
         let ended = Identity::authority("TEST", (-3, -2)).unwrap();

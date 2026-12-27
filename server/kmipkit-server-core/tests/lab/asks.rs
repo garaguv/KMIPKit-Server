@@ -3,11 +3,13 @@
 //! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
 
 use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::operations::{
-    DecryptRequest, EncryptRequest, EncryptResponse, ExportRequest, MacRequest, MacResponse,
-    MacVerifyRequest, SignRequest, SignResponse, SignatureVerifyRequest,
+    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DecryptRequest, EncryptRequest,
+    EncryptResponse, ExportRequest, MacRequest, MacResponse, MacVerifyRequest, SignRequest,
+    SignResponse, SignatureVerifyRequest,
 };
-use kmipkit::spec::{BlockCipherMode, HashingAlgorithm};
+use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm};
 
 use super::makings::{COME, aes, importing, of_key, of_pair, pair_with, registered_with};
 use super::*;
@@ -22,9 +24,72 @@ pub struct Ask {
 
 /// The version an operation is asked in.
 pub fn version(ask: &Ask) -> Version {
-    match ask.operation {
-        Operation::Obliterate => Version::V3_0,
-        _ => Version::V2_1,
+    match ask.operation.is_defined_in(Version::V2_1) {
+        true => Version::V2_1,
+        false => Version::V3_0,
+    }
+}
+
+/// The client that asks it.
+pub fn client(ask: &Ask) -> &'static str {
+    match MAKE_USERS.contains(&ask.operation) {
+        true => MANAGER,
+        false => "lab",
+    }
+}
+
+/// *Create Credential*, of a password.
+pub fn credential(version: Version) -> RequestBatchItem {
+    let request = CreateCredentialRequest {
+        credential_type: CredentialType::Password.into(),
+        attributes: vec![],
+        credential: ManagedObject::PasswordCredential(PasswordCredential {
+            password: Some("a password".to_owned().into()),
+            password_salt: None,
+            password_salt_algorithm: None,
+            salted_password: None,
+            iteration_count: None,
+        }),
+    };
+    RequestBatchItem::new(
+        Operation::CreateCredential,
+        request.encode(version).unwrap(),
+    )
+}
+
+/// A name nothing has yet.
+fn new_name(lab: &Lab) -> Attribute {
+    Attribute::Name(Name::new(format!("name {}", lab.objects().len())))
+}
+
+/// *Create Group*, with this name.
+pub fn group(version: Version, name: Attribute) -> RequestBatchItem {
+    let request = CreateGroupRequest {
+        attributes: vec![name],
+    };
+    RequestBatchItem::new(Operation::CreateGroup, request.encode(version).unwrap())
+}
+
+/// *Create User*, with this credential, and in this group if there is one.
+pub fn user(
+    lab: &Lab,
+    version: Version,
+    credential: Identifier,
+    group: Option<Identifier>,
+) -> RequestBatchItem {
+    let mut attributes = vec![new_name(lab), Attribute::CredentialLink(credential)];
+    attributes.extend(group.map(Attribute::GroupLink));
+    let request = CreateUserRequest { attributes };
+    RequestBatchItem::new(Operation::CreateUser, request.encode(version).unwrap())
+}
+
+/// Asks it as the manager, and gives a link to what it made.
+pub fn made(lab: &Lab, version: Version, item: RequestBatchItem) -> Identifier {
+    let made = lab.one(MANAGER, version, item).unwrap();
+    let id = made.iter().find(|field| field.tag == Tag::UniqueIdentifier);
+    match Identifier::decode(id.unwrap(), version).unwrap() {
+        Identifier::Id(id) => Identifier::Reference(id),
+        other => panic!("not an identifier: {other:?}"),
     }
 }
 
@@ -331,6 +396,12 @@ pub const ASKS: &[Ask] = &[
             ..MacVerifyRequest::default()
         };
         RequestBatchItem::new(Operation::MacVerify, request.encode(v).unwrap())
+    }),
+    ask!(CreateCredential, "", |_, v| credential(v)),
+    ask!(CreateGroup, "", |lab, v| group(v, new_name(lab))),
+    ask!(CreateUser, "", |lab, v| {
+        let credential = made(lab, v, credential(v));
+        user(lab, v, credential, None)
     }),
 ];
 

@@ -50,15 +50,5 @@ CS-BC-M-CHACHA20-4-30 As CS-BC-M-CHACHA20-1-30
 CS-BC-M-CHACHA20POLY1305-1-30 As CS-BC-M-CHACHA20-1-30
 
 # What fails with any plugin (conformance/expect-fail-3.0.txt).
-# The users of KMIP 3.0, which a later stage brings. Making these pass now
-# would be to answer Success to a password nobody checks and to users that
-# may do nothing.
-BL-M-15-30 Users: it enters with the user name and password of an administrator and asks Create Credential (KMIP 3.0, section 6.1.9), of a password. The users of this server are written in its file, and the lab has none (decision 0062)
-BL-M-16-30 Users: as BL-M-15-30, with the credential of a certificate (KMIP 3.0, section 6.1.9)
-BL-M-17-30 Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password
-BL-M-18-30 Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a certificate
-BL-M-19-30 Users: as BL-M-15-30, and Create User (KMIP 3.0, section 6.1.13) with a password and a certificate
-BL-M-21-30 Users: it enters as BL-M-15-30 and asks Create Group (KMIP 3.0, section 6.1.10)
-
 # The draft against itself.
 BL-M-20-30 The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020)

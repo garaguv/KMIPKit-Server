@@ -13,6 +13,7 @@ pub use kmipkit::Version;
 pub use kmipkit::protocol::Identifier;
 pub use kmipkit::protocol::attributes::Attribute;
 pub use kmipkit::protocol::attributes::{Name, RevocationReason};
+pub use kmipkit::protocol::credential::Credential;
 pub use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 pub use kmipkit::protocol::objects::ManagedObject;
 pub use kmipkit::protocol::operations::{
@@ -41,8 +42,10 @@ pub mod makings;
 pub mod other;
 pub use keeper::{Descriptions, Keeper};
 pub use kmipkit_server_core::core::{Core, Settings};
-pub use kmipkit_server_core::door::testing::Desk;
-pub use kmipkit_server_core::door::{Operations, Permissions, WrittenPermissions};
+pub use kmipkit_server_core::door::testing::{Desk, cheap_hash};
+pub use kmipkit_server_core::door::{
+    Clients, MAKE_USERS, Operations, Permissions, WrittenPermissions,
+};
 pub use kmipkit_server_core::gate::{Cut, Cuts, FailingBackend, Gate, Stop};
 pub use kmipkit_server_core::store::{
     FailingStore, JournalEnd, JournalKind, Object, Store, Transaction,
@@ -168,6 +171,10 @@ impl Lab {
         request: &RequestMessage,
         change: impl FnOnce(&mut ttlv::Ttlv),
     ) -> ResponseMessage {
+        let mut request = request.clone();
+        if client == MANAGER && request.header.credentials.is_empty() {
+            request.header.credentials.push(of_the_manager());
+        }
         let client = Client::new(client, [7; 32], "CN=a client", "CN=the authority");
         let mut message = request.encode().unwrap();
         change(&mut message);
@@ -597,6 +604,19 @@ fn opened(plugin: &dyn Plugin, descriptions: Option<&Descriptions>) -> Arc<dyn B
     }
 }
 
+/// The client whose users are made by KMIP, and its user of the file, which a
+/// request of it gives unless it says another.
+pub const MANAGER: &str = "manager";
+/// The group whose users may do all it may but make others.
+pub const MAKERS: &str = "makers";
+
+pub fn of_the_manager() -> Credential {
+    Credential::UsernameAndPassword {
+        username: "admin".to_owned(),
+        password: Some("password".into()),
+    }
+}
+
 pub fn started(
     catalogue: &TestCatalogue,
     backend: Arc<dyn Backend>,
@@ -633,8 +653,22 @@ pub fn started_on(
     permissions.allow("reader", vec![Operation::Query]);
     // One that may replace nothing that is not destroyed.
     let but_destroy = |operation: &Operation| *operation != Operation::Destroy;
-    permissions.allow("importer", all.into_iter().filter(but_destroy).collect());
-    let desk = Desk::new(Box::new(permissions), Box::new(Arc::clone(&core)));
+    permissions.allow(
+        "importer",
+        all.iter().copied().filter(but_destroy).collect(),
+    );
+    // One whose user of the file makes others (decision 0070).
+    permissions.allow(MANAGER, all.clone());
+    let mut clients = Clients::default();
+    let user = clients.add_user(MANAGER, "admin", cheap_hash("password"));
+    user.unwrap();
+    let made: Vec<_> = all
+        .iter()
+        .copied()
+        .filter(|one| !MAKE_USERS.contains(one))
+        .collect();
+    clients.allow_made_users(MANAGER, vec![(MAKERS.to_owned(), made)]);
+    let desk = Desk::with_users(clients, Box::new(permissions), Box::new(Arc::clone(&core)));
     (store, cuts, core, desk)
 }
 

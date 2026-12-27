@@ -172,6 +172,15 @@ and are whole there, in the clear. The core writes it and reads it
 ([`objects.md`](objects.md), "What an object is made of"); a destroyed
 object has none.
 
+**One row has something else there: the credential of a user that KMIP made**
+([decision 0070](decisions/0070-users-made-by-kmip.md)). Of a password it is its
+salted hash, the text the configuration file has of a user that is written in
+it, and never the password. Whoever reads the table, or a copy of it, can try to
+guess the password on a machine of their own: keep both as that file is kept.
+*Destroy* takes the hash out of the row, and not out of the copies made before.
+These users, their groups and credentials are rows of `objects` whose owner is
+`(users) ` and the name of the client. No client can have such a name.
+
 A reference is still not shown: no error and no log holds one.
 
 ## A search
