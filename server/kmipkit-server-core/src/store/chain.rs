@@ -66,20 +66,26 @@ impl AuditKey {
         audited: &Audited,
     ) -> Result<[u8; 32], StoreError> {
         let line = &audited.line;
-        // A change of what follows is another number here, and a column that
-        // says which lines have which.
-        let mut data = b"KMIPKit-Server audit line 1\0".to_vec();
+        // A change of what follows is another number here. The lines that say
+        // their door have 2, and those before them 1 and no door: taking it
+        // out of a line, or putting one in, is another hash.
+        let mut data = match line.door {
+            None => b"KMIPKit-Server audit line 1\0".to_vec(),
+            Some(_) => b"KMIPKit-Server audit line 2\0".to_vec(),
+        };
         data.extend(number.to_be_bytes());
         data.extend(microseconds(audited.at).to_be_bytes());
         data.extend(line.request.0);
-        for field in [
+        let fields = [
             Some(tenant),
             line.client.as_deref(),
             line.user.as_deref(),
             Some(&*line.operation),
             line.object.as_ref().map(|object| &*object.0),
             line.outcome.as_deref(),
-        ] {
+        ];
+        let door = line.door.as_deref().map(Some);
+        for field in fields.into_iter().chain(door) {
             // What is absent is not what is empty, and with the length
             // before each text no two lines are written the same.
             data.push(field.is_some().into());
@@ -235,6 +241,7 @@ mod tests {
                 request: RequestId([7; 16]),
                 client: Some("lab".to_owned()),
                 user: None,
+                door: None,
                 operation: "Create".to_owned(),
                 object: Some(ObjectId("ab".to_owned())),
                 outcome: None,
@@ -249,7 +256,7 @@ mod tests {
     /// Each field, and where one ends and the next starts, is in the hash.
     #[test]
     fn no_two_lines_have_the_same_hash() {
-        let changes: [fn(&mut Audited); 12] = [
+        let changes: [fn(&mut Audited); 15] = [
             |_| {},
             |a| a.at += Duration::from_micros(1),
             |a| a.line.request.0[15] = 8,
@@ -262,6 +269,12 @@ mod tests {
             |a| a.line.object = None,
             |a| a.line.object = Some(ObjectId("a".to_owned())),
             |a| a.line.outcome = Some(String::new()),
+            |a| a.line.door = Some(String::new()),
+            |a| a.line.door = Some("https json".to_owned()),
+            |a| {
+                a.line.outcome = Some("https json".to_owned());
+                a.line.door = Some(String::new());
+            },
         ];
         for key in [AuditKey::default(), key()] {
             let mut hashes = vec![

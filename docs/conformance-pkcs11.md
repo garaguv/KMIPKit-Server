@@ -8,7 +8,8 @@
 
 What was played: `kmipkit-server lab`, with the PKCS#11 plugin in
 its process, SoftHSM 2.6.1 behind it, `import: true`, and
-PostgreSQL, over TTLV on TLS. **It was played with
+PostgreSQL, over TTLV on TLS; and the cases of the HTTPS, JSON and XML profiles
+over HTTPS, each in its encoding. **It was played with
 no HSM**: what another token does depends on its mechanisms
 ([`plugin-pkcs11.md`](plugin-pkcs11.md)). The page of the software plugin is
 [`conformance.md`](conformance.md).
@@ -22,15 +23,15 @@ none.
 ## The OASIS test cases
 
 OASIS publishes test cases with each version of KMIP. These are the
-mandatory ones of seven server profiles. Those of KMIP 3.0 are of a draft, and
+mandatory ones of its server profiles. Those of KMIP 3.0 are of a draft, and
 none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
 Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
-| 2.0 | 71 | 29 | 42 |
-| 2.1 | 71 | 30 | 41 |
-| 3.0 | 80 | 41 | 39 |
+| 2.0 | 86 | 35 | 51 |
+| 2.1 | 86 | 36 | 50 |
+| 3.0 | 95 | 47 | 48 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -42,6 +43,8 @@ these that passed.
 | AKLC-M-1-20 | As SKLC-M-1-20 |
 | AKLC-M-2-20 | As SKLC-M-1-20 |
 | AKLC-M-3-20 | As SKLC-M-1-20 |
+| AX-M-1-20 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.0, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024) |
+| AX-M-2-20 | As AX-M-1-20 |
 | BL-M-1-20 | It asks *Get* of a key, and no key leaves the token. The attribute *Extractable* says so, and "If False then the server SHALL prevent the object value being retrieved" (KMIP 2.0, section 4.23). The answer is Not Extractable (decision 0035) |
 | BL-M-11-20 | It registers a private key to encrypt with, of RSA of 1024 bits: as BL-M-7-20, with `CKA_ENCRYPT` |
 | BL-M-13-20 | It registers a DSA key of 512 bits, which the plugin does not keep (decision 0035) |
@@ -70,6 +73,11 @@ these that passed.
 | CS-BC-M-CHACHA20-2-20 | As CS-BC-M-CHACHA20-1-20 |
 | CS-BC-M-CHACHA20-3-20 | As CS-BC-M-CHACHA20-1-20 |
 | CS-BC-M-CHACHA20POLY1305-1-20 | As CS-BC-M-CHACHA20-1-20 |
+| OMOS-M-1-20 | It registers an opaque object: as BL-M-4-20 |
+| PKCS11-M-1-20 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| QS-M-2-20 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
+| SASED-M-2-20 | It registers a password: as BL-M-4-20 |
+| SASED-M-3-20 | It reads the password of SASED-M-2-20 |
 | SKFF-M-10-20 | As BL-M-1-20 |
 | SKFF-M-11-20 | As BL-M-1-20 |
 | SKFF-M-12-20 | As BL-M-1-20 |
@@ -81,9 +89,13 @@ these that passed.
 | SKLC-M-1-20 | It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 2.0, section 4.21), and here it has neither. In a pair it is the private key that has none (decision 0035) |
 | SKLC-M-2-20 | As SKLC-M-1-20 |
 | SKLC-M-3-20 | As SKLC-M-1-20 |
+| TL-M-2-20 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
+| TL-M-3-20 | It looks for the key of TL-M-2-20 by the same attribute |
 | AKLC-M-1-21 | As SKLC-M-1-21 |
 | AKLC-M-2-21 | As SKLC-M-1-21 |
 | AKLC-M-3-21 | As SKLC-M-1-21 |
+| AX-M-1-21 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.1, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024) |
+| AX-M-2-21 | As AX-M-1-21 |
 | BL-M-1-21 | It asks *Get* of a key, and no key leaves the token. The attribute *Extractable* says so, and "If False then the server SHALL prevent the object value being retrieved" (KMIP 2.1, section 4.23). The answer is Not Extractable (decision 0035) |
 | BL-M-11-21 | It registers a private key to encrypt with, of RSA of 1024 bits: as BL-M-7-21, with `CKA_ENCRYPT` |
 | BL-M-13-21 | It registers a DSA key of 512 bits, which the plugin does not keep (decision 0035) |
@@ -111,6 +123,11 @@ these that passed.
 | CS-BC-M-CHACHA20-2-21 | As CS-BC-M-CHACHA20-1-21 |
 | CS-BC-M-CHACHA20-3-21 | As CS-BC-M-CHACHA20-1-21 |
 | CS-BC-M-CHACHA20POLY1305-1-21 | As CS-BC-M-CHACHA20-1-21 |
+| OMOS-M-1-21 | It registers an opaque object: as BL-M-4-21 |
+| PKCS11-M-1-21 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| QS-M-2-21 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
+| SASED-M-2-21 | It registers a password: as BL-M-4-21 |
+| SASED-M-3-21 | It reads the password of SASED-M-2-21 |
 | SKFF-M-10-21 | As BL-M-1-21 |
 | SKFF-M-11-21 | As BL-M-1-21 |
 | SKFF-M-12-21 | As BL-M-1-21 |
@@ -122,9 +139,13 @@ these that passed.
 | SKLC-M-1-21 | It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 2.1, section 4.21), and here it has neither. In a pair it is the private key that has none (decision 0035) |
 | SKLC-M-2-21 | As SKLC-M-1-21 |
 | SKLC-M-3-21 | As SKLC-M-1-21 |
+| TL-M-2-21 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
+| TL-M-3-21 | It looks for the key of TL-M-2-21 by the same attribute |
 | AKLC-M-1-30 | As SKLC-M-1-30 |
 | AKLC-M-2-30 | As SKLC-M-1-30 |
 | AKLC-M-3-30 | As SKLC-M-1-30 |
+| AX-M-1-30 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 3.0, section 11.5). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024). And its responses have a *Server Correlation Value*, which this server does not send: the other cases have none |
+| AX-M-2-30 | As AX-M-1-30 |
 | BL-M-1-30 | It asks *Get* of a key, and no key leaves the token. The attribute *Extractable* says so, and "If False then the server SHALL prevent the object value being retrieved" (KMIP 3.0, section 4.26). The answer is Not Extractable (decision 0035) |
 | BL-M-11-30 | It registers a private key to encrypt with, of RSA of 1024 bits: as BL-M-7-30, with `CKA_ENCRYPT` |
 | BL-M-13-30 | It registers a DSA key of 512 bits, which the plugin does not keep (decision 0035) |
@@ -150,6 +171,11 @@ these that passed.
 | CS-BC-M-CHACHA20-3-30 | As CS-BC-M-CHACHA20-1-30 |
 | CS-BC-M-CHACHA20-4-30 | As CS-BC-M-CHACHA20-1-30 |
 | CS-BC-M-CHACHA20POLY1305-1-30 | As CS-BC-M-CHACHA20-1-30 |
+| OMOS-M-1-30 | It registers an opaque object: as BL-M-4-30 |
+| PKCS11-M-1-30 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 3.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| QS-M-2-30 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
+| SASED-M-2-30 | It registers a password: as BL-M-4-30 |
+| SASED-M-3-30 | It reads the password of SASED-M-2-30 |
 | SKFF-M-10-30 | As BL-M-1-30 |
 | SKFF-M-11-30 | As BL-M-1-30 |
 | SKFF-M-12-30 | As BL-M-1-30 |
@@ -161,6 +187,8 @@ these that passed.
 | SKLC-M-1-30 | It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 3.0, section 4.24), and here it has neither. In a pair it is the private key that has none (decision 0035) |
 | SKLC-M-2-30 | As SKLC-M-1-30 |
 | SKLC-M-3-30 | As SKLC-M-1-30 |
+| TL-M-2-30 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
+| TL-M-3-30 | It looks for the key of TL-M-2-30 by the same attribute |
 
 The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkcs11).
 
@@ -281,6 +309,66 @@ The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkc
 | CS-AC-M-OAEP-9 | **fails** | **fails** | pass |
 | CS-AC-M-OAEP-10 | **fails** | **fails** | **fails** |
 
+**HTTPS Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| MSGENC-HTTPS-M-1 | pass | pass | pass |
+
+**JSON Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| MSGENC-JSON-M-1 | pass | pass | pass |
+
+**XML Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| MSGENC-XML-M-1 | pass | pass | pass |
+
+**Opaque Managed Object Store Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| OMOS-M-1 | **fails** | **fails** | **fails** |
+
+**AES XTS Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| AX-M-1 | **fails** | **fails** | **fails** |
+| AX-M-2 | **fails** | **fails** | **fails** |
+
+**Quantum Safe Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| QS-M-1 | pass | pass | pass |
+| QS-M-2 | **fails** | **fails** | **fails** |
+
+**Storage Array with Self-Encrypting Drives Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| SASED-M-1 | pass | pass | pass |
+| SASED-M-2 | **fails** | **fails** | **fails** |
+| SASED-M-3 | **fails** | **fails** | **fails** |
+
+**Tape Library Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| TL-M-1 | pass | pass | pass |
+| TL-M-2 | **fails** | **fails** | **fails** |
+| TL-M-3 | **fails** | **fails** | **fails** |
+
+**PKCS#11 Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| PKCS11-M-1 | **fails** | **fails** | **fails** |
+
 ## The battery of KMIPKit
 
 `verifications/rust` of KMIPKit tries everything KMIP defines, one check
@@ -291,10 +379,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 629 | 255 | 0 | 292 | 1 | 16 | 65 | 0 |
-| 2.1 TTLV/TLS | 629 | 273 | 0 | 302 | 1 | 16 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 273 | 0 | 326 | 1 | 20 | 9 | 0 |
-| **Total** | 1887 | 801 | 0 | 920 | 3 | 52 | 111 | 0 |
+| 2.0 TTLV/TLS | 630 | 256 | 0 | 293 | 0 | 16 | 65 | 0 |
+| 2.1 TTLV/TLS | 630 | 274 | 0 | 303 | 0 | 16 | 37 | 0 |
+| 3.0 TTLV/TLS | 630 | 274 | 0 | 327 | 0 | 20 | 9 | 0 |
+| **Total** | 1890 | 804 | 0 | 923 | 0 | 52 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -327,7 +415,6 @@ says of each what it expected; run it to read it.
 | Revoke / Cessation of Operation | 3.0 |
 | State / set by the server: State after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
 | Validation Information / returned by Query Validations | 2.0, 2.1, 3.0 |
-| Wrapped for a cloud (RSA-OAEP, then RFC 5649) / a private key, PKCS#8; unwrap with OpenSSL | 2.0, 2.1, 3.0 |
 
 ## To run it again
 
@@ -341,5 +428,6 @@ cargo xtask conformance ../KMIPKit lab-clients 5696 pkcs11
 ```
 
 A port other than 5696 is a third argument, and the name of the plugin a
-fourth. It writes this page. **The catalogue must be empty**: some cases
+fourth. The door over HTTPS ([`listen.https`](configuration.md)) must be on the
+port after. It writes this page. **The catalogue must be empty**: some cases
 leave an object with a name, and a second run finds the name taken.

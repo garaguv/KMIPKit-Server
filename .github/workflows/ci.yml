@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: f5005f2412ee3b2ad98fcba6b331c5e2b922baf6
+          ref: bedb5b5390b539512d8edec03e519bf4257da1a5
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -367,7 +367,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: f5005f2412ee3b2ad98fcba6b331c5e2b922baf6
+          ref: bedb5b5390b539512d8edec03e519bf4257da1a5
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -401,6 +401,8 @@ jobs:
           cat > "$RUNNER_TEMP/lab.yaml" <<END
           listen:
             address: 127.0.0.1:5697
+            https:
+              address: 127.0.0.1:5698
           catalogue:
             host: 127.0.0.1
             port: 15432
@@ -499,7 +501,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: f5005f2412ee3b2ad98fcba6b331c5e2b922baf6
+          ref: bedb5b5390b539512d8edec03e519bf4257da1a5
           path: kmipkit
           persist-credentials: false
       - name: The OASIS cases and the battery
@@ -508,6 +510,8 @@ jobs:
           cat > "$RUNNER_TEMP/lab.yaml" <<END
           listen:
             address: 127.0.0.1:5696
+            https:
+              address: 127.0.0.1:5697
           catalogue:
             host: 127.0.0.1
             port: 15432

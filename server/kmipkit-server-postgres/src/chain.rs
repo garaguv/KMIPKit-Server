@@ -41,6 +41,7 @@ pub(crate) fn add(
     let objects = lines.iter().map(|line| line.object.as_ref());
     let objects: Vec<_> = objects.map(|object| object.map(|id| &*id.0)).collect();
     let users: Vec<_> = lines.iter().map(|line| line.user.as_deref()).collect();
+    let doors: Vec<_> = lines.iter().map(|line| line.door.as_deref()).collect();
     let outcomes: Vec<_> = lines.iter().map(|line| line.outcome.as_deref()).collect();
     let added = client.query_typed(
         sql::INSERT_AUDIT,
@@ -54,6 +55,7 @@ pub(crate) fn add(
             (&objects, Type::TEXT_ARRAY),
             (&outcomes, Type::TEXT_ARRAY),
             (&users, Type::TEXT_ARRAY),
+            (&doors, Type::TEXT_ARRAY),
             (&hashes, Type::BYTEA_ARRAY),
         ],
     );
@@ -75,6 +77,7 @@ pub(crate) fn audited(row: &Row) -> Result<Audited, StoreError> {
             object: get::<Option<String>>(row, 4)?.map(ObjectId),
             outcome: get(row, 5)?,
             user: get(row, 8)?,
+            door: get(row, 9)?,
         },
     })
 }
@@ -142,9 +145,9 @@ pub(crate) fn chained(
             audited: audited(row)?,
             number: get(row, 6)?,
             tenant: get(row, 7)?,
-            place: unsigned(get(row, 9)?)?,
-            line_hash: hash(row, 10)?,
-            hash: hash(row, 11)?,
+            place: unsigned(get(row, 10)?)?,
+            line_hash: hash(row, 11)?,
+            hash: hash(row, 12)?,
         })
     };
     rows.map_err(error)?.iter().map(line).collect()

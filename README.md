@@ -51,12 +51,11 @@ guide, with Docker and without it.
 | Secrets to share, with the software plugin | `RSASVE` with RSA, and `DHKEM` on P-256, P-384 and P-521. No ML-KEM |
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
-| Transport | TTLV over TLS 1.2 or later |
+| Transport | TTLV over TLS 1.2 or later; and, if the configuration opens that door, TTLV, JSON and XML over HTTPS |
 
 **What it does not do**, among others: it does not encrypt with RSA, does
 not wrap keys and does not replace a key by itself when a date comes; it asks
-for no list of revoked certificates; it has no
-JSON, XML nor HTTPS; with [several nodes](docs/nodes.md), data in several
+for no list of revoked certificates; with [several nodes](docs/nodes.md), data in several
 requests goes on only in the node where it began; and nobody has tried it with an HSM: its
 PKCS#11 plugin was tried with SoftHSM, which is a program. As it
 is configured by default it claims no KMIP profile, because of the TLS they ask
@@ -64,7 +63,7 @@ for ([which it can claim](docs/configuration.md#the-profiles-of-kmip)).
 
 **What it was tried with** is in
 [`docs/conformance.md`](docs/conformance.md), which a program writes on
-every change: the mandatory OASIS test cases of seven server profiles, with
+every change: the mandatory OASIS test cases of the server profiles, with
 the reason of each that fails,
 and the battery of KMIPKit. That is with the software plugin;
 [`docs/conformance-pkcs11.md`](docs/conformance-pkcs11.md) is the same with the

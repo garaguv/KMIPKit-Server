@@ -803,6 +803,7 @@ impl Core {
                 request,
                 client: None,
                 user: None,
+                door: None,
                 operation: "Comparison".to_owned(),
                 object: Some(id.clone()),
                 outcome: Some(outcome.to_owned()),

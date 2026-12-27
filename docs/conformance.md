@@ -7,7 +7,8 @@
 > fails if this page is not what they say.
 
 What was played: `kmipkit-server lab`, with the software plugin and
-PostgreSQL, over TTLV on TLS. Another plugin may do less: this page is of
+PostgreSQL, over TTLV on TLS; and the cases of the HTTPS, JSON and XML profiles
+over HTTPS, each in its encoding. Another plugin may do less: this page is of
 this one. There is one of the PKCS#11 plugin
 ([`conformance-pkcs11.md`](conformance-pkcs11.md)) and one of the KMIP bridge
 ([`conformance-kmip.md`](conformance-kmip.md)).
@@ -21,15 +22,15 @@ none.
 ## The OASIS test cases
 
 OASIS publishes test cases with each version of KMIP. These are the
-mandatory ones of seven server profiles. Those of KMIP 3.0 are of a draft, and
+mandatory ones of its server profiles. Those of KMIP 3.0 are of a draft, and
 none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
 Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
-| 2.0 | 71 | 64 | 7 |
-| 2.1 | 71 | 65 | 6 |
-| 3.0 | 80 | 78 | 2 |
+| 2.0 | 86 | 73 | 13 |
+| 2.1 | 86 | 74 | 12 |
+| 3.0 | 95 | 85 | 10 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -38,6 +39,8 @@ these that passed.
 
 | Case | Why |
 |---|---|
+| AX-M-1-20 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.0, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024) |
+| AX-M-2-20 | As AX-M-1-20 |
 | CS-AC-M-6-20 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
 | CS-AC-M-OAEP-1-20 | The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-20 decrypts what this one expects (decision 0079) |
 | CS-AC-M-OAEP-3-20 | As CS-AC-M-OAEP-1-20 |
@@ -45,14 +48,32 @@ these that passed.
 | CS-AC-M-OAEP-7-20 | As CS-AC-M-OAEP-1-20 |
 | CS-AC-M-OAEP-9-20 | As CS-AC-M-OAEP-1-20 |
 | CS-BC-M-13-20 | The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026) |
+| PKCS11-M-1-20 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| QS-M-2-20 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
+| TL-M-2-20 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
+| TL-M-3-20 | It looks for the key of TL-M-2-20 by the same attribute |
+| AX-M-1-21 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.1, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024) |
+| AX-M-2-21 | As AX-M-1-21 |
 | CS-AC-M-6-21 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.1, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
 | CS-AC-M-OAEP-1-21 | The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.1, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-21 decrypts what this one expects (decision 0079) |
 | CS-AC-M-OAEP-3-21 | As CS-AC-M-OAEP-1-21 |
 | CS-AC-M-OAEP-5-21 | As CS-AC-M-OAEP-1-21 |
 | CS-AC-M-OAEP-7-21 | As CS-AC-M-OAEP-1-21 |
 | CS-AC-M-OAEP-9-21 | As CS-AC-M-OAEP-1-21 |
+| PKCS11-M-1-21 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| QS-M-2-21 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
+| TL-M-2-21 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
+| TL-M-3-21 | It looks for the key of TL-M-2-21 by the same attribute |
+| AX-M-1-30 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 3.0, section 11.5). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024). And its responses have a *Server Correlation Value*, which this server does not send: the other cases have none |
+| AX-M-2-30 | As AX-M-1-30 |
 | BL-M-20-30 | The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020) |
 | CS-AC-M-6-30 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 3.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
+| PKCS11-M-1-30 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 3.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| QS-M-2-30 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
+| SASED-M-2-30 | It registers a password with a *Group Link*, an attribute that the server does not keep yet |
+| SASED-M-3-30 | It reads the password of SASED-M-2-30 |
+| TL-M-2-30 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
+| TL-M-3-30 | It looks for the key of TL-M-2-30 by the same attribute |
 
 The reasons are those of the files in [`conformance/`](../conformance).
 
@@ -173,6 +194,66 @@ The reasons are those of the files in [`conformance/`](../conformance).
 | CS-AC-M-OAEP-9 | **fails** | **fails** | pass |
 | CS-AC-M-OAEP-10 | pass | pass | pass |
 
+**HTTPS Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| MSGENC-HTTPS-M-1 | pass | pass | pass |
+
+**JSON Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| MSGENC-JSON-M-1 | pass | pass | pass |
+
+**XML Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| MSGENC-XML-M-1 | pass | pass | pass |
+
+**Opaque Managed Object Store Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| OMOS-M-1 | pass | pass | pass |
+
+**AES XTS Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| AX-M-1 | **fails** | **fails** | **fails** |
+| AX-M-2 | **fails** | **fails** | **fails** |
+
+**Quantum Safe Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| QS-M-1 | pass | pass | pass |
+| QS-M-2 | **fails** | **fails** | **fails** |
+
+**Storage Array with Self-Encrypting Drives Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| SASED-M-1 | pass | pass | pass |
+| SASED-M-2 | pass | pass | **fails** |
+| SASED-M-3 | pass | pass | **fails** |
+
+**Tape Library Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| TL-M-1 | pass | pass | pass |
+| TL-M-2 | **fails** | **fails** | **fails** |
+| TL-M-3 | **fails** | **fails** | **fails** |
+
+**PKCS#11 Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| PKCS11-M-1 | **fails** | **fails** | **fails** |
+
 ## The battery of KMIPKit
 
 `verifications/rust` of KMIPKit tries everything KMIP defines, one check
@@ -183,10 +264,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 629 | 336 | 0 | 213 | 1 | 14 | 65 | 0 |
-| 2.1 TTLV/TLS | 629 | 354 | 0 | 223 | 1 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 354 | 0 | 247 | 1 | 18 | 9 | 0 |
-| **Total** | 1887 | 1044 | 0 | 683 | 3 | 46 | 111 | 0 |
+| 2.0 TTLV/TLS | 630 | 337 | 0 | 214 | 0 | 14 | 65 | 0 |
+| 2.1 TTLV/TLS | 630 | 355 | 0 | 224 | 0 | 14 | 37 | 0 |
+| 3.0 TTLV/TLS | 630 | 355 | 0 | 248 | 0 | 18 | 9 | 0 |
+| **Total** | 1890 | 1047 | 0 | 686 | 0 | 46 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -217,7 +298,6 @@ says of each what it expected; run it to read it.
 | Revoke / Cessation of Operation | 3.0 |
 | State / set by the server: State after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
 | Validation Information / returned by Query Validations | 2.0, 2.1, 3.0 |
-| Wrapped for a cloud (RSA-OAEP, then RFC 5649) / a private key, PKCS#8; unwrap with OpenSSL | 2.0, 2.1, 3.0 |
 
 ## To run it again
 
@@ -231,5 +311,6 @@ cargo xtask conformance ../KMIPKit lab-clients
 ```
 
 A port other than 5696 is a third argument, and the name of the plugin a
-fourth. It writes this page. **The catalogue must be empty**: some cases
+fourth. The door over HTTPS ([`listen.https`](configuration.md)) must be on the
+port after. It writes this page. **The catalogue must be empty**: some cases
 leave an object with a name, and a second run finds the name taken.

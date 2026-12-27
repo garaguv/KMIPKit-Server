@@ -199,18 +199,23 @@ pub(crate) const AUDIT_STAMPS_ALL_TENANTS: &str = "\
 
 pub(crate) const INSERT_AUDIT: &str = "\
     INSERT INTO audit \
-        (tenant, seq, at, request, client, operation, object_id, outcome, user_name, line_hash) \
+        (tenant, seq, at, request, client, operation, object_id, outcome, user_name, door, \
+         line_hash) \
     OVERRIDING SYSTEM VALUE \
     SELECT $1::text, line.* FROM unnest($2::bigint[], $3::timestamptz[], $4::bytea[], \
         $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], \
-        $10::bytea[]) AS line \
+        $10::text[], $11::bytea[]) AS line \
     RETURNING seq";
 
 /// The columns of a line, in the order `chain::audited` reads them.
 macro_rules! audit_line {
     ($rest:literal) => {
+        audit_line!("door", $rest)
+    };
+    ($door:literal, $rest:literal) => {
         concat!(
-            "SELECT at, request, client, operation, object_id, outcome, seq, tenant, user_name",
+            "SELECT at, request, client, operation, object_id, outcome, seq, tenant, user_name, ",
+            $door,
             $rest
         )
     };
@@ -318,7 +323,11 @@ pub(crate) const CHAIN_KEY_ALL_TENANTS: &str = "SELECT key_check FROM audit_chai
 // Of the schema change that begins the chain.
 
 pub(crate) const CHAIN_UNHASHED_ALL_TENANTS: &str =
-    audit_line!(" FROM audit WHERE seq > $1::bigint ORDER BY seq LIMIT $2::bigint");
+    // There is no door yet when it runs: a later change brings it.
+    audit_line!(
+        "NULL::text",
+        " FROM audit WHERE seq > $1::bigint ORDER BY seq LIMIT $2::bigint"
+    );
 
 pub(crate) const CHAIN_HASHED_ALL_TENANTS: &str = "\
     UPDATE audit SET line_hash = line.hash \

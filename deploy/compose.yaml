@@ -22,6 +22,7 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${KMIP_PORT:-5696}:5696"
+      - "127.0.0.1:${KMIP_HTTPS_PORT:-5697}:5697"
     volumes:
       - ./lab.yaml:/etc/kmipkit-server/lab.yaml:ro
       - lab:/home/nonroot

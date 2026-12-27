@@ -655,6 +655,9 @@ impl Transaction for PgTransaction<'_> {
                 if let Some(user) = &line.user {
                     name("the user of an audit line", user)?;
                 }
+                if let Some(door) = &line.door {
+                    name("the door of an audit line", door)?;
+                }
                 name("the operation of an audit line", &line.operation)?;
                 if let Some(object) = &line.object {
                     name("the identifier of the object", &object.0)?;
