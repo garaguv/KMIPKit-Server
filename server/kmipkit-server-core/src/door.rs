@@ -725,7 +725,7 @@ impl Place {
             let response = shared
                 .responder
                 .respond(&now, &identity, &mut session, &request);
-            if let Err(error) = connection.reply(&response) {
+            if let Err(error) = reply(&mut connection, &shared.responder, &response) {
                 break log::debug!("{peer}: {client:?}: {error}");
             }
             drop(answering);
@@ -754,6 +754,19 @@ fn way(https: bool, encoding: Encoding) -> Way {
         (true, Encoding::Json) => Way::HttpsJson,
         (true, Encoding::Xml) => Way::HttpsXml,
         (true, _) => Way::HttpsTtlv,
+    }
+}
+
+/// Sends an answer, or says that the encoding cannot write it: a name with a
+/// control character has no way to be written in XML.
+fn reply(
+    connection: &mut impl kmipkit::transport::Responder,
+    responder: &request::Responder,
+    answer: &[u8],
+) -> Result<(), Transport> {
+    match connection.reply(answer) {
+        Err(Transport::Encoding(_)) => connection.reply(&responder.refuse_unwritable()),
+        sent => sent,
     }
 }
 

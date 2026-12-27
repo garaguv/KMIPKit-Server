@@ -482,9 +482,19 @@ impl Responder {
 
     /// The response to a JSON or an XML that cannot be read as a message.
     pub(crate) fn refuse_text(&self, error: &codec::Error) -> Secret<Vec<u8>> {
+        // It quotes what was read, and XML cannot write all of it.
+        let unwritable = |c: char| c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}');
         self.refuse_whole(Refusal::new(
             ResultReason::InvalidMessage,
-            error.to_string(),
+            error.to_string().replace(unwritable, " "),
+        ))
+    }
+
+    /// The answer in the place of one that the encoding cannot write.
+    pub(crate) fn refuse_unwritable(&self) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::GeneralFailure,
+            "the answer has a character that this encoding cannot write; what was asked may be done",
         ))
     }
 
