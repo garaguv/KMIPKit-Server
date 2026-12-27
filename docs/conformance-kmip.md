@@ -29,9 +29,9 @@ Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
-| 2.0 | 86 | 56 | 30 |
-| 2.1 | 86 | 57 | 29 |
-| 3.0 | 95 | 67 | 28 |
+| 2.0 | 86 | 58 | 28 |
+| 2.1 | 86 | 59 | 27 |
+| 3.0 | 95 | 71 | 24 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -60,7 +60,6 @@ these that passed.
 | CS-BC-M-13-20 | The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026) |
 | CS-BC-M-14-20 | As BL-M-4-20 |
 | PKCS11-M-1-20 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
-| QS-M-2-20 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
 | SKFF-M-10-20 | As AKLC-M-1-20 |
 | SKFF-M-11-20 | As AKLC-M-1-20 |
 | SKFF-M-12-20 | As AKLC-M-1-20 |
@@ -68,8 +67,7 @@ these that passed.
 | SKLC-M-1-20 | As AKLC-M-1-20 |
 | SKLC-M-2-20 | As AKLC-M-1-20 |
 | SKLC-M-3-20 | As AKLC-M-1-20 |
-| TL-M-2-20 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
-| TL-M-3-20 | It looks for the key of TL-M-2-20 by the same attribute |
+| TL-M-3-20 | The player, not the server. The case gets the key that TL-M-2-20 made, whose bytes the server chose, and expects those written in the case. The profiles let the bytes of a key the server generated vary (KMIP Profiles 2.0, section 4.1.1), and the player, which plays case by case, does not know that this one is. The same case of 3.0 has a symbol in their place, and passes (decision 0086) |
 | AKLC-M-1-21 | It asks the *Digest* of a key the other server made. Cosmian KMS 5.30.0 gives one that is not of the key material, so the bridge does not pass it on (decision 0036) |
 | AKLC-M-2-21 | As AKLC-M-1-21 |
 | AKLC-M-3-21 | As AKLC-M-1-21 |
@@ -89,7 +87,6 @@ these that passed.
 | CS-AC-M-OAEP-9-21 | As CS-AC-M-OAEP-1-21 |
 | CS-BC-M-14-21 | As BL-M-4-21 |
 | PKCS11-M-1-21 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
-| QS-M-2-21 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
 | SKFF-M-10-21 | As AKLC-M-1-21 |
 | SKFF-M-11-21 | As AKLC-M-1-21 |
 | SKFF-M-12-21 | As AKLC-M-1-21 |
@@ -97,8 +94,7 @@ these that passed.
 | SKLC-M-1-21 | As AKLC-M-1-21 |
 | SKLC-M-2-21 | As AKLC-M-1-21 |
 | SKLC-M-3-21 | As AKLC-M-1-21 |
-| TL-M-2-21 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
-| TL-M-3-21 | It looks for the key of TL-M-2-21 by the same attribute |
+| TL-M-3-21 | The player, not the server. The case gets the key that TL-M-2-21 made, whose bytes the server chose, and expects those written in the case. The profiles let the bytes of a key the server generated vary (KMIP Profiles 2.1, section 4.1.1), and the player, which plays case by case, does not know that this one is. The same case of 3.0 has a symbol in their place, and passes (decision 0086) |
 | AKLC-M-1-30 | It asks the *Digest* of a key the other server made. Cosmian KMS 5.30.0 gives one that is not of the key material, so the bridge does not pass it on (decision 0036) |
 | AKLC-M-2-30 | As AKLC-M-1-30 |
 | AKLC-M-3-30 | As AKLC-M-1-30 |
@@ -115,9 +111,6 @@ these that passed.
 | CS-AC-M-8-30 | As BL-M-4-30 |
 | CS-BC-M-14-30 | As BL-M-4-30 |
 | PKCS11-M-1-30 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 3.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
-| QS-M-2-30 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
-| SASED-M-2-30 | It registers a password with a *Group Link*, an attribute that the server does not keep yet |
-| SASED-M-3-30 | It reads the password of SASED-M-2-30 |
 | SKFF-M-10-30 | As AKLC-M-1-30 |
 | SKFF-M-11-30 | As AKLC-M-1-30 |
 | SKFF-M-12-30 | As AKLC-M-1-30 |
@@ -125,8 +118,7 @@ these that passed.
 | SKLC-M-1-30 | As AKLC-M-1-30 |
 | SKLC-M-2-30 | As AKLC-M-1-30 |
 | SKLC-M-3-30 | As AKLC-M-1-30 |
-| TL-M-2-30 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
-| TL-M-3-30 | It looks for the key of TL-M-2-30 by the same attribute |
+| TL-M-3-30 | As AKLC-M-1-30 |
 
 The reasons are those of the files in [`conformance/kmip/`](../conformance/kmip).
 
@@ -283,22 +275,22 @@ The reasons are those of the files in [`conformance/kmip/`](../conformance/kmip)
 | Case | 2.0 | 2.1 | 3.0 |
 |---|:---:|:---:|:---:|
 | QS-M-1 | pass | pass | pass |
-| QS-M-2 | **fails** | **fails** | **fails** |
+| QS-M-2 | pass | pass | pass |
 
 **Storage Array with Self-Encrypting Drives Server**
 
 | Case | 2.0 | 2.1 | 3.0 |
 |---|:---:|:---:|:---:|
 | SASED-M-1 | pass | pass | pass |
-| SASED-M-2 | pass | pass | **fails** |
-| SASED-M-3 | pass | pass | **fails** |
+| SASED-M-2 | pass | pass | pass |
+| SASED-M-3 | pass | pass | pass |
 
 **Tape Library Server**
 
 | Case | 2.0 | 2.1 | 3.0 |
 |---|:---:|:---:|:---:|
 | TL-M-1 | pass | pass | pass |
-| TL-M-2 | **fails** | **fails** | **fails** |
+| TL-M-2 | pass | pass | pass |
 | TL-M-3 | **fails** | **fails** | **fails** |
 
 **PKCS#11 Server**
@@ -317,10 +309,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 630 | 342 | 0 | 209 | 0 | 14 | 65 | 0 |
-| 2.1 TTLV/TLS | 630 | 360 | 0 | 219 | 0 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 630 | 358 | 0 | 245 | 0 | 18 | 9 | 0 |
-| **Total** | 1890 | 1060 | 0 | 673 | 0 | 46 | 111 | 0 |
+| 2.0 TTLV/TLS | 630 | 364 | 0 | 187 | 0 | 14 | 65 | 0 |
+| 2.1 TTLV/TLS | 630 | 382 | 0 | 197 | 0 | 14 | 37 | 0 |
+| 3.0 TTLV/TLS | 630 | 380 | 0 | 223 | 0 | 18 | 9 | 0 |
+| **Total** | 1890 | 1126 | 0 | 607 | 0 | 46 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -341,8 +333,8 @@ says of each what it expected; run it to read it.
 | Extension Information / returned by Query Extension List | 2.0, 2.1, 3.0 |
 | Extension Information / returned by Query Extension Map | 2.0, 2.1, 3.0 |
 | Get / a Deactivated key | 3.0 |
+| Policy: data encrypted again inside the server / in one batch, without giving the plaintext | 2.0, 2.1, 3.0 |
 | Profile Information / returned by Query Profiles | 2.0, 2.1, 3.0 |
-| Quantum Safe: AES-128 for 13 years is refused (QS-M-2) / Protection Level High, Protection Period 409968000 seconds, Quantum Safe true | 2.0, 2.1, 3.0 |
 | RSA Private Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
 | RSA Public Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
 | RSA-OAEP / Hashing Algorithm SHA-256 | 2.0, 2.1, 3.0 |

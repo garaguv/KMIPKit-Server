@@ -854,6 +854,11 @@ released yet.
     or 0.2 and a library built with the header of 0.2 work as they were.
   - The checker has twenty checks. The new one is number 14, and those after it have
     one number more.
+- **An object that asks to be *Quantum Safe* and is not is refused**, *General Failure*
+  (decision 0086 has the table). Before, the server kept the attribute and did not look at it. An
+  object that has it already is as it was, but a *Re-key* of an AES-128 key that has it is refused
+  until the attribute is taken away.
+- *Application Specific Information* is kept, and *Group Link* on any object in KMIP 3.0.
 - **The PKCS#11 plugin works with tokens that do less than SoftHSM**, or that choose the
   IV (decision 0088, [`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md)). No such token
   was tried: a library that does each thing on purpose was.
