@@ -44,7 +44,7 @@ pub fn pkcs8(set: &str, seed: &[u8], key: &[u8]) -> Vec<u8> {
 /// The start of the *SubjectPublicKeyInfo* of a public key, and the key after
 /// it. What comes before has the lengths of a whole one also when the key given
 /// is none: that is how one is known, and taken apart.
-pub(crate) fn spki(set: &str, key: &[u8]) -> Vec<u8> {
+pub fn spki(set: &str, key: &[u8]) -> Vec<u8> {
     let bits = tlv(0x03, &vec![0; 1 + example(set, "ek").len()]);
     let whole = tlv(0x30, &[identifier(set), bits].concat());
     [&whole[..whole.len() - example(set, "ek").len()], key].concat()

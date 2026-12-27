@@ -20,9 +20,10 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{CreateKey, Created, KeyClass, KeySpec, ObjectId};
 
 use super::journal::{self, Making};
+use super::material::ml_kem::{Set, here};
 use super::operations::{
-    Body, Wanted, activated, bits, few, first, invalid, made_here, made_now, missing, new_id,
-    no_dates, no_masks, refusal, too_large, wanted,
+    Body, Wanted, activated, bits, defined, few, first, invalid, made_here, made_now, missing,
+    new_id, no_dates, no_masks, refusal, too_large, wanted,
 };
 use super::{Core, attributes, catalogue_refusal, material};
 use crate::door::Call;
@@ -32,8 +33,10 @@ use crate::store::{JournalKind, Object, StoreError, Transaction};
 struct Pair {
     algorithm: CryptographicAlgorithm,
     curve: Option<RecommendedCurve>,
+    /// Of each half: the same, but in ML-KEM.
     length: i32,
-    /// The three, for the backend.
+    public_length: i32,
+    /// What it is, for the backend.
     spec: KeySpec,
     /// What the private key may be used for.
     usage: CryptographicUsageMask,
@@ -80,7 +83,6 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
         };
     }
     let algorithm = both!(CryptographicAlgorithm, "Cryptographic Algorithm")?;
-    let length = both!(CryptographicLength, "Cryptographic Length")?;
     let domain = both!(
         CryptographicDomainParameters,
         "Cryptographic Domain Parameters"
@@ -89,6 +91,14 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
     let algorithm = algorithm.ok_or_else(|| missing("Cryptographic Algorithm"))?;
     let usage = first!(private, CryptographicUsageMask).zip(first!(public, CryptographicUsageMask));
     let (usage, _) = usage.ok_or_else(|| missing("Cryptographic Usage Mask, in each key,"))?;
+
+    // "Of that specific key" (KMIP 3.0, section 3.1): in ML-KEM each half has
+    // its own, and in the others they have the same.
+    let ml_kem = Set::named(Some(algorithm));
+    let length = match ml_kem {
+        Some(_) => None,
+        None => both!(CryptographicLength, "Cryptographic Length")?,
+    };
 
     let (algorithm, curve, length) = match algorithm.known() {
         Some(CryptographicAlgorithm::Rsa) => {
@@ -123,8 +133,28 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
             (CryptographicAlgorithm::Ec, Some(curve), length)
         }
         _ => {
-            let why = "this server makes key pairs of RSA and, with a curve, of EC";
-            return Err(value(why));
+            let set = ml_kem.ok_or_else(|| {
+                value("this server makes key pairs of RSA, of ML-KEM and, with a curve, of EC")
+            })?;
+            here()?;
+            if domain.is_some() {
+                let why = "a key of ML-KEM has no Cryptographic Domain Parameters";
+                return Err(value(why));
+            }
+            let is = |given: Option<i32>, bits| given.is_none_or(|given| given == bits);
+            if !is(first!(private, CryptographicLength), set.bits(true))
+                || !is(first!(public, CryptographicLength), set.bits(false))
+            {
+                let why = format!(
+                    "the Cryptographic Length of a key pair of {} is {} for the private key and \
+                     {} for the public one",
+                    set.algorithm.name(),
+                    set.bits(true),
+                    set.bits(false)
+                );
+                return Err(value(why));
+            }
+            (set.algorithm, None, set.bits(true))
         }
     };
     let mut spec = KeySpec::new(KeyClass::Private, Some(algorithm.into()), bits(length)?);
@@ -133,6 +163,7 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
         algorithm,
         curve,
         length,
+        public_length: ml_kem.map_or(length, |set| set.bits(false)),
         spec,
         usage,
     })
@@ -226,6 +257,9 @@ impl Core {
             (ObjectType::PublicKey, half(request.public_key_attributes)?),
         ])?;
         let (private, public) = (self.half(&private)?, self.half(&public)?);
+        for half in [&private, &public] {
+            defined(first!(half.given, CryptographicAlgorithm), call.version)?;
+        }
         let asked = self.pair_of(private, public, attributes::now())?;
         // Together: a Name in the Common Attributes would be of two objects.
         let given = [&asked.private.given[..], &asked.public.given[..]].concat();
@@ -343,7 +377,9 @@ impl Core {
                 let said = &brought.said;
                 said.iter()
                     .any(is(Given::CryptographicAlgorithm(algorithm)))
-                    && said.iter().any(is(Given::CryptographicLength(pair.length)))
+                    && said
+                        .iter()
+                        .any(is(Given::CryptographicLength(pair.public_length)))
                     && pair
                         .curve
                         .is_none_or(|curve| said.iter().any(is(material::on_curve(curve))))

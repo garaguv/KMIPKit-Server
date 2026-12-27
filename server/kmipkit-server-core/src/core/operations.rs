@@ -337,6 +337,22 @@ pub(super) fn too_large() -> Refusal {
     refusal(ResultReason::ResponseTooLarge, why)
 }
 
+/// Refuses an algorithm that this version of KMIP does not define: its number
+/// may come in a request, and it is of nothing there.
+pub(super) fn defined(
+    algorithm: Option<Enumerated<CryptographicAlgorithm>>,
+    version: Version,
+) -> Result<(), Refusal> {
+    let known = algorithm.and_then(Enumerated::known);
+    match known.is_none_or(|known| known.is_defined_in(version)) {
+        true => Ok(()),
+        false => {
+            let why = format!("KMIP {version} has no such Cryptographic Algorithm");
+            Err(refusal(ResultReason::InvalidAttributeValue, why))
+        }
+    }
+}
+
 impl Core {
     /// Whether the backend has a state of its own for each key, which the
     /// server takes every change of state to (the contract, `set_state`).
@@ -780,7 +796,8 @@ impl Core {
                 if request.protection_storage_masks.is_some() {
                     return Err(no_masks());
                 }
-                let registered = self.registered(&request.attributes, &request.object)?;
+                let registered =
+                    self.registered(&request.attributes, &request.object, call.version)?;
                 if registered.spec.is_some() && registered.wanted.dated && self.keeps_state() {
                     return Err(no_dates());
                 }
@@ -855,6 +872,7 @@ impl Core {
         &self,
         attributes: &[Given],
         object: &ManagedObject,
+        version: Version,
     ) -> Result<Registered, Refusal> {
         few(attributes.len(), &self.settings)?;
         let brought = material::brought(object)?;
@@ -907,6 +925,12 @@ impl Core {
         if algorithm.is_some_and(|named| named.known().is_none()) {
             let why = "unknown Cryptographic Algorithm";
             return Err(refusal(ResultReason::InvalidAttributeValue, why));
+        }
+        // By name: the object may say it itself, in any version.
+        let named = object.key_block();
+        let named = named.and_then(|block| block.cryptographic_algorithm);
+        for named in [named, first!(attributes, CryptographicAlgorithm)] {
+            defined(named, version)?;
         }
         // KMIP 2.1, section 4.16: they are of public and private keys.
         let of_a_pair = matches!(
@@ -1125,7 +1149,7 @@ impl Core {
         let shell = object.public.as_deref().ok_or_else(no_form)?;
         // Before the backend is asked for a key: one that would not be
         // given in the format asked for does not leave it.
-        let asked = material::asked(shell, format.0, format.1)?;
+        let asked = material::asked(shell, format.0, format.1, call.version)?;
         let secret = match &object.key {
             None => None,
             Some(key) => {
@@ -1146,7 +1170,9 @@ impl Core {
                 })?)
             }
         };
-        asked.whole(secret)
+        let mut whole = asked.whole(secret)?;
+        material::unnamed_in(&mut whole, call.version);
+        Ok(whole)
     }
 
     /// *Obliterate* (KMIP 3.0, section 6.1.41): the object is removed,

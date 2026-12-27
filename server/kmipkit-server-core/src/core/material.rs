@@ -37,14 +37,15 @@ use kmipkit::protocol::attributes::{
 use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject, SecretData};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm,
-    KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve, ResultReason, SecretDataType,
-    Tag,
+    CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm, Enumeration,
+    HashingAlgorithm, KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve,
+    ResultReason, SecretDataType, Tag,
 };
 use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit::{Secret, Version};
 use kmipkit_plugin::{KeyClass, Material};
 use openssl::nid::Nid;
+use openssl::pkey::{PKey, Private, Public};
 use openssl::stack::Stack;
 use openssl::x509::{GeneralName, GeneralNameRef, X509, X509NameRef};
 
@@ -53,6 +54,7 @@ use super::catalogue_refusal;
 use super::operations::refusal;
 
 mod keys;
+pub(super) mod ml_kem;
 
 pub(super) use keys::curve_for;
 
@@ -168,6 +170,42 @@ fn plain(block: &KeyBlock) -> Result<&KeyMaterial, Refusal> {
             let why = "the Key Block has no Key Value";
             Err(refusal(ResultReason::InvalidField, why))
         }
+    }
+}
+
+/// The private key of a key block, read and checked.
+fn private_key_in(block: &KeyBlock) -> Result<PKey<Private>, Refusal> {
+    let format = block.key_format_type;
+    match (format.known(), plain(block)?) {
+        (Some(KeyFormatType::SeedPrivateKey), KeyMaterial::SeedPrivateKey { seed, key }) => {
+            let read = ml_kem::from_seed_or_key(
+                block.cryptographic_algorithm,
+                seed.as_ref().map(|seed| seed.as_slice()),
+                key.as_ref().map(|key| key.as_slice()),
+            )?;
+            read.ok_or_else(|| {
+                keys::not_a_key(
+                    "a Seed Private Key: a Seed of 64 bytes, a Key of the size of its algorithm, \
+                     or both of the same key",
+                )
+            })
+        }
+        (_, material) => keys::private_key(format, material),
+    }
+}
+
+/// The public key of a key block, read and checked. `None`: it is public, and
+/// this server does not read it.
+fn public_key_in(block: &KeyBlock) -> Result<Option<PKey<Public>>, Refusal> {
+    let format = block.key_format_type;
+    match (format.known(), plain(block)?) {
+        (Some(KeyFormatType::Raw), KeyMaterial::Bytes(bytes)) => {
+            let set = ml_kem::named_by_the_block(block.cryptographic_algorithm)?;
+            let key = set.public_key(bytes);
+            let failed = || keys::not_a_key("a public key of its algorithm");
+            key.map(Some).ok_or_else(failed)
+        }
+        (_, material) => keys::public_key(format, material),
     }
 }
 
@@ -364,7 +402,7 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
             // to be public is not taken: PKCS#1 is also the format of a
             // private key.
             let format = block.key_format_type;
-            let key = keys::public_key(format, plain(block)?)?;
+            let key = public_key_in(block)?;
             // What the key is, whether its Key Block says it or not.
             let mut says = emptied(block);
             let mut default = format;
@@ -408,15 +446,16 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
         }
         ManagedObject::PrivateKey(block) => {
             let format = block.key_format_type;
-            let key = keys::private_key(format, plain(block)?)?;
+            let key = private_key_in(block)?;
             let failed = || catalogue_refusal("the server failed");
             let algorithm = keys::algorithm_of(&key).ok_or_else(failed)?;
-            agrees(block, algorithm, keys::bits_of(&key))?;
+            let bits = keys::private_bits_of(&key);
+            agrees(block, algorithm, bits)?;
             // The shell says what the key is, whether its Key Block did
             // or the attributes of the request.
             let mut shell = emptied(block);
             shell.cryptographic_algorithm = Some(algorithm.into());
-            shell.cryptographic_length = Some(keys::bits_of(&key));
+            shell.cryptographic_length = Some(bits);
             said = said_by(&shell);
             said.extend(keys::curve_of(&key).map(on_curve));
             let in_format = |asked: Enumerated<KeyFormatType>| {
@@ -698,7 +737,7 @@ pub(super) fn public_key_of(shell: &[u8]) -> Option<Vec<u8>> {
     let ManagedObject::PublicKey(block) = opened(shell)? else {
         return None;
     };
-    let key = keys::public_key(block.key_format_type, plain(&block).ok()?).ok()??;
+    let key = public_key_in(&block).ok()??;
     key.public_key_to_der().ok()
 }
 
@@ -715,10 +754,16 @@ pub(super) struct Asked {
 ///
 /// What is not secret is converted here: a public key is whole in the
 /// catalogue.
+///
+/// A version may have no name for the algorithm of a key: ML-KEM came with KMIP
+/// 3.0. The Key Block may leave it out "only if this information is available
+/// from the Key Value" (KMIP 2.1, section 3.1, table 11), so the key is given
+/// in the formats that say it, and in no other.
 pub(super) fn asked(
     shell: &[u8],
     format: Option<Enumerated<KeyFormatType>>,
     compression: Option<Enumerated<KeyCompressionType>>,
+    version: Version,
 ) -> Result<Asked, Refusal> {
     let failed = || catalogue_refusal("the catalogue does not have the form of this object");
     let mut object = opened(shell).ok_or_else(failed)?;
@@ -771,8 +816,10 @@ pub(super) fn asked(
                 ManagedObject::PublicKey(block) => {
                     // A key the catalogue cannot read any more is one it
                     // cannot give in another format.
-                    let key = plain(block).and_then(|material| keys::public_key(has, material));
-                    let key = key.ok().flatten().ok_or_else(|| keys::not_given(asked))?;
+                    let key = public_key_in(block)
+                        .ok()
+                        .flatten()
+                        .ok_or_else(|| keys::not_given(asked))?;
                     *block = filled(block, asked, keys::public_material(&key, asked)?);
                     // The point of a key on a curve is written whole.
                     block.key_compression_type = None;
@@ -787,7 +834,36 @@ pub(super) fn asked(
         }
         (Some(asked), None) => return Err(keys::not_given(asked)),
     };
+    let says_it = [KeyFormatType::Pkcs8, KeyFormatType::X509].map(|format| Some(format.into()));
+    if is_unnamed(&object, version) && !says_it.contains(&format) {
+        let why = format!(
+            "KMIP {version} has no name for the algorithm of this key: it is given in PKCS#8 if \
+             it is private and in X.509 if it is public, which say it themselves"
+        );
+        return Err(refusal(ResultReason::KeyFormatTypeNotSupported, why));
+    }
     Ok(Asked { object, format })
+}
+
+/// Whether this version has no name for the algorithm of a key.
+fn is_unnamed(object: &ManagedObject, version: Version) -> bool {
+    let algorithm = object
+        .key_block()
+        .and_then(|block| block.cryptographic_algorithm);
+    let known = algorithm.and_then(Enumerated::known);
+    known.is_some_and(|known| !known.is_defined_in(version))
+}
+
+/// Leaves out of a Key Block the algorithm that this version has no name for,
+/// and the length, which goes with it (KMIP 2.1, section 3.1, table 11).
+pub(super) fn unnamed_in(object: &mut ManagedObject, version: Version) {
+    if !is_unnamed(object, version) {
+        return;
+    }
+    if let ManagedObject::PrivateKey(block) | ManagedObject::PublicKey(block) = object {
+        block.cryptographic_algorithm = None;
+        block.cryptographic_length = None;
+    }
 }
 
 impl Asked {
@@ -907,7 +983,7 @@ mod tests {
             assert!(!contains(&brought.shell, &KEY), "{object:?}");
             assert_eq!(*brought.secret.as_ref().unwrap().bytes, KEY.to_vec());
             // And it comes back as it came.
-            let back = asked(&brought.shell, None, None).unwrap();
+            let back = asked(&brought.shell, None, None, Version::V3_0).unwrap();
             assert_eq!(back.whole(brought.secret).unwrap(), object);
         }
     }
@@ -916,7 +992,8 @@ mod tests {
     fn a_symmetric_key_is_given_as_raw_or_transparent_and_nothing_else() {
         let brought = brought(&key(KeyFormatType::Raw)).unwrap();
         let give = |format: KeyFormatType| {
-            asked(&brought.shell, Some(format.into()), None)?.whole(brought.secret.clone())
+            asked(&brought.shell, Some(format.into()), None, Version::V3_0)?
+                .whole(brought.secret.clone())
         };
         let transparent = KeyFormatType::TransparentSymmetricKey;
         assert_eq!(give(transparent).unwrap(), key(transparent));
