@@ -258,6 +258,7 @@ impl Core {
             let (old, _) = self.old(call, old_id.clone(), ObjectType::SymmetricKey)?;
             let mut wanted = wanted(&joined(&old, asked, now, request.offset)?, &self.settings)?;
             let key = key_wanted(&wanted.given)?;
+            attributes::quantum_safe(&wanted.given)?;
             made_here(&mut wanted)?;
             if wanted.dated && self.keeps_state() {
                 return Err(no_dates());

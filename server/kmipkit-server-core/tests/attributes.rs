@@ -9,12 +9,16 @@
 
 mod lab;
 
-use kmipkit::protocol::attributes::{Name, RngParameters, UsageLimits, VendorAttribute};
+use kmipkit::protocol::attributes::{
+    ApplicationSpecificInformation, Name, RngParameters, UsageLimits, VendorAttribute,
+};
 use kmipkit::protocol::objects::Certificate;
+use kmipkit::protocol::operations::ReKeyRequest;
 use kmipkit::spec::{
     BatchErrorContinuationOption, CertificateType, ObjectClass, ProtectionStorageMask,
     RngAlgorithm, UsageLimitsUnit,
 };
+use lab::makings::{of_key, pair, pair_with, registered_with};
 use lab::*;
 
 /// A backend that keeps no state: the dates of an object may move it.
@@ -927,5 +931,126 @@ fn a_mask_nobody_gave_is_not_taken_from_the_backend() {
     lab.pass();
     assert_eq!(here(&lab, &id), Some("late".into()));
     assert_eq!(mask(), []);
+    lab.settled();
+}
+
+fn information(namespace: &str, data: Option<&str>) -> Attribute {
+    Attribute::ApplicationSpecificInformation(ApplicationSpecificInformation {
+        namespace: namespace.to_owned(),
+        data: data.map(str::to_owned),
+    })
+}
+
+/// KMIP 2.1, section 4.4, as the cases TL-M-2 and TL-M-3 use it. The data the
+/// server would write is of a namespace it supports, and it supports none.
+#[test]
+fn the_information_of_an_application_is_kept_and_found_in_every_version() {
+    let lab = lab();
+    for version in Version::ALL {
+        let library = information("LIBRARY-LTO", Some(&format!("{version}")));
+        let other = information("another", Some("1"));
+        let given = vec![library.clone(), other.clone()];
+        let id = lab.create_with(version, given.clone()).unwrap();
+        let said = || values(&lab, version, &id, Tag::ApplicationSpecificInformation);
+        assert_eq!(said(), given);
+        assert_eq!(
+            lab.locate(version, vec![library.clone()]),
+            std::slice::from_ref(&id)
+        );
+
+        let change = |change| lab.change_as("lab", version, &id, change);
+        let second = information("another", Some("2"));
+        change(Change::Modify(Some(other), second.clone())).unwrap();
+        change(Change::Delete(Some(library), None)).unwrap();
+        assert_eq!(said(), [second]);
+
+        let empty = || information("LIBRARY-LTO", None);
+        let none = Err(ResultReason::ApplicationNamespaceNotSupported);
+        assert_eq!(change(Change::Add(empty())), none);
+        assert_eq!(lab.create_with(version, vec![empty()]).map(drop), none);
+        let alone = lab.locate_as("lab", version, &locate_request(vec![empty()]));
+        assert_eq!(alone.unwrap_err(), ResultReason::FeatureNotSupported);
+    }
+    lab.settled();
+}
+
+/// KMIP 3.0, section 4.35.7, as the cases SASED-M-2 and SASED-M-3 use it: a
+/// group nobody made. The older versions have no such attribute, and an object
+/// that has it is read in them without it.
+#[test]
+fn an_object_has_the_groups_its_client_says() {
+    let lab = lab();
+    let group = |name: &str| Attribute::GroupLink(Identifier::Name(name.to_owned()));
+    let given = vec![group("one"), group("two")];
+    let id = lab.create_with(Version::V3_0, given.clone()).unwrap();
+    assert_eq!(values(&lab, Version::V3_0, &id, Tag::GroupLink), given);
+    assert_eq!(values(&lab, Version::V2_1, &id, Tag::GroupLink), []);
+    assert_eq!(
+        lab.locate(Version::V3_0, vec![group("two")]),
+        std::slice::from_ref(&id)
+    );
+    let change = |change| lab.change_as("lab", Version::V3_0, &id, change);
+    change(Change::Delete(Some(group("one")), None)).unwrap();
+    change(Change::Modify(None, group("three"))).unwrap();
+    assert_eq!(
+        values(&lab, Version::V3_0, &id, Tag::GroupLink),
+        [group("three")]
+    );
+    lab.settled();
+}
+
+/// Decision 0086: by each operation that makes an object or changes it, and
+/// before the backend makes anything.
+#[test]
+fn an_object_that_is_not_quantum_safe_is_not_said_to_be() {
+    let lab = lab();
+    let not = ResultReason::GeneralFailure;
+    let safe = || Attribute::QuantumSafe(true);
+    let aes_128 = |version, safe| {
+        let mut attributes = key_attributes();
+        attributes[1] = Attribute::CryptographicLength(128);
+        attributes.push(Attribute::QuantumSafe(safe));
+        lab.one("lab", version, create_with(version, attributes))
+    };
+    for version in Version::ALL {
+        let keys = lab.keys().len();
+        // The case QS-M-2.
+        assert_eq!(aes_128(version, true).unwrap_err(), not);
+        assert_eq!(lab.keys().len(), keys);
+        let id = aes_128(version, false).unwrap();
+        let id = CreateResponse::decode(&id, version).unwrap();
+        let Identifier::Id(id) = id.unique_identifier else {
+            panic!("not an identifier: {id:?}");
+        };
+        let replaced = ReKeyRequest {
+            attributes: Some(vec![safe()]),
+            ..of_key(&id)
+        };
+        assert_eq!(lab.re_key("lab", version, &replaced).unwrap_err(), not);
+        assert_eq!(lab.keys().len(), keys + 1);
+        let id = lab.create_with(version, vec![safe()]).unwrap();
+        assert_eq!(values(&lab, version, &id, Tag::QuantumSafe), [safe()]);
+        assert_eq!(
+            lab.register(version, &certificate(), vec![safe()]),
+            Err(not)
+        );
+    }
+    registered_with(&lab, vec![safe()]).unwrap();
+    let keys = lab.keys().len();
+    assert_eq!(pair_with(&lab, vec![safe()], vec![]).unwrap_err(), not);
+    assert_eq!(pair_with(&lab, vec![], vec![safe()]).unwrap_err(), not);
+    assert_eq!(lab.keys().len(), keys);
+
+    let private = pair(&lab).unwrap();
+    for change in [Change::Add(safe()), Change::Set(safe())] {
+        assert_eq!(lab.change(&private, change), Err(not));
+    }
+    let no = || Attribute::QuantumSafe(false);
+    lab.change(&private, Change::Add(no())).unwrap();
+    assert_eq!(lab.change(&private, Change::Modify(None, safe())), Err(not));
+    assert_eq!(
+        values(&lab, Version::V2_1, &private, Tag::QuantumSafe),
+        [no()]
+    );
     lab.settled();
 }

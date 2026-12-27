@@ -230,6 +230,7 @@ attribute".
 | Activation Date | 4.1 | Client | One | See "The state". When the backend keeps *State*, only one that has already come, given when the object is made |
 | Alternative Name | 4.2 | Client | Many | |
 | Always Sensitive | 4.3 | Server | One | The first value of *Sensitive* |
+| Application Specific Information | 4.4 | Client | Many | With its data: the server writes that of no namespace, and without it answers *Application Namespace Not Supported* |
 | Certificate Subject CN, O, OU, Email, C, ST, L, UID, Serial Number, Title, DC, DN Qualifier; and the same of the issuer | 4.6 | Server | Many | Read from a certificate when it is registered. A part that is not text is left out |
 | Certificate Type | 4.7 | Server | One | X.509 |
 | Certificate Length | 4.8 | Server | One | The bytes of the *Certificate Value* |
@@ -251,6 +252,7 @@ attribute".
 | Digital Signature Algorithm | 4.22 | Server | One | How a certificate is signed. Left out if KMIP has no name for it |
 | Extractable | 4.23 | Client | One | True unless the client says no. False when the backend would not give the key |
 | Fresh | 4.24 | Client | One | True unless the client says no. False once a *Get* has given the object |
+| Group Link | 4.35.7 of 3.0 | Client | Many | KMIP 3.0 only. The group is not looked for, and it gives nobody a permission. That of a user is given in its *Create User* |
 | Initial Date | 4.25 | Server | One | When the object was made |
 | Key Format Type | 4.26 | Server | One | *Raw* for a key the server made. The format an object was registered in; *Opaque* for an opaque object; for a certificate, the default of each version: *X.509* in 2.0 and 2.1, *Raw* in 3.0, and the same in its *Digest*. A search finds it by *X.509* |
 | Key Value Location | 4.27 | Client | Many | |
@@ -271,7 +273,7 @@ attribute".
 | Protection Level | 4.42 | Client | One | |
 | Protection Period | 4.43 | Client | One | |
 | Protection Storage Mask | 4.44 | Server | One | What the plugin says of itself for a key it keeps; *Software* for an object the catalogue keeps whole |
-| Quantum Safe | 4.45 | Client | One | |
+| Quantum Safe | 4.45 | Client | One | True only of an object that is, by the table of [decision 0086](decisions/0086-the-attributes-of-the-storage-profiles.md): AES and HMAC of 192 bits or more, ChaCha20. For any other, AES-128, RSA and the curves among them, true is *General Failure* |
 | Random Number Generator | 4.46 | Server in *Create*; client in *Register* | One | *Unspecified* for a key the server made: the backend cannot say what made it. A *Create* that asks for another is refused. For a registered object, what the client says, then or once with *Add Attribute* |
 | Revocation Reason | 4.47 | Server | One | The reason of the *Revoke*, with its message |
 | Rotate Automatic | 4.48 | Client | One | KMIP 2.1 and 3.0. True together with a *Rotate Interval* is *Feature Not Supported*: this server replaces no key by itself |
@@ -319,7 +321,7 @@ it once the object exists.
 
 | What a client may do | Attributes |
 |---|---|
-| Add, change and delete, at any time | Alternative Name, Comment, Contact Information, Cryptographic Parameters, Description, Key Value Location, Link, Name, Object Group, Protection Level, Protection Period, Quantum Safe, a vendor attribute; and Usage Limits, until some are used |
+| Add, change and delete, at any time | Alternative Name, Application Specific Information, Comment, Contact Information, Cryptographic Parameters, Description, Group Link, Key Value Location, Link, Name, Object Group, Protection Level, Protection Period, Quantum Safe, a vendor attribute; and Usage Limits, until some are used |
 | Add if the object has none, and change while the state allows | Activation Date (while Pre-Active), Deactivation Date (while Pre-Active or Active), Process Start Date and Protect Stop Date (until the date arrives) |
 | Add if the object has none, and change one way | Extractable (to false), Sensitive (to true) |
 | Add one more, and nothing after | NIST Key Type |
