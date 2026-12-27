@@ -1,0 +1,15 @@
+{
+  "state": "fits",
+  "by": {
+    "client": "operators",
+    "user": "vera"
+  },
+  "started_at": "2026-12-27T17:52:00Z",
+  "ended_at": "2026-12-27T17:52:03Z",
+  "lines": 48209,
+  "place": 48209,
+  "hash": "d8a5626c8ce76b076b6f507049223b0094131733f70d88bbf78b91436a769869",
+  "waiting": 0,
+  "has_key": false,
+  "why": null
+}

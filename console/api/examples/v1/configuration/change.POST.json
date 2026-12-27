@@ -1,0 +1,19 @@
+{
+  "applied": false,
+  "version": "r7-c0b1f4de52",
+  "not_writable": null,
+  "warnings": [],
+  "changes": [
+    {
+      "path": "limits.max_connections",
+      "how": "changed",
+      "takes_effect": "restart"
+    },
+    {
+      "path": "clients[3].users[1].password_hash",
+      "how": "changed",
+      "takes_effect": "read_again"
+    }
+  ],
+  "diff": "@@ -14 +14 @@\n-  max_connections: 512\n+  max_connections: 1024\n@@ -66 +66 @@\n-        password_hash: <secret>\n+        password_hash: <secret>\n"
+}

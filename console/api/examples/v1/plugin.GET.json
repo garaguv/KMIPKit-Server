@@ -1,0 +1,370 @@
+{
+  "name": "software",
+  "vendor": "KMIPKit",
+  "version": "0.1.0",
+  "contract": [
+    "0.3"
+  ],
+  "process": null,
+  "backend": {
+    "state": "ok",
+    "why": null
+  },
+  "calls": {
+    "running": 1,
+    "waiting": 0,
+    "at_once": 64,
+    "timeout_seconds": 30
+  },
+  "capabilities": {
+    "storage": "InReference",
+    "protection": [
+      "Software"
+    ],
+    "max_message_bytes": 16777216,
+    "labels": false,
+    "listing": "No",
+    "keeps": [],
+    "destroy": "Immediate",
+    "understands": [],
+    "supports": [
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "AES",
+        "lengths": [
+          128,
+          192,
+          256
+        ]
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "AES",
+        "lengths": [
+          128,
+          192,
+          256
+        ]
+      },
+      {
+        "call": "Crypt",
+        "class": "Symmetric",
+        "algorithm": "AES",
+        "lengths": [
+          128,
+          192,
+          256
+        ]
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "DES3",
+        "lengths": [
+          168
+        ]
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "DES3",
+        "lengths": [
+          168
+        ]
+      },
+      {
+        "call": "Crypt",
+        "class": "Symmetric",
+        "algorithm": "DES3",
+        "lengths": [
+          168
+        ]
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "ChaCha20",
+        "lengths": [
+          256
+        ]
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "ChaCha20",
+        "lengths": [
+          256
+        ]
+      },
+      {
+        "call": "Crypt",
+        "class": "Symmetric",
+        "algorithm": "ChaCha20",
+        "lengths": [
+          256
+        ]
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "ChaCha20Poly1305",
+        "lengths": [
+          256
+        ]
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "ChaCha20Poly1305",
+        "lengths": [
+          256
+        ]
+      },
+      {
+        "call": "Crypt",
+        "class": "Symmetric",
+        "algorithm": "ChaCha20Poly1305",
+        "lengths": [
+          256
+        ]
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA224",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA224",
+        "lengths": []
+      },
+      {
+        "call": "Mac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA224",
+        "lengths": []
+      },
+      {
+        "call": "VerifyMac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA224",
+        "lengths": []
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA256",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA256",
+        "lengths": []
+      },
+      {
+        "call": "Mac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA256",
+        "lengths": []
+      },
+      {
+        "call": "VerifyMac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA256",
+        "lengths": []
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA384",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA384",
+        "lengths": []
+      },
+      {
+        "call": "Mac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA384",
+        "lengths": []
+      },
+      {
+        "call": "VerifyMac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA384",
+        "lengths": []
+      },
+      {
+        "call": "CreateKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA512",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA512",
+        "lengths": []
+      },
+      {
+        "call": "Mac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA512",
+        "lengths": []
+      },
+      {
+        "call": "VerifyMac",
+        "class": "Symmetric",
+        "algorithm": "HMAC_SHA512",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Private",
+        "algorithm": "EC",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Private",
+        "algorithm": "DSA",
+        "lengths": []
+      },
+      {
+        "call": "CreateKeyPair",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": [
+          2048,
+          3072,
+          4096
+        ]
+      },
+      {
+        "call": "CreateKeyPair",
+        "class": "Private",
+        "algorithm": "EC",
+        "lengths": [
+          256,
+          384,
+          521
+        ]
+      },
+      {
+        "call": "Sign",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": []
+      },
+      {
+        "call": "Sign",
+        "class": "Private",
+        "algorithm": "EC",
+        "lengths": [
+          256,
+          384,
+          521
+        ]
+      },
+      {
+        "call": "Verify",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": []
+      },
+      {
+        "call": "Verify",
+        "class": "Private",
+        "algorithm": "EC",
+        "lengths": [
+          256,
+          384,
+          521
+        ]
+      },
+      {
+        "call": "Encapsulate",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": []
+      },
+      {
+        "call": "Encapsulate",
+        "class": "Private",
+        "algorithm": "EC",
+        "lengths": [
+          256,
+          384,
+          521
+        ]
+      },
+      {
+        "call": "Decapsulate",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": []
+      },
+      {
+        "call": "Decapsulate",
+        "class": "Private",
+        "algorithm": "EC",
+        "lengths": [
+          256,
+          384,
+          521
+        ]
+      },
+      {
+        "call": "Crypt",
+        "class": "Private",
+        "algorithm": "RSA",
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "SecretData",
+        "algorithm": null,
+        "lengths": []
+      },
+      {
+        "call": "ImportKey",
+        "class": "Opaque",
+        "algorithm": null,
+        "lengths": []
+      },
+      {
+        "call": "ExportKey",
+        "class": null,
+        "algorithm": null,
+        "lengths": []
+      },
+      {
+        "call": "Random",
+        "class": null,
+        "algorithm": null,
+        "lengths": []
+      },
+      {
+        "call": "RefreshRef",
+        "class": null,
+        "algorithm": null,
+        "lengths": []
+      }
+    ],
+    "loaded": []
+  }
+}

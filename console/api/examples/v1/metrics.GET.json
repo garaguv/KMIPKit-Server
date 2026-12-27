@@ -1,0 +1,890 @@
+{
+  "at": "2026-12-27T18:20:33Z",
+  "node": {
+    "id": "5f3a91c2",
+    "started_at": "2026-12-24T07:02:11Z"
+  },
+  "items": [
+    {
+      "name": "kmipkit_build_info",
+      "type": "gauge",
+      "help": "The versions of the server and of its plugin. Always 1.",
+      "samples": [
+        {
+          "labels": {
+            "version": "0.1.0",
+            "plugin": "software",
+            "plugin_version": "0.1.0"
+          },
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_can_serve",
+      "type": "gauge",
+      "help": "Whether the server can perform requests: 1 or 0.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_configuration_failing",
+      "type": "gauge",
+      "help": "Whether the configuration file could not be read again: 1 or 0.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_requests_total",
+      "type": "counter",
+      "help": "Items of requests answered, by their result: success or the Result Reason.",
+      "samples": [
+        {
+          "labels": {
+            "operation": "Create",
+            "result": "success"
+          },
+          "value": 1204
+        },
+        {
+          "labels": {
+            "operation": "Get",
+            "result": "success"
+          },
+          "value": 30211
+        },
+        {
+          "labels": {
+            "operation": "Get",
+            "result": "PermissionDenied"
+          },
+          "value": 3
+        },
+        {
+          "labels": {
+            "operation": "Get",
+            "result": "AuthenticationNotSuccessful"
+          },
+          "value": 1
+        },
+        {
+          "labels": {
+            "operation": "Sign",
+            "result": "success"
+          },
+          "value": 5120
+        },
+        {
+          "labels": {
+            "operation": "SignatureVerify",
+            "result": "success"
+          },
+          "value": 5098
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_request_duration_seconds",
+      "type": "histogram",
+      "help": "How long they took.",
+      "samples": [
+        {
+          "labels": {
+            "operation": "Create"
+          },
+          "buckets": [
+            {
+              "up_to": 0.0005,
+              "count": 0
+            },
+            {
+              "up_to": 0.001,
+              "count": 24
+            },
+            {
+              "up_to": 0.0025,
+              "count": 494
+            },
+            {
+              "up_to": 0.005,
+              "count": 999
+            },
+            {
+              "up_to": 0.01,
+              "count": 1144
+            },
+            {
+              "up_to": 0.025,
+              "count": 1192
+            },
+            {
+              "up_to": 0.05,
+              "count": 1200
+            },
+            {
+              "up_to": 0.1,
+              "count": 1203
+            },
+            {
+              "up_to": 0.25,
+              "count": 1204
+            },
+            {
+              "up_to": 0.5,
+              "count": 1204
+            },
+            {
+              "up_to": 1,
+              "count": 1204
+            },
+            {
+              "up_to": 2.5,
+              "count": 1204
+            },
+            {
+              "up_to": 5,
+              "count": 1204
+            },
+            {
+              "up_to": 10,
+              "count": 1204
+            },
+            {
+              "up_to": 30,
+              "count": 1204
+            },
+            {
+              "up_to": null,
+              "count": 1204
+            }
+          ],
+          "sum": 4.936,
+          "count": 1204
+        },
+        {
+          "labels": {
+            "operation": "Get"
+          },
+          "buckets": [
+            {
+              "up_to": 0.0005,
+              "count": 0
+            },
+            {
+              "up_to": 0.001,
+              "count": 604
+            },
+            {
+              "up_to": 0.0025,
+              "count": 12388
+            },
+            {
+              "up_to": 0.005,
+              "count": 25078
+            },
+            {
+              "up_to": 0.01,
+              "count": 28704
+            },
+            {
+              "up_to": 0.025,
+              "count": 29913
+            },
+            {
+              "up_to": 0.05,
+              "count": 30124
+            },
+            {
+              "up_to": 0.1,
+              "count": 30185
+            },
+            {
+              "up_to": 0.25,
+              "count": 30215
+            },
+            {
+              "up_to": 0.5,
+              "count": 30215
+            },
+            {
+              "up_to": 1,
+              "count": 30215
+            },
+            {
+              "up_to": 2.5,
+              "count": 30215
+            },
+            {
+              "up_to": 5,
+              "count": 30215
+            },
+            {
+              "up_to": 10,
+              "count": 30215
+            },
+            {
+              "up_to": 30,
+              "count": 30215
+            },
+            {
+              "up_to": null,
+              "count": 30215
+            }
+          ],
+          "sum": 69.495,
+          "count": 30215
+        },
+        {
+          "labels": {
+            "operation": "Sign"
+          },
+          "buckets": [
+            {
+              "up_to": 0.0005,
+              "count": 0
+            },
+            {
+              "up_to": 0.001,
+              "count": 102
+            },
+            {
+              "up_to": 0.0025,
+              "count": 2099
+            },
+            {
+              "up_to": 0.005,
+              "count": 4250
+            },
+            {
+              "up_to": 0.01,
+              "count": 4864
+            },
+            {
+              "up_to": 0.025,
+              "count": 5069
+            },
+            {
+              "up_to": 0.05,
+              "count": 5105
+            },
+            {
+              "up_to": 0.1,
+              "count": 5115
+            },
+            {
+              "up_to": 0.25,
+              "count": 5120
+            },
+            {
+              "up_to": 0.5,
+              "count": 5120
+            },
+            {
+              "up_to": 1,
+              "count": 5120
+            },
+            {
+              "up_to": 2.5,
+              "count": 5120
+            },
+            {
+              "up_to": 5,
+              "count": 5120
+            },
+            {
+              "up_to": 10,
+              "count": 5120
+            },
+            {
+              "up_to": 30,
+              "count": 5120
+            },
+            {
+              "up_to": null,
+              "count": 5120
+            }
+          ],
+          "sum": 31.744,
+          "count": 5120
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_connections_open",
+      "type": "gauge",
+      "help": "Connections open, those in their handshake among them.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 9
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_connections_limit",
+      "type": "gauge",
+      "help": "The most connections there may be open.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 256
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_connections_accepted_total",
+      "type": "counter",
+      "help": "Connections of a client that were let in.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1834
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_connections_refused_total",
+      "type": "counter",
+      "help": "Connections closed before any request, by why.",
+      "samples": [
+        {
+          "labels": {
+            "reason": "limit"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "reason": "handshake_limit"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "reason": "client_limit"
+          },
+          "value": 2
+        },
+        {
+          "labels": {
+            "reason": "tls"
+          },
+          "value": 14
+        },
+        {
+          "labels": {
+            "reason": "silent"
+          },
+          "value": 9120
+        },
+        {
+          "labels": {
+            "reason": "not_enrolled"
+          },
+          "value": 1
+        },
+        {
+          "labels": {
+            "reason": "denied"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "reason": "system"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_plugin_calls_total",
+      "type": "counter",
+      "help": "Calls to the plugin, by their result: success or the kind of error.",
+      "samples": [
+        {
+          "labels": {
+            "function": "health",
+            "result": "success"
+          },
+          "value": 60433
+        },
+        {
+          "labels": {
+            "function": "create_key",
+            "result": "success"
+          },
+          "value": 1204
+        },
+        {
+          "labels": {
+            "function": "export_key",
+            "result": "success"
+          },
+          "value": 30211
+        },
+        {
+          "labels": {
+            "function": "sign",
+            "result": "success"
+          },
+          "value": 5120
+        },
+        {
+          "labels": {
+            "function": "describe_key",
+            "result": "KeyNotFound"
+          },
+          "value": 2
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_plugin_call_duration_seconds",
+      "type": "histogram",
+      "help": "How long they took, without their wait for a turn.",
+      "samples": [
+        {
+          "labels": {
+            "function": "create_key"
+          },
+          "buckets": [
+            {
+              "up_to": 0.0005,
+              "count": 0
+            },
+            {
+              "up_to": 0.001,
+              "count": 24
+            },
+            {
+              "up_to": 0.0025,
+              "count": 494
+            },
+            {
+              "up_to": 0.005,
+              "count": 999
+            },
+            {
+              "up_to": 0.01,
+              "count": 1144
+            },
+            {
+              "up_to": 0.025,
+              "count": 1192
+            },
+            {
+              "up_to": 0.05,
+              "count": 1200
+            },
+            {
+              "up_to": 0.1,
+              "count": 1203
+            },
+            {
+              "up_to": 0.25,
+              "count": 1204
+            },
+            {
+              "up_to": 0.5,
+              "count": 1204
+            },
+            {
+              "up_to": 1,
+              "count": 1204
+            },
+            {
+              "up_to": 2.5,
+              "count": 1204
+            },
+            {
+              "up_to": 5,
+              "count": 1204
+            },
+            {
+              "up_to": 10,
+              "count": 1204
+            },
+            {
+              "up_to": 30,
+              "count": 1204
+            },
+            {
+              "up_to": null,
+              "count": 1204
+            }
+          ],
+          "sum": 1.445,
+          "count": 1204
+        },
+        {
+          "labels": {
+            "function": "export_key"
+          },
+          "buckets": [
+            {
+              "up_to": 0.0005,
+              "count": 0
+            },
+            {
+              "up_to": 0.001,
+              "count": 604
+            },
+            {
+              "up_to": 0.0025,
+              "count": 12387
+            },
+            {
+              "up_to": 0.005,
+              "count": 25075
+            },
+            {
+              "up_to": 0.01,
+              "count": 28700
+            },
+            {
+              "up_to": 0.025,
+              "count": 29909
+            },
+            {
+              "up_to": 0.05,
+              "count": 30120
+            },
+            {
+              "up_to": 0.1,
+              "count": 30181
+            },
+            {
+              "up_to": 0.25,
+              "count": 30211
+            },
+            {
+              "up_to": 0.5,
+              "count": 30211
+            },
+            {
+              "up_to": 1,
+              "count": 30211
+            },
+            {
+              "up_to": 2.5,
+              "count": 30211
+            },
+            {
+              "up_to": 5,
+              "count": 30211
+            },
+            {
+              "up_to": 10,
+              "count": 30211
+            },
+            {
+              "up_to": 30,
+              "count": 30211
+            },
+            {
+              "up_to": null,
+              "count": 30211
+            }
+          ],
+          "sum": 18.127,
+          "count": 30211
+        },
+        {
+          "labels": {
+            "function": "sign"
+          },
+          "buckets": [
+            {
+              "up_to": 0.0005,
+              "count": 0
+            },
+            {
+              "up_to": 0.001,
+              "count": 102
+            },
+            {
+              "up_to": 0.0025,
+              "count": 2099
+            },
+            {
+              "up_to": 0.005,
+              "count": 4250
+            },
+            {
+              "up_to": 0.01,
+              "count": 4864
+            },
+            {
+              "up_to": 0.025,
+              "count": 5069
+            },
+            {
+              "up_to": 0.05,
+              "count": 5105
+            },
+            {
+              "up_to": 0.1,
+              "count": 5115
+            },
+            {
+              "up_to": 0.25,
+              "count": 5120
+            },
+            {
+              "up_to": 0.5,
+              "count": 5120
+            },
+            {
+              "up_to": 1,
+              "count": 5120
+            },
+            {
+              "up_to": 2.5,
+              "count": 5120
+            },
+            {
+              "up_to": 5,
+              "count": 5120
+            },
+            {
+              "up_to": 10,
+              "count": 5120
+            },
+            {
+              "up_to": 30,
+              "count": 5120
+            },
+            {
+              "up_to": null,
+              "count": 5120
+            }
+          ],
+          "sum": 17.92,
+          "count": 5120
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_plugin_calls_running",
+      "type": "gauge",
+      "help": "Calls that are in the plugin.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_plugin_calls_waiting",
+      "type": "gauge",
+      "help": "Calls that wait for their turn.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_plugin_calls_limit",
+      "type": "gauge",
+      "help": "The most calls the plugin takes at once.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 64
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_plugin_calls_not_made_total",
+      "type": "counter",
+      "help": "Calls that failed before they reached the plugin, by why.",
+      "samples": [
+        {
+          "labels": {
+            "reason": "no_turn"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "reason": "down"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_backend_state",
+      "type": "gauge",
+      "help": "How the backend is: 1 in one of the four, and 0 in the others.",
+      "samples": [
+        {
+          "labels": {
+            "state": "ok"
+          },
+          "value": 1
+        },
+        {
+          "labels": {
+            "state": "degraded"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "state": "down"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "state": "settling"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_catalogue_up",
+      "type": "gauge",
+      "help": "Whether the catalogue answers: 1 or 0.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_journal_open",
+      "type": "gauge",
+      "help": "Operations open in the journal, those a request is at among them.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_journal_oldest_seconds",
+      "type": "gauge",
+      "help": "How long the oldest of them has been open. 0 if there is none.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 12.482
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_audit_waiting_lines",
+      "type": "gauge",
+      "help": "Lines of the audit trail not chained or, if it is sent out, not sent.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_audit_oldest_seconds",
+      "type": "gauge",
+      "help": "How long the oldest of them has waited. 0 if there is none.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 0.312
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_audit_failing",
+      "type": "gauge",
+      "help": "Whether the last try to chain and send the audit trail failed: 1 or 0.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_comparison_failing",
+      "type": "gauge",
+      "help": "Whether the last comparison with the backend did not get to its end: 1 or 0.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_comparison_age_seconds",
+      "type": "gauge",
+      "help": "How long ago the last comparison that got to its end did.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 40541.2
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_comparison_objects",
+      "type": "gauge",
+      "help": "Objects with a key in the backend, as it counted them.",
+      "samples": [
+        {
+          "labels": {},
+          "value": 1200
+        }
+      ]
+    },
+    {
+      "name": "kmipkit_comparison_differences",
+      "type": "gauge",
+      "help": "What the catalogue and the backend did not say alike, by kind.",
+      "samples": [
+        {
+          "labels": {
+            "kind": "gone"
+          },
+          "value": 1
+        },
+        {
+          "labels": {
+            "kind": "back"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "kind": "different"
+          },
+          "value": 0
+        },
+        {
+          "labels": {
+            "kind": "unknown"
+          },
+          "value": 0
+        }
+      ]
+    }
+  ]
+}

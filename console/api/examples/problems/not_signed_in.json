@@ -1,0 +1,10 @@
+{
+  "type": "about:blank",
+  "title": "Unauthorized",
+  "status": 401,
+  "code": "not_signed_in",
+  "detail": "nobody has signed in, or the session ended",
+  "product": {
+    "name": "KMIPKit-Server"
+  }
+}

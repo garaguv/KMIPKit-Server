@@ -1,0 +1,112 @@
+{
+  "items": [
+    {
+      "id": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
+      "object_type": "SymmetricKey",
+      "state": "Active",
+      "owner": "app",
+      "names": [
+        "payroll 2026"
+      ],
+      "algorithm": "AES",
+      "length": 256,
+      "initial_date": "2026-12-27T09:12:40+00:00",
+      "key_gone": false
+    },
+    {
+      "id": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13",
+      "object_type": "PrivateKey",
+      "state": "Active",
+      "owner": "app",
+      "names": [
+        "invoices 2026"
+      ],
+      "algorithm": "RSA",
+      "length": 3072,
+      "initial_date": "2026-12-20T16:03:05+00:00",
+      "key_gone": false
+    },
+    {
+      "id": "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3",
+      "object_type": "PublicKey",
+      "state": "Active",
+      "owner": "app",
+      "names": [
+        "invoices 2026 (public)"
+      ],
+      "algorithm": "RSA",
+      "length": 3072,
+      "initial_date": "2026-12-20T16:03:05+00:00",
+      "key_gone": false
+    },
+    {
+      "id": "e07a5b19-c28d-4d36-a6f1-83c05e9b7d24",
+      "object_type": "SymmetricKey",
+      "state": "PreActive",
+      "owner": "app",
+      "names": [
+        "payroll 2027"
+      ],
+      "algorithm": "AES",
+      "length": 256,
+      "initial_date": "2026-12-19T11:47:30+00:00",
+      "key_gone": false
+    },
+    {
+      "id": "2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
+      "object_type": "SymmetricKey",
+      "state": "Deactivated",
+      "owner": "reports",
+      "names": [
+        "archive 2024",
+        "archive"
+      ],
+      "algorithm": "AES",
+      "length": 256,
+      "initial_date": "2026-11-02T08:00:00+00:00",
+      "key_gone": true
+    },
+    {
+      "id": "b35f0c6d-e842-4719-9b0a-4cd7e1a2865f",
+      "object_type": "Certificate",
+      "state": "Active",
+      "owner": "reports",
+      "names": [
+        "CN=reports"
+      ],
+      "algorithm": "EC",
+      "length": 256,
+      "initial_date": "2026-10-15T10:21:09+00:00",
+      "key_gone": false
+    },
+    {
+      "id": "0d78a2e1-5f94-4b3c-a7d6-92eb3c610f58",
+      "object_type": "SecretData",
+      "state": "Compromised",
+      "owner": "reports",
+      "names": [],
+      "algorithm": null,
+      "length": null,
+      "initial_date": "2026-09-30T13:55:47+00:00",
+      "key_gone": false
+    },
+    {
+      "id": "f6c1937b-2ad0-48e5-b46f-e01d85ca3b79",
+      "object_type": "SymmetricKey",
+      "state": "Destroyed",
+      "owner": "old-backup",
+      "names": [
+        "tapes"
+      ],
+      "algorithm": "HMAC_SHA256",
+      "length": 256,
+      "initial_date": "2026-03-08T22:10:02+00:00",
+      "key_gone": false
+    }
+  ],
+  "next": null,
+  "found": {
+    "count": 8,
+    "or_more": false
+  }
+}

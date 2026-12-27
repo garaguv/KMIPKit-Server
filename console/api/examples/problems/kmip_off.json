@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "code": "kmip_off",
+  "detail": "the configuration does not let the console ask for operations of KMIP"
+}

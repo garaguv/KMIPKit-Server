@@ -1,0 +1,27 @@
+{
+  "client": "operators",
+  "operations": [
+    "Create",
+    "CreateKeyPair",
+    "Register",
+    "Locate",
+    "GetAttributes",
+    "Activate",
+    "Revoke",
+    "Destroy",
+    "Encrypt",
+    "Decrypt",
+    "Sign",
+    "SignatureVerify"
+  ],
+  "secret_material": false,
+  "defaults_are_set": false,
+  "limits": {
+    "request_bytes": 1048576,
+    "response_bytes": 16777216,
+    "items_of_a_search": 1000,
+    "attributes_of_a_search": 64,
+    "rsa_bits": 4096,
+    "random_bytes": 65536
+  }
+}

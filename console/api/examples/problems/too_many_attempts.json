@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Too Many Requests",
+  "status": 429,
+  "code": "too_many_attempts",
+  "detail": "too many wrong passwords: try again in 30 s"
+}
