@@ -29,9 +29,9 @@ Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
-| 2.0 | 86 | 35 | 51 |
-| 2.1 | 86 | 36 | 50 |
-| 3.0 | 95 | 47 | 48 |
+| 2.0 | 86 | 36 | 50 |
+| 2.1 | 86 | 37 | 49 |
+| 3.0 | 95 | 48 | 47 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -75,7 +75,6 @@ these that passed.
 | CS-BC-M-CHACHA20POLY1305-1-20 | As CS-BC-M-CHACHA20-1-20 |
 | OMOS-M-1-20 | It registers an opaque object: as BL-M-4-20 |
 | PKCS11-M-1-20 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
-| QS-M-2-20 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
 | SASED-M-2-20 | It registers a password: as BL-M-4-20 |
 | SASED-M-3-20 | It reads the password of SASED-M-2-20 |
 | SKFF-M-10-20 | As BL-M-1-20 |
@@ -89,8 +88,8 @@ these that passed.
 | SKLC-M-1-20 | It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 2.0, section 4.21), and here it has neither. In a pair it is the private key that has none (decision 0035) |
 | SKLC-M-2-20 | As SKLC-M-1-20 |
 | SKLC-M-3-20 | As SKLC-M-1-20 |
-| TL-M-2-20 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
-| TL-M-3-20 | It looks for the key of TL-M-2-20 by the same attribute |
+| TL-M-2-20 | As BL-M-1-20 |
+| TL-M-3-20 | As BL-M-1-20 |
 | AKLC-M-1-21 | As SKLC-M-1-21 |
 | AKLC-M-2-21 | As SKLC-M-1-21 |
 | AKLC-M-3-21 | As SKLC-M-1-21 |
@@ -125,7 +124,6 @@ these that passed.
 | CS-BC-M-CHACHA20POLY1305-1-21 | As CS-BC-M-CHACHA20-1-21 |
 | OMOS-M-1-21 | It registers an opaque object: as BL-M-4-21 |
 | PKCS11-M-1-21 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
-| QS-M-2-21 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
 | SASED-M-2-21 | It registers a password: as BL-M-4-21 |
 | SASED-M-3-21 | It reads the password of SASED-M-2-21 |
 | SKFF-M-10-21 | As BL-M-1-21 |
@@ -139,8 +137,8 @@ these that passed.
 | SKLC-M-1-21 | It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 2.1, section 4.21), and here it has neither. In a pair it is the private key that has none (decision 0035) |
 | SKLC-M-2-21 | As SKLC-M-1-21 |
 | SKLC-M-3-21 | As SKLC-M-1-21 |
-| TL-M-2-21 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
-| TL-M-3-21 | It looks for the key of TL-M-2-21 by the same attribute |
+| TL-M-2-21 | As BL-M-1-21 |
+| TL-M-3-21 | As BL-M-1-21 |
 | AKLC-M-1-30 | As SKLC-M-1-30 |
 | AKLC-M-2-30 | As SKLC-M-1-30 |
 | AKLC-M-3-30 | As SKLC-M-1-30 |
@@ -173,7 +171,6 @@ these that passed.
 | CS-BC-M-CHACHA20POLY1305-1-30 | As CS-BC-M-CHACHA20-1-30 |
 | OMOS-M-1-30 | It registers an opaque object: as BL-M-4-30 |
 | PKCS11-M-1-30 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 3.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
-| QS-M-2-30 | It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for |
 | SASED-M-2-30 | It registers a password: as BL-M-4-30 |
 | SASED-M-3-30 | It reads the password of SASED-M-2-30 |
 | SKFF-M-10-30 | As BL-M-1-30 |
@@ -187,8 +184,8 @@ these that passed.
 | SKLC-M-1-30 | It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 3.0, section 4.24), and here it has neither. In a pair it is the private key that has none (decision 0035) |
 | SKLC-M-2-30 | As SKLC-M-1-30 |
 | SKLC-M-3-30 | As SKLC-M-1-30 |
-| TL-M-2-30 | It creates a key with *Application Specific Information*, an attribute that the server does not keep yet |
-| TL-M-3-30 | It looks for the key of TL-M-2-30 by the same attribute |
+| TL-M-2-30 | As BL-M-1-30 |
+| TL-M-3-30 | As BL-M-1-30 |
 
 The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkcs11).
 
@@ -345,7 +342,7 @@ The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkc
 | Case | 2.0 | 2.1 | 3.0 |
 |---|:---:|:---:|:---:|
 | QS-M-1 | pass | pass | pass |
-| QS-M-2 | **fails** | **fails** | **fails** |
+| QS-M-2 | pass | pass | pass |
 
 **Storage Array with Self-Encrypting Drives Server**
 
@@ -379,10 +376,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 630 | 256 | 0 | 293 | 0 | 16 | 65 | 0 |
-| 2.1 TTLV/TLS | 630 | 274 | 0 | 303 | 0 | 16 | 37 | 0 |
-| 3.0 TTLV/TLS | 630 | 274 | 0 | 327 | 0 | 20 | 9 | 0 |
-| **Total** | 1890 | 804 | 0 | 923 | 0 | 52 | 111 | 0 |
+| 2.0 TTLV/TLS | 630 | 278 | 0 | 271 | 0 | 16 | 65 | 0 |
+| 2.1 TTLV/TLS | 630 | 296 | 0 | 281 | 0 | 16 | 37 | 0 |
+| 3.0 TTLV/TLS | 630 | 296 | 0 | 305 | 0 | 20 | 9 | 0 |
+| **Total** | 1890 | 870 | 0 | 857 | 0 | 52 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -406,8 +403,8 @@ says of each what it expected; run it to read it.
 | Get / a Deactivated key | 3.0 |
 | Locate / by Extractable | 2.0, 2.1, 3.0 |
 | Never Extractable / set by the server: Never Extractable after Create (AES-256) | 2.0, 2.1, 3.0 |
+| Policy: data encrypted again inside the server / in one batch, without giving the plaintext | 2.0, 2.1, 3.0 |
 | Profile Information / returned by Query Profiles | 2.0, 2.1, 3.0 |
-| Quantum Safe: AES-128 for 13 years is refused (QS-M-2) / Protection Level High, Protection Period 409968000 seconds, Quantum Safe true | 2.0, 2.1, 3.0 |
 | RSA Public Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
 | RSA-OAEP / Hashing Algorithm SHA-256 | 2.0, 2.1, 3.0 |
 | RSA-OAEP / Hashing Algorithm SHA-384 | 2.0, 2.1, 3.0 |
