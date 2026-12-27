@@ -1,0 +1,25 @@
+{
+  "product": {
+    "name": "KMIPKit-Server",
+    "version": "0.1.0",
+    "built_on": "It is built on KMIPKit-Server 0.1.0 (AGPL-3.0-only). Its source: https://github.com/garaguv/KMIPKit-Server"
+  },
+  "client": {
+    "name": "operators"
+  },
+  "user": {
+    "name": "vera"
+  },
+  "may": [
+    "look",
+    "change"
+  ],
+  "notices": [
+    "KMIPKit-Server is NOT FOR PRODUCTION: it has had no external audit, and it must not hold keys that protect anything real.",
+    "It does not cover: a stolen certificate, which is the client until the file denies it and is read again (no CRL and no OCSP is asked); and whoever administers this machine or its database, who can use or change what is in them."
+  ],
+  "ends_in": {
+    "idle_seconds": 900,
+    "longest_seconds": 27120
+  }
+}

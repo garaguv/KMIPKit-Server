@@ -1,0 +1,10 @@
+{
+  "items": [
+    {
+      "by": "issuer_and_serial_number",
+      "serial_number": "4c019a77d0",
+      "issuer_key_sha256": "653fba753b3fad364435c963e4e35833ecbe6dfbc8d9ccdb450e4ff04a294b8a"
+    }
+  ],
+  "may_be_rewritten": false
+}

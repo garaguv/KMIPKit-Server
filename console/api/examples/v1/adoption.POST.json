@@ -1,0 +1,19 @@
+{
+  "state": "running",
+  "by": {
+    "client": "operators",
+    "user": "vera"
+  },
+  "started_at": "2026-12-27T18:20:33Z",
+  "ended_at": null,
+  "asked": {
+    "owner": "app",
+    "state": "Active",
+    "keys": [],
+    "apply": false
+  },
+  "done": null,
+  "why": null,
+  "lines": [],
+  "lines_left_out": 0
+}

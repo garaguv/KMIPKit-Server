@@ -1,0 +1,99 @@
+{
+  "items": [
+    {
+      "name": "backup",
+      "certificate": {
+        "by": "certificate_sha256",
+        "sha256": "5f2a910c7e44b8d3196ae057c28b3df1049e63aa710bcd2586f41ed93857c06b"
+      },
+      "console": null,
+      "operations": [
+        "DiscoverVersions",
+        "Query"
+      ],
+      "process_with_keys": [],
+      "users": [],
+      "kmip_users": null,
+      "connections": 0
+    },
+    {
+      "name": "app",
+      "certificate": {
+        "by": "issuer_and_subject_of",
+        "subject": "CN=app, O=Example",
+        "subject_sha256": "0ed5efe2577efe9e8e9bab6e72e7d6762b57785175652da6ab5f20f486c0c259",
+        "issuer_key_sha256": "653fba753b3fad364435c963e4e35833ecbe6dfbc8d9ccdb450e4ff04a294b8a"
+      },
+      "console": null,
+      "operations": [
+        "DiscoverVersions",
+        "Query",
+        "Interop",
+        "Log"
+      ],
+      "process_with_keys": [
+        "Deactivated"
+      ],
+      "users": [],
+      "kmip_users": null,
+      "connections": 6
+    },
+    {
+      "name": "reports",
+      "certificate": {
+        "by": "issuer_and_serial_number",
+        "serial_number": "4c019a77e2",
+        "issuer_key_sha256": "653fba753b3fad364435c963e4e35833ecbe6dfbc8d9ccdb450e4ff04a294b8a"
+      },
+      "console": null,
+      "operations": [
+        "DiscoverVersions",
+        "Query",
+        "Get",
+        "GetAttributes",
+        "Locate",
+        "Destroy",
+        "CreateCredential",
+        "CreateGroup",
+        "CreateUser"
+      ],
+      "process_with_keys": [],
+      "users": [
+        {
+          "name": "ana"
+        }
+      ],
+      "kmip_users": {
+        "groups": [
+          {
+            "name": "readers",
+            "operations": [
+              "Get"
+            ]
+          }
+        ]
+      },
+      "connections": 2
+    },
+    {
+      "name": "operators",
+      "certificate": {
+        "by": "certificate_sha256",
+        "sha256": "b2db06dc38aa0314f6b426c1ea79f7d2763985d231bfb84ed22a90a5977a6e1a"
+      },
+      "console": "change",
+      "operations": [],
+      "process_with_keys": [],
+      "users": [
+        {
+          "name": "vera"
+        },
+        {
+          "name": "tomas"
+        }
+      ],
+      "kmip_users": null,
+      "connections": 1
+    }
+  ]
+}

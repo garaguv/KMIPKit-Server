@@ -1,0 +1,40 @@
+{
+  "at": "2026-12-27T18:20:33Z",
+  "node": {
+    "id": "5f3a91c2",
+    "started_at": "2026-12-24T07:02:11Z"
+  },
+  "can_serve": true,
+  "cannot_serve": [],
+  "degraded": [
+    {
+      "code": "configuration",
+      "text": "the configuration was not read again: /etc/kmipkit-server/server.yaml: clients[1].name: is missing"
+    },
+    {
+      "code": "keys",
+      "text": "the backend does not have 1 keys of the catalogue, and 0 are different"
+    }
+  ],
+  "backend": {
+    "state": "ok",
+    "why": null
+  },
+  "restored": null,
+  "comparison": {
+    "every_seconds": 86400,
+    "last": {
+      "ended_at": "2026-12-27T07:04:52Z",
+      "found": {
+        "objects": 1200,
+        "listed": null,
+        "gone": 1,
+        "back": 0,
+        "different": 0,
+        "unknown": 0,
+        "changing": 0
+      }
+    },
+    "failed": null
+  }
+}

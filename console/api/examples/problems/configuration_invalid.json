@@ -1,0 +1,13 @@
+{
+  "type": "about:blank",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "code": "configuration_invalid",
+  "detail": "the configuration is not valid, and nothing was changed",
+  "errors": [
+    {
+      "path": "limits.max_depth",
+      "why": "must be a whole number from 1 to 128"
+    }
+  ]
+}

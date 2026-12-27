@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "errors": [
+    {
+      "path": "clients[2].kmip_users.groups[0].operations",
+      "why": "a group may ask for nothing its client may not"
+    }
+  ],
+  "warnings": [
+    {
+      "path": null,
+      "why": "a certificate is denied by its fingerprint, and a client is enrolled by its subject. If it is a certificate of that client this may not stop a thief, who can give it another fingerprint: deny it by its serial number"
+    }
+  ],
+  "not_checked": [
+    "clients[4].issuer_and_subject_of"
+  ]
+}

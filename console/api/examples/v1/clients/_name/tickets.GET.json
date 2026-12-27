@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "user": "ana",
+      "certificate_sha256": "7f26104f77a7ce477546cd1ea99b6c99b5eb079e3ec9238583314eccea00440a",
+      "ends_at": "2026-12-27T18:41:07Z",
+      "requests_left": null
+    },
+    {
+      "user": "ana",
+      "certificate_sha256": "7f26104f77a7ce477546cd1ea99b6c99b5eb079e3ec9238583314eccea00440a",
+      "ends_at": "2026-12-27T19:05:00Z",
+      "requests_left": 12
+    }
+  ],
+  "next": null
+}
