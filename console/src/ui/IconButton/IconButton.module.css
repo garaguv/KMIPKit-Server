@@ -1,0 +1,34 @@
+.button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-medium);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  padding: 0;
+  transition: background-color var(--time-fast);
+}
+
+.button:hover {
+  background: var(--color-sunken);
+  color: var(--color-text);
+}
+
+.button:disabled {
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.medium {
+  block-size: var(--size-control);
+  inline-size: var(--size-control);
+}
+
+.small {
+  block-size: var(--size-control-small);
+  inline-size: var(--size-control-small);
+}

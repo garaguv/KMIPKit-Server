@@ -1,0 +1,88 @@
+import { useNavigate } from "react-router";
+import { expect, test } from "vitest";
+
+import { expectAccessible, render, screen, userEvent, where, within } from "#test";
+
+import { Button } from "../Button/Button";
+import { PageHeader } from "../PageHeader/PageHeader";
+import { AppShell, type NavItem } from "./AppShell";
+
+const items: NavItem[] = [
+  { label: "Overview", icon: "overview", to: "/" },
+  { label: "Objects", icon: "objects", to: "/objects" },
+];
+
+function Sample() {
+  const navigate = useNavigate();
+  return (
+    <AppShell
+      product="Example KMS"
+      items={items}
+      status={<p>Serving</p>}
+      account={<p>ana</p>}
+      foot={<p>1.0.0</p>}
+      notices={["Not for production.", "It has one maintainer."]}
+    >
+      <PageHeader title="A screen" />
+      <Button
+        label="Go"
+        onPress={() => {
+          void navigate("/objects");
+        }}
+      />
+    </AppShell>
+  );
+}
+
+test("it has its landmarks, and the screen that is shown is marked", async () => {
+  const { container } = render(<Sample />, { at: "/objects/12" });
+  expect(screen.getByRole("banner")).toHaveTextContent("Example KMS");
+  expect(screen.getByRole("complementary")).toHaveTextContent("Not for production.");
+  expect(screen.getByRole("main")).toHaveTextContent("A screen");
+  const nav = screen.getByRole("navigation", { name: "Screens" });
+  expect(within(nav).getByRole("link", { name: "Objects" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(within(nav).getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
+  await expectAccessible(container);
+});
+
+test("the notices of the server are a line that opens", async () => {
+  render(<Sample />);
+  const notices = screen.getByRole("complementary", { name: "Notices of the server" });
+  const [all] = within(notices).getAllByRole("group");
+  expect(all).not.toHaveAttribute("open");
+  await userEvent.click(within(notices).getByText("Not for production."));
+  expect(all).toHaveAttribute("open");
+  expect(within(notices).getByText("It has one maintainer.")).toBeVisible();
+});
+
+test("the first Tab is the link that skips to the content", async () => {
+  render(<Sample />);
+  await userEvent.tab();
+  expect(screen.getByRole("link", { name: "Skip to the content" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole("main")).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Go" })).toHaveFocus();
+});
+
+test("the focus goes to the heading when the route changes, and not when the page is loaded", async () => {
+  render(<Sample />);
+  expect(document.body).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Go" }));
+  expect(where()).toBe("/objects");
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("the menu of a phone has the navigation and who is here, and closes when a screen is chosen", async () => {
+  render(<Sample />);
+  await userEvent.click(screen.getByRole("button", { name: "Menu" }));
+  const drawer = screen.getByRole("dialog", { name: "Menu" });
+  expect(drawer).toHaveTextContent("ana");
+  await userEvent.click(within(drawer).getByRole("link", { name: "Objects" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(where()).toBe("/objects");
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});

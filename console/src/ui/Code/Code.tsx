@@ -1,0 +1,22 @@
+import styles from "./Code.module.css";
+
+export interface CodeProps {
+  /** Several lines, as they are, with a scroll of its own. It needs a `label`. */
+  block?: boolean | undefined;
+  /** What the block is, for a screen reader: "The configuration". */
+  label?: string | undefined;
+  children: string;
+}
+
+/** What is copied letter by letter: an identifier, a fingerprint, a value, the name of a setting. */
+export function Code({ block = false, label, children }: CodeProps) {
+  if (!block) return <code className={styles.inline}>{children}</code>;
+  return (
+    // It scrolls, so the keyboard has to reach it.
+    <div role="region" aria-label={label ?? "Text"} tabIndex={0} className={styles.block}>
+      <pre>
+        <code className={styles.code}>{children}</code>
+      </pre>
+    </div>
+  );
+}

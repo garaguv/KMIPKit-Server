@@ -1,0 +1,111 @@
+/*
+ * Every colour, size, space, radius, shadow and time of the console. `npm run check:tokens` fails a
+ * module that writes one of its own. A colour has its two values here, light and dark: `color-scheme`
+ * chooses, which is that of the system unless the switch of the theme says another.
+ *
+ * `tokens.test.ts` measures the contrast of the pairs that are read together.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the page to what floats over it. */
+  --color-page: light-dark(#f5f6f8, #14161a);
+  --color-surface: light-dark(#ffffff, #1b1e24);
+  --color-raised: light-dark(#ffffff, #23272f);
+  --color-sunken: light-dark(#eceef2, #272c35);
+  --color-backdrop: light-dark(#1b1f2780, #000000a6);
+
+  /* Text, and the lines between things. A control has a line that is seen by itself. */
+  --color-text: light-dark(#1b1f27, #e5e8ee);
+  --color-text-muted: light-dark(#565e6c, #a5adbb);
+  --color-line: light-dark(#d8dce3, #343a46);
+  --color-line-control: light-dark(#7f8795, #7b8596);
+
+  /* The one accent: what can be pressed, and where one is. */
+  --color-accent: light-dark(#2c56c4, #8fb0ff);
+  --color-accent-strong: light-dark(#21449f, #b3c9ff);
+  --color-accent-soft: light-dark(#e6ecfb, #22304f);
+  --color-on-accent: light-dark(#ffffff, #0d1a3a);
+  --color-focus: light-dark(#2c56c4, #8fb0ff);
+
+  /* The states, and only for states: the text and the icon, and the surface behind them. */
+  --color-success: light-dark(#1a6b40, #7fd3a2);
+  --color-success-soft: light-dark(#e3f3ea, #17301f);
+  --color-warning: light-dark(#7d4a00, #f0b866);
+  --color-warning-soft: light-dark(#fdf0db, #38290f);
+  --color-danger: light-dark(#b3261e, #ff9d94);
+  --color-danger-strong: light-dark(#8f1d17, #ffbdb7);
+  --color-danger-soft: light-dark(#fce8e6, #43201d);
+  --color-on-danger: light-dark(#ffffff, #3a0a06);
+  --color-info: light-dark(#0b5f72, #7ccbe0);
+  --color-info-soft: light-dark(#e0f1f5, #14323b);
+
+  /* Space. The names are those of the property `gap`. */
+  --space-tiny: 0.25rem;
+  --space-small: 0.5rem;
+  --space-medium: 0.75rem;
+  --space-large: 1rem;
+  --space-huge: 1.5rem;
+
+  /* Text. */
+  --font-text: system-ui, sans-serif;
+  --font-code: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+  --text-small: 0.75rem;
+  --text-medium: 0.875rem;
+  --text-large: 1rem;
+  --text-huge: 1.25rem;
+  --weight-normal: 400;
+  --weight-strong: 600;
+  --leading-tight: 1.25;
+  --leading-text: 1.45;
+
+  /* Sizes: a control of 32 px, a row of 36 px. */
+  --size-control: 2rem;
+  --size-control-small: 1.5rem;
+  --size-row: 2.25rem;
+  --size-bar: 3rem;
+  --size-icon: 1rem;
+  --size-icon-large: 1.5rem;
+  --size-mark: 1.125rem;
+  --size-nav: 13.5rem;
+  --size-nav-narrow: 3rem;
+  --size-column: 16rem;
+  --size-field: 24rem;
+  --size-dialog: 32rem;
+  --size-line: 68ch;
+  --size-page: 90rem;
+
+  /* Lines, corners and shadows. */
+  --line: 1px;
+  --line-strong: 2px;
+  --radius-small: 0.1875rem;
+  --radius-medium: 0.375rem;
+  --radius-round: 62.5rem;
+  --shadow-raised: 0 0.5rem 1.5rem light-dark(#1b1f2733, #00000080);
+
+  /* What is over what. A <dialog> is over all of it by itself. */
+  --layer-bar: 1;
+  --layer-toast: 2;
+  --layer-skip: 3;
+
+  /* How long a change takes. */
+  --time-fast: 120ms;
+  --time-spin: 900ms;
+  --time-pulse: 1600ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --time-fast: 0ms;
+    --time-spin: 0ms;
+    --time-pulse: 0ms;
+  }
+}

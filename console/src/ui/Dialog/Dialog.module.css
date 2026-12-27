@@ -1,0 +1,24 @@
+.inside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-large);
+  padding: var(--space-huge);
+  position: relative;
+}
+
+/* The title leaves room for the button that closes it. */
+.inside > :first-child {
+  padding-inline-end: var(--size-control);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+}
+
+.close {
+  inset-block-start: var(--space-large);
+  inset-inline-end: var(--space-large);
+  position: absolute;
+}

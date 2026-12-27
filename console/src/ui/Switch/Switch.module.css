@@ -1,0 +1,35 @@
+.switch {
+  appearance: none;
+  background: var(--color-surface);
+  block-size: var(--size-mark);
+  border: var(--line) solid var(--color-line-control);
+  border-radius: var(--radius-round);
+  display: grid;
+  inline-size: calc(2 * var(--size-mark));
+  padding: var(--line-strong);
+  transition: background-color var(--time-fast);
+}
+
+/* The knob: at the left when it is off, at the right when it is on. */
+.switch::before {
+  aspect-ratio: 1;
+  background: var(--color-line-control);
+  block-size: 100%;
+  border-radius: var(--radius-round);
+  content: "";
+  justify-self: start;
+}
+
+.switch:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.switch:checked::before {
+  background: var(--color-on-accent);
+  justify-self: end;
+}
+
+.switch:disabled {
+  opacity: 0.5;
+}

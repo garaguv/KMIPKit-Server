@@ -1,0 +1,10 @@
+.card {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-medium);
+  min-inline-size: 0;
+  padding: var(--space-large);
+}

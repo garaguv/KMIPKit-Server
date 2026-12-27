@@ -1,0 +1,17 @@
+.badge {
+  border-radius: var(--radius-small);
+  display: inline-block;
+  font-size: var(--text-small);
+  padding: 0 var(--space-tiny);
+  white-space: nowrap;
+}
+
+.neutral {
+  background: var(--color-sunken);
+  color: var(--color-text);
+}
+
+.accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
