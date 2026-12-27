@@ -38,17 +38,21 @@ For development and tests, `vite` answers `/api/v1/…` with these files.
 
 ## How it is checked
 
-Nothing in the repository does it yet. It was done with these packages of npm, on 2026-12-27:
+`npm run check:contract`, in `console/`, which `npm run check` and the CI run too. It refuses:
 
-| What | With |
-|---|---|
-| The document is valid OpenAPI 3.1 | `@seriousme/openapi-schema-validator` 2, and `redocly lint` of `@redocly/cli` 2 (`REDOCLY_TELEMETRY=off`, or it sends statistics) |
-| Each call has its example and each example its call, and it fits. Every object was closed for it, because a field with a misspelt name fits an open one | `ajv` 8 with JSON Schema 2020-12, and `ajv-formats` |
-| The table of the codes is the list of `Problem`; no two settings have one `id`; every sentence says it is one | A script |
-| The configuration of the example fits its description: kinds, limits, what is required, and no secret in sight | A script |
-| The description of KMIP names nothing that it lacks, and the attributes of the object of the example and the answer of the *Create* can be read with it | A script |
-| The types can be generated, and used with TypeScript in its strictest | `openapi-typescript` 7 and `tsc` |
-| The description has every setting `config.rs` takes, with its limits, and the defaults of "A complete example" of the page | A script |
+- A document that is not valid OpenAPI 3.1, or that names a schema it has not.
+- A call with no example, an example of no call, or one that does not fit. Every object is closed for it, because a field
+  with a misspelt name fits an open one.
+- A code of an error that is in the table of the head and not in `Problem`, or the other way round; a schema that nothing
+  uses; a text for a person that does not say it is a `Sentence`.
+- Two settings with one `id`; one that needs what is no setting, or whose `page` is not in `docs/`; a default out of its limits.
+- A configuration of the examples that its description does not take: the kind of each value, its limits, what is required,
+  and a secret in sight.
+- A description of KMIP that names what it lacks; the attributes of the object of the example and the answer of the *Create*,
+  if they cannot be read with it.
 
-The one that comes to stay has to do the same, and to fail when a document is broken on purpose: a field with another name, a
-hash in the place of a secret, a number out of its range.
+[`check-contract.test.ts`](../scripts/check-contract.test.ts) breaks the contract in each of these ways, and fails if one is
+not found. **When you add a rule, add how it is broken.**
+
+What nothing here checks is that the description has every setting that `config.rs` takes, with its limits and its defaults. That
+is of the server.
