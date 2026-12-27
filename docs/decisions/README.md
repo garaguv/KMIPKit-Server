@@ -68,3 +68,4 @@ record supersedes the old one and both stay.
 | [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
+| [0101](0101-the-api-of-the-console.md) | The API of the console | Accepted |
