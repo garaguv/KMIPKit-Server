@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Service Unavailable",
+  "status": 503,
+  "code": "catalogue_unavailable",
+  "detail": "the catalogue is not available, and what cannot be audited is refused: PostgreSQL: error connecting to server: Connection refused"
+}

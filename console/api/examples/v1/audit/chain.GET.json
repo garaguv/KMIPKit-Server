@@ -1,0 +1,13 @@
+{
+  "place": 48213,
+  "hash": "9a42b5bb459765696a7d3ec08796d0775c3021886279295d460495c5c5d8a66f",
+  "waiting": 1,
+  "has_key": false,
+  "sent": {
+    "to": "/etc/kmipkit-server/audit.jsonl",
+    "up_to": 48213
+  },
+  "failing": null,
+  "stops_the_server": false,
+  "refuse_after_seconds": 300
+}

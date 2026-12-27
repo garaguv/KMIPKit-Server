@@ -1,0 +1,4652 @@
+{
+  "version": "3.0",
+  "operations": [
+    {
+      "name": "Create",
+      "summary": "Create: asks the server to generate a new symmetric key or secret.",
+      "request": [
+        {
+          "tag": "ObjectType",
+          "values": [
+            {
+              "type": "Enumeration",
+              "of": "ObjectType"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Object Type: what to create."
+        },
+        {
+          "tag": "Attributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Attributes of the new object (algorithm, length, usage, name...)."
+        },
+        {
+          "tag": "ProtectionStorageMasks",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "ProtectionStorageMasks"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Protection Storage Masks: the acceptable ways of protecting the object in storage, any of which the server may use."
+        }
+      ],
+      "response": [
+        {
+          "tag": "ObjectType",
+          "values": [
+            {
+              "type": "Enumeration",
+              "of": "ObjectType"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Object Type of the object created."
+        },
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object created."
+        }
+      ]
+    },
+    {
+      "name": "CreateKeyPair",
+      "summary": "Create Key Pair: asks the server to generate a public and private key pair.",
+      "request": [
+        {
+          "tag": "CommonAttributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Common Attributes: for both keys."
+        },
+        {
+          "tag": "PrivateKeyAttributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Private Key Attributes."
+        },
+        {
+          "tag": "PublicKeyAttributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Public Key Attributes."
+        },
+        {
+          "tag": "CommonProtectionStorageMasks",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "ProtectionStorageMasks"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Common Protection Storage Masks: acceptable storage protections for both keys."
+        },
+        {
+          "tag": "PrivateProtectionStorageMasks",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "ProtectionStorageMasks"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Private Protection Storage Masks."
+        },
+        {
+          "tag": "PublicProtectionStorageMasks",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "ProtectionStorageMasks"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Public Protection Storage Masks."
+        },
+        {
+          "tag": "Seed",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": true,
+          "summary": "Seed to generate the keys from, for algorithms that allow it. KMIP 3.0."
+        }
+      ],
+      "response": [
+        {
+          "tag": "PrivateKeyUniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Private Key Unique Identifier of the new private key."
+        },
+        {
+          "tag": "PublicKeyUniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Public Key Unique Identifier of the new public key."
+        }
+      ]
+    },
+    {
+      "name": "Register",
+      "summary": "Register: stores on the server an object the client already has.",
+      "request": [
+        {
+          "tag": "ObjectType",
+          "values": [
+            {
+              "type": "Enumeration",
+              "of": "ObjectType"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Object Type of the object."
+        },
+        {
+          "tag": "Attributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Attributes to give the object."
+        },
+        {
+          "tag": null,
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@object"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "The object."
+        },
+        {
+          "tag": "ProtectionStorageMasks",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "ProtectionStorageMasks"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Protection Storage Masks: the acceptable ways of protecting the object in storage, any of which the server may use."
+        }
+      ],
+      "response": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object registered."
+        }
+      ]
+    },
+    {
+      "name": "Locate",
+      "summary": "Locate: finds the objects whose attributes match.",
+      "request": [
+        {
+          "tag": "MaximumItems",
+          "values": [
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Maximum Items: return at most this many identifiers."
+        },
+        {
+          "tag": "OffsetItems",
+          "values": [
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Offset Items: skip this many matches first."
+        },
+        {
+          "tag": "StorageStatusMask",
+          "values": [
+            {
+              "type": "Integer",
+              "of": "StorageStatusMask"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Storage Status Mask: search online objects, archived ones, destroyed ones or any combination (online only, if absent)."
+        },
+        {
+          "tag": "ObjectClassMask",
+          "values": [
+            {
+              "type": "Integer",
+              "of": "ObjectClassMask"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Object Class Mask: which classes of object to search (user objects only, if absent). KMIP 3.0."
+        },
+        {
+          "tag": "Attributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Attributes an object must have to match; all objects match if empty."
+        }
+      ],
+      "response": [
+        {
+          "tag": "LocatedItems",
+          "values": [
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Located Items: how many objects match in total, which may be more than those returned."
+        },
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": true,
+          "secret": false,
+          "summary": "Unique Identifier of each object found."
+        }
+      ]
+    },
+    {
+      "name": "GetAttributes",
+      "summary": "Get Attributes: returns attributes of an object.",
+      "request": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object whose attributes are wanted."
+        },
+        {
+          "tag": "AttributeReference",
+          "values": [
+            {
+              "type": "Enumeration",
+              "of": "@attribute"
+            },
+            {
+              "type": "Structure",
+              "of": "AttributeReference"
+            }
+          ],
+          "required": false,
+          "repeated": true,
+          "secret": false,
+          "summary": "Attribute Reference: the attributes wanted; all of them if empty."
+        }
+      ],
+      "response": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object."
+        },
+        {
+          "tag": "Attributes",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "@attributes"
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Attributes: those of the requested attributes that the object has."
+        }
+      ]
+    },
+    {
+      "name": "Activate",
+      "summary": "Activate: makes an object usable for cryptographic operations (state Active).",
+      "request": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object to activate."
+        }
+      ],
+      "response": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object."
+        }
+      ]
+    },
+    {
+      "name": "Revoke",
+      "summary": "Revoke: marks an object as deactivated or compromised.",
+      "request": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object to revoke."
+        },
+        {
+          "tag": "RevocationReason",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "RevocationReason"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Revocation Reason. Required in KMIP 2.x."
+        },
+        {
+          "tag": "CompromiseOccurrenceDate",
+          "values": [
+            {
+              "type": "DateTime",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Compromise Occurrence Date: when the key was compromised, if that is the reason and it is known; in seconds since the Unix epoch."
+        }
+      ],
+      "response": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object."
+        }
+      ]
+    },
+    {
+      "name": "Destroy",
+      "summary": "Destroy: asks the server to destroy the key material of an object.",
+      "request": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object to destroy."
+        }
+      ],
+      "response": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the object."
+        }
+      ]
+    },
+    {
+      "name": "Encrypt",
+      "summary": "Encrypt: encrypts data with a key the server holds.",
+      "request": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": true,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the key."
+        },
+        {
+          "tag": "CryptographicParameters",
+          "values": [
+            {
+              "type": "Structure",
+              "of": "CryptographicParameters"
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Cryptographic Parameters (mode, padding, hashing algorithm...); if absent, those of the key are used."
+        },
+        {
+          "tag": "Data",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "Data"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": true,
+          "summary": "Data to encrypt."
+        },
+        {
+          "tag": "IVCounterNonce",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "IV/Counter/Nonce, if the mode needs one and the server is not asked to generate it."
+        },
+        {
+          "tag": "CorrelationValue",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Correlation Value: continues the multi-part operation that returned this value."
+        },
+        {
+          "tag": "InitIndicator",
+          "values": [
+            {
+              "type": "Boolean",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Init Indicator: this is the first request of a multi-part operation."
+        },
+        {
+          "tag": "FinalIndicator",
+          "values": [
+            {
+              "type": "Boolean",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Final Indicator: this is the last request of a multi-part operation."
+        },
+        {
+          "tag": "AuthenticatedEncryptionAdditionalData",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Authenticated Encryption Additional Data: authenticated but not encrypted (AEAD modes)."
+        }
+      ],
+      "response": [
+        {
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "type": "Identifier",
+              "of": null
+            },
+            {
+              "type": "Reference",
+              "of": null
+            },
+            {
+              "type": "NameReference",
+              "of": null
+            },
+            {
+              "type": "Enumeration",
+              "of": "UniqueIdentifier"
+            },
+            {
+              "type": "Integer",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Unique Identifier of the key used. Absent if the request asked for an ephemeral result."
+        },
+        {
+          "tag": "Data",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": true,
+          "summary": "Data: the ciphertext."
+        },
+        {
+          "tag": "IVCounterNonce",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "IV/Counter/Nonce the server generated, if it was asked to."
+        },
+        {
+          "tag": "CorrelationValue",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Correlation Value: to give in the next request of a multi-part operation."
+        },
+        {
+          "tag": "AuthenticatedEncryptionTag",
+          "values": [
+            {
+              "type": "ByteString",
+              "of": null
+            }
+          ],
+          "required": false,
+          "repeated": false,
+          "secret": false,
+          "summary": "Authenticated Encryption Tag, needed to decrypt (AEAD modes)."
+        }
+      ]
+    }
+  ],
+  "attributes": [
+    {
+      "tag": "ActivationDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "pre_active",
+      "delete": false,
+      "summary": "Activation Date: when the object may begin to be used."
+    },
+    {
+      "tag": "AlternativeName",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "AlternativeName"
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Alternative Name."
+    },
+    {
+      "tag": "ApplicationSpecificInformation",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "ApplicationSpecificInformation"
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Application Specific Information."
+    },
+    {
+      "tag": "AlwaysSensitive",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Always Sensitive: whether Sensitive has always been true."
+    },
+    {
+      "tag": "CertificateLength",
+      "values": [
+        {
+          "type": "Integer",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Length, in bytes."
+    },
+    {
+      "tag": "CertificateType",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "CertificateType"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Type."
+    },
+    {
+      "tag": "CertifyCounter",
+      "values": [
+        {
+          "type": "LongInteger",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Counters: Certify Counter. KMIP 3.0."
+    },
+    {
+      "tag": "Comment",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Comment."
+    },
+    {
+      "tag": "CompromiseDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Compromise Date: when the object entered the compromised state."
+    },
+    {
+      "tag": "CompromiseOccurrenceDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Compromise Occurrence Date: when it was first believed compromised."
+    },
+    {
+      "tag": "ContactInformation",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Contact Information."
+    },
+    {
+      "tag": "CryptographicAlgorithm",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "CryptographicAlgorithm"
+        }
+      ],
+      "many": false,
+      "set_by": "request",
+      "change": "never",
+      "delete": false,
+      "summary": "Cryptographic Algorithm."
+    },
+    {
+      "tag": "CryptographicDomainParameters",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "CryptographicDomainParameters"
+        }
+      ],
+      "many": false,
+      "set_by": "request",
+      "change": "never",
+      "delete": false,
+      "summary": "Cryptographic Domain Parameters."
+    },
+    {
+      "tag": "CryptographicLength",
+      "values": [
+        {
+          "type": "Integer",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "request",
+      "change": "never",
+      "delete": false,
+      "summary": "Cryptographic Length, in bits."
+    },
+    {
+      "tag": "CryptographicParameters",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "CryptographicParameters"
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Cryptographic Parameters."
+    },
+    {
+      "tag": "CryptographicUsageMask",
+      "values": [
+        {
+          "type": "Integer",
+          "of": "CryptographicUsageMask"
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Cryptographic Usage Mask: what the object may be used for."
+    },
+    {
+      "tag": "DeactivationDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "in_use",
+      "delete": false,
+      "summary": "Deactivation Date."
+    },
+    {
+      "tag": "DeactivationReason",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "DeactivationReason"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Deactivation Reason. KMIP 3.0."
+    },
+    {
+      "tag": "Description",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Description."
+    },
+    {
+      "tag": "DecryptCounter",
+      "values": [
+        {
+          "type": "LongInteger",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Decrypt Counter. KMIP 3.0."
+    },
+    {
+      "tag": "DestroyDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Destroy Date."
+    },
+    {
+      "tag": "EncryptCounter",
+      "values": [
+        {
+          "type": "LongInteger",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Encrypt Counter. KMIP 3.0."
+    },
+    {
+      "tag": "Digest",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "Digest"
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Digest."
+    },
+    {
+      "tag": "DigitalSignatureAlgorithm",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "DigitalSignatureAlgorithm"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Digital Signature Algorithm."
+    },
+    {
+      "tag": "Extractable",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": false,
+      "summary": "Extractable: whether the key material may leave the server."
+    },
+    {
+      "tag": "Fresh",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Fresh: whether the key material has never been given to a client."
+    },
+    {
+      "tag": "GroupLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Group Link."
+    },
+    {
+      "tag": "InitialDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Initial Date: when the object was created or registered."
+    },
+    {
+      "tag": "KeyFormatType",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "KeyFormatType"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Key Format Type."
+    },
+    {
+      "tag": "KeyValueLocation",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "KeyValueLocation"
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Key Value Location."
+    },
+    {
+      "tag": "KeyValuePresent",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Key Value Present: whether the server holds the key material."
+    },
+    {
+      "tag": "LastChangeDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Last Change Date."
+    },
+    {
+      "tag": "LeaseTime",
+      "values": [
+        {
+          "type": "Interval",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Lease Time, in seconds."
+    },
+    {
+      "tag": "Name",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Name."
+    },
+    {
+      "tag": "NeverExtractable",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Never Extractable: whether Extractable has always been false."
+    },
+    {
+      "tag": "NISTKeyType",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "NISTKeyType"
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "NIST Key Type."
+    },
+    {
+      "tag": "ObjectClass",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "ObjectClass"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Object Class. KMIP 3.0."
+    },
+    {
+      "tag": "ObjectType",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "ObjectType"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Object Type."
+    },
+    {
+      "tag": "OpaqueDataType",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Opaque Data Type: the specification defines no values, only the extension range."
+    },
+    {
+      "tag": "OriginalCreationDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Original Creation Date."
+    },
+    {
+      "tag": "ProcessStartDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "in_use",
+      "delete": false,
+      "summary": "Process Start Date: when the key may begin to process (decrypt, unwrap) protected data."
+    },
+    {
+      "tag": "ProtectStopDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "in_use",
+      "delete": false,
+      "summary": "Protect Stop Date: when the key must stop protecting (encrypting, wrapping) data."
+    },
+    {
+      "tag": "ProtectionLevel",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "ProtectionLevel"
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Protection Level."
+    },
+    {
+      "tag": "ProtectionPeriod",
+      "values": [
+        {
+          "type": "Interval",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Protection Period, in seconds."
+    },
+    {
+      "tag": "ProtectionStorageMask",
+      "values": [
+        {
+          "type": "Integer",
+          "of": "ProtectionStorageMask"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Protection Storage Mask."
+    },
+    {
+      "tag": "QuantumSafe",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Quantum Safe."
+    },
+    {
+      "tag": "RandomNumberGenerator",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "RNGParameters"
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Random Number Generator: the generator that made the object."
+    },
+    {
+      "tag": "RevocationReason",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "RevocationReason"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Revocation Reason."
+    },
+    {
+      "tag": "RotateAutomatic",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Rotate Automatic. KMIP 2.1 and 3.0, like every rotate attribute."
+    },
+    {
+      "tag": "RotateDate",
+      "values": [
+        {
+          "type": "DateTime",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Rotate Date."
+    },
+    {
+      "tag": "RotateGeneration",
+      "values": [
+        {
+          "type": "Integer",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Rotate Generation."
+    },
+    {
+      "tag": "RotateInterval",
+      "values": [
+        {
+          "type": "Interval",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Rotate Interval, in seconds."
+    },
+    {
+      "tag": "RotateLatest",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Rotate Latest."
+    },
+    {
+      "tag": "RotateName",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Rotate Name."
+    },
+    {
+      "tag": "RotateOffset",
+      "values": [
+        {
+          "type": "Interval",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "never",
+      "delete": false,
+      "summary": "Rotate Offset, in seconds."
+    },
+    {
+      "tag": "Sensitive",
+      "values": [
+        {
+          "type": "Boolean",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": false,
+      "summary": "Sensitive: whether the key material must be wrapped when it leaves the server."
+    },
+    {
+      "tag": "ShortUniqueIdentifier",
+      "values": [
+        {
+          "type": "ByteString",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Short Unique Identifier."
+    },
+    {
+      "tag": "SignCounter",
+      "values": [
+        {
+          "type": "LongInteger",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Sign Counter. KMIP 3.0."
+    },
+    {
+      "tag": "SignatureVerifyCounter",
+      "values": [
+        {
+          "type": "LongInteger",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Signature Verify Counter. KMIP 3.0."
+    },
+    {
+      "tag": "State",
+      "values": [
+        {
+          "type": "Enumeration",
+          "of": "State"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "State."
+    },
+    {
+      "tag": "UniqueIdentifier",
+      "values": [
+        {
+          "type": "Identifier",
+          "of": null
+        },
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        },
+        {
+          "type": "Enumeration",
+          "of": "UniqueIdentifier"
+        },
+        {
+          "type": "Integer",
+          "of": null
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Unique Identifier."
+    },
+    {
+      "tag": "X_509CertificateIdentifier",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "X_509CertificateIdentifier"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "X.509 Certificate Identifier."
+    },
+    {
+      "tag": "X_509CertificateIssuer",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "X_509CertificateIssuer"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "X.509 Certificate Issuer."
+    },
+    {
+      "tag": "X_509CertificateSubject",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "X_509CertificateSubject"
+        }
+      ],
+      "many": false,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "X.509 Certificate Subject."
+    },
+    {
+      "tag": "UsageLimits",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "UsageLimits"
+        }
+      ],
+      "many": false,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Usage Limits."
+    },
+    {
+      "tag": "CertificateSubjectCN",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Attributes: Certificate Subject CN."
+    },
+    {
+      "tag": "CertificateSubjectO",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject O."
+    },
+    {
+      "tag": "CertificateSubjectOU",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject OU."
+    },
+    {
+      "tag": "CertificateSubjectEmail",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject Email."
+    },
+    {
+      "tag": "CertificateSubjectC",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject C."
+    },
+    {
+      "tag": "CertificateSubjectST",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject ST."
+    },
+    {
+      "tag": "CertificateSubjectL",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject L."
+    },
+    {
+      "tag": "CertificateSubjectUID",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject UID."
+    },
+    {
+      "tag": "CertificateSubjectSerialNumber",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject Serial Number."
+    },
+    {
+      "tag": "CertificateSubjectTitle",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject Title."
+    },
+    {
+      "tag": "CertificateSubjectDC",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject DC."
+    },
+    {
+      "tag": "CertificateSubjectDNQualifier",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Subject DN Qualifier."
+    },
+    {
+      "tag": "CertificateIssuerCN",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Attributes: Certificate Issuer CN."
+    },
+    {
+      "tag": "CertificateIssuerO",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer O."
+    },
+    {
+      "tag": "CertificateIssuerOU",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer OU."
+    },
+    {
+      "tag": "CertificateIssuerEmail",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer Email."
+    },
+    {
+      "tag": "CertificateIssuerC",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer C."
+    },
+    {
+      "tag": "CertificateIssuerST",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer ST."
+    },
+    {
+      "tag": "CertificateIssuerL",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer L."
+    },
+    {
+      "tag": "CertificateIssuerUID",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer UID."
+    },
+    {
+      "tag": "CertificateIssuerSerialNumber",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer Serial Number."
+    },
+    {
+      "tag": "CertificateIssuerTitle",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer Title."
+    },
+    {
+      "tag": "CertificateIssuerDC",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer DC."
+    },
+    {
+      "tag": "CertificateIssuerDNQualifier",
+      "values": [
+        {
+          "type": "TextString",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "server",
+      "change": "never",
+      "delete": false,
+      "summary": "Certificate Issuer DN Qualifier."
+    },
+    {
+      "tag": "Attribute",
+      "values": [
+        {
+          "type": "Structure",
+          "of": "VendorAttribute"
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "A vendor attribute: any Vendor Identification but y, which is the server's."
+    },
+    {
+      "tag": "CertificateLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Links: Certificate Link. KMIP 3.0, like every link below."
+    },
+    {
+      "tag": "PublicKeyLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Public Key Link."
+    },
+    {
+      "tag": "PrivateKeyLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Private Key Link."
+    },
+    {
+      "tag": "DerivedObjectLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Derived Object Link."
+    },
+    {
+      "tag": "ReplacementObjectLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Replacement Object Link."
+    },
+    {
+      "tag": "ReplacedObjectLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Replaced Object Link."
+    },
+    {
+      "tag": "ParentLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Parent Link."
+    },
+    {
+      "tag": "ChildLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Child Link."
+    },
+    {
+      "tag": "PreviousLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Previous Link."
+    },
+    {
+      "tag": "NextLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Next Link."
+    },
+    {
+      "tag": "PKCS_12CertificateLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "PKCS#12 Certificate Link."
+    },
+    {
+      "tag": "PKCS_12PasswordLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "PKCS#12 Password Link."
+    },
+    {
+      "tag": "WrappingKeyLink",
+      "values": [
+        {
+          "type": "Reference",
+          "of": null
+        },
+        {
+          "type": "NameReference",
+          "of": null
+        }
+      ],
+      "many": true,
+      "set_by": "client",
+      "change": "always",
+      "delete": true,
+      "summary": "Wrapping Key Link."
+    }
+  ],
+  "objects": [
+    {
+      "object_type": "Certificate",
+      "tag": "Certificate",
+      "structure": "Certificate"
+    },
+    {
+      "object_type": "SymmetricKey",
+      "tag": "SymmetricKey",
+      "structure": "SymmetricKey"
+    },
+    {
+      "object_type": "PublicKey",
+      "tag": "PublicKey",
+      "structure": "PublicKey"
+    },
+    {
+      "object_type": "PrivateKey",
+      "tag": "PrivateKey",
+      "structure": "PrivateKey"
+    },
+    {
+      "object_type": "SecretData",
+      "tag": "SecretData",
+      "structure": "SecretData"
+    },
+    {
+      "object_type": "OpaqueObject",
+      "tag": "OpaqueObject",
+      "structure": "OpaqueObject"
+    }
+  ],
+  "structures": {
+    "AlternativeName": [
+      {
+        "tag": "AlternativeNameValue",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Alternative Name Value."
+      },
+      {
+        "tag": "AlternativeNameType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "AlternativeNameType"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Alternative Name Type."
+      }
+    ],
+    "ApplicationSpecificInformation": [
+      {
+        "tag": "ApplicationNamespace",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Application Namespace."
+      },
+      {
+        "tag": "ApplicationData",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Application Data; if absent in a request, the server generates it."
+      }
+    ],
+    "AttributeReference": [
+      {
+        "tag": "VendorIdentification",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "AttributeName",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "Certificate": [
+      {
+        "tag": "CertificateType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "CertificateType"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Certificate Type."
+      },
+      {
+        "tag": "CertificateValue",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Certificate Value: the certificate, in the encoding of its type (DER for X.509)."
+      }
+    ],
+    "CryptographicDomainParameters": [
+      {
+        "tag": "Qlength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Qlength: the bit length of Q, for DSA and DH."
+      },
+      {
+        "tag": "RecommendedCurve",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "RecommendedCurve"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Recommended Curve, for elliptic curve keys."
+      }
+    ],
+    "CryptographicParameters": [
+      {
+        "tag": "BlockCipherMode",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "BlockCipherMode"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Block Cipher Mode."
+      },
+      {
+        "tag": "PaddingMethod",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "PaddingMethod"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Padding Method."
+      },
+      {
+        "tag": "HashingAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "HashingAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Hashing Algorithm."
+      },
+      {
+        "tag": "KeyRoleType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "KeyRoleType"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Key Role Type."
+      },
+      {
+        "tag": "DigitalSignatureAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "DigitalSignatureAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Digital Signature Algorithm."
+      },
+      {
+        "tag": "CryptographicAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "CryptographicAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Cryptographic Algorithm."
+      },
+      {
+        "tag": "RandomIV",
+        "values": [
+          {
+            "type": "Boolean",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Random IV: whether the server generates the IV."
+      },
+      {
+        "tag": "IVLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "IV Length, in bits (96 for GCM)."
+      },
+      {
+        "tag": "TagLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Tag Length, in bytes, for authenticated encryption."
+      },
+      {
+        "tag": "FixedFieldLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Fixed Field Length, in bits."
+      },
+      {
+        "tag": "InvocationFieldLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Invocation Field Length, in bits."
+      },
+      {
+        "tag": "CounterLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Counter Length, in bits."
+      },
+      {
+        "tag": "InitialCounterValue",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Initial Counter Value."
+      },
+      {
+        "tag": "SaltLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Salt Length, in bytes."
+      },
+      {
+        "tag": "MaskGenerator",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "MaskGenerator"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Mask Generator; MGF1 if absent."
+      },
+      {
+        "tag": "MaskGeneratorHashingAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "HashingAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Mask Generator Hashing Algorithm; SHA-1 if absent."
+      },
+      {
+        "tag": "PSource",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "P Source: the encoding input P of OAEP."
+      },
+      {
+        "tag": "TrailerField",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Trailer Field of PSS."
+      },
+      {
+        "tag": "KEMAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "KEMAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "KEM Algorithm. KMIP 3.0."
+      },
+      {
+        "tag": "Deterministic",
+        "values": [
+          {
+            "type": "Boolean",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Deterministic. KMIP 3.0."
+      },
+      {
+        "tag": "ContextString",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Context String. KMIP 3.0."
+      },
+      {
+        "tag": "InputKeyMaterial",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": "Input Key Material. KMIP 3.0."
+      },
+      {
+        "tag": "Internal",
+        "values": [
+          {
+            "type": "Boolean",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Internal. KMIP 3.0."
+      },
+      {
+        "tag": "ExternalMu",
+        "values": [
+          {
+            "type": "Boolean",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "External Mu, for ML-DSA. KMIP 3.0."
+      },
+      {
+        "tag": "Random",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": "Random. KMIP 3.0."
+      }
+    ],
+    "DeactivationReason": [
+      {
+        "tag": "DeactivationReasonCode",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "DeactivationReasonCode"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Deactivation Reason Code."
+      },
+      {
+        "tag": "DeactivationMessage",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Deactivation Message."
+      }
+    ],
+    "Digest": [
+      {
+        "tag": "HashingAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "HashingAlgorithm"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Hashing Algorithm."
+      },
+      {
+        "tag": "DigestValue",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Digest Value: present if the server has the key material."
+      },
+      {
+        "tag": "KeyFormatType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "KeyFormatType"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Key Format Type: the format that was hashed, for keys and secret data."
+      }
+    ],
+    "KeyBlock": [
+      {
+        "tag": "KeyFormatType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "KeyFormatType"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "KeyCompressionType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "KeyCompressionType"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "KeyValue",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyValue"
+          },
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "CryptographicAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "CryptographicAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "CryptographicLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "KeyWrappingData",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyWrappingData"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "KeyInformation": [
+      {
+        "tag": "UniqueIdentifier",
+        "values": [
+          {
+            "type": "Identifier",
+            "of": null
+          },
+          {
+            "type": "Reference",
+            "of": null
+          },
+          {
+            "type": "NameReference",
+            "of": null
+          },
+          {
+            "type": "Enumeration",
+            "of": "UniqueIdentifier"
+          },
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "CryptographicParameters",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "CryptographicParameters"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "KeyValue": [
+      {
+        "tag": "KeyMaterial",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentSymmetricKey"
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentDSAPrivateKey"
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentDSAPublicKey"
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentRSAPrivateKey"
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentRSAPublicKey"
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentECPrivateKey"
+          },
+          {
+            "type": "Structure",
+            "of": "TransparentECPublicKey"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      },
+      {
+        "tag": "Attributes",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "@attributes"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "KeyValueLocation": [
+      {
+        "tag": "KeyValueLocationValue",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Key Value Location Value."
+      },
+      {
+        "tag": "KeyValueLocationType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "KeyValueLocationType"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Key Value Location Type."
+      }
+    ],
+    "KeyWrappingData": [
+      {
+        "tag": "WrappingMethod",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "WrappingMethod"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "EncryptionKeyInformation",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyInformation"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "MACSignatureKeyInformation",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyInformation"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "MACSignature",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "IVCounterNonce",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "EncodingOption",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "EncodingOption"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "OpaqueObject": [
+      {
+        "tag": "OpaqueDataType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Opaque Data Type: the specification defines no values, only the extension range."
+      },
+      {
+        "tag": "OpaqueDataValue",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": true,
+        "summary": "Opaque Data Value."
+      }
+    ],
+    "PrivateKey": [
+      {
+        "tag": "KeyBlock",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyBlock"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "ProtectionStorageMasks": [
+      {
+        "tag": "ProtectionStorageMask",
+        "values": [
+          {
+            "type": "Integer",
+            "of": "ProtectionStorageMask"
+          }
+        ],
+        "required": false,
+        "repeated": true,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "PublicKey": [
+      {
+        "tag": "KeyBlock",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyBlock"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "RNGParameters": [
+      {
+        "tag": "RNGAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "RNGAlgorithm"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "RNG Algorithm."
+      },
+      {
+        "tag": "CryptographicAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "CryptographicAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Cryptographic Algorithm."
+      },
+      {
+        "tag": "CryptographicLength",
+        "values": [
+          {
+            "type": "Integer",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Cryptographic Length."
+      },
+      {
+        "tag": "HashingAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "HashingAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Hashing Algorithm."
+      },
+      {
+        "tag": "DRBGAlgorithm",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "DRBGAlgorithm"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "DRBG Algorithm."
+      },
+      {
+        "tag": "RecommendedCurve",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "RecommendedCurve"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Recommended Curve."
+      },
+      {
+        "tag": "FIPS186Variation",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "FIPS186Variation"
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "FIPS186 Variation."
+      },
+      {
+        "tag": "PredictionResistance",
+        "values": [
+          {
+            "type": "Boolean",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Prediction Resistance."
+      }
+    ],
+    "RevocationReason": [
+      {
+        "tag": "RevocationReasonCode",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "RevocationReasonCode"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Revocation Reason Code."
+      },
+      {
+        "tag": "RevocationMessage",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Revocation Message."
+      }
+    ],
+    "SecretData": [
+      {
+        "tag": "SecretDataType",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "SecretDataType"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "KeyBlock",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyBlock"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "SymmetricKey": [
+      {
+        "tag": "KeyBlock",
+        "values": [
+          {
+            "type": "Structure",
+            "of": "KeyBlock"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "TransparentDSAPrivateKey": [
+      {
+        "tag": "P",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "Q",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "G",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "X",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      }
+    ],
+    "TransparentDSAPublicKey": [
+      {
+        "tag": "P",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "Q",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "G",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "Y",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "TransparentECPrivateKey": [
+      {
+        "tag": "RecommendedCurve",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "RecommendedCurve"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "D",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      }
+    ],
+    "TransparentECPublicKey": [
+      {
+        "tag": "RecommendedCurve",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "RecommendedCurve"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "QString",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "TransparentRSAPrivateKey": [
+      {
+        "tag": "Modulus",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "PrivateExponent",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      },
+      {
+        "tag": "PublicExponent",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "P",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      },
+      {
+        "tag": "Q",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      },
+      {
+        "tag": "PrimeExponentP",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      },
+      {
+        "tag": "PrimeExponentQ",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      },
+      {
+        "tag": "CRTCoefficient",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      }
+    ],
+    "TransparentRSAPublicKey": [
+      {
+        "tag": "Modulus",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "PublicExponent",
+        "values": [
+          {
+            "type": "BigInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "TransparentSymmetricKey": [
+      {
+        "tag": "Key",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": true,
+        "summary": null
+      }
+    ],
+    "UsageLimits": [
+      {
+        "tag": "UsageLimitsTotal",
+        "values": [
+          {
+            "type": "LongInteger",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Usage Limits Total: the limit for the whole life of the object."
+      },
+      {
+        "tag": "UsageLimitsCount",
+        "values": [
+          {
+            "type": "LongInteger",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": "Usage Limits Count: what remains of it."
+      },
+      {
+        "tag": "UsageLimitsUnit",
+        "values": [
+          {
+            "type": "Enumeration",
+            "of": "UsageLimitsUnit"
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Usage Limits Unit."
+      }
+    ],
+    "VendorAttribute": [
+      {
+        "tag": "VendorIdentification",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "AttributeName",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      },
+      {
+        "tag": "AttributeValue",
+        "values": [
+          {
+            "type": "TextString",
+            "of": null
+          },
+          {
+            "type": "Integer",
+            "of": null
+          },
+          {
+            "type": "LongInteger",
+            "of": null
+          },
+          {
+            "type": "BigInteger",
+            "of": null
+          },
+          {
+            "type": "Enumeration",
+            "of": null
+          },
+          {
+            "type": "Boolean",
+            "of": null
+          },
+          {
+            "type": "ByteString",
+            "of": null
+          },
+          {
+            "type": "DateTime",
+            "of": null
+          },
+          {
+            "type": "Interval",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": false,
+        "secret": false,
+        "summary": null
+      }
+    ],
+    "X_509CertificateIdentifier": [
+      {
+        "tag": "IssuerDistinguishedName",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Issuer Distinguished Name."
+      },
+      {
+        "tag": "CertificateSerialNumber",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Certificate Serial Number."
+      }
+    ],
+    "X_509CertificateIssuer": [
+      {
+        "tag": "IssuerDistinguishedName",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Issuer Distinguished Name."
+      },
+      {
+        "tag": "IssuerAlternativeName",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": true,
+        "secret": false,
+        "summary": "Issuer Alternative Name, any number of them."
+      }
+    ],
+    "X_509CertificateSubject": [
+      {
+        "tag": "SubjectDistinguishedName",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": true,
+        "repeated": false,
+        "secret": false,
+        "summary": "Subject Distinguished Name; may be empty."
+      },
+      {
+        "tag": "SubjectAlternativeName",
+        "values": [
+          {
+            "type": "ByteString",
+            "of": null
+          }
+        ],
+        "required": false,
+        "repeated": true,
+        "secret": false,
+        "summary": "Subject Alternative Name, any number of them."
+      }
+    ]
+  },
+  "enumerations": {
+    "AlternativeNameType": [
+      "UninterpretedTextString",
+      "URI",
+      "ObjectSerialNumber",
+      "EmailAddress",
+      "DNSName",
+      "X_500DistinguishedName",
+      "IPAddress"
+    ],
+    "BlockCipherMode": [
+      "CBC",
+      "ECB",
+      "PCBC",
+      "CFB",
+      "OFB",
+      "CTR",
+      "CMAC",
+      "CCM",
+      "GCM",
+      "CBC_MAC",
+      "XTS",
+      "AESKeyWrapPadding",
+      "NISTKeyWrap",
+      "X9_102AESKW",
+      "X9_102TDKW",
+      "X9_102AKW1",
+      "X9_102AKW2",
+      "AEAD"
+    ],
+    "CertificateType": [
+      "X_509",
+      "PGP"
+    ],
+    "CryptographicAlgorithm": [
+      "DES",
+      "DES3",
+      "AES",
+      "RSA",
+      "DSA",
+      "ECDSA",
+      "HMAC_SHA1",
+      "HMAC_SHA224",
+      "HMAC_SHA256",
+      "HMAC_SHA384",
+      "HMAC_SHA512",
+      "HMAC_MD5",
+      "DH",
+      "ECDH",
+      "ECMQV",
+      "Blowfish",
+      "Camellia",
+      "CAST5",
+      "IDEA",
+      "MARS",
+      "RC2",
+      "RC4",
+      "RC5",
+      "SKIPJACK",
+      "Twofish",
+      "EC",
+      "OneTimePad",
+      "ChaCha20",
+      "Poly1305",
+      "ChaCha20Poly1305",
+      "SHA3_224",
+      "SHA3_256",
+      "SHA3_384",
+      "SHA3_512",
+      "HMAC_SHA3_224",
+      "HMAC_SHA3_256",
+      "HMAC_SHA3_384",
+      "HMAC_SHA3_512",
+      "SHAKE_128",
+      "SHAKE_256",
+      "ARIA",
+      "SEED",
+      "SM2",
+      "SM3",
+      "SM4",
+      "GOSTR34_10_2012",
+      "GOSTR34_11_2012",
+      "GOSTR34_13_2015",
+      "GOST28147_89",
+      "XMSS",
+      "SPHINCS_256",
+      "McEliece",
+      "McEliece_6960119",
+      "McEliece_8192128",
+      "Ed25519",
+      "Ed448",
+      "ML_KEM_512",
+      "ML_KEM_768",
+      "ML_KEM_1024",
+      "ML_DSA_44",
+      "ML_DSA_65",
+      "ML_DSA_87",
+      "SLH_DSA_SHA2_128s",
+      "SLH_DSA_SHA2_128f",
+      "SLH_DSA_SHA2_192s",
+      "SLH_DSA_SHA2_192f",
+      "SLH_DSA_SHA2_256s",
+      "SLH_DSA_SHA2_256f",
+      "SLH_DSA_SHAKE_128s",
+      "SLH_DSA_SHAKE_128f",
+      "SLH_DSA_SHAKE_192s",
+      "SLH_DSA_SHAKE_192f",
+      "SLH_DSA_SHAKE_256s",
+      "SLH_DSA_SHAKE_256f",
+      "Hash_SLH_DSA_SHA2_128sWith_SHA256",
+      "Hash_SLH_DSA_SHA2_128fWith_SHA256",
+      "Hash_SLH_DSA_SHA2_192sWith_SHA512",
+      "Hash_SLH_DSA_SHA2_192fWith_SHA512",
+      "Hash_SLH_DSA_SHA2_256sWith_SHA512",
+      "Hash_SLH_DSA_SHA2_256fWith_SHA512",
+      "Hash_SLH_DSA_SHAKE_128sWith_SHAKE128",
+      "Hash_SLH_DSA_SHAKE_128fWith_SHAKE128",
+      "Hash_SLH_DSA_SHAKE_192sWith_SHAKE256",
+      "Hash_SLH_DSA_SHAKE_192fWith_SHAKE256",
+      "Hash_SLH_DSA_SHAKE_256sWith_SHAKE256",
+      "Hash_SLH_DSA_SHAKE_256fWith_SHAKE256",
+      "Hash_ML_DSA_44With_SHA512",
+      "Hash_ML_DSA_65With_SHA512",
+      "Hash_ML_DSA_87With_SHA512",
+      "X25519",
+      "X448",
+      "X25519MLKEM768",
+      "SECP256R1MLKEM768"
+    ],
+    "DRBGAlgorithm": [
+      "Unspecified",
+      "Dual_EC",
+      "Hash",
+      "HMAC",
+      "CTR"
+    ],
+    "Data": [
+      "Decrypt",
+      "Encrypt",
+      "Hash",
+      "MACMACData",
+      "RNGRetrieve",
+      "SignSignatureData",
+      "SignatureVerify",
+      "Encapsulate",
+      "Decapsulate"
+    ],
+    "DeactivationReasonCode": [
+      "Unspecified",
+      "DeactivationDate",
+      "ProtectStopDate",
+      "UsageLimit"
+    ],
+    "DigitalSignatureAlgorithm": [
+      "MD2WithRSAEncryption",
+      "MD5WithRSAEncryption",
+      "SHA_1WithRSAEncryption",
+      "SHA_224WithRSAEncryption",
+      "SHA_256WithRSAEncryption",
+      "SHA_384WithRSAEncryption",
+      "SHA_512WithRSAEncryption",
+      "RSASSA_PSS",
+      "DSAWithSHA_1",
+      "DSAWithSHA224",
+      "DSAWithSHA256",
+      "ECDSAWithSHA_1",
+      "ECDSAWithSHA224",
+      "ECDSAWithSHA256",
+      "ECDSAWithSHA384",
+      "ECDSAWithSHA512",
+      "SHA3_256WithRSAEncryption",
+      "SHA3_384WithRSAEncryption",
+      "SHA3_512WithRSAEncryption"
+    ],
+    "EncodingOption": [
+      "NoEncoding",
+      "TTLVEncoding"
+    ],
+    "FIPS186Variation": [
+      "Unspecified",
+      "GPXOriginal",
+      "GPXChangeNotice",
+      "XOriginal",
+      "XChangeNotice",
+      "KOriginal",
+      "KChangeNotice"
+    ],
+    "HashingAlgorithm": [
+      "MD2",
+      "MD4",
+      "MD5",
+      "SHA_1",
+      "SHA_224",
+      "SHA_256",
+      "SHA_384",
+      "SHA_512",
+      "RIPEMD_160",
+      "Tiger",
+      "Whirlpool",
+      "SHA_512_224",
+      "SHA_512_256",
+      "SHA3_224",
+      "SHA3_256",
+      "SHA3_384",
+      "SHA3_512"
+    ],
+    "KEMAlgorithm": [
+      "RSASVE",
+      "DHKEM",
+      "MLKEM"
+    ],
+    "KeyCompressionType": [
+      "ECPublicKeyTypeUncompressed",
+      "ECPublicKeyTypeX9_62CompressedPrime",
+      "ECPublicKeyTypeX9_62CompressedChar2",
+      "ECPublicKeyTypeX9_62Hybrid"
+    ],
+    "KeyFormatType": [
+      "Raw",
+      "Opaque",
+      "PKCS_1",
+      "PKCS_8",
+      "X_509",
+      "ECPrivateKey",
+      "TransparentSymmetricKey",
+      "TransparentDSAPrivateKey",
+      "TransparentDSAPublicKey",
+      "TransparentRSAPrivateKey",
+      "TransparentRSAPublicKey",
+      "TransparentDHPrivateKey",
+      "TransparentDHPublicKey",
+      "TransparentECPrivateKey",
+      "TransparentECPublicKey",
+      "PKCS_12",
+      "PKCS_10",
+      "SeedPrivateKey"
+    ],
+    "KeyRoleType": [
+      "BDK",
+      "CVK",
+      "DEK",
+      "MKAC",
+      "MKSMC",
+      "MKSMI",
+      "MKDAC",
+      "MKDN",
+      "MKCP",
+      "MKOTH",
+      "KEK",
+      "MAC16609",
+      "MAC97971",
+      "MAC97972",
+      "MAC97973",
+      "MAC97974",
+      "MAC97975",
+      "ZPK",
+      "PVKIBM",
+      "PVKPVV",
+      "PVKOTH",
+      "DUKPT",
+      "IV",
+      "TRKBK"
+    ],
+    "KeyValueLocationType": [
+      "UninterpretedTextString",
+      "URI"
+    ],
+    "MaskGenerator": [
+      "MGF1"
+    ],
+    "NISTKeyType": [
+      "PrivateSignatureKey",
+      "PublicSignatureVerificationKey",
+      "SymmetricAuthenticationKey",
+      "PrivateAuthenticationKey",
+      "PublicAuthenticationKey",
+      "SymmetricDataEncryptionKey",
+      "SymmetricKeyWrappingKey",
+      "SymmetricRandomNumberGenerationKey",
+      "SymmetricMasterKey",
+      "PrivateKeyTransportKey",
+      "PublicKeyTransportKey",
+      "SymmetricKeyAgreementKey",
+      "PrivateStaticKeyAgreementKey",
+      "PublicStaticKeyAgreementKey",
+      "PrivateEphemeralKeyAgreementKey",
+      "PublicEphemeralKeyAgreementKey",
+      "SymmetricAuthorizationKey",
+      "PrivateAuthorizationKey",
+      "PublicAuthorizationKey"
+    ],
+    "ObjectClass": [
+      "User",
+      "System"
+    ],
+    "ObjectType": [
+      "Certificate",
+      "SymmetricKey",
+      "PublicKey",
+      "PrivateKey",
+      "SplitKey",
+      "SecretData",
+      "OpaqueObject",
+      "PGPKey",
+      "CertificateRequest",
+      "User",
+      "Group",
+      "PasswordCredential",
+      "DeviceCredential",
+      "OneTimePasswordCredential",
+      "HashedPasswordCredential"
+    ],
+    "PaddingMethod": [
+      "None",
+      "OAEP",
+      "PKCS5",
+      "SSL3",
+      "Zeros",
+      "ANSIX9_23",
+      "ISO10126",
+      "PKCS1V1_5",
+      "X9_31",
+      "PSS"
+    ],
+    "ProtectionLevel": [
+      "High",
+      "Low"
+    ],
+    "RNGAlgorithm": [
+      "Unspecified",
+      "FIPS186_2",
+      "DRBG",
+      "NRBG",
+      "ANSIX9_31",
+      "ANSIX9_62"
+    ],
+    "RecommendedCurve": [
+      "P_192",
+      "K_163",
+      "B_163",
+      "P_224",
+      "K_233",
+      "B_233",
+      "P_256",
+      "K_283",
+      "B_283",
+      "P_384",
+      "K_409",
+      "B_409",
+      "P_521",
+      "K_571",
+      "B_571",
+      "SECP112R1",
+      "SECP112R2",
+      "SECP128R1",
+      "SECP128R2",
+      "SECP160K1",
+      "SECP160R1",
+      "SECP160R2",
+      "SECP192K1",
+      "SECP224K1",
+      "SECP256K1",
+      "SECT113R1",
+      "SECT113R2",
+      "SECT131R1",
+      "SECT131R2",
+      "SECT163R1",
+      "SECT193R1",
+      "SECT193R2",
+      "SECT239K1",
+      "ANSIX9P192V2",
+      "ANSIX9P192V3",
+      "ANSIX9P239V1",
+      "ANSIX9P239V2",
+      "ANSIX9P239V3",
+      "ANSIX9C2PNB163V1",
+      "ANSIX9C2PNB163V2",
+      "ANSIX9C2PNB163V3",
+      "ANSIX9C2PNB176V1",
+      "ANSIX9C2TNB191V1",
+      "ANSIX9C2TNB191V2",
+      "ANSIX9C2TNB191V3",
+      "ANSIX9C2PNB208W1",
+      "ANSIX9C2TNB239V1",
+      "ANSIX9C2TNB239V2",
+      "ANSIX9C2TNB239V3",
+      "ANSIX9C2PNB272W1",
+      "ANSIX9C2PNB304W1",
+      "ANSIX9C2TNB359V1",
+      "ANSIX9C2PNB368W1",
+      "ANSIX9C2TNB431R1",
+      "BRAINPOOLP160R1",
+      "BRAINPOOLP160T1",
+      "BRAINPOOLP192R1",
+      "BRAINPOOLP192T1",
+      "BRAINPOOLP224R1",
+      "BRAINPOOLP224T1",
+      "BRAINPOOLP256R1",
+      "BRAINPOOLP256T1",
+      "BRAINPOOLP320R1",
+      "BRAINPOOLP320T1",
+      "BRAINPOOLP384R1",
+      "BRAINPOOLP384T1",
+      "BRAINPOOLP512R1",
+      "BRAINPOOLP512T1",
+      "CURVE25519",
+      "CURVE448",
+      "ANSIX9C2PNB176W1",
+      "ANSIX9C2TNB191V4",
+      "ANSIX9C2TNB191V5",
+      "ANSIX9C2TNB239V4",
+      "ANSIX9C2TNB239V5",
+      "CURVE25519PH",
+      "CURVE448PH",
+      "OpenPGPEd25519",
+      "OpenPGPCurve25519"
+    ],
+    "RevocationReasonCode": [
+      "Unspecified",
+      "KeyCompromise",
+      "CACompromise",
+      "AffiliationChanged",
+      "Superseded",
+      "CessationOfOperation",
+      "PrivilegeWithdrawn",
+      "CertificateHold",
+      "RemoveFromCRL",
+      "AACompromise"
+    ],
+    "SecretDataType": [
+      "Password",
+      "Seed"
+    ],
+    "State": [
+      "PreActive",
+      "Active",
+      "Deactivated",
+      "Compromised",
+      "Destroyed",
+      "DestroyedCompromised"
+    ],
+    "UniqueIdentifier": [
+      "IDPlaceholder",
+      "Certify",
+      "Create",
+      "CreateKeyPair",
+      "CreateKeyPairPrivateKey",
+      "CreateKeyPairPublicKey",
+      "CreateSplitKey",
+      "DeriveKey",
+      "Import",
+      "JoinSplitKey",
+      "Locate",
+      "Register",
+      "ReKey",
+      "ReCertify",
+      "ReKeyKeyPair",
+      "ReKeyKeyPairPrivateKey",
+      "ReKeyKeyPairPublicKey",
+      "ReProvision",
+      "CreateUser",
+      "CreateGroup",
+      "CreateCredential"
+    ],
+    "UsageLimitsUnit": [
+      "Byte",
+      "Object"
+    ],
+    "WrappingMethod": [
+      "Encrypt",
+      "MACSign",
+      "EncryptThenMACSign",
+      "MACSignThenEncrypt",
+      "TR_31"
+    ]
+  },
+  "masks": {
+    "CryptographicUsageMask": [
+      "Sign",
+      "Verify",
+      "Encrypt",
+      "Decrypt",
+      "WrapKey",
+      "UnwrapKey",
+      "MACGenerate",
+      "MACVerify",
+      "DeriveKey",
+      "KeyAgreement",
+      "CertificateSign",
+      "CRLSign",
+      "Authenticate",
+      "Unrestricted",
+      "FPEEncrypt",
+      "FPEDecrypt"
+    ],
+    "ObjectClassMask": [
+      "User",
+      "System"
+    ],
+    "ProtectionStorageMask": [
+      "Software",
+      "Hardware",
+      "OnProcessor",
+      "OnSystem",
+      "OffSystem",
+      "Hypervisor",
+      "OperatingSystem",
+      "Container",
+      "OnPremises",
+      "OffPremises",
+      "SelfManaged",
+      "Outsourced",
+      "Validated",
+      "SameJurisdiction"
+    ],
+    "StorageStatusMask": [
+      "OnLineStorage",
+      "ArchivalStorage",
+      "DestroyedStorage"
+    ]
+  }
+}
