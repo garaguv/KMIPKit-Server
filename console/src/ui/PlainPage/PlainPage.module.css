@@ -2,7 +2,8 @@
   align-items: center;
   display: flex;
   justify-content: center;
-  min-block-size: 100dvh;
+  /* That of the window, or that of its frame in the gallery. */
+  min-block-size: 100cqb;
   padding: var(--space-large);
 }
 

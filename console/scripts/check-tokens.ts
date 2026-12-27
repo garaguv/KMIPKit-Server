@@ -13,7 +13,7 @@ const colour = new RegExp(
   `#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\\(|(?<![\\w-])(?:${namedColours.join("|")})(?![\\w-])`,
   "i",
 );
-/** A number with a unit. `fr`, `%`, `lh` and `deg` are proportions, and the whole height of the window is not a size. */
+/** A number with a unit. `fr`, `%`, `lh` and `deg` are proportions, and the whole height of the window, or of a frame, is not a size. */
 const size = /(?<![\w.-])-?(?:\d+\.?\d*|\.\d+)(?!(?:fr|deg|turn|lh)\b)[a-z]+\b/i;
 /** What has no unit, or has words of its own, and is a token too. */
 const alwaysTokens =
@@ -40,6 +40,14 @@ export function problemsOf(sheet: string, defined: ReadonlySet<string>): string[
       );
     }
   }
+  for (const { 0: rule, index } of css.matchAll(/[^{};]*\{[^{}]*\}/g)) {
+    if (/[{;]\s*display:\s*inline-/.test(rule) && !/[{;]\s*inline-size:/.test(rule)) {
+      const line = lineOf(index + rule.length - rule.trimStart().length);
+      problems.push(
+        `${line}: a Stack would stretch it: it needs an inline-size, most often fit-content`,
+      );
+    }
+  }
   for (const declaration of css.matchAll(
     /(?<=[{;]\s*)(-{0,2}[a-z][\w-]*)\s*:\s*([^;{}]+)(?=[;}])/gi,
   )) {
@@ -47,7 +55,7 @@ export function problemsOf(sheet: string, defined: ReadonlySet<string>): string[
     const say = (what: string) => {
       problems.push(`${lineOf(declaration.index)}: ${property}: ${text.trim()}: ${what}`);
     };
-    const value = text.replace(/var\(\s*--[\w-]+\s*/g, "(").replaceAll("100dvh", "");
+    const value = text.replace(/var\(\s*--[\w-]+\s*/g, "(").replace(/\b100(?:dvh|cqb)\b/g, "");
     if (/url\(/i.test(value)) say("a drawing is an Icon, and nothing is brought from outside");
     if (colour.test(value)) say("a colour is a token of tokens.css");
     if (size.test(value)) say("a size, a space or a time is a token of tokens.css");

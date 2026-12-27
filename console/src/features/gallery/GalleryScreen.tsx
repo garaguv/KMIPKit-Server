@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Card, PageHeader, Section, Select } from "#ui";
-import { entries } from "#ui/gallery";
+import { entries, Example } from "#ui/gallery";
 
 const all = "all";
 
@@ -27,9 +27,11 @@ export function GalleryScreen() {
         .filter(({ component }) => chosen === all || chosen === component)
         .map(({ component, about, samples }) => (
           <Section key={component} title={component} description={about}>
-            {samples.map(({ title, show: Show }) => (
+            {samples.map(({ title, page, show: Show }) => (
               <Card key={title} title={title} level={3}>
-                <Show />
+                <Example page={page}>
+                  <Show />
+                </Example>
               </Card>
             ))}
           </Section>

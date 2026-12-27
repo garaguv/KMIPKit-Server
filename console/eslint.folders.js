@@ -194,7 +194,8 @@ export const folders = [
   folder({ ...ui, files: ["src/ui/ThemeSwitch/theme.ts"], may: ["storage"] }),
   // An entry of the gallery shows how a screen uses the component: with the rules of a screen.
   folder({ ...ui, files: ["src/ui/**/*.gallery.tsx"] }),
-  withTests(ui, "ui", ["html", "css", "storage"]),
+  // Some tests read the style sheets as texts.
+  withTests(ui, "ui", ["html", "css", "storage", "dynamicImport"]),
 
   folder({ ...api, files: ["src/api/**/*.{ts,tsx}"], may: ["fetch"] }),
   folder({

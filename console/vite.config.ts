@@ -34,8 +34,8 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],
     maxWorkers: 2,
-    // The others are left out, but tokens.test.ts reads this one.
-    css: { include: [/tokens\.css/] },
+    // The style sheets are left out, but the ones that a test reads as a text.
+    css: { include: [/\.css\?raw$/] },
     restoreMocks: true,
     unstubGlobals: true,
   },

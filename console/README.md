@@ -84,7 +84,8 @@ Look in the gallery first. A variant more in a component that exists is better t
    - `Name.tsx`: the component. Each property has its line of documentation, unless its name and type say
      it all. Use what the browser gives before writing it: `<dialog>`, the Popover API, `<details>`.
    - `Name.module.css`: its look, with the tokens of [`tokens.css`](src/ui/tokens.css). A colour, a size, a
-     space, a radius, a shadow or a time of its own is refused. If a token is missing, add it there, in its
+     space, a radius, a shadow or a time of its own is refused. What is as wide as its text, as a button is,
+     says `inline-size: fit-content`: a `Stack` makes the rest as wide as itself. If a token is missing, add it there, in its
      group; a colour has its two values, and its pair in `tokens.test.ts`.
    - `Name.gallery.tsx`: `export const gallery: GalleryEntry`, with when to use it and every variant and
      state. It is written with the rules of a screen, because it is an example of one.

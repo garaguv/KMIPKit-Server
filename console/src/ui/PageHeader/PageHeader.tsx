@@ -1,7 +1,7 @@
 import { type ReactNode, use } from "react";
 
 import { Heading } from "../Heading/Heading";
-import { ProductContext } from "../product";
+import { ProductContext, WindowTitleContext } from "../product";
 import { SectionHead } from "../Section/SectionHead";
 
 export interface PageHeaderProps {
@@ -19,9 +19,10 @@ export interface PageHeaderProps {
  */
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   const product = use(ProductContext);
+  const isPage = use(WindowTitleContext);
   return (
     <>
-      <title>{product === "" ? title : `${title} · ${product}`}</title>
+      {isPage && <title>{product === "" ? title : `${title} · ${product}`}</title>}
       <SectionHead description={description} actions={actions}>
         <Heading level={1}>{title}</Heading>
       </SectionHead>

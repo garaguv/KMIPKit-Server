@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 
+export { Example } from "./Example";
+
 /** One way of using a component, drawn in the gallery and looked at by axe in `gallery.test.tsx`. */
 export interface GallerySample {
   /** What is seen: a variant or a state. */
   title: string;
+  /** It is a whole page, as high as the window: it is drawn in a frame. */
+  page?: boolean;
   /** Draws it. It may use hooks, as any component. */
   show: () => ReactNode;
 }

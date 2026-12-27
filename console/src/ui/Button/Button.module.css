@@ -6,6 +6,7 @@
   display: inline-flex;
   font-weight: var(--weight-strong);
   gap: var(--space-small);
+  inline-size: fit-content;
   justify-content: center;
   transition: background-color var(--time-fast);
   white-space: nowrap;

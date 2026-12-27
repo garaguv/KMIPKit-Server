@@ -1,12 +1,14 @@
 .button {
   align-items: center;
   background: transparent;
+  block-size: var(--size-control);
   border: 0;
   border-radius: var(--radius-medium);
   color: var(--color-text-muted);
   cursor: pointer;
   display: inline-flex;
   flex: none;
+  inline-size: var(--size-control);
   justify-content: center;
   padding: 0;
   transition: background-color var(--time-fast);
@@ -21,11 +23,6 @@
   background: transparent;
   cursor: not-allowed;
   opacity: 0.5;
-}
-
-.medium {
-  block-size: var(--size-control);
-  inline-size: var(--size-control);
 }
 
 .small {

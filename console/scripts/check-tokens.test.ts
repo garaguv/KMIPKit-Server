@@ -50,6 +50,14 @@ test("what is not a token is refused, with its line", () => {
   expect(problemsOf('@import "other.css";', defined)).toHaveLength(1);
 });
 
+test("what is put in a line says how wide it is, because a Stack would stretch it", () => {
+  expect(problemsOf(".a {}\n.b {\n  display: inline-flex;\n}", defined)).toEqual([
+    "2: a Stack would stretch it: it needs an inline-size, most often fit-content",
+  ]);
+  expect(problems("max-inline-size: 100%; display: inline-block;")).toHaveLength(1);
+  expect(problems("display: inline-flex; inline-size: fit-content;")).toEqual([]);
+});
+
 test("a class that is in no style sheet is said", () => {
   const code =
     'import styles from "./A.module.css";\nconst a = [styles.here, styles[tone], styles.gone];';

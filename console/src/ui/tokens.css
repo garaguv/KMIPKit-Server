@@ -72,7 +72,9 @@
   --size-column: 16rem;
   --size-field: 24rem;
   --size-dialog: 32rem;
-  --size-line: 68ch;
+  --size-frame: 24rem;
+  /* The longest line of a text. A "0" is wider than most letters: some 90 letters fit in it. */
+  --size-line: 80ch;
   --size-page: 90rem;
 
   /* Lines, corners and shadows. */

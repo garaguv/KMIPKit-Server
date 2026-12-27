@@ -6,6 +6,11 @@
   position: relative;
 }
 
+/* As wide as its text: what is empty beside it does not press the control. */
+.label {
+  justify-self: start;
+}
+
 .under {
   max-inline-size: var(--size-field);
 }

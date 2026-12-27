@@ -5,6 +5,7 @@
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
   gap: var(--space-tiny);
+  inline-size: fit-content;
   min-block-size: var(--size-control-small);
   padding: 0 var(--space-small) 0 var(--space-tiny);
   white-space: nowrap;

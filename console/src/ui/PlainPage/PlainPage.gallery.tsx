@@ -9,6 +9,7 @@ export const gallery: GalleryEntry = {
   samples: [
     {
       title: "A page that says something",
+      page: true,
       show: () => (
         <PlainPage product="Example KMS" title="This page is not for this certificate">
           <Text>Ask whoever runs the server for the console.</Text>

@@ -1,6 +1,7 @@
 .link {
   border-radius: var(--radius-small);
   color: var(--color-accent);
+  inline-size: fit-content;
   overflow-wrap: anywhere;
 }
 

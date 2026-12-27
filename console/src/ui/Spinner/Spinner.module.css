@@ -3,4 +3,5 @@
   color: var(--color-text-muted);
   display: inline-flex;
   gap: var(--space-small);
+  inline-size: fit-content;
 }
