@@ -805,7 +805,7 @@ released yet.
     itself.
   - *Login* and *Logout*: a ticket in the place of the user name and the password, on the
     same certificate, for an hour at most (`limits.ticket_longest_seconds`). It ends with
-    its user, with its password and with the server.
+    its user and with its password. It is good in every node, and after a restart (decision 0083).
   - *Ping*, since KMIP 2.1.
   - *Set Defaults*: the algorithm, the length and the uses of the keys that a client asks for
     without saying them. **It is for every client, so it is off** unless

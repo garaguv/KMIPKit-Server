@@ -68,6 +68,24 @@ fn compromise(lab: &Lab, id: &str) {
     lab.revoke(V, id, code, Some(77)).unwrap();
 }
 
+/// A copy has the tickets of when it was made, and one of them was ended
+/// since. None is good again: not before somebody says yes, and not after.
+#[test]
+fn a_ticket_that_was_ended_does_not_come_back_with_a_copy() {
+    let mut lab = lab();
+    let (ended, not_ended) = (lab.log_in(None), lab.log_in(None));
+    let copy = lab.catalogue.copy();
+    lab.with_ticket(&ended, logout_item(&ended)).unwrap();
+    restore(&mut lab, &copy);
+    let ask = |lab: &Lab| [&ended, &not_ended].map(|one| lab.with_ticket(one, create_item(V)));
+    assert_eq!(ask(&lab), [Err(ResultReason::GeneralFailure); 2]);
+    compare(&lab.core);
+    lab.core.accept_restored().unwrap();
+    assert_eq!(ask(&lab), [Err(ResultReason::InvalidTicket); 2]);
+    let new = lab.log_in(None);
+    lab.with_ticket(&new, create_item(V)).unwrap();
+}
+
 /// The worst that could happen: the copy was made while a key was being
 /// created and another destroyed. Both operations ended after it, the first
 /// key is in use and the second was not destroyed. No old row touches them.

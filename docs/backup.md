@@ -97,7 +97,8 @@ pg_dump --format=custom --schema=kmipkit --file=kmipkit.dump \
 
    [What each line means after a restore](#what-the-comparison-says-now) is
    below. The second command is refused if no comparison got to its end since
-   the server started. It writes what the copy had half done.
+   the server started. It writes what the copy had half done, and ends the
+   [tickets](configuration.md#tickets) of *Login* the copy had: whoever used one logs in again.
 8. **Do again what was done since the copy and matters**: above all the
    *Revoke* and the *Destroy*. The old file of the audit trail has them:
    `kmipkit-server audit verify` with that file stops at the first line that

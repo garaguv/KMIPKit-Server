@@ -20,7 +20,7 @@ use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReaso
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
-use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, Way, Who};
+use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, TicketKeeper, Way, Who};
 use crate::gate::Gate;
 use crate::store::{
     AuditLine, Change, Changes, ObjectId, Store, StoreError, Transaction, WatchedStore,
@@ -50,6 +50,7 @@ pub mod restored;
 mod signing;
 mod states;
 mod tell;
+mod tickets;
 mod trail;
 mod turn;
 mod undo;
@@ -858,6 +859,10 @@ impl Operations for Core {
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         self.find_user(clients, who)
+    }
+
+    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+        Some(self)
     }
 
     fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {

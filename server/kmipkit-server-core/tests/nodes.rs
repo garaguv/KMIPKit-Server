@@ -5,8 +5,7 @@
 mod lab;
 
 use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
-use kmipkit::protocol::credential::Ticket;
-use kmipkit::protocol::operations::{EncryptRequest, EncryptResponse, LoginRequest, LoginResponse};
+use kmipkit::protocol::operations::{EncryptRequest, EncryptResponse};
 use kmipkit::spec::{BlockCipherMode, UsageLimitsUnit};
 use lab::*;
 
@@ -218,9 +217,52 @@ fn a_task_whose_time_passed_does_not_end_the_row() {
     }
 }
 
+/// A client with several connections has them in several nodes, and one ticket:
+/// it is good in all, ends in all, and its requests are counted among all. It
+/// outlives the node that gave it.
+#[test]
+fn a_ticket_is_good_in_every_node() {
+    let one = Lab::new();
+    let nodes = [&one, &one.node()];
+    let ticket = nodes[0].log_in(None);
+    for node in nodes {
+        node.with_ticket(&ticket, create_item(V)).unwrap();
+    }
+    let counted = nodes[1].log_in(Some(21));
+    let answers: Vec<_> = std::thread::scope(|scope| {
+        let all: Vec<_> = (0..32)
+            .map(|number| {
+                let (node, counted) = (nodes[number % 2], &counted);
+                scope.spawn(move || node.with_ticket(counted, create_item(V)))
+            })
+            .collect();
+        all.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let done = answers.iter().filter(|answer| answer.is_ok()).count();
+    let spent = Err(ResultReason::UsageLimitExceeded);
+    let refused = answers.iter().filter(|answer| **answer == spent).count();
+    assert_eq!((done, refused), (21, 11), "{answers:?}");
+
+    // The node that gave it is gone, and another one comes.
+    let new = one.node();
+    new.with_ticket(&ticket, create_item(V)).unwrap();
+    new.with_ticket(&ticket, logout_item(&ticket)).unwrap();
+    for node in nodes {
+        let over = node.with_ticket(&ticket, create_item(V));
+        assert_eq!(over, Err(ResultReason::InvalidTicket));
+    }
+    // With no catalogue to ask nobody comes in, and it is no wrong ticket.
+    let ticket = nodes[0].log_in(None);
+    nodes[0].store.away(true);
+    let away = nodes[0].with_ticket(&ticket, create_item(V));
+    assert_eq!(away, Err(ResultReason::GeneralFailure));
+    nodes[0].store.away(false);
+    nodes[0].with_ticket(&ticket, create_item(V)).unwrap();
+}
+
 /// What a page says that does not go from a node to the other.
 #[test]
-fn long_data_a_listener_a_ticket_and_wrong_passwords_are_of_one_node() {
+fn long_data_a_listener_and_wrong_passwords_are_of_one_node() {
     let one = Lab::new();
     let two = one.node();
     let id = limited(&one, 5);
@@ -253,25 +295,6 @@ fn long_data_a_listener_a_ticket_and_wrong_passwords_are_of_one_node() {
     let changes = heard.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(changes[0].after.id.0, mine);
     assert!(heard.try_recv().is_err());
-
-    // Whoever logs in has a ticket for that node, and logs in again in the
-    // other.
-    let as_a_ticket = |node: &Lab, ticket: &Ticket| {
-        let mut request = RequestMessage::new(V, vec![create_item(V)]);
-        request.header.credentials = vec![Credential::Ticket(ticket.clone())];
-        answer_of(&node.ask_as("lab", &request), 0).map(drop)
-    };
-    let log_in = |node: &Lab| {
-        let login = LoginRequest::default().encode(V).unwrap();
-        let fields = node.one("lab", V, RequestBatchItem::new(Operation::Login, login));
-        LoginResponse::decode(&fields.unwrap(), V).unwrap().ticket
-    };
-    let ticket = log_in(&one);
-    as_a_ticket(&one, &ticket).unwrap();
-    let not_good = as_a_ticket(&two, &ticket);
-    assert_eq!(not_good, Err(ResultReason::InvalidTicket));
-    as_a_ticket(&two, &log_in(&two)).unwrap();
-    as_a_ticket(&one, &ticket).unwrap();
 
     // A user that has to wait in one, for its wrong passwords, does not in the
     // other.
