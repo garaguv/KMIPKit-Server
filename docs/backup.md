@@ -105,6 +105,16 @@ pg_dump --format=custom --schema=kmipkit --file=kmipkit.dump \
 9. **Let the others in**: write the clients again, and [have the file
    read](configuration.md#reading-the-file-again).
 
+## A server that was running
+
+A PostgreSQL that goes back under a server that runs, or a schema that is put in
+the place of the one it uses, is seen by the server in
+`journal.interval_seconds` (5 unless told), whether its backend answers or not.
+**Until then it answers from the old catalogue**: an object that was destroyed
+since is there again, one that was revoked is Active, and a change is written on
+them. If the backend answers, their keys can be used too, those it still has. So
+stop the server first, as step 1 says.
+
 ## What the comparison says now
 
 | Since the copy | The comparison | What the server does |

@@ -729,6 +729,15 @@ released yet.
   - The server never loads the library. A library whose file others can write is not
     loaded, nor one built for another version of the interface.
   - What a library gives and makes no sense is an error of the plugin.
+- **Clients that create keys at the same time all get them.** Before, with 4 clients or
+  more, some were refused with "the creation took too long, and the server undoes it",
+  above all on an empty catalogue: [`docs/performance.md`](docs/performance.md#many-creations-at-once)
+  has the numbers. The changes of a server that lose to each other in PostgreSQL now go
+  one after the other. What protects them is the same. With two servers on one catalogue
+  it can still happen.
+- **A catalogue that goes back while the server runs is held in
+  `journal.interval_seconds` also when the backend is down.** Before, it was not until
+  the backend was back, and the server answered from the old catalogue meanwhile.
 - **Fuzzers, and a cut at every step of the journal** (decision 0066,
   [`fuzz/README.md`](fuzz/README.md)).
   - What a client, a plugin or a file may say is tried at random, in every pull
