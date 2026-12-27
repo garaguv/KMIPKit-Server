@@ -660,7 +660,12 @@ What is not told:
 - That an object was made, but for one that replaces another, and that one was
   removed by *Obliterate*.
 - A state that changes because a date came: nothing is written then.
-- What another server on the same catalogue changed.
+- What another node of the server changed.
+
+> [!WARNING]
+> **With [several nodes](nodes.md), a client that listens hears of the one it is
+> connected to.** What was changed through another is not told, and nothing says that
+> something is missing. Do not rely on *Notify* nor *Put* there: ask.
 
 The two values of the *Endpoint Role* are the same to this server: either
 exchanges the roles.

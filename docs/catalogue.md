@@ -41,8 +41,8 @@ The exact text of the interface is in the code:
    **Two changes that have nothing in common lose to each other too**, because
    PostgreSQL knows what was read by whole pages of an index: any two creations
    at once, above all on a small catalogue. So a change that lost keeps the
-   others of its server waiting until it is over, and those that only read do
-   not wait ([`performance.md`](performance.md#many-creations-at-once)).
+   others waiting until it is over, those of [another node](nodes.md) too, and those
+   that only read do not wait ([`performance.md`](performance.md#many-creations-at-once)).
 4. **A query names its tenant.** It is the first argument of every
    method. The exceptions are `journal_due_all_tenants`, for the
    server's own task, and `accept_restored`, for its operator. What belongs
@@ -141,7 +141,8 @@ the place it is in.
 - **The journal has one open row per object.** A second operation on the
   same object is told `Busy`.
 - **A row of the journal is due at a time.** Until then it belongs to the
-  request that opened it. After that, the task of the server takes it. An
+  request that opened it. After that, the task of a server takes it
+  (`journal_take`), and it is of that one until another time. An
   attempt that settles nothing (`journal_retry`) counts, keeps its reason
   and sets when to look again: a backend that says "no such key" right
   after a call whose outcome nobody knows may still create it, so the
@@ -154,7 +155,13 @@ How the tables change is
 [decision 0011](decisions/0011-how-the-schema-changes.md): numbered SQL
 files inside the program, applied when the server starts. A catalogue
 changed by a newer server does not open with an older one. Two servers
-that start at once change the schema one after the other.
+that start at once change the schema one after the other. A server does not change it
+while others that run use it: it says how many there are, and does not start
+([`nodes.md`](nodes.md#updating-the-nodes)).
+
+**The server needs its own sessions of PostgreSQL**: not through a pooler that shares
+them, as PgBouncer does in transaction or statement mode. It keeps a lock for as long
+as each connection lasts, by which the others know that it is running.
 
 ## Key material
 

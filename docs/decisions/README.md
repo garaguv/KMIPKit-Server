@@ -16,7 +16,7 @@ record supersedes the old one and both stay.
 | [0008](0008-cryptoki-for-pkcs11.md) | `cryptoki` to speak PKCS#11 | Accepted |
 | [0009](0009-contract-0-1-is-closed.md) | Contract 0.1 is closed | Accepted |
 | [0010](0010-postgresql-18-and-the-postgres-crate.md) | PostgreSQL 18, spoken to with the crate `postgres` | Accepted |
-| [0011](0011-how-the-schema-changes.md) | How the schema of the catalogue changes | Accepted |
+| [0011](0011-how-the-schema-changes.md) | How the schema of the catalogue changes | Accepted; what it left open, with several nodes, is in 0081 |
 | [0012](0012-serializable-transactions-and-a-version-per-object.md) | Serializable transactions, and a version on each object | Accepted |
 | [0013](0013-what-the-door-answers-when-it-cannot-do-what-it-is-asked.md) | What the door answers when it cannot do what it is asked | Accepted |
 | [0014](0014-a-client-is-an-enrolled-certificate.md) | A client is an enrolled certificate | Accepted; goes on in 0062 |
@@ -50,7 +50,7 @@ record supersedes the old one and both stay.
 | [0060](0060-how-much-an-object-and-an-answer-may-take.md) | How much an object and an answer may take | Accepted |
 | [0061](0061-a-key-that-replaces-another.md) | A key that replaces another | Accepted |
 | [0062](0062-the-identity-of-the-clients.md) | The identity of the clients | Accepted |
-| [0063](0063-the-chain-of-the-audit-trail.md) | The chain of the audit trail | Accepted |
+| [0063](0063-the-chain-of-the-audit-trail.md) | The chain of the audit trail | Accepted; the order of the files that are compared replaced by 0081 |
 | [0064](0064-the-catalogue-and-the-backend-compared.md) | The catalogue and the backend, compared | Accepted |
 | [0065](0065-import-and-export.md) | Import and Export | Accepted |
 | [0066](0066-fuzzing-and-a-cut-at-every-step.md) | Fuzzing, and a cut at every step | Accepted |
@@ -62,3 +62,4 @@ record supersedes the old one and both stay.
 | [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
 | [0076](0076-a-plugin-as-a-c-library.md) | A plugin as a C library | Accepted |
+| [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |

@@ -778,3 +778,21 @@ released yet.
   - *Query* with *Query RNGs* answers *Unspecified*, as the standard asks of a server
     that cannot say, where it answered nothing.
   - Two *Get* of a new key at once change its *Last Change Date* once, and not twice.
+- **Several nodes of one server** (decision 0081): two or three `kmipkit-server` with
+  one configuration, one PostgreSQL and one backend, so that one can stop and the
+  clients go on. [`docs/nodes.md`](docs/nodes.md) says what it needs, what each thing
+  does with several nodes, how to update them and **what does not work yet**: data in
+  several requests goes on only in its node, and a client that listens hears of one.
+  With one node nothing has to change, and no setting is new.
+  - What a node left half done when it fell is ended by another, once.
+  - Creations at once through two nodes are no longer refused on a small catalogue.
+  - A version that changes the schema of the catalogue does not start while other
+    nodes run, and says how many there are.
+  - `audit verify` takes the files that were sent out in any order, and of several
+    nodes.
+  - The log says when the clock of the machine is more than 5 seconds from that of
+    PostgreSQL.
+  - A server whose machine vanished no longer keeps what it had locked in PostgreSQL
+    for hours: 40 seconds.
+  - The server may no longer reach PostgreSQL through a pooler that shares sessions
+    (PgBouncer in transaction mode).

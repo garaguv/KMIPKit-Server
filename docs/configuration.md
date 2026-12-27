@@ -261,7 +261,8 @@ the server does not know.
 
 ## `limits`: how much a client may take
 
-Each is a whole number, 1 or more.
+Each is a whole number, 1 or more. With [several nodes](nodes.md) they are of each
+one.
 
 | Setting | Default | What it is | When it is reached |
 |---|---|---|---|
@@ -792,7 +793,7 @@ not that much to give. Data that comes in one request is held to
 `limits.max_request_bytes` instead.
 
 **It is of one process.** What is half way is lost when the server stops,
-and is not shared between nodes, for the day there are several: the client
+and is not shared between [nodes](nodes.md): in another the client
 is answered *Invalid Correlation Value* and begins again.
 
 ## `key_pairs`: what *Create Key Pair* may ask
@@ -879,6 +880,11 @@ enrolled and does not get in until then.
   other connections stay, with their new permissions from the next request on.
 - A lab does not read its file again: `SIGHUP` ends it.
 
+> [!WARNING]
+> With [several nodes](nodes.md) each reads its own file. **A certificate that you
+> deny still gets in through every node that has not read it again**: change the file
+> in all, and send `SIGHUP` to all.
+
 ## `status_socket`: whether it can serve
 
 `kmipkit-server health <address>` says that a server is alive. With
@@ -959,7 +965,8 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
   still gets in, until the file denies it.
 - One certificate, or one issuer and subject, per client.
 - The wrong passwords are counted in the memory of the server: they are forgotten
-  when it stops, and two servers do not add theirs.
+  when it stops, and [several nodes](nodes.md) do not add theirs: with N of them,
+  whoever guesses has N times the guesses.
 - No JSON, XML or HTTPS.
 - No credential but a user name and its password. No *Login* nor *Logout*, no
   roles, and no approval by several people. No asynchronous operations.

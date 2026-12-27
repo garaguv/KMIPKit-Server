@@ -79,6 +79,9 @@ stop the server.
 - **A user of the configuration file is a name in the audit trail and not a
   permission**: it can do what the client can. One made by KMIP can do less, and sees
   every object of the client all the same.
+- **Guessing through [several nodes](nodes.md)**: each counts the wrong passwords by
+  itself, so with N of them there are N times the guesses. The certificate of the client
+  is needed all the same.
 - **The password of a user of the file, where users can be made**, makes others that
   stay after it is changed: look at the audit trail for each *Create User*.
 - **Learning that a name or an identifier is taken** by an object it may not see:
