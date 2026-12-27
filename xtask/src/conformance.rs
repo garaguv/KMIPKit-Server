@@ -342,8 +342,10 @@ What was played: `kmipkit-server lab`, {played} and
 PostgreSQL, over TTLV on TLS. {others}
 
 **Passing the cases is not claiming the profiles.** The profiles ask for
-more than their mandatory cases try, and the server does not do all of it
-yet. *Query* announces no profile.
+more than their mandatory cases try, the TLS among it. *Query* announces a
+profile only when the server fulfils it as it is configured
+([how](configuration.md#the-profiles-of-kmip)); the one played here announces
+none.
 
 ## The OASIS test cases
 

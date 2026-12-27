@@ -1050,6 +1050,10 @@ impl Core {
                 let object = visible(call, stored)?;
                 retrievable(object, call.version)?;
                 let mut object = object.clone();
+                // Another Get was first.
+                if first!(attributes::read_all(&object)?, Fresh) == Some(false) {
+                    return Ok(Some(object));
+                }
                 let now = attributes::now();
                 for served in [Given::Fresh(false), Given::LastChangeDate(now)] {
                     attributes::set(&mut object.attributes, &served)?;

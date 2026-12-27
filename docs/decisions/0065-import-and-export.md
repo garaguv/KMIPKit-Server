@@ -24,9 +24,8 @@ No mandatory case of the OASIS profiles this server is played with uses them.
 Of the cases that do, played by hand: in KMIP 3.0 TC-IMPEXP-1 to 4 pass. In 2.0
 and 2.1 the same four carry the dates of a day in 2018, which no server answers;
 with the date of today they pass, but TC-IMPEXP-3 of 2.0, which has a *Short
-Unique Identifier* written in it. TC-IMPEXP-5 fails in the three: its *Export* is
-of a certificate this server registered, and a *Register* here does not give it a
-*Cryptographic Algorithm*.
+Unique Identifier* written in it. TC-IMPEXP-5, of a certificate, waited for
+[decision 0069](0069-the-baseline-server.md).
 
 ## Decision
 

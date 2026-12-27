@@ -97,8 +97,8 @@ pub(super) fn chosen(id: Identifier) -> Result<ObjectId, Refusal> {
 /// the object to what the object is.
 fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
     match attribute.tag().known() {
-        // A key is in a format; that of a certificate is a manner of speaking
-        // (TC-IMPEXP-5 says Raw, and section 4.26 X.509).
+        // A key is in a format; that of a certificate has two names: Raw in
+        // KMIP 3.0 and X.509 before it.
         Some(Tag::KeyFormatType) => object == ObjectType::Certificate,
         Some(
             Tag::AlwaysSensitive
@@ -227,6 +227,8 @@ impl Imported {
             match attribute {
                 // No rows: the object has them.
                 Given::UniqueIdentifier(_) | Given::ObjectType(_) | Given::State(_) => {}
+                // Of a certificate, which KMIP names in two ways.
+                Given::KeyFormatType(_) => {}
                 // Where this server has the key, whatever the other did.
                 Given::ProtectionStorageMask(_) => {}
                 Given::Digest(_) => {
@@ -254,7 +256,7 @@ impl Core {
             return Err(refusal(ResultReason::InvalidField, why));
         }
         few(request.attributes.len(), &self.settings)?;
-        let (theirs, rest): (Vec<Given>, Vec<Given>) = (request.attributes.iter().cloned())
+        let (mut theirs, rest): (Vec<Given>, Vec<Given>) = (request.attributes.iter().cloned())
             .partition(|attribute| of_a_server(attribute, object_type));
         for (place, attribute) in theirs.iter().enumerate() {
             let tag = attribute.tag();
@@ -262,6 +264,14 @@ impl Core {
             if !many && theirs[..place].iter().any(|other| other.tag() == tag) {
                 let why = format!("the attribute {tag} is given more than once");
                 return Err(refusal(ResultReason::AttributeSingleValued, why));
+            }
+        }
+        if object_type == ObjectType::Certificate {
+            // It has one format, which KMIP names in two ways: kept as one.
+            for attribute in &mut theirs {
+                if let Given::Digest(digest) = attribute {
+                    digest.key_format_type = Some(KeyFormatType::X509.into());
+                }
             }
         }
         let mut registered = self.registered(&rest, object)?;

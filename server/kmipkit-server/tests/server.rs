@@ -8,6 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use kmipkit::client::ClientBuilder;
@@ -18,18 +19,27 @@ use kmipkit::protocol::objects::{
     Certificate, KeyBlock, KeyMaterial, KeyValue, ManagedObject, PasswordCredential,
 };
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
+    AttributeReference, CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
+    NotifyRequest, PutRequest, QueryRequest, QueryResponse,
 };
+use kmipkit::s2c;
 use kmipkit::spec::{
     BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
-    CryptographicUsageMask, Enumeration, KeyFormatType, Operation, QueryFunction, ResultReason,
-    RevocationReasonCode,
+    CryptographicUsageMask, Enumeration, KeyFormatType, Operation, ProfileName, PutFunction,
+    QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
 };
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::{Client, Error, Version};
+use kmipkit_plugin::{Config, Plugin as _};
+use kmipkit_plugin_software::SoftwarePlugin;
+use kmipkit_server_core::core::Core;
+use kmipkit_server_core::door::Operations as _;
 use kmipkit_server_core::door::testing::{Authority, Identity};
+use kmipkit_server_core::gate::Gate;
 use kmipkit_server_core::store::StoreError;
+use kmipkit_server_postgres::PgStore;
 use kmipkit_server_postgres::testing::TestCatalogue;
+use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
 use openssl::x509::X509;
 
 /// The password of the catalogue in these tests: what no output may hold.
@@ -114,7 +124,9 @@ impl Folder {
         let served = self.served(catalogue);
         let (_, catalogue) = served.split_once("catalogue:\n").unwrap();
         let (catalogue, _) = catalogue.split_once("plugin:\n").unwrap();
-        let file = format!("listen:\n  address: 127.0.0.1:0\ncatalogue:\n{catalogue}{more}");
+        let file = format!(
+            "listen:\n  address: 127.0.0.1:0\n  minimum_tls_version: 1.3\ncatalogue:\n{catalogue}{more}"
+        );
         self.write("lab.yaml", &file, 0o644);
         let mut lab = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
         lab.arg("lab").arg(self.path.join("lab.yaml"));
@@ -229,7 +241,7 @@ impl Drop for Folder {
 
 /// What the client of the tests may ask for: every operation the server
 /// performs.
-const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, Create, Register, Get, \
+const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, SetEndpointRole, Create, ReKey, Register, Get, \
     Import, Export, GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
     Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify]";
@@ -648,9 +660,9 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own four, the eleven of the plugin and the sixteen of the
+    // Its own five, the eleven of the plugin and the sixteen of the
     // catalogue.
-    assert_eq!(answer.operations.len(), 31);
+    assert_eq!(answer.operations.len(), 32);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -770,6 +782,420 @@ fn a_key_is_created_and_destroyed_and_the_catalogue_says_so_after_a_restart() {
     assert!(!log.contains(master.trim()), "{log}");
     assert!(!log.contains(&*catalogue.config().password), "{log}");
     assert!(!log.lines().any(|line| line.starts_with("ERROR")), "{log}");
+}
+
+/// The TLS of the file is the one spoken, and no other.
+#[test]
+fn the_tls_is_the_one_the_file_says() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let old_tls = |port: u16| {
+        let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
+        tls.set_verify(SslVerifyMode::NONE);
+        let certificate = X509::from_pem(&folder.lab.certificate_pem()).unwrap();
+        tls.set_certificate(&certificate).unwrap();
+        let key = openssl::pkey::PKey::private_key_from_pem(&folder.lab.key_pem()).unwrap();
+        tls.set_private_key(&key).unwrap();
+        tls.set_max_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tls.build().connect("localhost", tcp).is_ok()
+    };
+    let suites = "TLS_CHACHA20_POLY1305_SHA256";
+    let told = format!("listen:\n  minimum_tls_version: 1.3\n  tls13_cipher_suites: [{suites}]\n");
+    let served = folder.served(&catalogue);
+    for (configuration, speaks_old) in [
+        (served.clone(), true),
+        (served.replacen("listen:\n", &told, 1), false),
+    ] {
+        let (server, said, mut log, port) = folder.start(&configuration);
+        assert_eq!(old_tls(port), speaks_old);
+        let details = connect(&folder, port).tls_details().unwrap();
+        assert_eq!(
+            details.cipher_suite.as_deref() == Some(suites),
+            !speaks_old,
+            "{details:?}"
+        );
+        stop(server, said, &mut log);
+    }
+}
+
+/// What `docs/configuration.md` says of the software plugin.
+#[test]
+fn the_software_plugin_fulfils_the_profiles_that_are_played() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let key = folder.path.join("a-master.key");
+    kmipkit_plugin_software::create_master_key_file(&key).unwrap();
+    let settings = serde_json::json!({
+        "master_keys": [{"number": 1, "file": key}],
+        "seal_with": 1,
+    });
+    let backend = SoftwarePlugin.open(&Config::new(settings.to_string()));
+    let store = PgStore::open(catalogue.config(), "software").unwrap();
+    let gate = Gate::new(backend.unwrap());
+    let core = Core::new(Box::new(store), gate, Default::default());
+    assert_eq!(
+        core.profiles(),
+        [
+            ProfileName::BaselineServer,
+            ProfileName::SymmetricKeyLifecycleServer,
+            ProfileName::SymmetricKeyFoundryServer,
+            ProfileName::AsymmetricKeyLifecycleServer,
+            ProfileName::BasicCryptographicServer,
+        ]
+    );
+}
+
+/// What the server asks of a client that listens.
+#[derive(Debug)]
+enum Heard {
+    Listens,
+    Put(Box<PutRequest>),
+    Notify(NotifyRequest),
+}
+
+struct Ear(Sender<Heard>);
+
+impl s2c::Handler for Ear {
+    fn on_put(&mut self, put: PutRequest) -> Result<(), s2c::Refusal> {
+        let _ = self.0.send(Heard::Put(Box::new(put)));
+        Ok(())
+    }
+
+    fn on_notify(&mut self, notify: NotifyRequest) -> Result<(), s2c::Refusal> {
+        let _ = self.0.send(Heard::Notify(notify));
+        // The server goes on whatever the client says of it.
+        Err(s2c::Refusal::new(ResultReason::GeneralFailure, "not now"))
+    }
+
+    fn on_query(
+        &mut self,
+        query: QueryRequest,
+        version: Version,
+    ) -> Result<QueryResponse, s2c::Refusal> {
+        let _ = self.0.send(Heard::Listens);
+        Ok(s2c::default_query(&query, version))
+    }
+}
+
+/// A client that listens, once it does.
+fn listens(client: ClientBuilder, version: Version) -> Receiver<Heard> {
+    let (tell, heard) = channel();
+    let mut client = client.version(version).connect().unwrap();
+    std::thread::spawn(move || client.serve(&mut Ear(tell)));
+    assert!(matches!(next(&heard), Heard::Listens));
+    heard
+}
+
+fn next(heard: &Receiver<Heard>) -> Heard {
+    heard.recv_timeout(Duration::from_secs(20)).unwrap()
+}
+
+fn notified(heard: &Receiver<Heard>) -> (Identifier, Vec<Attribute>, Vec<AttributeReference>) {
+    match next(heard) {
+        Heard::Notify(told) => (
+            told.unique_identifier,
+            told.attributes.unwrap_or_default(),
+            told.deleted_attributes,
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// *Set Endpoint Role*, *Notify* and *Put*: a client hears of its objects,
+/// and of what it could have asked, and of nothing else.
+#[test]
+fn a_client_that_listens_is_told_what_changes_in_its_objects() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let app = folder.authority.issue("app");
+    let clients = format!(
+        "clients:\n  - name: app\n    certificate_sha256: {}\n    operations: \
+         [DiscoverVersions, SetEndpointRole, Create, Activate, ReKey, GetAttributes]\n",
+        app.fingerprint()
+    );
+    let served = folder.served(&catalogue).replace("clients:\n", &clients);
+    let configuration = format!("{served}audit:\n  send_to: audit.jsonl\n");
+    let (server, said, mut log, port) = folder.start(&configuration);
+    let of_app = || {
+        let tls = TlsConfig::new()
+            .ca_pem(folder.authority.pem())
+            .identity_pem(app.certificate_pem(), app.key_pem());
+        Client::builder("127.0.0.1").port(port).tls(tls)
+    };
+    let usage = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+    let create = |client: &mut Client| {
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.cryptographic_usage_mask(usage).send().unwrap();
+        key.unique_identifier
+    };
+    for version in Version::ALL {
+        let heard = listens(builder(&folder, port), version);
+        let heard_by_app = listens(of_app(), version);
+        let mut client = builder(&folder, port).version(version).connect().unwrap();
+
+        // Of a new key there is nothing to tell: its client has the answer.
+        let old = create(&mut client);
+        client.activate(old.clone()).send().unwrap();
+        let (id, told, gone) = notified(&heard);
+        assert_eq!((&id, gone.len()), (&old, 0));
+        assert!(told.contains(&Attribute::State(State::Active.into())));
+        let tags: Vec<_> = told.iter().filter_map(|one| one.tag().known()).collect();
+        assert!(tags.contains(&Tag::LastChangeDate), "{tags:?}");
+        assert!(tags.contains(&Tag::ActivationDate), "{tags:?}");
+        assert!(!tags.contains(&Tag::CryptographicLength), "{tags:?}");
+
+        let comment = Attribute::Comment("a note".to_owned());
+        client
+            .add_attribute(old.clone(), comment.clone())
+            .send()
+            .unwrap();
+        assert!(notified(&heard).1.contains(&comment));
+        client
+            .delete_attribute(old.clone(), Tag::Comment)
+            .send()
+            .unwrap();
+        let (_, told, gone) = notified(&heard);
+        assert_eq!(gone, [AttributeReference::from(Tag::Comment)]);
+        assert_eq!(told.len(), 1, "{told:?}");
+
+        // A key that replaces another is sent, with its material; and it is
+        // no longer Fresh, as after a Get.
+        let new = client.re_key(old.clone()).send().unwrap().unique_identifier;
+        let (mut put, mut told) = (None, Vec::new());
+        while put.is_none() || told.len() < 2 {
+            match next(&heard) {
+                Heard::Put(one) => put = Some(one),
+                Heard::Notify(one) => told.push(one.unique_identifier),
+                Heard::Listens => unreachable!(),
+            }
+        }
+        let put = put.unwrap();
+        assert_eq!(put.unique_identifier, new);
+        assert_eq!(put.put_function, PutFunction::Replace);
+        assert_eq!(put.replaced_unique_identifier, Some(old.clone()));
+        assert_eq!(put.object, client.get(new.clone()).send().unwrap().object);
+        assert!(told.contains(&old) && told.contains(&new), "{told:?}");
+
+        // The other client heard nothing of those keys; it hears of its own,
+        // and is sent no key, which it may not Get.
+        let mut client = of_app().version(version).connect().unwrap();
+        let its = create(&mut client);
+        client.activate(its.clone()).send().unwrap();
+        assert_eq!(notified(&heard_by_app).0, its);
+        client.re_key(its.clone()).send().unwrap();
+        assert_eq!(notified(&heard_by_app).0, its);
+        assert!(heard_by_app.try_recv().is_err());
+        assert!(heard.try_recv().is_err());
+    }
+    stop(server, said, &mut log);
+    assert!(log.contains(r#""app" listens"#), "{log}");
+    let sent = std::fs::read_to_string(folder.path.join("audit.jsonl")).unwrap();
+    let of = |operation: &str| {
+        let operation = format!(r#""operation":"{operation}""#);
+        let lines = sent.lines().filter(move |line| line.contains(&operation));
+        lines.collect::<Vec<_>>()
+    };
+    assert_eq!(of("Set Endpoint Role").len(), 6);
+    // One for each that listened by then, and none of who may not Get.
+    let puts = of("Put");
+    assert!(puts.len() >= 3, "{sent}");
+    assert!(puts.iter().all(|line| line.contains(r#""client":"lab""#)));
+}
+
+/// What it is told before the *Notify* of this object.
+fn told_before(heard: &Receiver<Heard>, id: &Identifier) -> Vec<Heard> {
+    let mut before = Vec::new();
+    loop {
+        match next(heard) {
+            Heard::Notify(told) if told.unique_identifier == *id => return before,
+            other => before.push(other),
+        }
+    }
+}
+
+/// Its connection ends, and it was told nothing of this object.
+fn ends_before(heard: &Receiver<Heard>, id: &Identifier) {
+    loop {
+        match heard.recv_timeout(Duration::from_secs(20)) {
+            Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Heard::Notify(told)) => assert_ne!(told.unique_identifier, *id),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// Users made by KMIP that listen, with a password on the certificate of
+/// their client and with a certificate of their own: each hears what its
+/// groups let it of what its client sees, and nothing once it is another.
+#[test]
+fn a_user_made_by_kmip_that_listens_is_looked_at_before_each_message() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let app = folder.authority.issue("app");
+    let clients = format!(
+        "clients:\n  - name: app\n    certificate_sha256: {}\n    operations: \
+         [Create, Activate]\n",
+        app.fingerprint()
+    );
+    let served = folder.served(&catalogue);
+    let served = served.replace("clients:\n", &clients).replace(
+        "SignatureVerify,",
+        "SignatureVerify, CreateUser, CreateGroup, CreateCredential,",
+    );
+    let user = |name: &str, password: &str| {
+        let hash = hash_of(password);
+        format!("      - name: {name}\n        password_hash: {hash}\n")
+    };
+    let secret = "the password of the file";
+    let admin_user = format!("    users:\n{}", user("admin", secret));
+    let keepers = "    kmip_users:\n      groups:\n        - name: keepers\n          \
+                   operations: [SetEndpointRole, GetAttributes, Get]\n";
+    let lookers = "        - name: lookers\n          \
+                   operations: [SetEndpointRole, GetAttributes]\n";
+    let file = |more: &str| served.replace("catalogue:\n", &format!("{more}catalogue:\n"));
+    let both = file(&[&admin_user, keepers, lookers].concat());
+    let (server, mut said, mut log, port) = folder.start(&both);
+
+    let of = |identity: &Identity, user: Option<(&str, &str)>| {
+        let tls = TlsConfig::new()
+            .ca_pem(folder.authority.pem())
+            .identity_pem(identity.certificate_pem(), identity.key_pem());
+        let client = Client::builder("127.0.0.1").port(port).tls(tls);
+        match user {
+            None => client,
+            Some((username, password)) => client.credential(Credential::UsernameAndPassword {
+                username: username.to_owned(),
+                password: Some(password.into()),
+            }),
+        }
+    };
+    let v3 = Version::V3_0;
+    let admin_is = of(&folder.lab, Some(("admin", secret))).version(v3);
+    let mut admin_client = admin_is.connect().unwrap();
+    let mut group = |name: &str| {
+        let attributes = vec![Attribute::Name(Name::new(name))];
+        let made = admin_client.send(&CreateGroupRequest { attributes });
+        made.unwrap().unique_identifier
+    };
+    let (in_keepers, in_lookers) = (group("keepers"), group("lookers"));
+    let make = |by: &mut Client, name: &str, group: &Identifier, credential: ManagedObject| {
+        let link = |id: &Identifier| match id {
+            Identifier::Id(id) => Identifier::Reference(id.clone()),
+            other => panic!("{other:?}"),
+        };
+        let credential_type = match credential {
+            ManagedObject::Certificate(_) => CredentialType::Certificate,
+            _ => CredentialType::Password,
+        };
+        let credential = by.send(&CreateCredentialRequest {
+            credential_type: credential_type.into(),
+            attributes: Vec::new(),
+            credential,
+        });
+        let attributes = vec![
+            Attribute::Name(Name::new(name)),
+            Attribute::CredentialLink(link(&credential.unwrap().unique_identifier)),
+            Attribute::GroupLink(link(group)),
+        ];
+        let made = by.send(&CreateUserRequest { attributes });
+        made.unwrap().unique_identifier
+    };
+    let password = |password: &str| {
+        ManagedObject::PasswordCredential(PasswordCredential {
+            password: Some(password.to_owned().into()),
+            password_salt: None,
+            password_salt_algorithm: None,
+            salted_password: None,
+            iteration_count: None,
+        })
+    };
+    let certificate = |identity: &Identity| {
+        let der = X509::from_pem(&identity.certificate_pem()).unwrap();
+        let der = der.to_der().unwrap();
+        ManagedObject::Certificate(Certificate::new(CertificateType::X509, der))
+    };
+    // Whoever listens and sees it is told of it.
+    let active = |by: &mut Client| {
+        let key = by.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.usage(CryptographicUsageMask::ENCRYPT).send().unwrap();
+        by.activate(key.unique_identifier.clone()).send().unwrap();
+        key.unique_identifier
+    };
+    let admin = &mut admin_client;
+    let robot = folder.authority.issue("robot");
+    let ana_id = make(admin, "ana", &in_keepers, password("the first of ana"));
+    let robot_id = make(admin, "robot", &in_lookers, certificate(&robot));
+    let ana = |password: &str| listens(of(&folder.lab, Some(("ana", password))), v3);
+    let ana_hears = ana("the first of ana");
+    let robot_hears = listens(of(&robot, None), v3);
+
+    // Nothing of another client, nor of the users that are made.
+    active(&mut of(&app, None).version(v3).connect().unwrap());
+    make(admin, "eve", &in_lookers, password("the password of eve"));
+    let key = active(admin);
+    for heard in [&ana_hears, &robot_hears] {
+        let before = told_before(heard, &key);
+        assert!(before.is_empty(), "{before:?}");
+    }
+    // The key itself goes to the one whose group may Get.
+    let new = admin.re_key(key).send().unwrap().unique_identifier;
+    let key = active(admin);
+    let puts = |heard: &Receiver<Heard>| {
+        let puts = told_before(heard, &key)
+            .into_iter()
+            .filter_map(|heard| match heard {
+                Heard::Put(put) => Some(put.unique_identifier),
+                _ => None,
+            });
+        puts.collect::<Vec<_>>()
+    };
+    assert_eq!(puts(&ana_hears), [new]);
+    assert_eq!(puts(&robot_hears), []);
+
+    // Its group is taken out of the file. The other goes on.
+    folder.write(
+        "server.yaml",
+        &file(&[&admin_user, keepers].concat()),
+        0o600,
+    );
+    read_again(&server, &mut said, &mut log);
+    let key = active(admin);
+    ends_before(&robot_hears, &key);
+    told_before(&ana_hears, &key);
+    folder.write("server.yaml", &both, 0o600);
+    read_again(&server, &mut said, &mut log);
+
+    // The same names, with another certificate and another password.
+    let robot_hears = listens(of(&robot, None), v3);
+    admin.destroy(robot_id).send().unwrap();
+    admin.destroy(ana_id).send().unwrap();
+    let another = folder.authority.issue("robot");
+    let robot_id = make(admin, "robot", &in_lookers, certificate(&another));
+    let ana_id = make(admin, "ana", &in_keepers, password("the second of ana"));
+    let key = active(admin);
+    ends_before(&robot_hears, &key);
+    ends_before(&ana_hears, &key);
+
+    // A user of the file with the name of one that was made takes its place.
+    let ana_hears = ana("the second of ana");
+    let in_the_file = [&admin_user, &user("ana", "that of the file")[..]].concat();
+    folder.write(
+        "server.yaml",
+        &file(&[&in_the_file, keepers, lookers].concat()),
+        0o600,
+    );
+    read_again(&server, &mut said, &mut log);
+    let key = active(admin);
+    ends_before(&ana_hears, &key);
+    folder.write("server.yaml", &both, 0o600);
+    read_again(&server, &mut said, &mut log);
+
+    // Destroyed, and no more.
+    let ana_hears = ana("the second of ana");
+    let robot_hears = listens(of(&another, None), v3);
+    admin.destroy(ana_id).send().unwrap();
+    admin.destroy(robot_id).send().unwrap();
+    let key = active(admin);
+    ends_before(&ana_hears, &key);
+    ends_before(&robot_hears, &key);
+    stop(server, said, &mut log);
 }
 
 /// `audit verify`: what it ends with, and all it says.
