@@ -37,9 +37,10 @@ use kmipkit::protocol::attributes::Attribute as Given;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{RevocationReasonCode, State};
 use kmipkit_plugin::{
-    Backend, BackendError, Call as Declared, Client, Context, Created, ErrorKind, Found, KeyRef,
-    StateChange, Storage,
+    Backend, BackendError, Call as Declared, Client, Context, Created, Destroyed, ErrorKind, Found,
+    KeyRef, StateChange, Storage,
 };
+use openssl::asn1::Asn1Time;
 
 use super::import::already_there;
 use super::operations::{changed, name_taken};
@@ -662,12 +663,13 @@ impl Core {
         let gone = self.gate.call(deadline, |backend| {
             backend.destroy_key(&context, &label, &key)
         });
-        if let Err(error) = gone {
-            return Err(self.backend_failed(asked, id, row, &error, false));
-        }
+        let gone = match gone {
+            Ok(gone) => gone,
+            Err(error) => return Err(self.backend_failed(asked, id, row, &error, false)),
+        };
 
         // 3. The catalogue says so, with the result and the end of the row.
-        let line = asked.line(id, Some(outcome(None)));
+        let line = asked.line(id, Some(outcome(None) + &when_erased(gone)));
         let saved = self.save(
             |tx| note_destroyed(tx, TENANT, id, row, &line, erase),
             |tx, ()| self.hold(tx, row),
@@ -1053,8 +1055,9 @@ impl Core {
             backend.destroy_key(&context, &label, &key)
         });
         match gone {
-            Ok(_) => {
-                let line = own_line(request, entry, "success: finished by the journal");
+            Ok(gone) => {
+                let said = format!("success: finished by the journal{}", when_erased(gone));
+                let line = own_line(request, entry, &said);
                 let noted = self.transact(|tx| {
                     // Ended by another, the key is gone all the same, and it
                     // is noted if that one did not. Taken by another, that one
@@ -1233,6 +1236,19 @@ pub(super) fn destroyed_now(object: &mut Object) -> Result<(), Refusal> {
         attributes::set(&mut object.attributes, &date)?;
     }
     Ok(())
+}
+
+/// What the line of a destruction says more, if the backend erases the key
+/// later: when. The object is destroyed all the same.
+fn when_erased(gone: Destroyed) -> String {
+    let Destroyed::Scheduled { at } = gone else {
+        return String::new();
+    };
+    let date = Asn1Time::from_unix(at).map_or_else(
+        |_| format!("{at} seconds after 1970-01-01"),
+        |date| date.to_string(),
+    );
+    format!(": the backend erases the key on {date}")
 }
 
 /// What the catalogue says of an object whose key was destroyed: that it

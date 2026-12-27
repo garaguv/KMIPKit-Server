@@ -9,9 +9,9 @@
 //! | Contract | In the token |
 //! |---|---|
 //! | What it can do | What the mechanisms of the token say, when it is opened |
-//! | The reference | What kind of key it is and its size, the serial number of the token and the `CKA_ID`. No slot, no handle |
+//! | The reference | What kind of key it is and its size, the serial number of the token, or its label (`known_by`), and the `CKA_ID`. No slot, no handle |
 //! | The label | `CKA_LABEL` is the `ObjectId`, as text. A reference with the label of another object is refused |
-//! | `CKA_ID` | 16 random bytes. PKCS#11 keeps neither it nor the label unique |
+//! | `CKA_ID` | `KMIPKit`, a byte with the MAC the key is for, and 16 random bytes. PKCS#11 keeps neither it nor the label unique |
 //! | Every key | `CKA_SENSITIVE` true and `CKA_EXTRACTABLE` false, read after it is made |
 //! | A pair | A private object and a public one, with one label and one `CKA_ID`. The contract sees one key |
 //! | The uses | `CKA_ENCRYPT` and the others. One with no attribute is refused |
@@ -54,10 +54,7 @@ use failure::{bad, change, error, read, unsupported};
 use keys::{Kind, Reference, Seen, Template};
 use token::{Refused, Token, Turn, fingerprint, in_time, logged_in};
 
-pub use settings::{Pin, Settings};
-
-/// The bytes of a `CKA_ID` the plugin makes.
-const ID_BYTES: u32 = 16;
+pub use settings::{KnownBy, Pin, Settings};
 
 /// The PKCS#11 plugin. Its name, for the catalogue of the server, is
 /// `pkcs11`.
@@ -117,7 +114,9 @@ impl Plugin for Pkcs11Plugin {
         );
         capabilities.labels = true;
         capabilities.listing = Listing::Full;
-        capabilities.keeps = vec![Tag::CryptographicUsageMask];
+        if settings.change_uses {
+            capabilities.keeps = vec![Tag::CryptographicUsageMask];
+        }
         capabilities.supports = able.supports(settings.import);
         capabilities.loaded = vec![loaded];
         Ok(checked(Box::new(Pkcs11Backend {
@@ -125,6 +124,7 @@ impl Plugin for Pkcs11Plugin {
             token,
             able,
             import: settings.import,
+            other_keys: settings.other_keys,
             capabilities,
         })))
     }
@@ -164,6 +164,7 @@ struct Pkcs11Backend {
     token: Token,
     able: Able,
     import: bool,
+    other_keys: bool,
     capabilities: Capabilities,
 }
 
@@ -265,11 +266,13 @@ fn undo(session: &Session, objects: &[ObjectHandle], failed: BackendError) -> Ba
 /// because a label may be longer
 /// than a cursor. `None`: destroyed since the search, which a token with
 /// many keys cannot be asked again for; but not if the login ended, when
-/// every key looks so.
+/// every key looks so. Or not one the plugin made, if `others` are not
+/// wanted.
 fn place(
     session: &Session,
     class: usize,
     handle: ObjectHandle,
+    others: bool,
 ) -> Result<Option<[u8; 32]>, BackendError> {
     use cryptoki::object::AttributeType as T;
     let said = match session.get_attributes(handle, &[T::KeyType, T::Id, T::Label]) {
@@ -279,7 +282,9 @@ fn place(
         }
         Err(failed) => return Err(read(failed)),
     };
-    Ok(Some(placed(class, &said)))
+    let ours = |it: &Attribute| matches!(it, Attribute::Id(id) if keys::is_ours(id));
+    let wanted = others || said.iter().any(ours);
+    Ok(wanted.then(|| placed(class, &said)))
 }
 
 /// The hash of what was read of a key for its place. Each part says what it
@@ -314,7 +319,7 @@ impl Pkcs11Backend {
     }
 
     fn reference(&self, key: &KeyRef) -> Result<Reference, BackendError> {
-        Reference::read(key, &self.token.serial)
+        Reference::read(key, &self.token.known)
     }
 
     fn random_with(&self, session: &Session, bytes: u32) -> Result<Vec<u8>, BackendError> {
@@ -362,7 +367,8 @@ impl Pkcs11Backend {
                     "a key of the token has this label",
                 ));
             }
-            let cka_id = self.random_with(session, ID_BYTES)?;
+            let random = self.random_with(session, keys::RANDOM as u32)?;
+            let cka_id = keys::new_id(spec, &random);
             let template = Template(keys::staying(kind, spec, id, &cka_id, usage)?);
             in_time(ctx)?;
             let objects = make(session, template, keys::public(id, &cka_id))?;
@@ -380,20 +386,21 @@ impl Pkcs11Backend {
                     .filter(|key| {
                         kind.class() != ObjectClass::PRIVATE_KEY || key.facts.public_key.is_some()
                     })
+                    .filter(|key| keys::does(&key.facts, usage))
                     .ok_or_else(|| {
                         unsupported("the token does not say of the key it made that it is the one")
                     })
             };
             let key = look().map_err(|failed| undo(session, &objects, failed))?;
             Ok(Created::new(
-                key.reference.write(&self.token.serial),
+                key.reference.write(&self.token.known),
                 key.facts,
             ))
         })
     }
 
     fn as_found(&self, key: Seen) -> Found {
-        let reference = key.reference.write(&self.token.serial);
+        let reference = key.reference.write(&self.token.known);
         Found::new(reference, key.label, key.facts)
     }
 
@@ -436,6 +443,11 @@ impl Pkcs11Backend {
         let (name, session, bytes) = match step {
             Step::Whole | Step::Begin => {
                 let (mechanism, bytes) = Self::mac_of(parameters)?;
+                // The token holds the key to it too, if it can.
+                let mac = keys::mac_in(&reference.id).map(Into::into);
+                if mac.is_some() && mac != parameters.cryptographic_algorithm {
+                    return Err(unsupported("the key is for another MAC"));
+                }
                 let session = self.token.session(ctx)?;
                 let handle = handle(&session, &reference, id)?;
                 match verifies {
@@ -556,10 +568,10 @@ impl Backend for Pkcs11Backend {
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         let _turn = self.enter(ctx)?;
-        let (mechanism, sized) = match Kind::of(&req.spec) {
-            Some(Kind::Aes) => (Mechanism::AesKeyGen, true),
-            Some(Kind::Des3) => (Mechanism::Des3KeyGen, false),
-            Some(Kind::Secret) => (Mechanism::GenericSecretKeyGen, true),
+        let (kind, mechanism, sized) = match Kind::of(&req.spec) {
+            Some(kind @ Kind::Aes) => (kind, Mechanism::AesKeyGen, true),
+            Some(kind @ Kind::Des3) => (kind, Mechanism::Des3KeyGen, false),
+            Some(kind @ Kind::Secret) => (kind, Mechanism::GenericSecretKeyGen, true),
             _ => {
                 let why = format!("the plugin makes no key like {:?}", req.spec);
                 return Err(unsupported(why));
@@ -571,8 +583,11 @@ impl Backend for Pkcs11Backend {
                 let bytes = bytes.try_into().map_err(read)?;
                 template.0.push(Attribute::ValueLen(bytes));
             }
-            let made = session.generate_key(&mechanism, &template.0);
-            Ok(vec![made.map_err(change)?])
+            let templates = [&mut template.0, &mut Vec::new()];
+            let made = keys::make(kind, templates, |template, _| {
+                session.generate_key(&mechanism, template)
+            });
+            Ok(vec![made?])
         };
         self.create(ctx, &req.id, &req.spec, req.usage, Call::CreateKey, make)
     }
@@ -582,15 +597,17 @@ impl Backend for Pkcs11Backend {
         if req.spec.class != KeyClass::Private {
             return Err(bad("the request of a pair is of its private key"));
         }
-        let mechanism = match req.spec.curve {
-            None => Mechanism::RsaPkcsKeyPairGen,
-            Some(_) => Mechanism::EccKeyPairGen,
+        let (kind, mechanism) = match req.spec.curve {
+            None => (Kind::Rsa, Mechanism::RsaPkcsKeyPairGen),
+            Some(_) => (Kind::Ec, Mechanism::EccKeyPairGen),
         };
         let pair = keys::pair_of(&req.spec)?;
-        let make = |session: &Session, private: Template, mut public: Vec<Attribute>| {
+        let make = |session: &Session, mut private: Template, mut public: Vec<Attribute>| {
             public.extend(pair);
-            let made = session.generate_key_pair(&mechanism, &public, &private.0);
-            let (public, private) = made.map_err(change)?;
+            let templates = [&mut public, &mut private.0];
+            let (public, private) = keys::make(kind, templates, |public, private| {
+                session.generate_key_pair(&mechanism, public, private)
+            })?;
             Ok(vec![private, public])
         };
         self.create(
@@ -643,15 +660,20 @@ impl Backend for Pkcs11Backend {
             let mut whole = Vec::with_capacity(secret.0.len() + template.0.len());
             whole.append(&mut secret.0);
             whole.append(&mut template.0);
-            let whole = Template(whole);
-            let key = session.create_object(&whole.0).map_err(change)?;
+            let mut whole = Template(whole);
+            let object = |template: &mut Vec<Attribute>| {
+                keys::make(kind, [template, &mut Vec::new()], |template, _| {
+                    session.create_object(template)
+                })
+            };
+            let key = object(&mut whole.0)?;
             let Some(part) = public_part else {
                 return Ok(vec![key]);
             };
             public.extend(part);
-            match session.create_object(&public) {
+            match object(&mut public) {
                 Ok(public) => Ok(vec![key, public]),
-                Err(failed) => Err(undo(session, &[key], change(failed))),
+                Err(failed) => Err(undo(session, &[key], failed)),
             }
         };
         self.create(ctx, &req.id, spec, req.usage, Call::ImportKey, make)
@@ -847,7 +869,7 @@ impl Backend for Pkcs11Backend {
                 let template = [Attribute::Class(class), Attribute::Token(true)];
                 for handle in search(session, &template)? {
                     in_time(ctx)?;
-                    if let Some(place) = place(session, number, handle)? {
+                    if let Some(place) = place(session, number, handle, self.other_keys)? {
                         places.push((place, handle));
                     }
                 }

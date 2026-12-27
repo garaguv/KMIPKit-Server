@@ -36,6 +36,10 @@ const AEAD_DECRYPT_FAILED: u64 = 0x42;
 /// an outcome nobody knows.
 fn failure(failed: &Error, changes: bool) -> BackendError {
     use RvError as R;
+    if matches!(failed, Error::NullFunctionPointer) {
+        // Nothing was called.
+        return unsupported("the library of the token does not have this function");
+    }
     let Error::Pkcs11(reason, function) = failed else {
         // An answer the crate could not read: the function had its effect.
         let kind = match changes {
@@ -120,6 +124,9 @@ pub(crate) fn change(failed: Error) -> BackendError {
 /// The failure of a function that encrypts or decrypts. A client learns one
 /// thing of data that does not decrypt, and it is the same for a tag, a
 /// padding and a length.
+///
+/// `CKR_FUNCTION_FAILED` is not one of the data: a token that is busy says it
+/// too, and a client would believe that its data is damaged.
 pub(crate) fn crypting(failed: Error) -> BackendError {
     use RvError as R;
     match failed {
@@ -131,7 +138,7 @@ pub(crate) fn crypting(failed: Error) -> BackendError {
         //           C_DecryptInit took the key and the mechanism before, so
         //           what is left to be wrong is the data.
         Error::Pkcs11(
-            R::GeneralError | R::FunctionFailed,
+            R::GeneralError,
             Function::Decrypt | Function::DecryptUpdate | Function::DecryptFinal,
         )
         | Error::Pkcs11(
@@ -151,11 +158,33 @@ pub(crate) fn crypting(failed: Error) -> BackendError {
         | Error::Pkcs11(
             R::SignatureInvalid | R::SignatureLenRange,
             Function::Decrypt | Function::DecryptUpdate | Function::DecryptFinal,
-        ) => error(
-            ErrorKind::CryptoFailure,
-            "the token did not take the data: its tag, its padding or its length",
-        ),
+        ) => undecrypted(),
         other => read(other),
+    }
+}
+
+fn undecrypted() -> BackendError {
+    error(
+        ErrorKind::CryptoFailure,
+        "the token did not take the data: its tag, its padding or its length",
+    )
+}
+
+/// The failure of a decryption with a private key.
+///
+/// Who can tell one bad ciphertext from another finds out the plaintext of a
+/// good one (RFC 8017, section 7.1.2, step 3). A token may give each its own
+/// code, so whatever `C_Decrypt` says of the call is one answer, also what a
+/// busy token says. What is of the device, the session or the key keeps its
+/// name: no ciphertext causes it.
+pub(crate) fn decrypting_rsa(failed: Error) -> BackendError {
+    use ErrorKind::{Denied, Unavailable};
+    let of_the_call = matches!(failed, Error::Pkcs11(_, Function::Decrypt));
+    log::debug!("a private key did not decrypt: {failed:?}");
+    let told = crypting(failed);
+    match of_the_call && !matches!(told.kind, Denied | Unavailable) {
+        true => undecrypted(),
+        false => told,
     }
 }
 
@@ -215,6 +244,9 @@ mod tests {
             assert_ne!(reading.kind, ErrorKind::OutcomeUnknown, "{reason:?}");
         }
         assert_eq!(change(Error::InvalidValue).kind, ErrorKind::OutcomeUnknown);
+        // A function that is not there did nothing.
+        let none = change(Error::NullFunctionPointer);
+        assert_eq!(none.kind, ErrorKind::UnsupportedParameters);
         let closed = read(refused(R::SessionClosed));
         assert_eq!(closed.kind, ErrorKind::Unavailable);
         assert_eq!(closed.detail, "C_GenerateKey answered CKR SessionClosed");
@@ -245,8 +277,33 @@ mod tests {
         assert_eq!(gone.kind, ErrorKind::Unavailable);
         let begins = of(RvError::GeneralError, Function::DecryptInit);
         assert_eq!(begins.kind, ErrorKind::Internal);
+        // A token that is busy, which is not damaged data.
+        let busy = of(RvError::FunctionFailed, Function::Decrypt);
+        assert_eq!(busy.kind, ErrorKind::Internal);
         // 0x35 is no error of PKCS#11.
         let unknown = of(RvError::UnknownErrorCode(0x35), Function::Decrypt);
         assert_eq!(unknown.kind, ErrorKind::Internal);
+    }
+
+    #[test]
+    fn a_private_key_says_one_thing_of_every_bad_ciphertext() {
+        use RvError as R;
+        let of = |reason, function| decrypting_rsa(Error::Pkcs11(reason, function));
+        let one = of(R::EncryptedDataInvalid, Function::Decrypt);
+        assert_eq!(one.kind, ErrorKind::CryptoFailure);
+        for reason in [
+            R::EncryptedDataLenRange,
+            R::GeneralError,
+            R::FunctionFailed,
+            R::ArgumentsBad,
+            R::DataInvalid,
+            R::UnknownErrorCode(0x35),
+        ] {
+            assert_eq!(of(reason, Function::Decrypt), one, "{reason:?}");
+        }
+        let gone = of(R::DeviceRemoved, Function::Decrypt);
+        assert_eq!(gone.kind, ErrorKind::Unavailable);
+        let hash = of(R::MechanismParamInvalid, Function::DecryptInit);
+        assert_eq!(hash.kind, ErrorKind::UnsupportedParameters);
     }
 }

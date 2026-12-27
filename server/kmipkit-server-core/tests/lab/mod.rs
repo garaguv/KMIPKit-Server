@@ -87,6 +87,18 @@ impl Lab {
         Lab::with(plugin, Settings::default())
     }
 
+    /// A backend that erases a key some time after it is asked, and whether the
+    /// operator allows it for a *Destroy*.
+    pub fn destroying_later(may_destroy_later: bool) -> Lab {
+        let mut capabilities = FakePlugin::full_capabilities();
+        capabilities.destroy = kmipkit_plugin::DestroyKind::Scheduled;
+        let settings = Settings {
+            may_destroy_later,
+            ..Settings::default()
+        };
+        Lab::with(FakePlugin::new().with_capabilities(capabilities), settings)
+    }
+
     pub fn with(plugin: FakePlugin, settings: Settings) -> Lab {
         Lab::built(plugin, settings, None)
     }

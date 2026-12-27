@@ -1005,6 +1005,87 @@ fn destroy_when_nobody_knows_what_the_backend_did_is_finished() {
     lab.settled();
 }
 
+/// What the audit trail says of it: the date the fake backend gives.
+const ERASED: &str = ": the backend erases the key on Jan  1 00:00:00 2100 GMT";
+
+#[test]
+fn a_backend_that_erases_later_has_a_key_destroyed_only_if_it_is_allowed() {
+    for version in Version::ALL {
+        let lab = Lab::destroying_later(false);
+        let id = lab.create_as("lab", version).unwrap();
+        let asked = lab.one("lab", version, destroy_item(version, Some(&id)));
+        assert_eq!(asked.unwrap_err(), ResultReason::OperationNotSupported);
+        assert_eq!(lab.objects(), [(id, State::PreActive, true)]);
+        assert_eq!(lab.keys().len(), 1);
+
+        let lab = Lab::destroying_later(true);
+        let compromised = |id: &str| {
+            let reason = RevocationReasonCode::KeyCompromise;
+            lab.revoke(version, id, Some(reason), None).unwrap();
+        };
+        type Before<'a> = &'a dyn Fn(&str);
+        let states: [(Before<'_>, State); 2] = [
+            (&|_| (), State::Destroyed),
+            (&compromised, State::DestroyedCompromised),
+        ];
+        for (before, after) in states {
+            let id = lab.create_as("lab", version).unwrap();
+            before(&id);
+            let item = destroy_item(version, Some(&id));
+            assert!(lab.one("lab", version, item).is_ok());
+            // The catalogue has nothing left to use the key with.
+            assert_eq!(lab.objects().last().unwrap(), &(id.clone(), after, false));
+            assert!(lab.keys().is_empty());
+            let line = lab.audit().pop().unwrap();
+            assert_eq!((&*line.1, line.3), ("Destroy", format!("success{ERASED}")));
+            let again = lab.one("lab", version, destroy_item(version, Some(&id)));
+            assert_eq!(again.unwrap_err(), ResultReason::ObjectDestroyed);
+        }
+        lab.settled();
+    }
+}
+
+#[test]
+fn a_destruction_for_later_cut_at_each_step_is_finished_or_was_not_begun() {
+    let lab = Lab::destroying_later(true);
+    let finished = |id: &str, why: &str| {
+        lab.store.fail_at(0);
+        lab.pass();
+        let (_, state, has_key) = lab.objects().pop().unwrap();
+        let kept = lab.keys().contains(&Some(id.to_owned()));
+        assert_eq!(has_key, kept, "{why}");
+        assert_eq!(state == State::Destroyed, !kept, "{why}");
+        if kept {
+            lab.destroy(id).unwrap();
+        }
+        assert!(lab.keys().is_empty(), "{why}");
+        lab.settled();
+    };
+    for write in *LOOKED.start()..=*DESTROYED.end() {
+        let id = lab.create().unwrap();
+        lab.store.fail_at(write);
+        assert!(lab.destroy(&id).is_err(), "write {write}");
+        finished(&id, &format!("write {write} not saved"));
+        let id = lab.create().unwrap();
+        lab.store.lose_the_answer_at(write);
+        let _ = lab.destroy(&id);
+        finished(&id, &format!("write {write} not heard"));
+    }
+    for cut in [Cut::AnswerLost, Cut::RequestLost, Cut::Panic] {
+        let (id, why) = (lab.create().unwrap(), format!("{cut:?}"));
+        lab.cuts.next("destroy_key", cut);
+        assert!(lab.destroy(&id).is_err());
+        finished(&id, &why);
+    }
+    // The task has the date too, when it is the one that destroys.
+    let id = lab.create().unwrap();
+    lab.cuts.next("destroy_key", Cut::RequestLost);
+    assert!(lab.destroy(&id).is_err());
+    lab.pass();
+    let line = lab.audit().pop().unwrap();
+    assert_eq!(line.3, format!("success: finished by the journal{ERASED}"));
+}
+
 #[test]
 fn destroy_that_the_backend_refuses_for_good_is_ended_by_the_task() {
     let lab = Lab::new();
@@ -1530,9 +1611,7 @@ fn query_offers_what_the_backend_declares() {
     });
     let destroys = [Operation::Destroy, Operation::Obliterate];
     assert_eq!(offered(&cannot_create), and_uses(&destroys));
-    let later = Lab::declaring(|capabilities| {
-        capabilities.destroy = kmipkit_plugin::DestroyKind::Scheduled;
-    });
+    let later = Lab::destroying_later(false);
     let made = [
         Operation::Create,
         Operation::ReKey,
@@ -1540,6 +1619,11 @@ fn query_offers_what_the_backend_declares() {
         Operation::ReKeyKeyPair,
     ];
     assert_eq!(offered(&later), and_uses(&made));
+    let and_destroy = [&made[..], &[Operation::Destroy]].concat();
+    assert_eq!(
+        offered(&Lab::destroying_later(true)),
+        and_uses(&and_destroy)
+    );
     // Each use is of one call: who signs may not verify.
     let only_signs = Lab::declaring(|capabilities| {
         capabilities

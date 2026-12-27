@@ -68,10 +68,11 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated,
-    ErrorKind, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
-    Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange,
-    Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac, checked,
+    Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate,
+    Encapsulated, ErrorKind, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef,
+    KeySpec, Listing, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign,
+    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac,
+    checked,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -92,6 +93,9 @@ use ml_kem::{SEED_BYTES, Set};
 const IV_BYTES: usize = 12;
 /// Long data that nobody finishes is forgotten after this long.
 const STREAM_LIFE: Duration = Duration::from_secs(60);
+/// When a fake that declares [`DestroyKind::Scheduled`] says that a key it was
+/// asked to destroy will be gone: 2100-01-01.
+const ERASED_AT: i64 = 4_102_444_800;
 
 /// A way of being wrong on purpose, to prove that a test notices.
 ///
@@ -1350,7 +1354,10 @@ impl Backend for FakeBackend {
             store.haunted = self.has(Fault::UsesDestroyed);
             store.graves.extend(destroyed.map(|key| (number, key)));
         }
-        Ok(Destroyed::Now)
+        Ok(match self.capabilities.destroy {
+            DestroyKind::Scheduled => Destroyed::Scheduled { at: ERASED_AT },
+            _ => Destroyed::Now,
+        })
     }
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
