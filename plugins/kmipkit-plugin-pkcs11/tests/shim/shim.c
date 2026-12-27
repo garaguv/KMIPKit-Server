@@ -1,11 +1,14 @@
-/* A PKCS#11 library that is another one, SoftHSM, with failures on purpose:
- * what the tests of the plugin put between it and the token. For tests
- * alone; `.github/workflows/ci.yml` builds it:
+/* A PKCS#11 library that is another one, SoftHSM or the token in memory of
+ * `token.c`, with failures on purpose: what the tests of the plugin put between
+ * it and the token. For tests alone; `.github/workflows/ci.yml` builds it, and
+ * so does `tests/restart.rs`:
  *
  *     cc -shared -fPIC -Wall -Wextra -I <folder of pkcs11.h> -o shim.so shim.c
  *
- * KMIPKIT_SHIM_REAL is the library behind. KMIPKIT_SHIM_CONTROL is a file the
- * tests write, one order in each line, read in every call:
+ * KMIPKIT_SHIM_REAL is the library behind, and with none it is the file
+ * `token.so` beside this one. KMIPKIT_SHIM_CONTROL is a file the tests write,
+ * and with none it is `orders`, there too. It has one order in each line, and
+ * is read in every call:
  *
  *     cant-lock              C_Initialize says CKR_CANT_LOCK to who has threads
  *     removed                the token is out: its sessions die, and with them
@@ -15,6 +18,11 @@
  *     all-sessions N         the token has this many sessions in all
  *     no-exponent            the token does not say the public exponent of an
  *                            RSA key, of its private object or of its public one
+ *     no-always-sensitive    the token does not have this attribute of a key
+ *     no-never-extractable   the same
+ *     hides-history          the token has both, and does not say them
+ *     was-extractable        the token says that its keys could leave it once
+ *     not-local              the token says that it did not make its keys
  *     no-flags N             these flags of the token are off
  *     other-serial           the token has another serial number
  *     own-iv                 the token writes an IV of its own over that of GCM
@@ -28,7 +36,8 @@
  *     extractable            the token says that its keys may leave it
  *     logout                 the login ends when a search has found something:
  *                            between the search and the use of what it found
- *     no-mechanism N         the token does not have this mechanism
+ *     no-mechanism N         the token does not have this mechanism, nor signs
+ *                            with it
  *     stays N                an object of this class (CKA_CLASS) is not
  *                            destroyed: the device fails
  *     short-mac              the length of a MAC is not looked at
@@ -36,17 +45,27 @@
  *                            again, not even one the key has
  *     before NAME CODE       the function answers this, and does nothing
  *     after NAME CODE        the function does its work, and answers this
+ *     fall-before NAME N     the function loses the library, and does nothing:
+ *                            it and every other say that the library is not
+ *                            initialized, until C_Finalize and C_Initialize.
+ *                            Once for each number N, which is not 0
+ *     fall-after NAME N      the same, when the function has done its work
+ *     slow NAME N            the function takes N milliseconds more
  *
  * A number is decimal, or hexadecimal with 0x. What the tests count is added
  * to the file KMIPKIT_SHIM_CONTROL with `.log` at the end: each C_Login with
  * its answer, each C_OpenSession that opened one and each C_CloseSession with
- * the session, and `overlap` if two threads are in the library at once.
+ * the session, `overlap` if two threads are in the library at once, each
+ * C_Finalize with how many calls were in the library, each C_Initialize, and
+ * `unloaded` if the process runs what a library leaves for its end.
  */
+#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "pkcs11.h"
 
@@ -54,6 +73,9 @@ static CK_FUNCTION_LIST *real;
 static CK_FUNCTION_LIST mine;
 static atomic_int inside;
 static atomic_int is_out;
+/* The library was lost, and the last number of an order that lost it. */
+static atomic_int fallen;
+static atomic_ulong fell;
 /* The sessions that are open, 0 where there is none: they are closed one by
  * one too, and C_CloseAllSessions is not counted on. */
 static atomic_ulong open_[1024];
@@ -65,9 +87,22 @@ static void swap(unsigned long from, unsigned long to) {
     }
 }
 
+/* The file of the tests in the variable, or the one with this name beside this
+ * library. */
+static const char *file_of(const char *variable, const char *name, char path[4096]) {
+    Dl_info me;
+    const char *given = getenv(variable);
+    if (given) return given;
+    if (!dladdr(&real, &me)) return NULL;
+    const char *slash = strrchr(me.dli_fname, '/');
+    snprintf(path, 4096, "%.*s/%s", slash ? (int)(slash - me.dli_fname) : 1,
+             slash ? me.dli_fname : ".", name);
+    return path;
+}
+
 static void note(const char *what, unsigned long number) {
-    char path[4096];
-    const char *control = getenv("KMIPKIT_SHIM_CONTROL");
+    char path[4200], beside[4096];
+    const char *control = file_of("KMIPKIT_SHIM_CONTROL", "orders", beside);
     if (!control) return;
     snprintf(path, sizeof path, "%s.log", control);
     FILE *file = fopen(path, "a");
@@ -80,9 +115,9 @@ static void note(const char *what, unsigned long number) {
 /* Whether there is an order. `name`: of this function. `number`: where its
  * number is put. */
 static int ordered(const char *order, const char *name, unsigned long *number) {
-    char line[256], first[64], second[64], third[64];
+    char line[256], first[64], second[64], third[64], beside[4096];
     int found = 0;
-    const char *control = getenv("KMIPKIT_SHIM_CONTROL");
+    const char *control = file_of("KMIPKIT_SHIM_CONTROL", "orders", beside);
     FILE *file = control ? fopen(control, "r") : NULL;
     if (!file) return 0;
     while (!found && fgets(line, sizeof line, file)) {
@@ -113,10 +148,21 @@ static int out(void) {
     return now;
 }
 
+/* Whether the library is lost in this function, by an order that did not lose
+ * it before. */
+static int falls(const char *order, const char *name) {
+    unsigned long number;
+    if (!ordered(order, name, &number) || atomic_exchange(&fell, number) == number) return 0;
+    atomic_store(&fallen, 1);
+    return 1;
+}
+
 static int enter(const char *name, CK_RV gone, CK_RV *answer) {
     unsigned long code;
     if (atomic_fetch_add(&inside, 1)) note("overlap", 1);
-    if (gone && out()) *answer = gone;
+    if (ordered("slow", name, &code)) usleep(code * 1000);
+    if (falls("fall-before", name) || atomic_load(&fallen)) *answer = CKR_CRYPTOKI_NOT_INITIALIZED;
+    else if (gone && out()) *answer = gone;
     else if (ordered("before", name, &code)) *answer = code;
     else return 1;
     atomic_fetch_sub(&inside, 1);
@@ -126,6 +172,7 @@ static int enter(const char *name, CK_RV gone, CK_RV *answer) {
 static CK_RV leave(const char *name, CK_RV answer) {
     unsigned long code;
     if (answer == CKR_OK && ordered("after", name, &code)) answer = code;
+    if (falls("fall-after", name) || atomic_load(&fallen)) answer = CKR_CRYPTOKI_NOT_INITIALIZED;
     atomic_fetch_sub(&inside, 1);
     return answer;
 }
@@ -153,7 +200,6 @@ PASS(C_DecryptInit, GONE, (S, M, O), (s, m, o))
 PASS(C_Decrypt, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
 PASS(C_DecryptUpdate, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
 PASS(C_DecryptFinal, GONE, (S, OUT(b)), (s, b, b_len))
-PASS(C_SignInit, GONE, (S, M, O), (s, m, o))
 PASS(C_Sign, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
 PASS(C_SignUpdate, GONE, (S, IN(a)), (s, a, a_len))
 PASS(C_SignFinal, GONE, (S, OUT(b)), (s, b, b_len))
@@ -262,12 +308,28 @@ CK_RV C_CloseSession(S) {
 }
 
 CK_RV C_Initialize(CK_VOID_PTR given) {
+    unsigned long code;
     CK_C_INITIALIZE_ARGS *args = given;
+    note("C_Initialize", 0);
+    if (ordered("slow", "C_Initialize", &code)) usleep(code * 1000);
+    if (ordered("before", "C_Initialize", &code)) return code;
     if (args && args->flags & CKF_OS_LOCKING_OK && ordered("cant-lock", NULL, NULL))
         return CKR_CANT_LOCK;
     atomic_store(&is_out, 0);
-    return real->C_Initialize(given);
+    CK_RV answer = real->C_Initialize(given);
+    if (answer == CKR_OK) atomic_store(&fallen, 0);
+    return answer;
 }
+
+CK_RV C_Finalize(CK_VOID_PTR reserved) {
+    unsigned long time;
+    note("C_Finalize", atomic_load(&inside));
+    if (ordered("slow", "C_Finalize", &time)) usleep(time * 1000);
+    for (size_t i = 0; i < sizeof open_ / sizeof *open_; i++) atomic_store(&open_[i], 0);
+    return real->C_Finalize(reserved);
+}
+
+__attribute__((destructor)) static void unloaded(void) { note("unloaded", 0); }
 
 CK_RV C_GetSlotList(CK_BBOOL present, CK_SLOT_ID_PTR slots, CK_ULONG_PTR count) {
     CK_RV answer;
@@ -303,6 +365,15 @@ CK_RV C_GetMechanismInfo(CK_SLOT_ID slot, CK_MECHANISM_TYPE type, CK_MECHANISM_I
     return leave("C_GetMechanismInfo", real->C_GetMechanismInfo(slot, type, info));
 }
 
+CK_RV C_SignInit(S, M, O) {
+    CK_RV answer;
+    unsigned long number;
+    if (!enter("C_SignInit", GONE, &answer)) return answer;
+    if (ordered("no-mechanism", NULL, &number) && m->mechanism == number)
+        return leave("C_SignInit", CKR_MECHANISM_INVALID);
+    return leave("C_SignInit", real->C_SignInit(s, m, o));
+}
+
 CK_RV C_Login(S, CK_USER_TYPE user, IN(pin)) {
     CK_RV answer;
     if (!enter("C_Login", GONE, &answer)) return answer;
@@ -311,19 +382,39 @@ CK_RV C_Login(S, CK_USER_TYPE user, IN(pin)) {
     return leave("C_Login", answer);
 }
 
+/* The attributes of this type are not given, for the reason of `code`. */
+static void without(CK_ATTRIBUTE_TYPE type, CK_RV code, CK_ATTRIBUTE_PTR t, CK_ULONG n,
+                    CK_RV *answer) {
+    for (CK_ULONG i = 0; i < n; i++)
+        if (t[i].type == type) {
+            t[i].ulValueLen = CK_UNAVAILABLE_INFORMATION;
+            if (*answer == CKR_OK) *answer = code;
+        }
+}
+
+/* Those of this type say this. */
+static void says(CK_ATTRIBUTE_TYPE type, CK_BBOOL value, CK_ATTRIBUTE_PTR t, CK_ULONG n) {
+    for (CK_ULONG i = 0; i < n; i++)
+        if (t[i].type == type && t[i].pValue) *(CK_BBOOL *)t[i].pValue = value;
+}
+
 CK_RV C_GetAttributeValue(S, O, CK_ATTRIBUTE_PTR t, CK_ULONG n) {
     CK_RV answer;
     if (!enter("C_GetAttributeValue", GONE, &answer)) return answer;
     answer = real->C_GetAttributeValue(s, o, t, n);
     if (ordered("no-exponent", NULL, NULL))
-        for (CK_ULONG i = 0; i < n; i++)
-            if (t[i].type == CKA_PUBLIC_EXPONENT) {
-                t[i].ulValueLen = CK_UNAVAILABLE_INFORMATION;
-                if (answer == CKR_OK) answer = CKR_ATTRIBUTE_TYPE_INVALID;
-            }
-    if (ordered("extractable", NULL, NULL))
-        for (CK_ULONG i = 0; i < n; i++)
-            if (t[i].type == CKA_EXTRACTABLE && t[i].pValue) *(CK_BBOOL *)t[i].pValue = CK_TRUE;
+        without(CKA_PUBLIC_EXPONENT, CKR_ATTRIBUTE_TYPE_INVALID, t, n, &answer);
+    if (ordered("no-always-sensitive", NULL, NULL))
+        without(CKA_ALWAYS_SENSITIVE, CKR_ATTRIBUTE_TYPE_INVALID, t, n, &answer);
+    if (ordered("no-never-extractable", NULL, NULL))
+        without(CKA_NEVER_EXTRACTABLE, CKR_ATTRIBUTE_TYPE_INVALID, t, n, &answer);
+    if (ordered("hides-history", NULL, NULL)) {
+        without(CKA_ALWAYS_SENSITIVE, CKR_ATTRIBUTE_SENSITIVE, t, n, &answer);
+        without(CKA_NEVER_EXTRACTABLE, CKR_ATTRIBUTE_SENSITIVE, t, n, &answer);
+    }
+    if (ordered("extractable", NULL, NULL)) says(CKA_EXTRACTABLE, CK_TRUE, t, n);
+    if (ordered("was-extractable", NULL, NULL)) says(CKA_NEVER_EXTRACTABLE, CK_FALSE, t, n);
+    if (ordered("not-local", NULL, NULL)) says(CKA_LOCAL, CK_FALSE, t, n);
     return leave("C_GetAttributeValue", answer);
 }
 
@@ -377,7 +468,8 @@ CK_RV C_EncryptFinal(S, OUT(b)) {
 /* Of PKCS#11 2.40 and no more: there is no C_GetInterface. */
 CK_RV C_GetFunctionList(CK_FUNCTION_LIST_PTR_PTR list) {
     if (!real) {
-        const char *behind = getenv("KMIPKIT_SHIM_REAL");
+        char beside[4096];
+        const char *behind = file_of("KMIPKIT_SHIM_REAL", "token.so", beside);
         void *library = behind ? dlopen(behind, RTLD_NOW | RTLD_LOCAL) : NULL;
         CK_C_GetFunctionList get;
         if (!library) return CKR_GENERAL_ERROR;
@@ -385,7 +477,7 @@ CK_RV C_GetFunctionList(CK_FUNCTION_LIST_PTR_PTR list) {
         if (!get || get(&real) != CKR_OK) return CKR_GENERAL_ERROR;
         mine = *real;
 #define TAKE(NAME) mine.NAME = NAME
-        TAKE(C_Initialize), TAKE(C_GetSlotList), TAKE(C_GetTokenInfo);
+        TAKE(C_Initialize), TAKE(C_Finalize), TAKE(C_GetSlotList), TAKE(C_GetTokenInfo);
         TAKE(C_GetMechanismInfo), TAKE(C_OpenSession), TAKE(C_CloseSession);
         TAKE(C_GetSessionInfo), TAKE(C_Login), TAKE(C_CreateObject), TAKE(C_DestroyObject);
         TAKE(C_GetAttributeValue), TAKE(C_SetAttributeValue), TAKE(C_FindObjectsInit);

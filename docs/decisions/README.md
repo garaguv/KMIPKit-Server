@@ -40,7 +40,7 @@ record supersedes the old one and both stay.
 | [0032](0032-contract-0-2.md) | Contract 0.2: key pairs, signatures and MACs | Accepted |
 | [0033](0033-key-pairs-and-signatures.md) | Key pairs and signatures | Accepted |
 | [0034](0034-macs.md) | MACs | Accepted |
-| [0035](0035-the-pkcs11-plugin.md) | The PKCS#11 plugin | Accepted; point 9 goes on in 0050, and 7, 13 and 14 in 0088 |
+| [0035](0035-the-pkcs11-plugin.md) | The PKCS#11 plugin | Accepted; point 9 goes on in 0050, 7, 13 and 14 in 0088, and 5, 10 and 19 in 0091, which replaces 21 |
 | [0036](0036-the-kmip-bridge.md) | The KMIP bridge | Accepted |
 | [0037](0037-a-key-that-is-born-active.md) | A key that is born Active in a backend with states of its own | Accepted |
 | [0040](0040-every-promise-has-a-check-or-a-reason.md) | Every promise has a check, or a reason | Accepted |
@@ -71,6 +71,7 @@ record supersedes the old one and both stay.
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
 | [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
 | [0088](0088-tokens-that-do-less-or-choose-more.md) | Tokens that do less than PKCS#11 has, or choose more | Accepted |
+| [0091](0091-a-library-that-is-started-again.md) | A PKCS#11 library that is started again, and what else a token may lack | Accepted |
 | [0101](0101-the-api-of-the-console.md) | The API of the console | Accepted; the operations of KMIP are in 0103 |
 | [0102](0102-how-the-console-is-built.md) | How the console is built | Accepted |
 | [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted |

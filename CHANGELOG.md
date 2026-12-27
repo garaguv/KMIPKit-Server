@@ -885,3 +885,26 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
   gives it yet**, and its screens are empty: they come next.
+- **The PKCS#11 plugin starts the library of its token again by itself** (decision 0091,
+  [`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#when-the-library-is-lost)). No library
+  that needs it was tried: one that does it on purpose was.
+  - **Fixed: a library that lost its connection and said that it was not initialized left
+    the server with no keys** until a person started the plugin again.
+  - **Fixed: a key could be left in the token with nobody looking for it**, if the library,
+    the token or the session was lost while it was made or destroyed. The plugin said that
+    nothing had changed. Now it says that nobody knows, and the journal looks for the key.
+  - A library that hangs while it is started again ends the process of the plugin, with
+    the code 75, and systemd starts another.
+  - Two new settings: `restart_after_seconds` (30), how long the token may be lost before
+    its library is started again, and `restart_limit_seconds` (60), how long a start may
+    take.
+- The PKCS#11 plugin signs with PSS in a token that has it only together with the hash
+  (`CKM_SHA256_RSA_PKCS_PSS` and those of SHA-384 and SHA-512): data, whole or in pieces,
+  and not a digest that comes made.
+- **A new setting of the PKCS#11 plugin, `accept_unknown_key_history`** (false), for a token
+  that does not have `CKA_ALWAYS_SENSITIVE` or `CKA_NEVER_EXTRACTABLE`. Without it such a
+  token makes no key, as before, and the error now says which attribute is missing. **With
+  it nobody can see whether a key was ever able to leave the token**
+  ([`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#a-token-that-does-not-say-what-a-key-was-before)).
+  - In such a token a key that is brought is refused now, and a key that another program
+    made is not in the list of keys, so it cannot be adopted.

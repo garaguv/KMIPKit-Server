@@ -496,7 +496,12 @@ jobs:
           cargo build --locked -p kmipkit-server -p kmipkit-plugin-pkcs11
           export KMIPKIT_SERVER_TEST_POSTGRES KMIPKIT_TEST_PLUGIN="$PWD/target/debug/kmipkit-plugin-pkcs11"
           export KMIPKIT_TEST_PLUGIN_SETTINGS="{\"library\": \"$SOFTHSM\", \"token\": \"kmipkit\", \"pin_file\": \"$RUNNER_TEMP/pin\", \"import\": true}"
-          cargo test -p kmipkit-server-core --locked --test real -- --ignored --nocapture --test-threads=1
+          cargo test -p kmipkit-server-core --locked --test real -- --ignored --nocapture --test-threads=1 --skip a_library_that_is_lost
+          # The same journal, with the library in front of SoftHSM that is lost
+          # in the middle of each change.
+          export KMIPKIT_SHIM_REAL="$SOFTHSM" KMIPKIT_SHIM_CONTROL="$RUNNER_TEMP/orders"
+          export KMIPKIT_TEST_PLUGIN_SETTINGS="{\"library\": \"$RUNNER_TEMP/shim.so\", \"token\": \"kmipkit\", \"pin_file\": \"$RUNNER_TEMP/pin\", \"import\": true}"
+          cargo test -p kmipkit-server-core --locked --test real -- --ignored --nocapture --test-threads=1 a_library_that_is_lost
       # What the cases ask that a token does not do is in conformance/pkcs11/.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

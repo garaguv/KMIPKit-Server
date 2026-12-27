@@ -134,6 +134,98 @@ fn an_import_that_is_cut_leaves_what_there_was_or_the_new_object() {
     makings::an_import_that_is_cut_leaves_what_there_was_or_the_new_object(&lab);
 }
 
+/// The library of a PKCS#11 token, lost in the middle of each change: before
+/// and after each function that does one, and while a creation that was not
+/// saved is undone. The plugin starts it again by itself, the server is not
+/// told anything, and the journal ends each as any other that was cut.
+///
+/// `KMIPKIT_SHIM_CONTROL` is the file of
+/// `plugins/kmipkit-plugin-pkcs11/tests/shim/shim.c`, which is then the
+/// `library` of the settings.
+#[test]
+#[ignore = "needs the PKCS#11 plugin and a library that fails on purpose: KMIPKIT_SHIM_CONTROL"]
+fn a_library_that_is_lost_in_the_middle_of_a_change_leaves_nothing_half_done() {
+    let orders = std::env::var("KMIPKIT_SHIM_CONTROL").expect("KMIPKIT_SHIM_CONTROL names a file");
+    std::fs::write(&orders, "").unwrap();
+    let (lab, _program) = real(Settings::default());
+    let mut number = 0;
+    let mut lost = |when: &str, function: &str| {
+        number += 1;
+        std::fs::write(&orders, format!("fall-{when} {function} {number}")).unwrap();
+    };
+    // What the task of the server does every few seconds, until the backend is
+    // there and nothing is open.
+    let settled = |lab: &Lab| {
+        let start = Instant::now();
+        loop {
+            lab.pass();
+            if lab.core.gate().is_open() && !lab.phases().contains(&"open".to_owned()) {
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(40),
+                "{:?}",
+                lab.rows()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    for (call, make) in makings(&lab) {
+        let function = match call {
+            "create_key" => "C_GenerateKey",
+            "create_key_pair" => "C_GenerateKeyPair",
+            _ => "C_CreateObject",
+        };
+        for (when, function) in [
+            ("before", function),
+            ("after", function),
+            // It was made, and is lost before it is looked at.
+            ("before", "C_GetAttributeValue"),
+        ] {
+            println!("real: {call}, lost {when} {function}");
+            lost(when, function);
+            make(&lab).unwrap_err();
+            assert_eq!(lab.phases().last().unwrap(), "open", "{when} {function}");
+            settled(&lab);
+            assert!(lab.keys().is_empty(), "{call}, lost {when} {function}");
+        }
+        for when in ["before", "after"] {
+            // The catalogue did not save it, and it is lost as it is undone.
+            println!("real: {call}, lost {when} it is undone");
+            lab.store.fail_at(4);
+            lost(when, "C_DestroyObject");
+            make(&lab).unwrap_err();
+            lab.store.fail_at(0);
+            assert_eq!(lab.phases().last().unwrap(), "open", "{call}, {when}");
+            settled(&lab);
+            assert!(lab.keys().is_empty(), "{call}, lost {when} it is undone");
+
+            println!("real: destroy, after {call}, lost {when}");
+            let id = make(&lab).unwrap();
+            lost(when, "C_DestroyObject");
+            lab.destroy(&id).unwrap_err();
+            assert_eq!(lab.phases().last().unwrap(), "open", "{call}, {when}");
+            settled(&lab);
+            assert_eq!(lab.state(&id), State::Destroyed);
+            assert!(lab.keys().is_empty(), "{call}, destroyed, lost {when}");
+        }
+    }
+    // Lost before anything is asked to change: that is a clear no, and nobody
+    // looks for a key. And PKCS#11 keeps no state: a change of it is of the
+    // catalogue, and is done while the library is lost.
+    let id = lab.create().unwrap();
+    lost("before", "C_FindObjectsInit");
+    lab.create().unwrap_err();
+    assert_eq!(lab.phases().last().unwrap(), "failed");
+    lab.activate(&id).unwrap();
+    assert_eq!(lab.state(&id), State::Active);
+    settled(&lab);
+    let reason = Some(RevocationReasonCode::CessationOfOperation);
+    lab.revoke(Version::V2_1, &id, reason, None).unwrap();
+    lab.destroy(&id).unwrap();
+    lab.settled();
+}
+
 /// Clients that do not stop, and the process of the plugin killed again and
 /// again under them, whatever it was doing.
 #[test]
