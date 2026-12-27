@@ -807,7 +807,7 @@ fn a_commit_that_lands_late_is_waited_for() {
 fn a_commit_that_lands_after_the_wait_is_not_known() {
     // The test holds the commit, however slow the machine is.
     let lock = "pg_advisory_lock(hashtext(current_schema()))";
-    let lab = landing_late(Duration::from_millis(100), lock);
+    let lab = landing_late(Duration::from_secs(1), lock);
     let mut holder = lab.catalogue.client();
     holder.batch_execute(&format!("SELECT {lock}")).unwrap();
     assert_eq!(lab.create().unwrap_err(), ResultReason::GeneralFailure);
