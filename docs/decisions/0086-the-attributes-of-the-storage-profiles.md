@@ -28,15 +28,16 @@ Three attributes stood between the server and mandatory cases of its profiles
    | HMAC with SHA-224 or longer, SHA-2 or SHA-3, and a key of 192 bits or more | Yes | A security strength of 192 bits or more (SP 800-57 Part 1 Rev. 5, section 5.6.1) |
    | HMAC with a shorter key, with SHA-1 or with MD5 | No | A strength under 192 bits |
    | ChaCha20 and ChaCha20-Poly1305 of 256 bits | Yes | Not of NIST. Their key is as long as that of AES-256 |
+   | ML-KEM-768 and ML-KEM-1024 | Yes | Categories 3 and 5 (FIPS 203, section 8) |
+   | ML-KEM-512 | **No** | Category 1, as AES-128 |
+   | The secret that a key shares | As the key | It has no algorithm of its own. What finds the key finds the secret |
    | Triple DES | No | A strength of 112 bits at most |
    | RSA, DSA, Diffie-Hellman and every elliptic curve, of any length | No | Shor's algorithm breaks them. NIST IR 8547 (draft) withdraws them |
    | Any other, and an object with no *Cryptographic Algorithm* | No | The server cannot say that it is |
 
    The case is the only place where the standard draws a line. The list of algorithms of its
    *Quantum Safe Server* does not say which are safe: P-384 and P-521 are in it too, and
-   ChaCha20 is in the table for its key, not for the list. By the same line ML-KEM-512, of
-   category 1, is not, and ML-KEM-768 and ML-KEM-1024, of 3 and 5, are (FIPS 203, section 8).
-   The server has no ML-KEM yet: who adds it adds its row.
+   ChaCha20 is in the table for its key, not for the list.
 2. **Every way to have the attribute asks the same**: *Create*, *Create Key Pair* (either of the
    two keys), *Register*, *Import*, *Re-key*, *Re-key Key Pair*, the secret of *Encapsulate* and
    *Decapsulate*, the defaults of the server, and the operations that change an attribute. A key
@@ -63,5 +64,8 @@ Three attributes stood between the server and mandatory cases of its profiles
   does not know it: it is among the expected failures of [`conformance/`](../../conformance).
 - No profile more is announced. *Quantum Safe Server* asks for operations this server does not
   have, such as *Certify*.
+- A shared secret is asked for the attribute when it is made. Later it has no algorithm to say
+  that it is, so true is refused when an attribute of it is changed to that, and when it is
+  imported.
 - A new algorithm is not *Quantum Safe* until it has its row here and in `quantum_safe`
   (`core/attributes.rs`).

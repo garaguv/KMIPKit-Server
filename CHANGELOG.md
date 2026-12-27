@@ -863,6 +863,8 @@ released yet.
     and shares secrets. The bridge was tried with this server alone. The PKCS#11 plugin
     has none yet.
   - A client of KMIP 2.0 or 2.1 sees such a key without its algorithm, which has no name there.
+  - ML-KEM-768, ML-KEM-1024 and the secrets they share may be *Quantum Safe*. ML-KEM-512 may
+    not (decision 0086).
   - For whoever writes a plugin: check 14 tries it with examples of NIST, if the
     plugin declares it.
 - **An algorithm that the version of a request does not define is refused**, *Invalid

@@ -440,12 +440,14 @@ pub(super) fn quantum_safe<'a>(object: impl IntoIterator<Item = &'a Given>) -> R
             | Of::HmacSha3_512,
         ) => length >= 192,
         Some(Of::ChaCha20 | Of::ChaCha20Poly1305) => length == 256,
+        Some(Of::MlKem768 | Of::MlKem1024) => true,
         _ => false,
     };
     if !asked || safe {
         return Ok(());
     }
     let what = match algorithm {
+        Some(algorithm) if length == 0 => algorithm.name().to_owned(),
         Some(algorithm) => format!("{} of {length} bits", algorithm.name()),
         None => "an object with no Cryptographic Algorithm".to_owned(),
     };
@@ -1274,6 +1276,9 @@ mod tests {
             (Of::HmacSha3_512, 512),
             (Of::ChaCha20, 256),
             (Of::ChaCha20Poly1305, 256),
+            // A pair is asked for with no length.
+            (Of::MlKem768, 0),
+            (Of::MlKem1024, 0),
         ] {
             assert!(safe(algorithm, length), "{algorithm:?} {length}");
         }
@@ -1287,6 +1292,7 @@ mod tests {
             (Of::Rsa, 15360),
             (Of::Ec, 521),
             (Of::Ed448, 456),
+            (Of::MlKem512, 0),
         ] {
             assert!(!safe(algorithm, length), "{algorithm:?} {length}");
         }

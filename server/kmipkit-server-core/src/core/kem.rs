@@ -201,8 +201,6 @@ impl Core {
                        and no Cryptographic Domain Parameters";
             return Err(refusal(ResultReason::InvalidAttribute, why));
         }
-        // RSA and the curves shared it: none of them is.
-        attributes::quantum_safe(given)?;
         made_here(&mut asked.secret)?;
         if asked.secret.dated && self.keeps_state() {
             return Err(no_dates());
@@ -231,6 +229,9 @@ impl Core {
         let (ready, special) = self.may_use(call, piece, |object, kept| {
             let mechanism = Mechanism::of(kept)?;
             let parameters = mechanism.settled(asked.parameters.as_ref(), kept)?;
+            // The secret has no algorithm: it is as safe as the key that shares it.
+            let of_the_key = kept.iter().filter(|one| one.tag() != Tag::QuantumSafe);
+            attributes::quantum_safe(asked.secret.given.iter().chain(of_the_key))?;
             let length = first!(asked.secret.given, CryptographicLength);
             let bits = mechanism.secret_bits();
             if length.is_some_and(|asked| u32::try_from(asked) != Ok(bits)) {

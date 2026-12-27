@@ -503,6 +503,67 @@ fn it_counts_as_any_use_and_does_nothing_else() {
     lab.settled();
 }
 
+/// Decision 0086: ML-KEM-512 is of the first category of NIST, as AES-128, and
+/// the other two of the third and the fifth. What a key shares is as safe as
+/// the key, and a client of an older version is told the same.
+#[test]
+fn a_key_of_the_third_category_or_more_is_quantum_safe_and_so_is_its_secret() {
+    if !there_is() {
+        return;
+    }
+    let lab = lab();
+    let safe = || Attribute::QuantumSafe(true);
+    let not = ResultReason::GeneralFailure;
+    for (algorithm, name, ..) in KEYS {
+        let is = algorithm != Algorithm::MlKem512;
+        let expected = |made: Answer<()>| match is {
+            true => made.unwrap_or_else(|refused| panic!("{name}: {refused:?}")),
+            false => assert_eq!(made, Err(not), "{name}"),
+        };
+        let before = lab.left();
+        // Of a pair, by either half; and of a key that came.
+        let mut request = pair(algorithm);
+        request.public_key_attributes.as_mut().unwrap().push(safe());
+        expected(lab.pair(&request).map(drop));
+        let ek =
+            ManagedObject::PublicKey(block(name, false, KeyFormatType::Raw, example(name, "ek")));
+        let mut given = in_use(Usage::KEY_AGREEMENT);
+        given.push(safe());
+        expected(lab.register(V, &ek, given).map(drop));
+        assert!(is || lab.left() == before, "{name}");
+
+        // Of a key that is there, in every version, whether it can name it or not.
+        let (private, public) = lab.pair(&pair(algorithm)).unwrap();
+        for version in Version::ALL {
+            expected(lab.change_as("lab", version, &private, Change::Set(safe())));
+            let said = lab.attributes(version, &private);
+            assert_eq!(said.contains(&safe()), is, "{name} {version}");
+        }
+
+        // Of what it shares, on both sides. The mark of the key itself is not
+        // asked of the secret.
+        let before = lab.left();
+        let shared = lab.one("lab", V, encapsulate(&public, vec![safe()]));
+        expected(shared.as_ref().map(drop).map_err(|refused| *refused));
+        assert!(is || lab.left() == before, "{name}");
+        if let Ok(fields) = shared {
+            let ours = EncapsulateResponse::decode(&fields, V).unwrap();
+            let ours = text(ours.unique_identifier);
+            assert!(lab.attributes(V, &ours).contains(&safe()));
+        }
+        let (_, data) = lab.encapsulate(&public).unwrap();
+        let request = DecapsulateRequest {
+            unique_identifier: id(&private),
+            cryptographic_parameters: None,
+            data: data.into(),
+            attributes: Some(vec![safe()]),
+        };
+        let item = RequestBatchItem::new(Operation::Decapsulate, request.encode(V).unwrap());
+        expected(lab.one("lab", V, item).map(drop));
+    }
+    lab.settled();
+}
+
 #[test]
 fn a_backend_without_it_makes_nothing() {
     if !there_is() {

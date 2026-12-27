@@ -290,7 +290,7 @@ attribute".
 | Protection Level | 4.42 | Client | One | |
 | Protection Period | 4.43 | Client | One | |
 | Protection Storage Mask | 4.44 | Server | One | What the plugin says of itself for a key it keeps; *Software* for an object the catalogue keeps whole |
-| Quantum Safe | 4.45 | Client | One | True only of an object that is, by the table of [decision 0086](decisions/0086-the-attributes-of-the-storage-profiles.md): AES and HMAC of 192 bits or more, ChaCha20. For any other, AES-128, RSA and the curves among them, true is *General Failure* |
+| Quantum Safe | 4.45 | Client | One | True only of an object that is, by the table of [decision 0086](decisions/0086-the-attributes-of-the-storage-profiles.md): AES and HMAC of 192 bits or more, ChaCha20, ML-KEM-768 and ML-KEM-1024, and the secret that one of these two shares. For any other, AES-128, ML-KEM-512, RSA and the curves among them, true is *General Failure* |
 | Random Number Generator | 4.46 | Server in *Create*; client in *Register* | One | *Unspecified* for a key the server made: the backend cannot say what made it. A *Create* that asks for another is refused. For a registered object, what the client says, then or once with *Add Attribute* |
 | Revocation Reason | 4.47 | Server | One | The reason of the *Revoke*, with its message |
 | Rotate Automatic | 4.48 | Client | One | KMIP 2.1 and 3.0. True together with a *Rotate Interval* is *Feature Not Supported*: this server replaces no key by itself |
