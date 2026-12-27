@@ -15,6 +15,7 @@
 //! | To destroy | *Destroy* of the public object, and then of the private one |
 //! | To encrypt, and a MAC | The same operation there, in pieces too |
 //! | A signature | *Sign*, and it is verified here before it is given to anybody |
+//! | A secret that is shared | *Encapsulate* and *Decapsulate*, in KMIP 3.0, which has them. The rest is in 2.1 or 2.0 |
 //! | The number of the request in the audit | The *Client Correlation Value* |
 //! | An answer that is lost | `OutcomeUnknown` if a change was asked for, and `Unavailable` if not |
 
@@ -24,25 +25,29 @@ mod settings;
 mod talk;
 mod uses;
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use kmipkit_plugin::kmipkit::client::{CallOptions, Pool};
+use kmipkit_plugin::kmipkit::protocol::Identifier;
 use kmipkit_plugin::kmipkit::protocol::attributes::{
     Attribute, CryptographicDomainParameters, Name, RevocationReason,
 };
 use kmipkit_plugin::kmipkit::protocol::operations::{
-    QueryRequest, QueryResponse, RngRetrieveRequest,
+    DecapsulateRequest, DiscoverVersionsRequest, EncapsulateRequest, Operation as Request,
+    ProtocolVersion, QueryRequest, QueryResponse, RngRetrieveRequest,
 };
 use kmipkit_plugin::kmipkit::spec::{
     CryptographicAlgorithm as Algorithm, CryptographicUsageMask as Usage, KeyFormatType, Mask as _,
     ObjectType, Operation, ProtectionStorageMask, QueryFunction, RevocationReasonCode, Tag,
 };
-use kmipkit_plugin::kmipkit::{Error, Secret};
+use kmipkit_plugin::kmipkit::{Error, Secret, Version};
 use kmipkit_plugin::{
     Backend, BackendError, Call, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted,
-    Cursor, Destroyed, ErrorKind, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef,
-    KeySpec, Listing, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign,
-    Signed, StateChange, Storage, Support, Verified, Verify, VerifyMac, checked,
+    Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health, ImportKey,
+    KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material, MaterialForm,
+    ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Storage, Support, Verified, Verify,
+    VerifyMac, checked,
 };
 use kmipkit_plugin_common::signature;
 use kmipkit_plugin_common::streams::Streams;
@@ -83,7 +88,21 @@ impl Plugin for BridgePlugin {
             .pool_wait(Some(settings.connect))
             .pool(settings.connections as usize + 1);
         let said = query(&pool, settings.connect).map_err(|failed| opening(&failed))?;
-        let able = Able::of(&said, &settings)?;
+        let mut able = Able::of(&said, &settings)?;
+        let newer = newer(&pool, &settings).map_err(|failed| opening(&failed))?;
+        let newer = match newer {
+            true => {
+                let pool = settings.builder()?.version(Version::V3_0);
+                let pool = pool.pool_wait(Some(settings.connect));
+                let pool = pool.pool(settings.connections as usize);
+                let said = query(&pool, settings.connect).map_err(|failed| opening(&failed))?;
+                let kem = [Operation::Encapsulate, Operation::Decapsulate];
+                let has = |one: &Operation| said.operations.iter().any(|said| *said == *one);
+                able.operations.extend(kem.into_iter().filter(has));
+                Some(pool)
+            }
+            false => None,
+        };
         let mut capabilities = Capabilities::new(
             Storage::Resident,
             // Where it is, and all that this server can say of it: how the
@@ -98,6 +117,7 @@ impl Plugin for BridgePlugin {
         capabilities.supports = able.supports();
         Ok(checked(Box::new(Bridge {
             pool,
+            newer,
             streams: Streams::new(settings.max_streams, settings.stream_idle),
             types: able.types,
             is_cosmian: settings.is_of("cosmian_kms"),
@@ -116,6 +136,21 @@ fn query(pool: &Pool, limit: Duration) -> Result<QueryResponse, Error> {
     };
     let options = CallOptions::new().timeout(Some(limit));
     pool.get()?.send_with(&request, &options)
+}
+
+/// Whether the other server speaks KMIP 3.0 too. One that refuses to say so
+/// does not.
+fn newer(pool: &Pool, settings: &Settings) -> Result<bool, Error> {
+    let newer = ProtocolVersion::from(Version::V3_0);
+    let request = DiscoverVersionsRequest {
+        protocol_versions: vec![newer],
+    };
+    let options = CallOptions::new().timeout(Some(settings.connect));
+    match pool.get()?.send_with(&request, &options) {
+        Ok(said) => Ok(said.protocol_versions.contains(&newer)),
+        Err(Error::Server { .. }) => Ok(false),
+        Err(lost) => Err(lost),
+    }
 }
 
 /// What the other server says that it does.
@@ -237,6 +272,13 @@ impl Able {
                 if self.does(Operation::Sign) {
                     add(Call::Sign, KeyClass::Private, Some(algorithm));
                 }
+                // The public key is registered there to be used.
+                if self.does(Operation::Encapsulate) && self.does(Operation::Register) {
+                    add(Call::Encapsulate, KeyClass::Private, Some(algorithm));
+                }
+                if self.does(Operation::Decapsulate) {
+                    add(Call::Decapsulate, KeyClass::Private, Some(algorithm));
+                }
             }
         }
         for of in &self.types {
@@ -267,6 +309,8 @@ impl Able {
 
 struct Bridge {
     pool: Pool,
+    /// The connections in KMIP 3.0, if the other server speaks it.
+    newer: Option<Pool>,
     streams: Streams<Work>,
     types: Vec<ObjectType>,
     is_cosmian: bool,
@@ -280,10 +324,23 @@ impl Bridge {
     /// not what is left of the deadline, which the library has no way to be
     /// told for one connection. The server stops waiting at its deadline.
     fn talk<'a>(&self, ctx: &'a Context<'a>) -> Result<Talk<'a>, BackendError> {
+        Bridge::talk_over(&self.pool, ctx)
+    }
+
+    /// The same, in KMIP 3.0.
+    fn talk_newer<'a>(&self, ctx: &'a Context<'a>) -> Result<Talk<'a>, BackendError> {
+        let pool = self.newer.as_ref().ok_or_else(|| {
+            let why = "the other server does not speak KMIP 3.0";
+            error(ErrorKind::NotSupported, why)
+        })?;
+        Bridge::talk_over(pool, ctx)
+    }
+
+    fn talk_over<'a>(pool: &Pool, ctx: &'a Context<'a>) -> Result<Talk<'a>, BackendError> {
         if ctx.remaining().is_zero() {
             return Err(error(ErrorKind::Unavailable, "the deadline had passed"));
         }
-        let client = self.pool.get();
+        let client = pool.get();
         let client = client.map_err(|lost| failure(&lost, false, false, ErrorKind::Internal))?;
         Ok(Talk::new(client, ctx))
     }
@@ -342,6 +399,31 @@ impl Bridge {
         let made = make(&mut talk)?;
         let seen = talk.made(made, asked)?;
         Ok(Created::new(seen.reference.write()?, self.said(seen.facts)))
+    }
+
+    /// Makes a secret that is shared, with a request of KMIP 3.0. `field` is
+    /// what an *Invalid Field* means ([`Talk::field`]).
+    fn share<O: Request>(
+        &self,
+        ctx: &Context<'_>,
+        secret: &CreateKey,
+        field: ErrorKind,
+        request: impl FnOnce(&mut Talk<'_>, Vec<Attribute>) -> Result<O, BackendError>,
+        made: impl FnOnce(O::Response) -> String,
+    ) -> Result<Created, BackendError> {
+        let asked = Asked {
+            spec: &secret.spec,
+            extractable: secret.extractable,
+        };
+        self.create(ctx, &secret.id, &asked, |talk| {
+            let named = attributes(&secret.id, secret.extractable, secret.usage);
+            let request = request(talk, named)?;
+            let mut newer = self.talk_newer(ctx)?;
+            newer.field = field;
+            let answer = newer.change(&request)?;
+            talk.changed = true;
+            Ok(Reference::of(made(answer)))
+        })
     }
 
     /// The facts of a key, as this server can say them again.
@@ -653,6 +735,74 @@ impl Backend for Bridge {
         let key = Reference::read(key)?;
         let verified = uses::verify_mac(&mut self.talk(ctx)?, &self.streams, (id, &key), req);
         self.about(ctx, &key, verified)
+    }
+
+    /// KMIP encapsulates with a public key that is an object of the server.
+    /// This one is of somebody else, so it is one for as long as it takes, and
+    /// is found by nobody: it has no name.
+    ///
+    /// shortcut: seven requests for a secret; keep the object of a public key
+    /// between calls if somebody shares many with the same party.
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        let object = keys::public_object(req.public_key)?;
+        let lent = Cell::new(None);
+        let data = Cell::new(Vec::new());
+        let created = self.share(
+            ctx,
+            &req.secret,
+            ErrorKind::UnsupportedParameters,
+            |talk, attributes| {
+                let uid = talk.lend(object)?;
+                lent.set(Some(uid.clone()));
+                Ok(EncapsulateRequest {
+                    unique_identifier: Identifier::Id(uid),
+                    cryptographic_parameters: Some(req.parameters.clone()),
+                    attributes: Some(attributes),
+                })
+            },
+            |answer| {
+                data.set(answer.data.to_vec());
+                answer.unique_identifier.to_string()
+            },
+        );
+        // It is no secret. If it cannot be taken back it stays there, and
+        // changes nothing of what was made.
+        if let Some(uid) = lent.take()
+            && let Ok(mut talk) = self.talk(ctx)
+        {
+            let _ = talk.take_back(&uid);
+        }
+        Ok(Encapsulated::new(created?, data.take()))
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        _id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        let key = Reference::read(key)?;
+        let created = self.share(
+            ctx,
+            &req.secret,
+            // Of the data: the rest is as this server says it always.
+            ErrorKind::CryptoFailure,
+            |_, attributes| {
+                Ok(DecapsulateRequest {
+                    unique_identifier: Identifier::Id(key.uid.clone()),
+                    cryptographic_parameters: Some(req.parameters.clone()),
+                    data: req.data.to_vec().into(),
+                    attributes: Some(attributes),
+                })
+            },
+            |answer| answer.unique_identifier.to_string(),
+        );
+        self.about(ctx, &key, created)
     }
 
     /// A server may give fewer bytes than it is asked for (KMIP 2.1, section
