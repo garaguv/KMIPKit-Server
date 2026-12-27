@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use kmipkit::codec::{json, xml};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
@@ -33,8 +32,12 @@ use kmipkit_server_core::door::{
     SUITES, Settings, Way, WrittenPermissions,
 };
 use kmipkit_server_core::store::Changes;
-use openssl::ssl::{SslConnector, SslMethod, SslStream};
-use openssl::x509::X509;
+use openssl::ssl::SslStream;
+
+mod http;
+use http::{exchange_http, post, read_http, reading, written};
+
+const ENCODINGS: [Encoding; 3] = [Encoding::Ttlv, Encoding::Json, Encoding::Xml];
 
 /// A door on a port of this machine, with its authorities and clients.
 ///
@@ -189,17 +192,7 @@ impl Lab {
         address: (&str, u16),
         identity: &Identity,
     ) -> Result<SslStream<TcpStream>, String> {
-        let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
-        let authority = X509::from_pem(&self.authority.pem()).unwrap();
-        tls.cert_store_mut().add_cert(authority).unwrap();
-        let certificate = X509::from_pem(&identity.certificate_pem()).unwrap();
-        tls.set_certificate(&certificate).unwrap();
-        let key = openssl::pkey::PKey::private_key_from_pem(&identity.key_pem()).unwrap();
-        tls.set_private_key(&key).unwrap();
-        let tcp = TcpStream::connect(address).map_err(|e| e.to_string())?;
-        tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        let tls = tls.build().connect("localhost", tcp);
-        tls.map_err(|error| error.to_string())
+        http::connect(address, &self.authority, identity)
     }
 
     /// Whether the door answers a request of this certificate. A client
@@ -920,54 +913,6 @@ impl Operations for Ways {
     }
 }
 
-/// The type of the contents of a request in this encoding, and the request.
-fn written(encoding: Encoding, request: &[u8]) -> (&'static str, Vec<u8>) {
-    let item = || ttlv::decode(request).unwrap();
-    match encoding {
-        Encoding::Json => ("application/json", json::encode(&item()).unwrap().into()),
-        Encoding::Xml => ("text/xml", xml::encode(&item()).unwrap().into()),
-        _ => ("application/octet-stream", request.to_vec()),
-    }
-}
-
-/// A request over HTTP, as a client that does all right writes it.
-fn post(content_type: &str, body: &[u8]) -> Vec<u8> {
-    let head = format!(
-        "POST /kmip HTTP/1.1\r\nHost: localhost\r\nContent-Type: {content_type}\r\n\
-         Content-Length: {}\r\n\r\n",
-        body.len()
-    );
-    [head.as_bytes(), body].concat()
-}
-
-/// The status, the headers and the body of a response, if there is one.
-fn read_http(connection: &mut SslStream<TcpStream>) -> Option<(u16, String, Vec<u8>)> {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        let mut byte = [0];
-        connection.read_exact(&mut byte).ok()?;
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8(head).unwrap();
-    let status = head["HTTP/1.1 ".len()..][..3].parse().unwrap();
-    let length = head
-        .lines()
-        .find_map(|line| line.strip_prefix("Content-Length: "));
-    let mut body = vec![0; length.map_or(0, |length| length.parse().unwrap())];
-    connection.read_exact(&mut body).ok()?;
-    Some((status, head, body))
-}
-
-fn exchange_http(
-    connection: &mut SslStream<TcpStream>,
-    request: &[u8],
-) -> Option<(u16, String, Vec<u8>)> {
-    connection.write_all(request).ok()?;
-    read_http(connection)
-}
-
-const ENCODINGS: [Encoding; 3] = [Encoding::Ttlv, Encoding::Json, Encoding::Xml];
-
 #[test]
 fn a_client_of_the_library_is_answered_over_https_in_each_encoding() {
     let ways = Arc::new(Mutex::new(Vec::new()));
@@ -1050,13 +995,7 @@ fn what_one_door_refuses_does_not_pass_by_the_other() {
         let answer = exchange_http(&mut connection, &post(content_type, &body));
         let (status, _, body) = answer.unwrap();
         assert_eq!(status, 200);
-        let text = || String::from_utf8(body.clone()).unwrap();
-        let item = match encoding {
-            Encoding::Json => json::decode(&text()).unwrap(),
-            Encoding::Xml => xml::decode(&text()).unwrap(),
-            _ => ttlv::decode(&body).unwrap(),
-        };
-        let response = ResponseMessage::decode(&item).unwrap();
+        let response = reading(encoding, &body);
         assert_eq!(reason(&response), Some(ResultReason::PermissionDenied));
     }
     lab.has_connections(0);
@@ -1171,12 +1110,7 @@ fn a_text_that_is_no_request_is_told_so_in_its_encoding() {
         let answer = exchange_http(&mut connection, &post(content_type, text.as_bytes()));
         let (status, _, body) = answer.unwrap();
         assert_eq!(status, 200, "{text:.40}");
-        let body = String::from_utf8(body).unwrap();
-        let item = match encoding {
-            Encoding::Json => json::decode(&body).unwrap(),
-            _ => xml::decode(&body).unwrap(),
-        };
-        let response = ResponseMessage::decode(&item).unwrap();
+        let response = reading(encoding, &body);
         assert_eq!(
             reason(&response),
             Some(ResultReason::InvalidMessage),
