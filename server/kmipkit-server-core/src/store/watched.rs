@@ -77,6 +77,10 @@ impl Store for WatchedStore {
         Ok(self.watched(self.inner.begin_in_turn()?))
     }
 
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(self.watched(self.inner.begin_adding()?))
+    }
+
     fn clock(&self) -> Result<SystemTime, StoreError> {
         self.inner.clock()
     }

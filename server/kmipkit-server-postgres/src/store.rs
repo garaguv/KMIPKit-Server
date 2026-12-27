@@ -162,7 +162,7 @@ impl PgStore {
         &self,
         work: impl FnOnce(&mut Client) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let mut transaction = Box::new(self.started(sql::BEGIN_CHAIN)?);
+        let mut transaction = Box::new(self.started(sql::BEGIN_READ_COMMITTED)?);
         let done = transaction.step(work)?;
         transaction.commit()?;
         Ok(done)
@@ -186,6 +186,10 @@ impl Store for PgStore {
             }
             Err(failure) => Err(error(failure)),
         }
+    }
+
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(Box::new(self.started(sql::BEGIN_READ_COMMITTED)?))
     }
 
     fn clock(&self) -> Result<SystemTime, StoreError> {
@@ -1184,6 +1188,11 @@ pub(crate) fn error(failure: postgres::Error) -> StoreError {
     let code = database.code();
     if *code == SqlState::T_R_SERIALIZATION_FAILURE || *code == SqlState::T_R_DEADLOCK_DETECTED {
         // Another transaction changed what this one read or wrote.
+        return StoreError::Conflict;
+    }
+    if *code == SqlState::FOREIGN_KEY_VIOLATION && database.constraint() == Some("counters_object")
+    {
+        // The object was removed while its use was counted.
         return StoreError::Conflict;
     }
     if *code == SqlState::UNIQUE_VIOLATION {

@@ -486,7 +486,7 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        self.tried(work, None)
+        self.tried(|_| self.store.begin(), work, None)
     }
 
     /// The same, for one of a request that changes an object or its row of the
@@ -495,19 +495,20 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        self.tried(work, Some(self.turns.begin()))
+        self.tried(|turn| self.begin(turn), work, Some(self.turns.begin()))
     }
 
     /// Tries `work` until it is saved or fails, taking the `turn`, if it is
     /// given one, when another change wins.
-    fn tried<T>(
-        &self,
+    fn tried<'a, T>(
+        &'a self,
+        begin: impl Fn(Option<&turn::Turn<'_>>) -> Result<Box<dyn Transaction + 'a>, StoreError>,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
         mut turn: Option<turn::Turn<'_>>,
     ) -> Result<T, StoreError> {
         let mut tries = 0;
         loop {
-            let mut transaction = self.begin(turn.as_ref())?;
+            let mut transaction = begin(turn.as_ref())?;
             let done = match work(&mut *transaction) {
                 Ok(value) => transaction.commit().map(|()| value),
                 Err(error) => Err(error),
@@ -649,14 +650,15 @@ impl Core {
                 let uses = uses.into_iter();
                 let uses: Vec<_> = uses.map(|((id, name), n)| (id.clone(), name, n)).collect();
                 let lines: Vec<_> = lines.iter().map(|(line, _)| line.clone()).collect();
-                self.transact(|tx| {
+                let add = |tx: &mut dyn Transaction| {
                     tx.audit(TENANT, &lines)?;
                     // The commit of a use that is counted nowhere is as it was.
                     match uses.is_empty() {
                         true => Ok(()),
                         false => tx.count(TENANT, &uses),
                     }
-                })
+                };
+                self.tried(|_| self.store.begin_adding(), add, None)
             })
             .map_err(|error| {
                 log::error!(

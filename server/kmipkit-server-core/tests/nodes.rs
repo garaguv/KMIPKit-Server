@@ -83,16 +83,16 @@ fn a_usage_limit_is_spent_once_between_two_nodes() {
 /// Every use of a key writes its counter, one row for all the nodes. They wait
 /// for each other there: none is refused for it, and none is lost.
 #[test]
-fn the_uses_of_one_key_through_two_nodes_are_all_counted() {
+fn the_uses_of_one_key_through_three_nodes_are_all_counted() {
     let one = Lab::new();
-    let nodes = [&one, &one.node()];
+    let nodes = [&one, &one.node(), &one.node()];
     let active = vec![Attribute::ActivationDate(5)];
     let id = one.create_with(V, active).unwrap();
     std::thread::scope(|scope| {
-        for client in 0..16 {
-            let (node, id) = (nodes[client % 2], &id);
+        for client in 0..24 {
+            let (node, id) = (nodes[client % 3], &id);
             scope.spawn(move || {
-                for _ in 0..25 {
+                for _ in 0..50 {
                     encrypt(node, sixteen_bytes(id)).unwrap();
                 }
             });
@@ -100,7 +100,7 @@ fn the_uses_of_one_key_through_two_nodes_are_all_counted() {
     });
     for node in nodes {
         let counted = node.attributes_as("lab", Version::V3_0, &id, &[Tag::EncryptCounter]);
-        assert_eq!(counted.unwrap(), [Attribute::EncryptCounter(400)]);
+        assert_eq!(counted.unwrap(), [Attribute::EncryptCounter(1200)]);
     }
 }
 

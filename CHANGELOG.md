@@ -786,6 +786,8 @@ released yet.
   With one node nothing has to change, and no setting is new.
   - What a node left half done when it fell is ended by another, once.
   - Creations at once through two nodes are no longer refused on a small catalogue.
+  - A key that is used through several nodes at once is counted without any use being
+    refused.
   - A version that changes the schema of the catalogue does not start while other
     nodes run, and says how many there are.
   - `audit verify` takes the files that were sent out in any order, and of several

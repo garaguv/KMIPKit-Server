@@ -49,7 +49,15 @@ each node. **This record replaces that part of it.**
    `LOCK` is the one way to wait before a serializable transaction sees the catalogue:
    what waits on an advisory lock has seen it already, and loses again. Nobody waits for
    more than 5 seconds.
-6. **The schema is not changed under nodes that run.** This is what
+6. **What only adds waits, and does not lose.** Every node adds to the one row of a counter
+   ([decision 0078](0078-the-rest-of-the-baseline-server.md)). In a serializable transaction the
+   one that waited for the row is told that it lost, and begins again: with 24 clients at one
+   key, two nodes did about half of what one did, three less, in the few runs there were, and some uses were refused after 16
+   tries. The lines of the audit trail and the uses that go with them are now in a transaction
+   that is not serializable (`begin_adding`), as that of the chain is. Nothing is decided in
+   it, and a sum is the same in any order. The rows are written in one order, so two nodes never
+   wait each for the other. With two and three nodes it is now as fast as with one.
+7. **The schema is not changed under nodes that run.** This is what
    [decision 0011](0011-how-the-schema-changes.md) left open.
    - Each connection of a node holds a shared advisory lock, and checks the schema *after*
      it has it. So a node that lost PostgreSQL while a newer one changed the schema does
@@ -63,10 +71,10 @@ each node. **This record replaces that part of it.**
    - From here on, **what a version writes in the catalogue that the version before cannot
      read comes with a change of the schema**, even if no table changes. It is what keeps
      the two apart.
-7. **A machine that vanishes is missed in 40 seconds.** PostgreSQL waits two hours to ask a
+8. **A machine that vanishes is missed in 40 seconds.** PostgreSQL waits two hours to ask a
    connection that says nothing whether it is there, and meanwhile keeps what it had locked.
    The server asks for 20 seconds, and 4 questions 5 seconds apart, on both ends.
-8. **A clock that is wrong is said, and stops nothing.** The dates of a key come by the
+9. **A clock that is wrong is said, and stops nothing.** The dates of a key come by the
    clock of the node, so each compares its own with that of PostgreSQL. More than
    5 seconds apart is a `WARN`. To refuse would stop a server for a clock that may be that
    of PostgreSQL.
@@ -84,7 +92,7 @@ each node. **This record replaces that part of it.**
 ### Not in this piece
 
 - **Data in several requests**, whose bytes and place in the backend are in the memory of
-  one node, and the tickets of TLS sessions.
+  one node, the tickets of *Login* and those of TLS sessions.
 - **What a client that listens is told of the changes of another node.** It needs
   `LISTEN` and a connection that stays, and a way to tell a change without the object as
   it was, which is what is compared today. Until then it hears of its node, and the
@@ -96,7 +104,7 @@ each node. **This record replaces that part of it.**
 
 - [`nodes.md`](../nodes.md) is what an operator reads.
 - A pooler of PostgreSQL that shares a connection among clients for each transaction gives
-  away the locks of point 6. The server does not find it out: the page says not to use one.
+  away the locks of point 7. The server does not find it out: the page says not to use one.
 - A server alone that is updated and still has its old process running is refused too. That
   is on purpose.
 - Each new connection to PostgreSQL costs two more questions. They are kept open

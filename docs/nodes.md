@@ -75,6 +75,8 @@ sees that two nodes do not write over each other:
 - The objects, their attributes, states and names, and *Locate*.
 - **The *Usage Limits* of a key.** One that may be used 20 times is used 20 times
   between all the nodes, and not 20 in each.
+- **The [counters](objects.md#the-counters) of a key** (KMIP 3.0): each use through any node is counted, once.
+- The [defaults](objects.md#what-a-client-leaves-out) that *Set Defaults* leaves.
 - The users and the groups made by KMIP. One that is destroyed does not come in
   through another node.
 - One operation at a time on one object. A request waits for another, whatever
@@ -132,6 +134,10 @@ you say them to one:
   for each request does. If the node stops, the data begins again too.
 - ***Hash* in several requests** is the same: it goes on only in the node where it
   began.
+- **A ticket of *Login*** is good only in the node that gave it. In another the client is
+  answered *Invalid Ticket*, and logs in again. **A client with several connections has
+  them in several nodes**, so there its ticket fails now and then: give the user name and
+  the password in each request instead.
 - **A TLS session is not resumed in another node.** The client makes a whole
   handshake, which is slower. Nothing fails.
 - There is no guide yet for a given balancer.
@@ -182,7 +188,8 @@ then start the others with this version (docs/nodes.md)
 
 **The same as one node**, as far as it was measured: with one, two and three on one
 laptop, a *Get*, an *Encrypt* and a *Create* gave the same but for the noise
-([the numbers](performance.md#several-nodes)). Creations that lose to each other take
+([the numbers](performance.md#several-nodes)). So did 24 clients with one key, whose
+counter all the nodes write. Creations that lose to each other take
 turns among all the nodes, so more nodes do not make more keys. What holds back a *Get*
 and an *Encrypt* is not known. With the nodes and PostgreSQL on machines of their own,
 nobody has measured it.

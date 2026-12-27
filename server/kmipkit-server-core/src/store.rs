@@ -92,6 +92,14 @@ pub trait Store: Send + Sync {
     /// a few seconds at most, and then begins without its turn.
     fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
 
+    /// The same, for a change that only adds: lines of the audit trail, and
+    /// [`count`](Transaction::count). Two that add to one counter wait for each
+    /// other, and neither loses: with [`begin`](Store::begin) the second would
+    /// begin again, and with several servers at one key there is always a
+    /// second. **What it reads is not one moment of the catalogue**, so nothing
+    /// is decided in it.
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
+
     /// The time by the clock of the catalogue, which its servers share.
     fn clock(&self) -> Result<SystemTime, StoreError>;
 
@@ -176,6 +184,10 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         (**self).begin_in_turn()
+    }
+
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        (**self).begin_adding()
     }
 
     fn clock(&self) -> Result<SystemTime, StoreError> {
@@ -382,7 +394,9 @@ pub trait Transaction {
     fn audit(&mut self, tenant: &str, lines: &[AuditLine]) -> Result<(), StoreError>;
 
     /// Adds to the counters of objects: an object, the name of its counter and
-    /// how much, once each. An object that is no longer there is passed over.
+    /// how much, once each, in any order: the catalogue puts them in its own, so
+    /// that two servers never wait each for the other. An object that is no
+    /// longer there is passed over.
     fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError>;
 
     /// The counters of an object that are not zero, by their name. They go

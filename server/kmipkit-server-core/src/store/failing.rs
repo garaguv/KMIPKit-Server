@@ -110,6 +110,13 @@ impl Store for FailingStore {
         }))
     }
 
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(Box::new(FailingTransaction {
+            store: self,
+            inner: Some(self.there()?.begin_adding()?),
+        }))
+    }
+
     fn clock(&self) -> Result<SystemTime, StoreError> {
         self.there()?.clock()
     }

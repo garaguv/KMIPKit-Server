@@ -51,6 +51,7 @@ macro_rules! store_battery {
             the_journal_waits_and_looks_again,
             a_row_of_the_journal_is_taken_by_one,
             the_turn_is_of_one_and_nobody_waits_for_it_for_ever,
+            two_servers_that_count_the_same_wait_and_neither_loses,
             audit_lines_stay_as_written,
             the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
@@ -1585,6 +1586,76 @@ pub fn the_turn_is_of_one_and_nobody_waits_for_it_for_ever(opener: &Opener<'_>) 
     let clock = servers[1].clock().expect("the clock");
     let day = Duration::from_secs(24 * 3600);
     assert!(clock > SystemTime::now() - day && clock < SystemTime::now() + day);
+}
+
+/// Two servers add to one counter at once: the second waits for the first, and
+/// both are saved at the first try. If the object goes meanwhile it is a
+/// conflict, and the next try passes it over.
+pub fn two_servers_that_count_the_same_wait_and_neither_loses(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    insert(servers[0].as_ref(), TENANT, &key("used"));
+    let add = |server: &dyn Store, counter: &'static str| {
+        let mut adding = server.begin_adding()?;
+        // It has read before it waits, as a request does.
+        adding.audit(TENANT, &[line(&id("used"), Some("success"))])?;
+        adding.count(TENANT, &[(id("used"), counter, 1)])?;
+        adding.commit()
+    };
+    add(servers[0].as_ref(), "Encrypt Counter").expect("the first use");
+    std::thread::scope(|scope| {
+        let mut one = servers[0].begin_adding().expect("begin");
+        one.count(TENANT, &[(id("used"), "Encrypt Counter", 1)])
+            .expect("counted");
+        let two = scope.spawn(|| add(servers[1].as_ref(), "Encrypt Counter"));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!two.is_finished(), "the counter is of the first");
+        one.commit().expect("saved");
+        assert_eq!(two.join().expect("the second"), Ok(()));
+    });
+    let read = |object: &str| {
+        let read = change(servers[0].as_ref(), |t| t.counted(TENANT, &id(object)));
+        read.expect("the counters")
+    };
+    assert_eq!(read("used"), [("Encrypt Counter".to_owned(), 3)]);
+
+    // The same counters, given in the opposite order: neither waits for the
+    // other while the other waits for it.
+    let many: Vec<_> = (0..20)
+        .map(|number| format!("one of many {number}"))
+        .collect();
+    for name in &many {
+        insert(servers[0].as_ref(), TENANT, &key(name));
+    }
+    let uses: Vec<_> = many
+        .iter()
+        .map(|name| (id(name), "Encrypt Counter", 1))
+        .collect();
+    let mut backwards = uses.clone();
+    backwards.reverse();
+    std::thread::scope(|scope| {
+        for (server, uses) in servers.iter().zip([&uses, &backwards]) {
+            scope.spawn(move || {
+                for _ in 0..100 {
+                    let mut adding = server.begin_adding().expect("begin");
+                    adding.count(TENANT, uses).expect("neither is refused");
+                    adding.commit().expect("saved");
+                }
+            });
+        }
+    });
+    for name in &many {
+        assert_eq!(read(name), [("Encrypt Counter".to_owned(), 200)]);
+    }
+
+    std::thread::scope(|scope| {
+        let mut gone = servers[0].begin().expect("begin");
+        gone.delete_object(TENANT, 1, &id("used")).expect("removed");
+        let two = scope.spawn(|| add(servers[1].as_ref(), "Decrypt Counter"));
+        std::thread::sleep(Duration::from_millis(300));
+        gone.commit().expect("saved");
+        assert_eq!(two.join().expect("the second"), Err(StoreError::Conflict));
+    });
+    add(servers[1].as_ref(), "Decrypt Counter").expect("nothing to count");
 }
 
 /// Uses are added up for each object and counter, saved or not with the rest,

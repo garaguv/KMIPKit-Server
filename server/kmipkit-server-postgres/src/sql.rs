@@ -216,8 +216,9 @@ macro_rules! audit_line {
     };
 }
 
-/// In the order of their key: two servers that count at once wait for one
-/// another, and never each for the other.
+/// **In the order of their key, whatever the order they are given in**: two
+/// servers that add to the same two counters wait for one another, and never
+/// each for the other, which PostgreSQL ends by refusing one of them.
 pub(crate) const ADD_USES: &str = "\
     INSERT INTO counters (tenant, object_id, name, uses) \
     SELECT objects.tenant, id, name, uses \
@@ -268,9 +269,10 @@ pub(crate) const NODES_ALL_TENANTS: &str = "\
 // The chain of the audit trail. Its transactions, and those of the two
 // statements above, are not serializable: they
 // take the lock of the one row of `audit_chain`, and a request that writes
-// lines meanwhile is not told it lost to them.
+// lines meanwhile is not told it lost to them. Nor are those that only add
+// lines and uses ([`ADD_USES`]), of which two are often at one counter.
 
-pub(crate) const BEGIN_CHAIN: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
+pub(crate) const BEGIN_READ_COMMITTED: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
 
 pub(crate) const CHAIN_LOCK_ALL_TENANTS: &str = "SELECT place, hash FROM audit_chain FOR UPDATE";
 
