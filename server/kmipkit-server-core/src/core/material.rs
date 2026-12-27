@@ -34,11 +34,12 @@ use kmipkit::protocol::attributes::{
     CryptographicDomainParameters, Digest, X509CertificateIdentifier, X509CertificateIssuer,
     X509CertificateSubject,
 };
-use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject};
+use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject, SecretData};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm,
-    KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve, ResultReason, Tag,
+    KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve, ResultReason, SecretDataType,
+    Tag,
 };
 use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit::{Secret, Version};
@@ -656,6 +657,21 @@ pub(super) fn shell_of_a_new_key(
     Some((shell_of(&object(block)).ok()?, format))
 }
 
+/// The shell of a secret that is shared: a *Seed*, which is what a
+/// *Secret Data* is that keys are derived from, in the format of plain bytes.
+pub(super) fn shell_of_a_new_secret() -> Option<Vec<u8>> {
+    let block = KeyBlock {
+        key_format_type: KeyFormatType::Raw.into(),
+        key_compression_type: None,
+        key_value: None,
+        cryptographic_algorithm: None,
+        cryptographic_length: None,
+        key_wrapping_data: None,
+    };
+    let secret = SecretData::new(SecretDataType::Seed, block);
+    shell_of(&ManagedObject::SecretData(secret)).ok()
+}
+
 /// The public key of a pair the backend made, as a *Register* of it in the
 /// default format of its algorithm would bring it. `None` if it is no key
 /// that this server reads.
@@ -834,8 +850,8 @@ impl Asked {
 
 #[cfg(test)]
 mod tests {
-    use kmipkit::protocol::objects::{Certificate, OpaqueObject, SecretData};
-    use kmipkit::spec::{CryptographicAlgorithm, SecretDataType};
+    use kmipkit::protocol::objects::{Certificate, OpaqueObject};
+    use kmipkit::spec::CryptographicAlgorithm;
 
     use super::*;
 

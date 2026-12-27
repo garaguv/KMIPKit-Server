@@ -34,7 +34,9 @@ What works today, in KMIP 2.0, 2.1 and 3.0:
   *Modify*, *Set*, *Adjust* and *Delete Attribute*;
 - *Encrypt* and *Decrypt* with a symmetric key ([`crypt.md`](crypt.md));
 - *Sign* and *Signature Verify*, *MAC* and *MAC Verify*
-  ([`signatures.md`](signatures.md)).
+  ([`signatures.md`](signatures.md));
+- in KMIP 3.0, *Encapsulate* and *Decapsulate*
+  ([`crypt.md`](crypt.md#a-secret-to-share)).
 
 Any other operation is answered *Operation Not Supported*.
 [`objects.md`](objects.md) has what an object is made of, its attributes and
@@ -362,7 +364,7 @@ the answer says nothing about the server. A client with no `operations`
 gets in and may do nothing.
 
 **To use a key a client needs `Encrypt` and `Decrypt`**, `Sign` and
-`SignatureVerify`, or `MAC` and `MACVerify`; to make one `Create`, `CreateKeyPair` or `Register`; to
+`SignatureVerify`, `MAC` and `MACVerify`, or `Encapsulate` and `Decapsulate`; to make one `Create`, `CreateKeyPair` or `Register`; to
 replace one `ReKey` or `ReKeyKeyPair`; and `Activate`: each is given by its name, and none brings another.
 
 **`process_with_keys` is for the extraordinary case**

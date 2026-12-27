@@ -116,7 +116,7 @@ fn the_fake_passes_the_checker_through_the_socket() {
     let _served = place.serve(&Arc::new(FakePlugin::new()));
     let report = check(&place.find().unwrap(), &Config::new("{}"));
     // The rest is the endurance part, which nobody asked for.
-    for check in &report.checks[..14] {
+    for check in &report.checks[..15] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
     }
 }
@@ -132,7 +132,7 @@ fn a_creation_that_is_late_does_not_fail_the_checker_through_the_socket() {
     let mut options = Options::default();
     options.endurance = Some(SECOND);
     let report = check_with(&place.find().unwrap(), &Config::new("{}"), &options);
-    for check in &report.checks[14..17] {
+    for check in &report.checks[15..18] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
     }
 }

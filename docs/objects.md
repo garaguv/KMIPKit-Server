@@ -39,6 +39,7 @@ attributes; where they differ, this page says so.
 | *Activate* | A Pre-Active object becomes Active | 2.0, 2.1, 3.0 |
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
+| *Encapsulate*, *Decapsulate* | A secret shared with the owner of a public key, as a new secret datum: see [`crypt.md`](crypt.md#a-secret-to-share) | 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
 | *Create Credential*, *Create Group*, *Create User* | The users of a client, if the configuration turns them on: see [`configuration.md`](configuration.md#users-made-by-kmip) | 3.0 |
 

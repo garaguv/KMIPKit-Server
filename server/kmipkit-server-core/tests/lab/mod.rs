@@ -839,6 +839,15 @@ pub fn batch(version: Version, items: Vec<RequestBatchItem>) -> RequestMessage {
     request
 }
 
+/// This number in each field of a message with this tag.
+pub fn set(item: &mut ttlv::Ttlv, tag: Tag, to: i32) {
+    match &mut item.value {
+        ttlv::Value::Integer(value) if item.tag == tag => *value = to,
+        ttlv::Value::Structure(fields) => fields.iter_mut().for_each(|field| set(field, tag, to)),
+        _ => {}
+    }
+}
+
 pub fn answer_of(response: &ResponseMessage, item: usize) -> Answer<Vec<ttlv::Ttlv>> {
     let item = &response.batch_items[item];
     if item.result_status == ResultStatus::Success {

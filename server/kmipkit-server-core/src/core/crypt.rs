@@ -32,6 +32,7 @@ use kmipkit::spec::{
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Step, StreamRef};
 
+use super::kem::Mechanism;
 use super::operations::{first, invalid, named, refusal, too_large, visible};
 use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, outcome};
 use crate::door::Call;
@@ -50,6 +51,8 @@ pub(super) enum Use {
     Verify,
     Mac,
     VerifyMac,
+    Encapsulate,
+    Decapsulate,
 }
 
 impl Use {
@@ -57,20 +60,29 @@ impl Use {
     /// (decision 0028).
     fn protects(self) -> bool {
         match self {
-            Use::Encrypt | Use::Sign | Use::Mac => true,
-            Use::Decrypt | Use::Verify | Use::VerifyMac => false,
+            Use::Encrypt | Use::Sign | Use::Mac | Use::Encapsulate => true,
+            Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate => false,
         }
     }
 
-    /// What the *Cryptographic Usage Mask* of the key must have.
-    fn needs(self) -> CryptographicUsageMask {
+    /// What the *Cryptographic Usage Mask* of the key must have: any of them.
+    fn needs(self) -> &'static [CryptographicUsageMask] {
         match self {
-            Use::Encrypt => CryptographicUsageMask::ENCRYPT,
-            Use::Decrypt => CryptographicUsageMask::DECRYPT,
-            Use::Sign => CryptographicUsageMask::SIGN,
-            Use::Verify => CryptographicUsageMask::VERIFY,
-            Use::Mac => CryptographicUsageMask::MAC_GENERATE,
-            Use::VerifyMac => CryptographicUsageMask::MAC_VERIFY,
+            Use::Encrypt => &[CryptographicUsageMask::ENCRYPT],
+            Use::Decrypt => &[CryptographicUsageMask::DECRYPT],
+            Use::Sign => &[CryptographicUsageMask::SIGN],
+            Use::Verify => &[CryptographicUsageMask::VERIFY],
+            Use::Mac => &[CryptographicUsageMask::MAC_GENERATE],
+            Use::VerifyMac => &[CryptographicUsageMask::MAC_VERIFY],
+            // KMIP has no bit for these two (decision 0080, point 13).
+            Use::Encapsulate => &[
+                CryptographicUsageMask::KEY_AGREEMENT,
+                CryptographicUsageMask::WRAP_KEY,
+            ],
+            Use::Decapsulate => &[
+                CryptographicUsageMask::KEY_AGREEMENT,
+                CryptographicUsageMask::UNWRAP_KEY,
+            ],
         }
     }
 
@@ -432,6 +444,8 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
         Use::Verify => (ObjectType::PublicKey, "verifies a signature with"),
         Use::Mac => (ObjectType::SymmetricKey, "makes a MAC with"),
         Use::VerifyMac => (ObjectType::SymmetricKey, "verifies a MAC with"),
+        Use::Encapsulate => (ObjectType::PublicKey, "encapsulates a secret with"),
+        Use::Decapsulate => (ObjectType::PrivateKey, "decapsulates a secret with"),
     };
     if object_type == Some(takes) {
         return Ok(());
@@ -475,7 +489,8 @@ fn usable(
     if let Some(why) = out_of_time {
         return Err(refusal(ResultReason::WrongKeyLifecycleState, why));
     }
-    if !first!(kept, CryptographicUsageMask).is_some_and(|mask| mask.contains(what.needs())) {
+    let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
+    if !what.needs().iter().any(|bit| mask.contains(*bit)) {
         let why = "the Cryptographic Usage Mask of the key does not allow it";
         let reason = ResultReason::IncompatibleCryptographicUsageMask;
         return Err(refusal(reason, why));
@@ -582,6 +597,36 @@ impl Core {
         ready: impl FnOnce(&Object, &[Given]) -> Result<W, Refusal>,
         run: impl FnOnce(W) -> Result<(Vec<Ttlv>, GoesOn), Refusal>,
     ) -> Result<Vec<Ttlv>, Refusal> {
+        let (work, special) = self.may_use(call, piece, ready)?;
+        let (done, goes_on) = match run(work) {
+            Ok((payload, goes_on)) => (Ok(payload), goes_on),
+            Err(refused) => (Err(refused), None),
+        };
+        // The audit trail tells a use that needed a special permission from
+        // an ordinary one, also when the backend then failed.
+        let mut said = outcome(done.as_ref().err());
+        if let Some(state) = special {
+            said.push_str(&format!(" ({state:?} key)"));
+        }
+        let payload = self.answer_said(call, piece.id, said, done)?;
+        // Only now: a client that is refused, because its answer does not
+        // fit or its line was not written, may send the piece again, and
+        // the backend has had it once.
+        if let Some((name, stream)) = goes_on {
+            self.streams().half_way.insert(name, stream);
+        }
+        Ok(payload)
+    }
+
+    /// What `ready` makes of a key that the client may use, once what the use
+    /// takes of its *Usage Limits* is taken, and the state whose special
+    /// permission it needed. A refusal has its line in the audit trail.
+    pub(super) fn may_use<W>(
+        &self,
+        call: &Call<'_>,
+        piece: Piece<'_>,
+        ready: impl FnOnce(&Object, &[Given]) -> Result<W, Refusal>,
+    ) -> Result<(W, Option<State>), Refusal> {
         // Read again for each request of long data: a key that was
         // revoked in between is not used for the rest of it, unless the
         // client has the permission its new state asks for.
@@ -594,6 +639,12 @@ impl Core {
             // bytes either. `allocate` decides, in its transaction.
             let units = match first!(kept, UsageLimits) {
                 Some(limits) if piece.what.protects() => {
+                    let bytes = match piece.what {
+                        // What it protects is the secret, not in the request.
+                        Use::Encapsulate => Mechanism::of(&kept)?.secret_bytes,
+                        _ => piece.bytes,
+                    };
+                    let piece = Piece { bytes, ..piece };
                     let units = units(&limits, piece)?;
                     let left = limits.count.unwrap_or(limits.total);
                     if units > left || (left <= 0 && piece.part.begins()) {
@@ -613,24 +664,7 @@ impl Core {
         if units > 0 {
             self.allocate(call, piece, units)?;
         }
-        let (done, goes_on) = match run(work) {
-            Ok((payload, goes_on)) => (Ok(payload), goes_on),
-            Err(refused) => (Err(refused), None),
-        };
-        // The audit trail tells a use that needed a special permission from
-        // an ordinary one, also when the backend then failed.
-        let mut said = outcome(done.as_ref().err());
-        if let Some(state) = special {
-            said.push_str(&format!(" ({state:?} key)"));
-        }
-        let payload = self.answer_said(call, piece.id, said, done)?;
-        // Only now: a client that is refused, because its answer does not
-        // fit or its line was not written, may send the piece again, and
-        // the backend has had it once.
-        if let Some((name, stream)) = goes_on {
-            self.streams().half_way.insert(name, stream);
-        }
-        Ok(payload)
+        Ok((work, special))
     }
 
     /// Whether long data may begin with this piece, and its place if it

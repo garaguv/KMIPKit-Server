@@ -34,6 +34,7 @@ pub mod compare;
 mod crypt;
 mod import;
 mod journal;
+mod kem;
 mod locate;
 mod material;
 mod operations;
@@ -241,6 +242,12 @@ impl Core {
         }
         if capabilities.declares(Declared::VerifyMac) {
             operations.push(Operation::MacVerify);
+        }
+        if capabilities.declares(Declared::Encapsulate) {
+            operations.push(Operation::Encapsulate);
+        }
+        if capabilities.declares(Declared::Decapsulate) {
+            operations.push(Operation::Decapsulate);
         }
         // What only the catalogue answers is offered whatever the backend.
         operations.extend([
@@ -679,6 +686,8 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::Encapsulate) => self.encapsulate(call),
+            Some(Operation::Decapsulate) => self.decapsulate(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),

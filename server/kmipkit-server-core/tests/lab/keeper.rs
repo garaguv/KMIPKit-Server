@@ -12,8 +12,9 @@ use kmipkit::protocol::attributes::Attribute;
 use kmipkit::spec::Tag;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Destroyed, ErrorKind, Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef,
-    Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
+    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
+    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
+    StateChange, Verified, Verify, VerifyMac,
 };
 
 /// The descriptions the backend has, by the identifier of the object:
@@ -166,6 +167,24 @@ impl Backend for Keeper {
         req: &VerifyMac<'_>,
     ) -> Result<Verified, BackendError> {
         self.inner.verify_mac(ctx, id, key, req)
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.inner.encapsulate(ctx, req)
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.inner.decapsulate(ctx, id, key, req)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

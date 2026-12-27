@@ -3,13 +3,17 @@
 //! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
 
 use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DecryptRequest, EncryptRequest,
-    EncryptResponse, ExportRequest, MacRequest, MacResponse, MacVerifyRequest, SignRequest,
-    SignResponse, SignatureVerifyRequest,
+    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DecapsulateRequest,
+    DecryptRequest, EncapsulateRequest, EncryptRequest, EncryptResponse, ExportRequest, MacRequest,
+    MacResponse, MacVerifyRequest, SignRequest, SignResponse, SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm};
+use openssl::pkey::{PKey, Private};
+use openssl::rsa::{Padding, Rsa};
+use std::sync::OnceLock;
 
 use super::makings::{COME, aes, importing, of_key, of_pair, pair_with, registered_with};
 use super::*;
@@ -137,6 +141,87 @@ fn mac_key(lab: &Lab) -> String {
         Identifier::Id(id) => id,
         other => panic!("not an identifier: {other:?}"),
     }
+}
+
+/// An RSA key of 2048 bits, the same one in the whole run: to make one takes
+/// longer than all the rest of a test.
+pub fn kem_key() -> &'static PKey<Private> {
+    static KEY: OnceLock<PKey<Private>> = OnceLock::new();
+    KEY.get_or_init(|| PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap())
+}
+
+/// Its public key as an object in use, to encapsulate with, or as these
+/// attributes say.
+pub fn kem_public(lab: &Lab, attributes: Vec<Attribute>) -> String {
+    let block = rsa_block(KeyFormatType::X509, kem_key().public_key_to_der().unwrap());
+    let attributes = for_kem(attributes, CryptographicUsageMask::WRAP_KEY);
+    lab.register(Version::V2_1, &ManagedObject::PublicKey(block), attributes)
+        .unwrap()
+}
+
+/// Its private key, to decapsulate with.
+pub fn kem_private(lab: &Lab, attributes: Vec<Attribute>) -> String {
+    kem_private_of(lab, "lab", attributes)
+}
+
+pub fn kem_private_of(lab: &Lab, client: &str, attributes: Vec<Attribute>) -> String {
+    let pkcs8 = kem_key().private_key_to_pkcs8().unwrap();
+    let key = ManagedObject::PrivateKey(rsa_block(KeyFormatType::Pkcs8, pkcs8));
+    let attributes = for_kem(attributes, CryptographicUsageMask::UNWRAP_KEY);
+    let item = register(Version::V2_1, key, attributes);
+    let made = lab.one(client, Version::V2_1, item).unwrap();
+    match RegisterResponse::decode(&made, Version::V2_1)
+        .unwrap()
+        .unique_identifier
+    {
+        Identifier::Id(id) => id,
+        other => panic!("not an identifier: {other:?}"),
+    }
+}
+
+fn rsa_block(format: KeyFormatType, der: Vec<u8>) -> KeyBlock {
+    let mut block = KeyBlock::new(format, der);
+    block.cryptographic_algorithm = Some(CryptographicAlgorithm::Rsa.into());
+    block.cryptographic_length = Some(2048);
+    block
+}
+
+/// These attributes, in use since a moment ago and with this mask if they do
+/// not say.
+fn for_kem(mut attributes: Vec<Attribute>, mask: CryptographicUsageMask) -> Vec<Attribute> {
+    let mut all = attributes.iter();
+    if !all.any(|one| matches!(one, Attribute::CryptographicUsageMask(_))) {
+        attributes.push(Attribute::CryptographicUsageMask(mask));
+    }
+    let mut all = attributes.iter();
+    if !all.any(|one| matches!(one, Attribute::ActivationDate(_))) {
+        attributes.push(Attribute::ActivationDate(COME));
+    }
+    attributes
+}
+
+fn encapsulate(id: &str, version: Version, attributes: Vec<Attribute>) -> RequestBatchItem {
+    let request = EncapsulateRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        cryptographic_parameters: None,
+        attributes: Some(attributes),
+    };
+    RequestBatchItem::new(Operation::Encapsulate, request.encode(version).unwrap())
+}
+
+fn decapsulate(id: &str, version: Version, attributes: Vec<Attribute>) -> RequestBatchItem {
+    let mut data = vec![0; 256];
+    let key = kem_key().rsa().unwrap();
+    let secret = [&[0][..], &[7; 255]].concat();
+    key.public_encrypt(&secret, &mut data, Padding::NONE)
+        .unwrap();
+    let request = DecapsulateRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        cryptographic_parameters: None,
+        data: data.into(),
+        attributes: Some(attributes),
+    };
+    RequestBatchItem::new(Operation::Decapsulate, request.encode(version).unwrap())
 }
 
 fn described(lab: &Lab) -> String {
@@ -397,6 +482,18 @@ pub const ASKS: &[Ask] = &[
         };
         RequestBatchItem::new(Operation::MacVerify, request.encode(v).unwrap())
     }),
+    ask!(Encapsulate, "", |lab, v| {
+        encapsulate(&kem_public(lab, vec![]), v, vec![])
+    }),
+    ask!(Encapsulate, "born Active", |lab, v| {
+        encapsulate(&kem_public(lab, vec![]), v, come())
+    }),
+    ask!(Decapsulate, "", |lab, v| {
+        decapsulate(&kem_private(lab, vec![]), v, vec![])
+    }),
+    ask!(Decapsulate, "born Active", |lab, v| {
+        decapsulate(&kem_private(lab, vec![]), v, come())
+    }),
     ask!(CreateCredential, "", |_, v| credential(v)),
     ask!(CreateGroup, "", |lab, v| group(v, new_name(lab))),
     ask!(CreateUser, "", |lab, v| {
@@ -422,7 +519,7 @@ pub fn slot_name(slot: usize) -> String {
 
 /// The calls to a plugin, as the messages name them. A fuzzer names one by
 /// its place here.
-pub const CALLS: [&str; 22] = [
+pub const CALLS: [&str; 24] = [
     "Greet",
     "Open",
     "Close",
@@ -441,6 +538,8 @@ pub const CALLS: [&str; 22] = [
     "Verify",
     "Mac",
     "VerifyMac",
+    "Encapsulate",
+    "Decapsulate",
     "Random",
     "ListKeys",
     "FindKey",

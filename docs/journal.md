@@ -19,7 +19,7 @@ The code is `kmipkit_server_core::core` (the journal) and
 `kmipkit_server_core::gate` (the calls to the plugin). The reasons are in
 [decision 0017](decisions/0017-the-journal-and-the-gate.md). Today the
 journal carries *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register* and *Import*
-of what has a secret, *Destroy* and *Obliterate*, and the changes of state of a key
+of what has a secret, *Encapsulate* and *Decapsulate*, *Destroy* and *Obliterate*, and the changes of state of a key
 whose backend has states of its own: *Activate* and *Revoke*
 ([decision 0019](decisions/0019-a-change-of-state-and-the-backend.md)).
 A certificate and a public key have nothing in the backend: registering
@@ -31,7 +31,7 @@ each, with its audit line, and nothing can be cut in between.
 | Step | What | Where |
 |---|---|---|
 | 1 | **The intention.** The row of the journal and the audit line with no outcome, in one transaction | Catalogue |
-| 2 | **The call.** `create_key`, `create_key_pair`, `import_key`, `destroy_key`, `set_state` or `set_attributes`, with the deadline of the request | Backend |
+| 2 | **The call.** `create_key`, `create_key_pair`, `import_key`, `encapsulate`, `decapsulate`, `destroy_key`, `set_state` or `set_attributes`, with the deadline of the request | Backend |
 | 3 | **The result.** What changes in the catalogue (the new object; or the state *Destroyed* and no reference; or, for an *Obliterate*, no object), the audit line with the outcome and the end of the row, in one transaction | Catalogue |
 
 - The identifier of a new object is made by the server before step 1: a
@@ -87,6 +87,10 @@ write is one change of the catalogue, and each commit is one more.
 | *Modify Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 | *Set Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 | *Delete Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
+| *Encapsulate* | `create` | 9 | `encapsulate` |
+| *Encapsulate*, born Active | `create` | 11 | `encapsulate`, `set_state` |
+| *Decapsulate* | `create` | 9 | `decapsulate` |
+| *Decapsulate*, born Active | `create` | 11 | `decapsulate`, `set_state` |
 
 With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->

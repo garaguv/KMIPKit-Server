@@ -17,15 +17,6 @@ const V21: Version = Version::V2_1;
 const V30: Version = Version::V3_0;
 const KEY: [u8; 32] = *b"0123456789abcdef0123456789abcdef";
 
-/// Every integer of `item` with this tag becomes `to`.
-fn set(item: &mut ttlv::Ttlv, tag: Tag, to: i32) {
-    match &mut item.value {
-        ttlv::Value::Integer(value) if item.tag == tag => *value = to,
-        ttlv::Value::Structure(fields) => fields.iter_mut().for_each(|field| set(field, tag, to)),
-        _ => {}
-    }
-}
-
 fn usage() -> Attribute {
     Attribute::CryptographicUsageMask(CryptographicUsageMask::ENCRYPT)
 }
