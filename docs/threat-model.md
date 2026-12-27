@@ -166,6 +166,9 @@ A backup, a replica, a disk that was thrown away.
 | Stopping the server: a call that hangs is cut, and an answer that is too large or has no sense is an error | [`channel.rs`](../server/kmipkit-server-grpc/src/channel.rs), [`checked.rs`](../contract/kmipkit-plugin/src/checked.rs) | `a_plugin_that_hangs_is_cut_at_the_deadline`, `an_answer_that_is_not_one_is_not_believed`, `an_answer_too_large_is_an_internal_error` |
 | Taking the memory of the server by saying that its messages are very large, or that it takes very many calls: the server has [limits of its own](configuration.md#how-far-the-server-goes-with-it) | [`lib.rs`](../server/kmipkit-server-grpc/src/lib.rs) | `a_plugin_that_says_it_is_very_large_is_cut_to_the_limit_of_the_server` |
 | A library of a vendor that was updated and nobody approved, **if there is a `plugin.libraries_sha256`** and the plugin says the truth | The same | `a_library_nobody_approved_is_not_used` |
+| Of a plugin that is a [library in C](plugin-author-c.md): reaching the server. The server never loads it, and its program is a process as any other | [`main.rs`](../contract/kmipkit-plugin-c/src/main.rs) | Those of the rows above. [`test-plugin-outside.sh`](../scripts/test-plugin-outside.sh) runs one behind the server |
+| Of a library in C: going on with what makes no sense, as a null pointer, a structure of another size, a number that is none or two answers. The call fails, and if it was to change something the server knows that nobody knows | [`boundary.rs`](../contract/kmipkit-plugin-c/src/boundary.rs) | `an_answer_that_makes_no_sense_is_an_error_of_the_plugin`, `a_table_that_makes_no_sense_is_not_used` |
+| Of a library in C: its file, or a folder above it, that others can write. It is not loaded | [`lib.rs`](../contract/kmipkit-plugin-c/src/lib.rs) | `a_library_others_can_write_is_not_loaded` |
 | Writing in the audit trail or to a client what it wants to say: its words go to the log and to the status, in one line | [`journal.rs`](../server/kmipkit-server-core/src/core/journal.rs) | `what_a_backend_says_is_not_in_the_audit_trail` |
 
 **What is not stopped:**
@@ -182,6 +185,13 @@ A backup, a replica, a disk that was thrown away.
   is refused for its library has had its settings by then, the PIN among them.
 - **It can take as much memory as the limits let it**: 1.3 GiB with the defaults, and
   up to three times that for a moment.
+- **A library in C has all the process that loads it**: the settings, with a PIN if
+  there is one, the keys and the data that go by, and the socket. A pointer that is
+  wrong or a length that lies is seen only when it is null, or over the limit. The rest
+  ends that process, or gives away what is in its memory. What the library prints, or
+  the library of the device under it, goes to the log as it is: **some print keys and
+  PINs when they are in debug**
+  ([`plugin-author-c.md`](plugin-author-c.md#the-log)).
 - **A plugin inside the server**, as the software plugin is unless you say
   otherwise, shares its memory: nothing here protects from it. If it hangs, it is not
   cut: it keeps one of the places for calls.

@@ -584,6 +584,18 @@ impl Carried for Attribute {
     }
 }
 
+impl proto::Attribute {
+    /// Writes an attribute alone, as every message that has one does.
+    pub fn new(attribute: Attribute) -> Result<proto::Attribute> {
+        attribute.write()
+    }
+
+    /// Reads it.
+    pub fn read(self) -> Result<Attribute> {
+        Carried::read(self)
+    }
+}
+
 impl Carried for Created {
     type Message = proto::Created;
     fn write(self) -> Result<proto::Created> {

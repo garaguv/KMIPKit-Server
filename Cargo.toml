@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "contract/kmipkit-plugin",
+    "contract/kmipkit-plugin-c",
     "contract/kmipkit-plugin-check",
     "contract/kmipkit-plugin-example",
     "contract/kmipkit-plugin-fake",
