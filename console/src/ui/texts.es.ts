@@ -60,7 +60,7 @@ export const es: typeof en = {
         : `Se muestran ${number(shown)} de ${number(found.count)}${found.or_more ? " o más" : ""}.`,
   },
   messages: "Mensajes",
-  nothing: "Nada",
+  nothing: "No hay",
   refresh: "Actualizar",
   secret: { notSet: "Sin definir", set: "Definido, y no se muestra" },
   states: {

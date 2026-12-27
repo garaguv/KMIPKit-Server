@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 
+import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
 import { Identifier } from "../Identifier/Identifier";
 import { InsideLinkContext } from "../insideLink";
@@ -14,7 +15,7 @@ export interface EventItem {
   title: string;
   /** Who did it: the client and its user, or the server by itself. */
   who: string;
-  /** The identifier of what it was done to, if it was to something. */
+  /** The identifier of what it was done to, if it was to something. In a list of one thing nobody has it, and there is no room kept for it. */
   about?: string | null | undefined;
   /** How it ended: a StatusBadge. */
   status?: ReactNode;
@@ -31,18 +32,27 @@ export interface EventListProps {
 
 /** Things that happened, a line for each with who, what, to what and how it ended. Each one opens. */
 export function EventList({ label, items }: EventListProps) {
+  const ofMany = items.some(({ about }) => typeof about === "string");
   return (
-    <ol aria-label={label} className={styles.list}>
+    <ol aria-label={label} className={classes(styles.list, ofMany && styles.ofMany)}>
       {items.map(({ key, ...item }) => (
         <li key={key} className={styles.item}>
-          <Event {...item} />
+          <Event {...item} ofMany={ofMany} />
         </li>
       ))}
     </ol>
   );
 }
 
-function Event({ at, title, who, about, status, details }: Omit<EventItem, "key">) {
+function Event({
+  at,
+  title,
+  who,
+  about,
+  status,
+  details,
+  ofMany,
+}: Omit<EventItem, "key"> & { ofMany: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -56,9 +66,11 @@ function Event({ at, title, who, about, status, details }: Omit<EventItem, "key"
         <InsideLinkContext value>
           <Moment at={at} />
           <span className={styles.title}>{title}</span>
-          <span className={styles.about}>
-            {about !== null && about !== undefined && <Identifier>{about}</Identifier>}
-          </span>
+          {ofMany && (
+            <span className={styles.about}>
+              {typeof about === "string" && <Identifier>{about}</Identifier>}
+            </span>
+          )}
           <span className={styles.who}>{who}</span>
           <span>{status}</span>
         </InsideLinkContext>

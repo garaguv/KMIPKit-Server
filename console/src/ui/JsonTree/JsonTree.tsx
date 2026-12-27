@@ -12,7 +12,7 @@ export interface JsonTreeProps {
   label: string;
   /** What the server gave or was given: a message of KMIP, its attributes, or any JSON. */
   value: unknown;
-  /** The tags of KMIP whose value is neither shown nor copied, as `getKmipDescription` says them (`secret`). `none` only for what cannot have a secret. */
+  /** The tags of KMIP whose value is neither shown nor copied, as the description of KMIP says them (`secret`). `none` only for what cannot have a secret. */
   secrets: ReadonlySet<string> | "none";
 }
 

@@ -14,11 +14,13 @@
   cursor: pointer;
   display: grid;
   gap: var(--space-tiny) var(--space-medium);
-  grid-template-columns:
-    var(--size-icon) minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr) minmax(0, 3fr)
-    minmax(0, 3fr);
+  grid-template-columns: var(--size-icon) minmax(0, 5fr) repeat(3, minmax(0, 3fr));
   min-block-size: var(--size-row);
   padding: var(--space-tiny) var(--space-medium);
+}
+
+.ofMany .line {
+  grid-template-columns: var(--size-icon) minmax(0, 5fr) repeat(4, minmax(0, 3fr));
 }
 
 .line:hover {
@@ -55,17 +57,15 @@
 
 /* A narrow window: two columns, and what was done is beside when. */
 @media (width < 960px) {
-  .line {
+  .line,
+  .ofMany .line {
     grid-template-columns: var(--size-icon) minmax(0, 1fr) minmax(0, 1fr);
     padding-block: var(--space-small);
   }
 
   .about,
+  .who,
   .line > :last-child {
-    grid-column: 2 / -1;
-  }
-
-  .who {
     grid-column: 2 / -1;
   }
 

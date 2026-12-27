@@ -71,5 +71,23 @@ export const gallery: GalleryEntry = {
         />
       ),
     },
+    {
+      title: "Those of one thing",
+      show: () => (
+        <EventList
+          label="The audit trail of this object"
+          items={[
+            {
+              key: "1",
+              at: "2026-12-27T18:18:41.553109Z",
+              title: "Create",
+              who: "app",
+              status: <StatusBadge kind="outcome" name="success" />,
+              details: details("2026-12-27T18:18:41.553109Z"),
+            },
+          ]}
+        />
+      ),
+    },
   ],
 };
