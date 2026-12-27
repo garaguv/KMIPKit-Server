@@ -26,14 +26,19 @@
       "kind": "different",
       "object": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
       "what": [
-        "its State is Active here and Deactivated in the backend"
+        {
+          "name": "State",
+          "here": "Active",
+          "there": "Deactivated",
+          "text": "its State is Active here and Deactivated in the backend"
+        }
       ]
     },
     {
       "kind": "unknown",
       "backend_id": "CKA_ID 0a1b",
       "label": "salaries 2024",
-      "note": null,
+      "label_is_of": null,
       "class": "Symmetric",
       "algorithm": "AES",
       "length": 256,

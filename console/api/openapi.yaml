@@ -8,17 +8,23 @@ info:
     identifier: AGPL-3.0-only
   description: |
     Both sides are built from this document: the page (`console/`) and the server. The
-    reasons are in decision 0101 (`docs/decisions/0101-the-api-of-the-console.md`), and who
-    may use the console in decision 0100. Nothing of it is released.
+    reasons are in decision 0101 (`docs/decisions/0101-the-api-of-the-console.md`), those of the calls of
+    KMIP in decision 0103, and who may use the console in decision 0100. Nothing of it is released.
 
     What is said here once holds for every call.
 
-    ## The two stages
+    ## The parts
 
-    `x-stage: 1` only looks, and is built first. `x-stage: 2` changes things: it is there only if
-    the configuration has `console.allow_changes: true`, and without it is answered 403
-    `changes_off`. `x-permission` is what the client needs: `look`, or `change`, which brings
-    `look` (`clients[].console` in the configuration).
+    | `x-stage` | What it does | It is there if the configuration has |
+    |---|---|---|
+    | 1 | Looks. It is built first | `console` |
+    | 2 | Changes the server: its configuration, and what the status socket does | `console.allow_changes: true`, or it is 403 `changes_off` |
+    | 3 | Asks for operations of KMIP, on what the client may. It does not need 2 | `console.kmip: true`, or it is 403 `kmip_off` |
+    | 4 | The same, on what another client owns. **It is built after, and a page does not count on it** | Decision 0103 |
+
+    `x-permission` is what the client needs. `look`, or `change`, which brings `look`, are what
+    `clients[].console` says. `kmip` is of another kind: **what a client may ask of KMIP is what its
+    `operations` say**, here as at the door of KMIP, whether its `console` is `look` or `change`.
 
     ## Who asks
 
@@ -46,6 +52,10 @@ info:
     The calls with `x-audit: false` leave none. They say how the server is and name no client, no
     object and no key, and they answer while the catalogue does not.
 
+    `sendKmip` is a request of KMIP, and leaves what any request does: a line for each operation, with its own
+    name (`Create`), and `console json` as its door. It has the line `console: sendKmip` only if it is refused
+    before that, with a problem.
+
     ## Errors
 
     `application/problem+json` (RFC 9457), as `Problem`. What a program looks at is `code`, which
@@ -60,6 +70,7 @@ info:
     | 403 | `not_from_the_console` | The header, `Sec-Fetch-Site` or `Origin` are not as above |
     | 403 | `not_allowed` | The client has `look`, and the call needs `change` |
     | 403 | `changes_off` | The server does not let the console change anything |
+    | 403 | `kmip_off` | The server does not let the console ask for operations of KMIP |
     | 404 | `not_found` | There is no such call, client or object |
     | 405 | `method_not_allowed` | `Allow` says which are |
     | 409 | `busy` | The server is doing this, or something that excludes it, for somebody. Ask again later |
@@ -68,7 +79,7 @@ info:
     | 409 | `file_not_editable` | The change cannot be made without touching the rest of the file: make it by hand |
     | 409 | `not_restored` | The catalogue was not restored from a copy, or was accepted already |
     | 409 | `not_compared` | No comparison got to its end since the catalogue was restored |
-    | 413 | `too_large` | The body has more than 1 MiB |
+    | 413 | `too_large` | The body has more than `limits.max_request_bytes` |
     | 415 | `not_json` | The body is not `application/json` |
     | 422 | `configuration_invalid` | `errors` says where |
     | 422 | `adoption_refused` | `detail` says why: no such client, or a state that is missing or not to be given |
@@ -110,7 +121,23 @@ info:
     - **Fields may be added.** The page passes over those it does not know. The server refuses in a
       request those it does not know.
 
+    ## What is a name, and what is a sentence
+
+    The page is in several languages, and the server speaks English alone.
+
+    - **A name does not change, and the page translates by it**: the `code` of a problem and of a `Reason`, the
+      `id` of a setting (its `title`, `summary`, `description`, `warning` and `without`, and the `summary` of
+      each of its values, by the `id` and the `value`), the `name` of a metric (its `help`), and every value of
+      an `enum` here. Where the page has no translation it shows the text that comes beside the name.
+    - **A `Sentence` is shown as it comes**, and marked as said by the server: it has values inside, or a file, a
+      client or a backend wrote a part of it. Nothing is looked for in one.
+    - **The names of KMIP are not translated** (operations, attributes, enumerations, states inside
+      `attributes`): people look them up in the specification. The `State` of an object is one of ours too, so a
+      page may put its own word beside it.
+
     ## What an answer never has
+
+    With one exception, `sendKmip`, which has rules of its own: it says them.
 
     - The material of a key, wrapped or not, nor the reference the plugin gave of it.
     - A password, the hash of one, a ticket or the hash of its value, the token of a session.
@@ -122,8 +149,8 @@ info:
 
     ## What is not here
 
-    No operation of KMIP on an object: nothing here activates, revokes or destroys one. No restart
-    of the server: whatever runs it does that.
+    A call of its own for an operation of KMIP: `sendKmip` carries them all. The restart of the server: whatever
+    runs it does that.
 servers:
   - url: /api/v1
     description: The same origin as the page.
@@ -141,6 +168,8 @@ tags:
     description: Who gets in.
   - name: objects
     description: What the catalogue has.
+  - name: kmip
+    description: The operations of KMIP, asked by who is signed in.
   - name: audit
     description: The audit trail.
   - name: backend
@@ -694,6 +723,121 @@ paths:
               schema: { $ref: "#/components/schemas/ObjectDetail" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /kmip:
+    get:
+      operationId: getKmip
+      summary: What whoever is signed in may ask of KMIP here
+      description: |
+        What a page needs to offer the right things and that no description of KMIP says. The rest of what
+        a form for a new key needs is in `getPlugin`: `supports` has the algorithms and the lengths of
+        `CreateKey` and `CreateKeyPair`.
+      tags: [kmip]
+      x-stage: 3
+      x-permission: kmip
+      x-audit: false
+      x-prolongs-the-session: true
+      x-needs: A small thing. The permissions of the client, the operations of the core and its settings have all of it.
+      responses:
+        "200":
+          description: It changes when the configuration is read again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Kmip" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: sendKmip
+      summary: Send a request of KMIP, as who is signed in
+      description: |
+        The body is a *Request Message* of KMIP 2.0, 2.1 or 3.0 in the JSON of the standard (KMIP Profiles, "JSON
+        Profile"), as at the door over HTTPS, and the answer is its *Response Message*. It is the same core: the same
+        permissions, objects, limits and audit trail.
+
+        **The status is 200 whenever KMIP has an answer, a refusal too.** Whether it was done is in the *Result
+        Status* of each item. The problems of this API are only for what does not get to KMIP.
+
+        **Who asks is who is signed in**, and the message does not say it. One with a credential in its header is
+        *Authentication Not Successful*, whole.
+
+        **It carries no secret out unless the configuration has `console.kmip_secret_material: true`:**
+
+        - An object leaves in the answer of a *Get* or an *Export* only if it is a certificate, a certificate request or
+          a public key, or if it is wrapped. Any other is *Permission Denied*, before the backend is asked for it.
+        - *Wrapped* is a *Key Block* whose *Key Wrapping Data* has a method that encrypts. *MAC/sign* does not. An
+          opaque object has no *Key Block*, and cannot be.
+        - The *Digest* of what may not leave is left out of the attributes.
+        - *Login* gives no ticket here, with the setting or without it.
+
+        What *Decrypt* and *RNG Retrieve* answer is data and no object, and is given: the server does not know what it is.
+
+        *Set Endpoint Role* is *Operation Not Supported*, as over HTTPS. A batch is taken, with
+        `limits.max_batch_items`, and a page does not need one: it sends an operation at a time.
+      tags: [kmip]
+      x-stage: 3
+      x-permission: kmip
+      x-audit: true
+      x-prolongs-the-session: true
+      x-needs: >-
+        A small thing. `Responder::respond` takes a message in TTLV and looks for the user in its header: it needs a way in
+        with the user known already (`Asker`), and with no ticket to give. The JSON is read and written by `codec::json` of
+        `kmipkit`. New: the rule of the material, in *Get*, *Export* and what tells the attributes, and once more over the
+        whole answer before it is written.
+      parameters:
+        - name: owner
+          in: query
+          x-stage: 4
+          description: |
+            **Built after: until then it is `bad_request`.** The client whose objects the request is about, and who
+            owns what it makes, for a client whose block has that name in `acts_for`. The operations are those of who asks.
+            Never the material of a secret, whatever the configuration says.
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        description: >-
+          It may have a secret, in a *Register*, an *Import* or a *Create Credential*. The server erases it once it is
+          answered, and the page keeps none of it.
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/KmipItem" }
+      responses:
+        "200":
+          description: What KMIP answers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KmipItem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /kmip/description:
+    get:
+      operationId: describeKmip
+      summary: The operations of KMIP, field by field
+      description: |
+        For a page to draw a form for any operation, and to read any answer, knowing none. It has the operations
+        that this server performs through the console, in one version, and everything they are made of.
+
+        It says what the standard has, and not what the server takes of it: a field that the server does not
+        do is refused when it comes, with its reason.
+      tags: [kmip]
+      x-stage: 3
+      x-permission: kmip
+      x-audit: false
+      x-prolongs-the-session: true
+      x-needs: >-
+        Real work, in the library first. `kmipkit` has the tables of 125 of the 132 payloads in its source, and makes of them
+        only the code that reads and writes: a program cannot ask for them. Decision 0103 says what it lacks. In the
+        server, a small thing: the rules of the attributes are in `core/attributes.rs`, for itself alone.
+      parameters:
+        - name: version
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/KmipVersion" }
+      responses:
+        "200":
+          description: It does not change while the server runs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KmipDescription" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /audit:
     get:
       operationId: listAuditLines
@@ -897,7 +1041,8 @@ paths:
       x-audit: true
       x-prolongs-the-session: true
       x-needs: >-
-        A small thing. `Core::compare` gives each difference as data. New: a thread that does it and keeps
+        A small thing. `Core::compare` gives each difference as data, but for what is different and for the note, which
+        are joined in a text where the names and the values are at hand (`Core::differs`, `Core::whose`). New: a thread that does it and keeps
         them, and the turn that the status socket has for itself (`Status::run`).
       requestBody: { $ref: "#/components/requestBodies/Nothing" }
       responses:
@@ -1063,7 +1208,7 @@ components:
       required: [type, title, status, code, detail]
       properties:
         type: { type: string, const: "about:blank" }
-        title: { type: string, description: "What the status means." }
+        title: { type: string, description: "What the status means, in English. The page has its own by the `code`." }
         status: { type: integer, minimum: 400, maximum: 599 }
         code:
           type: string
@@ -1076,6 +1221,7 @@ components:
             - not_from_the_console
             - not_allowed
             - changes_off
+            - kmip_off
             - not_found
             - method_not_allowed
             - busy
@@ -1091,7 +1237,9 @@ components:
             - too_many_attempts
             - internal
             - catalogue_unavailable
-        detail: { type: string, description: "What happened, for a person. It quotes no value that was sent." }
+        detail:
+          description: What happened. It quotes no value that was sent.
+          $ref: "#/components/schemas/Sentence"
         errors:
           type: array
           description: Only with `bad_request` and `configuration_invalid`.
@@ -1105,7 +1253,7 @@ components:
         title: { type: string }
         status: { type: integer, const: 401 }
         code: { type: string, const: not_signed_in }
-        detail: { type: string }
+        detail: { $ref: "#/components/schemas/Sentence" }
         product:
           type: object
           required: [name]
@@ -1121,7 +1269,10 @@ components:
           description: >-
             The place, as the errors of the server write it: `clients[1].name`. `null` if it is of the
             whole.
-        why: { type: string }
+        why: { $ref: "#/components/schemas/Sentence" }
+    Sentence:
+      type: string
+      description: A text of the server for a person, in English. It is shown as it is, and never translated.
     Sha256:
       type: string
       pattern: "^[0-9a-f]{64}$"
@@ -1185,10 +1336,10 @@ components:
             name: { type: string }
             version: { type: string }
             built_on:
-              type: string
               description: >-
                 The core under it, with its licence and where its source is, as the server prints it. It is
                 always shown: the licence asks for it.
+              $ref: "#/components/schemas/Sentence"
         client:
           type: object
           required: [name]
@@ -1202,13 +1353,14 @@ components:
         may:
           type: array
           description: >-
-            `look`, always; and `change` if the client has it and the configuration has
-            `console.allow_changes: true`.
-          items: { type: string, enum: [look, change] }
+            `look`, always; `change` if the client has it and the configuration has
+            `console.allow_changes: true`; and `kmip` if the configuration has `console.kmip: true`: then
+            `getKmip` says what.
+          items: { type: string, enum: [look, change, kmip] }
         notices:
           type: array
           description: What the server prints at each start. There may be none.
-          items: { type: string }
+          items: { $ref: "#/components/schemas/Sentence" }
         ends_in:
           type: object
           description: How long the session has, as seconds left, because the clock of the browser may be wrong.
@@ -1244,7 +1396,7 @@ components:
             - `keys`: the backend lacks keys of the catalogue, or has them different.
             - `comparison`: the last comparison did not get to its end.
           enum: [catalogue, restored, audit, backend, configuration, keys, comparison]
-        text: { type: string, description: "As `kmipkit-server status` says it." }
+        text: { description: "As `kmipkit-server status` says it.", $ref: "#/components/schemas/Sentence" }
     BackendState:
       type: object
       required: [state, why]
@@ -1255,7 +1407,7 @@ components:
             `settling`: it is back, and the server first settles what was left half done. With `down` the
             server answers what the catalogue knows, and what needs a key fails.
           enum: [ok, settling, degraded, down]
-        why: { type: [string, "null"], description: "`null` when it is `ok`." }
+        why: { description: "`null` when it is `ok`.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
     Status:
       type: object
       required: [at, node, can_serve, cannot_serve, degraded, backend, restored, comparison, under_way]
@@ -1279,7 +1431,7 @@ components:
             - type: object
               required: [why, compared]
               properties:
-                why: { type: string }
+                why: { $ref: "#/components/schemas/Sentence" }
                 compared:
                   type: boolean
                   description: Whether a comparison got to its end since, without which it cannot be accepted.
@@ -1302,8 +1454,8 @@ components:
             source:
               type: [string, "null"]
               description: Where the source of this program is. It is shown as text.
-            built_on: { type: string }
-        notices: { type: array, items: { type: string } }
+            built_on: { $ref: "#/components/schemas/Sentence" }
+        notices: { type: array, items: { $ref: "#/components/schemas/Sentence" } }
         in_lab:
           type: boolean
           description: Whether it is a laboratory, whose certificates and master key are test ones.
@@ -1478,7 +1630,7 @@ components:
       properties:
         name: { type: string }
         type: { type: string, enum: [counter, gauge] }
-        help: { type: string }
+        help: { $ref: "#/components/schemas/Sentence" }
         samples:
           type: array
           items:
@@ -1493,7 +1645,7 @@ components:
       properties:
         name: { type: string }
         type: { type: string, const: histogram }
-        help: { type: string }
+        help: { $ref: "#/components/schemas/Sentence" }
         samples:
           type: array
           items:
@@ -1633,9 +1785,7 @@ components:
         version:
           type: string
           description: The one the file has now. With `applied` false, the same as before.
-        not_writable:
-          type: [string, "null"]
-          description: Why the server may not write the file. `null` if it may.
+        not_writable: { description: "Why the server may not write the file. `null` if it may.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
         warnings: { type: array, items: { $ref: "#/components/schemas/Finding" } }
         changes:
           type: array
@@ -1704,8 +1854,14 @@ components:
     AnySetting:
       type: object
       description: What every setting has.
-      required: [key, path, summary, required, takes_effect, page]
+      required: [id, key, path, summary, required, takes_effect, page]
       properties:
+        id:
+          type: string
+          description: >-
+            Its name, which no other setting has and does not change: what the page translates its texts by. It
+            is its `path`, but where two would have one: the settings of a plugin have the name of their case,
+            `plugin.settings(software).max_streams`, and a `one_of` has its own, `clients[](certificate)`.
         key:
           type: [string, "null"]
           description: Its name in its block. `null` for the items of a list, and for a `one_of`, which are not written.
@@ -1713,22 +1869,22 @@ components:
           type: string
           description: "Where it is: `listen.https.path`. `[]` is each item of a list: `clients[].users[].name`."
         title:
-          type: string
           description: A heading for it, if it has one. The blocks at the top have.
-        summary: { type: string, description: "What it is, in one line." }
+          $ref: "#/components/schemas/Sentence"
+        summary: { description: "What it is, in one line.", $ref: "#/components/schemas/Sentence" }
         description:
-          type: string
+          $ref: "#/components/schemas/Sentence"
           description: >-
             The rest, if there is more. Plain text: an empty line between paragraphs, and between backticks
             a value or a name of the file. No other mark means anything.
         warning:
-          type: string
+          $ref: "#/components/schemas/Sentence"
           description: What can go wrong for the whole server, if it can. It is shown before the setting is changed.
         required:
           type: boolean
           description: Whether the file is not valid without it. Inside a block, whether the block is not.
         without:
-          type: string
+          $ref: "#/components/schemas/Sentence"
           description: What happens if it is not written, when it has no default and is not required.
         needs:
           type: array
@@ -1739,10 +1895,10 @@ components:
         page: { type: string, description: "Where it is explained: `docs/configuration.md#clients-…`. It is shown as text." }
     KnownValue:
       type: object
-      required: [value, summary]
+      required: [value]
       properties:
         value: { type: string }
-        summary: { type: string }
+        summary: { description: "It is left out if the value is a name of KMIP.", $ref: "#/components/schemas/Sentence" }
     BooleanSetting:
       allOf:
         - $ref: "#/components/schemas/AnySetting"
@@ -1764,7 +1920,7 @@ components:
             default: { type: integer, description: "It is left out if there is none." }
             minimum: { type: integer }
             maximum: { type: [integer, "null"], description: "`null`: the server has no limit of its own." }
-            unit: { type: string, description: "Of an `integer`, if it has one: `bits`." }
+            unit: { type: string, description: "Of an `integer`, if it has one.", enum: [bits] }
     TextSetting:
       allOf:
         - $ref: "#/components/schemas/AnySetting"
@@ -1785,6 +1941,12 @@ components:
             kind: { type: string, const: choice }
             default: { type: string }
             choices: { type: array, minItems: 1, items: { $ref: "#/components/schemas/KnownValue" } }
+            names_of_kmip:
+              type: string
+              description: >-
+                If the values are names of KMIP, of what. Which operations this server performs, and in which
+                versions, `getServer` says.
+              enum: [operation]
     FileSetting:
       allOf:
         - $ref: "#/components/schemas/AnySetting"
@@ -1895,8 +2057,9 @@ components:
               minItems: 1
               items:
                 type: object
-                required: [when, setting]
+                required: [name, when, setting]
                 properties:
+                  name: { type: string, description: "Of the case: what the `id` of its settings has." }
                   when:
                     type: array
                     description: All of them.
@@ -2123,6 +2286,144 @@ components:
                 - type: "null"
                 - $ref: "#/components/schemas/JournalEntry"
 
+    # --- KMIP -------------------------------------------------------------------
+    KmipVersion:
+      type: string
+      enum: ["2.0", "2.1", "3.0"]
+    Kmip:
+      type: object
+      required: [client, operations, secret_material, defaults_are_set, limits]
+      properties:
+        client: { type: string, description: "Who the requests are of, and who owns what they make." }
+        operations:
+          type: array
+          description: >-
+            Those the client may ask for and this server performs through the console. Any other is refused, and what
+            it does to an object still depends on its state.
+          items: { $ref: "#/components/schemas/Operation" }
+        secret_material:
+          type: boolean
+          description: "`console.kmip_secret_material`. With `false` there is no use in offering to download a secret key."
+        defaults_are_set:
+          type: boolean
+          description: >-
+            Whether `objects.set_defaults` is on. With `false`, a new key needs its algorithm, its length and its uses. With
+            `true` they may be left out, and *Query* with *Query Defaults Information* says what is given then.
+        limits:
+          type: object
+          description: More than any of them is refused.
+          required: [request_bytes, response_bytes, items_of_a_search, attributes_of_a_search, rsa_bits, random_bytes]
+          properties:
+            request_bytes: { type: integer, minimum: 1, description: "`limits.max_request_bytes`, which is counted in the JSON." }
+            response_bytes: { type: integer, minimum: 1, description: "`limits.max_response_bytes`, which is counted in TTLV." }
+            items_of_a_search: { type: integer, minimum: 1, description: "`locate.maximum_items`." }
+            attributes_of_a_search: { type: integer, minimum: 1, description: "`locate.maximum_attributes`." }
+            rsa_bits: { type: integer, minimum: 1, description: "`key_pairs.rsa_max_bits`." }
+            random_bytes: { type: integer, minimum: 1, description: "`random.max_bytes`." }
+    KmipDescription:
+      type: object
+      required: [version, operations, attributes, objects, structures, enumerations, masks]
+      properties:
+        version: { $ref: "#/components/schemas/KmipVersion" }
+        operations:
+          type: array
+          items:
+            type: object
+            required: [name, summary, request, response]
+            properties:
+              name: { $ref: "#/components/schemas/Operation" }
+              summary: { $ref: "#/components/schemas/Sentence" }
+              request: { type: array, description: "The items of the *Request Payload*, in their order.", items: { $ref: "#/components/schemas/KmipField" } }
+              response: { type: array, description: "Those of the *Response Payload*.", items: { $ref: "#/components/schemas/KmipField" } }
+        attributes:
+          type: array
+          description: Those this server keeps in this version, with who may write each.
+          items: { $ref: "#/components/schemas/KmipAttribute" }
+        objects:
+          type: array
+          description: What `@object` may be. Which one it is, the *Object Type* beside it says.
+          items:
+            type: object
+            required: [object_type, tag, structure]
+            properties:
+              object_type: { type: string }
+              tag: { type: string }
+              structure: { type: string }
+        structures:
+          type: object
+          description: >-
+            Each by its name. The ones of a key that is not a string of bytes have the name of their *Key Format Type*.
+          additionalProperties: { type: array, items: { $ref: "#/components/schemas/KmipField" } }
+        enumerations:
+          type: object
+          description: The names of the values of each, those of this version.
+          additionalProperties: { type: array, items: { type: string } }
+        masks:
+          type: object
+          description: "The names of the bits of each. In a message they go joined: `Encrypt|Decrypt`."
+          additionalProperties: { type: array, items: { type: string } }
+    KmipValue:
+      type: object
+      description: |
+        A form a value may have. `of` says what it is made of: the name of an enumeration, of a mask (an `Integer`) or of
+        a structure. Three names begin with `@`, and are none of those:
+
+        - `@attributes`: a structure with any number of `attributes`.
+        - `@attribute`: a structure with one of them or, in an `Enumeration`, the name of one.
+        - `@object`: one of `objects`, under its own tag.
+      required: [type, of]
+      properties:
+        type:
+          type: string
+          description: The name of a type of KMIP, as it goes in the JSON.
+          enum:
+            - Structure
+            - Integer
+            - LongInteger
+            - BigInteger
+            - Enumeration
+            - Boolean
+            - TextString
+            - ByteString
+            - DateTime
+            - Interval
+            - DateTimeExtended
+            - Identifier
+            - Reference
+            - NameReference
+        of: { type: [string, "null"] }
+    KmipField:
+      type: object
+      required: [tag, values, required, repeated, secret, summary]
+      properties:
+        tag: { type: [string, "null"], description: "Its name in the JSON. `null` for an `@object`." }
+        values: { type: array, description: "The forms it may have, the usual one first.", minItems: 1, items: { $ref: "#/components/schemas/KmipValue" } }
+        required: { type: boolean, description: In this version. }
+        repeated: { type: boolean, description: "Whether there may be several, one after another." }
+        secret: { type: boolean, description: "Whether it may hold a secret, or something inside it. A page does not draw it nor keep it." }
+        summary: { description: "`null` if the library says nothing.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
+    KmipAttribute:
+      type: object
+      required: [tag, values, many, set_by, change, delete, summary]
+      properties:
+        tag: { type: string }
+        values: { type: array, minItems: 1, items: { $ref: "#/components/schemas/KmipValue" } }
+        many: { type: boolean, description: Whether an object may have several. }
+        set_by:
+          type: string
+          description: |
+            Who gives it its first value. `client`: in the request that makes the object, or later with *Add
+            Attribute*. `request`: the client too, and only in the request that makes it. `server`: nobody else.
+          enum: [client, request, server]
+        change:
+          type: string
+          description: |
+            When a client may change it. `pre_active`: while the object is *Pre-Active*. `in_use`: while it is
+            *Pre-Active* or *Active*, and its date has not come.
+          enum: [never, always, pre_active, in_use]
+        delete: { type: boolean, description: Whether a client may delete it. }
+        summary: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
+
     # --- The audit trail --------------------------------------------------------
     AuditLine:
       type: object
@@ -2181,7 +2482,7 @@ components:
               properties:
                 to: { type: string, description: "A file, or `stdout`." }
                 up_to: { type: integer, minimum: 0, description: "The last place that was." }
-        failing: { type: [string, "null"], description: "Why the lines wait in the catalogue. `null` if they do not." }
+        failing: { description: "Why the lines wait in the catalogue. `null` if they do not.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
         stops_the_server: { type: boolean, description: "Whether the server performs nothing because of it." }
         refuse_after_seconds: { type: [integer, "null"] }
     AuditVerification:
@@ -2202,7 +2503,7 @@ components:
         hash: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sha256" }] }
         waiting: { type: [integer, "null"] }
         has_key: { type: boolean }
-        why: { type: [string, "null"] }
+        why: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
 
     # --- The catalogue and the backend ------------------------------------------
     JournalKind:
@@ -2218,7 +2519,7 @@ components:
         label: { type: string, description: "What its key is called in the backend." }
         tenant: { type: string }
         attempts: { type: integer, minimum: 0, description: "Those that did not settle it." }
-        last_error: { type: [string, "null"], description: "Why the last one did not. A backend may have written it." }
+        last_error: { description: "Why the last one did not. A backend may have written it.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
         opened_at: { $ref: "#/components/schemas/Time" }
         due_at:
           description: Until then it is of the request that opened it, or of the node that took it, or waits to be looked at again.
@@ -2254,7 +2555,7 @@ components:
               properties:
                 ended_at: { $ref: "#/components/schemas/Time" }
                 found: { $ref: "#/components/schemas/Compared" }
-        failed: { type: [string, "null"], description: "Why the last one did not get to its end. `null` if it did." }
+        failed: { description: "Why the last one did not get to its end. `null` if it did.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
     Difference:
       oneOf:
         - type: object
@@ -2276,15 +2577,31 @@ components:
           properties:
             kind: { type: string, const: different }
             object: { type: string }
-            what: { type: array, items: { type: string } }
+            what:
+              type: array
+              items:
+                type: object
+                required: [name, here, there, text]
+                properties:
+                  name:
+                    type: [string, "null"]
+                    description: >-
+                      `class`, `algorithm`, `length`, or the attribute of KMIP that the two do not say alike:
+                      `State`. `null` if the backend does not say what the key is.
+                  here: { type: [string, "null"], description: "In the catalogue. `null` if it is not said." }
+                  there: { type: [string, "null"], description: "In the backend." }
+                  text: { $ref: "#/components/schemas/Sentence" }
         - type: object
           description: A key of the backend that no object has.
-          required: [kind, backend_id, label, note, class, algorithm, length, curve, extractable, state]
+          required: [kind, backend_id, label, label_is_of, class, algorithm, length, curve, extractable, state]
           properties:
             kind: { type: string, const: unknown }
             backend_id: { type: [string, "null"], description: "What the backend calls it. `adoptKeys` takes it, or the label." }
             label: { type: [string, "null"] }
-            note: { type: [string, "null"], description: "What the catalogue has with that label." }
+            label_is_of:
+              type: [string, "null"]
+              description: What the catalogue has with that label. `null` if nothing.
+              enum: [object_without_key, object_with_another_key, null]
             class: { $ref: "#/components/schemas/KeyClass" }
             algorithm: { type: [string, "null"] }
             length: { type: integer, minimum: 0 }
@@ -2300,7 +2617,7 @@ components:
         started_at: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Time" }] }
         ended_at: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Time" }] }
         found: { description: "`null` until it is done.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Compared" }] }
-        why: { type: [string, "null"] }
+        why: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
         differences:
           type: array
           description: As they are found. The server keeps the first 1000.
@@ -2344,12 +2661,12 @@ components:
                 known: { type: integer, minimum: 0, description: "Those an object had already." }
                 adopted: { type: integer, minimum: 0, description: "Those that were adopted or, with `apply: false`, would be." }
                 left_out: { type: integer, minimum: 0 }
-        why: { type: [string, "null"], description: "Why it did not get to its end. What has its line is done." }
+        why: { description: "Why it did not get to its end. What has its line is done.", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Sentence" }] }
         lines:
           type: array
           description: One for each key, as `kmipkit-server key adopt` writes it. The server keeps the first 1000.
           maxItems: 1000
-          items: { type: string }
+          items: { $ref: "#/components/schemas/Sentence" }
         lines_left_out: { type: integer, minimum: 0 }
     RestoredAccepted:
       type: object

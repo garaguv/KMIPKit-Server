@@ -82,7 +82,20 @@
         "sha256": "b2db06dc38aa0314f6b426c1ea79f7d2763985d231bfb84ed22a90a5977a6e1a"
       },
       "console": "change",
-      "operations": [],
+      "operations": [
+        "Create",
+        "CreateKeyPair",
+        "Register",
+        "Locate",
+        "GetAttributes",
+        "Activate",
+        "Revoke",
+        "Destroy",
+        "Encrypt",
+        "Decrypt",
+        "Sign",
+        "SignatureVerify"
+      ],
       "process_with_keys": [],
       "users": [
         {

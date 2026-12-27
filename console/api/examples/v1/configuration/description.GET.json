@@ -2,6 +2,7 @@
   "settings": [
     {
       "kind": "block",
+      "id": "listen",
       "key": "listen",
       "path": "listen",
       "title": "Where, and as whom",
@@ -13,6 +14,7 @@
       "settings": [
         {
           "kind": "address",
+          "id": "listen.address",
           "key": "address",
           "path": "listen.address",
           "summary": "The address and the port of KMIP over TLS.",
@@ -24,6 +26,7 @@
         },
         {
           "kind": "file",
+          "id": "listen.certificate_file",
           "key": "certificate_file",
           "path": "listen.certificate_file",
           "summary": "The certificate of the server, in PEM, followed by its chain.",
@@ -35,6 +38,7 @@
         },
         {
           "kind": "file",
+          "id": "listen.key_file",
           "key": "key_file",
           "path": "listen.key_file",
           "summary": "The private key of the server, in PEM, not encrypted.",
@@ -47,6 +51,7 @@
         },
         {
           "kind": "file",
+          "id": "listen.client_ca_file",
           "key": "client_ca_file",
           "path": "listen.client_ca_file",
           "summary": "The authorities that may have signed the certificate of a client, in PEM.",
@@ -59,6 +64,7 @@
         },
         {
           "kind": "choice",
+          "id": "listen.minimum_tls_version",
           "key": "minimum_tls_version",
           "path": "listen.minimum_tls_version",
           "summary": "The oldest TLS that is spoken.",
@@ -80,6 +86,7 @@
         },
         {
           "kind": "list",
+          "id": "listen.tls13_cipher_suites",
           "key": "tls13_cipher_suites",
           "path": "listen.tls13_cipher_suites",
           "summary": "The cipher suites of TLS 1.3, the preferred first.",
@@ -95,6 +102,7 @@
           "page": "docs/configuration.md#listen-where-and-as-whom",
           "items": {
             "kind": "choice",
+            "id": "listen.tls13_cipher_suites[]",
             "key": null,
             "path": "listen.tls13_cipher_suites[]",
             "summary": "A cipher suite of TLS 1.3.",
@@ -119,6 +127,7 @@
         },
         {
           "kind": "block",
+          "id": "listen.https",
           "key": "https",
           "path": "listen.https",
           "summary": "A second door: the messages of KMIP in HTTP requests, in TTLV, JSON or XML.",
@@ -132,6 +141,7 @@
           "settings": [
             {
               "kind": "address",
+              "id": "listen.https.address",
               "key": "address",
               "path": "listen.https.address",
               "summary": "The address and the port, another than `listen.address`.",
@@ -142,6 +152,7 @@
             },
             {
               "kind": "text",
+              "id": "listen.https.path",
               "key": "path",
               "path": "listen.https.path",
               "summary": "The path of the requests.",
@@ -154,6 +165,7 @@
             },
             {
               "kind": "boolean",
+              "id": "listen.https.accept_other_forms",
               "key": "accept_other_forms",
               "path": "listen.https.accept_other_forms",
               "summary": "Whether two forms of JSON and XML that KMIP does not define are read too.",
@@ -169,6 +181,7 @@
     },
     {
       "kind": "block",
+      "id": "limits",
       "key": "limits",
       "path": "limits",
       "title": "How much a client may take",
@@ -180,6 +193,7 @@
       "settings": [
         {
           "kind": "integer",
+          "id": "limits.max_connections",
           "key": "max_connections",
           "path": "limits.max_connections",
           "summary": "Connections open at once, those in their TLS handshake too.",
@@ -193,6 +207,7 @@
         },
         {
           "kind": "integer",
+          "id": "limits.max_connections_per_client",
           "key": "max_connections_per_client",
           "path": "limits.max_connections_per_client",
           "summary": "Connections open at once of one client.",
@@ -206,6 +221,7 @@
         },
         {
           "kind": "size",
+          "id": "limits.max_request_bytes",
           "key": "max_request_bytes",
           "path": "limits.max_request_bytes",
           "summary": "The largest request.",
@@ -219,6 +235,7 @@
         },
         {
           "kind": "integer",
+          "id": "limits.max_batch_items",
           "key": "max_batch_items",
           "path": "limits.max_batch_items",
           "summary": "The most items in one request.",
@@ -232,6 +249,7 @@
         },
         {
           "kind": "size",
+          "id": "limits.max_response_bytes",
           "key": "max_response_bytes",
           "path": "limits.max_response_bytes",
           "summary": "The largest response.",
@@ -245,6 +263,7 @@
         },
         {
           "kind": "integer",
+          "id": "limits.max_depth",
           "key": "max_depth",
           "path": "limits.max_depth",
           "summary": "The deepest nesting of structures in a request.",
@@ -258,6 +277,7 @@
         },
         {
           "kind": "duration",
+          "id": "limits.handshake_timeout_seconds",
           "key": "handshake_timeout_seconds",
           "path": "limits.handshake_timeout_seconds",
           "summary": "How long the whole TLS handshake may take.",
@@ -270,6 +290,7 @@
         },
         {
           "kind": "duration",
+          "id": "limits.idle_timeout_seconds",
           "key": "idle_timeout_seconds",
           "path": "limits.idle_timeout_seconds",
           "summary": "How long a connection may say nothing.",
@@ -283,6 +304,7 @@
         },
         {
           "kind": "duration",
+          "id": "limits.shutdown_timeout_seconds",
           "key": "shutdown_timeout_seconds",
           "path": "limits.shutdown_timeout_seconds",
           "summary": "How long the requests being answered have to end when the server is told to stop.",
@@ -295,6 +317,7 @@
         },
         {
           "kind": "integer",
+          "id": "limits.password_failures",
           "key": "password_failures",
           "path": "limits.password_failures",
           "summary": "Wrong passwords in a row, of one user from one address, that bring no wait.",
@@ -308,6 +331,7 @@
         },
         {
           "kind": "duration",
+          "id": "limits.password_longest_wait_seconds",
           "key": "password_longest_wait_seconds",
           "path": "limits.password_longest_wait_seconds",
           "summary": "The longest of those waits.",
@@ -320,6 +344,7 @@
         },
         {
           "kind": "duration",
+          "id": "limits.ticket_longest_seconds",
           "key": "ticket_longest_seconds",
           "path": "limits.ticket_longest_seconds",
           "summary": "The longest a ticket of Login lasts, and how long one lasts that asks for nothing.",
@@ -333,6 +358,7 @@
         },
         {
           "kind": "integer",
+          "id": "limits.tickets_per_user",
           "key": "tickets_per_user",
           "path": "limits.tickets_per_user",
           "summary": "Tickets of one user of one client that are good at once.",
@@ -348,6 +374,7 @@
     },
     {
       "kind": "list",
+      "id": "clients",
       "key": "clients",
       "path": "clients",
       "title": "Who gets in, and what each may do",
@@ -361,6 +388,7 @@
       "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
       "items": {
         "kind": "block",
+        "id": "clients[]",
         "key": null,
         "path": "clients[]",
         "summary": "A client: a certificate that was enrolled, and what it may do.",
@@ -371,6 +399,7 @@
         "settings": [
           {
             "kind": "text",
+            "id": "clients[].name",
             "key": "name",
             "path": "clients[].name",
             "summary": "Its name, of your choice.",
@@ -383,6 +412,7 @@
           },
           {
             "kind": "one_of",
+            "id": "clients[](certificate)",
             "key": null,
             "path": "clients[]",
             "title": "Certificate",
@@ -394,6 +424,7 @@
             "options": [
               {
                 "kind": "fingerprint",
+                "id": "clients[].certificate_sha256",
                 "key": "certificate_sha256",
                 "path": "clients[].certificate_sha256",
                 "summary": "That certificate and no other, by its SHA-256.",
@@ -404,6 +435,7 @@
               },
               {
                 "kind": "block",
+                "id": "clients[].issuer_and_serial_number",
                 "key": "issuer_and_serial_number",
                 "path": "clients[].issuer_and_serial_number",
                 "summary": "The certificate with that number that an authority signed.",
@@ -415,6 +447,7 @@
                 "settings": [
                   {
                     "kind": "file",
+                    "id": "clients[].issuer_and_serial_number.issuer_file",
                     "key": "issuer_file",
                     "path": "clients[].issuer_and_serial_number.issuer_file",
                     "summary": "The certificate of the authority that signed it, in PEM, and nothing else.",
@@ -427,6 +460,7 @@
                   },
                   {
                     "kind": "text",
+                    "id": "clients[].issuer_and_serial_number.serial_number",
                     "key": "serial_number",
                     "path": "clients[].issuer_and_serial_number.serial_number",
                     "summary": "The serial number of the certificate, in hexadecimal, with or without `:`.",
@@ -440,6 +474,7 @@
               },
               {
                 "kind": "file",
+                "id": "clients[].issuer_and_subject_of",
                 "key": "issuer_and_subject_of",
                 "path": "clients[].issuer_and_subject_of",
                 "summary": "Every certificate with the subject and the authority of the one in this file, in PEM.",
@@ -454,6 +489,7 @@
           },
           {
             "kind": "list",
+            "id": "clients[].operations",
             "key": "operations",
             "path": "clients[].operations",
             "summary": "The operations it may ask for.",
@@ -465,297 +501,234 @@
             "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
             "items": {
               "kind": "choice",
+              "id": "clients[].operations[]",
               "key": null,
               "path": "clients[].operations[]",
               "summary": "An operation, by its name in the JSON of KMIP.",
               "required": false,
               "choices": [
                 {
-                  "value": "Create",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Create"
                 },
                 {
-                  "value": "CreateKeyPair",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "CreateKeyPair"
                 },
                 {
-                  "value": "Register",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Register"
                 },
                 {
-                  "value": "ReKey",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "ReKey"
                 },
                 {
-                  "value": "DeriveKey",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "DeriveKey"
                 },
                 {
-                  "value": "Certify",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Certify"
                 },
                 {
-                  "value": "ReCertify",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "ReCertify"
                 },
                 {
-                  "value": "Locate",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Locate"
                 },
                 {
-                  "value": "Check",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Check"
                 },
                 {
-                  "value": "Get",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Get"
                 },
                 {
-                  "value": "GetAttributes",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "GetAttributes"
                 },
                 {
-                  "value": "GetAttributeList",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "GetAttributeList"
                 },
                 {
-                  "value": "AddAttribute",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "AddAttribute"
                 },
                 {
-                  "value": "ModifyAttribute",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "ModifyAttribute"
                 },
                 {
-                  "value": "DeleteAttribute",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "DeleteAttribute"
                 },
                 {
-                  "value": "ObtainLease",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "ObtainLease"
                 },
                 {
-                  "value": "GetUsageAllocation",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "GetUsageAllocation"
                 },
                 {
-                  "value": "Activate",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Activate"
                 },
                 {
-                  "value": "Revoke",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Revoke"
                 },
                 {
-                  "value": "Destroy",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Destroy"
                 },
                 {
-                  "value": "Archive",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Archive"
                 },
                 {
-                  "value": "Recover",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Recover"
                 },
                 {
-                  "value": "Validate",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Validate"
                 },
                 {
-                  "value": "Query",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Query"
                 },
                 {
-                  "value": "Cancel",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Cancel"
                 },
                 {
-                  "value": "Poll",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Poll"
                 },
                 {
-                  "value": "Notify",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Notify"
                 },
                 {
-                  "value": "Put",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "Put"
                 },
                 {
-                  "value": "ReKeyKeyPair",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "ReKeyKeyPair"
                 },
                 {
-                  "value": "DiscoverVersions",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "DiscoverVersions"
                 },
                 {
-                  "value": "Encrypt",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Encrypt"
                 },
                 {
-                  "value": "Decrypt",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Decrypt"
                 },
                 {
-                  "value": "Sign",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Sign"
                 },
                 {
-                  "value": "SignatureVerify",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "SignatureVerify"
                 },
                 {
-                  "value": "MAC",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "MAC"
                 },
                 {
-                  "value": "MACVerify",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "MACVerify"
                 },
                 {
-                  "value": "RNGRetrieve",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "RNGRetrieve"
                 },
                 {
-                  "value": "RNGSeed",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "RNGSeed"
                 },
                 {
-                  "value": "Hash",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Hash"
                 },
                 {
-                  "value": "CreateSplitKey",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "CreateSplitKey"
                 },
                 {
-                  "value": "JoinSplitKey",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "JoinSplitKey"
                 },
                 {
-                  "value": "Import",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Import"
                 },
                 {
-                  "value": "Export",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Export"
                 },
                 {
-                  "value": "Log",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Log"
                 },
                 {
-                  "value": "Login",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Login"
                 },
                 {
-                  "value": "Logout",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Logout"
                 },
                 {
-                  "value": "DelegatedLogin",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "DelegatedLogin"
                 },
                 {
-                  "value": "AdjustAttribute",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "AdjustAttribute"
                 },
                 {
-                  "value": "SetAttribute",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "SetAttribute"
                 },
                 {
-                  "value": "SetEndpointRole",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "SetEndpointRole"
                 },
                 {
-                  "value": "PKCS_11",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "PKCS_11"
                 },
                 {
-                  "value": "Interop",
-                  "summary": "KMIP 2.0, 2.1 and 3.0."
+                  "value": "Interop"
                 },
                 {
-                  "value": "ReProvision",
-                  "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                  "value": "ReProvision"
                 },
                 {
-                  "value": "SetDefaults",
-                  "summary": "KMIP 2.1 and 3.0. Only if `objects.set_defaults` is `true`."
+                  "value": "SetDefaults"
                 },
                 {
-                  "value": "SetConstraints",
-                  "summary": "KMIP 2.1 and 3.0. This server does not perform it."
+                  "value": "SetConstraints"
                 },
                 {
-                  "value": "GetConstraints",
-                  "summary": "KMIP 2.1 and 3.0."
+                  "value": "GetConstraints"
                 },
                 {
-                  "value": "QueryAsynchronousRequests",
-                  "summary": "KMIP 2.1 and 3.0. This server does not perform it."
+                  "value": "QueryAsynchronousRequests"
                 },
                 {
-                  "value": "Process",
-                  "summary": "KMIP 2.1 and 3.0. This server does not perform it."
+                  "value": "Process"
                 },
                 {
-                  "value": "Ping",
-                  "summary": "KMIP 2.1 and 3.0."
+                  "value": "Ping"
                 },
                 {
-                  "value": "CreateGroup",
-                  "summary": "KMIP 3.0."
+                  "value": "CreateGroup"
                 },
                 {
-                  "value": "Obliterate",
-                  "summary": "KMIP 3.0."
+                  "value": "Obliterate"
                 },
                 {
-                  "value": "CreateUser",
-                  "summary": "KMIP 3.0."
+                  "value": "CreateUser"
                 },
                 {
-                  "value": "CreateCredential",
-                  "summary": "KMIP 3.0."
+                  "value": "CreateCredential"
                 },
                 {
-                  "value": "Deactivate",
-                  "summary": "KMIP 3.0."
+                  "value": "Deactivate"
                 },
                 {
-                  "value": "Encapsulate",
-                  "summary": "KMIP 3.0."
+                  "value": "Encapsulate"
                 },
                 {
-                  "value": "Decapsulate",
-                  "summary": "KMIP 3.0."
+                  "value": "Decapsulate"
                 }
               ],
+              "names_of_kmip": "operation",
               "takes_effect": "read_again",
               "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
             }
           },
           {
             "kind": "choice",
+            "id": "clients[].console",
             "key": "console",
             "path": "clients[].console",
             "summary": "What it may do in this console.",
-            "description": "Somebody gets in with the certificate of the client and the password of one of its `users`.",
+            "description": "Somebody gets in with the certificate of the client and the password of one of its `users`. What it may do to its own objects from there is in its `operations`, if `console.kmip` is `true`.",
             "warning": "Whoever has the console sees the objects and the audit trail of every client, and the configuration.",
             "required": false,
             "without": "It has not the console.",
             "choices": [
               {
                 "value": "look",
-                "summary": "To see everything the console shows. It changes nothing."
+                "summary": "To see everything the console shows. It changes nothing of the server."
               },
               {
                 "value": "change",
-                "summary": "To change things too, if `console.allow_changes` is `true`."
+                "summary": "To change the server too, if `console.allow_changes` is `true`."
               }
             ],
             "needs": [
@@ -767,6 +740,7 @@
           },
           {
             "kind": "list",
+            "id": "clients[].process_with_keys",
             "key": "process_with_keys",
             "path": "clients[].process_with_keys",
             "summary": "The states other than Active in which it may still decrypt with its keys.",
@@ -778,6 +752,7 @@
             "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
             "items": {
               "kind": "choice",
+              "id": "clients[].process_with_keys[]",
               "key": null,
               "path": "clients[].process_with_keys[]",
               "summary": "A state of a key.",
@@ -798,6 +773,7 @@
           },
           {
             "kind": "list",
+            "id": "clients[].users",
             "key": "users",
             "path": "clients[].users",
             "summary": "The users of the client.",
@@ -810,6 +786,7 @@
             "page": "docs/configuration.md#users-and-passwords",
             "items": {
               "kind": "block",
+              "id": "clients[].users[]",
               "key": null,
               "path": "clients[].users[]",
               "summary": "A user of the client.",
@@ -820,6 +797,7 @@
               "settings": [
                 {
                   "kind": "text",
+                  "id": "clients[].users[].name",
                   "key": "name",
                   "path": "clients[].users[].name",
                   "summary": "What the client sends as Username.",
@@ -832,6 +810,7 @@
                 },
                 {
                   "kind": "secret",
+                  "id": "clients[].users[].password_hash",
                   "key": "password_hash",
                   "path": "clients[].users[].password_hash",
                   "summary": "The hash of its password. Never the password.",
@@ -846,6 +825,7 @@
           },
           {
             "kind": "block",
+            "id": "clients[].kmip_users",
             "key": "kmip_users",
             "path": "clients[].kmip_users",
             "summary": "Users of the client can be made with KMIP 3.0.",
@@ -862,6 +842,7 @@
             "settings": [
               {
                 "kind": "list",
+                "id": "clients[].kmip_users.groups",
                 "key": "groups",
                 "path": "clients[].kmip_users.groups",
                 "summary": "What the users that are made may do, by their group.",
@@ -874,6 +855,7 @@
                 "page": "docs/configuration.md#users-made-by-kmip",
                 "items": {
                   "kind": "block",
+                  "id": "clients[].kmip_users.groups[]",
                   "key": null,
                   "path": "clients[].kmip_users.groups[]",
                   "summary": "What the users in one group may ask for.",
@@ -884,6 +866,7 @@
                   "settings": [
                     {
                       "kind": "text",
+                      "id": "clients[].kmip_users.groups[].name",
                       "key": "name",
                       "path": "clients[].kmip_users.groups[].name",
                       "summary": "The Name of a group of KMIP.",
@@ -895,6 +878,7 @@
                     },
                     {
                       "kind": "list",
+                      "id": "clients[].kmip_users.groups[].operations",
                       "key": "operations",
                       "path": "clients[].kmip_users.groups[].operations",
                       "summary": "What a user in that group may ask for.",
@@ -906,276 +890,212 @@
                       "page": "docs/configuration.md#users-made-by-kmip",
                       "items": {
                         "kind": "choice",
+                        "id": "clients[].kmip_users.groups[].operations[]",
                         "key": null,
                         "path": "clients[].kmip_users.groups[].operations[]",
                         "summary": "An operation, by its name in the JSON of KMIP.",
                         "required": false,
                         "choices": [
                           {
-                            "value": "Create",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Create"
                           },
                           {
-                            "value": "CreateKeyPair",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "CreateKeyPair"
                           },
                           {
-                            "value": "Register",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Register"
                           },
                           {
-                            "value": "ReKey",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "ReKey"
                           },
                           {
-                            "value": "DeriveKey",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "DeriveKey"
                           },
                           {
-                            "value": "Certify",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Certify"
                           },
                           {
-                            "value": "ReCertify",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "ReCertify"
                           },
                           {
-                            "value": "Locate",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Locate"
                           },
                           {
-                            "value": "Check",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Check"
                           },
                           {
-                            "value": "Get",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Get"
                           },
                           {
-                            "value": "GetAttributes",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "GetAttributes"
                           },
                           {
-                            "value": "GetAttributeList",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "GetAttributeList"
                           },
                           {
-                            "value": "AddAttribute",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "AddAttribute"
                           },
                           {
-                            "value": "ModifyAttribute",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "ModifyAttribute"
                           },
                           {
-                            "value": "DeleteAttribute",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "DeleteAttribute"
                           },
                           {
-                            "value": "ObtainLease",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "ObtainLease"
                           },
                           {
-                            "value": "GetUsageAllocation",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "GetUsageAllocation"
                           },
                           {
-                            "value": "Activate",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Activate"
                           },
                           {
-                            "value": "Revoke",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Revoke"
                           },
                           {
-                            "value": "Destroy",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Destroy"
                           },
                           {
-                            "value": "Archive",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Archive"
                           },
                           {
-                            "value": "Recover",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Recover"
                           },
                           {
-                            "value": "Validate",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Validate"
                           },
                           {
-                            "value": "Query",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Query"
                           },
                           {
-                            "value": "Cancel",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Cancel"
                           },
                           {
-                            "value": "Poll",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Poll"
                           },
                           {
-                            "value": "Notify",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Notify"
                           },
                           {
-                            "value": "Put",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "Put"
                           },
                           {
-                            "value": "ReKeyKeyPair",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "ReKeyKeyPair"
                           },
                           {
-                            "value": "DiscoverVersions",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "DiscoverVersions"
                           },
                           {
-                            "value": "Encrypt",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Encrypt"
                           },
                           {
-                            "value": "Decrypt",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Decrypt"
                           },
                           {
-                            "value": "Sign",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Sign"
                           },
                           {
-                            "value": "SignatureVerify",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "SignatureVerify"
                           },
                           {
-                            "value": "MAC",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "MAC"
                           },
                           {
-                            "value": "MACVerify",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "MACVerify"
                           },
                           {
-                            "value": "RNGRetrieve",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "RNGRetrieve"
                           },
                           {
-                            "value": "RNGSeed",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "RNGSeed"
                           },
                           {
-                            "value": "Hash",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Hash"
                           },
                           {
-                            "value": "CreateSplitKey",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "CreateSplitKey"
                           },
                           {
-                            "value": "JoinSplitKey",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "JoinSplitKey"
                           },
                           {
-                            "value": "Import",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Import"
                           },
                           {
-                            "value": "Export",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Export"
                           },
                           {
-                            "value": "Log",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Log"
                           },
                           {
-                            "value": "Login",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Login"
                           },
                           {
-                            "value": "Logout",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Logout"
                           },
                           {
-                            "value": "DelegatedLogin",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "DelegatedLogin"
                           },
                           {
-                            "value": "AdjustAttribute",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "AdjustAttribute"
                           },
                           {
-                            "value": "SetAttribute",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "SetAttribute"
                           },
                           {
-                            "value": "SetEndpointRole",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "SetEndpointRole"
                           },
                           {
-                            "value": "PKCS_11",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "PKCS_11"
                           },
                           {
-                            "value": "Interop",
-                            "summary": "KMIP 2.0, 2.1 and 3.0."
+                            "value": "Interop"
                           },
                           {
-                            "value": "ReProvision",
-                            "summary": "KMIP 2.0, 2.1 and 3.0. This server does not perform it."
+                            "value": "ReProvision"
                           },
                           {
-                            "value": "SetDefaults",
-                            "summary": "KMIP 2.1 and 3.0. Only if `objects.set_defaults` is `true`."
+                            "value": "SetDefaults"
                           },
                           {
-                            "value": "SetConstraints",
-                            "summary": "KMIP 2.1 and 3.0. This server does not perform it."
+                            "value": "SetConstraints"
                           },
                           {
-                            "value": "GetConstraints",
-                            "summary": "KMIP 2.1 and 3.0."
+                            "value": "GetConstraints"
                           },
                           {
-                            "value": "QueryAsynchronousRequests",
-                            "summary": "KMIP 2.1 and 3.0. This server does not perform it."
+                            "value": "QueryAsynchronousRequests"
                           },
                           {
-                            "value": "Process",
-                            "summary": "KMIP 2.1 and 3.0. This server does not perform it."
+                            "value": "Process"
                           },
                           {
-                            "value": "Ping",
-                            "summary": "KMIP 2.1 and 3.0."
+                            "value": "Ping"
                           },
                           {
-                            "value": "CreateGroup",
-                            "summary": "KMIP 3.0."
+                            "value": "CreateGroup"
                           },
                           {
-                            "value": "Obliterate",
-                            "summary": "KMIP 3.0."
+                            "value": "Obliterate"
                           },
                           {
-                            "value": "CreateUser",
-                            "summary": "KMIP 3.0."
+                            "value": "CreateUser"
                           },
                           {
-                            "value": "CreateCredential",
-                            "summary": "KMIP 3.0."
+                            "value": "CreateCredential"
                           },
                           {
-                            "value": "Deactivate",
-                            "summary": "KMIP 3.0."
+                            "value": "Deactivate"
                           },
                           {
-                            "value": "Encapsulate",
-                            "summary": "KMIP 3.0."
+                            "value": "Encapsulate"
                           },
                           {
-                            "value": "Decapsulate",
-                            "summary": "KMIP 3.0."
+                            "value": "Decapsulate"
                           }
                         ],
+                        "names_of_kmip": "operation",
                         "takes_effect": "read_again",
                         "page": "docs/configuration.md#users-made-by-kmip"
                       }
@@ -1190,6 +1110,7 @@
     },
     {
       "kind": "list",
+      "id": "denied_certificates",
       "key": "denied_certificates",
       "path": "denied_certificates",
       "title": "A stolen certificate",
@@ -1203,6 +1124,7 @@
       "page": "docs/configuration.md#denied_certificates-a-stolen-certificate",
       "items": {
         "kind": "block",
+        "id": "denied_certificates[]",
         "key": null,
         "path": "denied_certificates[]",
         "summary": "A certificate that is denied.",
@@ -1213,6 +1135,7 @@
         "settings": [
           {
             "kind": "one_of",
+            "id": "denied_certificates[](certificate)",
             "key": null,
             "path": "denied_certificates[]",
             "title": "Certificate",
@@ -1223,6 +1146,7 @@
             "options": [
               {
                 "kind": "block",
+                "id": "denied_certificates[].issuer_and_serial_number",
                 "key": "issuer_and_serial_number",
                 "path": "denied_certificates[].issuer_and_serial_number",
                 "summary": "The certificate with that number that an authority signed.",
@@ -1234,6 +1158,7 @@
                 "settings": [
                   {
                     "kind": "file",
+                    "id": "denied_certificates[].issuer_and_serial_number.issuer_file",
                     "key": "issuer_file",
                     "path": "denied_certificates[].issuer_and_serial_number.issuer_file",
                     "summary": "The certificate of the authority that signed it, in PEM, and nothing else.",
@@ -1246,6 +1171,7 @@
                   },
                   {
                     "kind": "text",
+                    "id": "denied_certificates[].issuer_and_serial_number.serial_number",
                     "key": "serial_number",
                     "path": "denied_certificates[].issuer_and_serial_number.serial_number",
                     "summary": "The serial number of the certificate, in hexadecimal, with or without `:`.",
@@ -1259,6 +1185,7 @@
               },
               {
                 "kind": "fingerprint",
+                "id": "denied_certificates[].certificate_sha256",
                 "key": "certificate_sha256",
                 "path": "denied_certificates[].certificate_sha256",
                 "summary": "The certificate with that SHA-256.",
@@ -1274,6 +1201,7 @@
     },
     {
       "kind": "block",
+      "id": "catalogue",
       "key": "catalogue",
       "path": "catalogue",
       "title": "PostgreSQL",
@@ -1285,6 +1213,7 @@
       "settings": [
         {
           "kind": "text",
+          "id": "catalogue.host",
           "key": "host",
           "path": "catalogue.host",
           "summary": "The name or the address of PostgreSQL, or the folder of its Unix socket.",
@@ -1295,6 +1224,7 @@
         },
         {
           "kind": "integer",
+          "id": "catalogue.port",
           "key": "port",
           "path": "catalogue.port",
           "summary": "Its port.",
@@ -1307,6 +1237,7 @@
         },
         {
           "kind": "text",
+          "id": "catalogue.database",
           "key": "database",
           "path": "catalogue.database",
           "summary": "The database.",
@@ -1316,6 +1247,7 @@
         },
         {
           "kind": "text",
+          "id": "catalogue.user",
           "key": "user",
           "path": "catalogue.user",
           "summary": "The role the server connects as.",
@@ -1326,6 +1258,7 @@
         },
         {
           "kind": "file",
+          "id": "catalogue.password_file",
           "key": "password_file",
           "path": "catalogue.password_file",
           "summary": "A file with the password of the role and nothing else, in one line.",
@@ -1337,6 +1270,7 @@
         },
         {
           "kind": "text",
+          "id": "catalogue.schema",
           "key": "schema",
           "path": "catalogue.schema",
           "summary": "The schema of the catalogue, made if it is not there.",
@@ -1349,6 +1283,7 @@
         },
         {
           "kind": "file",
+          "id": "catalogue.ca_file",
           "key": "ca_file",
           "path": "catalogue.ca_file",
           "summary": "The authorities that may have signed the certificate of PostgreSQL, in PEM.",
@@ -1362,6 +1297,7 @@
         },
         {
           "kind": "duration",
+          "id": "catalogue.connect_timeout_seconds",
           "key": "connect_timeout_seconds",
           "path": "catalogue.connect_timeout_seconds",
           "summary": "How long connecting may take.",
@@ -1374,6 +1310,7 @@
         },
         {
           "kind": "duration",
+          "id": "catalogue.statement_timeout_seconds",
           "key": "statement_timeout_seconds",
           "path": "catalogue.statement_timeout_seconds",
           "summary": "How long PostgreSQL may take for one statement.",
@@ -1387,6 +1324,7 @@
         },
         {
           "kind": "integer",
+          "id": "catalogue.idle_connections",
           "key": "idle_connections",
           "path": "catalogue.idle_connections",
           "summary": "How many connections stay open when nobody uses them.",
@@ -1400,6 +1338,7 @@
         },
         {
           "kind": "boolean",
+          "id": "catalogue.new_timeline_is_a_restore",
           "key": "new_timeline_is_a_restore",
           "path": "catalogue.new_timeline_is_a_restore",
           "summary": "Whether a PostgreSQL that began a new timeline is taken as one that went back to a copy.",
@@ -1414,6 +1353,7 @@
     },
     {
       "kind": "block",
+      "id": "plugin",
       "key": "plugin",
       "path": "plugin",
       "title": "Where the keys are",
@@ -1425,6 +1365,7 @@
       "settings": [
         {
           "kind": "text",
+          "id": "plugin.name",
           "key": "name",
           "path": "plugin.name",
           "summary": "The plugin, by the name it gives itself.",
@@ -1446,6 +1387,7 @@
         },
         {
           "kind": "block",
+          "id": "plugin.process",
           "key": "process",
           "path": "plugin.process",
           "summary": "Where the plugin is, if it runs in a process of its own.",
@@ -1458,6 +1400,7 @@
           "settings": [
             {
               "kind": "file",
+              "id": "plugin.process.socket",
               "key": "socket",
               "path": "plugin.process.socket",
               "summary": "The path of the socket of the plugin, in a folder of its own.",
@@ -1470,6 +1413,7 @@
             },
             {
               "kind": "integer",
+              "id": "plugin.process.user_id",
               "key": "user_id",
               "path": "plugin.process.user_id",
               "summary": "The number of the user the plugin runs as.",
@@ -1484,6 +1428,7 @@
         },
         {
           "kind": "list",
+          "id": "plugin.libraries_sha256",
           "key": "libraries_sha256",
           "path": "plugin.libraries_sha256",
           "summary": "The libraries of others the plugin may load, by the SHA-256 of each.",
@@ -1498,6 +1443,7 @@
           "page": "docs/configuration.md#how-far-the-server-goes-with-it",
           "items": {
             "kind": "fingerprint",
+            "id": "plugin.libraries_sha256[]",
             "key": null,
             "path": "plugin.libraries_sha256[]",
             "summary": "The SHA-256 of a library.",
@@ -1508,6 +1454,7 @@
         },
         {
           "kind": "size",
+          "id": "plugin.max_message_bytes",
           "key": "max_message_bytes",
           "path": "plugin.max_message_bytes",
           "summary": "The most data of one call, though the plugin says it takes more.",
@@ -1523,6 +1470,7 @@
         },
         {
           "kind": "integer",
+          "id": "plugin.max_concurrent",
           "key": "max_concurrent",
           "path": "plugin.max_concurrent",
           "summary": "The most calls at once, though the plugin says it takes more.",
@@ -1539,6 +1487,7 @@
         },
         {
           "kind": "duration",
+          "id": "plugin.timeout_seconds",
           "key": "timeout_seconds",
           "path": "plugin.timeout_seconds",
           "summary": "How long one call to the plugin may take, its wait for a place included.",
@@ -1551,6 +1500,7 @@
         },
         {
           "kind": "cases",
+          "id": "plugin.settings",
           "key": "settings",
           "path": "plugin.settings",
           "summary": "The settings of the plugin.",
@@ -1560,6 +1510,7 @@
           "page": "docs/configuration.md#plugin-where-the-keys-are",
           "cases": [
             {
+              "name": "process",
               "when": [
                 {
                   "path": "plugin.process",
@@ -1568,6 +1519,7 @@
               ],
               "setting": {
                 "kind": "free",
+                "id": "plugin.settings(process)",
                 "key": "settings",
                 "path": "plugin.settings",
                 "summary": "The settings of the plugin, which are its own.",
@@ -1579,6 +1531,7 @@
               }
             },
             {
+              "name": "software",
               "when": [
                 {
                   "path": "plugin.name",
@@ -1587,6 +1540,7 @@
               ],
               "setting": {
                 "kind": "block",
+                "id": "plugin.settings(software)",
                 "key": "settings",
                 "path": "plugin.settings",
                 "summary": "The settings of the software plugin, which keeps the keys itself, sealed inside the catalogue.",
@@ -1597,6 +1551,7 @@
                 "settings": [
                   {
                     "kind": "list",
+                    "id": "plugin.settings(software).master_keys",
                     "key": "master_keys",
                     "path": "plugin.settings.master_keys",
                     "summary": "The master keys it opens the keys with.",
@@ -1608,6 +1563,7 @@
                     "page": "docs/plugin-software.md#settings",
                     "items": {
                       "kind": "block",
+                      "id": "plugin.settings(software).master_keys[]",
                       "key": null,
                       "path": "plugin.settings.master_keys[]",
                       "summary": "A master key.",
@@ -1618,6 +1574,7 @@
                       "settings": [
                         {
                           "kind": "integer",
+                          "id": "plugin.settings(software).master_keys[].number",
                           "key": "number",
                           "path": "plugin.settings.master_keys[].number",
                           "summary": "Its number.",
@@ -1630,6 +1587,7 @@
                         },
                         {
                           "kind": "file",
+                          "id": "plugin.settings(software).master_keys[].file",
                           "key": "file",
                           "path": "plugin.settings.master_keys[].file",
                           "summary": "The file that has it, which `kmipkit-server create-master-key` makes.",
@@ -1645,6 +1603,7 @@
                   },
                   {
                     "kind": "integer",
+                    "id": "plugin.settings(software).seal_with",
                     "key": "seal_with",
                     "path": "plugin.settings.seal_with",
                     "summary": "The number of the master key that seals the new keys.",
@@ -1657,6 +1616,7 @@
                   },
                   {
                     "kind": "integer",
+                    "id": "plugin.settings(software).max_concurrent",
                     "key": "max_concurrent",
                     "path": "plugin.settings.max_concurrent",
                     "summary": "How many calls it takes at the same time.",
@@ -1669,6 +1629,7 @@
                   },
                   {
                     "kind": "size",
+                    "id": "plugin.settings(software).max_message_bytes",
                     "key": "max_message_bytes",
                     "path": "plugin.settings.max_message_bytes",
                     "summary": "The largest data of one call.",
@@ -1682,6 +1643,7 @@
                   },
                   {
                     "kind": "integer",
+                    "id": "plugin.settings(software).max_streams",
                     "key": "max_streams",
                     "path": "plugin.settings.max_streams",
                     "summary": "How many long data in pieces may be half way at the same time.",
@@ -1694,6 +1656,7 @@
                   },
                   {
                     "kind": "duration",
+                    "id": "plugin.settings(software).stream_idle_seconds",
                     "key": "stream_idle_seconds",
                     "path": "plugin.settings.stream_idle_seconds",
                     "summary": "How long a long data in pieces waits for its next piece.",
@@ -1708,6 +1671,7 @@
               }
             },
             {
+              "name": "kmip",
               "when": [
                 {
                   "path": "plugin.name",
@@ -1716,6 +1680,7 @@
               ],
               "setting": {
                 "kind": "block",
+                "id": "plugin.settings(kmip)",
                 "key": "settings",
                 "path": "plugin.settings",
                 "summary": "The settings of the KMIP bridge, which keeps the keys in another KMIP server.",
@@ -1726,6 +1691,7 @@
                 "settings": [
                   {
                     "kind": "text",
+                    "id": "plugin.settings(kmip).host",
                     "key": "host",
                     "path": "plugin.settings.host",
                     "summary": "The name or the address of the other server.",
@@ -1735,6 +1701,7 @@
                   },
                   {
                     "kind": "integer",
+                    "id": "plugin.settings(kmip).port",
                     "key": "port",
                     "path": "plugin.settings.port",
                     "summary": "Its port, of KMIP in TTLV over TLS.",
@@ -1747,6 +1714,7 @@
                   },
                   {
                     "kind": "text",
+                    "id": "plugin.settings(kmip).server_name",
                     "key": "server_name",
                     "path": "plugin.settings.server_name",
                     "summary": "The name its certificate must have, if it is not `host`.",
@@ -1757,6 +1725,7 @@
                   },
                   {
                     "kind": "file",
+                    "id": "plugin.settings(kmip).server_ca_file",
                     "key": "server_ca_file",
                     "path": "plugin.settings.server_ca_file",
                     "summary": "The authorities that may have signed its certificate, in PEM.",
@@ -1768,6 +1737,7 @@
                   },
                   {
                     "kind": "file",
+                    "id": "plugin.settings(kmip).certificate_file",
                     "key": "certificate_file",
                     "path": "plugin.settings.certificate_file",
                     "summary": "The certificate of this server for the other one, in PEM, with its chain.",
@@ -1779,6 +1749,7 @@
                   },
                   {
                     "kind": "file",
+                    "id": "plugin.settings(kmip).key_file",
                     "key": "key_file",
                     "path": "plugin.settings.key_file",
                     "summary": "Its private key, in PEM.",
@@ -1790,6 +1761,7 @@
                   },
                   {
                     "kind": "text",
+                    "id": "plugin.settings(kmip).profile",
                     "key": "profile",
                     "path": "plugin.settings.profile",
                     "summary": "What is known of the other server, as `product/version`.",
@@ -1802,6 +1774,7 @@
                   },
                   {
                     "kind": "integer",
+                    "id": "plugin.settings(kmip).connections",
                     "key": "connections",
                     "path": "plugin.settings.connections",
                     "summary": "How many calls it takes at the same time, each with a connection.",
@@ -1814,6 +1787,7 @@
                   },
                   {
                     "kind": "duration",
+                    "id": "plugin.settings(kmip).connect_seconds",
                     "key": "connect_seconds",
                     "path": "plugin.settings.connect_seconds",
                     "summary": "How long opening a connection may take.",
@@ -1827,6 +1801,7 @@
                   },
                   {
                     "kind": "size",
+                    "id": "plugin.settings(kmip).max_message_bytes",
                     "key": "max_message_bytes",
                     "path": "plugin.settings.max_message_bytes",
                     "summary": "The largest data of one call.",
@@ -1840,6 +1815,7 @@
                   },
                   {
                     "kind": "integer",
+                    "id": "plugin.settings(kmip).max_streams",
                     "key": "max_streams",
                     "path": "plugin.settings.max_streams",
                     "summary": "How many long data may be half way at the same time, of all the clients.",
@@ -1853,6 +1829,7 @@
                   },
                   {
                     "kind": "duration",
+                    "id": "plugin.settings(kmip).stream_idle_seconds",
                     "key": "stream_idle_seconds",
                     "path": "plugin.settings.stream_idle_seconds",
                     "summary": "How long a long data waits for its next piece.",
@@ -1867,9 +1844,11 @@
               }
             },
             {
+              "name": "other",
               "when": [],
               "setting": {
                 "kind": "free",
+                "id": "plugin.settings(other)",
                 "key": "settings",
                 "path": "plugin.settings",
                 "summary": "The settings of the plugin, which are its own.",
@@ -1886,6 +1865,7 @@
     },
     {
       "kind": "block",
+      "id": "journal",
       "key": "journal",
       "path": "journal",
       "title": "What was left half done",
@@ -1897,6 +1877,7 @@
       "settings": [
         {
           "kind": "duration",
+          "id": "journal.interval_seconds",
           "key": "interval_seconds",
           "path": "journal.interval_seconds",
           "summary": "How often its task runs.",
@@ -1910,6 +1891,7 @@
         },
         {
           "kind": "duration",
+          "id": "journal.look_for_seconds",
           "key": "look_for_seconds",
           "path": "journal.look_for_seconds",
           "summary": "How long it looks for a key after a creation whose outcome nobody knows.",
@@ -1925,6 +1907,7 @@
     },
     {
       "kind": "block",
+      "id": "compare",
       "key": "compare",
       "path": "compare",
       "title": "Looking for keys that are gone",
@@ -1936,6 +1919,7 @@
       "settings": [
         {
           "kind": "duration",
+          "id": "compare.interval_seconds",
           "key": "interval_seconds",
           "path": "compare.interval_seconds",
           "summary": "How often, from the end of one to the start of the next.",
@@ -1949,6 +1933,7 @@
         },
         {
           "kind": "duration",
+          "id": "compare.confirm_after_seconds",
           "key": "confirm_after_seconds",
           "path": "compare.confirm_after_seconds",
           "summary": "How long after a backend said that it does not have a key it is asked again.",
@@ -1964,6 +1949,7 @@
     },
     {
       "kind": "block",
+      "id": "locate",
       "key": "locate",
       "path": "locate",
       "title": "How much a search answers",
@@ -1975,6 +1961,7 @@
       "settings": [
         {
           "kind": "integer",
+          "id": "locate.maximum_items",
           "key": "maximum_items",
           "path": "locate.maximum_items",
           "summary": "The most identifiers one Locate answers.",
@@ -1988,6 +1975,7 @@
         },
         {
           "kind": "integer",
+          "id": "locate.count_up_to",
           "key": "count_up_to",
           "path": "locate.count_up_to",
           "summary": "Up to how many objects a search counts to say how many there are.",
@@ -2001,6 +1989,7 @@
         },
         {
           "kind": "integer",
+          "id": "locate.maximum_attributes",
           "key": "maximum_attributes",
           "path": "locate.maximum_attributes",
           "summary": "The most attributes a Locate names.",
@@ -2016,6 +2005,7 @@
     },
     {
       "kind": "block",
+      "id": "audit",
       "key": "audit",
       "path": "audit",
       "title": "The key of the audit trail, and where it is sent",
@@ -2027,6 +2017,7 @@
       "settings": [
         {
           "kind": "file",
+          "id": "audit.key_file",
           "key": "key_file",
           "path": "audit.key_file",
           "summary": "A file with the key of the chain, 64 hexadecimal digits.",
@@ -2041,6 +2032,7 @@
         },
         {
           "kind": "file",
+          "id": "audit.send_to",
           "key": "send_to",
           "path": "audit.send_to",
           "summary": "Where each line is sent too: a file, or `stdout`.",
@@ -2060,6 +2052,7 @@
         },
         {
           "kind": "duration",
+          "id": "audit.refuse_after_seconds",
           "key": "refuse_after_seconds",
           "path": "audit.refuse_after_seconds",
           "summary": "For how long the lines may fail to be sent before the server performs nothing more.",
@@ -2078,6 +2071,7 @@
     },
     {
       "kind": "block",
+      "id": "objects",
       "key": "objects",
       "path": "objects",
       "title": "What every object is given, and how much it may have",
@@ -2089,6 +2083,7 @@
       "settings": [
         {
           "kind": "duration",
+          "id": "objects.lease_time_seconds",
           "key": "lease_time_seconds",
           "path": "objects.lease_time_seconds",
           "summary": "The Lease Time of every object made from then on.",
@@ -2101,6 +2096,7 @@
         },
         {
           "kind": "integer",
+          "id": "objects.max_attributes",
           "key": "max_attributes",
           "path": "objects.max_attributes",
           "summary": "The most attributes an object may have.",
@@ -2114,6 +2110,7 @@
         },
         {
           "kind": "size",
+          "id": "objects.max_attribute_bytes",
           "key": "max_attribute_bytes",
           "path": "objects.max_attribute_bytes",
           "summary": "The most bytes the attributes of an object may have together.",
@@ -2126,6 +2123,7 @@
         },
         {
           "kind": "boolean",
+          "id": "objects.set_defaults",
           "key": "set_defaults",
           "path": "objects.set_defaults",
           "summary": "Whether the operation Set Defaults is performed, and what it left is used.",
@@ -2140,6 +2138,7 @@
     },
     {
       "kind": "block",
+      "id": "streams",
       "key": "streams",
       "path": "streams",
       "title": "Data in several requests",
@@ -2151,6 +2150,7 @@
       "settings": [
         {
           "kind": "size",
+          "id": "streams.max_bytes",
           "key": "max_bytes",
           "path": "streams.max_bytes",
           "summary": "The most data of one of them, in all its requests.",
@@ -2164,6 +2164,7 @@
         },
         {
           "kind": "duration",
+          "id": "streams.idle_timeout_seconds",
           "key": "idle_timeout_seconds",
           "path": "streams.idle_timeout_seconds",
           "summary": "How long it waits for its next request.",
@@ -2177,6 +2178,7 @@
         },
         {
           "kind": "integer",
+          "id": "streams.max_per_client",
           "key": "max_per_client",
           "path": "streams.max_per_client",
           "summary": "How many of them one client may have half way.",
@@ -2192,6 +2194,7 @@
     },
     {
       "kind": "block",
+      "id": "key_pairs",
       "key": "key_pairs",
       "path": "key_pairs",
       "title": "What Create Key Pair may ask",
@@ -2203,6 +2206,7 @@
       "settings": [
         {
           "kind": "integer",
+          "id": "key_pairs.rsa_max_bits",
           "key": "rsa_max_bits",
           "path": "key_pairs.rsa_max_bits",
           "summary": "The largest RSA key a client may have made.",
@@ -2219,6 +2223,7 @@
     },
     {
       "kind": "block",
+      "id": "signatures",
       "key": "signatures",
       "path": "signatures",
       "title": "What is verified",
@@ -2230,6 +2235,7 @@
       "settings": [
         {
           "kind": "boolean",
+          "id": "signatures.verify_sha1",
           "key": "verify_sha1",
           "path": "signatures.verify_sha1",
           "summary": "Whether a signature made with SHA-1 is verified. None is made, whatever this says.",
@@ -2243,6 +2249,7 @@
     },
     {
       "kind": "block",
+      "id": "hash",
       "key": "hash",
       "path": "hash",
       "title": "What Hash hashes with",
@@ -2255,6 +2262,7 @@
       "settings": [
         {
           "kind": "boolean",
+          "id": "hash.sha1",
           "key": "sha1",
           "path": "hash.sha1",
           "summary": "Whether it hashes with SHA-1.",
@@ -2266,6 +2274,7 @@
         },
         {
           "kind": "boolean",
+          "id": "hash.md5",
           "key": "md5",
           "path": "hash.md5",
           "summary": "Whether it hashes with MD5.",
@@ -2279,6 +2288,7 @@
     },
     {
       "kind": "block",
+      "id": "random",
       "key": "random",
       "path": "random",
       "title": "What RNG Retrieve gives",
@@ -2290,6 +2300,7 @@
       "settings": [
         {
           "kind": "size",
+          "id": "random.max_bytes",
           "key": "max_bytes",
           "path": "random.max_bytes",
           "summary": "The most bytes one RNG Retrieve is given.",
@@ -2305,6 +2316,7 @@
     },
     {
       "kind": "file",
+      "id": "status_socket",
       "key": "status_socket",
       "path": "status_socket",
       "title": "Whether it can serve",
@@ -2320,6 +2332,7 @@
     },
     {
       "kind": "block",
+      "id": "metrics",
       "key": "metrics",
       "path": "metrics",
       "title": "Numbers for Prometheus",
@@ -2332,6 +2345,7 @@
       "settings": [
         {
           "kind": "address",
+          "id": "metrics.address",
           "key": "address",
           "path": "metrics.address",
           "summary": "The IP address and the port where they are given, at `/metrics`.",
@@ -2343,6 +2357,7 @@
         },
         {
           "kind": "boolean",
+          "id": "metrics.beyond_this_machine",
           "key": "beyond_this_machine",
           "path": "metrics.beyond_this_machine",
           "summary": "Whether the address may be one that other machines reach.",
@@ -2357,6 +2372,7 @@
     },
     {
       "kind": "block",
+      "id": "console",
       "key": "console",
       "path": "console",
       "title": "This console",
@@ -2370,6 +2386,7 @@
       "settings": [
         {
           "kind": "address",
+          "id": "console.address",
           "key": "address",
           "path": "console.address",
           "summary": "The address and the port of the console, over TLS.",
@@ -2381,6 +2398,7 @@
         },
         {
           "kind": "duration",
+          "id": "console.session_idle_seconds",
           "key": "session_idle_seconds",
           "path": "console.session_idle_seconds",
           "summary": "How long a session lasts with nothing asked.",
@@ -2394,6 +2412,7 @@
         },
         {
           "kind": "duration",
+          "id": "console.session_longest_seconds",
           "key": "session_longest_seconds",
           "path": "console.session_longest_seconds",
           "summary": "How long a session lasts at most.",
@@ -2406,6 +2425,7 @@
         },
         {
           "kind": "integer",
+          "id": "console.sessions_per_user",
           "key": "sessions_per_user",
           "path": "console.sessions_per_user",
           "summary": "Sessions of one user that are open at once.",
@@ -2419,6 +2439,7 @@
         },
         {
           "kind": "integer",
+          "id": "console.max_sessions",
           "key": "max_sessions",
           "path": "console.max_sessions",
           "summary": "Sessions that are open at once, of everybody.",
@@ -2432,6 +2453,7 @@
         },
         {
           "kind": "boolean",
+          "id": "console.allow_changes",
           "key": "allow_changes",
           "path": "console.allow_changes",
           "summary": "Whether the console may change things, and not only look.",
@@ -2441,11 +2463,41 @@
           "default": false,
           "takes_effect": "read_again",
           "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "boolean",
+          "id": "console.kmip",
+          "key": "kmip",
+          "path": "console.kmip",
+          "summary": "Whether the console may ask for operations of KMIP.",
+          "description": "As the client that is signed in: what it may ask is in its `operations`, and it reaches its own objects.",
+          "warning": "Whoever is signed in can destroy from a browser the keys their client may destroy.",
+          "required": false,
+          "default": false,
+          "takes_effect": "read_again",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "boolean",
+          "id": "console.kmip_secret_material",
+          "key": "kmip_secret_material",
+          "path": "console.kmip_secret_material",
+          "summary": "Whether a key that is secret may reach the browser, not wrapped.",
+          "description": "With `false` a Get or an Export of one is Permission Denied in the console, and nothing changes at the door of KMIP.",
+          "warning": "With `true`, keys go to a browser in the clear: to its memory, to the file somebody downloads, and to whatever else runs there. Nothing calls them back.",
+          "required": false,
+          "default": false,
+          "needs": [
+            "console.kmip"
+          ],
+          "takes_effect": "read_again",
+          "page": "docs/configuration.md#console-the-web-console"
         }
       ]
     },
     {
       "kind": "choice",
+      "id": "log_level",
       "key": "log_level",
       "path": "log_level",
       "title": "How much is logged",

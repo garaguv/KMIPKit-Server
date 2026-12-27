@@ -12,7 +12,8 @@
   },
   "may": [
     "look",
-    "change"
+    "change",
+    "kmip"
   ],
   "notices": [
     "KMIPKit-Server is NOT FOR PRODUCTION: it has had no external audit, and it must not hold keys that protect anything real.",

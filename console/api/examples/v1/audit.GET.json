@@ -61,8 +61,23 @@
       "hash": "9d7912cebff4a4e4d34e835748555399e3c52580331638169fa2864ff81c8ad1"
     },
     {
-      "number": 48285,
+      "number": 48286,
       "place": 48210,
+      "at": "2026-12-27T18:19:12.640911Z",
+      "tenant": "default",
+      "request": "0f0c556550b264f9b7472c60705a549c",
+      "client": "operators",
+      "user": "vera",
+      "door": "console json",
+      "operation": "Get Attributes",
+      "object": null,
+      "outcome": "failed: ObjectNotFound",
+      "line_hash": "bcd149068bada7539f51a8c8ae7ff62f1f6c54f46431e3a325e1c20bbc0ae518",
+      "hash": "9d2c8af9af418f960fb7c5b4517fa1cdfe00f3c3d64eafac40e6692aa83b48af"
+    },
+    {
+      "number": 48285,
+      "place": 48209,
       "at": "2026-12-27T18:18:41.553109Z",
       "tenant": "default",
       "request": "02e79d7d9f6f6e63d2ed6678bbcc2026",
@@ -73,11 +88,11 @@
       "object": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
       "outcome": "success",
       "line_hash": "47de8b7ab7e5f4801a3768a29c1bd170834de6dafbd611c32a4bd12d7508fe7e",
-      "hash": "9d2c8af9af418f960fb7c5b4517fa1cdfe00f3c3d64eafac40e6692aa83b48af"
+      "hash": "d8a5626c8ce76b076b6f507049223b0094131733f70d88bbf78b91436a769869"
     },
     {
       "number": 48284,
-      "place": 48209,
+      "place": 48208,
       "at": "2026-12-27T18:18:41.530864Z",
       "tenant": "default",
       "request": "02e79d7d9f6f6e63d2ed6678bbcc2026",
@@ -88,11 +103,11 @@
       "object": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
       "outcome": null,
       "line_hash": "bfae226fb1a2e2c62de2e2bf7b85b8d10973eaa828a8e2d8b89112745fde7b2a",
-      "hash": "d8a5626c8ce76b076b6f507049223b0094131733f70d88bbf78b91436a769869"
+      "hash": "4010d72602b45fd5ce93b0accf538512ced3c4fa6c9aca3c8fef077b96ec0c27"
     },
     {
       "number": 48283,
-      "place": 48208,
+      "place": 48207,
       "at": "2026-12-27T18:02:10.226001Z",
       "tenant": "default",
       "request": "b1f492b57ffe917de52106cad2e8d650",
@@ -103,11 +118,11 @@
       "object": "f6c1937b-2ad0-48e5-b46f-e01d85ca3b79",
       "outcome": "success: finished by the journal",
       "line_hash": "fe90bbcc6abf5d8fa3925721696938d933ad2dadcbc8daf86750200da3ee2289",
-      "hash": "4010d72602b45fd5ce93b0accf538512ced3c4fa6c9aca3c8fef077b96ec0c27"
+      "hash": "b8ff1309b7f1bd5f7d099fda8b58932725881e20665973b6965be6992173241e"
     },
     {
       "number": 48282,
-      "place": 48207,
+      "place": 48206,
       "at": "2026-12-27T17:59:03.400128Z",
       "tenant": "default",
       "request": "b1f492b57ffe917de52106cad2e8d650",
@@ -118,11 +133,11 @@
       "object": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
       "outcome": "failed: PermissionDenied",
       "line_hash": "9668b55eb12120bdc255f66a2f7eadf2b7e11e25fc3fabe50ecf57d5c971aa50",
-      "hash": "b8ff1309b7f1bd5f7d099fda8b58932725881e20665973b6965be6992173241e"
+      "hash": "bca58670168e5cb65e8e171a11c43ba26aaca31b16350c7acf6a4731bba0f7fb"
     },
     {
       "number": 48281,
-      "place": 48206,
+      "place": 48205,
       "at": "2026-12-27T17:40:00.000512Z",
       "tenant": "default",
       "request": "e19cef9d8cf84c4ac80dca984181582f",
@@ -133,11 +148,11 @@
       "object": null,
       "outcome": "in: user \"tomas\" of client \"operators\"",
       "line_hash": "2d6828af67e0890dcd97aa9660d9e19166fb4be8223065943fd53732fa250236",
-      "hash": "bca58670168e5cb65e8e171a11c43ba26aaca31b16350c7acf6a4731bba0f7fb"
+      "hash": "a286d08c5ded7b08d3ac0df5adafd7d3966d8be68293b70a48a6bbe04ca03c3c"
     },
     {
       "number": 48280,
-      "place": 48205,
+      "place": 48204,
       "at": "2026-12-27T07:05:52.610033Z",
       "tenant": "default",
       "request": "e19cef9d8cf84c4ac80dca984181582f",
@@ -148,10 +163,10 @@
       "object": "2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
       "outcome": "success: the backend does not have the key: Key Value Present is false",
       "line_hash": "8bf71d84e5179055b47270152247e82cfb1458be43293f70c14f43d34eab2a94",
-      "hash": "a286d08c5ded7b08d3ac0df5adafd7d3966d8be68293b70a48a6bbe04ca03c3c"
+      "hash": "993479acaeae8884688d647548593fc2a57ef025c16cabe72f1c5a725c0f9b9d"
     }
   ],
   "next": null,
-  "looked_at": 10,
+  "looked_at": 11,
   "back_to": "2026-12-27T07:05:52.610033Z"
 }
