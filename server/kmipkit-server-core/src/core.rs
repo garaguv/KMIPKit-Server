@@ -87,6 +87,15 @@ fn wait_to_try_again(tries: u32) {
     std::thread::sleep(Duration::from_millis(1 << tries.min(5)));
 }
 
+/// How the transaction of a change begins, each time it is tried.
+enum Begins<'a> {
+    Alone,
+    /// One after the others that lost, once it lost.
+    InTurn(turn::Turn<'a>),
+    /// It only adds ([`Store::begin_adding`]).
+    Adding,
+}
+
 /// How far apart the clocks of a node and of the catalogue may be before the
 /// log says so.
 const CLOCKS_APART: Duration = Duration::from_secs(5);
@@ -486,7 +495,7 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        self.tried(|_| self.store.begin(), work, None)
+        self.tried(work, Begins::Alone)
     }
 
     /// The same, for one of a request that changes an object or its row of the
@@ -495,27 +504,30 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        self.tried(|turn| self.begin(turn), work, Some(self.turns.begin()))
+        self.tried(work, Begins::InTurn(self.turns.begin()))
     }
 
-    /// Tries `work` until it is saved or fails, taking the `turn`, if it is
-    /// given one, when another change wins.
-    fn tried<'a, T>(
-        &'a self,
-        begin: impl Fn(Option<&turn::Turn<'_>>) -> Result<Box<dyn Transaction + 'a>, StoreError>,
+    /// Tries `work` until it is saved or fails, taking its turn, if it has one,
+    /// when another change wins.
+    fn tried<T>(
+        &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
-        mut turn: Option<turn::Turn<'_>>,
+        mut begins: Begins<'_>,
     ) -> Result<T, StoreError> {
         let mut tries = 0;
         loop {
-            let mut transaction = begin(turn.as_ref())?;
+            let mut transaction = match &begins {
+                Begins::Alone => self.store.begin()?,
+                Begins::InTurn(turn) => self.begin(Some(turn))?,
+                Begins::Adding => self.store.begin_adding()?,
+            };
             let done = match work(&mut *transaction) {
                 Ok(value) => transaction.commit().map(|()| value),
                 Err(error) => Err(error),
             };
             match done {
                 Err(StoreError::Conflict) if tries < CONFLICT_RETRIES => {
-                    if let Some(turn) = &mut turn {
+                    if let Begins::InTurn(turn) = &mut begins {
                         turn.take();
                     }
                     wait_to_try_again(tries);
@@ -658,7 +670,7 @@ impl Core {
                         false => tx.count(TENANT, &uses),
                     }
                 };
-                self.tried(|_| self.store.begin_adding(), add, None)
+                self.tried(add, Begins::Adding)
             })
             .map_err(|error| {
                 log::error!(
