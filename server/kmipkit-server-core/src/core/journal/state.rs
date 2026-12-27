@@ -28,8 +28,8 @@ use kmipkit_plugin::{KeyRef, StateChange};
 
 use super::{
     AT_ONCE, Asked, AuditLine, Core, JournalEnd, JournalEntry, JournalId, JournalKind, ObjectId,
-    Saved, StoreError, Stored, TENANT, Transaction, attributes, catalogue_refusal, outcome,
-    own_context, own_line, own_request, passing, told,
+    Saved, StoreError, Stored, TENANT, Transaction, attributes, catalogue_refusal, has_row,
+    outcome, own_context, own_line, own_request, passing, told,
 };
 use crate::core::states::Change;
 
@@ -250,7 +250,10 @@ impl Core {
             at_once: false,
         };
         let line = own_line(request, entry, "success: finished by the journal");
-        let noted = self.transact(|tx| note_state(tx, &entry.tenant, id, entry.id, &change, &line));
+        let noted = self.transact(|tx| {
+            has_row(tx, entry)?;
+            note_state(tx, &entry.tenant, id, entry.id, &change, &line)
+        });
         if let Err(error) = noted {
             self.catalogue_failed(entry, &error);
         }

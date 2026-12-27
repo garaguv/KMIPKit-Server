@@ -86,6 +86,15 @@ pub trait Store: Send + Sync {
     /// reads is one moment of the catalogue.
     fn begin(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
 
+    /// The same, one at a time among every server of the catalogue that asks
+    /// for it like this: for a change that lost to another, tried again. It
+    /// protects nothing that [`begin`](Store::begin) does not. So it waits for
+    /// a few seconds at most, and then begins without its turn.
+    fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
+
+    /// The time by the clock of the catalogue, which its servers share.
+    fn clock(&self) -> Result<SystemTime, StoreError>;
+
     // --- The chain of the audit trail ------------------------------------------
     //
     // For the server's own task and for `audit verify`, and of every tenant.
@@ -163,6 +172,14 @@ pub struct Waiting {
 impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
     fn begin(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         (**self).begin()
+    }
+
+    fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        (**self).begin_in_turn()
+    }
+
+    fn clock(&self) -> Result<SystemTime, StoreError> {
+        (**self).clock()
     }
 
     fn chain_audit(&self, most: u32) -> Result<u32, StoreError> {
@@ -318,6 +335,17 @@ pub trait Transaction {
         error: &str,
         again: Duration,
     ) -> Result<(), StoreError>;
+
+    /// Takes a row that is due, to settle it: it is due again after `during`,
+    /// and until then no other server finds it. It is no attempt: nothing is
+    /// counted. `false` if it is not due any more, or was ended: another took
+    /// it.
+    fn journal_take(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        during: Duration,
+    ) -> Result<bool, StoreError>;
 
     /// The operation open on the object, if there is one.
     fn journal_open_on(
@@ -606,6 +634,10 @@ pub struct JournalEntry {
     /// How long until it is due: until then it belongs to the request that
     /// opened it, or the server waits to look again. Zero once due.
     pub due_in: Duration,
+    /// When it is due, in microseconds, by the clock of the catalogue. Each
+    /// that takes or writes the row moves it, so whoever has it knows by this
+    /// that it is still its own.
+    pub due_at: i64,
 }
 
 impl JournalEntry {
@@ -683,6 +715,9 @@ pub enum StoreError {
         /// The last schema change this program knows.
         program: u32,
     },
+    /// The schema has to change, and these many other nodes, of an earlier
+    /// version, are using it. Nothing was changed.
+    NodesAlive(u64),
     /// The catalogue could not be reached, or failed. The text is for the
     /// operator's log; it holds no password, no reference and no value.
     Unavailable(String),
@@ -718,6 +753,12 @@ impl fmt::Display for StoreError {
                 f,
                 "the catalogue is at schema change {catalogue} and this program knows up to \
                  {program}: a newer server has used it, run that version or a later one"
+            ),
+            StoreError::NodesAlive(nodes) => write!(
+                f,
+                "this version changes the schema of the catalogue, and {nodes} other nodes that \
+                 are running use it. Nothing was changed. Stop all of them, start this one, and \
+                 then start the others with this version (docs/nodes.md)"
             ),
             StoreError::Unavailable(why) => write!(f, "the catalogue is not available: {why}"),
         }

@@ -2,6 +2,8 @@
 //! schema changes, and the plugin the catalogue belongs to
 //! (docs/decisions/0011-how-the-schema-changes.md).
 
+use std::time::{Duration, Instant};
+
 use kmipkit_server_core::store::StoreError;
 use kmipkit_server_core::store::chain::AuditKey;
 use postgres::Client;
@@ -46,6 +48,10 @@ const OLDEST_SERVER: i32 = 18;
 /// ASCII.
 const LOCK: i64 = 0x004b_4d49_504b_6974;
 
+/// How long a server that is to change the schema waits for the nodes that are
+/// alive to go: one that was just stopped is alive a moment more.
+const LEAVING: Duration = Duration::from_secs(5);
+
 /// Checks the server, brings the schema up to date and checks the plugin.
 /// On a connection that has the schema of the catalogue as its search
 /// path.
@@ -54,6 +60,7 @@ pub(crate) fn prepare(
     schema: &str,
     plugin: &str,
     key: &AuditKey,
+    node: i32,
 ) -> Result<(), StoreError> {
     let row = client
         .query_one(
@@ -68,7 +75,7 @@ pub(crate) fn prepare(
     client
         .execute("SELECT pg_advisory_lock($1)", &[&LOCK])
         .map_err(unavailable)?;
-    let prepared = prepare_locked(client, schema, plugin, key);
+    let prepared = prepare_locked(client, schema, plugin, key).and_then(|()| join(client, node));
     let unlocked = client
         .execute("SELECT pg_advisory_unlock($1)", &[&LOCK])
         .map_err(unavailable);
@@ -94,9 +101,21 @@ fn check_server(version_number: i32, encoding: &str) -> Result<(), StoreError> {
 
 /// Checks a catalogue that is only to be looked at: its schema is that of
 /// this program, and its chain was begun with this key.
-pub(crate) fn look(client: &mut Client, key: &AuditKey) -> Result<(), StoreError> {
+pub(crate) fn look(client: &mut Client, key: &AuditKey, node: i32) -> Result<(), StoreError> {
+    join(client, node)?;
+    chain::check_key(client, key)
+}
+
+/// Says that a connection is of a node that is alive, until it is closed, and
+/// checks that the catalogue has the schema of this program: every connection
+/// does, also one of a server that has run for a year. Whoever changes the
+/// schema has the lock meanwhile, so what is seen after it is what there is.
+pub(crate) fn join(client: &mut Client, node: i32) -> Result<(), StoreError> {
+    client
+        .execute(sql::NODE_JOINS, &[&node])
+        .map_err(unavailable)?;
     match pending(&applied(client)?)? {
-        0 => chain::check_key(client, key),
+        0 => Ok(()),
         behind => Err(StoreError::Invalid(format!(
             "the catalogue lacks {behind} schema changes of this program: a server of this \
              version makes them when it starts"
@@ -141,6 +160,9 @@ fn prepare_locked(
         .map_err(unavailable)?;
 
     let pending = pending(&applied(client)?)?;
+    if pending > 0 {
+        alone(client)?;
+    }
     for (index, (name, sql)) in CHANGES.iter().enumerate().skip(CHANGES.len() - pending) {
         // One change, whole or not at all, with the row that says it is
         // applied.
@@ -156,6 +178,11 @@ fn prepare_locked(
             )
             .map_err(unavailable)?;
         transaction.commit().map_err(unavailable)?;
+    }
+    if pending > 0 {
+        client
+            .execute(sql::NODES_MAY_JOIN, &[])
+            .map_err(unavailable)?;
     }
 
     // The last thing a restore puts back (docs/backup.md). Without its keys
@@ -188,6 +215,27 @@ fn prepare_locked(
         });
     }
     chain::check_key(client, key)
+}
+
+/// Waits until no other node has the catalogue, and keeps them out until this
+/// one is done: they are of an earlier version, and would write in tables they
+/// do not know. If they do not go it is an error, which leaves all as it was.
+fn alone(client: &mut Client) -> Result<(), StoreError> {
+    let until = Instant::now() + LEAVING;
+    loop {
+        let gone = client.query_one(sql::NODES_ARE_GONE, &[]);
+        if gone.map_err(unavailable)?.get(0) {
+            return Ok(());
+        }
+        if Instant::now() >= until {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let nodes = client.query_one(sql::NODES, &[]).map_err(unavailable)?;
+    Err(StoreError::NodesAlive(
+        nodes.get::<_, i64>(0).unsigned_abs(),
+    ))
 }
 
 /// How many of the last changes of this program the catalogue lacks. An

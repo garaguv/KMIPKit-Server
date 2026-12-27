@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{ObjectType, Operation, ProfileName, ResultReason};
@@ -65,9 +65,8 @@ const TENANT: &str = Context::DEFAULT_TENANT;
 /// How many times a transaction that lost to another is tried again
 /// (decision 0012: `Conflict` is ordinary), each after a wait twice as
 /// long as the one before, from a millisecond to 32: four tenths of a second
-/// in all. Many tries, and not long waits, are what helps against another
-/// server on the same catalogue, whose changes do not wait for the [`turn`] of
-/// this one.
+/// in all. Many tries, and not long waits, are what helps against the changes of
+/// another node that have not lost yet, and so do not wait for the [`turn`].
 ///
 /// The wait is not a courtesy. PostgreSQL answers a serialization failure
 /// in the place of a unique violation while the transaction that won is
@@ -81,6 +80,17 @@ const CONFLICT_RETRIES: u32 = 16;
 /// Waits before the try number `tries` of a transaction that lost.
 fn wait_to_try_again(tries: u32) {
     std::thread::sleep(Duration::from_millis(1 << tries.min(5)));
+}
+
+/// How far apart the clocks of a node and of the catalogue may be before the
+/// log says so.
+const CLOCKS_APART: Duration = Duration::from_secs(5);
+
+/// How far `theirs` is from what this machine had when it was read: some
+/// time between the two.
+fn apart((from, to): (SystemTime, SystemTime), theirs: SystemTime) -> Duration {
+    let ahead = theirs.duration_since(to).unwrap_or_default();
+    ahead.max(from.duration_since(theirs).unwrap_or_default())
 }
 
 /// How many times, and how far apart, the catalogue is read again after a
@@ -326,15 +336,38 @@ impl Core {
     pub fn run(&self, stop: &AtomicBool) {
         std::thread::scope(|scope| {
             scope.spawn(|| {
+                let mut apart = false;
                 while !stop.load(Ordering::SeqCst) {
                     if let Err(error) = self.look_whether_restored() {
                         log::warn!("nobody knows whether the catalogue was restored: {error}");
                     }
+                    apart = self.look_at_the_clock(apart);
                     self.wait_for_the_next(stop);
                 }
             });
             self.run_passes(stop);
         });
+    }
+
+    /// Says once that the clock of this machine and that of the catalogue are
+    /// apart: a key is used until its *Deactivation Date* by the first. Whether
+    /// they are.
+    fn look_at_the_clock(&self, before: bool) -> bool {
+        let asked = SystemTime::now();
+        let Ok(theirs) = self.store.clock() else {
+            return before;
+        };
+        let apart = apart((asked, SystemTime::now()), theirs);
+        match (before, apart > CLOCKS_APART) {
+            (false, true) => log::warn!(
+                "the clock of this machine and that of PostgreSQL are {} s apart: the dates of \
+                 the keys come when this one says, and every node has to agree",
+                apart.as_secs()
+            ),
+            (true, false) => log::info!("the clock of this machine and that of PostgreSQL agree"),
+            _ => {}
+        }
+        apart > CLOCKS_APART
     }
 
     fn run_passes(&self, stop: &AtomicBool) {
@@ -427,7 +460,7 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        self.tried(work, || ())
+        self.tried(work, None)
     }
 
     /// The same, for one of a request that changes an object or its row of the
@@ -436,32 +469,45 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let mut turn = self.turns.begin();
-        self.tried(work, || turn.take())
+        self.tried(work, Some(self.turns.begin()))
     }
 
-    /// Tries `work` until it is saved or fails, with `lost` each time that
-    /// another change wins.
+    /// Tries `work` until it is saved or fails, taking the `turn`, if it is
+    /// given one, when another change wins.
     fn tried<T>(
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
-        mut lost: impl FnMut(),
+        mut turn: Option<turn::Turn<'_>>,
     ) -> Result<T, StoreError> {
         let mut tries = 0;
         loop {
-            let mut transaction = self.store.begin()?;
+            let mut transaction = self.begin(turn.as_ref())?;
             let done = match work(&mut *transaction) {
                 Ok(value) => transaction.commit().map(|()| value),
                 Err(error) => Err(error),
             };
             match done {
                 Err(StoreError::Conflict) if tries < CONFLICT_RETRIES => {
-                    lost();
+                    if let Some(turn) = &mut turn {
+                        turn.take();
+                    }
                     wait_to_try_again(tries);
                     tries += 1;
                 }
                 done => return done,
             }
+        }
+    }
+
+    /// A transaction, which goes one after the others of its kind in all the
+    /// nodes if the change has the turn in this one.
+    fn begin(
+        &self,
+        turn: Option<&turn::Turn<'_>>,
+    ) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        match turn.is_some_and(turn::Turn::is_mine) {
+            true => self.store.begin_in_turn(),
+            false => self.store.begin(),
         }
     }
 
@@ -489,7 +535,7 @@ impl Core {
         let mut tries = 0;
         let mut turn = self.turns.begin();
         let (failure, sent) = loop {
-            let mut transaction = match self.store.begin() {
+            let mut transaction = match self.begin(Some(&turn)) {
                 Ok(transaction) => transaction,
                 Err(error) => return Saved::No(error),
             };
@@ -774,4 +820,18 @@ fn catalogue_refusal(what: &str) -> Refusal {
 fn told(error: &BackendError) -> String {
     let text = error.to_string().replace('\0', " ");
     text.chars().take(500).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_that_answers_late_is_not_apart() {
+        let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        for (theirs, seconds) in [(95, 5), (100, 0), (110, 0), (120, 0), (127, 7)] {
+            let found = apart((at(100), at(120)), at(theirs));
+            assert_eq!(found, Duration::from_secs(seconds), "{theirs}");
+        }
+    }
 }

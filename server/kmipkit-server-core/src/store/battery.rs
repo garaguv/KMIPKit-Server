@@ -7,7 +7,7 @@
 //! test of each, and gives each a catalogue of its own.
 
 use std::sync::Barrier;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{KeyFormatType, ObjectType, State};
@@ -49,6 +49,8 @@ macro_rules! store_battery {
             a_step_that_fails_ends_the_transaction,
             the_journal_has_one_operation_open_per_object,
             the_journal_waits_and_looks_again,
+            a_row_of_the_journal_is_taken_by_one,
+            the_turn_is_of_one_and_nobody_waits_for_it_for_ever,
             audit_lines_stay_as_written,
             the_audit_is_one_chain_whoever_writes_it,
             a_catalogue_belongs_to_one_plugin,
@@ -1487,6 +1489,101 @@ pub fn the_journal_waits_and_looks_again(opener: &Opener<'_>) {
     })
     .expect("giving up");
     assert_eq!(due(), ["in flight"]);
+}
+
+/// Of the servers that take a row that is due, at once, one has it, and until
+/// the time it said nobody finds it. It is no attempt.
+pub fn a_row_of_the_journal_is_taken_by_one(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener), open(opener)];
+    let (hour, object) = (Duration::from_secs(3600), id("half done"));
+    let opened = |due| {
+        change(servers[0].as_ref(), |t| {
+            t.journal_open(TENANT, &object, None, JournalKind::Destroy, due)
+        })
+        .expect("a row")
+    };
+    let take = |server: &dyn Store, row, during| {
+        // Who loses to another did not take it.
+        match change(server, |t| t.journal_take(TENANT, row, during)) {
+            Err(StoreError::Conflict) => false,
+            taken => taken.expect("asked"),
+        }
+    };
+    let entry = || {
+        change(servers[0].as_ref(), |t| t.journal_open_on(TENANT, &object))
+            .expect("the journal")
+            .expect("open")
+    };
+    let row = opened(hour);
+    let before = entry();
+    assert!(!take(servers[0].as_ref(), row, hour), "it is not due");
+    assert_eq!(entry().due_at, before.due_at);
+    change(servers[0].as_ref(), |t| {
+        t.journal_retry(TENANT, row, "due", Duration::ZERO)
+    })
+    .expect("due");
+    assert_ne!(entry().due_at, before.due_at);
+    let taken = std::thread::scope(|scope| {
+        let all: Vec<_> = servers
+            .iter()
+            .map(|server| scope.spawn(move || take(server.as_ref(), row, hour)))
+            .collect();
+        let all = all.into_iter().map(|one| one.join().expect("asked"));
+        all.filter(|taken| *taken).count()
+    });
+    assert_eq!(taken, 1);
+    let entry = entry();
+    assert_eq!(
+        (entry.attempts, entry.last_error.as_deref()),
+        (1, Some("due"))
+    );
+    let due = change(servers[1].as_ref(), |t| t.journal_due_all_tenants(10));
+    assert_eq!(due, Ok(Vec::new()));
+    let other = |t: &mut dyn Transaction| t.journal_take(OTHER_TENANT, row, hour);
+    assert_eq!(change(servers[1].as_ref(), other), Ok(false));
+    change(servers[2].as_ref(), |t| {
+        t.journal_close(TENANT, row, JournalEnd::Done, None)
+    })
+    .expect("ended");
+    assert!(!take(servers[0].as_ref(), row, hour), "it was ended");
+}
+
+/// Who begins in its turn sees what the one before it saved, whatever server
+/// it is of, and does not lose to it. If the turn does not come it goes on
+/// without.
+pub fn the_turn_is_of_one_and_nobody_waits_for_it_for_ever(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    let first = key("first");
+    let begun = Instant::now();
+    std::thread::scope(|scope| {
+        let mut one = servers[0].begin_in_turn().expect("the turn");
+        let next = scope.spawn(|| {
+            let mut two = servers[1].begin_in_turn().expect("the next turn");
+            let seen = two.object(TENANT, &id("first")).expect("a look").is_some();
+            let second = key("second");
+            two.insert_object(TENANT, &second).expect("the second");
+            two.commit().expect("it loses to nobody");
+            seen
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        // It does not keep out who does not ask for the turn.
+        servers[1].begin().expect("begin").commit().expect("a look");
+        assert!(!next.is_finished());
+        one.insert_object(TENANT, &first).expect("the first");
+        one.commit().expect("saved");
+        assert!(next.join().expect("the second"));
+    });
+    assert!(
+        begun.elapsed() < Duration::from_secs(4),
+        "it was told at once"
+    );
+
+    let _kept = servers[0].begin_in_turn().expect("the turn");
+    let late = servers[1].begin_in_turn().expect("without it");
+    late.commit().expect("saved");
+    let clock = servers[1].clock().expect("the clock");
+    let day = Duration::from_secs(24 * 3600);
+    assert!(clock > SystemTime::now() - day && clock < SystemTime::now() + day);
 }
 
 /// The audit lines of an object come back as written, in the order

@@ -2,7 +2,7 @@
 //! docs/decisions/0010-postgresql-18-and-the-postgres-crate.md.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{Enumeration, State, Tag};
@@ -49,6 +49,8 @@ pub struct PgStore {
     keep: usize,
     new_timeline_is_a_restore: bool,
     audit_key: AuditKey,
+    /// What this node is known by among those of the catalogue: any number.
+    node: i32,
 }
 
 impl PgStore {
@@ -70,11 +72,12 @@ impl PgStore {
         client
             .batch_execute("SET statement_timeout = 0")
             .map_err(unavailable)?;
-        schema::prepare(&mut client, &config.schema, plugin, &config.audit_key)?;
+        let node = a_number()?;
+        schema::prepare(&mut client, &config.schema, plugin, &config.audit_key, node)?;
         client
             .batch_execute("RESET statement_timeout")
             .map_err(unavailable)?;
-        Ok(PgStore::on(connection, client, config))
+        Ok(PgStore::on(connection, client, config, node))
     }
 
     /// Opens a catalogue to look at it, as `audit verify` does: nothing is
@@ -83,8 +86,9 @@ impl PgStore {
     pub fn look(config: &PostgresConfig) -> Result<PgStore, StoreError> {
         let connection = config.connection()?;
         let mut client = connection.connect()?;
-        schema::look(&mut client, &config.audit_key)?;
-        Ok(PgStore::on(connection, client, config))
+        let node = a_number()?;
+        schema::look(&mut client, &config.audit_key, node)?;
+        Ok(PgStore::on(connection, client, config, node))
     }
 
     /// Notes that the catalogue was restored from a copy, for the restores
@@ -96,13 +100,14 @@ impl PgStore {
         })
     }
 
-    fn on(connection: Connection, client: Client, config: &PostgresConfig) -> PgStore {
+    fn on(connection: Connection, client: Client, config: &PostgresConfig, node: i32) -> PgStore {
         PgStore {
             connection,
             idle: Mutex::new(vec![client]),
             keep: config.idle_connections,
             new_timeline_is_a_restore: config.new_timeline_is_a_restore,
             audit_key: config.audit_key.clone(),
+            node,
         }
     }
 
@@ -117,6 +122,14 @@ impl PgStore {
         }
     }
 
+    /// A new connection, of a node that is alive. A newer server may have
+    /// changed the schema since the last one: then there is none.
+    fn connect(&self) -> Result<Client, StoreError> {
+        let mut client = self.connection.connect()?;
+        schema::join(&mut client, self.node)?;
+        Ok(client)
+    }
+
     /// A transaction that starts with this statement.
     fn started(&self, begin: &str) -> Result<PgTransaction<'_>, StoreError> {
         // A connection that was idle may have died meanwhile (the database
@@ -127,7 +140,7 @@ impl PgStore {
             let fresh = idle.is_none();
             let mut client = match idle {
                 Some(client) => client,
-                None => self.connection.connect()?,
+                None => self.connect()?,
             };
             match client.batch_execute(begin) {
                 Ok(()) => {
@@ -159,6 +172,27 @@ impl PgStore {
 impl Store for PgStore {
     fn begin(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         Ok(Box::new(self.started(sql::BEGIN)?))
+    }
+
+    fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        let mut transaction = self.started(sql::BEGIN)?;
+        let turn = |client: &mut Client| Ok(client.batch_execute(sql::TURN));
+        match transaction.step(turn)? {
+            Ok(()) => Ok(Box::new(transaction)),
+            // PostgreSQL answered: the turn did not come in time.
+            Err(late) if late.as_db_error().is_some() => {
+                drop(transaction);
+                self.begin()
+            }
+            Err(failure) => Err(error(failure)),
+        }
+    }
+
+    fn clock(&self) -> Result<SystemTime, StoreError> {
+        self.chain(|client| {
+            let row = client.query_one(sql::CLOCK, &[]).map_err(error)?;
+            get(&row, 0)
+        })
     }
 
     fn chain_audit(&self, most: u32) -> Result<u32, StoreError> {
@@ -226,6 +260,13 @@ impl Store for PgStore {
         })?;
         Ok(moved(&home, &here, self.new_timeline_is_a_restore))
     }
+}
+
+fn a_number() -> Result<i32, StoreError> {
+    let mut number = [0; 4];
+    openssl::rand::rand_bytes(&mut number)
+        .map_err(|error| StoreError::Unavailable(format!("no random number: {error}")))?;
+    Ok(i32::from_be_bytes(number))
 }
 
 /// Why a catalogue whose place was `home` and that is `here` was restored
@@ -531,6 +572,18 @@ impl Transaction for PgTransaction<'_> {
                 return Err(why_not(client, sql::JOURNAL_EXISTS, &[&tenant, &entry.0]));
             }
             Ok(())
+        })
+    }
+
+    fn journal_take(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        during: Duration,
+    ) -> Result<bool, StoreError> {
+        self.step(|client| {
+            let values: [&(dyn ToSql + Sync); 3] = [&tenant, &entry.0, &milliseconds(during)?];
+            Ok(client.execute(sql::JOURNAL_TAKE, &values).map_err(error)? == 1)
         })
     }
 
@@ -1080,6 +1133,7 @@ fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
         open_for: ago(6)?,
         due_in: ago(7)?,
         label: get::<Option<String>>(row, 8)?.map(ObjectId),
+        due_at: get(row, 9)?,
     })
 }
 
