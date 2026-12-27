@@ -785,7 +785,8 @@ released yet.
   several requests goes on only in its node.
   With one node nothing has to change, and no setting is new.
   - A client that listens to a node is told what is changed through any, about a second
-    later (decision 0084).
+    later (decision 0084). It is told too what the server finishes after a failure, and
+    what a batch undoes.
   - What a node left half done when it fell is ended by another, once.
   - Creations at once through two nodes are no longer refused on a small catalogue.
   - A key that is used through several nodes at once is counted without any use being
