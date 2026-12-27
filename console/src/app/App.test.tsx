@@ -3,11 +3,12 @@ import { createMemoryRouter } from "react-router";
 
 import {
   act,
+  example,
   expectAccessible,
   renderAlone,
   type Said,
   screen,
-  serve,
+  serve as serveOnly,
   session,
   userEvent,
   waitFor,
@@ -20,6 +21,10 @@ import { routes } from "./routes";
 import { screens } from "./screens";
 import { en } from "./texts.en";
 import { es } from "./texts.es";
+
+/** The bar asks how the server is, in every screen. */
+const serve: typeof serveOnly = (answers) =>
+  serveOnly({ "GET /api/v1/status": { json: example("getStatus") }, ...answers });
 
 const signedOut: Said = { status: 401, code: "not_signed_in", product: { name: "Example KMS" } };
 
@@ -78,7 +83,10 @@ test("signing in with the keyboard opens the screen that was asked for", async (
   expect(user).toHaveFocus();
   await userEvent.keyboard("ana{Tab}a password{Enter}");
   expect(await screen.findByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
-  expect(asked.at(-1)?.body).toEqual({ user: "ana", password: "a password" });
+  expect(asked.find(({ method }) => method === "POST")?.body).toEqual({
+    user: "ana",
+    password: "a password",
+  });
   const bar = screen.getByRole("banner");
   expect(bar).toHaveTextContent("Example KMS");
   expect(bar).toHaveTextContent("ana, of operations");
