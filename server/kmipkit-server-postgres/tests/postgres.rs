@@ -63,6 +63,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
         "attributes",
         "audit",
         "audit_chain",
+        "counters",
         "journal",
         "meta",
         "names",
@@ -97,6 +98,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (6, "0006_compare"),
             (7, "0007_import"),
             (8, "0008_home"),
+            (9, "0009_counters"),
         ]
     );
 
@@ -205,8 +207,14 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  ALTER TABLE journal DROP COLUMN key_label; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
-                 ALTER TABLE meta DROP COLUMN home; \
-                 DELETE FROM schema_migrations WHERE version > 1";
+                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; \
+                 DELETE FROM schema_migrations WHERE version > 1; \
+                 INSERT INTO audit (tenant, request, operation, object_id, outcome) \
+                 SELECT 'default', decode(repeat('0a', 16), 'hex'), done.* FROM (VALUES \
+                     ('Signature Verify', 'older', 'success'), \
+                     ('Signature Verify', 'older', 'success (Deactivated key)'), \
+                     ('Encrypt', 'older', 'failed: PermissionDenied'), \
+                     ('Encrypt', 'gone', 'success'), ('Get', 'older', 'success')) AS done";
     client.batch_execute(first).expect("the first schema");
 
     let store = catalogue.open("software").expect("brought up to date");
@@ -214,13 +222,19 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 8);
+    assert_eq!(changes, 9);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
     for row in &filled {
         assert_eq!((row.get(0), row.get(1)), (Some(12_i64), Some(50_i64)));
     }
+    // The uses there were are those of the audit trail.
+    let mut transaction = store.begin().expect("begin");
+    let older = ObjectId("older".to_owned());
+    let counted = transaction.counted("default", &older).expect("the counters");
+    assert_eq!(counted, [("Signature Verify Counter".to_owned(), 2)]);
+    drop(transaction);
     // Both had the name. Either is changed in anything else, and the newer
     // has it for good when the older is no more.
     let change = |id: &str, state| {
@@ -251,15 +265,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (9, '0009_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (10, '0010_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 9,
-            program: 8
+            catalogue: 10,
+            program: 9
         }
     );
     // And it was not touched.
@@ -267,7 +281,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 9);
+    assert_eq!(changes, 10);
 }
 
 #[test]

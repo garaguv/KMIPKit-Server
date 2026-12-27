@@ -28,7 +28,7 @@ use kmipkit::protocol::operations::{
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, Mask, ObjectType,
-    ResultReason, State, UsageLimitsUnit,
+    ResultReason, State, Tag, UsageLimitsUnit,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Step, StreamRef};
@@ -72,6 +72,18 @@ impl Use {
             Use::Verify => CryptographicUsageMask::VERIFY,
             Use::Mac => CryptographicUsageMask::MAC_GENERATE,
             Use::VerifyMac => CryptographicUsageMask::MAC_VERIFY,
+        }
+    }
+
+    /// Where it is counted (KMIP 3.0, section 4.13), which has no counter for
+    /// a *MAC*.
+    fn counter(self) -> Option<Tag> {
+        match self {
+            Use::Encrypt => Some(Tag::EncryptCounter),
+            Use::Decrypt => Some(Tag::DecryptCounter),
+            Use::Sign => Some(Tag::SignCounter),
+            Use::Verify => Some(Tag::SignatureVerifyCounter),
+            Use::Mac | Use::VerifyMac => None,
         }
     }
 
@@ -674,7 +686,12 @@ impl Core {
         if let Some(state) = special {
             said.push_str(&format!(" ({state:?} key)"));
         }
-        let payload = self.answer_said(call, piece.id, said, done)?;
+        // Once for each operation: long data, with its last piece.
+        let counter = match (&done, piece.part) {
+            (Ok(_), Part::Whole | Part::Last(_)) => piece.what.counter(),
+            _ => None,
+        };
+        let payload = self.answer_said(call, piece.id, said, counter, done)?;
         // Only now: a client that is refused, because its answer does not
         // fit or its line was not written, may send the piece again, and
         // the backend has had it once.

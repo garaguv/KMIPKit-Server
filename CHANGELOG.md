@@ -768,3 +768,8 @@ released yet.
     defaults, and a server that starts says who set them. *Get Constraints* answers that there
     are none.
   - No client can be called `(server)` any more.
+  - The five counters of KMIP 3.0: how many times a key was used, in any version. The
+    schema of the catalogue goes from 8 to 9 when the server starts, and what was used before
+    is counted from the audit trail.
+  - *Rotate Automatic*, *Rotate Interval*, *Rotate Name* and *Rotate Offset* are kept, and a
+    *Re-key* copies them. The server replaces no key by itself, and refuses to be asked for it.

@@ -13,7 +13,7 @@ use kmipkit::protocol::operations::{
 use kmipkit::spec::{BatchErrorContinuationOption, BlockCipherMode, UsageLimitsUnit};
 
 mod lab;
-use lab::makings::{COME, limits, pair_with};
+use lab::makings::{COME, aes, importing, limits, pair_with};
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -1134,4 +1134,158 @@ fn a_backend_that_does_not_encrypt_offers_neither() {
     assert_eq!(offered(&none), ([false; 2], Some(false)));
     let refused = lab.encrypt(&encrypt("any", CLEAR)).unwrap_err();
     assert_eq!(refused, ResultReason::OperationNotSupported);
+}
+
+/// The five counters, as KMIP 3.0 says them: *Certify*, *Decrypt*, *Encrypt*,
+/// *Sign* and *Signature Verify*. No other version has them.
+fn counters(lab: &Lab, id: &str) -> [i64; 5] {
+    for version in [Version::V2_0, V] {
+        let said = lab.attributes(version, id);
+        assert!(
+            said.iter()
+                .all(|one| !one.tag().to_string().ends_with("Counter"))
+        );
+    }
+    let said = lab.attributes(Version::V3_0, id);
+    let all = said.iter().filter_map(|one| match one {
+        Attribute::CertifyCounter(uses)
+        | Attribute::DecryptCounter(uses)
+        | Attribute::EncryptCounter(uses)
+        | Attribute::SignCounter(uses)
+        | Attribute::SignatureVerifyCounter(uses) => Some(*uses),
+        _ => None,
+    });
+    let all: Vec<i64> = all.collect();
+    all.try_into().unwrap()
+}
+
+/// Every use of every version is counted once, with its line of the audit
+/// trail: long data with its last piece, and none that failed.
+#[test]
+fn a_use_is_counted_once_when_it_is_done() {
+    let lab = lab();
+    let id = lab.key(vec![limits(1000, UsageLimitsUnit::Byte)]);
+    assert_eq!(counters(&lab, &id), [0; 5]);
+    let made = lab.encrypt(&encrypt(&id, CLEAR)).unwrap();
+    for version in Version::ALL {
+        lab.encrypt_as("lab", version, &encrypt(&id, CLEAR))
+            .unwrap();
+        lab.decrypt_as("lab", version, &decrypt(&id, &made))
+            .unwrap();
+    }
+    assert_eq!(counters(&lab, &id), [0, 3, 4, 0, 0]);
+    let value = lab.begin("lab", &id).unwrap();
+    lab.encrypt(&more_to_encrypt(&id, &value, b"more", false))
+        .unwrap();
+    assert_eq!(counters(&lab, &id), [0, 3, 4, 0, 0]);
+    lab.encrypt(&more_to_encrypt(&id, &value, b"more", true))
+        .unwrap();
+    assert_eq!(counters(&lab, &id), [0, 3, 5, 0, 0]);
+    // The backend refuses it, or the server does.
+    let refused = Cut::Refused(ErrorKind::Unavailable);
+    lab.cuts.next("crypt", refused);
+    lab.encrypt(&encrypt(&id, CLEAR)).unwrap_err();
+    lab.encrypt(&encrypt(&id, &[0; 2000])).unwrap_err();
+    assert_eq!(counters(&lab, &id), [0, 3, 5, 0, 0]);
+
+    // At once, and none is lost.
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| lab.encrypt(&encrypt(&id, b"1")).unwrap());
+        }
+    });
+    assert_eq!(counters(&lab, &id), [0, 3, 13, 0, 0]);
+
+    // A client cannot say how many, nor search by them yet.
+    let version = Version::V3_0;
+    let set = Change::Set(Attribute::EncryptCounter(0)).item(version, Some(&id));
+    let refused = lab.one("lab", version, set).unwrap_err();
+    assert_eq!(refused, ResultReason::ReadOnlyAttribute);
+    let sought = lab.locate_as(
+        "lab",
+        Version::V3_0,
+        &locate_request(vec![Attribute::EncryptCounter(13)]),
+    );
+    assert_eq!(sought.unwrap_err(), ResultReason::FeatureNotSupported);
+}
+
+/// A key takes its counters with it to another server, and the one that takes
+/// its place begins from its own.
+#[test]
+fn the_counters_go_with_an_import_and_not_to_the_key_that_replaces_it() {
+    let lab = lab();
+    let import = |uses: i64| {
+        let mut said = key_attributes();
+        said.push(Attribute::ActivationDate(1));
+        said.push(Attribute::EncryptCounter(uses));
+        lab.import(Version::V3_0, &importing("one", &aes(1), said, Some(true)))
+    };
+    import(5).unwrap();
+    lab.encrypt(&encrypt("one", CLEAR)).unwrap();
+    assert_eq!(counters(&lab, "one"), [0, 0, 6, 0, 0]);
+    let out = lab.export_as("lab", Version::V3_0, "one").unwrap();
+    assert!(out.attributes.contains(&Attribute::EncryptCounter(6)));
+    assert_eq!(import(-1), Err(ResultReason::InvalidAttributeValue));
+    import(2).unwrap();
+    assert_eq!(counters(&lab, "one"), [0, 0, 2, 0, 0]);
+}
+
+/// A counter is saved with the line of the use, or neither is: after a cut it
+/// says what the audit trail does, and never less than before.
+#[test]
+fn a_cut_leaves_the_counter_and_the_audit_trail_with_the_same_uses() {
+    let lab = lab();
+    let id = lab.key(vec![]);
+    let mut before = 0;
+    // The look at the key, the line, the count, the commit; and none.
+    for write in 1..=5 {
+        for unheard in [false, true] {
+            match unheard {
+                true => lab.store.lose_the_answer_at(write),
+                false => lab.store.fail_at(write),
+            }
+            let told = lab.encrypt(&encrypt(&id, CLEAR));
+            lab.store.fail_at(0);
+            let lines = lab.audit();
+            let done = lines
+                .iter()
+                .filter(|line| line.1 == "Encrypt" && line.3 == "success");
+            let [_, _, counted, ..] = counters(&lab, &id);
+            assert_eq!(counted, done.count() as i64, "{write}");
+            assert!(counted >= before + i64::from(told.is_ok()), "{write}");
+            before = counted;
+        }
+    }
+    assert_eq!(before, 3);
+}
+
+/// The numbers of decision 0078: how many times a second one key encrypts,
+/// for one client and for sixteen at once.
+///
+///     cargo test --release -p kmipkit-server-core --test crypt -- --ignored --nocapture
+#[test]
+#[ignore = "it measures, and takes half a minute"]
+fn how_many_times_a_second_one_key_encrypts() {
+    let lab = lab();
+    let id = lab.key(vec![]);
+    let time = std::time::Duration::from_secs(4);
+    for clients in [1, 16, 1, 16, 1, 16] {
+        let until = std::time::Instant::now() + time;
+        let done: usize = std::thread::scope(|scope| {
+            let uses = || {
+                let mut done = 0;
+                while std::time::Instant::now() < until {
+                    lab.encrypt(&encrypt(&id, CLEAR)).unwrap();
+                    done += 1;
+                }
+                done
+            };
+            let clients: Vec<_> = (0..clients).map(|_| scope.spawn(uses)).collect();
+            clients.into_iter().map(|one| one.join().unwrap()).sum()
+        });
+        println!(
+            "{clients} at once: {} a second",
+            done as u64 / time.as_secs()
+        );
+    }
 }

@@ -236,6 +236,7 @@ attribute".
 | Compromise Date | 4.10 | Server | One | When a *Revoke* compromised it |
 | Compromise Occurrence Date | 4.11 | Server | One | The one of the *Revoke*, or else the *Initial Date* |
 | Contact Information | 4.12 | Client | One | |
+| Certify, Decrypt, Encrypt, Sign and Signature Verify Counter | 4.13 of 3.0 | Server | One | KMIP 3.0 alone. See "The counters" |
 | Cryptographic Algorithm | 4.13 | Client | One | Needed by *Create*. Kept as the backend says it made the key. In a *Register*, the one of the *Key Block*, which is the one of the key where the server reads it (RSA, DSA, and EC on P-256, P-384 and P-521) |
 | Cryptographic Domain Parameters | 4.14 | Client | One | The curve of a pair, in *Create Key Pair* and in the *Register* of a public or private key that is not RSA. Any other object is refused with it |
 | Cryptographic Length | 4.15 | Client | One | The same |
@@ -272,6 +273,10 @@ attribute".
 | Quantum Safe | 4.45 | Client | One | |
 | Random Number Generator | 4.46 | Server in *Create*; client in *Register* | One | *Unspecified* for a key the server made: the backend cannot say what made it. A *Create* that asks for another is refused. For a registered object, what the client says, then or once with *Add Attribute* |
 | Revocation Reason | 4.47 | Server | One | The reason of the *Revoke*, with its message |
+| Rotate Automatic | 4.48 | Client | One | KMIP 2.1 and 3.0. True together with a *Rotate Interval* is *Feature Not Supported*: this server replaces no key by itself |
+| Rotate Date, Rotate Generation, Rotate Latest | 4.49, 4.50, 4.52 | Server | One | KMIP 2.1 and 3.0. See "A key that replaces another" |
+| Rotate Interval, Rotate Offset | 4.51, 4.54 | Client | One | KMIP 2.1 and 3.0. Kept, and copied to the key that replaces it |
+| Rotate Name | 4.53 | Client | One | KMIP 2.1 and 3.0. The name of the set of keys that replace one another |
 | Sensitive | 4.55 | Client | One | False unless the client says so |
 | Short Unique Identifier | 4.56 | Server | One | The SHA-256 of the *Unique Identifier* |
 | State | 4.57 | Server | One | See "The state" |
@@ -280,10 +285,26 @@ attribute".
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y`, which is the server's |
 
 Any other attribute of the specification is answered *Unsupported
-Attribute*, the rest of the Baseline Server among them: *Key Value
-Present*, the three *X.509 Certificate* structures, the counters and the
-rotation attributes of KMIP 3.0. They arrive with the operations that
-give them a meaning.
+Attribute*.
+
+### The counters
+
+KMIP 3.0 (section 4.13) has five numbers that a certificate, a private, a public
+and a symmetric key always have: how many times it was used.
+
+- **What is counted**: each *Encrypt*, *Decrypt*, *Sign* and *Signature Verify* that ends
+  well, asked in any version of KMIP, in the object it was asked of. Data in several requests is one
+  use, counted with its last piece. A signature that is not valid is counted: the
+  operation was done. A *MAC* has no counter in the specification. *Certify Counter* is always
+  0: this server certifies nothing.
+- **A use is counted with its line of the audit trail**, in one transaction: both are
+  saved, or neither, and then the client has no answer. What was cut is counted if its line is there.
+  A counter never goes back, not when the rest of a batch is undone either.
+- **What was used before the server had counters** is counted once from the audit trail, when the
+  catalogue is brought up to date. There, each request of data in several is one use.
+- A key that is imported brings those it had, if the client says them, and a *Re-key*
+  makes a key that begins from 0.
+- They are read in KMIP 3.0 and nobody changes them. A *Locate* by one is *Feature Not Supported*.
 
 ## A change of an attribute
 
@@ -592,7 +613,7 @@ An object is read as a *Register* reads it. What is different:
 | | What the object has |
 |---|---|
 | *Unique Identifier* | That of the request: a text of 1 to 1024 bytes without control characters |
-| The attributes a server sets: *Initial Date*, *Last Change Date*, *Original Creation Date*, *Always Sensitive*, *Never Extractable*, *Fresh*, *Lease Time*, *Short Unique Identifier*, *Revocation Reason*, the dates of a compromise, *Rotate Date*, *Rotate Generation*, *Rotate Latest* | What the request says. What it does not say, the server sets as of any new object |
+| The attributes a server sets: *Initial Date*, *Last Change Date*, *Original Creation Date*, *Always Sensitive*, *Never Extractable*, *Fresh*, *Lease Time*, *Short Unique Identifier*, *Revocation Reason*, the dates of a compromise, *Rotate Date*, *Rotate Generation*, *Rotate Latest*, the five counters of KMIP 3.0 | What the request says. What it does not say, the server sets as of any new object |
 | *State* | See below |
 | *Usage Limits* | With the count of the request: what is left |
 | *Protection Storage Mask* | That of this server, whatever the request says: it is where the key is |
@@ -680,8 +701,8 @@ the request names, the most recently created first
 - No change of an attribute the backend keeps that has several values.
 - *Delete Attribute* of a link of KMIP 3.0 by a reference to its kind:
   it is deleted by its value.
-- No key is replaced by itself when a date comes: of the *Rotate*
-  attributes only the three that say what was done are kept.
+- No key is replaced by itself when a date comes: a client that asks for it, with *Rotate
+  Automatic* and a *Rotate Interval*, is refused.
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
 - No key on another curve than P-256, P-384 and P-521 is converted, nor
   registered if it is private. No private key but of RSA, of DSA and of EC

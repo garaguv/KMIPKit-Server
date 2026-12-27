@@ -351,6 +351,18 @@ pub trait Transaction {
     /// the time of each.
     fn audit(&mut self, tenant: &str, lines: &[AuditLine]) -> Result<(), StoreError>;
 
+    /// Adds to the counters of objects: an object, the name of its counter and
+    /// how much, once each. An object that is no longer there is passed over.
+    fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError>;
+
+    /// The counters of an object that are not zero, by their name. They go
+    /// with the object.
+    fn counted(
+        &mut self,
+        tenant: &str,
+        object: &ObjectId,
+    ) -> Result<Vec<(String, i64)>, StoreError>;
+
     /// The audit lines about an object, the oldest first. They stay after
     /// the object is removed.
     fn audit_of_object(

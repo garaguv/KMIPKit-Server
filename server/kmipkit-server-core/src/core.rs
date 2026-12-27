@@ -8,14 +8,14 @@
 //! that whatever cuts it in between leaves a row that says what to finish
 //! or undo. [`Core::run`] is the task that does it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{ObjectType, Operation, ResultReason};
+use kmipkit::spec::{Enumeration, ObjectType, Operation, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
@@ -553,8 +553,31 @@ impl Core {
     /// lines of the requests that end at once are written together
     /// ([`trail`]).
     fn audit_line(&self, line: &AuditLine) -> Result<(), Refusal> {
+        self.audit_use(line, None)
+    }
+
+    /// The same, for the line of a use of a key, which is counted with it.
+    fn audit_use(&self, line: &AuditLine, counter: Option<Tag>) -> Result<(), Refusal> {
         self.trail
-            .write(line, |lines| self.transact(|tx| tx.audit(TENANT, lines)))
+            .write((line.clone(), counter), |lines| {
+                let mut uses = BTreeMap::new();
+                for (line, counter) in lines {
+                    if let (Some(id), Some(counter)) = (&line.object, counter) {
+                        *uses.entry((id, counter.name())).or_insert(0) += 1;
+                    }
+                }
+                let uses = uses.into_iter();
+                let uses: Vec<_> = uses.map(|((id, name), n)| (id.clone(), name, n)).collect();
+                let lines: Vec<_> = lines.iter().map(|(line, _)| line.clone()).collect();
+                self.transact(|tx| {
+                    tx.audit(TENANT, &lines)?;
+                    // The commit of a use that is counted nowhere is as it was.
+                    match uses.is_empty() {
+                        true => Ok(()),
+                        false => tx.count(TENANT, &uses),
+                    }
+                })
+            })
             .map_err(|error| {
                 log::error!(
                     "request {}: the audit trail cannot be written: {error}",

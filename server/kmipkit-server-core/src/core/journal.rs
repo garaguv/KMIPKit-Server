@@ -413,6 +413,15 @@ impl Core {
         let mut object = object.clone();
         object.owner = old.owner;
         tx.replace_object(TENANT, stored.version, &object)?;
+        // Another key: it begins from what the client says of its uses.
+        let counted = tx.counted(TENANT, id)?;
+        let back = counted
+            .iter()
+            .map(|(name, uses)| (id.clone(), name.as_str(), -uses));
+        let back: Vec<_> = back.collect();
+        if !back.is_empty() {
+            tx.count(TENANT, &back)?;
+        }
         let said = "success: it replaced the object that had the identifier";
         tx.audit(TENANT, &[asked.line(id, Some(said.to_owned()))])?;
         let Some(key) = old.key else {
