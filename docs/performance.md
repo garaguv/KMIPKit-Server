@@ -111,12 +111,35 @@ the changes that lose to each other took turns, and with it:
   any number of them. **On a large catalogue that is slower than before**: with 10 000
   objects and 16 clients, 9 seconds and none refused, and before 4 with 19 refused.
   What only reads goes on beside them.
-- **Two servers on one catalogue** do not wait for each other: they try again, up to
-  16 times. On an empty catalogue, with the clients halved between two, 1 of the 320
-  was refused with 4 clients, 1 with 16 and 6 with 64.
+- **With [several nodes](nodes.md) they go one after the other too**, among all the
+  nodes. On an empty catalogue, with the clients shared between two and between three,
+  none of the 320 was refused with 4, 16 or 64 clients. Before the nodes took turns, 1,
+  1 and 6 were, with two.
+
+## Several nodes
+
+Measured on 2026-12-27, on the same laptop: one, two and three [nodes](nodes.md) on one
+PostgreSQL, with 24 clients shared between them. Each number is the median of five times
+of 4 seconds, and between brackets the least and the most. **Here a node is the core of
+the server, built in release, all of them in one process with a backend in memory, and no
+TLS**: compare the columns, and not with the tables above.
+
+| Operations a second | 1 node | 2 | 3 |
+|---|---:|---:|---:|
+| *Get* | 1059 (885–1197) | 1036 (804–1153) | 1133 (939–1193) |
+| *Encrypt* | 1637 (1225–2018) | 1639 (1211–1983) | 1542 (1488–1760) |
+| *Create* | 42 (33–72) | 41 (40–56) | 51 (36–59) |
+
+- **More nodes do no more, and no less**: the columns differ less than two times of one
+  column. Other programs were running.
+- **The one chain of the audit trail keeps up.** At most 2318 lines waited for their
+  place, a second or two of them, with one node as with three.
+- **What the limit of a *Get* and an *Encrypt* is, is not known.** The processor was not
+  full, and no lock of PostgreSQL stood out in the few times it was looked at.
 
 ## What was not measured
 
+- Several nodes on several machines, and through a balancer.
 - *Encrypt* with several clients at once: `kmipkit-bench` does not. It
   goes the same way as a *Get* that changes nothing.
 - *Decrypt*, data in several requests, and a key with *Usage Limits*,

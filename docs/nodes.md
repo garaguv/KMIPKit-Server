@@ -6,8 +6,10 @@ PostgreSQL are **one server**: a client connects to any of them and finds the
 same objects, under the same rules.
 
 You want it for one reason: **a node can stop, for an update or because it
-fails, and the clients go on with the others.** It is not a way to make more
-keys in a second: see [How fast it is](#how-fast-it-is).
+fails, and the clients go on with the others.**
+
+**It is not to go faster.** On one machine, three nodes did no more in a second than
+one. On several machines nobody has measured it. See [How fast it is](#how-fast-it-is).
 
 You do not need it to begin with. One node is a whole server, needs none of
 what this page says, and a second one can come later without changing the first.
@@ -178,8 +180,12 @@ then start the others with this version (docs/nodes.md)
 
 ## How fast it is
 
-**More nodes do not make more keys in a second.** What takes the time is PostgreSQL,
-which is one, and the creations of all the nodes take turns in it.
+**The same as one node**, as far as it was measured: with one, two and three on one
+laptop, a *Get*, an *Encrypt* and a *Create* gave the same but for the noise
+([the numbers](performance.md#several-nodes)). Creations that lose to each other take
+turns among all the nodes, so more nodes do not make more keys. What holds back a *Get*
+and an *Encrypt* is not known. With the nodes and PostgreSQL on machines of their own,
+nobody has measured it.
 
 ## How it was tried
 
