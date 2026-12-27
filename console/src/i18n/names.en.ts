@@ -5,6 +5,12 @@ import type { Names } from "./names";
  * server is that of the settings and of the metrics.
  */
 export const en = {
+  backend: {
+    degraded: "Degraded",
+    down: "Down",
+    ok: "Working",
+    settling: "Back, settling what was left half done",
+  },
   error: {
     adoption_refused: "The keys cannot be taken like that.",
     bad_cursor: "This page of the list is no longer there: go back to the first.",
@@ -35,6 +41,24 @@ export const en = {
     wrong_user_or_password: "The user or the password is wrong.",
   },
   metric: {},
+  node: {
+    degraded: "Serving, and something is wrong",
+    not_serving: "Not serving",
+    serving: "Serving",
+  },
+  outcome: {
+    failed: "Failed",
+    intention: "About to be tried",
+    success: "Done",
+    unknown: "Nobody knows",
+  },
+  run: {
+    done: "Done",
+    failed: "Failed",
+    never: "Never asked for",
+    running: "Under way",
+    stopped: "Stopped",
+  },
   setting: {},
   state: {
     Active: "Active",
@@ -43,5 +67,12 @@ export const en = {
     Destroyed: "Destroyed",
     DestroyedCompromised: "Destroyed and compromised",
     PreActive: "Not active yet",
+  },
+  verification: {
+    broken: "Broken",
+    fits: "It fits",
+    never: "Never checked",
+    running: "Being checked",
+    unread: "Not read to the end",
   },
 } satisfies Names;

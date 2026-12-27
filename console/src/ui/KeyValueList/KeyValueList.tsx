@@ -1,10 +1,14 @@
 import type { ReactNode } from "react";
 
+import { Nothing } from "../Nothing";
 import styles from "./KeyValueList.module.css";
 
 export interface KeyValue {
-  /** The name of the value. No two of a list are the same. */
+  /** What tells it from the others, when two have the same label. */
+  key?: string | undefined;
+  /** The name of the value. */
   label: string;
+  /** `null` is that there is none, and is said so. */
   value: ReactNode;
 }
 
@@ -16,10 +20,10 @@ export interface KeyValueListProps {
 export function KeyValueList({ items }: KeyValueListProps) {
   return (
     <dl className={styles.list}>
-      {items.map(({ label, value }) => (
-        <div key={label} className={styles.item}>
+      {items.map(({ label, key = label, value }) => (
+        <div key={key} className={styles.item}>
           <dt className={styles.label}>{label}</dt>
-          <dd className={styles.value}>{value}</dd>
+          <dd className={styles.value}>{value ?? <Nothing />}</dd>
         </div>
       ))}
     </dl>

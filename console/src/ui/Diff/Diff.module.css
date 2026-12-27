@@ -1,0 +1,66 @@
+.diff {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  min-inline-size: 0;
+}
+
+.head {
+  align-items: center;
+  background: var(--color-sunken);
+  display: flex;
+  gap: var(--space-medium);
+  justify-content: space-between;
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-medium);
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+}
+
+.lines {
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  overflow-x: auto;
+  /* What is only for a screen reader stays inside. */
+  position: relative;
+}
+
+/* As wide as its longest line, for the colour to get to the end of all. */
+.place {
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
+.place + .place {
+  border-block-start: var(--line) solid var(--color-line);
+}
+
+.line {
+  display: flex;
+  gap: var(--space-small);
+  padding: var(--space-tiny) var(--space-medium);
+  white-space: pre;
+}
+
+.line > code {
+  font-family: inherit;
+}
+
+.number {
+  color: var(--color-text-muted);
+  min-inline-size: var(--size-control);
+  text-align: end;
+}
+
+/* The colours of a state, which here say what everybody reads in them. The sign says it too. */
+.removed {
+  background: var(--color-danger-soft);
+}
+
+.added {
+  background: var(--color-success-soft);
+}

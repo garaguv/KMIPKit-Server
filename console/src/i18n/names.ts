@@ -16,14 +16,24 @@ interface SettingNames {
 
 /** What has a name that does not change, and is translated by it. */
 export interface Names {
+  /** How the backend is, by its `state`. */
+  backend: Readonly<Record<string, string>>;
   /** By the `code` of a problem, and the three of the console: `timeout`, `unexpected_answer`, `unreachable`. */
   error: Readonly<Record<string, string>>;
   /** What a metric counts, by its `name`. */
   metric: Readonly<Record<string, string>>;
+  /** How a node is. The contract gives it in two fields of the status: README.md says which name each has. */
+  node: Readonly<Record<string, string>>;
+  /** How what a line of the audit trail tells ended, by its name in `outcomeOf`. */
+  outcome: Readonly<Record<string, string>>;
+  /** How something that takes long is, by its `RunState`: a comparison, an adoption. */
+  run: Readonly<Record<string, string>>;
   /** By its `id`, and not by its `path`: two settings may have the same path. */
   setting: Readonly<Record<string, SettingNames>>;
   /** The state of an object, by its name in the contract. */
   state: Readonly<Record<string, string>>;
+  /** Whether the audit chain holds, by the `state` of its check. */
+  verification: Readonly<Record<string, string>>;
 }
 
 /** Which of the texts of a setting, or the value that it says something of. */
