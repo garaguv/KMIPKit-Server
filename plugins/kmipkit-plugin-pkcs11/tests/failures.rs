@@ -652,6 +652,171 @@ fn a_token_that_chooses_its_iv() {
     backend.destroy_key(&ctx(), &name, &key).unwrap();
 }
 
+/// One that is only told to choose it with zeros, and one that takes the
+/// zeros and does not say what it used.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_that_wants_the_iv_in_zeros() {
+    let orders = Orders::new();
+    let backend = open(&settings());
+    let name = id("zero-iv");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    orders.are("zero-iv\nown-iv");
+    let made = encrypt(&*backend, &name, &key, &gcm(), b"data").unwrap();
+    assert_eq!(made.iv, Some(vec![0x5A; 12]));
+    orders.are("zero-iv");
+    let refused = encrypt(&*backend, &name, &key, &gcm(), b"data");
+    println!("pkcs11: an IV nobody says: {}", said(&refused));
+    assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
+    orders.are("");
+    backend.destroy_key(&ctx(), &name, &key).unwrap();
+}
+
+/// A token that writes its IV when long data ends: the client was told
+/// another, and gets no tag.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_that_chooses_its_iv_late_does_no_long_data() {
+    let orders = Orders::new();
+    let backend = open(&settings());
+    let name = id("late-iv");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    let parameters = gcm();
+    let piece = |step| {
+        let mut request = Crypt::new(Direction::Encrypt, &parameters, &[1; 16]);
+        request.step = step;
+        backend.crypt(&ctx(), &name, &key, &request)
+    };
+    orders.are("late-iv");
+    let begun = piece(Step::Begin).unwrap().stream.unwrap();
+    let more = piece(Step::Continue(begun)).unwrap().stream.unwrap();
+    let refused = piece(Step::Finish(more));
+    println!("pkcs11: an IV that comes late: {}", said(&refused));
+    assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
+    orders.are("");
+    backend.destroy_key(&ctx(), &name, &key).unwrap();
+}
+
+/// A token that refuses a template for an attribute the keys of a kind do
+/// not have in it. The key does what was asked and nothing else, or it is
+/// not kept.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_that_refuses_a_template_for_an_attribute() {
+    let orders = Orders::new();
+    let backend = open(&settings());
+    let p256 = || curve(RecommendedCurve::P256, 256);
+    let macs = Mask::MAC_GENERATE | Mask::MAC_VERIFY;
+    let hmac = |name: &kmipkit_plugin::ObjectId| {
+        let spec = symmetric(A::HmacSha256, 256);
+        kmipkit_plugin::CreateKey::new(name.clone(), spec, macs, true)
+    };
+    orders.are("narrow");
+    for (what, spec) in [("rsa", rsa(2048)), ("p256", p256())] {
+        let name = id(what);
+        let made = backend.create_key_pair(&ctx(), &pair(&name, spec)).unwrap();
+        assert!(made.facts.public_key.is_some());
+        backend.destroy_key(&ctx(), &name, &made.key).unwrap();
+        drop_and_look(&*backend, &name);
+    }
+
+    // The token does not keep which MAC a key is for: the plugin does.
+    let name = id("mac");
+    let made = backend.create_key(&ctx(), &hmac(&name)).unwrap();
+    let algorithm = made.facts.spec.algorithm;
+    assert_eq!(algorithm, Some(A::HmacSha256.into()));
+    assert_eq!(
+        backend.find_key(&ctx(), &name).unwrap()[0].facts,
+        made.facts
+    );
+    let of = |mac: A| CryptographicParameters::new().cryptographic_algorithm(mac);
+    let (sha256, sha512) = (of(A::HmacSha256), of(A::HmacSha512));
+    let right = backend.mac(&ctx(), &name, &made.key, &Mac::new(&sha256, b"data"));
+    assert_eq!(right.unwrap().mac.unwrap().len(), 32);
+    let other = backend.mac(&ctx(), &name, &made.key, &Mac::new(&sha512, b"data"));
+    assert_eq!(kind(other), Some(ErrorKind::UnsupportedParameters));
+    backend.destroy_key(&ctx(), &name, &made.key).unwrap();
+
+    // What is brought too: its two objects.
+    let group = openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1);
+    let key = openssl::ec::EcKey::generate(&group.unwrap()).unwrap();
+    let key = openssl::pkey::PKey::from_ec_key(key).unwrap();
+    let name = id("brought");
+    let made = import_private(&*backend, &name, p256(), Mask::SIGN, &key);
+    backend.destroy_key(&ctx(), &name, &made.key).unwrap();
+
+    // A token that gives a key the uses nobody said.
+    orders.are("narrow\nwide");
+    let name = id("wide");
+    let refused = backend.create_key_pair(&ctx(), &pair(&name, p256()));
+    println!("pkcs11: a key with more uses: {}", said(&refused));
+    assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
+    let refused = backend.create_key(&ctx(), &hmac(&name));
+    assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
+    orders.are("");
+    drop_and_look(&*backend, &name);
+}
+
+/// A token that is several devices, and answers with the serial number of
+/// one or of another. By its label it is the same one, also when it is lost
+/// and found; by its serial number it is another. And no key is said to be
+/// gone because the setting changed.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_whose_serial_number_changes_is_known_by_its_label() {
+    let orders = Orders::new();
+    let by_serial = settings();
+    let mut by_label = settings();
+    by_label["known_by"] = "label".into();
+    let name = id("known-by");
+    let backend = open(&by_label);
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    orders.are("removed");
+    assert!(down(&*backend));
+    orders.are("other-serial");
+    backend.describe_key(&ctx(), &name, &key).unwrap();
+    drop(backend);
+    let backend = open(&by_label);
+    backend.describe_key(&ctx(), &name, &key).unwrap();
+    drop(backend);
+
+    let backend = open(&by_serial);
+    let mixed = backend.describe_key(&ctx(), &name, &key);
+    println!("pkcs11: known by another thing: {}", said(&mixed));
+    assert_eq!(kind(mixed), Some(ErrorKind::Internal));
+    let refused = backend.destroy_key(&ctx(), &name, &key);
+    assert_eq!(kind(refused), Some(ErrorKind::Internal));
+    let found = backend.find_key(&ctx(), &name).unwrap().remove(0).key;
+    drop(backend);
+    orders.are("");
+    let backend = open(&by_serial);
+    let another = backend.describe_key(&ctx(), &name, &found);
+    assert_eq!(kind(another), Some(ErrorKind::KeyNotFound));
+    drop(backend);
+    open(&by_label).destroy_key(&ctx(), &name, &key).unwrap();
+}
+
+/// A token that has a PIN and does not say so, and one that is busy.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_with_no_flag_for_its_pin_and_a_busy_one() {
+    let orders = Orders::new();
+    // CKF_USER_PIN_INITIALIZED.
+    orders.are("no-flags 0x8");
+    let backend = open(&settings());
+    let name = id("busy");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    let ecb = CryptographicParameters::new().block_cipher_mode(B::Ecb);
+    let request = Crypt::new(Direction::Decrypt, &ecb, &[1; 16]);
+    // CKR_FUNCTION_FAILED: nothing is wrong with the data.
+    orders.are("before C_Decrypt 0x6");
+    let busy = backend.crypt(&ctx(), &name, &key, &request);
+    assert_eq!(kind(busy), Some(ErrorKind::Internal));
+    orders.are("");
+    backend.crypt(&ctx(), &name, &key, &request).unwrap();
+    backend.destroy_key(&ctx(), &name, &key).unwrap();
+}
+
 /// A mechanism the token does not have is not declared, and a token with few
 /// sessions is said when the plugin opens and not when a call finds none.
 #[test]
@@ -700,6 +865,21 @@ fn a_token_with_less() {
     let refused = Pkcs11Plugin::default().open(&config(&settings())).err();
     assert_eq!(refused.unwrap().kind, ErrorKind::BadSettings);
     drop(open(&few));
+}
+
+/// A library that cannot change a key passes the checker if the settings say
+/// so: nothing is declared that the token then refuses.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_library_that_cannot_change_a_key() {
+    let orders = Orders::new();
+    // CKR_FUNCTION_NOT_SUPPORTED.
+    orders.are("before C_SetAttributeValue 0x54");
+    let mut settings = settings();
+    settings["change_uses"] = false.into();
+    let report = check(&Pkcs11Plugin::default(), &config(&settings));
+    println!("{report}");
+    assert!(report.passed(), "{report}");
 }
 
 /// A library that is not thread safe takes one call at a time, and the whole

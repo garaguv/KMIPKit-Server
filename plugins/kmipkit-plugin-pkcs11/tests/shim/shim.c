@@ -15,7 +15,16 @@
  *     all-sessions N         the token has this many sessions in all
  *     no-exponent            the token does not say the public exponent of an
  *                            RSA key, of its private object or of its public one
+ *     no-flags N             these flags of the token are off
+ *     other-serial           the token has another serial number
  *     own-iv                 the token writes an IV of its own over that of GCM
+ *     zero-iv                the token refuses an IV of GCM that is not zeros
+ *     late-iv                the token writes the IV of GCM when the data ends
+ *     narrow                 the token refuses a template with an attribute that
+ *                            not every kind of key has: those of `extra` below.
+ *                            Not for AES keys, nor for RSA keys that are brought
+ *     wide                   with `narrow`: a use that was not said is one the
+ *                            key has
  *     extractable            the token says that its keys may leave it
  *     logout                 the login ends when a search has found something:
  *                            between the search and the use of what it found
@@ -137,12 +146,9 @@ static CK_RV leave(const char *name, CK_RV answer) {
 #define GONE CKR_DEVICE_REMOVED
 
 PASS(C_GetSessionInfo, GONE, (S, CK_SESSION_INFO_PTR i), (s, i))
-PASS(C_CreateObject, GONE, (S, CK_ATTRIBUTE_PTR t, CK_ULONG n, CK_OBJECT_HANDLE_PTR o),
-     (s, t, n, o))
 PASS(C_FindObjectsInit, GONE, (S, CK_ATTRIBUTE_PTR t, CK_ULONG n), (s, t, n))
 PASS(C_Encrypt, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
 PASS(C_EncryptUpdate, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
-PASS(C_EncryptFinal, GONE, (S, OUT(b)), (s, b, b_len))
 PASS(C_DecryptInit, GONE, (S, M, O), (s, m, o))
 PASS(C_Decrypt, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
 PASS(C_DecryptUpdate, GONE, (S, IN(a), OUT(b)), (s, a, a_len, b, b_len))
@@ -154,13 +160,69 @@ PASS(C_SignFinal, GONE, (S, OUT(b)), (s, b, b_len))
 PASS(C_VerifyInit, GONE, (S, M, O), (s, m, o))
 PASS(C_VerifyUpdate, GONE, (S, IN(a)), (s, a, a_len))
 PASS(C_GetSlotInfo, 0, (CK_SLOT_ID i, CK_SLOT_INFO_PTR p), (i, p))
-PASS(C_GenerateKey, GONE, (S, M, CK_ATTRIBUTE_PTR t, CK_ULONG n, CK_OBJECT_HANDLE_PTR o),
-     (s, m, t, n, o))
-PASS(C_GenerateKeyPair, GONE,
-     (S, M, CK_ATTRIBUTE_PTR p, CK_ULONG pn, CK_ATTRIBUTE_PTR t, CK_ULONG n,
-      CK_OBJECT_HANDLE_PTR po, CK_OBJECT_HANDLE_PTR o),
-     (s, m, p, pn, t, n, po, o))
 PASS(C_GenerateRandom, GONE, (S, IN(a)), (s, a, a_len))
+
+/* What `narrow` refuses, and says "no" for unless it is `wide`: the library
+ * behind has uses a key gets when nobody says them. */
+static const CK_ATTRIBUTE_TYPE extra[] = {CKA_ENCRYPT, CKA_DECRYPT,     CKA_WRAP,
+                                          CKA_UNWRAP,  CKA_SIGN_RECOVER, CKA_VERIFY_RECOVER,
+                                          CKA_ALLOWED_MECHANISMS};
+/* Those that each kind of key does not have, as bits of `extra`. */
+enum { SECRET = 0x0F, PRIVATE = 0x1A, PUBLIC = 0x25, RSA_PRIVATE = 0x10, RSA_PUBLIC = 0x20 };
+
+/* 0: the template is refused. Else `whole` is what the library behind is
+ * given, with room for `n` attributes and those of `extra`. */
+static int narrowed(CK_ATTRIBUTE_PTR t, CK_ULONG *n, unsigned which, CK_ATTRIBUTE *whole) {
+    static CK_BBOOL no = CK_FALSE;
+    memcpy(whole, t, *n * sizeof *t);
+    if (!ordered("narrow", NULL, NULL)) return 1;
+    for (CK_ULONG i = 0; i < *n; i++) {
+        if (t[i].type == CKA_PRIVATE && !*(CK_BBOOL *)t[i].pValue) return 0;
+        for (size_t j = 0; j < sizeof extra / sizeof *extra; j++)
+            if (t[i].type == extra[j] && ((which | 0x40) >> j & 1)) return 0;
+    }
+    if (ordered("wide", NULL, NULL)) return 1;
+    for (size_t j = 0; j < sizeof extra / sizeof *extra; j++)
+        if (which >> j & 1) whole[(*n)++] = (CK_ATTRIBUTE){extra[j], &no, sizeof no};
+    return 1;
+}
+
+CK_RV C_GenerateKey(S, M, CK_ATTRIBUTE_PTR t, CK_ULONG n, CK_OBJECT_HANDLE_PTR o) {
+    CK_RV answer;
+    CK_ATTRIBUTE whole[64];
+    if (!enter("C_GenerateKey", GONE, &answer)) return answer;
+    if (n > 48 || !narrowed(t, &n, SECRET, whole))
+        return leave("C_GenerateKey", CKR_TEMPLATE_INCONSISTENT);
+    return leave("C_GenerateKey", real->C_GenerateKey(s, m, whole, n, o));
+}
+
+CK_RV C_GenerateKeyPair(S, M, CK_ATTRIBUTE_PTR p, CK_ULONG pn, CK_ATTRIBUTE_PTR t, CK_ULONG n,
+                        CK_OBJECT_HANDLE_PTR po, CK_OBJECT_HANDLE_PTR o) {
+    CK_RV answer;
+    CK_ATTRIBUTE public[64], private[64];
+    int rsa = m->mechanism == CKM_RSA_PKCS_KEY_PAIR_GEN;
+    if (!enter("C_GenerateKeyPair", GONE, &answer)) return answer;
+    if (pn > 48 || n > 48 || !narrowed(p, &pn, rsa ? RSA_PUBLIC : PUBLIC, public) ||
+        !narrowed(t, &n, rsa ? RSA_PRIVATE : PRIVATE, private))
+        return leave("C_GenerateKeyPair", CKR_TEMPLATE_INCONSISTENT);
+    return leave("C_GenerateKeyPair",
+                 real->C_GenerateKeyPair(s, m, public, pn, private, n, po, o));
+}
+
+CK_RV C_CreateObject(S, CK_ATTRIBUTE_PTR t, CK_ULONG n, CK_OBJECT_HANDLE_PTR o) {
+    CK_RV answer;
+    CK_ATTRIBUTE whole[64];
+    unsigned which = SECRET;
+    if (!enter("C_CreateObject", GONE, &answer)) return answer;
+    for (CK_ULONG i = 0; i < n; i++)
+        if (t[i].type == CKA_CLASS) {
+            CK_OBJECT_CLASS kind = *(CK_OBJECT_CLASS *)t[i].pValue;
+            which = kind == CKO_PRIVATE_KEY ? PRIVATE : kind == CKO_PUBLIC_KEY ? PUBLIC : SECRET;
+        }
+    if (n > 48 || !narrowed(t, &n, which, whole))
+        return leave("C_CreateObject", CKR_TEMPLATE_INCONSISTENT);
+    return leave("C_CreateObject", real->C_CreateObject(s, whole, n, o));
+}
 
 CK_RV C_SetAttributeValue(S, O, CK_ATTRIBUTE_PTR t, CK_ULONG n) {
     CK_RV answer;
@@ -224,6 +286,8 @@ CK_RV C_GetTokenInfo(CK_SLOT_ID slot, CK_TOKEN_INFO_PTR info) {
     answer = real->C_GetTokenInfo(slot, info);
     if (answer == CKR_OK) {
         if (ordered("flags", NULL, &number)) info->flags |= number;
+        if (ordered("no-flags", NULL, &number)) info->flags &= ~number;
+        if (ordered("other-serial", NULL, NULL)) info->serialNumber[0] ^= 1;
         if (ordered("sessions", NULL, &number)) info->ulMaxRwSessionCount = number;
         if (ordered("all-sessions", NULL, &number)) info->ulMaxSessionCount = number;
     }
@@ -284,14 +348,30 @@ CK_RV C_DestroyObject(S, O) {
     return leave("C_DestroyObject", real->C_DestroyObject(s, o));
 }
 
+/* Where `late-iv` writes. */
+static CK_BYTE_PTR late;
+static CK_ULONG late_len;
+
 CK_RV C_EncryptInit(S, M, O) {
     CK_RV answer;
     if (!enter("C_EncryptInit", GONE, &answer)) return answer;
-    if (m->mechanism == CKM_AES_GCM && ordered("own-iv", NULL, NULL)) {
+    if (m->mechanism == CKM_AES_GCM) {
         CK_GCM_PARAMS *gcm = m->pParameter;
-        memset(gcm->pIv, 0x5A, gcm->ulIvLen);
+        if (ordered("zero-iv", NULL, NULL))
+            for (CK_ULONG i = 0; i < gcm->ulIvLen; i++)
+                if (gcm->pIv[i]) return leave("C_EncryptInit", CKR_MECHANISM_PARAM_INVALID);
+        if (ordered("own-iv", NULL, NULL)) memset(gcm->pIv, 0x5A, gcm->ulIvLen);
+        late = gcm->pIv;
+        late_len = gcm->ulIvLen;
     }
     return leave("C_EncryptInit", real->C_EncryptInit(s, m, o));
+}
+
+CK_RV C_EncryptFinal(S, OUT(b)) {
+    CK_RV answer;
+    if (!enter("C_EncryptFinal", GONE, &answer)) return answer;
+    if (late && ordered("late-iv", NULL, NULL)) memset(late, 0x5A, late_len);
+    return leave("C_EncryptFinal", real->C_EncryptFinal(s, b, b_len));
 }
 
 /* Of PKCS#11 2.40 and no more: there is no C_GetInterface. */
