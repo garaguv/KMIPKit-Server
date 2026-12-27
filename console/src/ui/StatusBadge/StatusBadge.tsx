@@ -1,6 +1,6 @@
 import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
-import { states } from "../states";
+import { stateIcons } from "../states";
 import type { StateTone } from "../vocabulary";
 import styles from "./StatusBadge.module.css";
 
@@ -14,7 +14,7 @@ export interface StatusBadgeProps {
 export function StatusBadge({ label, tone }: StatusBadgeProps) {
   return (
     <span className={classes(styles.badge, styles[tone])}>
-      <Icon name={states[tone].icon} />
+      <Icon name={stateIcons[tone]} />
       {label}
     </span>
   );

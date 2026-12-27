@@ -1,27 +1,24 @@
 import { useSession } from "#api";
-import { EmptyState, KeyValueList, PageHeader, Section } from "#ui";
+import { EmptyState, KeyValueList, PageHeader, Section, Text } from "#ui";
+
+import { useTexts } from "./texts";
 
 export function OverviewScreen() {
+  const t = useTexts();
   const { product } = useSession();
   return (
     <>
-      <PageHeader
-        title="Overview"
-        description="Whether the server can serve, and what needs a look."
-      />
-      <Section title="The server">
+      <PageHeader title={t.title} description={t.description} />
+      <Section title={t.server}>
         <KeyValueList
           items={[
-            { label: "Product", value: product.name },
-            { label: "Version", value: product.version },
-            { label: "Built on", value: product.built_on },
+            { label: t.product, value: product.name },
+            { label: t.version, value: product.version },
+            { label: t.builtOn, value: <Text fromServer>{product.built_on}</Text> },
           ]}
         />
       </Section>
-      <EmptyState
-        title="The rest of this screen is not built yet"
-        description="How the server, its catalogue and its backend are will be here."
-      />
+      <EmptyState title={t.soon.title} description={t.soon.description} />
     </>
   );
 }

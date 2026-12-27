@@ -7,6 +7,8 @@ export interface ToastText {
   tone: Exclude<StateTone, "neutral">;
   /** What happened, in a sentence. */
   title: string;
+  /** What the server says of it, as it says it. */
+  detail?: string | undefined;
 }
 
 export const ToastContext = createContext<(toast: ToastText) => void>(() => {

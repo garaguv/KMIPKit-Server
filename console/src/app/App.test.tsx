@@ -13,10 +13,13 @@ import {
   waitFor,
   within,
 } from "#test";
+import { language } from "#i18n";
 
 import { App } from "./App";
 import { routes } from "./routes";
 import { screens } from "./screens";
+import { en } from "./texts.en";
+import { es } from "./texts.es";
 
 const signedOut: Said = { status: 401, code: "not_signed_in", product: { name: "Example KMS" } };
 
@@ -78,7 +81,7 @@ test("signing in with the keyboard opens the screen that was asked for", async (
   expect(asked.at(-1)?.body).toEqual({ user: "ana", password: "a password" });
   const bar = screen.getByRole("banner");
   expect(bar).toHaveTextContent("Example KMS");
-  expect(bar).toHaveTextContent("ana of operations");
+  expect(bar).toHaveTextContent("ana, of operations");
   expect(screen.getByRole("complementary")).toHaveTextContent("Not for production.");
   await expectAccessible(container);
 });
@@ -177,18 +180,66 @@ test("when little is left of the session it is said once, without taking the foc
   expect(within(messages).getAllByRole("button")).toHaveLength(2);
 });
 
-test("every screen of the navigation opens, with its name as its heading", async () => {
+test.each([
+  ["en", en],
+  ["es", es],
+] as const)("every screen opens, with its name as its heading: %s", async (chosen, t) => {
+  language.choose(chosen);
   serve({ "GET /api/v1/session": { json: session } });
   open();
-  const navigation = await screen.findByRole("navigation", { name: "Screens" });
-  for (const { label } of screens) {
+  const navigation = await screen.findByRole("navigation", { name: /Screens|Pantallas/ });
+  for (const { name } of screens) {
+    const label = t.screens[name];
     await userEvent.click(within(navigation).getByRole("link", { name: label }));
     const heading = await screen.findByRole("heading", { level: 1, name: label });
-    if (label !== "Overview") expect(heading).toHaveFocus();
+    if (name !== "overview") expect(heading).toHaveFocus();
     await waitFor(() => {
       expect(document.title).toBe(`${label} · Example KMS`);
     });
   }
+});
+
+test("in Spanish, from the sign-in to the screens, and what the server says stays as it is", async () => {
+  language.choose("es");
+  let said: Said = { status: 503, code: "catalogue_unavailable", detail: "connection refused" };
+  serve({
+    "GET /api/v1/session": signedOut,
+    "POST /api/v1/session": () => said,
+  });
+  const { container } = open();
+  await userEvent.type(await screen.findByRole("textbox", { name: "Usuario" }), "ana");
+  const password = screen.getByLabelText(/^Contraseña/);
+  await userEvent.type(password, "a password{Enter}");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("El catálogo del servidor no responde.");
+  expect(within(alert).getByText("connection refused")).toHaveAttribute("lang", "en");
+  await expectAccessible(container);
+
+  said = { json: { ...session, notices: ["Not for production."] } };
+  await userEvent.type(password, "a password{Enter}");
+  expect(await screen.findByRole("heading", { level: 1, name: "Resumen" })).toHaveFocus();
+  expect(document.documentElement).toHaveAttribute("lang", "es");
+  expect(screen.getByRole("link", { name: "Saltar al contenido" })).toBeInTheDocument();
+  expect(screen.getByRole("banner")).toHaveTextContent("ana, de operations");
+  expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
+  expect(screen.getByText("Not for production.").closest("[lang]")).toHaveAttribute("lang", "en");
+  await expectAccessible(container);
+});
+
+test("the language is chosen before signing in, and what is drawn already changes", async () => {
+  serve({
+    "GET /api/v1/session": signedOut,
+    "POST /api/v1/session": { status: 401, code: "wrong_user_or_password" },
+  });
+  open();
+  await signIn();
+  expect(await screen.findByRole("alert")).toHaveTextContent("The user or the password is wrong.");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Language" }), "Español");
+  expect(screen.getByRole("heading", { level: 1, name: "Iniciar sesión" })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "El usuario o la contraseña no son correctos.",
+  );
+  expect(screen.getByRole("textbox", { name: "Usuario" })).toHaveValue("ana");
 });
 
 test("a path of no screen says so", async () => {

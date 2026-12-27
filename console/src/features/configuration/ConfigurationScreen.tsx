@@ -1,16 +1,13 @@
 import { EmptyState, PageHeader } from "#ui";
 
+import { useTexts } from "./texts";
+
 export function ConfigurationScreen() {
+  const t = useTexts();
   return (
     <>
-      <PageHeader
-        title="Configuration"
-        description="Every setting of the server: what it does, its value, and what it would be."
-      />
-      <EmptyState
-        title="This screen is not built yet"
-        description="What it will have is what the line above says."
-      />
+      <PageHeader title={t.title} description={t.description} />
+      <EmptyState title={t.soon.title} description={t.soon.description} />
     </>
   );
 }

@@ -12,7 +12,10 @@ export interface Problem {
   product?: { name: string };
 }
 
-/** Every way in which a call ends badly. Its message is for whoever reads it. */
+/**
+ * Every way in which a call ends badly. Its message is what the server says, in English, and may be empty:
+ * what is shown is what `useFailureText` of #i18n makes of it, by its code.
+ */
 export class ApiError extends Error {
   override readonly name = "ApiError";
   /** That of HTTP, or 0 if there was no answer. */
@@ -27,7 +30,7 @@ export class ApiError extends Error {
   constructor(
     status: number,
     code: string,
-    message: string,
+    message = "",
     problem: Problem = {},
     retryAfter?: number,
   ) {
@@ -90,9 +93,9 @@ export async function request<Result>(
     // Whoever asked does not want it any more: it is not a failure of the server.
     if (signal?.aborted === true) throw error;
     if (timeout.aborted) {
-      throw new ApiError(0, "timeout", "The server did not answer in time.");
+      throw new ApiError(0, "timeout");
     }
-    throw new ApiError(0, "unreachable", "The server does not answer.");
+    throw new ApiError(0, "unreachable");
   }
 
   const type = response.headers.get("Content-Type")?.split(";")[0]?.trim();
@@ -112,19 +115,14 @@ export async function request<Result>(
   throw new ApiError(
     response.status,
     code,
-    problem.detail ?? problem.title ?? `The server answered ${response.status}.`,
+    problem.detail ?? problem.title,
     problem,
     Number.isFinite(retryAfter) ? retryAfter : undefined,
   );
 }
 
 /** Something between the page and the server answers for it, or it is not the server. */
-const unexpected = (status: number) =>
-  new ApiError(
-    status,
-    "unexpected_answer",
-    `What answered (${status}) is not what the console expects.`,
-  );
+const unexpected = (status: number) => new ApiError(status, "unexpected_answer", `HTTP ${status}`);
 
 function parse(text: string, status: number): unknown {
   try {

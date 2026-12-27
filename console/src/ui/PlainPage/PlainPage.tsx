@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
+import { Divider } from "../Divider/Divider";
+import { Inline } from "../Inline/Inline";
+import { LanguageSwitch } from "../LanguageSwitch/LanguageSwitch";
 import { PageHeader } from "../PageHeader/PageHeader";
 import { ProductContext } from "../product";
+import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
 import styles from "./PlainPage.module.css";
 
 export interface PlainPageProps {
@@ -21,6 +25,11 @@ export function PlainPage({ product = "", title, description, children }: PlainP
           {product !== "" && <p className={styles.product}>{product}</p>}
           <PageHeader title={title} description={description} />
           {children}
+          <Divider />
+          <Inline>
+            <LanguageSwitch />
+            <ThemeSwitch />
+          </Inline>
         </div>
       </main>
     </ProductContext>

@@ -5,9 +5,11 @@ import { SignInScreen } from "#features/sign-in";
 import { ErrorState, PlainPage, Spinner, Text } from "#ui";
 
 import { SessionEnd } from "./SessionEnd";
+import { useTexts } from "./texts";
 
 /** Nothing of the console is drawn until the server says who is here. */
 export function SessionGate({ children }: { children: ReactNode }) {
+  const t = useTexts();
   const { data: state, error, isFetching, refetch } = useSessionState();
 
   // The form that signed in is gone, and the focus was in it: it goes where a change of route takes it.
@@ -20,13 +22,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   if (state === undefined) {
     return error === null ? (
-      <PlainPage title="Console">
-        <Spinner label="Asking the server who is here" />
+      <PlainPage title={t.gate.title}>
+        <Spinner label={t.gate.asking} />
       </PlainPage>
     ) : (
-      <PlainPage title="Console">
+      <PlainPage title={t.gate.title}>
         <ErrorState
-          title="Could not ask the server who is here"
+          title={t.gate.failed}
           error={error}
           busy={isFetching}
           onRetry={() => {
@@ -41,11 +43,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const { session } = state;
   if (!session.may.includes("look")) {
     return (
-      <PlainPage product={session.product.name} title="You may not use the console">
-        <Text>
-          The client {session.client.name} is known to the server, and its configuration does not
-          give it the console.
-        </Text>
+      <PlainPage product={session.product.name} title={t.mayNot.title}>
+        <Text>{t.mayNot.why(session.client.name)}</Text>
       </PlainPage>
     );
   }

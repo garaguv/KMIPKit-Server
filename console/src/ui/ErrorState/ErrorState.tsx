@@ -1,11 +1,11 @@
+import { type Failure, useFailureText } from "#i18n";
+
 import { Alert } from "../Alert/Alert";
 import { Button } from "../Button/Button";
 import { Code } from "../Code/Code";
 import { Stack } from "../Stack/Stack";
 import { Text } from "../Text/Text";
-
-/** What went wrong. An ApiError is one, with its code. */
-export type Failure = Error & { code?: string | undefined };
+import { useTexts } from "../texts";
 
 export interface ErrorStateProps {
   /** What could not be done: "Could not load the objects". */
@@ -19,6 +19,8 @@ export interface ErrorStateProps {
 
 /** Something that could not be shown, why, and the way to try again. DataView puts it. */
 export function ErrorState({ title, error, onRetry, busy }: ErrorStateProps) {
+  const t = useTexts();
+  const { text, detail } = useFailureText()(error);
   return (
     <Alert
       tone="danger"
@@ -26,15 +28,22 @@ export function ErrorState({ title, error, onRetry, busy }: ErrorStateProps) {
       announce
       actions={
         onRetry && (
-          <Button label="Try again" icon="refresh" size="small" busy={busy} onPress={onRetry} />
+          <Button
+            label={t.errorState.tryAgain}
+            icon="refresh"
+            size="small"
+            busy={busy}
+            onPress={onRetry}
+          />
         )
       }
     >
       <Stack gap="tiny">
-        <Text>{error.message}</Text>
+        <Text>{text}</Text>
+        {detail !== undefined && <Text fromServer>{detail}</Text>}
         {error.code !== undefined && (
           <Text size="small" muted>
-            Code: <Code>{error.code}</Code>
+            {t.errorState.code} <Code>{error.code}</Code>
           </Text>
         )}
       </Stack>

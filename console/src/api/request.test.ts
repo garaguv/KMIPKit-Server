@@ -74,7 +74,7 @@ test("what is not an answer of the server says so", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(response));
     const error = await failure(request("GET", "/api/v1/nodes"));
     expect(error.code).toBe("unexpected_answer");
-    expect(error.message).not.toContain("<h1>");
+    expect(error.message).toMatch(/^HTTP \d+$/);
   }
 });
 

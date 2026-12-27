@@ -25,6 +25,7 @@ at once, with the keyboard too.
    |---|---|
    | A kit of components | It would bring its look, its hundreds of files and its faults, and a screen would still need rules to use it in one way. What is needed is some forty small components |
    | A framework of CSS, or CSS written in the code | The first puts the look in each screen, which is what is not wanted. The second adds styles to the page while it runs, which is what the policy of the console is there to stop |
+   | A package of languages (`i18next`, FormatJS) | A text here is TypeScript: a format of messages of its own, with its reader in the page, would give less than what the types check |
    | A package of icons, of dates, of charts, of forms or of state | An icon is a line of a table; `Intl` writes dates; a chart is SVG; a form is that of the browser; what the page knows is what the server said, and TanStack Query has it |
    | A framework that draws in the server | It needs Node running beside the server |
    | Plain HTML made by the server | It would be less code. Every possibility of the configuration, with what is wrong with each value while it is written, is where it would stop being less |
@@ -51,11 +52,20 @@ at once, with the keyboard too.
 8. **The password goes from the form to the request.** It does not go through the mutations of
    TanStack Query, which keep what they are given. When any call says that nobody is signed in,
    one place forgets everything the server had said. Nothing is kept in the browser but the
-   theme.
-9. **What is built is read before it is trusted.** A check looks in `dist/` for what the policy
-   of the console would stop, for the address of another place and for what is of development.
-   `npm run preview` gives it under that same policy.
-10. **The packages are pinned to one version, with their lock file, and their scripts never
+   theme and the language.
+9. **The page is in several languages: English, which is the source, and Spanish.** The language is
+   that of the browser, or English, and a switch chooses another. Each folder has its texts in a
+   file for each language, typed from the English one: what a language lacks does not compile. A
+   text is a string or a function, so the words, the plurals and the order of a sentence are of the
+   language; `Intl` has the numbers and the dates. ESLint refuses a text that is written in a
+   component, and a test fails for one that nothing uses. What the server says in English is shown
+   as it comes. What has a stable name, such as the code of an error, is translated by that name,
+   and if the page does not know it the server speaks. The names of KMIP are those of the standard
+   in every language. The code, the gallery and these pages are in English.
+10. **What is built is read before it is trusted.** A check looks in `dist/` for what the policy
+    of the console would stop, for the address of another place and for what is of development.
+    `npm run preview` gives it under that same policy.
+11. **The packages are pinned to one version, with their lock file, and their scripts never
     run** (`ignore-scripts`). The CI checks their signatures, and that those that go in the page
     have no known fault. The page carries their licences.
 

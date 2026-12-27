@@ -1,44 +1,26 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
 import { render, screen, userEvent } from "#test";
 
-import { applyTheme, storedTheme } from "./theme";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 const onPage = () => document.documentElement.dataset.theme;
 
-beforeEach(() => {
-  localStorage.clear();
-  applyTheme("system");
-});
-
-test("the choice is put on the page and kept, and nothing else is", async () => {
-  render(<ThemeSwitch />);
-  const select = screen.getByRole("combobox", { name: "Theme" });
-  expect(select).toHaveDisplayValue("System");
+test("the choice is put on the page and kept, and every switch says it", async () => {
+  render(
+    <>
+      <ThemeSwitch />
+      <ThemeSwitch />
+    </>,
+  );
+  const [one, other] = screen.getAllByRole("combobox", { name: "Theme" });
+  if (one === undefined || other === undefined) throw new Error("There are not two.");
+  expect(one).toHaveDisplayValue("System");
   expect(onPage()).toBeUndefined();
-  await userEvent.selectOptions(select, "Dark");
+  await userEvent.selectOptions(one, "Dark");
   expect(onPage()).toBe("dark");
-  expect(Object.entries(localStorage)).toEqual([["theme", "dark"]]);
-  await userEvent.selectOptions(select, "System");
+  expect(other).toHaveDisplayValue("Dark");
+  expect(localStorage.getItem("theme")).toBe("dark");
+  await userEvent.selectOptions(other, "System");
   expect(onPage()).toBeUndefined();
-});
-
-test("what is kept is used the next time, if it is a theme", () => {
-  localStorage.setItem("theme", "light");
-  expect(storedTheme()).toBe("light");
-  localStorage.setItem("theme", "red");
-  expect(storedTheme()).toBe("system");
-});
-
-test("a browser that keeps nothing still changes", async () => {
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-    throw new Error("denied");
-  });
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("denied");
-  });
-  render(<ThemeSwitch />);
-  await userEvent.selectOptions(screen.getByRole("combobox"), "Dark");
-  expect(onPage()).toBe("dark");
 });

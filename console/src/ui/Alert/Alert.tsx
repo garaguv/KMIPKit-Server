@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 
 import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
-import { states } from "../states";
+import { stateIcons } from "../states";
+import { useTexts } from "../texts";
 import type { StateTone } from "../vocabulary";
 import styles from "./Alert.module.css";
 
@@ -20,12 +21,15 @@ export interface AlertProps {
 
 /** Something to know before going on, in the page and until it is over. What is said once is a toast. */
 export function Alert({ tone, title, children, actions, announce = false }: AlertProps) {
+  const t = useTexts();
   return (
     <div className={classes(styles.alert, styles[tone])} role={announce ? "alert" : undefined}>
-      <Icon name={states[tone].icon} label={states[tone].word} />
+      <Icon name={stateIcons[tone]} label={t.states[tone]} />
       <div className={styles.text}>
         <p className={styles.title}>{title}</p>
-        {children !== undefined && <div className={styles.more}>{children}</div>}
+        {children !== undefined && children !== false && (
+          <div className={styles.more}>{children}</div>
+        )}
       </div>
       {actions !== undefined && <div className={styles.actions}>{actions}</div>}
     </div>

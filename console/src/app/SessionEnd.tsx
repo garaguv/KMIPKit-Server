@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 
 import type { Session } from "#api";
-import { duration } from "#lib/duration";
 import { useToast } from "#ui";
+
+import { useTexts } from "./texts";
 
 /** When to say it: the server is asked every minute, so there is at least one left. */
 const little = 120;
 
 /** Says, once, that the session is about to end. Any use of the page prolongs it, but not its longest life. */
 export function SessionEnd({ left }: { left: Session["ends_in"] }) {
+  const t = useTexts();
   const toast = useToast();
   const said = useRef(false);
   const { idle_seconds: idle, longest_seconds: longest } = left;
@@ -21,11 +23,8 @@ export function SessionEnd({ left }: { left: Session["ends_in"] }) {
     said.current = true;
     toast({
       tone: "warning",
-      title:
-        idle < longest
-          ? `Your session ends in ${duration(idle)} if you do nothing here.`
-          : `Your session ends in ${duration(longest)}: it has lasted the longest it may. Then, sign in again.`,
+      title: idle < longest ? t.sessionEnds.idle(idle) : t.sessionEnds.longest(longest),
     });
-  }, [idle, longest, toast]);
+  }, [idle, longest, toast, t]);
   return null;
 }

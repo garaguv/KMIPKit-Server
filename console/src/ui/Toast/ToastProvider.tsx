@@ -2,6 +2,8 @@ import { type ReactNode, useCallback, useEffect, useEffectEvent, useRef, useStat
 
 import { Alert } from "../Alert/Alert";
 import { IconButton } from "../IconButton/IconButton";
+import { Text } from "../Text/Text";
+import { useTexts } from "../texts";
 import { ToastContext, type ToastText } from "./toast";
 import styles from "./Toast.module.css";
 
@@ -14,6 +16,7 @@ export interface ToastProviderProps {
 
 /** The place of the toasts. src/app/ has the one there is; to say something, `useToast`. */
 export function ToastProvider({ children }: ToastProviderProps) {
+  const t = useTexts();
   const [toasts, setToasts] = useState<(ToastText & { id: number })[]>([]);
   const next = useRef(0);
   const say = useCallback((toast: ToastText) => {
@@ -24,7 +27,7 @@ export function ToastProvider({ children }: ToastProviderProps) {
     <ToastContext value={say}>
       {children}
       {/* Always in the page: a screen reader says what is added to it, and does not take the focus. */}
-      <div role="log" aria-label="Messages" className={styles.toasts}>
+      <div role="log" aria-label={t.messages} className={styles.toasts}>
         {toasts.map(({ id, ...toast }) => (
           <Toast
             key={id}
@@ -39,7 +42,8 @@ export function ToastProvider({ children }: ToastProviderProps) {
   );
 }
 
-function Toast({ tone, title, onClose }: ToastText & { onClose: () => void }) {
+function Toast({ tone, title, detail, onClose }: ToastText & { onClose: () => void }) {
+  const t = useTexts();
   const stays = tone === "warning" || tone === "danger";
   const place = useRef<HTMLDivElement>(null);
   const close = useEffectEvent(onClose);
@@ -58,8 +62,10 @@ function Toast({ tone, title, onClose }: ToastText & { onClose: () => void }) {
       <Alert
         tone={tone}
         title={title}
-        actions={<IconButton icon="close" label="Close" size="small" onPress={onClose} />}
-      />
+        actions={<IconButton icon="close" label={t.close} size="small" onPress={onClose} />}
+      >
+        {detail !== undefined && <Text fromServer>{detail}</Text>}
+      </Alert>
     </div>
   );
 }

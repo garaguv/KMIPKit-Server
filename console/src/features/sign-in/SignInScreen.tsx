@@ -1,8 +1,9 @@
 import { useState } from "react";
 
-import { ApiError, useSignIn } from "#api";
-import { duration } from "#lib/duration";
+import { useSignIn } from "#api";
 import { Alert, Form, PlainPage, TextInput } from "#ui";
+
+import { useTexts } from "./texts";
 
 export interface SignInScreenProps {
   /** The name the server gives itself, if it said it. */
@@ -13,6 +14,7 @@ export interface SignInScreenProps {
 
 /** Asks for a user and a password. The certificate, which is needed too, was given by the browser already. */
 export function SignInScreen({ product, ended }: SignInScreenProps) {
+  const t = useTexts();
   const signIn = useSignIn();
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
@@ -20,25 +22,22 @@ export function SignInScreen({ product, ended }: SignInScreenProps) {
   async function send() {
     // It is not kept, whatever the server answers.
     setPassword("");
-    try {
-      await signIn(user, password);
-    } catch (error) {
-      if (error instanceof ApiError && error.retryAfter !== undefined) {
-        throw new Error(`Too many attempts. Try again in ${duration(error.retryAfter)}.`, {
-          cause: error,
-        });
-      }
-      throw error;
-    }
+    await signIn(user, password);
   }
 
   return (
-    <PlainPage product={product} title="Sign in" description="With a user of your client.">
-      {ended && <Alert tone="info" title="Your session ended. Sign in again to go on." announce />}
-      <Form submitLabel="Sign in" onSubmit={send}>
-        <TextInput label="User" autoComplete="username" required value={user} onChange={setUser} />
+    <PlainPage product={product} title={t.title} description={t.description}>
+      {ended && <Alert tone="info" title={t.ended} announce />}
+      <Form submitLabel={t.submit} onSubmit={send}>
         <TextInput
-          label="Password"
+          label={t.user}
+          autoComplete="username"
+          required
+          value={user}
+          onChange={setUser}
+        />
+        <TextInput
+          label={t.password}
           type="password"
           autoComplete="current-password"
           required

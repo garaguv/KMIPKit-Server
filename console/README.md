@@ -1,8 +1,7 @@
 # The web console
 
 The page of whoever operates the server: a single-page application that the server itself gives, from a
-door of its own that is closed unless the configuration opens it. It is not a KMIP client, and it never
-sees the material of a key.
+door of its own that is closed unless the configuration opens it. It is in English and in Spanish.
 
 It is being built. The navigation, the sign-in and the components are here; most screens only say what
 they will have. Why it is made this way is in
@@ -39,15 +38,16 @@ how to find what exists before something is written twice. It is only in the dev
 `npm run lint` fails on any breach. A comment does not turn a rule off: an exception is written in
 [`eslint.folders.js`](eslint.folders.js), where it is seen.
 
-| Folder                 | What is in it                                     | What it may import                                              | What only it may do                                                       |
-| ---------------------- | ------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `src/ui/`              | The components                                    | itself, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`; and the theme in `localStorage` |
-| `src/api/`             | A function and a hook for each call of the server | itself, `#lib`, react                                           | `fetch`; and TanStack Query, in `queries.ts` and for the session          |
-| `src/features/<name>/` | The screens, a folder for each                    | itself, `#ui`, `#api`, `#lib`, react, the hooks of react-router |                                                                           |
-| `src/app/`             | The shell, the routes, the gate of the session    | itself, `#ui`, `#api`, `#lib`, `#features`, react, react-router |                                                                           |
-| `src/lib/`             | Small pure helpers: a duration, a path            | itself                                                          |                                                                           |
+| Folder                 | What is in it                                                 | What it may import                                                       | What only it may do                                              |
+| ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/ui/`              | The components                                                | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
+| `src/api/`             | A function and a hook for each call of the server             | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
+| `src/features/<name>/` | The screens, a folder for each                                | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
+| `src/app/`             | The shell, the routes, the gate of the session                | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
+| `src/i18n/`            | The languages: how a text is found, and how a failure is said | itself, `#lib`, react                                                    |                                                                  |
+| `src/lib/`             | Small helpers: how a number or a date is written, a path      | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
 
-So a screen cannot have a `<div>`, a class, a colour or a `fetch` of its own, nor use the inside of a
+So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
 component or of another screen. What it lacks is added to `src/ui/`, for every screen.
 
 `test/` has what the tests share (`#test`), and `scripts/` the checks and the server of the examples.
@@ -74,6 +74,41 @@ The same thing has the same name in every component.
 - **Ids** are made with `useId`, inside of the component. A screen never writes one.
 - A property that may be left out is `name?: Type | undefined`, so that it can be passed on.
 - **Nothing takes `className` nor `style`.**
+
+## The texts, and the languages
+
+No text for a person is written in a component nor in a screen: ESLint refuses it, between two tags and in
+the properties that carry one (`label`, `title`, `aria-label`…). Each folder has its own, so that two
+people who write two screens change no line of each other: `src/ui/`, `src/app/` and each
+`src/features/<name>/` have three files.
+
+- `texts.en.ts`, the source: `export const en = { … }`, in alphabetical order. A text is a string, or a
+  function of what it says: `found: (keys: number) => count(keys, { one: "key", other: "keys" })`. They may be
+  in groups.
+- `texts.es.ts`, and one for each language: `export const es: typeof en = { … }`. One that is missing, or
+  that is given something else, fails the typecheck.
+- `texts.ts`: `export const useTexts = catalogue({ en, es })`, and nothing else.
+
+A component reads them as `const t = useTexts()`, always with that name, and then `t.found(3)`. A test looks
+for `t.` and the name, and fails if nothing uses a text.
+
+- **Numbers, dates, sizes and lengths of time** are written by the language too: in a component,
+  `useFormats()`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
+- **A sentence is one text**, and is not made of pieces: the next language puts them in another order. With
+  a component inside it, make it a name and its value: `Address:` and then the `Code`.
+- **What the server says in English is shown as it comes**, with `<Text fromServer>`: a notice, why
+  something is refused. It is never translated by guess.
+- **What has a stable name is translated by its name**, with `byName(t.states, name, whatTheServerSays)`: a
+  state, the path of a setting. If the catalogue has none, the server speaks. A failure is said with
+  `useFailureText()`, by its `code`, and `DataView`, `Form`, `ConfirmDialog` and `ErrorState` do it already.
+  The codes are in `src/i18n/`.
+- **The names of KMIP are those of the standard** in every language: `Activate`, `Unique Identifier`.
+- The Spanish is that of Spain, plain, and speaks of what happens and not to anybody: "Volver a intentar",
+  "Hay que leerlo otra vez".
+- The gallery, the tests and the errors of a programmer are in English.
+
+**Another language**: its line in [`src/i18n/language.ts`](src/i18n/language.ts), and the typecheck says every
+file that lacks it.
 
 ## Add a component
 
@@ -112,31 +147,32 @@ Look in the gallery first. A variant more in a component that exists is better t
    [`queries.ts`](src/api/queries.ts). What asks the server to do something is `useAction`, which is never
    tried again by itself.
 
-2. The screen, in `src/features/<name>/`:
+2. The screen, in `src/features/<name>/`, with its three files of texts:
 
    ```tsx
    export function NodesScreen() {
+     const t = useTexts();
      const nodes = useNodes();
      return (
        <>
          <PageHeader
-           title="Nodes"
-           description="The servers that are one."
+           title={t.title}
+           description={t.description}
            actions={<RefreshButton answer={nodes} />}
          />
          <DataView
            answer={nodes}
-           what="the nodes"
+           what={t.nodes}
            skeleton="table"
            empty={{
              when: ({ items }) => items.length === 0,
-             title: "This server has one node",
-             description: "Others appear here when they start with the same catalogue.",
+             title: t.none.title,
+             description: t.none.description,
            }}
          >
            {({ items }) => (
              <Table
-               caption="The nodes"
+               caption={t.title}
                captionHidden
                columns={columns}
                rows={items}
@@ -154,7 +190,9 @@ Look in the gallery first. A variant more in a component that exists is better t
    here), and is the only way of doing it.
 
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
-   made. A page that is not in the navigation, such as that of one object, goes in the `inner` of its screen.
+   made. Its name in the navigation is a text of
+   `src/app/`. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
+   screen.
 4. Its test, with `render` and `serve` of `#test`: `serve` says what the server answers to each call, and
    fails if something else is asked.
 
@@ -167,20 +205,20 @@ Besides:
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,
   `` `/objects/${encodeURIComponent(id)}` ``, and shows as a text what is not one.
 - The name of the product is what the server says (`useSession().product.name`), never one written here.
-- Nothing is kept in the browser but the theme.
+- Nothing is kept in the browser but the theme and the language.
 
 ## What is checked
 
-| Check                       | What it refuses                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them                              |
-| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; HTML made from a text, `eval`           |
-| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one         |
-| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                |
-| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                    |
-| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                             |
-| `test`                      | Among others, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme              |
-| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples |
+| Check                       | What it refuses                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them; a text that a language lacks                           |
+| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; a text that is not in the catalogue; HTML made from a text, `eval` |
+| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one                                    |
+| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                                           |
+| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                               |
+| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                        |
+| `test`                      | Among others, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme               |
+| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                            |
 
 **What no check sees**, and somebody has to look at in a browser: how it looks, in both themes and down to
 360 px wide; what a `<dialog>` does with the focus, because the tests stand for it; and a real screen reader.

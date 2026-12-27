@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
 
+import { type Failure, useFailureText } from "#i18n";
+
 import { Alert } from "../Alert/Alert";
 import { EmptyState, type EmptyStateProps } from "../EmptyState/EmptyState";
-import { ErrorState, type Failure } from "../ErrorState/ErrorState";
+import { ErrorState } from "../ErrorState/ErrorState";
 import { RefreshButton } from "../RefreshButton/RefreshButton";
 import { Skeleton, type SkeletonProps } from "../Skeleton/Skeleton";
 import { Stack } from "../Stack/Stack";
 import { Text } from "../Text/Text";
+import { useTexts } from "../texts";
 import { VisuallyHidden } from "../VisuallyHidden";
 
 /** What DataView looks at in what a hook of #api gives, which is the result of a query. */
@@ -20,7 +23,7 @@ export interface Answer<Data> {
 export interface DataViewProps<Data> {
   /** What the hook of #api gave, whole. */
   answer: Answer<Data>;
-  /** What is being shown, to say it when it is not: "the objects". */
+  /** What is being shown, with its article, to say it when it is not: "the objects". */
   what: string;
   /** What will be here, while it comes. */
   skeleton?: SkeletonProps["shape"];
@@ -38,13 +41,15 @@ export function DataView<Data>({
   empty,
   children,
 }: DataViewProps<Data>) {
+  const t = useTexts();
+  const say = useFailureText();
   const { data, error, isFetching } = answer;
 
   if (data === undefined) {
     if (error !== null) {
       return (
         <ErrorState
-          title={`Could not load ${what}`}
+          title={t.dataView.failed(what)}
           error={error}
           busy={isFetching}
           onRetry={() => {
@@ -55,7 +60,7 @@ export function DataView<Data>({
     }
     return (
       <div role="status">
-        <VisuallyHidden>Loading {what}</VisuallyHidden>
+        <VisuallyHidden>{t.dataView.loading(what)}</VisuallyHidden>
         <Skeleton shape={skeleton} />
       </div>
     );
@@ -73,11 +78,11 @@ export function DataView<Data>({
     <Stack gap="medium">
       <Alert
         tone="warning"
-        title={`Could not load ${what} again: this is what there was before`}
+        title={t.dataView.old(what)}
         announce
         actions={<RefreshButton answer={answer} />}
       >
-        <Text>{error.message}</Text>
+        <Text>{say(error).text}</Text>
       </Alert>
       {view}
     </Stack>

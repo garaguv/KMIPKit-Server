@@ -1,13 +1,13 @@
 import { EmptyState, PageHeader } from "#ui";
 
+import { useTexts } from "./texts";
+
 export function AuditScreen() {
+  const t = useTexts();
   return (
     <>
-      <PageHeader title="Audit trail" description="Who asked for what, when, and how it ended." />
-      <EmptyState
-        title="This screen is not built yet"
-        description="What it will have is what the line above says."
-      />
+      <PageHeader title={t.title} description={t.description} />
+      <EmptyState title={t.soon.title} description={t.soon.description} />
     </>
   );
 }

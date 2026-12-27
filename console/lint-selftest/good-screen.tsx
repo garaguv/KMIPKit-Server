@@ -12,7 +12,7 @@ export function Example() {
   return (
     <Text>
       {id} {session.client.name}
-      <Button label="Save" onPress={helper} />
+      <Button label={helper()} onPress={helper} />
     </Text>
   );
 }

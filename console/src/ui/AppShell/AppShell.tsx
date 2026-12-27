@@ -6,7 +6,9 @@ import type { ConsolePath } from "#lib/path";
 import { Modal } from "../Dialog/Modal";
 import { Icon, type IconName } from "../Icon/Icon";
 import { IconButton } from "../IconButton/IconButton";
+import { LanguageSwitch } from "../LanguageSwitch/LanguageSwitch";
 import { ProductContext } from "../product";
+import { useTexts } from "../texts";
 import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
 import styles from "./AppShell.module.css";
 
@@ -23,7 +25,7 @@ export interface AppShellProps {
   items: readonly NavItem[];
   /** How the server is, always in sight in the bar. */
   status?: ReactNode;
-  /** Who is here, and how to leave. On a phone it is with the navigation. */
+  /** Who is here, and how to leave. On a phone it is with the navigation, and so are the language and the theme. */
   account?: ReactNode;
   /** Under the navigation: the version. */
   foot?: ReactNode;
@@ -43,6 +45,7 @@ export function AppShell({
   notices = [],
   children,
 }: AppShellProps) {
+  const t = useTexts();
   const mainId = useId();
   const main = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
@@ -61,7 +64,7 @@ export function AppShell({
 
   const navigation = (onFollow?: () => void) => (
     <>
-      <nav aria-label="Screens" className={styles.nav}>
+      <nav aria-label={t.appShell.screens} className={styles.nav}>
         <ul>
           {items.map(({ label, icon, to }) => (
             <li key={to}>
@@ -83,6 +86,13 @@ export function AppShell({
     </>
   );
 
+  const choices = (
+    <div className={styles.choices}>
+      <LanguageSwitch />
+      <ThemeSwitch />
+    </div>
+  );
+
   return (
     <ProductContext value={product}>
       <div className={styles.shell}>
@@ -94,13 +104,13 @@ export function AppShell({
             main.current?.focus();
           }}
         >
-          Skip to the content
+          {t.appShell.skip}
         </a>
         <header className={styles.bar}>
           <div className={styles.menu}>
             <IconButton
               icon="menu"
-              label="Menu"
+              label={t.appShell.menu}
               onPress={() => {
                 setMenu(true);
               }}
@@ -109,17 +119,18 @@ export function AppShell({
           <p className={styles.product}>{product}</p>
           {status}
           <div className={styles.end}>
-            <div className={styles.account}>{account}</div>
-            <ThemeSwitch />
+            {account}
+            {choices}
           </div>
         </header>
         <div className={styles.side}>{navigation()}</div>
         <div className={styles.content}>
           {notices.length > 0 && (
-            <aside aria-label="Notices of the server" className={styles.notices}>
-              <details>
+            <aside aria-label={t.appShell.notices} className={styles.notices}>
+              {/* As the server says them. */}
+              <details lang="en">
                 <summary className={styles.notice}>
-                  <Icon name="warning" label="Warning" />
+                  <Icon name="warning" label={t.states.warning} />
                   <span className={styles.first}>{notices[0]}</span>
                   <Icon name="chevron-down" />
                 </summary>
@@ -135,11 +146,12 @@ export function AppShell({
             {children}
           </main>
         </div>
-        <Modal open={menu} onClose={closeMenu} place="side" aria-label="Menu">
+        <Modal open={menu} onClose={closeMenu} place="side" aria-label={t.appShell.menu}>
           <div className={styles.inside}>
-            <IconButton icon="close" label="Close" onPress={closeMenu} />
+            <IconButton icon="close" label={t.close} onPress={closeMenu} />
             {navigation(closeMenu)}
             {account}
+            {choices}
           </div>
         </Modal>
       </div>

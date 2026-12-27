@@ -10,6 +10,8 @@ export interface TextProps {
   strong?: boolean | undefined;
   /** Inside another text or beside another thing, and not a paragraph. */
   inline?: boolean | undefined;
+  /** The server says it, and not the page: it is in English, and a screen reader reads it as such. */
+  fromServer?: boolean | undefined;
   children: ReactNode;
 }
 
@@ -19,11 +21,13 @@ export function Text({
   muted = false,
   strong = false,
   inline = false,
+  fromServer = false,
   children,
 }: TextProps) {
   const Tag = inline ? "span" : "p";
   return (
     <Tag
+      lang={fromServer ? "en" : undefined}
       className={classes(
         styles.text,
         styles[size],

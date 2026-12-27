@@ -1,16 +1,13 @@
 import { EmptyState, PageHeader } from "#ui";
 
+import { useTexts } from "./texts";
+
 export function ComparisonScreen() {
+  const t = useTexts();
   return (
     <>
-      <PageHeader
-        title="Comparison"
-        description="Where the catalogue and the backend do not agree."
-      />
-      <EmptyState
-        title="This screen is not built yet"
-        description="What it will have is what the line above says."
-      />
+      <PageHeader title={t.title} description={t.description} />
+      <EmptyState title={t.soon.title} description={t.soon.description} />
     </>
   );
 }

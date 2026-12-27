@@ -1,7 +1,10 @@
 import { type ReactNode, useState } from "react";
 
+import { useFailureText } from "#i18n";
+
 import { Alert } from "../Alert/Alert";
 import { Button } from "../Button/Button";
+import { Text } from "../Text/Text";
 import styles from "./Form.module.css";
 
 export interface FormProps {
@@ -9,7 +12,7 @@ export interface FormProps {
   submitLabel: string;
   submitTone?: "accent" | "danger" | undefined;
   submitDisabled?: boolean | undefined;
-  /** While the promise it gives is pending the button is busy. If it fails, its message is under the form. */
+  /** While the promise it gives is pending the button is busy. If it fails, why is under the form. */
   onSubmit: () => void | Promise<void>;
   /** Other buttons, before the one that sends it: "Cancel". */
   actions?: ReactNode;
@@ -26,15 +29,17 @@ export function Form({
   children,
 }: FormProps) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState<{ error: unknown }>();
+  const say = useFailureText();
+  const failure = failed && say(failed.error);
 
   async function send() {
     setPending(true);
-    setError(undefined);
+    setFailed(undefined);
     try {
       await onSubmit();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+    } catch (error) {
+      setFailed({ error });
     } finally {
       setPending(false);
     }
@@ -49,7 +54,11 @@ export function Form({
       }}
     >
       {children}
-      {error !== undefined && <Alert tone="danger" title={error} announce />}
+      {failure !== undefined && (
+        <Alert tone="danger" title={failure.text} announce>
+          {failure.detail !== undefined && <Text fromServer>{failure.detail}</Text>}
+        </Alert>
+      )}
       <div className={styles.actions}>
         {actions}
         <Button

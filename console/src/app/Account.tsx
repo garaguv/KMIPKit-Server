@@ -1,10 +1,15 @@
 import { useState } from "react";
 
 import { useSession, useSignOut } from "#api";
+import { useFailureText } from "#i18n";
 import { Button, Inline, Text, useToast } from "#ui";
+
+import { useTexts } from "./texts";
 
 /** Who is here, and how to leave. */
 export function Account() {
+  const t = useTexts();
+  const say = useFailureText();
   const { user, client } = useSession();
   const signOut = useSignOut();
   const toast = useToast();
@@ -16,23 +21,16 @@ export function Account() {
       await signOut();
     } catch (error) {
       setLeaving(false);
-      toast({
-        tone: "danger",
-        title: `Could not sign out: ${error instanceof Error ? error.message : String(error)}`,
-      });
+      const { text, detail } = say(error);
+      toast({ tone: "danger", title: t.account.signOutFailed(text), detail });
     }
   }
 
   return (
     <Inline>
-      <Text inline>
-        {user.name}{" "}
-        <Text inline muted>
-          of {client.name}
-        </Text>
-      </Text>
+      <Text inline>{t.account.who(user.name, client.name)}</Text>
       <Button
-        label="Sign out"
+        label={t.account.signOut}
         icon="sign-out"
         size="small"
         busy={leaving}

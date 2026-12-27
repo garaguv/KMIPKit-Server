@@ -1,8 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { useFailureText } from "#i18n";
+
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { Form } from "../Form/Form";
+import { useTexts } from "../texts";
 import { TextInput } from "../TextInput/TextInput";
 import { useToast } from "../Toast/toast";
 
@@ -46,6 +49,8 @@ function Question({
   tone?: "accent" | "danger" | undefined;
   name?: string | undefined;
 }) {
+  const t = useTexts();
+  const say = useFailureText();
   const [typed, setTyped] = useState("");
   const toast = useToast();
   const here = useRef(false);
@@ -61,8 +66,8 @@ function Question({
       await onConfirm();
     } catch (error) {
       if (!here.current) {
-        const why = error instanceof Error ? error.message : String(error);
-        toast({ tone: "danger", title: `${title} It was not done: ${why}` });
+        const { text, detail } = say(error);
+        toast({ tone: "danger", title: t.confirmDialog.failed(title, text), detail });
       }
       throw error;
     }
@@ -74,13 +79,13 @@ function Question({
       submitLabel={confirmLabel}
       submitTone={tone}
       submitDisabled={name !== undefined && typed !== name}
-      actions={<Button label="Cancel" onPress={onClose} />}
+      actions={<Button label={t.confirmDialog.cancel} onPress={onClose} />}
       onSubmit={confirm}
     >
       {children}
       {name !== undefined && (
         <TextInput
-          label={`Type ${name} to go on`}
+          label={t.confirmDialog.type(name)}
           code
           required
           value={typed}

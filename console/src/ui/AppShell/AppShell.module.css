@@ -52,6 +52,11 @@
   margin-inline-start: auto;
 }
 
+.choices {
+  display: flex;
+  gap: var(--space-small);
+}
+
 .menu {
   display: none;
 }
@@ -174,14 +179,14 @@
   }
 }
 
-/* A phone: the navigation and who is here are in the menu. */
+/* A phone: the navigation, who is here, the language and the theme are in the menu. */
 @media (width < 600px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .side,
-  .account {
+  .end {
     display: none;
   }
 

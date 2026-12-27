@@ -1,4 +1,4 @@
 // src/app/Example.tsx breaks no-restricted-syntax: html
 export function Example() {
-  return <main>Everything</main>;
+  return <main>{1}</main>;
 }

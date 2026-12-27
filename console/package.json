@@ -12,6 +12,7 @@
     "#ui": "./src/ui/index.ts",
     "#ui/gallery": "./src/ui/gallery.ts",
     "#api": "./src/api/index.ts",
+    "#i18n": "./src/i18n/index.ts",
     "#lib/*": "./src/lib/*.ts",
     "#features/*": "./src/features/*/index.ts",
     "#test": "./test/index.tsx"

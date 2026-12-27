@@ -12,7 +12,11 @@ import { ObjectsScreen } from "#features/objects";
 import { OverviewScreen } from "#features/overview";
 import type { NavItem } from "#ui";
 
-export interface ScreenEntry extends NavItem {
+import type { en } from "./texts.en";
+
+export interface ScreenEntry extends Omit<NavItem, "label"> {
+  /** Its text in the navigation is that of `screens` in the texts of this folder. */
+  name: keyof typeof en.screens;
   screen: ComponentType;
   /** The pages one goes to from the screen and not from the navigation: `{ path: "/objects/:id", … }`. */
   inner?: { path: `/${string}`; screen: ComponentType }[];
@@ -20,17 +24,17 @@ export interface ScreenEntry extends NavItem {
 
 /** Every screen, in the order of the navigation, which is made from this list. So are the routes. */
 export const screens: ScreenEntry[] = [
-  { label: "Overview", icon: "overview", to: "/", screen: OverviewScreen },
-  { label: "Objects", icon: "objects", to: "/objects", screen: ObjectsScreen },
-  { label: "Clients", icon: "clients", to: "/clients", screen: ClientsScreen },
-  { label: "Audit trail", icon: "audit", to: "/audit", screen: AuditScreen },
-  { label: "Journal", icon: "journal", to: "/journal", screen: JournalScreen },
-  { label: "Comparison", icon: "comparison", to: "/comparison", screen: ComparisonScreen },
-  { label: "Backend", icon: "backend", to: "/backend", screen: BackendScreen },
-  { label: "Nodes", icon: "nodes", to: "/nodes", screen: NodesScreen },
-  { label: "Metrics", icon: "metrics", to: "/metrics", screen: MetricsScreen },
+  { name: "overview", icon: "overview", to: "/", screen: OverviewScreen },
+  { name: "objects", icon: "objects", to: "/objects", screen: ObjectsScreen },
+  { name: "clients", icon: "clients", to: "/clients", screen: ClientsScreen },
+  { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
+  { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
+  { name: "comparison", icon: "comparison", to: "/comparison", screen: ComparisonScreen },
+  { name: "backend", icon: "backend", to: "/backend", screen: BackendScreen },
+  { name: "nodes", icon: "nodes", to: "/nodes", screen: NodesScreen },
+  { name: "metrics", icon: "metrics", to: "/metrics", screen: MetricsScreen },
   {
-    label: "Configuration",
+    name: "configuration",
     icon: "configuration",
     to: "/configuration",
     screen: ConfigurationScreen,

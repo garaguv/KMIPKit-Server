@@ -13,6 +13,18 @@ afterEach(() => {
     throw new Error(`\`serve\` does not say what this answers: ${asked.join(", ")}`);
 });
 
+if (typeof document !== "undefined") {
+  const [{ language }, { theme }] = await Promise.all([
+    import("#i18n"),
+    import("../src/ui/ThemeSwitch/theme"),
+  ]);
+  afterEach(() => {
+    language.choose("en");
+    theme.choose("system");
+    localStorage.clear();
+  });
+}
+
 /*
  * jsdom has <dialog>, and not what makes it modal. This stands for what the tests look at: it opens and
  * closes, the focus goes in and comes back, and Escape closes it. What a browser does besides (nothing

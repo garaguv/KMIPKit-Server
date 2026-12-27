@@ -1,16 +1,13 @@
 import { EmptyState, PageHeader } from "#ui";
 
+import { useTexts } from "./texts";
+
 export function ClientsScreen() {
+  const t = useTexts();
   return (
     <>
-      <PageHeader
-        title="Clients"
-        description="Who may connect to the server, with which certificate and for what."
-      />
-      <EmptyState
-        title="This screen is not built yet"
-        description="What it will have is what the line above says."
-      />
+      <PageHeader title={t.title} description={t.description} />
+      <EmptyState title={t.soon.title} description={t.soon.description} />
     </>
   );
 }
