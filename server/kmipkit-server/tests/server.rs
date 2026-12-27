@@ -661,9 +661,9 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own five, the eleven of the plugin and the sixteen of the
-    // catalogue.
-    assert_eq!(answer.operations.len(), 32);
+    // Its own five, the eleven of the plugin, the sixteen of the catalogue
+    // and the three that have no key.
+    assert_eq!(answer.operations.len(), 35);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -673,7 +673,7 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         Err(Error::Server { reason, .. }) => reason.and_then(|reason| reason.known()),
         _ => panic!("it was not refused"),
     };
-    let not_written = client.rng_retrieve(16).send();
+    let not_written = client.validate().send();
     assert_eq!(
         refused(not_written.map(drop)),
         Some(ResultReason::PermissionDenied)
