@@ -39,9 +39,11 @@
 //! ChaCha20-Poly1305), imports secret data and opaque objects, exports
 //! what may leave, encrypts and decrypts, whole or in pieces, and gives
 //! random bytes. It makes and imports RSA and elliptic-curve private keys,
-//! signs with them, and verifies with a public key. It keeps DSA private
-//! keys that are imported, and gives them back.
-//! **All the cryptography is OpenSSL's**; none is written here.
+//! signs with them, and verifies with a public key. With the same keys it
+//! shares secrets (*Encapsulate* and *Decapsulate*): RSASVE and DHKEM. It
+//! keeps DSA private keys that are imported, and gives them back.
+//! **Every cryptographic operation is OpenSSL's.** The two mechanisms are put
+//! together here from its RSA, its ECDH and its HKDF.
 //!
 //! 3DES and ECB are here because the KMIP profiles ask for them. Neither
 //! is a cipher to choose today: 3DES has a block of 64 bits, and ECB shows
@@ -75,6 +77,7 @@
 //! ```
 
 mod cipher;
+mod kem;
 mod mac;
 mod master;
 mod seal;
@@ -90,9 +93,9 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     Backend, BackendError, Call, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted,
-    Destroyed, ErrorKind, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Mac, Maced,
-    Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage, StreamRef,
-    Support, Verified, Verify, VerifyMac, checked,
+    Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Health, ImportKey, KeyClass,
+    KeyFacts, KeyRef, KeySpec, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo,
+    Sign, Signed, Step, Storage, StreamRef, Support, Verified, Verify, VerifyMac, checked,
 };
 use kmipkit_plugin_common::signature::{self as signatures, Hashed, Hashing, Input, Plan};
 use kmipkit_plugin_common::streams::{Streams, other_use};
@@ -338,7 +341,12 @@ impl Backend for SoftwareBackend {
             &signature::RSA_MADE,
         );
         private(Call::CreateKeyPair, CryptographicAlgorithm::Ec, &curves);
-        for call in [Call::Sign, Call::Verify] {
+        for call in [
+            Call::Sign,
+            Call::Verify,
+            Call::Encapsulate,
+            Call::Decapsulate,
+        ] {
             private(call, CryptographicAlgorithm::Rsa, &[]);
             private(call, CryptographicAlgorithm::Ec, &curves);
         }
@@ -610,6 +618,39 @@ impl Backend for SoftwareBackend {
                 Ok(Verified::new(mac::same(&mac, given)))
             }
         }
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.enter(ctx)?;
+        let new = &req.secret;
+        let (secret, data) = kem::encapsulate(req.public_key, req.parameters, &new.spec)?;
+        let secret = self.keep(&new.id, &new.spec, new.extractable, &secret)?;
+        Ok(Encapsulated::new(secret, data))
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let opened = self.open(id, key)?;
+        if opened.spec.class != KeyClass::Private {
+            return Err(error(
+                ErrorKind::UnsupportedParameters,
+                "the plugin decapsulates with a private key",
+            ));
+        }
+        let key = private_key(&opened.material)?;
+        let new = &req.secret;
+        let secret = kem::decapsulate(&key, req.parameters, &new.spec, req.data)?;
+        self.keep(&new.id, &new.spec, new.extractable, &secret)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

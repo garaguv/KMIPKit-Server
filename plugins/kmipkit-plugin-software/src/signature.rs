@@ -42,7 +42,7 @@ fn bad(detail: impl Into<String>) -> BackendError {
 }
 
 /// Nothing of what OpenSSL says is in it: it is of a key.
-fn failed(_: ErrorStack) -> BackendError {
+pub(crate) fn failed(_: ErrorStack) -> BackendError {
     error(ErrorKind::Internal, "OpenSSL failed with a key")
 }
 
@@ -50,7 +50,7 @@ fn failed(_: ErrorStack) -> BackendError {
 
 /// A private key, read by OpenSSL from the PKCS#8 of the contract.
 pub(crate) struct PrivateKey {
-    key: PKey<Private>,
+    pub(crate) key: PKey<Private>,
     /// What it is, whoever said something else.
     pub(crate) spec: KeySpec,
 }
