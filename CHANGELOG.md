@@ -778,6 +778,18 @@ released yet.
   - *Query* with *Query RNGs* answers *Unspecified*, as the standard asks of a server
     that cannot say, where it answered nothing.
   - Two *Get* of a new key at once change its *Last Change Date* once, and not twice.
+- ***Hash*, *RNG Retrieve* and *RNG Seed*** (decision 0079,
+  [`docs/hash.md`](docs/hash.md)). *Hash* has SHA-2, SHA-3 and SHA-1, and MD5 only if
+  `hash.md5` turns it on, with whole data or in several requests. The random bytes are of
+  the backend, if it gives any. A seed is not used, and the answer says so. **A client
+  needs them in its `operations`.**
+- **An RSA public key encrypts and the private one decrypts**, with *OAEP*
+  ([`docs/crypt.md`](docs/crypt.md#with-a-key-of-rsa)). *PKCS1 v1.5* is refused. The
+  software plugin and the KMIP bridge decrypt now too, and the PKCS#11 plugin already did.
+  - For who writes a plugin: a private key may be asked to decrypt, if the plugin
+    declares it. The contract is the same, and the checker tries it in check 12.
+  - *Encrypt* with a private key, or *Decrypt* with a public one, is *Invalid Object
+    Type* now, and was *Feature Not Supported*.
 - ***Encapsulate* and *Decapsulate*, of KMIP 3.0, and contract 0.3** (decision 0080): a
   secret shared with the owner of a public key, with RSA (`RSASVE`) and on P-256,
   P-384 and P-521 (`DHKEM`). It is a new *Secret Data* that the backend keeps

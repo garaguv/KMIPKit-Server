@@ -1,6 +1,6 @@
 //! *Encrypt* and *Decrypt* (KMIP 2.0 and 2.1, sections 6.1.17 and 6.1.11;
 //! 3.0, sections 6.1.23 and 6.1.16) with a symmetric key the backend
-//! keeps (decisions 0026 and 0028).
+//! keeps (decisions 0026 and 0028). With a key of RSA, the module `oaep`.
 //!
 //! The backend computes, with the key it holds: the key never comes here.
 //! The core says whether the key may be used, and keeps what KMIP asks
@@ -26,15 +26,16 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, Mask, ObjectType,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Mask, ObjectType,
     ResultReason, State, UsageLimitsUnit,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Step, StreamRef};
 
+use super::hash::Hashing;
 use super::kem::Mechanism;
 use super::operations::{first, invalid, named, refusal, too_large, visible};
-use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, outcome};
+use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, oaep, outcome};
 use crate::door::Call;
 use crate::store::Object;
 
@@ -111,6 +112,8 @@ pub(super) struct Piece<'a> {
 pub(super) struct Streams {
     /// Those between two of their requests.
     half_way: HashMap<Correlation, Stream>,
+    /// Those of *Hash*, which has no key and no backend.
+    pub(super) hashing: HashMap<Correlation, Hashing>,
     /// The places of each client: as many as there are other owners of its
     /// `Arc`.
     places: HashMap<String, Place>,
@@ -233,14 +236,14 @@ impl Part {
 }
 
 /// What a request asks. It has no `Debug`: it holds the data.
-struct Asked {
-    id: ObjectId,
-    parameters: Option<CryptographicParameters>,
-    data: Secret<Vec<u8>>,
-    iv: Option<Vec<u8>>,
-    aad: Option<Vec<u8>>,
-    tag: Option<Vec<u8>>,
-    part: Part,
+pub(super) struct Asked {
+    pub(super) id: ObjectId,
+    pub(super) parameters: Option<CryptographicParameters>,
+    pub(super) data: Secret<Vec<u8>>,
+    pub(super) iv: Option<Vec<u8>>,
+    pub(super) aad: Option<Vec<u8>>,
+    pub(super) tag: Option<Vec<u8>>,
+    pub(super) part: Part,
 }
 
 impl Asked {
@@ -437,31 +440,31 @@ fn state_allows(
 
 /// Whether the object is a key of the kind this use takes.
 fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
+    use ObjectType::{PrivateKey, PublicKey, SymmetricKey};
+    let (takes, why): (&[ObjectType], _) = match what {
+        Use::Encrypt => (
+            &[SymmetricKey, PublicKey],
+            "encrypts with a symmetric or a public key",
+        ),
+        Use::Decrypt => (
+            &[SymmetricKey, PrivateKey],
+            "decrypts with a symmetric or a private key",
+        ),
+        Use::Sign => (&[PrivateKey], "signs with a private key"),
+        Use::Verify => (&[PublicKey], "verifies a signature with a public key"),
+        Use::Mac => (&[SymmetricKey], "makes a MAC with a symmetric key"),
+        Use::VerifyMac => (&[SymmetricKey], "verifies a MAC with a symmetric key"),
+        Use::Encapsulate => (&[PublicKey], "encapsulates a secret with a public key"),
+        Use::Decapsulate => (&[PrivateKey], "decapsulates a secret with a private key"),
+    };
     let object_type = object.object_type.known();
-    let (takes, why) = match what {
-        Use::Encrypt | Use::Decrypt => (ObjectType::SymmetricKey, "encrypts and decrypts with"),
-        Use::Sign => (ObjectType::PrivateKey, "signs with"),
-        Use::Verify => (ObjectType::PublicKey, "verifies a signature with"),
-        Use::Mac => (ObjectType::SymmetricKey, "makes a MAC with"),
-        Use::VerifyMac => (ObjectType::SymmetricKey, "verifies a MAC with"),
-        Use::Encapsulate => (ObjectType::PublicKey, "encapsulates a secret with"),
-        Use::Decapsulate => (ObjectType::PrivateKey, "decapsulates a secret with"),
-    };
-    if object_type == Some(takes) {
-        return Ok(());
+    match object_type.is_some_and(|known| takes.contains(&known)) {
+        true => Ok(()),
+        false => {
+            let why = format!("this server {why}");
+            Err(refusal(ResultReason::InvalidObjectType, why))
+        }
     }
-    // The specification has it, and this server does not yet.
-    let not_yet = matches!(what, Use::Encrypt | Use::Decrypt)
-        && matches!(
-            object_type,
-            Some(ObjectType::PublicKey | ObjectType::PrivateKey)
-        );
-    let reason = match not_yet {
-        true => ResultReason::FeatureNotSupported,
-        false => ResultReason::InvalidObjectType,
-    };
-    let why = format!("this server {why} a {}", takes.name());
-    Err(refusal(reason, why))
 }
 
 /// Whether the key of an object may be used now, by the client that asks:
@@ -537,11 +540,11 @@ fn not_that_much() -> Refusal {
     refusal(ResultReason::PermissionDenied, why)
 }
 
-fn server_limit(why: &str) -> Refusal {
+pub(super) fn server_limit(why: &str) -> Refusal {
     refusal(ResultReason::ServerLimitExceeded, why)
 }
 
-fn too_much() -> Refusal {
+pub(super) fn too_much() -> Refusal {
     server_limit("the data is more than the server takes in parts")
 }
 
@@ -576,11 +579,18 @@ impl Core {
             call,
             piece,
             |object, kept| {
+                if object.object_type != ObjectType::SymmetricKey {
+                    let work = oaep::Work::of(call, object, kept, &asked, direction)?;
+                    return Ok(Ready::Oaep(work));
+                }
                 let key = key_of(object)?;
                 let work = self.work(call, direction, &asked, (&key.0, piece), kept)?;
-                Ok((key, work))
+                Ok(Ready::Kept(key, work))
             },
-            |(key, work)| self.run_part(call, direction, &asked, piece, &key, work),
+            |ready| match ready {
+                Ready::Oaep(work) => Ok((self.oaep(call, &asked, work)?, None)),
+                Ready::Kept(key, work) => self.run_part(call, direction, &asked, piece, &key, work),
+            },
         )
     }
 
@@ -674,10 +684,15 @@ impl Core {
         call: &Call<'_>,
         piece: Piece<'_>,
     ) -> Result<Option<Place>, Refusal> {
-        if *piece.part != Part::First {
-            return Ok(None);
+        match *piece.part == Part::First {
+            true => self.place(call, piece.bytes).map(Some),
+            false => Ok(None),
         }
-        if piece.bytes > self.settings.stream_max_bytes {
+    }
+
+    /// A place for long data of the client that begins with so many bytes.
+    pub(super) fn place(&self, call: &Call<'_>, bytes: usize) -> Result<Place, Refusal> {
+        if bytes > self.settings.stream_max_bytes {
             return Err(too_much());
         }
         // A place is taken under the lock only. One that is given back
@@ -688,7 +703,7 @@ impl Core {
             let why = "the client has as much data half way as the server allows";
             return Err(server_limit(why));
         }
-        Ok(Some(places.clone()))
+        Ok(places.clone())
     }
 
     /// The long data a request goes on with, which it takes out of the
@@ -933,10 +948,21 @@ impl Core {
             .half_way
             .retain(|_, stream| stream.touched.elapsed() < idle);
         streams
+            .hashing
+            .retain(|_, hashing| hashing.touched.elapsed() < idle);
+        streams
             .places
             .retain(|_, places| Arc::strong_count(places) > 1);
         streams
     }
+}
+
+/// How a request is done, once it may be.
+enum Ready {
+    /// With a symmetric key of the backend.
+    Kept((ObjectId, KeyRef), Work),
+    /// With a key of RSA.
+    Oaep(oaep::Work),
 }
 
 /// What a request goes on with ([`Core::work`]).

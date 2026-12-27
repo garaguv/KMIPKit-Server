@@ -228,6 +228,18 @@ the IV, the additional data and the tag when there are any.
   good for the call that gave it and until the backend is closed, and has
   at most 4 KiB.
 
+**A private key decrypts too**, if the backend declares `Call::Crypt` for
+`KeyClass::Private`: with RSA and OAEP, whole data and nothing else. It never
+encrypts: the server does that itself, with the public key. The server settles
+the parameters, and a plugin sees them all: *Cryptographic Algorithm* `RSA`,
+*Padding Method* `OAEP`, *Hashing Algorithm*, *Mask Generator* `MGF1` and
+*Mask Generator Hashing Algorithm*; and *P Source*, if it is not empty.
+
+**Data that does not decrypt with it is one `CryptoFailure`, with one detail**,
+whatever was wrong: its length, a number that is too large, the padding, the
+label. Who can tell one from another reads the message without the key. Take
+the same time for all, as far as your library lets you.
+
 ## Key pairs and signatures
 
 **A pair is one key of the backend, the private one.** `create_key_pair`

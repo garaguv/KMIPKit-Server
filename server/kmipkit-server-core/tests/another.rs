@@ -142,6 +142,10 @@ fn no_operation_says_or_does_anything_to_the_object_of_another() {
         // Below, and in `tests/import.rs`.
         Operation::Import,
         Operation::Locate,
+        // They have no key.
+        Operation::Hash,
+        Operation::RngRetrieve,
+        Operation::RngSeed,
         // A user has links: `tests/users.rs`.
         Operation::CreateCredential,
         Operation::CreateGroup,

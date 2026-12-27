@@ -39,9 +39,10 @@
 //! ChaCha20-Poly1305), imports secret data and opaque objects, exports
 //! what may leave, encrypts and decrypts, whole or in pieces, and gives
 //! random bytes. It makes and imports RSA and elliptic-curve private keys,
-//! signs with them, and verifies with a public key. With the same keys it
-//! shares secrets (*Encapsulate* and *Decapsulate*): RSASVE and DHKEM. It
-//! keeps DSA private keys that are imported, and gives them back.
+//! signs with them, and verifies with a public key. An RSA private key
+//! decrypts with OAEP. With the same keys it shares secrets (*Encapsulate* and
+//! *Decapsulate*): RSASVE and DHKEM. It keeps DSA private keys that are
+//! imported, and gives them back.
 //! **Every cryptographic operation is OpenSSL's.** The two mechanisms are put
 //! together here from its RSA, its ECDH and its HKDF.
 //!
@@ -350,6 +351,7 @@ impl Backend for SoftwareBackend {
             private(call, CryptographicAlgorithm::Rsa, &[]);
             private(call, CryptographicAlgorithm::Ec, &curves);
         }
+        private(Call::Crypt, CryptographicAlgorithm::Rsa, &[]);
         capabilities.supports.extend([
             Support::keys(Call::ImportKey, KeyClass::SecretData, None, &[]),
             Support::keys(Call::ImportKey, KeyClass::Opaque, None, &[]),
@@ -498,6 +500,9 @@ impl Backend for SoftwareBackend {
         // Every piece opens the reference: a piece is not taken with a
         // reference that is not the object's.
         let opened = self.open(id, key)?;
+        if opened.spec.class == KeyClass::Private {
+            return private_key(&opened.material)?.decrypt(req);
+        }
         let of = id.0.as_bytes();
         let begin = || {
             let plan = cipher::plan(&opened.spec, req)?;

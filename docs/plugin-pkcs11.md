@@ -51,7 +51,7 @@ token says and nothing more. This is what it can ask for:
 | Encrypts and decrypts | AES in ECB, CBC and GCM; 3DES in ECB and CBC. CBC with PKCS5 or with no padding | `CKM_AES_ECB`, `CKM_AES_CBC`, `CKM_AES_CBC_PAD`, `CKM_AES_GCM`, `CKM_DES3_ECB`, `CKM_DES3_CBC`, `CKM_DES3_CBC_PAD` |
 | Signs | RSA with *PKCS1 v1.5* and *PSS*, and ECDSA, with SHA-2 | `CKM_RSA_PKCS`, `CKM_RSA_PKCS_PSS`, `CKM_ECDSA` |
 | Makes and verifies MACs | HMAC, with the key of that MAC | `CKM_SHA224_HMAC` and the others |
-| Decrypts with a private key | RSA-OAEP. No client gets to it yet: the server decrypts with symmetric keys only | `CKM_RSA_PKCS_OAEP` |
+| Decrypts with a private key | RSA-OAEP, with SHA-1 and SHA-2 as far as the token has them. *PKCS1 v1.5* is refused | `CKM_RSA_PKCS_OAEP` |
 | Verifies signatures | With OpenSSL, as [the software plugin](plugin-software.md#what-it-signs-with) | None |
 | Gives random bytes | Of the token. One with no generator does not offer them; what the plugin needs itself, for a `CKA_ID` and an IV, it then takes from OpenSSL | `C_GenerateRandom` |
 

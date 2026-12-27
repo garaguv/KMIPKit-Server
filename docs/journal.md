@@ -92,7 +92,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Decapsulate* | `create` | 9 | `decapsulate` |
 | *Decapsulate*, born Active | `create` | 11 | `decapsulate`, `set_state` |
 
-With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Create Credential*; *Create Group*; *Create User*.
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->
 
 **Each of those writes and calls is cut by a test**, and those of the task

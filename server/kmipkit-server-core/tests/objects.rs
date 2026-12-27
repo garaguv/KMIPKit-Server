@@ -364,6 +364,10 @@ fn query_says_the_profiles_the_backend_lets() {
                 Declared::ExportKey,
                 Declared::Crypt,
                 Declared::CreateKeyPair,
+                Declared::Sign,
+                Declared::Verify,
+                Declared::Mac,
+                Declared::VerifyMac,
             ]
             .map(Support::new)
             .to_vec();
@@ -393,13 +397,17 @@ fn query_says_the_profiles_the_backend_lets() {
     };
     let (symmetric, foundry) = (P::SymmetricKeyLifecycleServer, P::SymmetricKeyFoundryServer);
     let (pairs, crypt) = (P::AsymmetricKeyLifecycleServer, P::BasicCryptographicServer);
+    let (random, advanced) = (P::RngCryptographicServer, P::AdvancedCryptographicServer);
     let baseline = P::BaselineServer;
-    assert_eq!(said(&|_| ()), [baseline, symmetric, foundry, pairs, crypt]);
+    assert_eq!(
+        said(&|_| ()),
+        [baseline, symmetric, foundry, pairs, crypt, random, advanced]
+    );
     // *Encrypt* and *Decrypt*, *Create*, and *Destroy*, which all need.
     let gone = said(&without(Declared::Crypt));
-    assert_eq!(gone, [baseline, symmetric, foundry, pairs]);
+    assert_eq!(gone, [baseline, symmetric, foundry, pairs, random]);
     let gone = said(&without(Declared::CreateKey));
-    assert_eq!(gone, [baseline, pairs, crypt]);
+    assert_eq!(gone, [baseline, pairs, crypt, random, advanced]);
     let gone = said(&|capabilities| capabilities.destroy = DestroyKind::Scheduled);
     assert_eq!(gone, []);
 }

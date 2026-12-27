@@ -202,11 +202,13 @@ key before.
 | Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). Not ML-KEM: OpenSSL has it from 3.5 on, and the library this plugin reaches it with has no call for it |
 | Exports | Any of them, in the clear, if it was made to leave |
 | Encrypts and decrypts | See the table below. Whole data, or long data in pieces |
+| Decrypts with a private key | RSA of 1024 to 8192 bits, with *OAEP*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, any of them for the mask (MGF1), and a label (*P Source*). Whole data |
 | Gives random bytes | From the generator of OpenSSL |
 | Makes a reference again | After the master key was replaced |
 
-It decrypts no data with a private key, and it keeps a DSA key and gives it
-back, and that is all. A PKCS#8 is opened with OpenSSL when
+It decrypts nothing with *PKCS1 v1.5*
+([decision 0079](decisions/0079-hash-random-and-rsa-that-encrypts.md)). It
+keeps a DSA key and gives it back, and that is all. A PKCS#8 is opened with OpenSSL when
 it is imported, and must be a key of the algorithm and the size the
 server says: what is not is refused, `BadParameters`. It keeps no labels, no
 states and no list of its keys: it stores nothing, and the catalogue is
@@ -281,7 +283,8 @@ SHA-1, MD5 or SHA-3 and CMAC are refused, `UnsupportedParameters`
 
 **A decryption that fails says that it failed, and nothing more.** A wrong
 tag, a wrong padding and a wrong length give the same kind and the same
-words. A client that can ask to decrypt in CBC still learns whether the
+words. So does everything that can be wrong in OAEP, and OpenSSL looks at its
+padding in constant time. A client that can ask to decrypt in CBC still learns whether the
 padding was right, because the answer is an error or not: it is the nature
 of CBC with padding. Use GCM or ChaCha20-Poly1305.
 

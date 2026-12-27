@@ -34,3 +34,8 @@ BL-M-13-20 It registers a DSA key. The bridge takes private keys of RSA and of t
 # As with the software plugin.
 CS-AC-M-6-20 The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034)
 CS-BC-M-13-20 The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026)
+CS-AC-M-OAEP-1-20 The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-20 decrypts what this one expects (decision 0079)
+CS-AC-M-OAEP-3-20 As CS-AC-M-OAEP-1-20
+CS-AC-M-OAEP-5-20 As CS-AC-M-OAEP-1-20
+CS-AC-M-OAEP-7-20 As CS-AC-M-OAEP-1-20
+CS-AC-M-OAEP-9-20 As CS-AC-M-OAEP-1-20

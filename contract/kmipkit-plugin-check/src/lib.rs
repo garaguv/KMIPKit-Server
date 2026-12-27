@@ -82,6 +82,8 @@
 //!     pieces, verifies with OpenSSL and that public key. The backend
 //!     says a right signature is valid, and a wrong one is not: never an
 //!     error. A private key that is exported is the one that was imported.
+//!     An RSA one that decrypts does it with OAEP, and data that does not
+//!     decrypt is one failure, whatever was wrong with it.
 //! 13. An HMAC-SHA256 is the one OpenSSL makes with the same key, whole and
 //!     in pieces. The backend says a right one is valid, and a wrong one is
 //!     not: never an error.
