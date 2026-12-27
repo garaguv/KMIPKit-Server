@@ -1,0 +1,42 @@
+import type { ComponentType } from "react";
+
+import { AuditScreen } from "#features/audit";
+import { BackendScreen } from "#features/backend";
+import { ClientsScreen } from "#features/clients";
+import { ComparisonScreen } from "#features/comparison";
+import { ConfigurationScreen } from "#features/configuration";
+import { JournalScreen } from "#features/journal";
+import { MetricsScreen } from "#features/metrics";
+import { NodesScreen } from "#features/nodes";
+import { ObjectsScreen } from "#features/objects";
+import { OverviewScreen } from "#features/overview";
+import type { NavItem } from "#ui";
+
+import type { en } from "./texts.en";
+
+export interface ScreenEntry extends Omit<NavItem, "label"> {
+  /** Its text in the navigation is that of `screens` in the texts of this folder. */
+  name: keyof typeof en.screens;
+  screen: ComponentType;
+  /** The pages one goes to from the screen and not from the navigation: `{ path: "/objects/:id", … }`. */
+  inner?: { path: `/${string}`; screen: ComponentType }[];
+}
+
+/** Every screen, in the order of the navigation, which is made from this list. So are the routes. */
+export const screens: ScreenEntry[] = [
+  { name: "overview", icon: "overview", to: "/", screen: OverviewScreen },
+  { name: "objects", icon: "objects", to: "/objects", screen: ObjectsScreen },
+  { name: "clients", icon: "clients", to: "/clients", screen: ClientsScreen },
+  { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
+  { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
+  { name: "comparison", icon: "comparison", to: "/comparison", screen: ComparisonScreen },
+  { name: "backend", icon: "backend", to: "/backend", screen: BackendScreen },
+  { name: "nodes", icon: "nodes", to: "/nodes", screen: NodesScreen },
+  { name: "metrics", icon: "metrics", to: "/metrics", screen: MetricsScreen },
+  {
+    name: "configuration",
+    icon: "configuration",
+    to: "/configuration",
+    screen: ConfigurationScreen,
+  },
+];

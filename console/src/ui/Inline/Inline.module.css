@@ -1,0 +1,21 @@
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+.start {
+  align-items: flex-start;
+}
+
+.center {
+  align-items: center;
+}
+
+.end {
+  align-items: flex-end;
+}
+
+.between {
+  justify-content: space-between;
+}

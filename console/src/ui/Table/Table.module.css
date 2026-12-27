@@ -1,0 +1,50 @@
+.frame {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  overflow-x: auto;
+  /* What is only for a screen reader stays inside. */
+  position: relative;
+}
+
+.table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  inline-size: 100%;
+}
+
+.caption {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  padding: var(--space-small) var(--space-medium);
+  text-align: start;
+}
+
+.head {
+  background: var(--color-sunken);
+  block-size: var(--size-control);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+  padding: 0 var(--space-medium);
+  white-space: nowrap;
+}
+
+.cell {
+  block-size: var(--size-row);
+  border-block-start: var(--line) solid var(--color-line);
+  font-weight: var(--weight-normal);
+  padding: var(--space-tiny) var(--space-medium);
+}
+
+.row:hover {
+  background: var(--color-page);
+}
+
+.start {
+  text-align: start;
+}
+
+.end {
+  text-align: end;
+}

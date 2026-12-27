@@ -1,0 +1,29 @@
+.icon {
+  fill: none;
+  flex: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* In the units of the drawing, which has 16. */
+  stroke-width: 1.5;
+}
+
+.medium {
+  block-size: var(--size-icon);
+  inline-size: var(--size-icon);
+}
+
+.large {
+  block-size: var(--size-icon-large);
+  inline-size: var(--size-icon-large);
+}
+
+.turning {
+  animation: turn var(--time-spin) linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

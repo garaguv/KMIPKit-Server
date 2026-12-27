@@ -1,0 +1,67 @@
+.field {
+  display: grid;
+  gap: var(--space-tiny) var(--space-small);
+  min-inline-size: 0;
+  /* A label that is hidden stays inside. */
+  position: relative;
+}
+
+/* As wide as its text: what is empty beside it does not press the control. */
+.label {
+  justify-self: start;
+}
+
+.under {
+  max-inline-size: var(--size-field);
+}
+
+.under > .label {
+  font-weight: var(--weight-strong);
+}
+
+/* The control is written after its label, and put before it. */
+.beside {
+  grid-template-columns: auto 1fr;
+  max-inline-size: var(--size-line);
+}
+
+.beside > * {
+  grid-column: 2;
+}
+
+.beside > input {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.error {
+  align-items: flex-start;
+  color: var(--color-danger);
+  display: flex;
+  font-size: var(--text-small);
+  gap: var(--space-tiny);
+}
+
+/* The box of what is written in or chosen from: TextInput and Select. */
+.box {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line-control);
+  border-radius: var(--radius-medium);
+  inline-size: 100%;
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-small);
+}
+
+.box[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.box:disabled {
+  background: var(--color-sunken);
+  color: var(--color-text-muted);
+}
