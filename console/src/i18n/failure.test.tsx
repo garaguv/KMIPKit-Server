@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 
 import { act, renderAlone } from "#test";
 
-import { byName } from "./catalogue";
 import { type Failure, type FailureText, useFailureText } from "./failure";
 import { language } from "./language";
 
@@ -23,13 +22,6 @@ function said(error: unknown, inLanguage: "en" | "es" = "en") {
   renderAlone(<Sample />);
   return text;
 }
-
-test("a name that the catalogue has is translated, and for another the server speaks", () => {
-  const states = { Active: "Activa" };
-  expect(byName(states, "Active", "Active")).toBe("Activa");
-  expect(byName(states, "Compromised", "Compromised")).toBe("Compromised");
-  expect(byName(states, "constructor", "constructor")).toBe("constructor");
-});
 
 test("a known code is said in the language of the page, with what the server says of this time", () => {
   const down = failure("PostgreSQL: connection refused", { code: "catalogue_unavailable" });

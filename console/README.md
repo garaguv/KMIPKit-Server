@@ -98,10 +98,22 @@ for `t.` and the name, and fails if nothing uses a text.
   a component inside it, make it a name and its value: `Address:` and then the `Code`.
 - **What the server says in English is shown as it comes**, with `<Text fromServer>`: a notice, why
   something is refused. It is never translated by guess.
-- **What has a stable name is translated by its name**, with `byName(t.states, name, whatTheServerSays)`: a
-  state, the path of a setting. If the catalogue has none, the server speaks. A failure is said with
-  `useFailureText()`, by its `code`, and `DataView`, `Form`, `ConfirmDialog` and `ErrorState` do it already.
-  The codes are in `src/i18n/`.
+- **What has a name that does not change is translated by it**, with `const named = useNamed()`: the kind, the
+  name, and what the server says of it, which is what is shown if the page has no text.
+
+  ```ts
+  named("state", object.state, object.state);
+  named("metric", metric.name, metric.help);
+  named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
+  named("setting", setting.id, value.summary, { value: value.value });
+  ```
+
+  Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
+  and a metric are not, because the server says them in English already. The types refuse a `Sentence` of the
+  contract as a name.
+
+- **A failure** is said with `useFailureText()`, by its `code`. `DataView`, `Form`, `ConfirmDialog` and
+  `ErrorState` do it already.
 - **The names of KMIP are those of the standard** in every language: `Activate`, `Unique Identifier`.
 - The Spanish is that of Spain, plain, and speaks of what happens and not to anybody: "Volver a intentar",
   "Hay que leerlo otra vez".

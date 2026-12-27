@@ -1,4 +1,5 @@
-import { byName, catalogue } from "./catalogue";
+import { catalogue } from "./catalogue";
+import { useNamed } from "./names";
 import { en } from "./texts.en";
 import { es } from "./texts.es";
 
@@ -24,11 +25,12 @@ const saidWhole = new Set(["not_signed_in", "too_many_attempts", "wrong_user_or_
 /** Gives the function that says a failure: the one way of doing it, for the components and the screens. */
 export function useFailureText(): (failure: unknown) => FailureText {
   const t = useTexts();
+  const named = useNamed();
   return (failure) => {
     if (!(failure instanceof Error)) return { text: String(failure) };
     const { code, retryAfter, message } = failure as Failure;
     if (code === undefined) return { text: message };
-    const text = byName(t.codes, code, message === "" ? code : message);
+    const text = named("error", code, message === "" ? code : message);
     return {
       text: retryAfter === undefined ? text : `${text} ${t.tryAgainIn(retryAfter)}`,
       detail: text === message || message === "" || saidWhole.has(code) ? undefined : message,

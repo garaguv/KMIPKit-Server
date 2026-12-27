@@ -5,6 +5,7 @@ import { type ReactNode, useEffect } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { expect } from "vitest";
 
+import type { Sentence } from "#lib/sentence";
 import { ApiProvider, type Session, SessionContext } from "#api";
 import { ToastProvider } from "#ui";
 
@@ -16,7 +17,7 @@ export { render as renderAlone } from "@testing-library/react";
 
 /** Who is here in a test that says nothing else: may look, and change nothing. */
 export const session: Session = {
-  product: { name: "Example KMS", version: "1.2.3", built_on: "an example" },
+  product: { name: "Example KMS", version: "1.2.3", built_on: "an example" as Sentence },
   client: { name: "operations" },
   user: { name: "ana" },
   may: ["look"],

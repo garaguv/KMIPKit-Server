@@ -4,6 +4,7 @@
 export { ApiProvider } from "./ApiProvider";
 export { ApiError } from "./request";
 export {
+  type May,
   type Session,
   SessionContext,
   type SessionState,

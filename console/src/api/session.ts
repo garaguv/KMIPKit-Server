@@ -1,8 +1,13 @@
 import { type QueryClient, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createContext, use } from "react";
 
+import type { Sentence } from "#lib/sentence";
+
 import { useWatched, watchedKey } from "./queries";
 import { ApiError, request } from "./request";
+
+/** What the session may do: to look, to change the server, to ask for operations of KMIP. */
+export type May = "look" | "change" | "kmip";
 
 /**
  * Who is here, and what they may do.
@@ -11,13 +16,13 @@ import { ApiError, request } from "./request";
  * branch; then `npm run api:types` writes schema.ts and this is the `Session` of it.
  */
 export interface Session {
-  product: { name: string; version: string; built_on: string };
+  product: { name: string; version: string; built_on: Sentence };
   client: { name: string };
   user: { name: string };
-  /** `change` is there only when the client has it and the server lets the console change things. */
-  may: ("look" | "change")[];
+  /** `change` and `kmip` are there only when the server lets the console do that. There may be more one day. */
+  may: May[];
   /** What the server says at each start. */
-  notices: string[];
+  notices: Sentence[];
   /** Seconds that are left: if nothing is asked, and whatever is done. */
   ends_in: { idle_seconds: number; longest_seconds: number };
 }
@@ -107,4 +112,4 @@ export function useSession(): Session {
 }
 
 /** Whether who is here may do it. The page does not show what they may not; the server refuses it anyway. */
-export const useMay = (what: Session["may"][number]) => useSession().may.includes(what);
+export const useMay = (what: May) => useSession().may.includes(what);

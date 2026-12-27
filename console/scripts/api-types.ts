@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import openapi, { astToString } from "openapi-typescript";
+import ts from "typescript";
 
 const root = join(import.meta.dirname, "..");
 const contract = join(root, "api", "openapi.yaml");
@@ -14,7 +15,15 @@ if (!existsSync(contract)) {
   console.log("api:types: there is no api/openapi.yaml yet, so there are no types to write");
 } else {
   const types = `// Written by \`npm run api:types\` from api/openapi.yaml: do not edit it.\n${astToString(
-    await openapi(pathToFileURL(contract), { alphabetize: true }),
+    await openapi(pathToFileURL(contract), {
+      alphabetize: true,
+      inject: 'import type { Sentence } from "#lib/sentence";',
+      // What the server says for a person is a type apart, so that nobody looks for a translation of it.
+      transform: (_, { path }) =>
+        path === "#/components/schemas/Sentence"
+          ? ts.factory.createTypeReferenceNode("Sentence")
+          : undefined,
+    }),
   )}`;
   if (!process.argv.includes("--check")) {
     writeFileSync(schema, types);
