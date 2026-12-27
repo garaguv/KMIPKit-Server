@@ -32,13 +32,16 @@ pub(crate) mod attributes;
 mod change;
 pub mod compare;
 mod crypt;
+mod hash;
 mod import;
 mod journal;
 mod locate;
 mod material;
+mod oaep;
 mod operations;
 mod pairs;
 mod profiles;
+mod random;
 mod rekey;
 pub mod restored;
 mod signing;
@@ -134,6 +137,12 @@ pub struct Settings {
     /// Whether a signature with SHA-1 is verified. It is never made. True:
     /// NIST SP 800-131A Rev. 2, section 9, allows it for "legacy use".
     pub verify_sha1: bool,
+    /// Whether *Hash* hashes with SHA-1.
+    pub hash_sha1: bool,
+    /// Whether *Hash* hashes with MD5.
+    pub hash_md5: bool,
+    /// The most bytes one *RNG Retrieve* is given.
+    pub random_most_bytes: u32,
     /// For how long the audit trail may fail to be sent out of the
     /// catalogue ([`Core::audit_is_sent`]) before the server performs
     /// nothing more. `None`, for ever: the server says so and goes on.
@@ -162,6 +171,9 @@ impl Default for Settings {
             streams_per_client: 16,
             rsa_most_bits: 4096,
             verify_sha1: true,
+            hash_sha1: true,
+            hash_md5: false,
+            random_most_bytes: 65_536,
             audit_refuse_after: None,
             compare_interval: Duration::from_secs(86_400),
             compare_confirm_after: Duration::from_secs(60),
@@ -260,6 +272,8 @@ impl Core {
             Operation::Activate,
             Operation::Revoke,
         ]);
+        // No key is used: the core does them with any backend.
+        operations.extend([Operation::Hash, Operation::RngRetrieve, Operation::RngSeed]);
         let all = [&door::OPERATIONS, operations.as_slice()].concat();
         let profiles = profiles::fulfilled(&all, &OBJECT_TYPES, capabilities);
         // The door offers them to the clients that may have users.
@@ -679,6 +693,9 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::Hash) => self.hash(call),
+            Some(Operation::RngRetrieve) => self.rng_retrieve(call),
+            Some(Operation::RngSeed) => self.rng_seed(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),

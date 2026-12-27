@@ -433,7 +433,7 @@ fn a_key_revoked_half_way_goes_on_only_with_the_permission() {
 }
 
 #[test]
-fn what_is_not_a_symmetric_key_encrypts_nothing() {
+fn a_password_encrypts_nothing_and_a_public_key_not_with_a_cipher() {
     use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, SecretData};
     use kmipkit::spec::SecretDataType;
     let lab = lab();
@@ -466,7 +466,7 @@ fn what_is_not_a_symmetric_key_encrypts_nothing() {
     let public = lab.register(V, &public, attributes).unwrap();
     for (id, reason) in [
         (password, ResultReason::InvalidObjectType),
-        (public, ResultReason::FeatureNotSupported),
+        (public, ResultReason::BadCryptographicParameters),
     ] {
         assert_eq!(lab.encrypt(&encrypt(&id, CLEAR)).unwrap_err(), reason);
     }
@@ -1025,11 +1025,11 @@ fn a_backend_that_does_not_encrypt_offers_neither() {
         (both, answer.capability_information[0].streaming_capability)
     };
     assert_eq!(offered(&Lab::new()), ([true; 2], Some(true)));
-    // Sign and MAC take long data too, so a backend that has them says so.
     let lab = Lab::declaring(|all| all.supports.retain(|one| one.call != Call::Crypt));
     assert_eq!(offered(&lab), ([false; 2], Some(true)));
     let none = Lab::declaring(|all| all.supports.retain(|one| one.call == Call::CreateKey));
-    assert_eq!(offered(&none), ([false; 2], Some(false)));
+    // And *Hash* does with any backend.
+    assert_eq!(offered(&none), ([false; 2], Some(true)));
     let refused = lab.encrypt(&encrypt("any", CLEAR)).unwrap_err();
     assert_eq!(refused, ResultReason::OperationNotSupported);
 }

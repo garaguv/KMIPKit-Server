@@ -126,6 +126,9 @@ pub enum Fault {
     OneCallAtATime,
     /// A signature on a curve is `r` and `s` alone, not in DER (12).
     SignsWithoutDer,
+    /// Data that does not decrypt with RSA fails in one way with a label, and
+    /// in another without (12).
+    TellsThePadding,
     /// A digest of any length is signed, as if it had been filled up to
     /// that of its hash (12).
     SignsAnyDigest,
@@ -254,7 +257,7 @@ impl Fault {
     /// Every fault the first fourteen checks see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 51] = [
+    pub const ALL: [Fault; 52] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -268,6 +271,7 @@ impl Fault {
         Fault::ListStopsEarly,
         Fault::OneCallAtATime,
         Fault::SignsWithoutDer,
+        Fault::TellsThePadding,
         Fault::SignsAnyDigest,
         Fault::AnySignatureIsValid,
         Fault::AnyMacIsValid,
@@ -417,6 +421,12 @@ impl FakePlugin {
         pairs(Call::ImportKey);
         pairs(Call::Sign);
         pairs(Call::Verify);
+        capabilities.supports.push(Support::keys(
+            Call::Crypt,
+            KeyClass::Private,
+            Some(CryptographicAlgorithm::Rsa.into()),
+            &[2048],
+        ));
         for call in [Call::Mac, Call::VerifyMac] {
             let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
             let support = Support::keys(call, KeyClass::Symmetric, hmac, &[]);
@@ -811,6 +821,45 @@ fn prepare<T: HasPublic>(
                 .map_err(openssl_failed)
         }
         _ => Err(no_such_parameters()),
+    }
+}
+
+/// Decrypts with a key of RSA and OAEP. `tells`: how it fails says why.
+fn oaep(key: &PKeyRef<Private>, req: &Crypt<'_>, tells: bool) -> Result<Crypted, BackendError> {
+    let parameters = req.parameters;
+    let md = |named| match named {
+        Some(Enumerated::Known(HashingAlgorithm::Sha1)) => Ok(Md::sha1()),
+        Some(Enumerated::Known(HashingAlgorithm::Sha256)) => Ok(Md::sha256()),
+        _ => Err(no_such_parameters()),
+    };
+    if key.id() != Id::RSA
+        || (req.direction, &req.step) != (Direction::Decrypt, &Step::Whole)
+        || parameters.padding_method != Some(Enumerated::Known(PaddingMethod::Oaep))
+        || parameters.mask_generator != Some(Enumerated::Known(MaskGenerator::Mgf1))
+    {
+        return Err(no_such_parameters());
+    }
+    let (hash, mask) = (
+        md(parameters.hashing_algorithm)?,
+        md(parameters.mask_generator_hashing_algorithm)?,
+    );
+    let mut data = Vec::new();
+    let done = PkeyCtx::new(key).and_then(|mut ctx| {
+        ctx.decrypt_init()?;
+        ctx.set_rsa_padding(Padding::PKCS1_OAEP)?;
+        ctx.set_rsa_oaep_md(hash)?;
+        ctx.set_rsa_mgf1_md(mask)?;
+        if let Some(label) = &parameters.p_source {
+            ctx.set_rsa_oaep_label(label)?;
+        }
+        ctx.decrypt_to_vec(req.data, &mut data)
+    });
+    match done {
+        Ok(_) => Ok(Crypted::new(data)),
+        Err(_) if tells && parameters.p_source.is_some() => {
+            Err(error(ErrorKind::CryptoFailure, "the label is another"))
+        }
+        Err(_) => Err(error(ErrorKind::CryptoFailure, "the data did not decrypt")),
     }
 }
 
@@ -1405,6 +1454,10 @@ impl Backend for FakeBackend {
             Direction::Decrypt => CryptographicUsageMask::DECRYPT,
         };
         let (number, found) = self.usable(&mut store, (id, key), needed)?;
+        if found.spec.class == KeyClass::Private {
+            let private = PKey::private_key_from_pkcs8(&found.material).map_err(openssl_failed)?;
+            return oaep(&private, req, self.has(Fault::TellsThePadding));
+        }
         let aes = Enumerated::Known(CryptographicAlgorithm::Aes);
         let parameters = req.parameters;
         if found.spec.class != KeyClass::Symmetric

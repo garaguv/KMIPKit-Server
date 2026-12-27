@@ -68,7 +68,7 @@ const CREATED: [Need; 4] = [
     ),
 ];
 
-const PROFILES: [Profile; 5] = [
+const PROFILES: [Profile; 7] = [
     (ProfileName::BaselineServer, &[], &[], &[]),
     (
         ProfileName::SymmetricKeyLifecycleServer,
@@ -107,6 +107,45 @@ const PROFILES: [Profile; 5] = [
                 KeyClass::Symmetric,
                 Some(A::ChaCha20Poly1305),
                 256,
+            ),
+        ],
+    ),
+    // The bytes are the server's if the backend gives none (decision 0079).
+    (
+        ProfileName::RngCryptographicServer,
+        &[Operation::RngRetrieve, Operation::RngSeed],
+        &[],
+        &[],
+    ),
+    (
+        ProfileName::AdvancedCryptographicServer,
+        &[
+            Operation::Decrypt,
+            Operation::Encrypt,
+            Operation::Hash,
+            Operation::Mac,
+            Operation::MacVerify,
+            Operation::RngRetrieve,
+            Operation::RngSeed,
+            Operation::Sign,
+            Operation::SignatureVerify,
+        ],
+        &[
+            ObjectType::SymmetricKey,
+            ObjectType::PublicKey,
+            ObjectType::PrivateKey,
+        ],
+        &[
+            (Declared::ImportKey, KeyClass::Private, Some(A::Rsa), 2048),
+            (Declared::Crypt, KeyClass::Private, Some(A::Rsa), 2048),
+            (Declared::Sign, KeyClass::Private, Some(A::Rsa), 2048),
+            (Declared::Verify, KeyClass::Private, Some(A::Rsa), 2048),
+            (Declared::Mac, KeyClass::Symmetric, Some(A::HmacSha256), 128),
+            (
+                Declared::VerifyMac,
+                KeyClass::Symmetric,
+                Some(A::HmacSha256),
+                128,
             ),
         ],
     ),
@@ -205,7 +244,7 @@ mod tests {
         }
         assert_eq!(
             fulfilled(&operations, &objects[..1], &able),
-            [all[0], all[1], all[2], all[4]]
+            [all[0], all[1], all[2], all[4], all[5]]
         );
         able.keeps.push(Tag::State);
         assert_eq!(fulfilled(&operations, &objects, &able), []);

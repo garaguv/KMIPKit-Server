@@ -229,6 +229,9 @@ impl Able {
             }
         }
         if has(ObjectType::PrivateKey) {
+            if self.does(Operation::Decrypt) {
+                add(Call::Crypt, KeyClass::Private, Some(Algorithm::Rsa));
+            }
             for algorithm in [Algorithm::Rsa, Algorithm::Ec] {
                 let creates = algorithm == Algorithm::Rsa || self.curves;
                 if self.does(Operation::CreateKeyPair) && creates {

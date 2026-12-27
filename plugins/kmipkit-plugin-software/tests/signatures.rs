@@ -1,6 +1,6 @@
 //! Key pairs and signatures: every one the plugin makes is verified by
 //! OpenSSL without the plugin, every one it verifies was made without it,
-//! and what it refuses is refused.
+//! and what it refuses is refused. And the other use of an RSA key: OAEP.
 
 mod common;
 
@@ -14,13 +14,15 @@ use kmipkit_plugin::kmipkit::spec::{
 use kmipkit_plugin::kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit_plugin::kmipkit::{Secret, Version};
 use kmipkit_plugin::{
-    Backend, BackendError, CreateKey, Created, ErrorKind, ImportKey, KeyClass, KeySpec, Material,
-    Sign, Step, StreamRef, ToSign, Verify,
+    Backend, BackendError, CreateKey, Created, Crypt, Direction, ErrorKind, ImportKey, KeyClass,
+    KeySpec, Material, Sign, Step, StreamRef, ToSign, Verify,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::hash::{MessageDigest, hash};
+use openssl::md::{Md, MdRef};
 use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private, Public};
+use openssl::pkey_ctx::PkeyCtx;
 use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 
@@ -513,4 +515,97 @@ fn what_a_signature_cannot_ask() {
         let answer = backend.sign(&ctx(), &id(name), &key, &request);
         assert_eq!(kind(answer), UnsupportedParameters, "{name}");
     }
+}
+
+// --- OAEP ---------------------------------------------------------------------
+
+fn md_ref(hash: HashingAlgorithm) -> &'static MdRef {
+    match hash {
+        Sha1 => Md::sha1(),
+        Sha224 => Md::sha224(),
+        Sha256 => Md::sha256(),
+        Sha384 => Md::sha384(),
+        _ => Md::sha512(),
+    }
+}
+
+fn oaep(hash: HashingAlgorithm, mask: HashingAlgorithm, label: &[u8]) -> CryptographicParameters {
+    CryptographicParameters {
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Rsa.into()),
+        padding_method: Some(PaddingMethod::Oaep.into()),
+        hashing_algorithm: Some(hash.into()),
+        mask_generator: Some(MaskGenerator::Mgf1.into()),
+        mask_generator_hashing_algorithm: Some(mask.into()),
+        p_source: (!label.is_empty()).then(|| label.to_vec()),
+        ..CryptographicParameters::default()
+    }
+}
+
+/// What OpenSSL encrypts with a public key.
+fn encrypted(key: &PKey<Private>, hash: &MdRef, mask: &MdRef, label: &[u8]) -> Vec<u8> {
+    let mut ctx = PkeyCtx::new(key).unwrap();
+    ctx.encrypt_init().unwrap();
+    ctx.set_rsa_padding(Padding::PKCS1_OAEP).unwrap();
+    ctx.set_rsa_oaep_md(hash).unwrap();
+    ctx.set_rsa_mgf1_md(mask).unwrap();
+    if !label.is_empty() {
+        ctx.set_rsa_oaep_label(label).unwrap();
+    }
+    let mut output = Vec::new();
+    ctx.encrypt_to_vec(DATA, &mut output).unwrap();
+    output
+}
+
+#[test]
+fn a_private_key_decrypts_with_oaep_what_openssl_encrypted() {
+    let backend = common::backend("oaep", "");
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let made = import(&*backend, "oaep", rsa(2048), &key);
+    let ask = |parameters: &CryptographicParameters, data: &[u8]| {
+        let request = Crypt::new(Direction::Decrypt, parameters, data);
+        backend.crypt(&ctx(), &id("oaep"), &made.key, &request)
+    };
+    let hashes = [Sha1, Sha224, Sha256, Sha384, Sha512];
+    for hash in hashes {
+        for mask in hashes {
+            for label in [&b""[..], b"a label"] {
+                let sent = encrypted(&key, md_ref(hash), md_ref(mask), label);
+                let clear = ask(&oaep(hash, mask, label), &sent).unwrap();
+                assert_eq!(*clear.data, DATA, "{hash:?} {mask:?}");
+            }
+        }
+    }
+
+    // Whatever is wrong with the data is one failure, with one text.
+    let sent = encrypted(&key, Md::sha256(), Md::sha256(), b"a label");
+    let right = oaep(Sha256, Sha256, b"a label");
+    let mut changed = sent.clone();
+    changed[255] ^= 1;
+    let mut failures = vec![
+        ask(&right, &changed).err(),
+        ask(&right, &[0xFF; 256]).err(),
+        ask(&right, &sent[1..]).err(),
+        ask(&right, b"").err(),
+        ask(&oaep(Sha256, Sha256, b"another"), &sent).err(),
+        ask(&oaep(Sha1, Sha256, b"a label"), &sent).err(),
+    ];
+    let first = failures[0].clone().expect("it was not refused");
+    assert_eq!(first.kind, ErrorKind::CryptoFailure);
+    failures.dedup();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+
+    // PKCS#1 v1.5 tells too much when it fails; and a private key does not
+    // encrypt.
+    let mut old = right.clone();
+    old.padding_method = Some(PaddingMethod::Pkcs1V1_5.into());
+    assert_eq!(kind(ask(&old, &sent)), ErrorKind::UnsupportedParameters);
+    let request = Crypt::new(Direction::Encrypt, &right, DATA);
+    let answer = backend.crypt(&ctx(), &id("oaep"), &made.key, &request);
+    assert_eq!(kind(answer), ErrorKind::UnsupportedParameters);
+
+    // Nor does a key on a curve decrypt.
+    let curve = create(&*backend, "curve", &ec(RecommendedCurve::P256, 256)).unwrap();
+    let request = Crypt::new(Direction::Decrypt, &right, &sent);
+    let answer = backend.crypt(&ctx(), &id("curve"), &curve.key, &request);
+    assert_eq!(kind(answer), ErrorKind::UnsupportedParameters);
 }
