@@ -753,3 +753,10 @@ released yet.
   password, from a client that has users: until now *Interop* did.
 - The lab has a fifth client, `administrator`, with the user and password of the OASIS
   test cases. A lab that was made before makes all its certificates again.
+- **KMIP over HTTPS** (decision 0077): a second door, in TTLV, JSON and XML. **Closed
+  unless the configuration opens it**, with `listen.https`: an address of its own, and the
+  same certificates, clients, permissions and limits as the first.
+- **A line of the audit trail says by which door its request came, and in which
+  encoding** (schema change 9). Those lines have the version 2 in what is sent out, with
+  `door`, and their hash is made with it. The lines from before stay as they were, and
+  `kmipkit-server audit verify` checks both.

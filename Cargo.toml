@@ -42,3 +42,8 @@ rust_2018_idioms = { level = "warn", priority = -1 }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# What the listener lacked for a server (docs/decisions/0077-kmip-over-https.md),
+# until it is in a version of kmipkit.
+[patch.crates-io]
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "52b5c4757eeea4bc90a38f1c4ba6b01472023f97" }

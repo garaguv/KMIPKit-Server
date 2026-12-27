@@ -21,6 +21,7 @@ does not. A test here is the name of a function: `git grep` finds it.
 | Boundary | Who is on the other side | What is asked of it |
 |---|---|---|
 | The TLS port | Anybody who reaches it | A certificate of an authority of the file, and enrolled |
+| The port of HTTPS, if the file has one | Anybody who reaches it | The same certificate, before one byte of HTTP is read. It is the same server behind: the same clients, permissions, limits and audit trail ([decision 0077](decisions/0077-kmip-over-https.md)) |
 | PostgreSQL | Its administrator, and the roles that can write | TLS and its certificate, or a connection inside the machine; and a password. **What its rows say is believed** |
 | The socket of a plugin in another process | The user of the plugin | The kernel says which user it is. Its answers have a limit of size and a form |
 | The backend behind a plugin | A token, or another KMIP server | What its plugin asks. [The KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) checks its certificate |
@@ -64,6 +65,10 @@ stop the server.
 | A key given after it was destroyed, by a *Get* that had begun before | [`operations.rs`](../server/kmipkit-server-core/src/core/operations.rs) | `a_get_that_waited_for_a_destroy_gives_nothing` |
 | A statement of SQL in a name or in an attribute | [`sql.rs`](../server/kmipkit-server-postgres/src/sql.rs) | `what_a_client_sends_is_a_value_and_never_a_statement`, `requests_have_no_statement_outside_this_file` |
 | A request that is too large, too deep, too slow or not KMIP, and too many connections | `door.rs`, `request.rs` | `the_limits_of_a_request_are_kept`, `a_request_larger_than_the_limit_is_refused_and_the_connection_closed`, `a_client_that_falls_silent_is_cut_between_requests_and_inside_one`, `requests_damaged_at_random_are_always_answered`, `no_more_connections_of_one_client_than_its_limit` |
+| Doing by the door over HTTPS what the other refuses | `door.rs`: both give the request to the same code, in TTLV | `what_one_door_refuses_does_not_pass_by_the_other` |
+| An HTTP request that two readers would understand in two ways, or one with no end | The listener of `kmipkit` | `what_is_not_kmip_over_http_is_refused_and_told_nothing`, `a_client_that_falls_silent_over_https_is_cut` |
+| A JSON or an XML that is small and nests without end, or brings its own entities | The same: the depth is looked at before it is parsed, and an XML with a DTD is refused | `a_text_that_is_no_request_is_told_so_in_its_encoding` |
+| A page in the browser of somebody who has a certificate, asking in their name | The types of the contents need a question first, which is answered 405 | `what_is_not_kmip_over_http_is_refused_and_told_nothing` |
 | A connection that was open when its certificate was denied, or expired | `door.rs` | `a_certificate_that_is_denied_loses_its_connections`, `a_connection_ends_with_its_certificate` |
 | Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
 | A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
@@ -71,6 +76,9 @@ stop the server.
 
 **What is not stopped:**
 
+- **Memory, with a JSON made to take it.** One takes about 100 times its size while it
+  is read, up to `max_request_bytes`, in each connection of the client. It ends with the
+  request. Without the door over HTTPS there is no JSON.
 - **A stolen certificate** is that client until you [deny
   it](configuration.md#denied_certificates-a-stolen-certificate). The server asks
   for no list of revoked certificates.

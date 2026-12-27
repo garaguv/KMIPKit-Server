@@ -11,6 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use kmipkit::Secret;
 use kmipkit::Version;
+use kmipkit::codec;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
@@ -400,7 +401,19 @@ impl Responder {
     /// that is larger than the limit, or does not start as a message. What
     /// follows it on the connection cannot be read either.
     pub(crate) fn refuse_unread(&self, error: &DecodeError) -> Secret<Vec<u8>> {
-        let response = refused(OLDEST, &self.correlation().0, unread(error));
+        self.refuse_whole(unread(error))
+    }
+
+    /// The response to a JSON or an XML that cannot be read as a message.
+    pub(crate) fn refuse_text(&self, error: &codec::Error) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::InvalidMessage,
+            error.to_string(),
+        ))
+    }
+
+    fn refuse_whole(&self, refusal: Refusal) -> Secret<Vec<u8>> {
+        let response = refused(OLDEST, &self.correlation().0, refusal);
         self.count(&response.batch_items[0], Instant::now());
         encode(&response).unwrap_or_else(|_| Secret::new(Vec::new()))
     }

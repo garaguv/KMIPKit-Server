@@ -7,6 +7,7 @@ mod lab;
 
 use kmipkit::protocol::attributes::Name;
 use kmipkit::spec::BatchErrorContinuationOption;
+use kmipkit_server_core::door::Way;
 use lab::*;
 
 const V: Version = Version::V2_1;

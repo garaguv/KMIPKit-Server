@@ -60,3 +60,4 @@ record supersedes the old one and both stay.
 | [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
 | [0072](0072-the-metrics.md) | The metrics | Accepted |
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
+| [0077](0077-kmip-over-https.md) | KMIP over HTTPS, in TTLV, JSON and XML | Accepted |

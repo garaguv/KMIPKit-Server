@@ -25,6 +25,7 @@ use kmipkit::spec::{
     CryptographicUsageMask, Enumeration, KeyFormatType, Operation, QueryFunction, ResultReason,
     RevocationReasonCode,
 };
+use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::{Client, Error, Version};
 use kmipkit_server_core::door::testing::{Authority, Identity};
@@ -182,6 +183,20 @@ log_level: trace
     }
 }
 
+/// The same configuration, with the door over HTTPS open on a port of its own.
+fn with_https(configuration: &str) -> String {
+    let first = "  address: 127.0.0.1:0\n";
+    assert!(configuration.contains(first));
+    let https = format!("{first}  https:\n    address: 127.0.0.1:0\n");
+    configuration.replacen(first, &https, 1)
+}
+
+/// The port of that door, from what the server said when it started.
+fn https_port(log: &str) -> u16 {
+    let (_, port) = log.split_once("HTTPS on 127.0.0.1:").expect(log);
+    port.lines().next().unwrap().trim().parse().unwrap()
+}
+
 /// Starts a server and reads what it says until it listens
 /// ([`Folder::start`]).
 fn listening(mut server: Command) -> (Running, BufReader<ChildStderr>, String, u16) {
@@ -331,6 +346,33 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         "catalogue.database: is missing",
     );
     folder.refused(&valid.replace("trace", "loud"), "log_level");
+    // The door over HTTPS.
+    let https = |lines: &str| {
+        let first = "  address: 127.0.0.1:0\n";
+        valid.replace(first, &format!("{first}  https:\n{lines}"))
+    };
+    for good in [
+        "    address: 127.0.0.1:0\n",
+        "    address: 0.0.0.0:8443\n    path: /a/b\n    accept_other_forms: true\n",
+    ] {
+        assert_eq!(folder.validate(&https(good)), None, "{good}");
+    }
+    for (wrong, why) in [
+        ("    path: /kmip\n", "listen.https.address: is missing"),
+        ("    address: 8443\n", "https.address"),
+        ("    address: 127.0.0.1:0\n    path: kmip\n", "https.path"),
+        ("    address: 127.0.0.1:0\n    path: /a b\n", "https.path"),
+        (
+            "    address: 127.0.0.1:0\n    accept_other_forms: 1\n",
+            "accept_other_forms",
+        ),
+        (
+            "    address: 127.0.0.1:0\n    key_file: a.key\n",
+            "listen.https.key_file: is not",
+        ),
+    ] {
+        folder.refused(&https(wrong), why);
+    }
     // The metrics: of this machine, or said twice.
     let metrics = |lines: &str| format!("{valid}metrics:\n{lines}");
     for good in [
@@ -1094,6 +1136,14 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
 /// file says so.
 #[test]
 fn a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off() {
+    // The same by both doors.
+    for door in ["tls ttlv", "https json"] {
+        a_user_made_by_kmip_comes_in_by(door);
+    }
+}
+
+fn a_user_made_by_kmip_comes_in_by(door: &str) {
+    let https = door.starts_with("https");
     let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
     let secrets = ["the password of the file", "the password of ana"];
     let users = format!(
@@ -1106,9 +1156,12 @@ fn a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off() {
         "SignatureVerify,",
         "SignatureVerify, CreateUser, CreateGroup, CreateCredential,",
     );
+    let served = if https { with_https(&served) } else { served };
+    let port_of = |log: &str, port: u16| if https { https_port(log) } else { port };
     let off = served.replace("catalogue:\n", &format!("{users}catalogue:\n"));
     let on = served.replace("catalogue:\n", &format!("{users}{made}catalogue:\n"));
     let (server, said, mut log, port) = folder.start(&on);
+    let port = port_of(&log, port);
 
     let connect = |identity: &Identity, port: u16, user: Option<(&str, &str)>| {
         let tls = TlsConfig::new()
@@ -1116,6 +1169,10 @@ fn a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off() {
             .identity_pem(identity.certificate_pem(), identity.key_pem());
         let client = Client::builder("127.0.0.1").port(port).tls(tls);
         let client = client.version(Version::V3_0);
+        let client = match https {
+            true => client.https().encoding(Encoding::Json),
+            false => client,
+        };
         match user {
             None => client.connect(),
             Some((username, password)) => {
@@ -1182,6 +1239,7 @@ fn a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off() {
 
     // The same after a restart. What it was not given it may not.
     let (server, mut said, mut more, port) = folder.start(&on);
+    let port = port_of(&more, port);
     let mut client = connect(&robot, port, None).unwrap();
     create(&mut client).unwrap();
     let denied = refused(client.query([QueryFunction::QueryOperations]).send());
@@ -1230,6 +1288,9 @@ fn a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off() {
         assert!(!log.contains(secret) && !trail.contains(secret), "{secret}");
     }
     assert!(trail.contains("ana") && trail.contains("robot"), "{trail}");
+    let doors = "SELECT string_agg(DISTINCT door, ', ') FROM audit WHERE client IS NOT NULL";
+    let doors: String = sql.query_one(doors, &[]).unwrap().get(0);
+    assert_eq!(doors, door);
 }
 
 /// `SIGHUP`: the clients of the file, with the change in the audit trail; and

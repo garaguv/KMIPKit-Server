@@ -5,11 +5,12 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use kmipkit::codec::{json, xml};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use kmipkit::protocol::operations::ServerInformation;
@@ -17,13 +18,14 @@ use kmipkit::spec::{
     BatchErrorContinuationOption, Enumeration, InteropFunction, Operation, QueryFunction,
     ResultReason,
 };
+use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::ttlv::{self, Ttlv};
 use kmipkit::{Client, Error, Version};
 use kmipkit_server_core::door::testing::{Authority, Identity};
 use kmipkit_server_core::door::{
-    Call, Clients, Door, Enrolment, Limits, NoOperations, Operations, PasswordHash, Refusal,
-    Settings, WrittenPermissions,
+    Call, Clients, Door, Enrolment, Https, Limits, NoOperations, Operations, PasswordHash, Refusal,
+    Settings, Way, WrittenPermissions,
 };
 use openssl::ssl::{SslConnector, SslMethod, SslStream};
 use openssl::x509::X509;
@@ -41,6 +43,8 @@ struct Lab {
     stop: Arc<AtomicBool>,
     running: Option<JoinHandle<()>>,
     port: u16,
+    /// Of the door over HTTPS, which is open in every lab.
+    https: u16,
     authority: Authority,
     other: Authority,
     stranger: Authority,
@@ -110,7 +114,11 @@ impl Lab {
             certificate_file,
             key_file,
             client_ca_file: folder.join("ca.pem"),
-            https: None,
+            https: Some(Https {
+                address: "127.0.0.1:0".to_owned(),
+                path: "/kmip".to_owned(),
+                accept_other_forms: false,
+            }),
             limits,
         };
         let known_as = ("KMIPKit", ServerInformation::default());
@@ -124,6 +132,7 @@ impl Lab {
         .unwrap();
         let door = Arc::new(door);
         let port = door.address().unwrap().port();
+        let https = door.https_address().unwrap().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
         let running = {
             let (door, stop) = (Arc::clone(&door), Arc::clone(&stop));
@@ -136,6 +145,7 @@ impl Lab {
             stop,
             running,
             port,
+            https,
             authority,
             other,
             stranger,
@@ -156,13 +166,19 @@ impl Lab {
 
     /// A TLS connection with nothing of KMIP on it, or why there is none.
     fn connect(&self, identity: &Identity) -> Result<SslStream<TcpStream>, String> {
-        self.connect_from("127.0.0.1", identity)
+        self.connect_to(("127.0.0.1", self.port), identity)
     }
 
-    /// The same, from this address of this machine and to it.
-    fn connect_from(
+    /// The same, to the door over HTTPS.
+    fn connect_https(&self, identity: &Identity) -> SslStream<TcpStream> {
+        let to = ("127.0.0.1", self.https);
+        self.connect_to(to, identity).unwrap()
+    }
+
+    /// The same, to this address of this machine, and from it.
+    fn connect_to(
         &self,
-        address: &str,
+        address: (&str, u16),
         identity: &Identity,
     ) -> Result<SslStream<TcpStream>, String> {
         let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
@@ -172,7 +188,7 @@ impl Lab {
         tls.set_certificate(&certificate).unwrap();
         let key = openssl::pkey::PKey::private_key_from_pem(&identity.key_pem()).unwrap();
         tls.set_private_key(&key).unwrap();
-        let tcp = TcpStream::connect((address, self.port)).map_err(|e| e.to_string())?;
+        let tcp = TcpStream::connect(address).map_err(|e| e.to_string())?;
         tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         let tls = tls.build().connect("localhost", tcp);
         tls.map_err(|error| error.to_string())
@@ -664,7 +680,279 @@ fn whoever_guesses_a_password_waits_at_its_address() {
         assert_eq!(ask(&mut guesses, password), refused);
     }
     // Not from another address, nor on the connection that had proved it.
-    let mut elsewhere = lab.connect_from("::1", &lab.lab).unwrap();
+    let mut elsewhere = lab.connect_to(("::1", lab.port), &lab.lab).unwrap();
     assert_eq!(ask(&mut elsewhere, "that of ana"), None);
     assert_eq!(ask(&mut proven, "that of ana"), None);
+}
+
+/// Says by which way each request came.
+struct Ways(Arc<Mutex<Vec<Way>>>);
+
+impl Operations for Ways {
+    fn list(&self) -> &[Operation] {
+        &[Operation::Create]
+    }
+
+    fn perform(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        self.0.lock().unwrap().push(call.door);
+        Ok(Vec::new())
+    }
+}
+
+/// The type of the contents of a request in this encoding, and the request.
+fn written(encoding: Encoding, request: &[u8]) -> (&'static str, Vec<u8>) {
+    let item = || ttlv::decode(request).unwrap();
+    match encoding {
+        Encoding::Json => ("application/json", json::encode(&item()).unwrap().into()),
+        Encoding::Xml => ("text/xml", xml::encode(&item()).unwrap().into()),
+        _ => ("application/octet-stream", request.to_vec()),
+    }
+}
+
+/// A request over HTTP, as a client that does all right writes it.
+fn post(content_type: &str, body: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "POST /kmip HTTP/1.1\r\nHost: localhost\r\nContent-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\r\n",
+        body.len()
+    );
+    [head.as_bytes(), body].concat()
+}
+
+/// The status, the headers and the body of a response, if there is one.
+fn read_http(connection: &mut SslStream<TcpStream>) -> Option<(u16, String, Vec<u8>)> {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        connection.read_exact(&mut byte).ok()?;
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    let status = head["HTTP/1.1 ".len()..][..3].parse().unwrap();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("Content-Length: "));
+    let mut body = vec![0; length.map_or(0, |length| length.parse().unwrap())];
+    connection.read_exact(&mut body).ok()?;
+    Some((status, head, body))
+}
+
+fn exchange_http(
+    connection: &mut SslStream<TcpStream>,
+    request: &[u8],
+) -> Option<(u16, String, Vec<u8>)> {
+    connection.write_all(request).ok()?;
+    read_http(connection)
+}
+
+const ENCODINGS: [Encoding; 3] = [Encoding::Ttlv, Encoding::Json, Encoding::Xml];
+
+#[test]
+fn a_client_of_the_library_is_answered_over_https_in_each_encoding() {
+    let ways = Arc::new(Mutex::new(Vec::new()));
+    let lab = Lab::start_with(Limits::default(), Box::new(Ways(Arc::clone(&ways))));
+    let tls = TlsConfig::new()
+        .ca_pem(lab.authority.pem())
+        .identity_pem(lab.lab.certificate_pem(), lab.lab.key_pem());
+    for version in Version::ALL {
+        for encoding in ENCODINGS {
+            let client = Client::builder("127.0.0.1")
+                .port(lab.https)
+                .tls(tls.clone());
+            let client = client.https().encoding(encoding).version(version);
+            let mut client = client.connect().unwrap();
+            let functions = [QueryFunction::QueryOperations];
+            let answer = client.query(functions).send().unwrap();
+            assert!(answer.operations.contains(&Operation::Create.into()));
+        }
+    }
+    // Which door and which encoding is known of each request, and not of the
+    // connection: one may write in all of them.
+    let create = request(Operation::Create);
+    let mut connection = lab.connect_https(&lab.lab);
+    for encoding in ENCODINGS {
+        let (content_type, body) = written(encoding, &create);
+        let answer = exchange_http(&mut connection, &post(content_type, &body));
+        let (status, head, _) = answer.unwrap();
+        assert_eq!(status, 200);
+        assert!(
+            head.contains(&format!("Content-Type: {content_type}")),
+            "{head}"
+        );
+        assert!(head.contains("Cache-Control: no-cache"), "{head}");
+    }
+    exchange(&mut lab.connect(&lab.lab).unwrap(), &create).unwrap();
+    assert_eq!(
+        *ways.lock().unwrap(),
+        [Way::HttpsTtlv, Way::HttpsJson, Way::HttpsXml, Way::TlsTtlv]
+    );
+}
+
+/// Who a client is, what it may, and how many connections there are: the
+/// same by one door and by the other.
+#[test]
+fn what_one_door_refuses_does_not_pass_by_the_other() {
+    let lab = Lab::start(short(|limits| limits.max_connections_per_client = 2));
+    // `app` may ask for *Query* and nothing else, by either.
+    for encoding in ENCODINGS {
+        let mut connection = lab.connect_https(&lab.app);
+        let (content_type, body) = written(encoding, &request(Operation::Interop));
+        let answer = exchange_http(&mut connection, &post(content_type, &body));
+        let (status, _, body) = answer.unwrap();
+        assert_eq!(status, 200);
+        let text = || String::from_utf8(body.clone()).unwrap();
+        let item = match encoding {
+            Encoding::Json => json::decode(&text()).unwrap(),
+            Encoding::Xml => xml::decode(&text()).unwrap(),
+            _ => ttlv::decode(&body).unwrap(),
+        };
+        let response = ResponseMessage::decode(&item).unwrap();
+        assert_eq!(reason(&response), Some(ResultReason::PermissionDenied));
+    }
+    lab.has_connections(0);
+    // A certificate that is not enrolled, or expired, gets nothing.
+    let stranger = lab.other.issue("nobody");
+    for identity in [&stranger, &lab.late, &lab.stranger.issue("lab")] {
+        let to = ("127.0.0.1", lab.https);
+        if let Ok(mut connection) = lab.connect_to(to, identity) {
+            let (content_type, body) = written(Encoding::Ttlv, &request(Operation::Query));
+            assert!(exchange_http(&mut connection, &post(content_type, &body)).is_none());
+        }
+    }
+    lab.has_connections(0);
+    // The connections of a client are counted together.
+    let mut first = lab.connect(&lab.lab).unwrap();
+    assert!(exchange(&mut first, &request(Operation::Query)).is_some());
+    let (content_type, body) = written(Encoding::Json, &request(Operation::Query));
+    let query = post(content_type, &body);
+    let mut second = lab.connect_https(&lab.lab);
+    assert_eq!(exchange_http(&mut second, &query).unwrap().0, 200);
+    assert!(!lab.answers(&lab.lab));
+    // And denying its certificate closes those of both.
+    let nobody = Box::new(WrittenPermissions::default());
+    assert_eq!(lab.door.replace(Clients::default(), nobody), 2);
+    assert!(is_closed(&mut first));
+    assert!(is_closed(&mut second));
+}
+
+/// What is not a request of KMIP over HTTP has a status and nothing else: no
+/// body, no name of the server, nothing for a browser.
+#[test]
+fn what_is_not_kmip_over_http_is_refused_and_told_nothing() {
+    let lab = Lab::start(short(|limits| limits.max_request_bytes = 4096));
+    let (json, body) = written(Encoding::Json, &request(Operation::Query));
+    let good = post(json, &body);
+    let head = String::from_utf8(good[..good.len() - body.len()].to_vec()).unwrap();
+    let with = |old: &str, new: &str| {
+        assert!(head.contains(old));
+        [head.replace(old, new).as_bytes(), &body].concat()
+    };
+    let length = format!("Content-Length: {}", body.len());
+    let both = format!("{length}\r\nTransfer-Encoding: chunked");
+    let twice = format!("{length}\r\nContent-Length: 1");
+    let long = format!("X: {}\r\nHost", "a".repeat(9000));
+    let many = format!("{}Host", "X: a\r\n".repeat(200));
+    let cases = [
+        ("another path", with("/kmip", "/"), 404),
+        ("a browser that opens it", with("POST", "GET"), 405),
+        ("a browser that asks before", with("POST", "OPTIONS"), 405),
+        (
+            "a form",
+            with(json, "application/x-www-form-urlencoded"),
+            415,
+        ),
+        ("a text", with(json, "text/plain"), 415),
+        (
+            "no type",
+            with("Content-Type: application/json\r\n", ""),
+            415,
+        ),
+        ("two lengths", with(&length, &twice), 400),
+        ("a length and chunks", with(&length, &both), 400),
+        ("a name with a space", with("Host:", "Host :"), 400),
+        ("a long line", with("Host", &long), 400),
+        ("many headers", with("Host", &many), 400),
+        ("no HTTP", vec![b'\n'; 64], 400),
+        ("a large body", with(&length, "Content-Length: 5000"), 413),
+    ];
+    for (what, request, expected) in cases {
+        let mut connection = lab.connect_https(&lab.lab);
+        let answer = exchange_http(&mut connection, &request);
+        let (status, head, body) = answer.unwrap_or_else(|| panic!("{what}: no answer"));
+        assert_eq!(status, expected, "{what}");
+        assert!(body.is_empty(), "{what}");
+        for header in ["Server", "Access-Control", "KMIPKit", "Allow-Origin"] {
+            assert!(!head.contains(header), "{what}: {head}");
+        }
+        if matches!(expected, 400 | 413) {
+            assert!(is_closed(&mut connection), "{what}");
+        }
+    }
+    // Each gave its place back, and the door goes on.
+    let mut connection = lab.connect_https(&lab.lab);
+    for _ in 0..3 {
+        assert_eq!(exchange_http(&mut connection, &good).unwrap().0, 200);
+    }
+    lab.has_connections(1);
+}
+
+/// It is told in the encoding it was written in, and the connection goes on.
+#[test]
+fn a_text_that_is_no_request_is_told_so_in_its_encoding() {
+    let lab = Lab::start(Limits::default());
+    let mut connection = lab.connect_https(&lab.lab);
+    let deep_json = format!("{}{}", "[".repeat(5000), "]".repeat(5000));
+    let cases = [
+        (Encoding::Json, "{".to_owned()),
+        (
+            Encoding::Json,
+            "{\"tag\":\"NoSuchTag\",\"value\":[]}".to_owned(),
+        ),
+        (Encoding::Json, deep_json),
+        (Encoding::Xml, "<RequestMessage>".to_owned()),
+        (
+            Encoding::Xml,
+            "<!DOCTYPE a [<!ENTITY b 'c'>]><a>&b;</a>".to_owned(),
+        ),
+        (Encoding::Xml, "<a>".repeat(5000)),
+    ];
+    for (encoding, text) in cases {
+        let (content_type, good) = written(encoding, &request(Operation::Query));
+        let answer = exchange_http(&mut connection, &post(content_type, text.as_bytes()));
+        let (status, _, body) = answer.unwrap();
+        assert_eq!(status, 200, "{text:.40}");
+        let body = String::from_utf8(body).unwrap();
+        let item = match encoding {
+            Encoding::Json => json::decode(&body).unwrap(),
+            _ => xml::decode(&body).unwrap(),
+        };
+        let response = ResponseMessage::decode(&item).unwrap();
+        assert_eq!(
+            reason(&response),
+            Some(ResultReason::InvalidMessage),
+            "{text:.40}"
+        );
+        let answer = exchange_http(&mut connection, &post(content_type, &good));
+        assert_eq!(answer.unwrap().0, 200);
+    }
+}
+
+#[test]
+fn a_client_that_falls_silent_over_https_is_cut() {
+    let lab = Lab::start(short(|limits| {
+        limits.idle_timeout = Duration::from_millis(300);
+    }));
+    let (content_type, body) = written(Encoding::Json, &request(Operation::Query));
+    let whole = post(content_type, &body);
+    let started = Instant::now();
+    for length in [0, 10, whole.len() - body.len(), whole.len() - 1] {
+        let mut connection = lab.connect_https(&lab.lab);
+        connection.write_all(&whole[..length]).unwrap();
+        assert!(
+            !matches!(read_http(&mut connection), Some((200, ..))),
+            "{length}"
+        );
+    }
+    assert!(started.elapsed() < Duration::from_secs(10));
+    lab.has_connections(0);
 }

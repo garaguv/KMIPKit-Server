@@ -445,6 +445,7 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         door.https = Some(Https {
             address: https.required("address")?,
             path: https.text("path")?.unwrap_or_else(|| "/kmip".to_owned()),
+            accept_other_forms: https.flag("accept_other_forms")?.unwrap_or(false),
         });
         https.end()?;
     }

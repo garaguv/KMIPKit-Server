@@ -18,7 +18,7 @@ use kmipkit::Secret;
 use kmipkit::codec::Naming;
 use kmipkit::protocol::operations::ServerInformation;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
-use kmipkit::transport::{Error as Transport, Responder as _};
+use kmipkit::transport::{Encoding, Error as Transport, Responder as _};
 use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
 use openssl::x509::{X509, X509Ref};
@@ -66,6 +66,9 @@ pub struct Https {
     pub address: String,
     /// The path of the requests: `/kmip`.
     pub path: String,
+    /// Whether JSON and XML are read also in the forms that others write and
+    /// the Profiles do not define.
+    pub accept_other_forms: bool,
 }
 
 impl Settings {
@@ -292,10 +295,15 @@ impl Door {
         };
         let listener = listen(&settings.address, &config)?;
         let https = settings.https.as_ref().map(|https| {
-            // The forms of the Profiles and no other.
             let mut naming = Naming::default();
-            naming.strict_reading = true;
+            // INTEROP (2026-12-27, Cosmian KMS and others): with the setting,
+            // a name that differs from KMIP's in underscores and a hexadecimal
+            // number shorter than its width are read, because such servers and
+            // their clients write them. The Profiles define neither (2.1,
+            // section 5.4.1.1). What is written does not change.
+            naming.strict_reading = !https.accept_other_forms;
             let config = config.clone().https_path(&https.path).naming(naming);
+            let config = config.hand_over_unreadable(true);
             listen(&https.address, &config)
         });
         let https = https.transpose()?;
@@ -410,9 +418,9 @@ impl Door {
     pub fn run(&self, stop: &AtomicBool) {
         std::thread::scope(|scope| {
             if let Some(https) = &self.https {
-                scope.spawn(|| self.accept(https, stop));
+                scope.spawn(|| self.accept(https, true, stop));
             }
-            self.accept(&self.listener, stop);
+            self.accept(&self.listener, false, stop);
         });
         self.shared.stopping.store(true, Ordering::SeqCst);
         let until = Instant::now() + self.shared.limits.shutdown_timeout;
@@ -426,10 +434,10 @@ impl Door {
     }
 
     /// Accepts connections until `stop` is set.
-    fn accept(&self, listener: &Listener, stop: &AtomicBool) {
+    fn accept(&self, listener: &Listener, https: bool, stop: &AtomicBool) {
         while !stop.load(Ordering::SeqCst) {
             match listener.incoming() {
-                Ok(incoming) => self.admit(incoming),
+                Ok(incoming) => self.admit(incoming, https),
                 Err(error) if is_accept_timeout(&error) => {}
                 Err(error) => {
                     // Out of file descriptors, for one: wait for some.
@@ -443,13 +451,14 @@ impl Door {
     }
 
     /// Gives a connection its thread, if there is room for one more.
-    fn admit(&self, incoming: Incoming) {
+    fn admit(&self, incoming: Incoming, https: bool) {
         let most = self.shared.limits.max_connections;
         let mut place = Place {
             shared: Arc::clone(&self.shared),
             client: None,
             handshake: None,
             open: None,
+            https,
         };
         // Counted before it is compared: two cannot take the last place.
         if self.shared.connections.fetch_add(1, Ordering::SeqCst) >= most {
@@ -491,6 +500,8 @@ struct Place {
     handshake: Option<IpAddr>,
     /// Its number among the connections of [`Inside`].
     open: Option<u64>,
+    /// Whether it came by the door over HTTPS.
+    https: bool,
 }
 
 impl Drop for Place {
@@ -616,7 +627,8 @@ impl Place {
             self.client = Some(client.to_owned());
         }
         count(&shared.counts.accepted);
-        log::debug!("{peer}: {client:?} connected, certificate SHA-256 {fingerprint}");
+        let over = if self.https { " over HTTPS" } else { "" };
+        log::debug!("{peer}: {client:?} connected{over}, certificate SHA-256 {fingerprint}");
         let mut session = request::Session::new(address.map(|peer| machine(peer.ip())), of_user);
         loop {
             let request = match connection.receive() {
@@ -626,6 +638,19 @@ impl Place {
                     log::info!("{peer}: {client:?} sent what is not a request: {error}");
                     let _ = connection.reply(&shared.responder.refuse_unread(&error));
                     break;
+                }
+                // A JSON or an XML that is no request. It was read whole, so
+                // the connection goes on. The log has where in it, and only
+                // the client that wrote it, what.
+                Err(Transport::DecodeText { error, .. }) => {
+                    let (path, encoding) = (&error.path, connection.encoding());
+                    log::info!(
+                        "{peer}: {client:?} sent {encoding:?} that is not a request: at {path:?}"
+                    );
+                    if let Err(error) = connection.reply(&shared.responder.refuse_text(&error)) {
+                        break log::debug!("{peer}: {client:?}: {error}");
+                    }
+                    continue;
                 }
                 // Its text quotes what was read, which may be the rest of
                 // a message with a key in it.
@@ -652,6 +677,7 @@ impl Place {
             if !read.as_deref().is_ok_and(is_still_valid) {
                 break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
             }
+            session.door = way(self.https, connection.encoding());
             let response = shared
                 .responder
                 .respond(&known, &identity, &mut session, &request);
@@ -660,6 +686,16 @@ impl Place {
             }
         }
         log::debug!("{peer}: {client:?} is gone");
+    }
+}
+
+/// How a request in this encoding came.
+fn way(https: bool, encoding: Encoding) -> Way {
+    match (https, encoding) {
+        (false, _) => Way::TlsTtlv,
+        (true, Encoding::Json) => Way::HttpsJson,
+        (true, Encoding::Xml) => Way::HttpsXml,
+        (true, _) => Way::HttpsTtlv,
     }
 }
 

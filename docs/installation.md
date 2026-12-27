@@ -130,6 +130,9 @@ kmipkit-server lab <lab file> <folder>
   Any other setting may be written, with the same meaning and default.
 - **It listens on `127.0.0.1:5696`** unless `listen.address` says otherwise.
   If it is asked to listen beyond the machine it does, and warns each time.
+  With `listen.https` it opens [the door over
+  HTTPS](configuration.md#listenhttps-a-second-door-over-https) too, with the same
+  certificates.
 - **The clients may ask for every operation**, *Obliterate* too. None
   sees the objects of another, and none has the special permission to decrypt
   with a key that is *Deactivated* or *Compromised*

@@ -50,12 +50,11 @@ guide, with Docker and without it.
 | MACs, with the software plugin | HMAC with SHA-2 |
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
-| Transport | TTLV over TLS 1.2 or later |
+| Transport | TTLV over TLS 1.2 or later; and, if the configuration opens that door, TTLV, JSON and XML over HTTPS |
 
 **What it does not do**, among others: it does not encrypt with RSA, does
 not wrap keys and does not replace a key by itself when a date comes; it asks
-for no list of revoked certificates; it has no
-JSON, XML nor HTTPS; it runs as one node,
+for no list of revoked certificates; it runs as one node,
 with no other to take its place; and nobody has tried it with an HSM: its
 PKCS#11 plugin was tried with SoftHSM, which is a program. It claims no KMIP
 profile yet.
