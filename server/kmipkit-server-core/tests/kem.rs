@@ -166,8 +166,10 @@ fn both_parties_have_the_same_secret_as_a_new_object_each() {
 #[test]
 fn they_are_of_kmip_3_0_and_of_a_backend_that_has_them() {
     let told = |lab: &Lab, version| {
-        let mut request = QueryRequest::default();
-        request.query_functions = vec![QueryFunction::QueryOperations.into()];
+        let request = QueryRequest {
+            query_functions: vec![QueryFunction::QueryOperations.into()],
+            ..QueryRequest::default()
+        };
         let item = RequestBatchItem::new(Operation::Query, request.encode(version).unwrap());
         let answer = lab.one("lab", version, item).unwrap();
         let all = QueryResponse::decode(&answer, version).unwrap().operations;
@@ -190,7 +192,7 @@ fn they_are_of_kmip_3_0_and_of_a_backend_that_has_them() {
             let request = RequestMessage::new(V, vec![item]);
             let response = whole.ask_changed("lab", &request, |message| {
                 set(message, Tag::ProtocolVersionMajor, 2);
-                set(message, Tag::ProtocolVersionMinor, version.minor().into());
+                set(message, Tag::ProtocolVersionMinor, version.minor());
             });
             assert!(answer_of(&response, 0).is_err(), "{version:?}");
         }

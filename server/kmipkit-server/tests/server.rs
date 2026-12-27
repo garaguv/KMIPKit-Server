@@ -661,9 +661,10 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own five, the eleven of the plugin and the sixteen of the
+    // Its own five, the thirteen of the plugin and the sixteen of the
     // catalogue.
-    assert_eq!(answer.operations.len(), 32);
+    assert_eq!(client.version(), Version::V3_0);
+    assert_eq!(answer.operations.len(), 34);
     client
         .log("a line\nERROR and a second, forged")
         .send()
