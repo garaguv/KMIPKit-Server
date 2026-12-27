@@ -344,6 +344,22 @@ fn where_the_identifier_is_written() {
     assert_eq!(of(4)[0].id, None);
     drop(backend);
 
+    // Without the keys of others, the list has the ones the plugin made.
+    let mut only = settings.clone();
+    only["other_keys"] = false.into();
+    let backend = open(&only);
+    let created = backend.create_key(&ctx(), &aes(&mine)).unwrap();
+    let page = backend.list_keys(&ctx(), None, 1000).unwrap();
+    let listed = |key| page.keys.iter().any(|found| found.key == key);
+    assert!(listed(created.key.clone()));
+    for name in [&twice, &one, &another] {
+        for other in backend.find_key(&ctx(), name).unwrap() {
+            assert!(!listed(other.key), "{name:?}");
+        }
+    }
+    backend.destroy_key(&ctx(), &mine, &created.key).unwrap();
+    drop(backend);
+
     let direct = Direct::new(&settings);
     let session = direct.user(&settings);
     for last in 1..=4 {

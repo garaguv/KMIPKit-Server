@@ -35,11 +35,21 @@ pub struct Settings {
     pub token: String,
     /// The serial number of the token, for when two have that label.
     pub serial: Option<String>,
+    /// By what the token is known in the references of its keys. Default: its
+    /// serial number.
+    pub known_by: KnownBy,
     /// Where the PIN is.
     pub pin: Pin,
     /// Whether a key made elsewhere may be brought to the token. Default:
     /// no.
     pub import: bool,
+    /// Whether the keys the plugin did not make are in the list of keys, and
+    /// so can be adopted. Default: yes.
+    pub other_keys: bool,
+    /// Whether the token takes a change of what a key is for
+    /// (`C_SetAttributeValue`). If not, the server alone keeps the change.
+    /// Default: yes.
+    pub change_uses: bool,
     /// How many calls the plugin takes at the same time, each with a
     /// session of the token. Default: 8.
     pub sessions: u32,
@@ -53,6 +63,17 @@ pub struct Settings {
     pub stream_idle: Duration,
 }
 
+/// What says that a token is the one a key was made in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnownBy {
+    /// The serial number.
+    Serial,
+    /// The label: for several devices that are one token, whose serial number
+    /// may be that of the device that answers. Two tokens with one label are
+    /// not told apart.
+    Label,
+}
+
 /// Where the PIN is, never the PIN.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pin {
@@ -64,13 +85,16 @@ pub enum Pin {
     Credential(String),
 }
 
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 13] = [
     "library",
     "token",
     "serial",
+    "known_by",
     "pin_file",
     "pin_credential",
     "import",
+    "other_keys",
+    "change_uses",
     "sessions",
     "max_message_bytes",
     "max_streams",
@@ -145,18 +169,33 @@ impl Settings {
                 ));
             }
         };
-        let import = match json.get("import") {
-            None => false,
+        let serial = text("serial")?;
+        let known_by = match text("known_by")?.as_deref() {
+            None | Some("serial") => KnownBy::Serial,
+            Some("label") if serial.is_none() => KnownBy::Label,
+            Some("label") => {
+                return Err(wrong(
+                    "\"serial\" says a serial number, and with \"known_by\" the token is known \
+                     by its label",
+                ));
+            }
+            Some(_) => return Err(wrong("\"known_by\" is not \"serial\" nor \"label\"")),
+        };
+        let choice = |name: &str, default: bool| match json.get(name) {
+            None => Ok(default),
             Some(value) => value
                 .as_bool()
-                .ok_or_else(|| wrong("\"import\" is not true nor false"))?,
+                .ok_or_else(|| wrong(format!("{name:?} is not true nor false"))),
         };
         Ok(Settings {
             library: path("library", required("library")?)?,
             token: required("token")?,
-            serial: text("serial")?,
+            serial,
+            known_by,
             pin,
-            import,
+            import: choice("import", false)?,
+            other_keys: choice("other_keys", true)?,
+            change_uses: choice("change_uses", true)?,
             sessions: number("sessions", 8, 512)?,
             // C_Encrypt and the others count in a CK_ULONG, and a call that
             // is in the library cannot be cut: more than this is long data.
@@ -221,17 +260,19 @@ mod tests {
         let settings = Settings::from_json(ONE).unwrap();
         assert_eq!(settings.pin, Pin::File("/pin".into()));
         assert!(!settings.import, "a key is not imported unless it is said");
+        assert!(settings.other_keys && settings.change_uses);
+        assert_eq!(settings.known_by, KnownBy::Serial);
         assert_eq!((settings.sessions, settings.max_streams), (8, 16));
 
         let all = Settings::from_json(
             r#"{"library": "/p11.so", "token": "t", "serial": "0042", "pin_credential": "pin",
-                "import": true, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
+                "import": true, "other_keys": false, "change_uses": false, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
                 "stream_idle_seconds": 5}"#,
         )
         .unwrap();
         assert_eq!(all.pin, Pin::Credential("pin".to_owned()));
         assert_eq!(all.serial.as_deref(), Some("0042"));
-        assert!(all.import);
+        assert!(all.import && !all.other_keys && !all.change_uses);
         assert_eq!(
             (all.sessions, all.max_message_bytes, all.max_streams),
             (2, 4096, 3)
@@ -256,6 +297,8 @@ mod tests {
             with(r#""pin_credential": "pin""#),
             with(r#""slot": 0"#),
             with(r#""serial": 42"#),
+            with(r#""known_by": "slot""#),
+            with(r#""known_by": "label", "serial": "0042""#),
             with(r#""import": "hunter2""#),
             with(r#""sessions": 0"#),
             with(r#""sessions": 513"#),
