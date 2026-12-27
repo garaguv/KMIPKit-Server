@@ -859,3 +859,6 @@ released yet.
   object that has it already is as it was, but a *Re-key* of an AES-128 key that has it is refused
   until the attribute is taken away.
 - *Application Specific Information* is kept, and *Group Link* on any object in KMIP 3.0.
+- **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
+  sign-in, its navigation and the components its screens are made of. **No server gives it yet**, and its
+  screens are empty: they come next.
