@@ -101,7 +101,7 @@ attributes, its owner and its state too. The *Name* of the key there is the
 ## Settings
 
 The block `plugin.settings` of the configuration of the server
-([`configuration.md`](configuration.md#the-plugin)). A name that is not here is
+([`configuration.md`](configuration.md#plugin-where-the-keys-are)). A name that is not here is
 an error, and so is a value out of its range.
 
 | Setting | Default | Range | What it is |
