@@ -24,7 +24,7 @@ none.
 OASIS publishes test cases with each version of KMIP. These are the
 mandatory ones of its server profiles. Those of KMIP 3.0 are of a draft, and
 none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
-Cryptographic Server* asks for and the server does not do.
+Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
@@ -266,8 +266,8 @@ server does not have, and says so.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 2.0 TTLV/TLS | 630 | 337 | 0 | 214 | 0 | 14 | 65 | 0 |
 | 2.1 TTLV/TLS | 630 | 355 | 0 | 224 | 0 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 630 | 353 | 0 | 250 | 0 | 18 | 9 | 0 |
-| **Total** | 1890 | 1045 | 0 | 688 | 0 | 46 | 111 | 0 |
+| 3.0 TTLV/TLS | 630 | 355 | 0 | 248 | 0 | 18 | 9 | 0 |
+| **Total** | 1890 | 1047 | 0 | 686 | 0 | 46 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
