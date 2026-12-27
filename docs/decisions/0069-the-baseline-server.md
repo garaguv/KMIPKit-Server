@@ -45,7 +45,7 @@ missing:
 
 4. **A client asks to be told with *Set Endpoint Role*, and in no other way.** There
    are no subscriptions, no filters and no list kept in the catalogue: the
-   specification has none. While no client listens, nothing is done.
+   specification has none. A transaction that had begun when it asked is told too.
 5. **Either value of the *Endpoint Role* exchanges the roles.** The table of the
    payload calls it "the endpoint role for the server to apply" and the text says that
    after it "the server assumes the client role". A client that follows the table

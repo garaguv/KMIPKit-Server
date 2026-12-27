@@ -29,7 +29,7 @@ pub type Changes = Arc<Vec<Change>>;
 /// How many transactions wait for one that listens.
 const MOST_WAITING: usize = 1000;
 
-/// A [`Store`] around another one. While nobody listens it is the other.
+/// A [`Store`] around another one, that tells whoever listens.
 pub struct WatchedStore {
     inner: Box<dyn Store>,
     listeners: Mutex<Vec<SyncSender<Changes>>>,
@@ -60,13 +60,10 @@ impl WatchedStore {
 
 impl Store for WatchedStore {
     fn begin(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
-        let inner = self.inner.begin()?;
-        if self.listeners().is_empty() {
-            return Ok(inner);
-        }
+        // Also while nobody listens: somebody may before this is saved.
         Ok(Box::new(WatchedTransaction {
             store: self,
-            inner,
+            inner: self.inner.begin()?,
             read: Vec::new(),
             written: Vec::new(),
         }))
