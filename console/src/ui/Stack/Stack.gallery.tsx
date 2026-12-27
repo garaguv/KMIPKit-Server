@@ -6,7 +6,7 @@ import { Stack } from "./Stack";
 export const gallery: GalleryEntry = {
   component: "Stack",
   about:
-    "Puts things one under another. The space between them is its own: no component has a margin.",
+    "Puts things one under another. The space between them is its own: no component puts any around itself.",
   samples: [
     {
       title: "Every gap",

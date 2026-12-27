@@ -64,7 +64,7 @@ The same thing has the same name in every component.
   that make sense in it.
 - **`size`** is `small`, `medium` or `large`. The one nobody writes is `medium`.
 - **`gap`** is the space between things: `none`, `tiny`, `small`, `medium`, `large` or `huge`. Only `Stack`,
-  `Inline` and `Grid` put space. No component has a margin.
+  `Inline` and `Grid` take it. No component puts a space around itself.
 - **`onPress`** is what a button does. **`onChange(value)`** gives the new value and not an event.
   **`onClose`** asks to be closed. **`onSubmit`** and **`onConfirm`** may give a promise: while it is pending
   the button is busy, and if it fails its message is shown there. So what they call lets its error go out.

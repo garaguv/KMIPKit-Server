@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { SessionContext, useSessionState } from "#api";
 import { SignInScreen } from "#features/sign-in";
@@ -9,6 +9,14 @@ import { SessionEnd } from "./SessionEnd";
 /** Nothing of the console is drawn until the server says who is here. */
 export function SessionGate({ children }: { children: ReactNode }) {
   const { data: state, error, isFetching, refetch } = useSessionState();
+
+  // The form that signed in is gone, and the focus was in it: it goes where a change of route takes it.
+  const signedIn = state?.signedIn;
+  const signing = useRef(false);
+  useEffect(() => {
+    if (signedIn === true && signing.current) document.querySelector("h1")?.focus();
+    signing.current = signedIn === false;
+  }, [signedIn]);
 
   if (state === undefined) {
     return error === null ? (

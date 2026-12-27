@@ -74,7 +74,7 @@ test("signing in with the keyboard opens the screen that was asked for", async (
   await userEvent.tab();
   expect(user).toHaveFocus();
   await userEvent.keyboard("ana{Tab}a password{Enter}");
-  expect(await screen.findByRole("heading", { level: 1, name: "Objects" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
   expect(asked.at(-1)?.body).toEqual({ user: "ana", password: "a password" });
   const bar = screen.getByRole("banner");
   expect(bar).toHaveTextContent("Example KMS");
