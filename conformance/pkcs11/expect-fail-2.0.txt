@@ -15,6 +15,8 @@ SKFF-M-9-20 As BL-M-1-20
 SKFF-M-10-20 As BL-M-1-20
 SKFF-M-11-20 As BL-M-1-20
 SKFF-M-12-20 As BL-M-1-20
+TL-M-2-20 As BL-M-1-20
+TL-M-3-20 As BL-M-1-20
 
 # A key made in the token has no digest.
 SKLC-M-1-20 It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 2.0, section 4.21), and here it has neither. In a pair it is the private key that has none (decision 0035)
@@ -36,7 +38,6 @@ BL-M-13-20 It registers a DSA key of 512 bits, which the plugin does not keep (d
 CS-AC-M-4-20 It makes an HMAC with a key it registered as AES. KMIP lets it, and PKCS#11 does not: a key of the type `CKK_AES` is no key for `CKM_SHA256_HMAC`, and the type of a key is fixed when it is made (decision 0035)
 CS-AC-M-5-20 As CS-AC-M-4-20
 CS-AC-M-6-20 As CS-AC-M-4-20
-TL-M-3-20 The player, not the server. The case gets the key that TL-M-2-20 made, whose bytes the server chose, and expects those written in the case. The profiles let the bytes of a key the server generated vary (KMIP Profiles 2.0, section 4.1.1), and the player, which plays case by case, does not know that this one is. The same case of 3.0 has a symbol in their place, and passes (decision 0086)
 CS-AC-M-OAEP-2-20 It decrypts with OAEP and SHA-256. SoftHSM 2.6.1 has OAEP with SHA-1 and no other hash; another token may have them. What the token refuses, the plugin refuses (decision 0079)
 CS-AC-M-OAEP-4-20 As CS-AC-M-OAEP-2-20
 CS-AC-M-OAEP-6-20 As CS-AC-M-OAEP-2-20

@@ -24,6 +24,7 @@ SKFF-M-12-30 As AKLC-M-1-30
 SKLC-M-1-30 As AKLC-M-1-30
 SKLC-M-2-30 As AKLC-M-1-30
 SKLC-M-3-30 As AKLC-M-1-30
+TL-M-3-30 As AKLC-M-1-30
 
 # A batch that is undone.
 BL-M-2-30 It undoes an *Activate* in a batch. The other server has the state, and KMIP has no operation that takes a key back to Pre-Active (decision 0024)

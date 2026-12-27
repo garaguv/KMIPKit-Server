@@ -16,6 +16,8 @@ SKFF-M-10-30 As BL-M-1-30
 SKFF-M-11-30 As BL-M-1-30
 SKFF-M-12-30 As BL-M-1-30
 BL-M-14-30 As BL-M-1-30
+TL-M-2-30 As BL-M-1-30
+TL-M-3-30 As BL-M-1-30
 
 # A key made in the token has no digest.
 SKLC-M-1-30 It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 3.0, section 4.24), and here it has neither. In a pair it is the private key that has none (decision 0035)
