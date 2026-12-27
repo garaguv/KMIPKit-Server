@@ -63,6 +63,15 @@ test("a problem is an ApiError with its status, its code and its text", async ()
   });
 });
 
+test("what is wrong in what was sent, and where, comes whole", async () => {
+  const errors = [{ path: "limits.max_depth", why: "must be a whole number from 1 to 128" }];
+  serve({
+    "POST /api/v1/configuration/change": { status: 422, code: "configuration_invalid", errors },
+  });
+  const { problem } = await failure(request("POST", "/api/v1/configuration/change", { body: {} }));
+  expect(problem?.errors).toEqual(errors);
+});
+
 test("what is not an answer of the server says so", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   expect(await failure(request("GET", "/api/v1/nodes"))).toMatchObject({ code: "unreachable" });
@@ -70,6 +79,10 @@ test("what is not an answer of the server says so", async () => {
     new Response("<h1>Bad gateway</h1>", { status: 502, headers: { "Content-Type": "text/html" } }),
     new Response("<h1>Welcome</h1>", { headers: { "Content-Type": "text/html" } }),
     new Response("{", { headers: { "Content-Type": "application/json" } }),
+    new Response("{}", {
+      status: 502,
+      headers: { "Content-Type": "application/problem+json" },
+    }),
   ]) {
     vi.stubGlobal("fetch", () => Promise.resolve(response));
     const error = await failure(request("GET", "/api/v1/nodes"));

@@ -1,9 +1,9 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { act, renderAlone, type Said, serve } from "#test";
+import { act, drawHook, example, pass, type Said, serve } from "#test";
 
-import { newQueryClient, useAction, useAnswer, useWatched } from "./queries";
+import type { Input } from "./calls";
+import { useAction, useAnswer, usePages, useWatched } from "./queries";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -12,32 +12,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const pass = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
-
-/** Draws a hook with a client of its own, and gives how to see what it says. */
-function use<Result extends object>(hook: () => Result) {
-  const client = newQueryClient();
-  const seen: { last?: Result } = {};
-  function Sample() {
-    // Read whole: a query draws a component again only for what it reads.
-    seen.last = { ...hook() };
-    return null;
-  }
-  const view = renderAlone(
-    <QueryClientProvider client={client}>
-      <Sample />
-    </QueryClientProvider>,
-  );
-  return { client, seen, ...view };
-}
-
 const failed: Said = { status: 503, code: "catalogue_unavailable" };
 
 test("an answer is asked for once: a failure is not tried again, and time and the window ask nothing", async () => {
-  const asked = serve({ "GET /api/v1/objects": failed });
-  const { seen } = use(() => useAnswer("/api/v1/objects"));
+  const asked = serve({ "GET /api/v1/nodes": failed });
+  const { now } = drawHook(() => useAnswer("listNodes", {}));
   await pass(1);
-  expect(seen.last?.error?.code).toBe("catalogue_unavailable");
+  expect(now().error?.code).toBe("catalogue_unavailable");
   await act(async () => {
     window.dispatchEvent(new Event("visibilitychange"));
     window.dispatchEvent(new Event("online"));
@@ -48,36 +29,200 @@ test("an answer is asked for once: a failure is not tried again, and time and th
 
 test("what to ask for may not be known yet", async () => {
   const asked = serve({});
-  use(() => useAnswer(undefined));
+  drawHook(() => [useAnswer("getObject", undefined), usePages("listTickets", undefined)]);
   await pass(1);
   expect(asked).toHaveLength(0);
 });
 
 test("one of the three that may be is asked again on its timer, also after a failure", async () => {
-  let said: Said = { json: { serving: true } };
+  const status = example("getStatus");
+  let said: Said = { json: status };
   const asked = serve({ "GET /api/v1/status": () => said });
-  const { seen } = use(() => useWatched<{ serving: boolean }>("status"));
+  const { now } = drawHook(() => useWatched("getStatus"));
   await pass(1);
-  expect(seen.last?.data).toEqual({ serving: true });
+  expect(now().data).toEqual(status);
   said = failed;
   await pass(15);
-  expect(seen.last?.error?.code).toBe("catalogue_unavailable");
-  expect(seen.last?.data).toEqual({ serving: true });
-  said = { json: { serving: false } };
+  expect(now().error?.code).toBe("catalogue_unavailable");
+  expect(now().data).toEqual(status);
+  said = { json: { ...status, can_serve: false } };
   await pass(15);
-  expect(seen.last?.data).toEqual({ serving: false });
+  expect(now().data?.can_serve).toBe(false);
   expect(asked).toHaveLength(3);
 });
 
+const proposed: Input<"validateConfiguration"> = { version: "a secret name", configuration: {} };
+
 test("an action is never done twice, and what it was given is forgotten", async () => {
-  const action = vi.fn(() => Promise.reject(new Error("No.")));
-  const { seen, client, unmount } = use(() => useAction(action));
+  const asked = serve({ "POST /api/v1/configuration/validate": failed });
+  const { now, client, unmount } = drawHook(() => useAction("validateConfiguration"));
   act(() => {
-    seen.last?.mutate("a text");
+    now().mutate(proposed);
   });
   await pass(3600);
-  expect(action).toHaveBeenCalledOnce();
+  expect(now().error?.code).toBe("catalogue_unavailable");
+  expect(asked).toHaveLength(1);
   unmount();
   await pass(1);
   expect(client.getMutationCache().getAll()).toEqual([]);
+});
+
+test("an action gives what it answers to who reads the same, and what it makes old is asked for again", async () => {
+  const run = example("getComparisonRun");
+  const asked = serve({
+    "GET /api/v1/comparison/run": { json: run },
+    "POST /api/v1/comparison/run": { json: example("runComparison") },
+    "GET /api/v1/journal": { json: example("listJournal") },
+    "GET /api/v1/nodes": { json: example("listNodes") },
+  });
+  const { now } = drawHook(() => ({
+    run: useAnswer("getComparisonRun", {}),
+    journal: usePages("listJournal", {}),
+    nodes: useAnswer("listNodes", {}),
+    begin: useAction("runComparison", { is: "getComparisonRun", makesOld: ["listJournal"] }),
+  }));
+  await pass(1);
+  expect(now().run.data).toEqual(run);
+  act(() => {
+    now().begin.mutate({});
+  });
+  await pass(1);
+  expect(now().run.data).toEqual(example("runComparison"));
+  expect(asked.map(({ method, path }) => `${method} ${path}`).slice(3)).toEqual([
+    "POST /api/v1/comparison/run",
+    "GET /api/v1/journal",
+  ]);
+});
+
+test("what makes something old may depend on what it answered, and a failure makes nothing old", async () => {
+  const changed = example("changeConfiguration");
+  let said: Said = { json: { ...changed, applied: false } };
+  const asked = serve({
+    "GET /api/v1/nodes": { json: example("listNodes") },
+    "POST /api/v1/configuration/change": () => said,
+  });
+  const { now } = drawHook(() => ({
+    nodes: useAnswer("listNodes", {}),
+    change: useAction("changeConfiguration", {
+      makesOld: ({ applied }) => (applied ? ["listNodes"] : []),
+    }),
+  }));
+  const change = async () => {
+    act(() => {
+      now().change.mutate({ ...proposed, apply: true });
+    });
+    await pass(1);
+    return asked.filter(({ method }) => method === "GET").length;
+  };
+  await pass(1);
+  expect(await change()).toBe(1);
+  said = failed;
+  expect(await change()).toBe(1);
+  said = { json: { ...changed, applied: true } };
+  expect(await change()).toBe(2);
+});
+
+/** A server with three pages of a client's lines: two, none and one. Each takes a while. */
+function threePages() {
+  const whole = example("listAuditLines");
+  const page = (from: number, to: number, next: string | null) => ({
+    json: { ...whole, items: whole.items.slice(from, to), next },
+  });
+  const pages: Record<string, Said> = {
+    first: page(0, 2, "a/b"),
+    second: page(0, 0, "c"),
+    third: page(2, 3, null),
+  };
+  const path = "GET /api/v1/audit?client=app";
+  const later = (name: string) => () =>
+    new Promise<Said>((resolve) => {
+      setTimeout(() => {
+        resolve(pages[name] ?? failed);
+      }, 500);
+    });
+  const asked = serve({
+    [path]: later("first"),
+    [`${path}&cursor=a%2Fb`]: later("second"),
+    [`${path}&cursor=c`]: later("third"),
+  });
+  return { whole, pages, asked };
+}
+
+test("a list gives its pages by their cursor, one more each time that somebody asks", async () => {
+  const { whole, asked } = threePages();
+  const { now } = drawHook(() => usePages("listAuditLines", { client: "app" }));
+  expect(now()).toMatchObject({ data: undefined, isFetching: true, foot: { more: false } });
+  await pass(3600);
+  expect(asked).toHaveLength(1);
+  expect(now().data).toMatchObject({ items: whole.items.slice(0, 2), whole: false });
+  expect(now().foot).toMatchObject({ shown: 2, more: true, busy: false });
+
+  act(() => {
+    now().foot.onMore();
+  });
+  await pass(0.1);
+  expect(now()).toMatchObject({ isFetching: false, foot: { busy: true } });
+  await pass(1);
+  // A page with nothing, and more behind it.
+  expect(now().data?.items).toHaveLength(2);
+  expect(now().foot.more).toBe(true);
+
+  act(() => {
+    now().foot.onMore();
+  });
+  await pass(1);
+  expect(now().data).toMatchObject({ items: whole.items.slice(0, 3), whole: true });
+  expect(now().data?.pages).toHaveLength(3);
+  expect(now().foot).toMatchObject({ shown: 3, more: false });
+  expect(asked).toHaveLength(3);
+});
+
+test("a page that does not come leaves the others, and may be asked for again", async () => {
+  const { pages, asked } = threePages();
+  const { second } = pages;
+  delete pages.second;
+  const { now } = drawHook(() => usePages("listAuditLines", { client: "app" }));
+  await pass(1);
+  act(() => {
+    now().foot.onMore();
+  });
+  await pass(3600);
+  expect(now()).toMatchObject({ error: null, foot: { shown: 2, more: true } });
+  expect(now().foot.error?.code).toBe("catalogue_unavailable");
+  if (second !== undefined) pages.second = second;
+  act(() => {
+    now().foot.onMore();
+  });
+  await pass(1);
+  expect(now().foot.error).toBeNull();
+  expect(now().data?.pages).toHaveLength(2);
+  expect(asked).toHaveLength(3);
+});
+
+test("a list that is asked for again begins by its first page, and keeps it if that fails", async () => {
+  const { pages, asked } = threePages();
+  const { now, client, unmount } = drawHook(() => usePages("listAuditLines", { client: "app" }));
+  await pass(1);
+  act(() => {
+    now().foot.onMore();
+  });
+  await pass(1);
+  act(() => {
+    now().refetch();
+  });
+  await pass(0.1);
+  expect(now()).toMatchObject({ isFetching: true, data: { items: [{}, {}] } });
+  await pass(1);
+  expect(asked).toHaveLength(3);
+  expect(now().data?.pages).toHaveLength(1);
+  delete pages.first;
+  act(() => {
+    now().refetch();
+  });
+  await pass(1);
+  expect(now().error?.code).toBe("catalogue_unavailable");
+  expect(now().data?.items).toHaveLength(2);
+  unmount();
+  await pass(1);
+  expect(client.getQueryCache().getAll()).toEqual([]);
 });
