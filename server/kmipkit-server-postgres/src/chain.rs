@@ -43,24 +43,24 @@ pub(crate) fn add(
     let users: Vec<_> = lines.iter().map(|line| line.user.as_deref()).collect();
     let doors: Vec<_> = lines.iter().map(|line| line.door.as_deref()).collect();
     let outcomes: Vec<_> = lines.iter().map(|line| line.outcome.as_deref()).collect();
-    let added = client.execute(
+    let added = client.query_typed(
         sql::INSERT_AUDIT,
         &[
-            &tenant,
-            &numbers,
-            &times,
-            &requests,
-            &clients,
-            &operations,
-            &objects,
-            &outcomes,
-            &users,
-            &doors,
-            &hashes,
+            (&tenant, Type::TEXT),
+            (&numbers, Type::INT8_ARRAY),
+            (&times, Type::TIMESTAMPTZ_ARRAY),
+            (&requests, Type::BYTEA_ARRAY),
+            (&clients, Type::TEXT_ARRAY),
+            (&operations, Type::TEXT_ARRAY),
+            (&objects, Type::TEXT_ARRAY),
+            (&outcomes, Type::TEXT_ARRAY),
+            (&users, Type::TEXT_ARRAY),
+            (&doors, Type::TEXT_ARRAY),
+            (&hashes, Type::BYTEA_ARRAY),
         ],
     );
-    match added.map_err(error)? {
-        added if added == lines.len() as u64 => Ok(()),
+    match added.map_err(error)?.len() {
+        added if added == lines.len() => Ok(()),
         _ => Err(shape()),
     }
 }

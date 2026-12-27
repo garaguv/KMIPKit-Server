@@ -20,7 +20,7 @@ The code is `kmipkit_server_core::core` (the journal) and
 [decision 0017](decisions/0017-the-journal-and-the-gate.md). Today the
 journal carries *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register* and *Import*
 of what has a secret, *Destroy* and *Obliterate*, and the changes of state of a key
-whose backend has states of its own: *Activate* and *Revoke*
+whose backend has states of its own: *Activate*, *Deactivate* and *Revoke*
 ([decision 0019](decisions/0019-a-change-of-state-and-the-backend.md)).
 A certificate and a public key have nothing in the backend: registering
 one, destroying it and removing it are one transaction of the catalogue
@@ -43,8 +43,9 @@ each, with its audit line, and nothing can be cut in between.
   ([decision 0013](decisions/0013-what-the-door-answers-when-it-cannot-do-what-it-is-asked.md),
   point 8).
 - A row belongs to the request that opened it for twice the time a call
-  to the plugin may take. After that it is *due*, and the task of the
-  server takes it. Inside one server the task also knows which objects a
+  to the plugin may take. After that it is *due*, and the task of a
+  server takes it: of one, if there are [several nodes](nodes.md). It has the row for the
+  same time, and until it passes the others leave it alone. Inside one server the task also knows which objects a
   request is working on, and leaves them alone however long it takes.
 - The task writes that it takes a row before it tells the backend anything
   again. From then on the request that opened it, if it is still alive in
@@ -81,6 +82,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Destroy* | `destroy` | 8 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
 | *Activate* | `state` | 8 | `set_state` |
+| *Deactivate* | `state` | 8 | `set_state` |
 | *Revoke*, deactivates | `state` | 8 | `set_state` |
 | *Revoke*, a compromise | `state` | 7 | `set_state` |
 | *Add Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
@@ -88,7 +90,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Set Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 | *Delete Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 
-With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Create Credential*; *Create Group*; *Create User*.
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Get Usage Allocation*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->
 
 **Each of those writes and calls is cut by a test**, and those of the task
@@ -200,6 +202,14 @@ other side.
 | Nobody knows whether it activated it | *Protection Storage Unavailable* (of a pair, *Private Protection Storage Unavailable*) | A key that is Active or not. An open row | The task: `find_key`, and undoes it as below |
 | It is Active, and step 3 is not saved | *General Failure* | A key that is Active, which the catalogue does not know | The request, or the task if it cannot |
 
+**Two tasks at one row.** With [several nodes](nodes.md) each has its task, and one
+takes the row before it does anything. If it falls, or is slower than twice the time
+of a call to the plugin, another takes it. **The one that was slow then writes
+nothing**, whatever the backend told it: the row is not as it left it
+(`a_task_whose_time_passed_does_not_end_the_row`, in `tests/nodes.rs`). But for a key
+that it destroyed when the other had ended the row already: the object is said to be
+destroyed, because it is.
+
 **Two servers on one catalogue.** The task saves that it takes a row before it
 destroys anything. A request that is still at that row in the other server finds
 it so when it goes to save its object, in the same transaction: every write of a
@@ -232,7 +242,7 @@ that is refused because its state moved meanwhile is asked again too.
 | The backend destroyed and step 3 is not saved | *General Failure* | The same, for certain | The same | `destroy_when_the_catalogue_does_not_save_it_is_finished_by_the_task` |
 | The commit of step 3 is cut half way | Success if it was saved and can be read; else *General Failure* | The object is *Destroyed*, or the row is open | Nobody, or the task | `destroy_when_the_commit_is_cut_half_way` |
 | The task is refused for good by the backend (`Denied`...) | — | The object as it was, with its key | The task ends the row "failed": the backend did nothing | `destroy_that_the_backend_refuses_for_good_is_ended_by_the_task` |
-| The tasks of two servers are at one row: the backend destroys for one, and refuses the other, which ends the row first | — | The object is *Destroyed*, which is what is true of the key. The row says "failed" | Nobody | `a_key_that_was_destroyed_is_said_to_be_although_another_node_ended_the_row` |
+| The task was slower than its time and another node took the row: the backend destroys for the slow one, and refuses the other, which ends the row first | — | The object is *Destroyed*, which is what is true of the key. The row says "failed" | Nobody | `a_key_that_was_destroyed_is_said_to_be_although_another_node_ended_the_row` |
 
 A client that was told a destruction failed may find the object destroyed
 a moment later. That is the rule: it asked to destroy it.
@@ -253,7 +263,7 @@ The audit lines and the rows of the journal of an object that was
 removed stay
 (`obliterate_removes_the_object_and_its_key_and_the_audit_trail_stays`).
 
-### A change of state: *Activate* and *Revoke*
+### A change of state: *Activate*, *Deactivate* and *Revoke*
 
 The journal carries a change of state only when the backend keeps the
 state of its keys (`keeps` has *State*) and the object has a key in it.
@@ -266,8 +276,8 @@ The tests of this section are in
 `server/kmipkit-server-core/tests/states.rs`. There are two orders, and
 each has its rule.
 
-**The backend first**: *Activate*, and the *Revoke* of KMIP 2.x that
-deactivates. The steps are the three above, with `set_state` as the call.
+**The backend first**: *Activate*, the *Deactivate* of KMIP 3.0 and the
+*Revoke* of KMIP 2.x that deactivates. The steps are the three above, with `set_state` as the call.
 If the backend refuses, the catalogue does not change. What is left open
 is settled by what the backend says:
 
@@ -284,12 +294,13 @@ is settled by what the backend says:
 | The commit of step 3 is cut half way, and it was saved | Success | The new state in both | Nobody: the request finds it | `activate_when_the_commit_is_cut_half_way` |
 | The task finds the backend in a state no change of the server explains | — | The two differ | Nobody. The task ends the row "failed" with the note `THE STATES DIFFER`, and an error in the log | `states_that_differ_with_no_change_to_explain_it_are_reported_and_left` |
 
-A *Revoke* that deactivated, and that the task finishes, **loses its
+A *Revoke* that deactivated or a *Deactivate*, and that the task finishes, **loses its
 reason**: only the request had it, and the client was told it failed
 (`a_deactivation_whose_answer_is_lost_is_finished_without_its_reason`).
 A request that finds its change made, and not its reason, is told it failed
 too.
-The object is Deactivated, with its date, and has no *Revocation Reason*.
+The object is Deactivated, with its date, and has no *Revocation Reason* nor
+*Deactivation Reason*.
 
 **The catalogue first**: a compromise, which is a *Revoke* with the
 reason *Key Compromise* or *CA Compromise* and, in KMIP 3.0, every

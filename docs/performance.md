@@ -111,12 +111,62 @@ the changes that lose to each other took turns, and with it:
   any number of them. **On a large catalogue that is slower than before**: with 10 000
   objects and 16 clients, 9 seconds and none refused, and before 4 with 19 refused.
   What only reads goes on beside them.
-- **Two servers on one catalogue** do not wait for each other: they try again, up to
-  16 times. On an empty catalogue, with the clients halved between two, 1 of the 320
-  was refused with 4 clients, 1 with 16 and 6 with 64.
+- **With [several nodes](nodes.md) they go one after the other too**, among all the
+  nodes. On an empty catalogue, with the clients shared between two and between three,
+  none of the 320 was refused with 4, 16 or 64 clients. Before the nodes took turns, 1,
+  1 and 6 were, with two.
+
+## Several nodes
+
+Measured on 2026-12-27, on the same laptop: one, two and three [nodes](nodes.md) on one
+PostgreSQL, with 24 clients shared between them. Each number is the median of five times
+of 4 seconds, and between brackets the least and the most. **Here a node is the core of
+the server, built in release, all of them in one process with a backend in memory, and no
+TLS**: compare the columns, and not with the tables above.
+
+| Operations a second | 1 node | 2 | 3 |
+|---|---:|---:|---:|
+| *Get* | 1059 (885–1197) | 1036 (804–1153) | 1133 (939–1193) |
+| *Encrypt* | 1637 (1225–2018) | 1639 (1211–1983) | 1542 (1488–1760) |
+| *Create* | 42 (33–72) | 41 (40–56) | 51 (36–59) |
+
+The *Encrypt* of this table is from before a key had [counters](#the-counters-of-a-key).
+
+- **More nodes do no more, and no less**: the columns differ less than two times of one
+  column. Other programs were running.
+- **The one chain of the audit trail keeps up.** At most 2318 lines waited for their
+  place, a second or two of them, with one node as with three.
+- **What the limit of a *Get* and an *Encrypt* is, is not known.** The processor was not
+  full, and no lock of PostgreSQL stood out in the few times it was looked at.
+
+## The counters of a key
+
+Measured on 2026-12-27 in the same way as the nodes above, now seven times of 3 seconds
+each, in turns with the same server without the counters. Each use of a key adds one to
+its [counter](objects.md#the-counters), with its line of the audit trail. Every server
+pays for it, one node too.
+
+| *Encrypt* a second, with **one node** | Without the counters | With them | By the mean |
+|---|---:|---:|---:|
+| 1 client | 166 (124–196) | 116 (93–167) | 19 % less |
+| 24 clients, one key for all | 1719 (1196–1888) | 1615 (921–1717) | 12 % less |
+| 24 clients, a key for each | 1753 (1539–2064) | 1585 (1380–1940) | 10 % less |
+
+**It is about a tenth, and with one client perhaps more**: the numbers of one case differ
+more than that among themselves.
+
+| *Encrypt* a second, with the counters and 24 clients | 1 node | 2 | 3 |
+|---|---:|---:|---:|
+| One key for all | 1615 (921–1717) | 1625 (1402–1856) | 1479 (1121–1786) |
+| A key for each | 1585 (1380–1940) | 1417 (1133–1706) | 1640 (1105–1802) |
+
+**One key for all the clients of all the nodes is as fast as a key for each.** The nodes
+wait for each other at its counter, and each writes together the uses that came meanwhile.
+None was refused.
 
 ## What was not measured
 
+- Several nodes on several machines, and through a balancer.
 - *Encrypt* with several clients at once: `kmipkit-bench` does not. It
   goes the same way as a *Get* that changes nothing.
 - *Decrypt*, data in several requests, and a key with *Usage Limits*,

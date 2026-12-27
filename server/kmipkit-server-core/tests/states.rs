@@ -7,6 +7,10 @@
 
 mod lab;
 
+use kmipkit::protocol::attributes::DeactivationReason;
+use kmipkit::protocol::operations::DeactivateRequest;
+use kmipkit::spec::DeactivationReasonCode;
+
 use lab::RevocationReasonCode as Code;
 use lab::makings::{self, COME, pair_with};
 use lab::*;
@@ -237,6 +241,68 @@ fn revoke_in_3_0_compromises_whatever_the_reason_and_without_one() {
     lab.settled();
 }
 
+const V30: Version = Version::V3_0;
+
+fn deactivate(
+    lab: &Lab,
+    id: &str,
+    code: Option<DeactivationReasonCode>,
+    date: Option<i64>,
+) -> Answer<()> {
+    let reason = code.map(|code| DeactivationReason {
+        code: code.into(),
+        message: Some("said by a test".to_owned()),
+    });
+    let request = DeactivateRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        deactivation_reason: reason,
+        deactivation_date: date,
+    };
+    let item = RequestBatchItem::new(Operation::Deactivate, request.encode(V30).unwrap());
+    lab.one("lab", V30, item).map(drop)
+}
+
+fn deactivated_for(lab: &Lab, id: &str) -> Option<DeactivationReasonCode> {
+    let said = lab.attributes_as("lab", V30, id, &[Tag::DeactivationReason]);
+    said.unwrap().first().map(|attribute| match attribute {
+        Attribute::DeactivationReason(reason) => reason.code.known().unwrap(),
+        other => panic!("not a reason: {other:?}"),
+    })
+}
+
+/// *Deactivate* is of KMIP 3.0 alone, and only what is Active is deactivated.
+#[test]
+fn deactivate_ends_the_active_life_of_an_object() {
+    let lab = lab();
+    let id = lab.create().unwrap();
+    assert_eq!(deactivate(&lab, &id, None, None), Err(Wrong));
+    lab.activate(&id).unwrap();
+    let later = Some(now() + 1000);
+    let before = Some(date(&lab, &id, Tag::ActivationDate).unwrap() - 1);
+    for wrong in [later, before] {
+        let refused = deactivate(&lab, &id, None, wrong);
+        assert_eq!(refused, Err(ResultReason::InvalidField));
+    }
+    assert_eq!(lab.state(&id), State::Active);
+    deactivate(&lab, &id, None, None).unwrap();
+    assert_eq!(lab.state(&id), State::Deactivated);
+    assert!((now() - 5..=now()).contains(&date(&lab, &id, Tag::DeactivationDate).unwrap()));
+    let unspecified = Some(DeactivationReasonCode::Unspecified);
+    assert_eq!(deactivated_for(&lab, &id), unspecified);
+    assert_eq!(reason(&lab, &id), None);
+    assert_eq!(deactivate(&lab, &id, None, None), Err(Wrong));
+
+    // On a day the client says, and for a reason it gives.
+    let id = lab
+        .create_with(V21, vec![Attribute::ActivationDate(COME)])
+        .unwrap();
+    let limit = Some(DeactivationReasonCode::UsageLimit);
+    deactivate(&lab, &id, limit, Some(COME + 5)).unwrap();
+    assert_eq!(date(&lab, &id, Tag::DeactivationDate), Some(COME + 5));
+    assert_eq!(deactivated_for(&lab, &id), limit);
+    lab.settled();
+}
+
 #[test]
 fn a_reason_the_server_does_not_know_revokes_nothing() {
     let lab = lab();
@@ -406,6 +472,13 @@ fn a_backend_with_states_of_its_own_is_told_of_each_change() {
         .unwrap();
     assert_eq!(lab.state(&id), State::DestroyedCompromised);
     assert_eq!(lab.phases().len(), 7, "no row for it");
+
+    // The Deactivate of KMIP 3.0 is to the backend the other Revoke.
+    let id = lab.create().unwrap();
+    lab.activate(&id).unwrap();
+    deactivate(&lab, &id, None, None).unwrap();
+    assert_eq!(lab.backend_state(&id), State::Deactivated);
+    assert_eq!(lab.state(&id), State::Deactivated);
     lab.settled();
 }
 

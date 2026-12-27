@@ -1,4 +1,4 @@
--- Schema change 9: the door of an audit line
+-- Schema change 10: the door of an audit line
 -- (docs/decisions/0077-kmip-over-https.md).
 
 -- The door the request came by and the encoding of its messages: 'tls ttlv',

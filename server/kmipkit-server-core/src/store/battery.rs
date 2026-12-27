@@ -7,7 +7,7 @@
 //! test of each, and gives each a catalogue of its own.
 
 use std::sync::Barrier;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{KeyFormatType, ObjectType, State};
@@ -49,7 +49,11 @@ macro_rules! store_battery {
             a_step_that_fails_ends_the_transaction,
             the_journal_has_one_operation_open_per_object,
             the_journal_waits_and_looks_again,
+            a_row_of_the_journal_is_taken_by_one,
+            the_turn_is_of_one_and_nobody_waits_for_it_for_ever,
+            two_servers_that_count_the_same_wait_and_neither_loses,
             audit_lines_stay_as_written,
+            the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
             a_catalogue_belongs_to_one_plugin,
             opened_at_once_it_is_made_once,
@@ -1489,6 +1493,212 @@ pub fn the_journal_waits_and_looks_again(opener: &Opener<'_>) {
     })
     .expect("giving up");
     assert_eq!(due(), ["in flight"]);
+}
+
+/// Of the servers that take a row that is due, at once, one has it, and until
+/// the time it said nobody finds it. It is no attempt.
+pub fn a_row_of_the_journal_is_taken_by_one(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener), open(opener)];
+    let (hour, object) = (Duration::from_secs(3600), id("half done"));
+    let opened = |due| {
+        change(servers[0].as_ref(), |t| {
+            t.journal_open(TENANT, &object, None, JournalKind::Destroy, due)
+        })
+        .expect("a row")
+    };
+    let take = |server: &dyn Store, row, during| {
+        // Who loses to another did not take it.
+        match change(server, |t| t.journal_take(TENANT, row, during)) {
+            Err(StoreError::Conflict) => false,
+            taken => taken.expect("asked"),
+        }
+    };
+    let entry = || {
+        change(servers[0].as_ref(), |t| t.journal_open_on(TENANT, &object))
+            .expect("the journal")
+            .expect("open")
+    };
+    let row = opened(hour);
+    let before = entry();
+    assert!(!take(servers[0].as_ref(), row, hour), "it is not due");
+    assert_eq!(entry().due_at, before.due_at);
+    change(servers[0].as_ref(), |t| {
+        t.journal_retry(TENANT, row, "due", Duration::ZERO)
+    })
+    .expect("due");
+    assert_ne!(entry().due_at, before.due_at);
+    let taken = std::thread::scope(|scope| {
+        let all: Vec<_> = servers
+            .iter()
+            .map(|server| scope.spawn(move || take(server.as_ref(), row, hour)))
+            .collect();
+        let all = all.into_iter().map(|one| one.join().expect("asked"));
+        all.filter(|taken| *taken).count()
+    });
+    assert_eq!(taken, 1);
+    let entry = entry();
+    assert_eq!(
+        (entry.attempts, entry.last_error.as_deref()),
+        (1, Some("due"))
+    );
+    let due = change(servers[1].as_ref(), |t| t.journal_due_all_tenants(10));
+    assert_eq!(due, Ok(Vec::new()));
+    let other = |t: &mut dyn Transaction| t.journal_take(OTHER_TENANT, row, hour);
+    assert_eq!(change(servers[1].as_ref(), other), Ok(false));
+    change(servers[2].as_ref(), |t| {
+        t.journal_close(TENANT, row, JournalEnd::Done, None)
+    })
+    .expect("ended");
+    assert!(!take(servers[0].as_ref(), row, hour), "it was ended");
+}
+
+/// Who begins in its turn sees what the one before it saved, whatever server
+/// it is of, and does not lose to it. If the turn does not come it goes on
+/// without.
+pub fn the_turn_is_of_one_and_nobody_waits_for_it_for_ever(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    let first = key("first");
+    let begun = Instant::now();
+    std::thread::scope(|scope| {
+        let mut one = servers[0].begin_in_turn().expect("the turn");
+        let next = scope.spawn(|| {
+            let mut two = servers[1].begin_in_turn().expect("the next turn");
+            let seen = two.object(TENANT, &id("first")).expect("a look").is_some();
+            let second = key("second");
+            two.insert_object(TENANT, &second).expect("the second");
+            two.commit().expect("it loses to nobody");
+            seen
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        // It does not keep out who does not ask for the turn.
+        servers[1].begin().expect("begin").commit().expect("a look");
+        assert!(!next.is_finished());
+        one.insert_object(TENANT, &first).expect("the first");
+        one.commit().expect("saved");
+        assert!(next.join().expect("the second"));
+    });
+    assert!(
+        begun.elapsed() < Duration::from_secs(4),
+        "it was told at once"
+    );
+
+    let _kept = servers[0].begin_in_turn().expect("the turn");
+    let late = servers[1].begin_in_turn().expect("without it");
+    late.commit().expect("saved");
+    let clock = servers[1].clock().expect("the clock");
+    let day = Duration::from_secs(24 * 3600);
+    assert!(clock > SystemTime::now() - day && clock < SystemTime::now() + day);
+}
+
+/// Two servers add to one counter at once: the second waits for the first, and
+/// both are saved at the first try. If the object goes meanwhile it is a
+/// conflict, and the next try passes it over.
+pub fn two_servers_that_count_the_same_wait_and_neither_loses(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    insert(servers[0].as_ref(), TENANT, &key("used"));
+    let add = |server: &dyn Store, counter: &'static str| {
+        let mut adding = server.begin_adding()?;
+        // It has read before it waits, as a request does.
+        adding.audit(TENANT, &[line(&id("used"), Some("success"))])?;
+        adding.count(TENANT, &[(id("used"), counter, 1)])?;
+        adding.commit()
+    };
+    add(servers[0].as_ref(), "Encrypt Counter").expect("the first use");
+    std::thread::scope(|scope| {
+        let mut one = servers[0].begin_adding().expect("begin");
+        one.count(TENANT, &[(id("used"), "Encrypt Counter", 1)])
+            .expect("counted");
+        let two = scope.spawn(|| add(servers[1].as_ref(), "Encrypt Counter"));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!two.is_finished(), "the counter is of the first");
+        one.commit().expect("saved");
+        assert_eq!(two.join().expect("the second"), Ok(()));
+    });
+    let read = |object: &str| {
+        let read = change(servers[0].as_ref(), |t| t.counted(TENANT, &id(object)));
+        read.expect("the counters")
+    };
+    assert_eq!(read("used"), [("Encrypt Counter".to_owned(), 3)]);
+
+    // The same counters, given in the opposite order: neither waits for the
+    // other while the other waits for it.
+    let many: Vec<_> = (0..20)
+        .map(|number| format!("one of many {number}"))
+        .collect();
+    for name in &many {
+        insert(servers[0].as_ref(), TENANT, &key(name));
+    }
+    let uses: Vec<_> = many
+        .iter()
+        .map(|name| (id(name), "Encrypt Counter", 1))
+        .collect();
+    let mut backwards = uses.clone();
+    backwards.reverse();
+    std::thread::scope(|scope| {
+        for (server, uses) in servers.iter().zip([&uses, &backwards]) {
+            scope.spawn(move || {
+                for _ in 0..100 {
+                    let mut adding = server.begin_adding().expect("begin");
+                    adding.count(TENANT, uses).expect("neither is refused");
+                    adding.commit().expect("saved");
+                }
+            });
+        }
+    });
+    for name in &many {
+        assert_eq!(read(name), [("Encrypt Counter".to_owned(), 200)]);
+    }
+
+    std::thread::scope(|scope| {
+        let mut gone = servers[0].begin().expect("begin");
+        gone.delete_object(TENANT, 1, &id("used")).expect("removed");
+        let two = scope.spawn(|| add(servers[1].as_ref(), "Decrypt Counter"));
+        std::thread::sleep(Duration::from_millis(300));
+        gone.commit().expect("saved");
+        assert_eq!(two.join().expect("the second"), Err(StoreError::Conflict));
+    });
+    add(servers[1].as_ref(), "Decrypt Counter").expect("nothing to count");
+}
+
+/// Uses are added up for each object and counter, saved or not with the rest,
+/// and leave with the object.
+pub fn the_uses_of_an_object_add_up_and_go_with_it(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let (used, other, gone) = (id("used"), id("other"), id("gone"));
+    let read = |tenant: &str, id: &ObjectId| {
+        let mut read = change(store, |t| t.counted(tenant, id)).expect("the counters");
+        read.sort();
+        read
+    };
+    insert(store, TENANT, &key("used"));
+    insert(store, TENANT, &key("other"));
+    assert_eq!(read(TENANT, &used), []);
+    // One that is not there does not stop the others.
+    let uses = [
+        (used.clone(), "Encrypt Counter", 2),
+        (gone.clone(), "Encrypt Counter", 5),
+        (used.clone(), "Decrypt Counter", 1),
+        (other.clone(), "Encrypt Counter", 7),
+    ];
+    change(store, |t| t.count(TENANT, &uses)).expect("counted");
+    change(store, |t| t.count(TENANT, &uses[..1])).expect("counted again");
+    change(store, |t| t.count("another tenant", &uses)).expect("of nobody");
+    change(store, |t| t.count(TENANT, &[])).expect("nothing");
+    // Not saved, not counted.
+    let mut dropped = store.begin().expect("begin");
+    dropped.count(TENANT, &uses).expect("counted");
+    drop(dropped);
+    let of = |name: &str, uses| (name.to_owned(), uses);
+    let expected = [of("Decrypt Counter", 1), of("Encrypt Counter", 4)];
+    assert_eq!(read(TENANT, &used), expected);
+    assert_eq!(read(TENANT, &other), [of("Encrypt Counter", 7)]);
+    assert_eq!(read(TENANT, &gone), []);
+    assert_eq!(read("another tenant", &used), []);
+    // Another object with the identifier begins from nothing.
+    change(store, |t| t.delete_object(TENANT, 1, &used)).expect("removed");
+    insert(store, TENANT, &key("used"));
+    assert_eq!(read(TENANT, &used), []);
 }
 
 /// The audit lines of an object come back as written, in the order

@@ -43,7 +43,7 @@ guide, with Docker and without it.
 
 | | Today |
 |---|---|
-| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Revoke*, *Destroy*, *Obliterate* (3.0), those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Interop*, *Log* and *Set Endpoint Role*, after which the server sends *Notify* and *Put* |
+| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Deactivate* (3.0), *Revoke*, *Destroy*, *Obliterate* (3.0), *Get Usage Allocation*, those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Ping*, *Get Constraints*, *Login*, *Logout*, *Interop*, *Log* and *Set Endpoint Role*, after which the server sends *Notify* and *Put* |
 | Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates, public keys, and RSA, DSA and EC private keys |
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
@@ -54,16 +54,16 @@ guide, with Docker and without it.
 
 **What it does not do**, among others: it does not encrypt with RSA, does
 not wrap keys and does not replace a key by itself when a date comes; it asks
-for no list of revoked certificates; it runs as one node,
-with no other to take its place; and nobody has tried it with an HSM: its
+for no list of revoked certificates; with [several nodes](docs/nodes.md), data in several
+requests goes on only in the node where it began; and nobody has tried it with an HSM: its
 PKCS#11 plugin was tried with SoftHSM, which is a program. As it
 is configured by default it claims no KMIP profile, because of the TLS they ask
 for ([which it can claim](docs/configuration.md#the-profiles-of-kmip)).
 
 **What it was tried with** is in
 [`docs/conformance.md`](docs/conformance.md), which a program writes on
-every change: the mandatory OASIS test cases of five server profiles and
-those of signatures and MACs of a sixth, with the reason of each that fails,
+every change: the mandatory OASIS test cases of seven server profiles, with
+the reason of each that fails,
 and the battery of KMIPKit. That is with the software plugin;
 [`docs/conformance-pkcs11.md`](docs/conformance-pkcs11.md) is the same with the
 PKCS#11 one, and [`docs/conformance-kmip.md`](docs/conformance-kmip.md) with the
@@ -162,10 +162,12 @@ PostgreSQL. [`docs/objects.md`](docs/objects.md) has what an object is
 made of, the attributes the server keeps of it, how each version of KMIP
 is told them, and the states of an object. [`docs/crypt.md`](docs/crypt.md)
 has how a client encrypts and decrypts with a key, and what it is answered
-when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
+when it may not, and [`docs/hash.md`](docs/hash.md) how it asks a hash and
+random bytes. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
-[`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
+[`docs/nodes.md`](docs/nodes.md) has how two or three servers are one, so that one
+can stop. [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
 it, and why a restored one waits for somebody to say yes.
 [`docs/metrics.md`](docs/metrics.md) has the numbers the server gives to
 Prometheus, and the alarms worth having.

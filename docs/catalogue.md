@@ -41,8 +41,8 @@ The exact text of the interface is in the code:
    **Two changes that have nothing in common lose to each other too**, because
    PostgreSQL knows what was read by whole pages of an index: any two creations
    at once, above all on a small catalogue. So a change that lost keeps the
-   others of its server waiting until it is over, and those that only read do
-   not wait ([`performance.md`](performance.md#many-creations-at-once)).
+   others waiting until it is over, those of [another node](nodes.md) too, and those
+   that only read do not wait ([`performance.md`](performance.md#many-creations-at-once)).
 4. **A query names its tenant.** It is the first argument of every
    method. The exceptions are `journal_due_all_tenants`, for the
    server's own task, and `accept_restored`, for its operator. What belongs
@@ -102,7 +102,10 @@ an index of the references, to compare with the backend,
 the label of a key that was imported,
 [`0008_home.sql`](../server/kmipkit-server-postgres/migrations/0008_home.sql)
 the place it is in, and
-[`0009_audit_door.sql`](../server/kmipkit-server-postgres/migrations/0009_audit_door.sql)
+[`0009_counters.sql`](../server/kmipkit-server-postgres/migrations/0009_counters.sql)
+the counters of the uses of a key, which it fills from the audit trail: it reads the
+whole of it once, and
+[`0010_audit_door.sql`](../server/kmipkit-server-postgres/migrations/0010_audit_door.sql)
 the door of an audit line.
 
 | Table | What it holds |
@@ -111,6 +114,7 @@ the door of an audit line.
 | `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
+| `counters` | One row per object and counter that is not zero: how many times a key was used ([`objects.md`](objects.md#the-counters)). It goes with the object |
 | `journal` | One row per operation that changes something in the backend: the object, the label of the key if it is another, the kind, the phase (`open`, `done`, `failed`, `undone`), the attempts, the last error, when it was opened and when it is due |
 | `audit` | One row per line: when, the number of the request, the tenant, the client, the user of KMIP if it gave one ([decision 0062](decisions/0062-the-identity-of-the-clients.md)), the door it came by and its encoding ([decision 0077](decisions/0077-kmip-over-https.md)), the operation, the object, the outcome, and its hash. Rows are added, and changed once: a moment later each gets its place in the chain and the hash of the chain there |
 | `audit_chain` | One row: where the chain ends, up to where it was sent out, and which key it was begun with, told by a hash that says nothing of the key |
@@ -143,7 +147,8 @@ the door of an audit line.
 - **The journal has one open row per object.** A second operation on the
   same object is told `Busy`.
 - **A row of the journal is due at a time.** Until then it belongs to the
-  request that opened it. After that, the task of the server takes it. An
+  request that opened it. After that, the task of a server takes it
+  (`journal_take`), and it is of that one until another time. An
   attempt that settles nothing (`journal_retry`) counts, keeps its reason
   and sets when to look again: a backend that says "no such key" right
   after a call whose outcome nobody knows may still create it, so the
@@ -156,7 +161,13 @@ How the tables change is
 [decision 0011](decisions/0011-how-the-schema-changes.md): numbered SQL
 files inside the program, applied when the server starts. A catalogue
 changed by a newer server does not open with an older one. Two servers
-that start at once change the schema one after the other.
+that start at once change the schema one after the other. A server does not change it
+while others that run use it: it says how many there are, and does not start
+([`nodes.md`](nodes.md#updating-the-nodes)).
+
+**The server needs its own sessions of PostgreSQL**: not through a pooler that shares
+them, as PgBouncer does in transaction or statement mode. It keeps a lock for as long
+as each connection lasts, by which the others know that it is running.
 
 ## Key material
 

@@ -65,7 +65,7 @@ stop the server.
 | A key given after it was destroyed, by a *Get* that had begun before | [`operations.rs`](../server/kmipkit-server-core/src/core/operations.rs) | `a_get_that_waited_for_a_destroy_gives_nothing` |
 | A statement of SQL in a name or in an attribute | [`sql.rs`](../server/kmipkit-server-postgres/src/sql.rs) | `what_a_client_sends_is_a_value_and_never_a_statement`, `requests_have_no_statement_outside_this_file` |
 | A request that is too large, too deep, too slow or not KMIP, and too many connections | `door.rs`, `request.rs` | `the_limits_of_a_request_are_kept`, `a_request_larger_than_the_limit_is_refused_and_the_connection_closed`, `a_client_that_falls_silent_is_cut_between_requests_and_inside_one`, `requests_damaged_at_random_are_always_answered`, `no_more_connections_of_one_client_than_its_limit` |
-| Doing by the door over HTTPS what the other refuses | `door.rs`: both give the request to the same code, in TTLV | `what_one_door_refuses_does_not_pass_by_the_other`, `every_operation_is_the_same_by_each_door_and_in_each_encoding` |
+| Doing by the door over HTTPS what the other refuses | `door.rs`: both give the request to the same code, in TTLV | `what_one_door_refuses_does_not_pass_by_the_other`, `every_operation_is_the_same_by_each_door_and_in_each_encoding`, `a_ticket_that_one_door_gives_is_taken_and_ended_by_the_other` |
 | An HTTP request that two readers would understand in two ways, or one with no end | The listener of `kmipkit` | `what_is_not_kmip_over_http_is_refused_and_told_nothing`, `a_client_that_falls_silent_over_https_is_cut` |
 | A JSON or an XML that is small and nests without end, or brings its own entities | The same: the depth is looked at before it is parsed, and an XML with a DTD is refused | `a_text_that_is_no_request_is_told_so_in_its_encoding` |
 | A page in the browser of somebody who has a certificate, asking in their name | The types of the contents need a question first, which is answered 405 | `what_is_not_kmip_over_http_is_refused_and_told_nothing` |
@@ -73,6 +73,8 @@ stop the server.
 | Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
 | A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off`, `a_user_made_by_kmip_that_listens_is_looked_at_before_each_message` |
 | Guessing the password of a user of the same client: each failure makes the next wait longer | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one` |
+| Changing what the server does for the others: *Set Defaults* is off unless the file turns it on, and then for the clients the file says | [`defaults.rs`](../server/kmipkit-server-core/src/core/defaults.rs) | `what_is_set_is_for_every_client_and_every_version_until_it_is_taken_out`, `what_is_not_written_is_denied_whatever_the_server_can_do` |
+| Using the [ticket](configuration.md#tickets) of another client or on another certificate, one that is over, or one whose user was destroyed or has another password; and guessing one | [`tickets.rs`](../server/kmipkit-server-core/src/door/tickets.rs), `request.rs` | `a_ticket_stands_for_its_user_and_its_password_and_for_nothing_else`, `a_ticket_of_a_user_that_was_made_ends_with_it`, `whoever_guesses_a_ticket_waits` |
 
 **What is not stopped:**
 
@@ -87,6 +89,9 @@ stop the server.
 - **A user of the configuration file is a name in the audit trail and not a
   permission**: it can do what the client can. One made by KMIP can do less, and sees
   every object of the client all the same.
+- **Guessing through [several nodes](nodes.md)**: each counts the wrong passwords by
+  itself, so with N of them there are N times the guesses. The certificate of the client
+  is needed all the same.
 - **The password of a user of the file, where users can be made**, makes others that
   stay after it is changed: look at the audit trail for each *Create User*.
 - **Learning that a name or an identifier is taken** by an object it may not see:
@@ -231,6 +236,7 @@ The secrets are not in the log, in an error, or in the audit trail:
 |---|---|
 | The secrets of the configuration | `a_secret_is_in_no_error`, `the_password_is_in_no_error_and_in_no_log` |
 | The password of a user | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
+| A ticket of *Login* | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_ticket_of_a_user_that_was_made_ends_with_it` |
 | What a client encrypts or signs | `what_is_encrypted_is_nowhere_but_in_the_answers`, `what_is_signed_is_nowhere_but_in_the_answers` |
 | The rows of the catalogue, in an error of PostgreSQL | `an_error_of_the_server_does_not_repeat_the_row` |
 

@@ -72,6 +72,9 @@ known way in.
    as `KMIPKit-Server audit line 2`, with the door at the end; the lines from before are as they
    were, and stay checked. It is not hidden in the number of the request: the trail is read by people,
    with SQL, and by other programs.
+9. **A ticket of *Login*** ([decision 0078](0078-the-rest-of-the-baseline-server.md)) **is of
+   the server and of the certificate it was given on, and not of the door**: one that a door
+   gives is taken by the other, and ended by it.
 
 ## Consequences
 

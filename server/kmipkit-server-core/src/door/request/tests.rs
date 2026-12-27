@@ -4,8 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::message::MessageExtension;
+
+use kmipkit::spec::EndpointRole;
 
 use super::*;
 use crate::door::clients::{Clients, WrittenPermissions};
@@ -81,6 +83,7 @@ fn responder(operations: Box<dyn Operations>) -> Front {
         max_batch_items: 8,
         max_response_bytes: 16 * 1024 * 1024,
         guard: Guard::new(2, Duration::from_secs(60)).unwrap(),
+        tickets: Tickets::new(Duration::from_secs(3600), 4),
         basic_suite: true,
         vendor: "Acme".to_owned(),
         information: information(),
@@ -263,13 +266,15 @@ fn discover_versions_answers_what_both_speak_the_newest_first() {
 
 #[test]
 fn query_lists_the_operations_the_server_performs_and_no_other() {
-    for (door, own) in [(door(), 5), (stubbed().0, 8)] {
+    for (door, own) in [(door(), 9), (stubbed().0, 12)] {
         for version in Version::ALL {
             let ask = query(version, &[QueryFunction::QueryOperations]);
             let response = send(&door, &request(version, vec![ask]));
             let payload = response.batch_items[0].payload.clone().unwrap();
             let listed = QueryResponse::decode(&payload, version).unwrap().operations;
-            assert_eq!(listed.len(), own);
+            // *Ping* and *Get Constraints* are of KMIP 2.1 and later.
+            let missing = if version == Version::V2_0 { 2 } else { 0 };
+            assert_eq!(listed.len(), own - missing);
             // Each operation KMIP has in this version is listed, or is not
             // supported: never both, never neither.
             for entry in Operation::ENTRIES {
@@ -312,6 +317,7 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
         assert!(answer.profile_information.is_empty());
         assert_eq!(answer.rng_parameters, [unknown_generator()]);
         assert!(answer.extension_information.is_empty());
+        assert_eq!(answer.defaults_information, Some(Default::default()));
     }
     let mut unknown = query(Version::V2_1, &[]);
     unknown.payload = vec![Ttlv::new(
@@ -965,6 +971,196 @@ fn a_client_with_users_is_asked_for_one_and_its_password() {
     }
 }
 
+/// Asks for a ticket of so many requests, with this credential or none.
+fn log_in(door: &Front, version: Version, with: Option<Credential>, count: i32) -> Ticket {
+    let login = LoginRequest {
+        request_count: Some(count),
+        ..LoginRequest::default()
+    };
+    let login = RequestBatchItem::new(Operation::Login, login.encode(version).unwrap());
+    let mut asked = request(version, vec![login]);
+    asked.header.credentials = with.into_iter().collect();
+    let answered = send(door, &asked).batch_items.remove(0);
+    let payload = answered.payload.expect("a ticket");
+    LoginResponse::decode(&payload, version).unwrap().ticket
+}
+
+fn with_ticket(version: Version, item: RequestBatchItem, ticket: &Ticket) -> RequestMessage {
+    let mut request = request(version, vec![item]);
+    request.header.credentials = vec![Credential::Ticket(ticket.clone())];
+    request
+}
+
+fn log_out(version: Version, ticket: &Ticket) -> RequestBatchItem {
+    let logout = LogoutRequest {
+        ticket: ticket.clone(),
+    };
+    RequestBatchItem::new(Operation::Logout, logout.encode(version).unwrap())
+}
+
+/// The test cases TC-LOGIN-1 to 3, in the three versions.
+#[test]
+fn a_ticket_is_good_for_its_requests_until_somebody_logs_out() {
+    let door = door();
+    for version in Version::ALL {
+        let ask = |item, ticket| reasons(&send(&door, &with_ticket(version, item, ticket)));
+        let query = || item(Operation::Query);
+        let ticket = log_in(&door, version, None, 3);
+        let other = log_in(&door, version, None, 9);
+        assert_eq!(ask(query(), &ticket), [None]);
+        assert_eq!(ask(log_out(version, &ticket), &ticket), [None]);
+        let over = [Some(ResultReason::InvalidTicket)];
+        assert_eq!(ask(query(), &ticket), over);
+        assert_eq!(ask(log_out(version, &ticket), &other), over);
+        assert_eq!(ask(query(), &other), [None]);
+
+        let ticket = log_in(&door, version, None, 2);
+        assert_eq!(ask(query(), &ticket), [None]);
+        assert_eq!(ask(query(), &ticket), [None]);
+        let spent = [Some(ResultReason::UsageLimitExceeded)];
+        assert_eq!(ask(query(), &ticket), spent);
+    }
+}
+
+/// A ticket is of who logged in, and of nobody else.
+#[test]
+fn a_ticket_stands_for_its_user_and_its_password_and_for_nothing_else() {
+    let audited: &'static Audited = Box::leak(Box::default());
+    let mut door = responder(Box::new(audited));
+    let hash = |password: &str| PasswordHash::with(password, 2).unwrap();
+    let ana = hash("that of ana");
+    door.1.clients.add_user("lab", "ana", ana.clone()).unwrap();
+    let password = |password: &str| Credential::UsernameAndPassword {
+        username: "ana".to_owned(),
+        password: Some(password.into()),
+    };
+    let last = || audited.0.lock().unwrap().pop().unwrap();
+    let (version, right) = (Version::V2_1, Some(password("that of ana")));
+    let bad = [Some(ResultReason::InvalidTicket)];
+
+    let ticket = log_in(&door, version, right.clone(), 100);
+    let create = with_ticket(version, item(Operation::Create), &ticket);
+    assert_eq!(reasons(&send(&door, &create)), [None]);
+    assert_eq!(last(), (Some("ana".to_owned()), true));
+    // It gives no other: it would never end.
+    let again = with_ticket(version, item(Operation::Login), &ticket);
+    let denied = [Some(ResultReason::PermissionDenied)];
+    assert_eq!(reasons(&send(&door, &again)), denied);
+    // Nor a connection the server tells of changes, which would outlive it.
+    let turn = SetEndpointRoleRequest {
+        endpoint_role: EndpointRole::Server.into(),
+    };
+    let turn = turn.encode(version).unwrap();
+    let turn = RequestBatchItem::new(Operation::SetEndpointRole, turn);
+    let listens = with_ticket(version, turn, &ticket);
+    assert_eq!(reasons(&send(&door, &listens)), denied);
+    // Not beside a password, nor on another certificate, nor for a client that
+    // did not log in.
+    let mut both = create.clone();
+    both.header.credentials.push(password("that of ana"));
+    let not_authenticated = [Some(ResultReason::AuthenticationNotSuccessful)];
+    assert_eq!(reasons(&send(&door, &both)), not_authenticated);
+    let another = Client::new("lab", [1; 32], "", "");
+    let on = |client: &Client| {
+        let answer = door.respond(client, &bytes(&create));
+        ResponseMessage::decode(&ttlv::decode(&answer).unwrap()).unwrap()
+    };
+    assert_eq!(reasons(&on(&another)), bad);
+    assert_eq!(reasons(&on(&who("nobody"))), bad);
+
+    // The file is read again. With the user as it was it goes on, with another
+    // password it does not, nor with no such user, nor with no users at all.
+    let known = |users: &[(&str, &PasswordHash)]| {
+        let mut clients = Clients::default();
+        for (name, hash) in users {
+            clients.add_user("lab", *name, (*hash).clone()).unwrap();
+        }
+        clients
+    };
+    let new = hash("that of ana");
+    let bo = hash("that of bo");
+    let mut then = |users: &[(&str, &PasswordHash)]| {
+        door.1.clients = known(users);
+        reasons(&send(&door, &create))
+    };
+    assert_eq!(then(&[("ana", &ana), ("bo", &bo)]), [None]);
+    assert_eq!(then(&[("ana", &new)]), bad);
+    assert_eq!(then(&[("bo", &ana)]), bad);
+    assert_eq!(then(&[]), bad);
+    assert_eq!(then(&[("ana", &ana)]), [None]);
+}
+
+/// One of a client that has no users is not a way in once it has them.
+#[test]
+fn a_ticket_of_a_client_with_no_users_is_of_no_user() {
+    let mut door = door();
+    let ticket = log_in(&door, Version::V3_0, None, 9);
+    let query = with_ticket(Version::V3_0, item(Operation::Query), &ticket);
+    assert_eq!(reasons(&send(&door, &query)), [None]);
+    let hash = PasswordHash::with("that of ana", 1).unwrap();
+    door.1.clients.add_user("lab", "ana", hash).unwrap();
+    let bad = [Some(ResultReason::InvalidTicket)];
+    assert_eq!(reasons(&send(&door, &query)), bad);
+}
+
+/// As whoever guesses a password: and whoever has logged in does not wait for
+/// the tickets a server that stopped had given.
+#[test]
+fn whoever_guesses_a_ticket_waits() {
+    let mut door = door();
+    let now = Arc::new(Mutex::new(Instant::now()));
+    let clock = Arc::clone(&now);
+    let guard = Guard::new(2, Duration::from_secs(60)).unwrap();
+    door.0.guard = guard.with_clock(move || *clock.lock().unwrap());
+    let version = Version::V3_0;
+    let ticket = log_in(&door, version, None, 100);
+    let guess = Ticket {
+        ticket_value: vec![0; 32].into(),
+        ..ticket.clone()
+    };
+    let ask = |ticket| {
+        let query = with_ticket(version, item(Operation::Query), ticket);
+        reasons(&send(&door, &query))
+    };
+    let bad = [Some(ResultReason::InvalidTicket)];
+    for _ in 0..3 {
+        assert_eq!(ask(&guess), bad);
+    }
+    assert_eq!(ask(&ticket), bad);
+    *now.lock().unwrap() += Duration::from_secs(1);
+    assert_eq!(ask(&ticket), [None]);
+    // One that is over is no guess.
+    let over = log_in(&door, version, None, 1);
+    let query = with_ticket(version, log_out(version, &over), &ticket);
+    assert_eq!(reasons(&send(&door, &query)), [None]);
+    for _ in 0..5 {
+        assert_eq!(ask(&over), bad);
+    }
+    assert_eq!(ask(&ticket), [None]);
+    // After a restart every ticket is one the server never gave.
+    for _ in 0..4 {
+        assert_eq!(ask(&guess), bad);
+    }
+    let new = log_in(&door, version, None, 1);
+    assert_eq!(ask(&new), [None]);
+}
+
+#[test]
+fn ping_and_get_constraints_say_nothing_and_need_their_permission() {
+    let door = door();
+    for version in [Version::V2_1, Version::V3_0] {
+        for operation in [Operation::Ping, Operation::GetConstraints] {
+            let asked = request(version, vec![item(operation)]);
+            let answer = send(&door, &asked);
+            assert_eq!(reasons(&answer), [None]);
+            let payload = answer.batch_items[0].payload.as_ref();
+            assert!(payload.is_none_or(Vec::is_empty));
+            let denied = answer_to(&door, "nobody", &bytes(&asked));
+            assert_eq!(reasons(&denied), [Some(ResultReason::PermissionDenied)]);
+        }
+    }
+}
+
 /// KMIP 3.0, section 7.9: a client that is asked for a password is told so.
 #[test]
 fn query_says_which_credential_is_taken() {
@@ -980,14 +1176,13 @@ fn query_says_which_credential_is_taken() {
         let response = QueryResponse::decode(&payload, Version::V3_0).unwrap();
         response.credential_information
     };
-    assert!(said(&door).is_none());
+    let ticket = Enumerated::Known(CredentialType::Ticket);
+    assert_eq!(said(&door).unwrap().credential_types, [ticket]);
     let hash = PasswordHash::with("that of ana", 1).unwrap();
     door.1.clients.add_user("lab", "ana", hash).unwrap();
     let types = said(&door).unwrap().credential_types;
-    assert_eq!(
-        types,
-        [Enumerated::Known(CredentialType::UsernameAndPassword)]
-    );
+    let password = Enumerated::Known(CredentialType::UsernameAndPassword);
+    assert_eq!(types, [password, ticket]);
 }
 
 #[test]

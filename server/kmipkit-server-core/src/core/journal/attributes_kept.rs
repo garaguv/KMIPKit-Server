@@ -16,8 +16,8 @@ use kmipkit_plugin::AttributeChange;
 
 use super::{
     AT_ONCE, Asked, Core, JournalEnd, JournalEntry, JournalKind, Object, ObjectId, Saved,
-    StoreError, Stored, TENANT, Transaction, attributes, catalogue_refusal, outcome, own_context,
-    own_line, own_request, passing,
+    StoreError, Stored, TENANT, Transaction, attributes, catalogue_refusal, has_row, outcome,
+    own_context, own_line, own_request, passing,
 };
 use crate::core::attributes::Changed;
 
@@ -192,6 +192,7 @@ impl Core {
         }
         let line = own_line(request, entry, "success: finished by the journal");
         let noted = self.transact(|tx| {
+            has_row(tx, entry)?;
             tx.replace_object(&entry.tenant, stored.version, &object)?;
             tx.audit(&entry.tenant, std::slice::from_ref(&line))?;
             tx.journal_close(&entry.tenant, entry.id, JournalEnd::Done, None)

@@ -9,10 +9,10 @@ use cryptoki::types::Ulong;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm as A, HashingAlgorithm as H, MaskGenerator,
-    PaddingMethod,
+    BlockCipherMode, CryptographicAlgorithm as A, HashingAlgorithm as H, PaddingMethod,
 };
 use kmipkit_plugin::{BackendError, Crypt, Crypted, Direction, ErrorKind, Step};
+use kmipkit_plugin_common::oaep::Oaep;
 use kmipkit_plugin_common::signature::{Plan as Signature, Scheme};
 use openssl::bn::BigNum;
 use openssl::ecdsa::EcdsaSig;
@@ -388,52 +388,18 @@ fn hash(name: H) -> Result<(MechanismType, PkcsMgfType), BackendError> {
 }
 
 /// Decrypts what was encrypted with RSA-OAEP and the public key of a pair.
-///
-/// The padding of PKCS#1 v1.5 is refused: how a decryption with it fails
-/// tells an attacker of the plaintext (RFC 8017, section 7.2).
 pub(crate) fn oaep(
     session: &Session,
     key: ObjectHandle,
     req: &Crypt<'_>,
 ) -> Result<Crypted, BackendError> {
-    let parameters = req.parameters;
-    if req.direction != Direction::Decrypt || req.step != Step::Whole {
-        return Err(unsupported("a private key decrypts, and whole data"));
-    }
-    if parameters
-        .cryptographic_algorithm
-        .is_some_and(|named| named != A::Rsa)
-    {
-        return Err(bad("the parameters name another algorithm than the key's"));
-    }
-    if !parameters
-        .padding_method
-        .is_some_and(|named| named == PaddingMethod::Oaep)
-    {
-        return Err(unsupported("a private key decrypts with OAEP only"));
-    }
-    if req.iv.is_some() || req.aad.is_some() || req.tag.is_some() {
-        return Err(bad("RSA has no IV, no additional data and no tag"));
-    }
-    if parameters
-        .mask_generator
-        .is_some_and(|named| named != MaskGenerator::Mgf1)
-    {
-        return Err(unsupported("the mask of OAEP is made with MGF1"));
-    }
-    // The defaults of KMIP for the mask: MGF1 with SHA-1 (2.1, table 59).
-    let known = |named: Option<Enumerated<H>>| named.map(Enumerated::known);
-    let named = known(parameters.hashing_algorithm)
-        .flatten()
-        .ok_or_else(|| bad("OAEP needs a Hashing Algorithm the plugin knows"))?;
-    let mask = known(parameters.mask_generator_hashing_algorithm).unwrap_or(Some(H::Sha1));
-    let mask = mask.ok_or_else(|| unsupported("the plugin does not know the hash of the mask"))?;
-    let label = match parameters.p_source.as_deref() {
-        None | Some([]) => PkcsOaepSource::empty(),
-        Some(label) => PkcsOaepSource::data_specified(label),
+    let oaep = Oaep::of(req)?;
+    let label = match oaep.label {
+        [] => PkcsOaepSource::empty(),
+        label => PkcsOaepSource::data_specified(label),
     };
-    let mechanism =
-        Mechanism::RsaPkcsOaep(PkcsOaepParams::new(hash(named)?.0, hash(mask)?.1, label));
+    let (hash, mask) = (hash(oaep.hash.name)?.0, hash(oaep.mask.name)?.1);
+    let mechanism = Mechanism::RsaPkcsOaep(PkcsOaepParams::new(hash, mask, label));
     let data = session.decrypt(&mechanism, key, req.data);
     data.map(Crypted::new).map_err(crypting)
 }

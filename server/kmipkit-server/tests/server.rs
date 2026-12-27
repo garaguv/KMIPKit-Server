@@ -20,13 +20,13 @@ use kmipkit::protocol::objects::{
 };
 use kmipkit::protocol::operations::{
     AttributeReference, CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
-    NotifyRequest, PutRequest, QueryRequest, QueryResponse,
+    DefaultsInformation, NotifyRequest, ObjectDefaults, PutRequest, QueryRequest, QueryResponse,
 };
 use kmipkit::s2c;
 use kmipkit::spec::{
     BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
-    CryptographicUsageMask, Enumeration, KeyFormatType, Operation, ProfileName, PutFunction,
-    QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
+    CryptographicUsageMask, Enumeration, KeyFormatType, ObjectType, Operation, ProfileName,
+    PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
@@ -256,10 +256,13 @@ impl Drop for Folder {
 
 /// What the client of the tests may ask for: every operation the server
 /// performs.
-const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, SetEndpointRole, Create, ReKey, Register, Get, \
-    Import, Export, GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
+const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, SetEndpointRole, Create, ReKey, \
+    Register, Get, Import, Export, Login, Logout, Ping, SetDefaults, GetConstraints, \
+    GetUsageAllocation, Deactivate, \
+    GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
-    Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify]";
+    Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify, Hash, \
+    RNGRetrieve, RNGSeed]";
 
 /// The example of `docs/configuration.md`, as it is written there.
 fn example() -> String {
@@ -332,6 +335,8 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         ("handshake_timeout_seconds", Some("86401")),
         ("idle_timeout_seconds", None),
         ("shutdown_timeout_seconds", None),
+        ("ticket_longest_seconds", Some("86401")),
+        ("tickets_per_user", Some("1001")),
     ] {
         assert_eq!(
             folder.validate(&format!("{valid}limits:\n  {limit}: 7\n")),
@@ -702,9 +707,9 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own five, the eleven of the plugin and the sixteen of the
-    // catalogue.
-    assert_eq!(answer.operations.len(), 32);
+    // Its own nine, the eleven of the plugin, the eighteen of the catalogue
+    // and the three that have no key.
+    assert_eq!(answer.operations.len(), 41);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -714,7 +719,7 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         Err(Error::Server { reason, .. }) => reason.and_then(|reason| reason.known()),
         _ => panic!("it was not refused"),
     };
-    let not_written = client.rng_retrieve(16).send();
+    let not_written = client.validate().send();
     assert_eq!(
         refused(not_written.map(drop)),
         Some(ResultReason::PermissionDenied)
@@ -827,6 +832,41 @@ fn a_key_is_created_and_destroyed_and_the_catalogue_says_so_after_a_restart() {
 }
 
 /// The TLS of the file is the one spoken, and no other.
+/// Two servers with one file, on one catalogue: what is made by one is there
+/// for the other, and when one is killed the other goes on. The audit trail
+/// of the two is one, and whole.
+#[test]
+fn two_nodes_are_one_server_and_one_is_enough() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue);
+    let (killed, _said, _log, first) = folder.start(&configuration);
+    let (server, said, mut log, second) = folder.start(&configuration);
+    let mut clients = [connect(&folder, first), connect(&folder, second)];
+    let ids: Vec<_> = (0..6)
+        .map(|number| {
+            let made = clients[number % 2]
+                .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+                .cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT)
+                .send();
+            made.unwrap().unique_identifier
+        })
+        .collect();
+    clients[1].destroy(ids[0].clone()).send().unwrap();
+    clients[0].destroy(ids[1].clone()).send().unwrap();
+    signal(&killed, "-KILL");
+    drop(killed);
+    clients[0].destroy(ids[2].clone()).send().unwrap_err();
+    for id in &ids[2..] {
+        clients[1].destroy(id.clone()).send().unwrap();
+    }
+    stop(server, said, &mut log);
+    let mut sql = catalogue.client();
+    let left = "SELECT count(*) FROM objects WHERE key_ref IS NOT NULL OR state <> 5";
+    assert_eq!(sql.query_one(left, &[]).unwrap().get::<_, i64>(0), 0);
+    let (ended, said) = audit_verify(&folder, &configuration, &[]);
+    assert_eq!(ended, Some(0), "{said}");
+}
+
 #[test]
 fn the_tls_is_the_one_the_file_says() {
     let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
@@ -882,6 +922,8 @@ fn the_software_plugin_fulfils_the_profiles_that_are_played() {
             ProfileName::SymmetricKeyFoundryServer,
             ProfileName::AsymmetricKeyLifecycleServer,
             ProfileName::BasicCryptographicServer,
+            ProfileName::RngCryptographicServer,
+            ProfileName::AdvancedCryptographicServer,
         ]
     );
 }
@@ -1481,6 +1523,7 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
         username: user.to_owned(),
         password: Some(password.into()),
     };
+    let mut tickets = Vec::new();
     for version in Version::ALL {
         let user = builder(&folder, port).version(version);
         let mut client = user.credential(with("ana", password)).connect().unwrap();
@@ -1492,6 +1535,14 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
         let key = key.unique_identifier;
         client.activate(key.clone()).send().unwrap();
         client.get_attributes(key).send().unwrap();
+        // And with a ticket in the place of both.
+        let ticket = client.login().send().unwrap().ticket;
+        let holder = builder(&folder, port).version(version);
+        let holder = holder.credential(Credential::Ticket(ticket.clone()));
+        let query = [QueryFunction::QueryOperations];
+        holder.connect().unwrap().query(query).send().unwrap();
+        client.logout(ticket.clone()).send().unwrap();
+        tickets.push(ticket);
         // A typed password where the name goes.
         let wrong = builder(&folder, port).version(version);
         let mut wrong = wrong.credential(with(password, "wrong")).connect().unwrap();
@@ -1522,6 +1573,14 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
     stop(server, said, &mut log);
     assert!(!log.contains(password), "{log}");
     assert!(!log.contains("pbkdf2"), "{log}");
+    for ticket in &tickets {
+        let value: String = ticket
+            .ticket_value
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert!(!log.to_lowercase().contains(&value), "{log}");
+    }
     let wrong = r#"WARN  127.0.0.1: "lab": a wrong password of the user "(unknown)""#;
     assert!(log.contains(wrong), "{log}");
 
@@ -1540,7 +1599,10 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
             "Activate success",
             "Create -",
             "Create success",
-            "Get Attributes success"
+            "Get Attributes success",
+            "Login success",
+            "Logout success",
+            "Query success"
         ]
     );
     assert_eq!(
@@ -1554,6 +1616,44 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
             "Query success"
         ]
     );
+}
+
+/// What an operation set for every client is said when it is set, and by a
+/// server that starts: who, and when. Turned off, it is said too.
+#[test]
+fn defaults_that_an_operation_set_are_said_in_the_log_at_the_start() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let off = folder.served(&catalogue);
+    let on = format!("{off}objects:\n  set_defaults: true\n");
+    let (server, said, mut log, port) = folder.start(&on);
+    assert!(!log.contains("DEFAULTS"), "{log}");
+    let defaults = ObjectDefaults {
+        object_type: Some(ObjectType::SymmetricKey.into()),
+        object_types: None,
+        attributes: vec![Attribute::CryptographicLength(128)],
+        object_groups: None,
+    };
+    let all = DefaultsInformation {
+        object_defaults: vec![defaults],
+    };
+    let mut client = connect(&folder, port);
+    client.set_defaults(Some(all)).send().unwrap();
+    stop(server, said, &mut log);
+    let set = "THE DEFAULTS OF THE KEYS OF EVERY CLIENT were set by \"lab\", user \"none\"";
+    assert!(log.contains(set), "{log}");
+    for (configuration, what) in [
+        (
+            &on,
+            "THE KEYS OF EVERY CLIENT HAVE DEFAULTS that an operation set.",
+        ),
+        (&off, "they are not used: objects.set_defaults is false."),
+    ] {
+        let (server, said, mut log, _) = folder.start(configuration);
+        stop(server, said, &mut log);
+        assert!(log.contains(what), "{log}");
+        assert!(log.contains("Set by \"lab\", user \"none\", on "), "{log}");
+        assert!(log.contains(" GMT"), "{log}");
+    }
 }
 
 /// A user made by KMIP, over TLS: with a password on the certificate of its
@@ -2244,8 +2344,10 @@ fn a_user_or_a_certificate_that_is_wrong_is_an_error_that_names_it() {
     folder.refused(&makes, operations);
     let twice = group("a", "Create") + &group("a", "Get").replace("      groups:\n", "");
     folder.refused(&on(&twice), "clients[0].kmip_users.groups[1].name: ");
-    let reserved = valid.replace("- name: lab", "- name: \"(users) lab\"");
-    folder.refused(&reserved, "clients[0].name: ");
+    for name in ["(users) lab", "(server)"] {
+        let reserved = valid.replace("- name: lab", &format!("- name: \"{name}\""));
+        folder.refused(&reserved, "clients[0].name: ");
+    }
 
     let cheap = hash.replace("i=600000", "i=1000");
     folder.refused(
@@ -3342,6 +3444,12 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
         &named("201"),
         "locate.maximum_attributes: must be a whole number",
     );
+    let defaults = |value: &str| format!("{valid}objects:\n  set_defaults: {value}\n");
+    assert_eq!(folder.validate(&defaults("true")), None);
+    folder.refused(
+        &defaults("1"),
+        "objects.set_defaults: must be true or false",
+    );
     for setting in ["max_attributes", "max_attribute_bytes"] {
         let with = |value: &str| format!("{valid}objects:\n  {setting}: {value}\n");
         assert_eq!(folder.validate(&with("7")), None);
@@ -3378,6 +3486,23 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
             &sha1(wrong),
             "signatures.verify_sha1: must be true or false",
         );
+    }
+    let more = |of: &str, value: &str| format!("{valid}{of}: {value}\n");
+    for (of, setting, right, wrong, must) in [
+        ("hash", "sha1", "false", "1", "true or false"),
+        ("hash", "md5", "true", "yes", "true or false"),
+        (
+            "random",
+            "max_bytes",
+            "1048576",
+            "1048577",
+            "a whole number",
+        ),
+        ("random", "max_bytes", "1", "0", "a whole number"),
+    ] {
+        let with = |value: &str| more(of, &format!("\n  {setting}: {value}"));
+        assert_eq!(folder.validate(&with(right)), None);
+        folder.refused(&with(wrong), &format!("{of}.{setting}: must be {must}"));
     }
 }
 

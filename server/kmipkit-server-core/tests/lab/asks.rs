@@ -5,11 +5,12 @@
 use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DecryptRequest, EncryptRequest,
-    EncryptResponse, ExportRequest, MacRequest, MacResponse, MacVerifyRequest, SignRequest,
-    SignResponse, SignatureVerifyRequest,
+    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DeactivateRequest,
+    DecryptRequest, EncryptRequest, EncryptResponse, ExportRequest, GetUsageAllocationRequest,
+    HashRequest, MacRequest, MacResponse, MacVerifyRequest, RngRetrieveRequest, RngSeedRequest,
+    SignRequest, SignResponse, SignatureVerifyRequest,
 };
-use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm};
+use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm, UsageLimitsUnit};
 
 use super::makings::{COME, aes, importing, of_key, of_pair, pair_with, registered_with};
 use super::*;
@@ -301,6 +302,14 @@ pub const ASKS: &[Ask] = &[
     }),
     ask!(Obliterate, "", |lab, v| obliterate_item(v, &key(lab))),
     ask!(Activate, "", |lab, v| activate_item(v, Some(&key(lab)))),
+    ask!(Deactivate, "", |lab, v| {
+        let request = DeactivateRequest {
+            unique_identifier: Identifier::Id(active(lab)),
+            deactivation_reason: None,
+            deactivation_date: None,
+        };
+        RequestBatchItem::new(Operation::Deactivate, request.encode(v).unwrap())
+    }),
     ask!(Revoke, "deactivates", |lab, v| {
         let id = active(lab);
         revoke(&id, v, RevocationReasonCode::CessationOfOperation)
@@ -351,6 +360,15 @@ pub const ASKS: &[Ask] = &[
     ask!(Check, "", |lab, v| {
         check_item(v, Some(&key(lab)), Some(CryptographicUsageMask::ENCRYPT))
     }),
+    ask!(GetUsageAllocation, "", |lab, v| {
+        let limits = makings::limits(10, UsageLimitsUnit::Byte);
+        let id = lab.create_with(Version::V2_1, [come(), vec![limits]].concat());
+        let request = GetUsageAllocationRequest {
+            unique_identifier: named(&id.unwrap()),
+            usage_limits_count: 4,
+        };
+        RequestBatchItem::new(Operation::GetUsageAllocation, request.encode(v).unwrap())
+    }),
     ask!(Locate, "", |lab, v| {
         key(lab);
         let by = locate_request(vec![Attribute::State(State::PreActive.into())]);
@@ -396,6 +414,25 @@ pub const ASKS: &[Ask] = &[
             ..MacVerifyRequest::default()
         };
         RequestBatchItem::new(Operation::MacVerify, request.encode(v).unwrap())
+    }),
+    ask!(Hash, "", |_, v| {
+        let request = HashRequest {
+            cryptographic_parameters: sha256(),
+            data: Some(DATA.to_vec().into()),
+            correlation_value: None,
+            init_indicator: None,
+            final_indicator: None,
+        };
+        RequestBatchItem::new(Operation::Hash, request.encode(v).unwrap())
+    }),
+    ask!(RngRetrieve, "", |_, v| {
+        let request = RngRetrieveRequest { data_length: 32 };
+        RequestBatchItem::new(Operation::RngRetrieve, request.encode(v).unwrap())
+    }),
+    ask!(RngSeed, "", |_, v| {
+        let data = DATA.to_vec().into();
+        let request = RngSeedRequest { data };
+        RequestBatchItem::new(Operation::RngSeed, request.encode(v).unwrap())
     }),
     ask!(CreateCredential, "", |_, v| credential(v)),
     ask!(CreateGroup, "", |lab, v| group(v, new_name(lab))),

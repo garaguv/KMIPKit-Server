@@ -22,17 +22,15 @@ none.
 ## The OASIS test cases
 
 OASIS publishes test cases with each version of KMIP. These are the
-mandatory ones of five server profiles, and seven of a sixth, *Advanced
-Cryptographic Server*: those of signatures and MACs. The rest of that
-profile is not played, because the server does not do it yet: *Hash*
-(CS-AC-M-7) and encryption with RSA (CS-AC-M-OAEP). Those of KMIP 3.0 are of
-a draft.
+mandatory ones of seven server profiles. Those of KMIP 3.0 are of a draft, and
+none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
+Cryptographic Server* asks for and the server does not do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
-| 2.0 | 59 | 27 | 32 |
-| 2.1 | 59 | 28 | 31 |
-| 3.0 | 68 | 34 | 34 |
+| 2.0 | 71 | 29 | 42 |
+| 2.1 | 71 | 30 | 41 |
+| 3.0 | 80 | 41 | 39 |
 
 No other case fails: one that did would fail the run, and so would one of
 these that passed.
@@ -55,6 +53,16 @@ these that passed.
 | CS-AC-M-4-20 | It makes an HMAC with a key it registered as AES. KMIP lets it, and PKCS#11 does not: a key of the type `CKK_AES` is no key for `CKM_SHA256_HMAC`, and the type of a key is fixed when it is made (decision 0035) |
 | CS-AC-M-5-20 | As CS-AC-M-4-20 |
 | CS-AC-M-6-20 | As CS-AC-M-4-20 |
+| CS-AC-M-OAEP-1-20 | The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-20 decrypts what this one expects (decision 0079) |
+| CS-AC-M-OAEP-10-20 | As CS-AC-M-OAEP-2-20 |
+| CS-AC-M-OAEP-2-20 | It decrypts with OAEP and SHA-256. SoftHSM 2.6.1 has OAEP with SHA-1 and no other hash; another token may have them. What the token refuses, the plugin refuses (decision 0079) |
+| CS-AC-M-OAEP-3-20 | As CS-AC-M-OAEP-1-20 |
+| CS-AC-M-OAEP-4-20 | As CS-AC-M-OAEP-2-20 |
+| CS-AC-M-OAEP-5-20 | As CS-AC-M-OAEP-1-20 |
+| CS-AC-M-OAEP-6-20 | As CS-AC-M-OAEP-2-20 |
+| CS-AC-M-OAEP-7-20 | As CS-AC-M-OAEP-1-20 |
+| CS-AC-M-OAEP-8-20 | As CS-AC-M-OAEP-2-20 |
+| CS-AC-M-OAEP-9-20 | As CS-AC-M-OAEP-1-20 |
 | CS-BC-M-13-20 | The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026) |
 | CS-BC-M-8-20 | It encrypts with ECB and the padding of PKCS#5, and PKCS#11 has no mechanism that pads ECB. ECB with no padding does work: CS-BC-M-1 to 7 (decision 0035) |
 | CS-BC-M-9-20 | As CS-BC-M-8-20 |
@@ -87,6 +95,16 @@ these that passed.
 | CS-AC-M-4-21 | It makes an HMAC with a key it registered as AES. KMIP lets it, and PKCS#11 does not: a key of the type `CKK_AES` is no key for `CKM_SHA256_HMAC`, and the type of a key is fixed when it is made (decision 0035) |
 | CS-AC-M-5-21 | As CS-AC-M-4-21 |
 | CS-AC-M-6-21 | As CS-AC-M-4-21 |
+| CS-AC-M-OAEP-1-21 | The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.1, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-21 decrypts what this one expects (decision 0079) |
+| CS-AC-M-OAEP-10-21 | As CS-AC-M-OAEP-2-21 |
+| CS-AC-M-OAEP-2-21 | It decrypts with OAEP and SHA-256. SoftHSM 2.6.1 has OAEP with SHA-1 and no other hash; another token may have them. What the token refuses, the plugin refuses (decision 0079) |
+| CS-AC-M-OAEP-3-21 | As CS-AC-M-OAEP-1-21 |
+| CS-AC-M-OAEP-4-21 | As CS-AC-M-OAEP-2-21 |
+| CS-AC-M-OAEP-5-21 | As CS-AC-M-OAEP-1-21 |
+| CS-AC-M-OAEP-6-21 | As CS-AC-M-OAEP-2-21 |
+| CS-AC-M-OAEP-7-21 | As CS-AC-M-OAEP-1-21 |
+| CS-AC-M-OAEP-8-21 | As CS-AC-M-OAEP-2-21 |
+| CS-AC-M-OAEP-9-21 | As CS-AC-M-OAEP-1-21 |
 | CS-BC-M-8-21 | It encrypts with ECB and the padding of PKCS#5, and PKCS#11 has no mechanism that pads ECB. ECB with no padding does work: CS-BC-M-1 to 7 (decision 0035) |
 | CS-BC-M-9-21 | As CS-BC-M-8-21 |
 | CS-BC-M-CHACHA20-1-21 | ChaCha20 came with PKCS#11 3.0. The plugin speaks 2.40, as SoftHSM does, and does not ask for it (decision 0035) |
@@ -120,6 +138,11 @@ these that passed.
 | CS-AC-M-4-30 | It makes an HMAC with a key it registered as AES. KMIP lets it, and PKCS#11 does not: a key of the type `CKK_AES` is no key for `CKM_SHA256_HMAC`, and the type of a key is fixed when it is made (decision 0035) |
 | CS-AC-M-5-30 | As CS-AC-M-4-30 |
 | CS-AC-M-6-30 | As CS-AC-M-4-30 |
+| CS-AC-M-OAEP-10-30 | As CS-AC-M-OAEP-2-30 |
+| CS-AC-M-OAEP-2-30 | It decrypts with OAEP and SHA-256. SoftHSM 2.6.1 has OAEP with SHA-1 and no other hash; another token may have them. What the token refuses, the plugin refuses (decision 0079) |
+| CS-AC-M-OAEP-4-30 | As CS-AC-M-OAEP-2-30 |
+| CS-AC-M-OAEP-6-30 | As CS-AC-M-OAEP-2-30 |
+| CS-AC-M-OAEP-8-30 | As CS-AC-M-OAEP-2-30 |
 | CS-BC-M-8-30 | It encrypts with ECB and the padding of PKCS#5, and PKCS#11 has no mechanism that pads ECB. ECB with no padding does work: CS-BC-M-1 to 7 (decision 0035) |
 | CS-BC-M-9-30 | As CS-BC-M-8-30 |
 | CS-BC-M-CHACHA20-1-30 | ChaCha20 came with PKCS#11 3.0. The plugin speaks 2.40, as SoftHSM does, and does not ask for it (decision 0035) |
@@ -229,7 +252,13 @@ The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkc
 | CS-BC-M-GCM-2 | pass | pass | pass |
 | CS-BC-M-GCM-3 | pass | pass | pass |
 
-**Advanced Cryptographic Server, the cases of signatures and MACs**
+**RNG Cryptographic Server**
+
+| Case | 2.0 | 2.1 | 3.0 |
+|---|:---:|:---:|:---:|
+| CS-RNG-M-1 | pass | pass | pass |
+
+**Advanced Cryptographic Server**
 
 | Case | 2.0 | 2.1 | 3.0 |
 |---|:---:|:---:|:---:|
@@ -239,7 +268,18 @@ The reasons are those of the files in [`conformance/pkcs11/`](../conformance/pkc
 | CS-AC-M-4 | **fails** | **fails** | **fails** |
 | CS-AC-M-5 | **fails** | **fails** | **fails** |
 | CS-AC-M-6 | **fails** | **fails** | **fails** |
+| CS-AC-M-7 | pass | pass | pass |
 | CS-AC-M-8 | pass | pass | pass |
+| CS-AC-M-OAEP-1 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-2 | **fails** | **fails** | **fails** |
+| CS-AC-M-OAEP-3 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-4 | **fails** | **fails** | **fails** |
+| CS-AC-M-OAEP-5 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-6 | **fails** | **fails** | **fails** |
+| CS-AC-M-OAEP-7 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-8 | **fails** | **fails** | **fails** |
+| CS-AC-M-OAEP-9 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-10 | **fails** | **fails** | **fails** |
 
 ## The battery of KMIPKit
 
@@ -251,10 +291,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 629 | 232 | 0 | 318 | 1 | 13 | 65 | 0 |
-| 2.1 TTLV/TLS | 629 | 236 | 0 | 342 | 1 | 13 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 228 | 0 | 369 | 1 | 22 | 9 | 0 |
-| **Total** | 1887 | 696 | 0 | 1029 | 3 | 48 | 111 | 0 |
+| 2.0 TTLV/TLS | 629 | 255 | 0 | 292 | 1 | 16 | 65 | 0 |
+| 2.1 TTLV/TLS | 629 | 273 | 0 | 302 | 1 | 16 | 37 | 0 |
+| 3.0 TTLV/TLS | 629 | 273 | 0 | 326 | 1 | 20 | 9 | 0 |
+| **Total** | 1887 | 801 | 0 | 920 | 3 | 52 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -269,12 +309,9 @@ says of each what it expected; run it to read it.
 |---|---|
 | AES-CBC (PKCS#5 padding) / AES-256, no Padding Method: the server pads (the standard gives no default) | 2.0, 2.1, 3.0 |
 | Batch Error Continuation Option: Undo / a failure after a Create | 2.0, 2.1, 3.0 |
-| Certify Counter / 0 for a key never used | 3.0 |
 | Deactivation Date / set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
-| Decrypt Counter / 0 for a key never used | 3.0 |
 | Digest / set by the server: Digest after Create (AES-256) | 2.0, 2.1, 3.0 |
 | EC Public Key: Transparent EC Public Key / the default format of Get | 2.0, 2.1, 3.0 |
-| Encrypt Counter / goes up with each Encrypt | 3.0 |
 | Extension Information / returned by Query Extension List | 2.0, 2.1, 3.0 |
 | Extension Information / returned by Query Extension Map | 2.0, 2.1, 3.0 |
 | Extractable / set by the server: Extractable after Create (AES-256) | 2.0, 2.1, 3.0 |
@@ -284,9 +321,10 @@ says of each what it expected; run it to read it.
 | Profile Information / returned by Query Profiles | 2.0, 2.1, 3.0 |
 | Quantum Safe: AES-128 for 13 years is refused (QS-M-2) / Protection Level High, Protection Period 409968000 seconds, Quantum Safe true | 2.0, 2.1, 3.0 |
 | RSA Public Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
+| RSA-OAEP / Hashing Algorithm SHA-256 | 2.0, 2.1, 3.0 |
+| RSA-OAEP / Hashing Algorithm SHA-384 | 2.0, 2.1, 3.0 |
+| RSA-OAEP / Hashing Algorithm SHA-512 | 2.0, 2.1, 3.0 |
 | Revoke / Cessation of Operation | 3.0 |
-| Sign Counter / goes up with each Sign | 3.0 |
-| Signature Verify Counter / goes up with each Signature Verify | 3.0 |
 | State / set by the server: State after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
 | Validation Information / returned by Query Validations | 2.0, 2.1, 3.0 |
 | Wrapped for a cloud (RSA-OAEP, then RFC 5649) / a private key, PKCS#8; unwrap with OpenSSL | 2.0, 2.1, 3.0 |

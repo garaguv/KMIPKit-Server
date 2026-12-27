@@ -3,7 +3,7 @@
 What the server does when a client asks *Encrypt* or *Decrypt*. The
 reasons are in [decision 0026](decisions/0026-encrypt-and-decrypt.md), and
 in [0028](decisions/0028-a-key-that-is-not-active.md) for a key that is not
-*Active*.
+*Active*. With a key of RSA, see [below](#with-a-key-of-rsa).
 
 The backend encrypts, with the key it keeps. The key does not leave it.
 What each plugin has is in its own page: the ciphers of the software
@@ -26,7 +26,8 @@ plugin are in [`plugin-software.md`](plugin-software.md), "What it does".
 
 ## Which key
 
-A symmetric key of the client that asks, *Active*, with *Encrypt* or
+A symmetric key of the client that asks, or of a pair the public key to encrypt
+and the private one to decrypt. It is *Active*, with *Encrypt* or
 *Decrypt* in its *Cryptographic Usage Mask*. A key that is *Deactivated* or
 *Compromised* may decrypt [with a special
 permission](#a-key-that-is-no-longer-active).
@@ -34,8 +35,7 @@ permission](#a-key-that-is-no-longer-active).
 | What is wrong | KMIP 2.0 | KMIP 2.1 and 3.0 |
 |---|---|---|
 | There is no such object, or it is not the client's | *Object Not Found* | the same |
-| It is a public or a private key | *Feature Not Supported* | the same |
-| It is another kind of object | *Invalid Object Type* | the same |
+| It is another kind of object, or the wrong half of a pair | *Invalid Object Type* | the same |
 | It is not *Active*, and the client has no permission for its state | *Permission Denied* | *Wrong Key Lifecycle State* |
 | *Encrypt*, and it is not *Active* | *Permission Denied* | *Wrong Key Lifecycle State* |
 | *Encrypt* from its *Protect Stop Date* on | *Permission Denied* | *Wrong Key Lifecycle State* |
@@ -115,6 +115,42 @@ key. They are not mixed.
 | The data does not decrypt: its tag, its padding or its length | *Cryptographic Failure*, always with the same text |
 | More data than the backend takes at once | *Server Limit Exceeded* |
 
+## With a key of RSA
+
+The public key encrypts and the private one decrypts, with *OAEP*. **It is for a
+key or another short secret**, and not for data: a key of 2048 bits with SHA-256
+takes 190 bytes.
+
+- **For a new pair, take 3072 bits, and SHA-256 for the hash and for the mask.**
+  Put the *Cryptographic Parameters* on both keys when you make them, and *Encrypt*
+  and *Decrypt* in their masks. Do not sign with the same pair.
+- **Say the hash of the mask.** If nothing says it, it is SHA-1, whatever the
+  other hash is: that is the default of KMIP. Many libraries take the hash of the
+  data instead, and one does not decrypt what the other encrypted.
+- **What decrypts proves nothing of who encrypted it**: anybody may have the
+  public key.
+- The server encrypts, with OpenSSL, because the public key is no secret. The
+  backend decrypts. *Usage Limits* are of the public key.
+
+| What the parameters say | If it is not said |
+|---|---|
+| *Padding Method*: `OAEP` | *Bad Cryptographic Parameters* |
+| *Hashing Algorithm*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512 | *Bad Cryptographic Parameters* in 2.0 and 2.1. SHA-1 in 3.0 |
+| *Mask Generator*: MGF1 | MGF1 |
+| *Mask Generator Hashing Algorithm*: one of the same | SHA-1 |
+| *P Source*, the label | Empty |
+
+| What is wrong | The answer, in every version |
+|---|---|
+| Another padding, *PKCS1 v1.5* too; another hash; a key of EC; to encrypt, an RSA key of less than 2048 bits | *Unsupported Cryptographic Parameters* |
+| More data than fits: the bytes of the key, less two hashes, less 2 | *Bad Cryptographic Parameters* |
+| An IV, additional data or a tag; parameters of another algorithm | *Bad Cryptographic Parameters* |
+| Data in several requests | *Feature Not Supported* |
+| The data does not decrypt | *Cryptographic Failure*, always with the same text, here and in the log |
+
+A backend may decrypt with fewer hashes than the server encrypts with: SoftHSM has
+SHA-1 alone. **Decrypt something before you depend on it.**
+
 ## Data in several requests
 
 1. The first has *Init Indicator* true, and the parameters, the IV, the
@@ -168,8 +204,8 @@ gRPC and of its socket are not erased.
 
 ## What it does not do yet
 
-- No public or private key: no RSA. They sign and verify
-  ([`signatures.md`](signatures.md)).
+- RSA with *PKCS1 v1.5*, which is refused on purpose
+  ([decision 0079](decisions/0079-hash-random-and-rsa-that-encrypts.md)), and
+  *Encapsulate* and *Decapsulate* of KMIP 3.0.
 - In KMIP 3.0, a key whose *Usage Limits* are reached is still *Active*.
-- *Get Usage Allocation* is not performed.
 - Data in several requests is known to the process that began it alone.

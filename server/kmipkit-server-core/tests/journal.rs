@@ -154,7 +154,7 @@ fn create_refuses_what_it_would_not_keep() {
         refused([all(), vec![length.clone()]].concat()),
         ResultReason::AttributeSingleValued
     );
-    let not_kept = [all(), vec![Attribute::RotateInterval(60)]].concat();
+    let not_kept = [all(), vec![Attribute::Pkcs12FriendlyName("a".into())]].concat();
     assert_eq!(refused(not_kept), ResultReason::UnsupportedAttribute);
     let lease = [all(), vec![Attribute::LeaseTime(60)]].concat();
     assert_eq!(refused(lease), ResultReason::AttributeReadOnly);
@@ -588,9 +588,11 @@ fn a_row_a_task_took_and_did_not_end_is_ended_by_a_later_pass() {
             let refused = taken_by_another_node(&lab, active, |store, cuts| {
                 cuts.next("destroy_key", Cut::Refused(ErrorKind::Unavailable));
                 if falls {
-                    // The commits of the two looks, and then the row it takes
-                    // and its commit. Nothing it writes afterwards is saved.
-                    store.fail_at(5);
+                    // The commit of the look at what is due, the row it takes and
+                    // its commit, that of the look at the object, and then what
+                    // it writes in the row and its commit. Nothing it writes
+                    // afterwards is saved.
+                    store.fail_at(7);
                     store.and_go_away();
                 }
             });
@@ -779,7 +781,7 @@ fn landing_late(statement_timeout: Duration) -> Lab {
     // that of the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 3);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 4);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);
@@ -1085,8 +1087,8 @@ fn a_request_that_is_refused_does_not_end_what_the_task_of_another_node_does() {
     lab.settled();
 }
 
-/// The tasks of two nodes at one row: one destroys the key, and the other
-/// is refused and ends the row first.
+/// The tasks of two nodes at one row, because one was too slow: it destroys
+/// the key, and the other is refused and ends the row first.
 #[test]
 fn a_key_that_was_destroyed_is_said_to_be_although_another_node_ended_the_row() {
     let lab = Lab::new();
@@ -1102,9 +1104,11 @@ fn a_key_that_was_destroyed_is_said_to_be_although_another_node_ended_the_row() 
     std::thread::scope(|scope| {
         scope.spawn(|| lab.core.pass());
         task.wait();
+        lab.later(120);
         other.pass();
-        assert_eq!(lab.phases(), ["done", "failed"]);
+        let ended = lab.phases();
         task.go();
+        assert_eq!(ended, ["done", "failed"]);
     });
     assert_eq!(lab.objects(), [(id, State::Destroyed, false)]);
     lab.settled();
@@ -1444,9 +1448,14 @@ fn query_offers_what_the_backend_declares() {
         Operation::AdjustAttribute,
         Operation::DeleteAttribute,
         Operation::Check,
+        Operation::GetUsageAllocation,
         Operation::Locate,
         Operation::Activate,
+        Operation::Deactivate,
         Operation::Revoke,
+        Operation::Hash,
+        Operation::RngRetrieve,
+        Operation::RngSeed,
         // The door offers these to a client that may have users (users.rs).
         Operation::CreateCredential,
         Operation::CreateGroup,

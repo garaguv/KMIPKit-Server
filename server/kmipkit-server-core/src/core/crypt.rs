@@ -1,6 +1,6 @@
 //! *Encrypt* and *Decrypt* (KMIP 2.0 and 2.1, sections 6.1.17 and 6.1.11;
 //! 3.0, sections 6.1.23 and 6.1.16) with a symmetric key the backend
-//! keeps (decisions 0026 and 0028).
+//! keeps (decisions 0026 and 0028). With a key of RSA, the module `oaep`.
 //!
 //! The backend computes, with the key it holds: the key never comes here.
 //! The core says whether the key may be used, and keeps what KMIP asks
@@ -22,18 +22,20 @@ use kmipkit::Secret;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, CryptographicParameters, UsageLimits};
 use kmipkit::protocol::operations::{
-    Data, DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse, Payload,
+    Data, DecryptRequest, DecryptResponse, EncryptRequest, EncryptResponse,
+    GetUsageAllocationRequest, Payload,
 };
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, Mask, ObjectType,
-    ResultReason, State, UsageLimitsUnit,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Mask, ObjectType,
+    ResultReason, State, Tag, UsageLimitsUnit,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Step, StreamRef};
 
+use super::hash::Hashing;
 use super::operations::{first, invalid, named, refusal, too_large, visible};
-use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, outcome};
+use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, oaep, outcome};
 use crate::door::Call;
 use crate::store::Object;
 
@@ -74,6 +76,18 @@ impl Use {
         }
     }
 
+    /// Where it is counted (KMIP 3.0, section 4.13), which has no counter for
+    /// a *MAC*.
+    fn counter(self) -> Option<Tag> {
+        match self {
+            Use::Encrypt => Some(Tag::EncryptCounter),
+            Use::Decrypt => Some(Tag::DecryptCounter),
+            Use::Sign => Some(Tag::SignCounter),
+            Use::Verify => Some(Tag::SignatureVerifyCounter),
+            Use::Mac | Use::VerifyMac => None,
+        }
+    }
+
     fn of(direction: Direction) -> Use {
         match direction {
             Direction::Decrypt => Use::Decrypt,
@@ -99,6 +113,8 @@ pub(super) struct Piece<'a> {
 pub(super) struct Streams {
     /// Those between two of their requests.
     half_way: HashMap<Correlation, Stream>,
+    /// Those of *Hash*, which has no key and no backend.
+    pub(super) hashing: HashMap<Correlation, Hashing>,
     /// The places of each client: as many as there are other owners of its
     /// `Arc`.
     places: HashMap<String, Place>,
@@ -221,14 +237,14 @@ impl Part {
 }
 
 /// What a request asks. It has no `Debug`: it holds the data.
-struct Asked {
-    id: ObjectId,
-    parameters: Option<CryptographicParameters>,
-    data: Secret<Vec<u8>>,
-    iv: Option<Vec<u8>>,
-    aad: Option<Vec<u8>>,
-    tag: Option<Vec<u8>>,
-    part: Part,
+pub(super) struct Asked {
+    pub(super) id: ObjectId,
+    pub(super) parameters: Option<CryptographicParameters>,
+    pub(super) data: Secret<Vec<u8>>,
+    pub(super) iv: Option<Vec<u8>>,
+    pub(super) aad: Option<Vec<u8>>,
+    pub(super) tag: Option<Vec<u8>>,
+    pub(super) part: Part,
 }
 
 impl Asked {
@@ -425,29 +441,29 @@ fn state_allows(
 
 /// Whether the object is a key of the kind this use takes.
 fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
+    use ObjectType::{PrivateKey, PublicKey, SymmetricKey};
+    let (takes, why): (&[ObjectType], _) = match what {
+        Use::Encrypt => (
+            &[SymmetricKey, PublicKey],
+            "encrypts with a symmetric or a public key",
+        ),
+        Use::Decrypt => (
+            &[SymmetricKey, PrivateKey],
+            "decrypts with a symmetric or a private key",
+        ),
+        Use::Sign => (&[PrivateKey], "signs with a private key"),
+        Use::Verify => (&[PublicKey], "verifies a signature with a public key"),
+        Use::Mac => (&[SymmetricKey], "makes a MAC with a symmetric key"),
+        Use::VerifyMac => (&[SymmetricKey], "verifies a MAC with a symmetric key"),
+    };
     let object_type = object.object_type.known();
-    let (takes, why) = match what {
-        Use::Encrypt | Use::Decrypt => (ObjectType::SymmetricKey, "encrypts and decrypts with"),
-        Use::Sign => (ObjectType::PrivateKey, "signs with"),
-        Use::Verify => (ObjectType::PublicKey, "verifies a signature with"),
-        Use::Mac => (ObjectType::SymmetricKey, "makes a MAC with"),
-        Use::VerifyMac => (ObjectType::SymmetricKey, "verifies a MAC with"),
-    };
-    if object_type == Some(takes) {
-        return Ok(());
+    match object_type.is_some_and(|known| takes.contains(&known)) {
+        true => Ok(()),
+        false => {
+            let why = format!("this server {why}");
+            Err(refusal(ResultReason::InvalidObjectType, why))
+        }
     }
-    // The specification has it, and this server does not yet.
-    let not_yet = matches!(what, Use::Encrypt | Use::Decrypt)
-        && matches!(
-            object_type,
-            Some(ObjectType::PublicKey | ObjectType::PrivateKey)
-        );
-    let reason = match not_yet {
-        true => ResultReason::FeatureNotSupported,
-        false => ResultReason::InvalidObjectType,
-    };
-    let why = format!("this server {why} a {}", takes.name());
-    Err(refusal(reason, why))
 }
 
 /// Whether the key of an object may be used now, by the client that asks:
@@ -481,6 +497,56 @@ fn usable(
         return Err(refusal(reason, why));
     }
     Ok((kept, special))
+}
+
+/// The *Usage Limits* of an object that may be used now to apply
+/// cryptographic protection. The reasons are those of the table of errors of
+/// *Get Usage Allocation*, which has none for the state.
+fn may_protect(call: &Call<'_>, object: &Object, kept: &[Given]) -> Result<UsageLimits, Refusal> {
+    const PROTECTS: [CryptographicUsageMask; 8] = [
+        CryptographicUsageMask::SIGN,
+        CryptographicUsageMask::ENCRYPT,
+        CryptographicUsageMask::WRAP_KEY,
+        CryptographicUsageMask::MAC_GENERATE,
+        CryptographicUsageMask::CERTIFICATE_SIGN,
+        CryptographicUsageMask::CRL_SIGN,
+        CryptographicUsageMask::FPE_ENCRYPT,
+        CryptographicUsageMask::UNRESTRICTED,
+    ];
+    let mask = first!(kept, CryptographicUsageMask);
+    if !mask.is_some_and(|mask| PROTECTS.iter().any(|one| mask.contains(*one))) {
+        let why = "the object is not one that applies cryptographic protection";
+        return Err(refusal(ResultReason::InvalidObjectType, why));
+    }
+    let limits = first!(kept, UsageLimits).ok_or_else(|| {
+        let why = "the object has no Usage Limits";
+        refusal(ResultReason::AttributeNotFound, why)
+    })?;
+    let now = attributes::now();
+    let state = attributes::state_at(object.state.known(), kept, call.version, now);
+    let stopped = first!(kept, ProtectStopDate).is_some_and(|date| date <= now);
+    if state != Some(State::Active) || stopped {
+        let why = "the object applies no cryptographic protection now: its state or its dates";
+        return Err(refusal(ResultReason::PermissionDenied, why));
+    }
+    Ok(limits)
+}
+
+/// Takes these units from the *Usage Limits* of an object.
+fn take(
+    object: &mut Object,
+    mut limits: UsageLimits,
+    units: i64,
+    too_much: impl Fn() -> Refusal,
+) -> Result<(), Refusal> {
+    let left = limits.count.unwrap_or(limits.total);
+    let left = left.checked_sub(units).filter(|left| *left >= 0);
+    limits.count = Some(left.ok_or_else(too_much)?);
+    let changed = Given::LastChangeDate(attributes::now());
+    for changed in [Given::UsageLimits(limits), changed] {
+        attributes::set(&mut object.attributes, &changed)?;
+    }
+    Ok(())
 }
 
 /// The key of an object in the backend: its label and its reference.
@@ -522,11 +588,11 @@ fn not_that_much() -> Refusal {
     refusal(ResultReason::PermissionDenied, why)
 }
 
-fn server_limit(why: &str) -> Refusal {
+pub(super) fn server_limit(why: &str) -> Refusal {
     refusal(ResultReason::ServerLimitExceeded, why)
 }
 
-fn too_much() -> Refusal {
+pub(super) fn too_much() -> Refusal {
     server_limit("the data is more than the server takes in parts")
 }
 
@@ -561,11 +627,18 @@ impl Core {
             call,
             piece,
             |object, kept| {
+                if object.object_type != ObjectType::SymmetricKey {
+                    let work = oaep::Work::of(call, object, kept, &asked, direction)?;
+                    return Ok(Ready::Oaep(work));
+                }
                 let key = key_of(object)?;
                 let work = self.work(call, direction, &asked, (&key.0, piece), kept)?;
-                Ok((key, work))
+                Ok(Ready::Kept(key, work))
             },
-            |(key, work)| self.run_part(call, direction, &asked, piece, &key, work),
+            |ready| match ready {
+                Ready::Oaep(work) => Ok((self.oaep(call, &asked, work)?, None)),
+                Ready::Kept(key, work) => self.run_part(call, direction, &asked, piece, &key, work),
+            },
         )
     }
 
@@ -623,7 +696,12 @@ impl Core {
         if let Some(state) = special {
             said.push_str(&format!(" ({state:?} key)"));
         }
-        let payload = self.answer_said(call, piece.id, said, done)?;
+        // Once for each operation: long data, with its last piece.
+        let counter = match (&done, piece.part) {
+            (Ok(_), Part::Whole | Part::Last(_)) => piece.what.counter(),
+            _ => None,
+        };
+        let payload = self.answer_said(call, piece.id, said, counter, done)?;
         // Only now: a client that is refused, because its answer does not
         // fit or its line was not written, may send the piece again, and
         // the backend has had it once.
@@ -640,10 +718,15 @@ impl Core {
         call: &Call<'_>,
         piece: Piece<'_>,
     ) -> Result<Option<Place>, Refusal> {
-        if *piece.part != Part::First {
-            return Ok(None);
+        match *piece.part == Part::First {
+            true => self.place(call, piece.bytes).map(Some),
+            false => Ok(None),
         }
-        if piece.bytes > self.settings.stream_max_bytes {
+    }
+
+    /// A place for long data of the client that begins with so many bytes.
+    pub(super) fn place(&self, call: &Call<'_>, bytes: usize) -> Result<Place, Refusal> {
+        if bytes > self.settings.stream_max_bytes {
             return Err(too_much());
         }
         // A place is taken under the lock only. One that is given back
@@ -654,7 +737,7 @@ impl Core {
             let why = "the client has as much data half way as the server allows";
             return Err(server_limit(why));
         }
-        Ok(Some(places.clone()))
+        Ok(places.clone())
     }
 
     /// The long data a request goes on with, which it takes out of the
@@ -741,18 +824,47 @@ impl Core {
         self.alter_said(call, piece.id, None, |stored| {
             let mut object = visible(call, stored)?.clone();
             let (kept, _) = usable(call, &object, piece.what)?;
-            let Some(mut limits) = first!(kept, UsageLimits) else {
+            let Some(limits) = first!(kept, UsageLimits) else {
                 return Ok(Some(object));
             };
-            let left = limits.count.unwrap_or(limits.total);
-            let left = left.checked_sub(units).filter(|left| *left >= 0);
-            limits.count = Some(left.ok_or_else(not_that_much)?);
-            let changed = Given::LastChangeDate(attributes::now());
-            for changed in [Given::UsageLimits(limits), changed] {
-                attributes::set(&mut object.attributes, &changed)?;
-            }
+            take(&mut object, limits, units, not_that_much)?;
             Ok(Some(object))
         })
+    }
+
+    /// *Get Usage Allocation* (KMIP 2.0, section 6.1.22; 2.1, 6.1.23; 3.0,
+    /// 6.1.29): units of the *Usage Limits* of a key for what the client is
+    /// going to protect by itself. They are taken for good, in one
+    /// transaction with the line of the audit trail: "the server SHALL
+    /// assume that the entire allocated amount is going to be consumed".
+    pub(super) fn get_usage_allocation(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        let read = GetUsageAllocationRequest::decode(&call.item.payload, call.version)
+            .map_err(invalid)
+            .and_then(|request| {
+                let id = named(call, request.unique_identifier)?;
+                if request.usage_limits_count <= 0 {
+                    let why = "an allocation is of one unit or more";
+                    return Err(refusal(ResultReason::InvalidField, why));
+                }
+                let payload = self.answer_of_a_change(call, &id)?;
+                Ok((payload, id, request.usage_limits_count))
+            });
+        let (payload, id, units) = match read {
+            Ok(read) => read,
+            Err(refused) => return self.refuse(call, refused),
+        };
+        self.alter(call, &id, |stored| {
+            let mut object = visible(call, stored)?.clone();
+            let kept = attributes::read_all(&object)?;
+            let limits = may_protect(call, &object, &kept)?;
+            take(&mut object, limits, units, || {
+                let why = "the Usage Limits of the key do not have that much left";
+                refusal(ResultReason::UsageLimitExceeded, why)
+            })?;
+            Ok(Some(object))
+        })?;
+        call.answered(id.0);
+        Ok(payload)
     }
 
     /// The call to the backend, and the answer. No lock is held and no
@@ -899,10 +1011,21 @@ impl Core {
             .half_way
             .retain(|_, stream| stream.touched.elapsed() < idle);
         streams
+            .hashing
+            .retain(|_, hashing| hashing.touched.elapsed() < idle);
+        streams
             .places
             .retain(|_, places| Arc::strong_count(places) > 1);
         streams
     }
+}
+
+/// How a request is done, once it may be.
+enum Ready {
+    /// With a symmetric key of the backend.
+    Kept((ObjectId, KeyRef), Work),
+    /// With a key of RSA.
+    Oaep(oaep::Work),
 }
 
 /// What a request goes on with ([`Core::work`]).
