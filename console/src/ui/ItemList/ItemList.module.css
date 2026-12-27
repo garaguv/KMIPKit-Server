@@ -4,13 +4,14 @@
 }
 
 .item {
-  align-items: flex-end;
+  align-items: flex-start;
   display: flex;
   gap: var(--space-small);
 }
 
-.center {
-  align-items: flex-start;
+/* The buttons, in the middle of the first line, which is as high as a control. */
+.item > :last-child {
+  min-block-size: var(--size-control);
 }
 
 /* As wide as a control by itself, and its buttons beside it. */

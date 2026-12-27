@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { classes } from "../classes";
 import type { FieldOptions } from "../Field/Field";
 import field from "../Field/Field.module.css";
 import { FieldGroup } from "../Field/FieldGroup";
@@ -56,7 +55,7 @@ export function ItemList<Item>({
           {rows.map(({ key, item, at, set }) => {
             const label = title?.(item, at) ?? t.itemList.item(group.label, at + 1);
             return (
-              <li key={key} className={classes(styles.item, title === undefined && styles.center)}>
+              <li key={key} className={styles.item}>
                 <div className={styles.control}>
                   {children({
                     label,
