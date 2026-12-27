@@ -6,7 +6,7 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
@@ -52,6 +52,16 @@ impl WatchedStore {
         told
     }
 
+    /// Also while nobody listens: somebody may before this is saved.
+    fn watched<'a>(&'a self, inner: Box<dyn Transaction + 'a>) -> Box<dyn Transaction + 'a> {
+        Box::new(WatchedTransaction {
+            store: self,
+            inner,
+            read: Vec::new(),
+            written: Vec::new(),
+        })
+    }
+
     fn listeners(&self) -> MutexGuard<'_, Vec<SyncSender<Changes>>> {
         let listeners = self.listeners.lock();
         listeners.unwrap_or_else(PoisonError::into_inner)
@@ -60,13 +70,19 @@ impl WatchedStore {
 
 impl Store for WatchedStore {
     fn begin(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
-        // Also while nobody listens: somebody may before this is saved.
-        Ok(Box::new(WatchedTransaction {
-            store: self,
-            inner: self.inner.begin()?,
-            read: Vec::new(),
-            written: Vec::new(),
-        }))
+        Ok(self.watched(self.inner.begin()?))
+    }
+
+    fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(self.watched(self.inner.begin_in_turn()?))
+    }
+
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(self.watched(self.inner.begin_adding()?))
+    }
+
+    fn clock(&self) -> Result<SystemTime, StoreError> {
+        self.inner.clock()
     }
 
     fn chain_audit(&self, most: u32) -> Result<u32, StoreError> {
@@ -202,6 +218,15 @@ impl Transaction for WatchedTransaction<'_> {
         again: Duration,
     ) -> Result<(), StoreError> {
         self.inner.journal_retry(tenant, entry, error, again)
+    }
+
+    fn journal_take(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        during: Duration,
+    ) -> Result<bool, StoreError> {
+        self.inner.journal_take(tenant, entry, during)
     }
 
     fn journal_open_on(

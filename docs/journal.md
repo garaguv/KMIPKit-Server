@@ -43,8 +43,9 @@ each, with its audit line, and nothing can be cut in between.
   ([decision 0013](decisions/0013-what-the-door-answers-when-it-cannot-do-what-it-is-asked.md),
   point 8).
 - A row belongs to the request that opened it for twice the time a call
-  to the plugin may take. After that it is *due*, and the task of the
-  server takes it. Inside one server the task also knows which objects a
+  to the plugin may take. After that it is *due*, and the task of a
+  server takes it: of one, if there are [several nodes](nodes.md). It has the row for the
+  same time, and until it passes the others leave it alone. Inside one server the task also knows which objects a
   request is working on, and leaves them alone however long it takes.
 - The task writes that it takes a row before it tells the backend anything
   again. From then on the request that opened it, if it is still alive in
@@ -205,6 +206,14 @@ other side.
 | Nobody knows whether it activated it | *Protection Storage Unavailable* (of a pair, *Private Protection Storage Unavailable*) | A key that is Active or not. An open row | The task: `find_key`, and undoes it as below |
 | It is Active, and step 3 is not saved | *General Failure* | A key that is Active, which the catalogue does not know | The request, or the task if it cannot |
 
+**Two tasks at one row.** With [several nodes](nodes.md) each has its task, and one
+takes the row before it does anything. If it falls, or is slower than twice the time
+of a call to the plugin, another takes it. **The one that was slow then writes
+nothing**, whatever the backend told it: the row is not as it left it
+(`a_task_whose_time_passed_does_not_end_the_row`, in `tests/nodes.rs`). But for a key
+that it destroyed when the other had ended the row already: the object is said to be
+destroyed, because it is.
+
 **Two servers on one catalogue.** The task saves that it takes a row before it
 destroys anything. A request that is still at that row in the other server finds
 it so when it goes to save its object, in the same transaction: every write of a
@@ -237,7 +246,7 @@ that is refused because its state moved meanwhile is asked again too.
 | The backend destroyed and step 3 is not saved | *General Failure* | The same, for certain | The same | `destroy_when_the_catalogue_does_not_save_it_is_finished_by_the_task` |
 | The commit of step 3 is cut half way | Success if it was saved and can be read; else *General Failure* | The object is *Destroyed*, or the row is open | Nobody, or the task | `destroy_when_the_commit_is_cut_half_way` |
 | The task is refused for good by the backend (`Denied`...) | — | The object as it was, with its key | The task ends the row "failed": the backend did nothing | `destroy_that_the_backend_refuses_for_good_is_ended_by_the_task` |
-| The tasks of two servers are at one row: the backend destroys for one, and refuses the other, which ends the row first | — | The object is *Destroyed*, which is what is true of the key. The row says "failed" | Nobody | `a_key_that_was_destroyed_is_said_to_be_although_another_node_ended_the_row` |
+| The task was slower than its time and another node took the row: the backend destroys for the slow one, and refuses the other, which ends the row first | — | The object is *Destroyed*, which is what is true of the key. The row says "failed" | Nobody | `a_key_that_was_destroyed_is_said_to_be_although_another_node_ended_the_row` |
 
 A client that was told a destruction failed may find the object destroyed
 a moment later. That is the rule: it asked to destroy it.

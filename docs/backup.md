@@ -187,7 +187,7 @@ backend says that there are two. So: the old one stopped, or without its way
 into the backend, before you say yes. Until then the restored one only asks the
 backend, and changes nothing in it.
 
-Several servers on **one** catalogue are another thing: one yes is for all of
+Several servers on **one** catalogue are [another thing](nodes.md): one yes is for all of
 them, and the others know in a few seconds.
 
 ## A standby that takes over

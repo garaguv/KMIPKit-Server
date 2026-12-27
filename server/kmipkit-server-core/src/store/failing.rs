@@ -1,7 +1,7 @@
 //! A catalogue that fails on purpose, to test what a failure leaves behind.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
@@ -101,6 +101,24 @@ impl Store for FailingStore {
             store: self,
             inner: Some(self.there()?.begin()?),
         }))
+    }
+
+    fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(Box::new(FailingTransaction {
+            store: self,
+            inner: Some(self.there()?.begin_in_turn()?),
+        }))
+    }
+
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(Box::new(FailingTransaction {
+            store: self,
+            inner: Some(self.there()?.begin_adding()?),
+        }))
+    }
+
+    fn clock(&self) -> Result<SystemTime, StoreError> {
+        self.there()?.clock()
     }
 
     // The chain is not of any request: its writes are not counted.
@@ -248,6 +266,15 @@ impl Transaction for FailingTransaction<'_> {
         again: Duration,
     ) -> Result<(), StoreError> {
         self.write()?.journal_retry(tenant, entry, error, again)
+    }
+
+    fn journal_take(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        during: Duration,
+    ) -> Result<bool, StoreError> {
+        self.write()?.journal_take(tenant, entry, during)
     }
 
     fn journal_open_on(
