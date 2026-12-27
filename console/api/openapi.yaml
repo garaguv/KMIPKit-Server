@@ -49,8 +49,8 @@ info:
     as its door, `console: ` and the `operationId` as its operation, and the object if it is about
     one. A 403 leaves one, and a 401 `not_signed_in` does not.
 
-    The calls with `x-audit: false` leave none. They say how the server is and name no client, no
-    object and no key, and they answer while the catalogue does not.
+    The calls with `x-audit: false` leave none. They say how the server is, or what whoever asks may do. They
+    name no other client, no object and no key, and they answer while the catalogue does not.
 
     `sendKmip` is a request of KMIP, and leaves what any request does: a line for each operation, with its own
     name (`Create`), and `console json` as its door. It has the line `console: sendKmip` only if it is refused

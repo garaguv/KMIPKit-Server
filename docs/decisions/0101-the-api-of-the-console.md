@@ -41,8 +41,9 @@ log. The configuration does not: the settings are in the code that reads the fil
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
    KMIP. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
    goes through the console has the line of any request, with that door.
-7. **The calls that say how the server is leave none**: the session, the status, the server, the plugin, the
-   description of the settings and the metrics. They name no client, no object and no key.
+7. **The calls that say how the server is, or what whoever asks may do, leave none**: the session, the status, the
+   server, the plugin, the metrics, and the descriptions of the settings and of KMIP. They name no other client, no
+   object and no key.
    - With PostgreSQL gone no line can be written, and that is when somebody has to see the status.
    - A page asks for the status by itself. Each time would be a line, in a trail that only grows.
    - `kmipkit-server status` and the [metrics](../metrics.md) leave none either.
