@@ -382,6 +382,7 @@ fn what_the_new_object_cannot_be_is_refused_before_anything_is_made() {
             R::InvalidAttribute,
         ),
         (name(), R::NonUniqueNameAttribute),
+        (Attribute::QuantumSafe(true), R::GeneralFailure),
     ] {
         let refused = lab.encapsulate(&encapsulate(&public, vec![attribute.clone()]));
         assert_eq!(refused.unwrap_err(), expected, "{attribute:?}");
