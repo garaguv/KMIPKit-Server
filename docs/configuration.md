@@ -152,6 +152,8 @@ plugin:
   # max_message_bytes: 16777216
   # max_concurrent: 64
   timeout_seconds: 30
+  # Read what it allows first:
+  # may_destroy_later: true
   settings:
     master_keys:
       - number: 1
@@ -692,6 +694,7 @@ block is required.
 | `name` | none | The plugin. This program has two: `software`, which keeps the keys itself, sealed inside the catalogue ([`plugin-software.md`](plugin-software.md)), and `kmip`, which keeps them in another KMIP server ([`plugin-kmip.md`](plugin-kmip.md)). With `process`, the name the plugin gives itself. [The program of a vendor](vendor-program.md) has its own |
 | `process` | none | Where the plugin is, if it runs in a process of its own. [See below](#a-plugin-in-another-process) |
 | `timeout_seconds` | 30 | How long one call to the plugin may take, its wait for a place among the calls of the others included. From 1 to 86400. A call that finds no place in nine tenths of that time is answered *Server Limit Exceeded* |
+| `may_destroy_later` | `false` | For a backend that erases a key some time after it is asked. `true`: *Destroy* is offered with it. `false`: it is not, and the log says so when the server starts. It changes nothing with a backend that erases at once. [Read what it allows](#a-backend-that-erases-later) |
 | `settings` | none | The settings of the plugin, which are its own: the server passes them on and the plugin checks them. Those of `software` are in [`plugin-software.md`](plugin-software.md), "Settings", and those of `kmip` in [`plugin-kmip.md`](plugin-kmip.md#settings) |
 | `libraries_sha256`, `max_message_bytes`, `max_concurrent` | [below](#how-far-the-server-goes-with-it) | How far the server goes with a plugin in a process of its own. An error with any other |
 
@@ -706,6 +709,41 @@ block is required.
   when the server starts, and stops it.
 - **The plugin of a catalogue is not changed.** To use another, start
   with an empty schema.
+
+### A backend that erases later
+
+Some backends never erase a key when they are asked: they stop it at once, and
+erase it days later. KMIP lets a *Destroy* be that, "destroyed or rendered
+inaccessible" (2.0, 2.1 and 3.0), and an operator may not. So it is a setting:
+
+```yaml
+plugin:
+  may_destroy_later: true
+```
+
+> [!WARNING]
+> **With `may_destroy_later: true`, a client is told that a key was destroyed while its
+> material still exists.** Until the backend erases it, somebody with access to the
+> backend may bring it back, and use it there. Nobody tells the server: only
+> [the comparison](compare.md) shows it, as a key that is `unknown`, if the backend lists
+> its keys. If you must have a key gone at once, do not turn this on: use a backend that
+> erases when it is asked.
+
+- **For the server the key is destroyed.** The object is *Destroyed*, or
+  *Destroyed Compromised*, and no operation uses the key again, though somebody
+  brings it back in the backend.
+- **When it will be erased is in the [audit trail](audit.md)**, in the line of the
+  *Destroy*, as the backend said it:
+  `success: the backend erases the key on Jan  1 00:00:00 2100 GMT`. The answer of
+  KMIP has no place for it, so the client is not told.
+- *Obliterate* is not offered with such a backend, with the setting or without it: the
+  object would be gone, and nothing would say that its key is still there.
+- Without the setting, the server still undoes a creation that failed half way, and
+  still destroys the key of an object that an *Import* replaced. Those keys are erased
+  later too.
+
+The reasons are in
+[decision 0087](decisions/0087-a-backend-that-erases-later.md).
 
 ### A plugin in another process
 

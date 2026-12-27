@@ -3558,6 +3558,15 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
             );
         }
     }
+    let later = |value: &str| {
+        let written = format!("plugin:\n  may_destroy_later: {value}\n");
+        valid.replace("plugin:\n", &written)
+    };
+    assert_eq!(folder.validate(&later("true")), None);
+    folder.refused(
+        &later("7"),
+        "plugin.may_destroy_later: must be true or false",
+    );
     folder.refused(
         &format!("{valid}journal:\n  colour: blue\n"),
         "journal.colour: is not a setting",

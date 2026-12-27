@@ -549,10 +549,11 @@ follows the backend.** The tests are in
   made ([`objects.md`](objects.md)).
 - A state or an attribute changed in the backend behind the server is said by the
   [comparison](compare.md), and is not repaired.
-- A backend that erases a key some days after it is asked
-  (`DestroyKind::Scheduled`): the contract leaves it to a setting that
-  does not exist yet, so neither *Destroy* nor *Obliterate* is offered
-  with such a backend.
+- *Obliterate* with a backend that erases a key some days after it is asked
+  (`DestroyKind::Scheduled`). *Destroy* is offered with one if
+  [`plugin.may_destroy_later`](configuration.md#a-backend-that-erases-later) says
+  so, with the same steps and the same cuts as any other
+  (`a_destruction_for_later_cut_at_each_step_is_finished_or_was_not_begun`).
 - No report: the rows that ended "failed" are in the table `journal`,
   with their notes, and nothing lists them. A key that was left in a backend is
   in the [comparison](compare.md), if the backend lists its keys.

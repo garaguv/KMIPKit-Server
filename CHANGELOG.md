@@ -854,3 +854,6 @@ released yet.
     or 0.2 and a library built with the header of 0.2 work as they were.
   - The checker has twenty checks. The new one is number 14, and those after it have
     one number more.
+- **`plugin.may_destroy_later`** (decision 0087): with a backend that erases a key some
+  time after it is asked, *Destroy* is offered if this is `true`. It is `false` unless
+  it is written: the material still exists until the date that the audit trail says.
