@@ -132,10 +132,15 @@ pub enum Fault {
     /// A digest of any length is signed, as if it had been filled up to
     /// that of its hash (12).
     SignsAnyDigest,
+    /// A *Context String* it does not apply is passed over: it signs as if the
+    /// parameters did not have it (12).
+    SignsWithoutContext,
     /// Any signature is right (12).
     AnySignatureIsValid,
     /// Any MAC is right (13).
     AnyMacIsValid,
+    /// A *Context String* it does not apply is passed over in a MAC (13).
+    MacWithoutContext,
     /// What the backend declares is different each time it is opened (1).
     CapabilitiesChange,
     /// AES keys of 192 bits are declared, and none is made (1).
@@ -272,7 +277,7 @@ impl Fault {
     /// Every fault the first fifteen checks see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 58] = [
+    pub const ALL: [Fault; 60] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -288,8 +293,10 @@ impl Fault {
         Fault::SignsWithoutDer,
         Fault::TellsThePadding,
         Fault::SignsAnyDigest,
+        Fault::SignsWithoutContext,
         Fault::AnySignatureIsValid,
         Fault::AnyMacIsValid,
+        Fault::MacWithoutContext,
         Fault::CapabilitiesChange,
         Fault::DeclaresWhatItLacks,
         Fault::WrongDigest,
@@ -787,6 +794,23 @@ fn no_such_parameters() -> BackendError {
     )
 }
 
+/// Refuses what would change a signature or a MAC, and the fake does not apply.
+fn applied(parameters: &CryptographicParameters) -> Result<(), BackendError> {
+    let flags = [
+        parameters.deterministic,
+        parameters.internal,
+        parameters.external_mu,
+    ];
+    let changed = flags.contains(&Some(true))
+        || parameters.context_string.is_some()
+        || parameters.random.is_some()
+        || parameters.input_key_material.is_some();
+    match changed {
+        true => Err(no_such_parameters()),
+        false => Ok(()),
+    }
+}
+
 /// The SHA-256 to sign: made here, or already made.
 fn digest(input: ToSign<'_>) -> Result<Vec<u8>, BackendError> {
     match input {
@@ -799,6 +823,7 @@ fn digest(input: ToSign<'_>) -> Result<Vec<u8>, BackendError> {
             ErrorKind::BadParameters,
             "a digest of SHA-256 has 32 bytes",
         )),
+        _ => Err(no_such_parameters()),
     }
 }
 
@@ -1645,6 +1670,9 @@ impl Backend for FakeBackend {
         if found.spec.class != KeyClass::Private {
             return Err(no_such_parameters());
         }
+        if !self.has(Fault::SignsWithoutContext) {
+            applied(req.parameters)?;
+        }
         let private = PKey::private_key_from_pkcs8(&found.material).map_err(openssl_failed)?;
         drop(store);
         let mut signer = PkeyCtx::new(&private).map_err(openssl_failed)?;
@@ -1663,11 +1691,11 @@ impl Backend for FakeBackend {
                 filled.resize(32, 0);
                 filled
             }
-            ToSign::Digest(_) => digest(req.input)?,
             ToSign::Data(data) => match self.hold(of, &req.step, data)? {
                 Piece::More(stream) => return Ok(Signed::more(stream)),
                 Piece::All(data) => digest(ToSign::Data(&data))?,
             },
+            other => digest(other)?,
         };
         let mut signature = Vec::new();
         signer
@@ -1688,8 +1716,8 @@ impl Backend for FakeBackend {
         if ![Id::RSA, Id::EC].contains(&key.id()) {
             return Err(no_such_parameters());
         }
+        applied(req.parameters)?;
         let digest = match req.input {
-            ToSign::Digest(_) => digest(req.input)?,
             ToSign::Data(data) => {
                 let of = (Call::Verify, req.public_key.to_vec());
                 match self.hold(of, &req.step, data)? {
@@ -1697,6 +1725,7 @@ impl Backend for FakeBackend {
                     Piece::All(data) => digest(ToSign::Data(&data))?,
                 }
             }
+            other => digest(other)?,
         };
         let masks = masks(req.parameters);
         if masks.is_empty() {
@@ -1729,6 +1758,9 @@ impl Backend for FakeBackend {
         if found.spec.class != KeyClass::Symmetric {
             return Err(no_such_parameters());
         }
+        if !self.has(Fault::MacWithoutContext) {
+            applied(req.parameters)?;
+        }
         let secret = found.material.clone();
         drop(store);
         let of = (Call::Mac, number.to_be_bytes().to_vec());
@@ -1758,6 +1790,7 @@ impl Backend for FakeBackend {
         if found.spec.class != KeyClass::Symmetric {
             return Err(no_such_parameters());
         }
+        applied(req.parameters)?;
         let secret = found.material.clone();
         drop(store);
         let of = (Call::VerifyMac, number.to_be_bytes().to_vec());

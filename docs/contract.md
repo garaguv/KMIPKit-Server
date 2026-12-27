@@ -263,16 +263,24 @@ same thing in several ways, or leave it to the key. A plugin sees one:
 |---|---|---|
 | *Cryptographic Algorithm* | Always: `RSA`, `EC` (never `ECDSA`), `Ed25519` | The same |
 | *Digital Signature Algorithm* | Never: it is in the other three | Never |
-| *Hashing Algorithm* | Always, but with Ed25519, which has its own | The same |
+| *Hashing Algorithm* | Always, but with an algorithm that signs the data itself: Ed25519, and ML-DSA and SLH-DSA in their pure form | The same |
 | *Padding Method* | With RSA: `PKCS1 v1.5` or `PSS` | The same |
 | *Mask Generator*, with PSS | Always `MGF1` | The same |
 | *Mask Generator Hashing Algorithm*, with PSS | Always | If the client said it, or if the server does not verify with SHA-1. Without it, take a mask with the *Hashing Algorithm* or with SHA-1 |
 | *Salt Length*, with PSS, in bytes | Always | If the client said it. Without it, take the length the signature has |
 
+- **A parameter that would change the result, and that you do not apply, is
+  `UnsupportedParameters`**: a *Context String*, for one, or *Deterministic*
+  that is true. A signature without it is of something else than what was asked
+  for. Pass over only what cannot change this signature: a *Padding Method* with
+  a key on a curve, or a flag that is false. It holds for a MAC too: a *Tag
+  Length*, or a *Context String*.
 - **What is signed is the data or its digest** (`ToSign`). The backend
   hashes the data. A digest comes whole and never in pieces, and one that
   has not the length of its hash is `BadParameters`. The server looks at it
-  too, and at the salt of PSS, before it calls.
+  too, and at the salt of PSS, before it calls. If *External Mu* is true, the
+  digest is the 64 bytes of the *mu* of ML-DSA. A later version may add another
+  kind: answer `UnsupportedParameters` to one you do not know, never a signature.
 - **A signature on a curve is the DER of `r` and `s`**, as in KMIP.
   PKCS#11 gives the two one after the other: the plugin converts.
 - **A wrong signature is an answer, not an error**: `Verified` with
@@ -437,7 +445,14 @@ mode of operation. The last word is the error `UnsupportedParameters`.
 A version of the contract has two numbers. The minor number only adds:
 calls that answer `NotSupported` until a plugin writes them, fields and
 values. Most types are `#[non_exhaustive]`, so a field can be added: a
-plugin makes them with `new` and sets the fields afterwards.
+plugin makes them with `new` and sets the fields afterwards. `ToSign`,
+`KeyClass`, `MaterialForm` and `StateChange` may get another value too, and a
+plugin refuses one it does not know: with `NotSupported` a change of state, and
+with `UnsupportedParameters` the rest.
+
+Six enumerations do not grow without a new major number. `Direction` and `Step`
+have no other case. `Storage`, `Listing`, `DestroyKind` and `Health` are what a
+plugin answers, and the server has to handle each.
 
 Something added that cannot be ignored safely has a name, a `Feature`. An
 old plugin does not see a new field. If the field meant "never

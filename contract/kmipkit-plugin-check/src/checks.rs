@@ -2124,6 +2124,15 @@ fn sign_with(
             )?;
         }
 
+        let mut more = scheme.parameters.clone();
+        more.context_string = Some(b"a context".to_vec());
+        let request = Sign::new(&more, ToSign::Data(&data));
+        refused(
+            &format!("sign, with {name} and a Context String, which would change the signature,"),
+            run.backend.sign(&run.ctx(), id, key, &request),
+            &[ErrorKind::UnsupportedParameters],
+        )?;
+
         let first = format!("sign, the first piece of long data with {name},");
         let begin = sign(Step::Begin, ToSign::Data(&data[..10]));
         let Some(stream) = begun(&first, begin, |signed| signed.stream)? else {
@@ -2237,6 +2246,14 @@ fn verify_with(run: &mut Run<'_>, kind: KeyKind) -> Result<bool, Stop> {
                 "verify, with {name}, does not say that the signature of a digest is valid"
             );
         }
+        let mut more = scheme.parameters.clone();
+        more.context_string = Some(b"a context".to_vec());
+        let input = ToSign::Data(&data);
+        refused(
+            &format!("verify, with {name} and a Context String, which would change the signature,"),
+            verify(&more, Step::Whole, &public, input, Some(&signature)),
+            &[ErrorKind::UnsupportedParameters],
+        )?;
         // What the client did not say is what the signature has.
         if scheme.padding == Some(Padding::PKCS1_PSS) {
             let mut unsaid = scheme.parameters.clone();
@@ -2316,6 +2333,8 @@ fn macs(run: &mut Run<'_>) -> Checked {
         );
     };
     let parameters = CryptographicParameters::new().cryptographic_algorithm(hmac);
+    let mut more = parameters.clone();
+    more.context_string = Some(b"a context".to_vec());
     let data = pattern(100);
     let expected = own(PKey::hmac(&secret)
         .and_then(|key| Signer::new(MessageDigest::sha256(), &key)?.sign_oneshot_to_vec(&data)))?;
@@ -2339,6 +2358,12 @@ fn macs(run: &mut Run<'_>) -> Checked {
             is_right(whole.mac),
             "the HMAC-SHA256 of the backend is not the one OpenSSL makes with the same key"
         );
+        refused(
+            "mac, with a Context String, which would change the MAC,",
+            run.backend
+                .mac(&run.ctx(), &id, &key, &Mac::new(&more, &data)),
+            &[ErrorKind::UnsupportedParameters],
+        )?;
         let begin = mac(Step::Begin, &data[..60]);
         match begun("mac, the first piece of long data,", begin, |maced| {
             maced.stream
@@ -2393,6 +2418,12 @@ fn macs(run: &mut Run<'_>) -> Checked {
                 "verify_mac does not say that {what} is not valid"
             );
         }
+        let request = VerifyMac::new(&more, &data, &expected);
+        refused(
+            "verify_mac, with a Context String, which would change the MAC,",
+            run.backend.verify_mac(&run.ctx(), &id, &key, &request),
+            &[ErrorKind::UnsupportedParameters],
+        )?;
         let begin = verify(Step::Begin, &data[..60], None);
         match begun(
             "verify_mac, the first piece of long data,",

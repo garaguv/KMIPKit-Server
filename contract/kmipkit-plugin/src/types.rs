@@ -636,14 +636,20 @@ impl fmt::Debug for Crypted {
 }
 
 /// What is signed, or what a signature is of. `Debug` shows its length.
+///
+/// A later contract may add another. A backend answers
+/// [`UnsupportedParameters`](crate::ErrorKind::UnsupportedParameters) to one it
+/// does not know, and never a signature of its bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ToSign<'a> {
     /// The data. The backend hashes it, with the *Hashing Algorithm* of the
     /// parameters.
     Data(&'a [u8]),
     /// The digest of the data, already made with the *Hashing Algorithm* of
     /// the parameters. The backend does not hash it again. It comes whole,
-    /// with [`Step::Whole`].
+    /// with [`Step::Whole`]. If *External Mu* is true, it is the 64 bytes of
+    /// the *mu* of ML-DSA (FIPS 204) and no digest of the data.
     Digest(&'a [u8]),
 }
 
@@ -677,7 +683,8 @@ impl fmt::Debug for ToSign<'_> {
 /// - *Cryptographic Algorithm* is there: `RSA`, `EC` or `Ed25519`, as in
 ///   the [`KeySpec`] of the key.
 /// - *Digital Signature Algorithm* is not: it is written as the others.
-/// - *Hashing Algorithm* is there, but with `Ed25519`, which has its own.
+/// - *Hashing Algorithm* is there, but with an algorithm that signs the data
+///   itself: `Ed25519`, and ML-DSA and SLH-DSA in their pure form.
 /// - With `RSA`, *Padding Method* is there: `PKCS1 v1.5` or `PSS`. With
 ///   `PSS`, *Mask Generator* is `MGF1`; and *Mask Generator Hashing
 ///   Algorithm* and *Salt Length* are always there in a [`Sign`]. In a
@@ -685,8 +692,13 @@ impl fmt::Debug for ToSign<'_> {
 ///   takes what the signature has, and as the hash of the mask either the
 ///   *Hashing Algorithm* or SHA-1, the default of KMIP.
 ///
-/// Anything else in them is of no use to a signature, and the backend
-/// ignores it.
+/// **A parameter that would change the result, and that the backend does not
+/// apply, is
+/// [`UnsupportedParameters`](crate::ErrorKind::UnsupportedParameters)**: a
+/// *Context String*, for one, or *Deterministic* that is true. A signature that
+/// passed it over would be of something else than what was asked for. Only what
+/// cannot change this signature is passed over: a *Padding Method* with a key
+/// on a curve, or a flag that is false.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Sign<'a> {
@@ -837,7 +849,8 @@ impl Verified {
 /// The *Cryptographic Algorithm* of the parameters is always there, and
 /// names the MAC: `HMAC-SHA256`, for one. The algorithm of the key may be
 /// another: KMIP makes an HMAC with a key that says it is of AES. The
-/// server has settled it, as for a [`Sign`].
+/// server has settled it, as for a [`Sign`], and what is said there of a
+/// parameter the backend does not apply holds here: a *Tag Length*, for one.
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Mac<'a> {

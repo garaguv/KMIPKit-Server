@@ -105,11 +105,12 @@ agree.
   SHA-1 and a salt of 64 bytes (KMIP 2.1, section 4.16, table 59). Here
   SHA-1 signs nothing. If the other side needs other values, say them.
 - **A signature of EC is the DER of its two numbers**, as X.509 has it.
-- **A parameter the signature does not use is passed over, and not refused**: a
+- **A parameter that cannot change the signature is passed over, and not refused**: a
   *Padding Method* with a key of EC, or a *Salt Length* with PKCS1 v1.5. The
   signature is the one the key and the other parameters ask for. The OASIS
   case TC-ECDSA-SIGN-DIGESTEDDATA-1 sends such a request, and expects an
-  answer.
+  answer. One that would change it, such as a *Context String*, is *Unsupported
+  Cryptographic Parameters*: this server applies none.
 
 | What is wrong | The answer, in every version |
 |---|---|

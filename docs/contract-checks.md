@@ -180,6 +180,7 @@ Nothing looks at these:
 | What the private key signs verifies with the public key, outside the backend | 12 | `SignsWithoutDer` |
 | A signature on a curve is the DER of `r` and `s` | 12 | `SignsWithoutDer` |
 | A digest that has not the length of its hash is not signed | 12 | `SignsAnyDigest` |
+| A parameter that would change a signature and is not applied is refused, and not passed over: a *Context String* | 12 | `SignsWithoutContext` |
 | A wrong signature is an answer, `valid: Some(false)`, not an error | 12 | `AnySignatureIsValid` |
 | A private key decrypts, with OAEP, what was encrypted with its public key outside the backend | 12 | none |
 | Data that does not decrypt with a private key is one failure, whatever was wrong | 12 | `TellsThePadding` |
@@ -196,6 +197,7 @@ with SHA-256, and with SHA-1 and SHA-256 for the mask.
 |---|---|---|
 | The MAC is the right one: that of OpenSSL with the same key | 13 | `WrongMac` |
 | A wrong MAC is an answer, not an error, and is not valid | 13 | `AnyMacIsValid` |
+| The same of a MAC and a *Context String* | 13 | `MacWithoutContext` |
 
 Nothing looks at whether two MACs are **compared in constant time**: how
 long a call takes on a machine that does other things is no evidence.

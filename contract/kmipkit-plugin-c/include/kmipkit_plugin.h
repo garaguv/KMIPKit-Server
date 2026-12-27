@@ -537,8 +537,12 @@ typedef struct kmipkit_sign {
     /* KMIPKIT_STEP_ */
     uint32_t step;
     kmipkit_bytes stream;
+    /* One that would change the signature and that you do not apply, such as
+     * `context_string`, is KMIPKIT_UNSUPPORTED_PARAMETERS. */
     const kmipkit_parameters *parameters;
-    /* The data to hash and sign; or its digest, if `is_digest`. */
+    /* The data to hash and sign; or its digest, if `is_digest`. If
+     * `external_mu` is true in the parameters, the digest is the 64 bytes of
+     * the mu of ML-DSA. */
     kmipkit_bytes data;
     bool is_digest;
     /* In `verify`, with every piece: a SubjectPublicKeyInfo in DER. */

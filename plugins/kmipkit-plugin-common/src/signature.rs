@@ -159,6 +159,37 @@ pub enum Scheme {
     Ecdsa,
 }
 
+/// Refuses the parameters that would change a signature or a MAC and that no
+/// plugin here applies: what is made without them is not what was asked for.
+pub fn applied(parameters: &CryptographicParameters) -> Result<(), BackendError> {
+    let flags = [
+        parameters.deterministic,
+        parameters.internal,
+        parameters.external_mu,
+    ];
+    if flags.contains(&Some(true))
+        || parameters.context_string.is_some()
+        || parameters.random.is_some()
+        || parameters.input_key_material.is_some()
+    {
+        return Err(unsupported(
+            "the plugin applies no Deterministic, Internal, External Mu, Context String, Random \
+             or Input Key Material",
+        ));
+    }
+    Ok(())
+}
+
+/// The same for a MAC, which these too would change: a CMAC, or a shorter one.
+pub fn applied_to_a_mac(parameters: &CryptographicParameters) -> Result<(), BackendError> {
+    if parameters.block_cipher_mode.is_some() || parameters.tag_length.is_some() {
+        return Err(unsupported(
+            "the plugin applies no Block Cipher Mode or Tag Length to a MAC",
+        ));
+    }
+    applied(parameters)
+}
+
 /// The parameters of a request, checked against the key.
 #[derive(Clone, Copy)]
 pub struct Plan {
@@ -203,6 +234,7 @@ impl Plan {
         {
             return Err(bad("the parameters name another algorithm than the key's"));
         }
+        applied(parameters)?;
         let hash = hash_of(parameters.hashing_algorithm, !signs)?;
         if algorithm == CryptographicAlgorithm::Ec {
             let scheme = Scheme::Ecdsa;
@@ -228,6 +260,10 @@ impl Plan {
                     .is_some_and(|named| named == MaskGenerator::Mgf1)
                 {
                     return Err(unsupported("the plugin makes the mask of PSS with MGF1"));
+                }
+                // PKCS#1, appendix A.2.3: the one there is.
+                if parameters.trailer_field.is_some_and(|field| field != 1) {
+                    return Err(unsupported("the Trailer Field of PSS is 1"));
                 }
                 let named = parameters.mask_generator_hashing_algorithm;
                 let mask = named
@@ -261,6 +297,7 @@ impl Plan {
                 self.hash.name,
                 self.hash.bytes
             ))),
+            _ => Err(unsupported("the plugin signs data or its digest")),
         }
     }
 

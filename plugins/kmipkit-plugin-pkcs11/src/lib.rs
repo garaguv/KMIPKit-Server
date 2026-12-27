@@ -44,7 +44,9 @@ use kmipkit_plugin::{
     Plugin, PluginInfo, RequestId, Sign, Signed, Step, Storage, StreamRef, Verified, Verify,
     VerifyMac, checked,
 };
-use kmipkit_plugin_common::signature::{self as signatures, Hashed, Hashing, Input, Plan};
+use kmipkit_plugin_common::signature::{
+    self as signatures, Hashed, Hashing, Input, Plan, applied_to_a_mac,
+};
 use kmipkit_plugin_common::streams::{Streams, other_use};
 
 use able::{Able, MACS};
@@ -399,6 +401,7 @@ impl Pkcs11Backend {
     fn mac_of(
         parameters: &CryptographicParameters,
     ) -> Result<(Mechanism<'static>, usize), BackendError> {
+        applied_to_a_mac(parameters)?;
         let named = parameters.cryptographic_algorithm;
         let known = MACS.iter().find(|(mac, ..)| named == Some((*mac).into()));
         let no = || unsupported("the plugin asks a token for HMAC with SHA-2");

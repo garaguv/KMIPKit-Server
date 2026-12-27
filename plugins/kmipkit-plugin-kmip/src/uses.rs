@@ -14,7 +14,9 @@ use kmipkit_plugin::{
     StreamRef, ToSign, Verified, VerifyMac,
 };
 use kmipkit_plugin_common::oaep::Oaep;
-use kmipkit_plugin_common::signature::{self, Hashed, Hashing, Input, Plan, Scheme};
+use kmipkit_plugin_common::signature::{
+    self, Hashed, Hashing, Input, Plan, Scheme, applied_to_a_mac,
+};
 use kmipkit_plugin_common::streams::{Name, Streams, other_use};
 
 use crate::failure::{bad, error, unsupported};
@@ -350,6 +352,7 @@ pub(crate) fn mac(
     (id, key): (&ObjectId, &Reference),
     req: &Mac<'_>,
 ) -> Result<Maced, BackendError> {
+    applied_to_a_mac(req.parameters)?;
     let piece = Piece::of(streams, id, &req.step, Use::Mac)?;
     let begins = piece.correlation.is_none();
     let answer = talk.ask(&MacRequest {
@@ -375,6 +378,7 @@ pub(crate) fn verify_mac(
     (id, key): (&ObjectId, &Reference),
     req: &VerifyMac<'_>,
 ) -> Result<Verified, BackendError> {
+    applied_to_a_mac(req.parameters)?;
     let what = Use::VerifyMac(mac_bytes(req.parameters));
     let piece = Piece::of(streams, id, &req.step, what)?;
     if piece.ends {

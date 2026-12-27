@@ -895,19 +895,24 @@ pub struct Crypted {
 /// What is signed, or what a signature is of. Since 0.2.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ToSign {
-    /// One of the two.
+    /// One of the two. A later contract may add another: to one it does not know
+    /// a plugin answers no signature, as to any `oneof` with nothing in it, or
+    /// UNSUPPORTED_PARAMETERS.
     #[prost(oneof = "to_sign::Input", tags = "1, 2")]
     pub input: ::core::option::Option<to_sign::Input>,
 }
 /// Nested message and enum types in `ToSign`.
 pub mod to_sign {
-    /// One of the two.
+    /// One of the two. A later contract may add another: to one it does not know
+    /// a plugin answers no signature, as to any `oneof` with nothing in it, or
+    /// UNSUPPORTED_PARAMETERS.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Input {
         /// The data, which the backend hashes.
         #[prost(message, tag = "1")]
         Data(crate::secret::Secret),
-        /// The digest of the data, already made.
+        /// The digest of the data, already made. If External Mu is true in the
+        /// parameters, the 64 bytes of the mu of ML-DSA (FIPS 204).
         #[prost(message, tag = "2")]
         Digest(crate::secret::Secret),
     }

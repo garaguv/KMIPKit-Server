@@ -843,3 +843,7 @@ released yet.
     or 0.2 and a library built with the header of 0.2 work as they were.
   - The checker has twenty checks. The new one is number 14, and those after it have
     one number more.
+- **A plugin refuses a parameter that would change a signature or a MAC and that it does
+  not apply**, such as a *Context String*, with `UnsupportedParameters`. The contract said
+  that it was ignored. The checker asks for it in checks 12 and 13. `ToSign` is
+  `#[non_exhaustive]` now: a plugin in Rust that matches on it needs one more arm.

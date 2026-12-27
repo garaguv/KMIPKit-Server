@@ -323,6 +323,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     ),
     (Fault::TellsThePadding, 12, "gives the message away"),
     (Fault::SignsAnyDigest, 12, "a digest of 20 bytes"),
+    (Fault::SignsWithoutContext, 12, "and a Context String"),
     (Fault::AnySignatureIsValid, 12, "a bit changed is not valid"),
     (Fault::PairWithoutPublic, 12, "have no public key"),
     (
@@ -344,6 +345,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "a stream reference of 4097 bytes",
     ),
     (Fault::AnyMacIsValid, 13, "a bit changed is not valid"),
+    (Fault::MacWithoutContext, 13, "with a Context String"),
     (Fault::WrongMac, 13, "is not the one OpenSSL makes"),
     (
         Fault::WrongSharedSecret,
