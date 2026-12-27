@@ -233,6 +233,12 @@ impl Known {
                 Given::Name(name) => known.names.push(name.clone()),
                 // Their objects are of the backend, and may not be here.
                 link if link.as_link().is_some() => known.does_not_take(given),
+                Given::GroupLink(_) => known.does_not_take(given),
+                Given::QuantumSafe(true)
+                    if attributes::quantum_safe(made.iter().chain([given])).is_err() =>
+                {
+                    known.does_not_take(given);
+                }
                 _ => match tag {
                     // Read above, or of this server and not of the other.
                     Some(

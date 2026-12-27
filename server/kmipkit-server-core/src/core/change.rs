@@ -127,6 +127,9 @@ impl Core {
             let state = attributes::state_at(object.state.known(), &kept, call.version, now);
             let had = (object.attributes.len(), attribute_bytes(&object.attributes));
             let left = attributes::apply(&mut object.attributes, &asked, &At { state, now })?;
+            if left.value == Some(Given::QuantumSafe(true)) {
+                attributes::quantum_safe(&attributes::read_all(&object)?)?;
+            }
             // One that has more, of when the limit was higher, may shrink.
             let has = (object.attributes.len(), attribute_bytes(&object.attributes));
             if has.0 > had.0 || has.1 > had.1 {

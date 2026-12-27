@@ -360,6 +360,7 @@ impl Core {
                 let [asked] = self.with_defaults(asked)?;
                 let mut wanted = wanted(&asked, &self.settings)?;
                 let key = key_wanted(&wanted.given)?;
+                attributes::quantum_safe(&wanted.given)?;
                 made_here(&mut wanted)?;
                 if wanted.dated && self.keeps_state() {
                     return Err(no_dates());
@@ -961,6 +962,7 @@ impl Core {
         if first!(said, CryptographicLength).is_none() {
             made.extend(length.map(Given::CryptographicLength));
         }
+        attributes::quantum_safe(given.iter().chain(&made))?;
         // What the plugin is asked to keep.
         let spec = match &brought.secret {
             None => None,

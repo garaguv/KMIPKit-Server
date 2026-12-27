@@ -15,6 +15,8 @@ SKFF-M-9-20 As BL-M-1-20
 SKFF-M-10-20 As BL-M-1-20
 SKFF-M-11-20 As BL-M-1-20
 SKFF-M-12-20 As BL-M-1-20
+TL-M-2-20 As BL-M-1-20
+TL-M-3-20 As BL-M-1-20
 
 # A key made in the token has no digest.
 SKLC-M-1-20 It asks the *Digest* of a key the token made and does not show. The server sets it "provided that the server has access to the Key Material or the Digest Value" (KMIP 2.0, section 4.21), and here it has neither. In a pair it is the private key that has none (decision 0035)
@@ -63,9 +65,6 @@ CS-AC-M-OAEP-9-20 As CS-AC-M-OAEP-1-20
 # What fails with any plugin (conformance/expect-fail-2.0.txt).
 AX-M-1-20 It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.0, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024)
 AX-M-2-20 As AX-M-1-20
-QS-M-2-20 It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for
-TL-M-2-20 It creates a key with *Application Specific Information*, an attribute that the server does not keep yet
-TL-M-3-20 It looks for the key of TL-M-2-20 by the same attribute
 
 # The library.
 PKCS11-M-1-20 The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either
