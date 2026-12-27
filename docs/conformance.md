@@ -185,8 +185,8 @@ server does not have, and says so.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 2.0 TTLV/TLS | 629 | 336 | 0 | 213 | 1 | 14 | 65 | 0 |
 | 2.1 TTLV/TLS | 629 | 354 | 0 | 223 | 1 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 354 | 0 | 247 | 1 | 18 | 9 | 0 |
-| **Total** | 1887 | 1044 | 0 | 683 | 3 | 46 | 111 | 0 |
+| 3.0 TTLV/TLS | 629 | 357 | 0 | 244 | 1 | 18 | 9 | 0 |
+| **Total** | 1887 | 1047 | 0 | 680 | 3 | 46 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
