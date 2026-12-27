@@ -139,12 +139,20 @@ impl PostgresConfig {
             .application_name(&format!("kmipkit-server/{}", self.schema))
             .connect_timeout(self.connect_timeout)
             .ssl_mode(self.ssl_mode())
+            // The other end may be gone without a word, its machine or the
+            // network with it: whoever is left finds out in 40 seconds, and not
+            // in the two hours a system waits. What a node had locked is free
+            // then, and it is no longer taken for alive.
+            .keepalives_idle(Duration::from_secs(20))
+            .keepalives_interval(Duration::from_secs(5))
+            .keepalives_retries(4)
             // The schema of the catalogue and nothing else: no table of
             // `public` can stand in for one of ours. The name was checked
             // above: it is the one text of a setting that is written
             // inside a statement.
             .options(&format!(
-                "-c search_path={} -c statement_timeout={}",
+                "-c search_path={} -c statement_timeout={} -c tcp_keepalives_idle=20 \
+                 -c tcp_keepalives_interval=5 -c tcp_keepalives_count=4",
                 self.schema,
                 // In milliseconds, and 0 is no limit.
                 self.statement_timeout.as_millis().max(1)

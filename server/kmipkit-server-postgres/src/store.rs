@@ -2,7 +2,7 @@
 //! docs/decisions/0010-postgresql-18-and-the-postgres-crate.md.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{Enumeration, State, Tag};
@@ -14,7 +14,7 @@ use kmipkit_server_core::store::{
     Waiting,
 };
 use postgres::error::SqlState;
-use postgres::types::ToSql;
+use postgres::types::{ToSql, Type};
 use postgres::{Client, Row};
 
 use crate::config::{Connection, PostgresConfig, unavailable};
@@ -49,6 +49,8 @@ pub struct PgStore {
     keep: usize,
     new_timeline_is_a_restore: bool,
     audit_key: AuditKey,
+    /// What this node is known by among those of the catalogue: any number.
+    node: i32,
 }
 
 impl PgStore {
@@ -70,11 +72,12 @@ impl PgStore {
         client
             .batch_execute("SET statement_timeout = 0")
             .map_err(unavailable)?;
-        schema::prepare(&mut client, &config.schema, plugin, &config.audit_key)?;
+        let node = a_number()?;
+        schema::prepare(&mut client, &config.schema, plugin, &config.audit_key, node)?;
         client
             .batch_execute("RESET statement_timeout")
             .map_err(unavailable)?;
-        Ok(PgStore::on(connection, client, config))
+        Ok(PgStore::on(connection, client, config, node))
     }
 
     /// Opens a catalogue to look at it, as `audit verify` does: nothing is
@@ -83,8 +86,9 @@ impl PgStore {
     pub fn look(config: &PostgresConfig) -> Result<PgStore, StoreError> {
         let connection = config.connection()?;
         let mut client = connection.connect()?;
-        schema::look(&mut client, &config.audit_key)?;
-        Ok(PgStore::on(connection, client, config))
+        let node = a_number()?;
+        schema::look(&mut client, &config.audit_key, node)?;
+        Ok(PgStore::on(connection, client, config, node))
     }
 
     /// Notes that the catalogue was restored from a copy, for the restores
@@ -96,13 +100,14 @@ impl PgStore {
         })
     }
 
-    fn on(connection: Connection, client: Client, config: &PostgresConfig) -> PgStore {
+    fn on(connection: Connection, client: Client, config: &PostgresConfig, node: i32) -> PgStore {
         PgStore {
             connection,
             idle: Mutex::new(vec![client]),
             keep: config.idle_connections,
             new_timeline_is_a_restore: config.new_timeline_is_a_restore,
             audit_key: config.audit_key.clone(),
+            node,
         }
     }
 
@@ -117,6 +122,14 @@ impl PgStore {
         }
     }
 
+    /// A new connection, of a node that is alive. A newer server may have
+    /// changed the schema since the last one: then there is none.
+    fn connect(&self) -> Result<Client, StoreError> {
+        let mut client = self.connection.connect()?;
+        schema::join(&mut client, self.node)?;
+        Ok(client)
+    }
+
     /// A transaction that starts with this statement.
     fn started(&self, begin: &str) -> Result<PgTransaction<'_>, StoreError> {
         // A connection that was idle may have died meanwhile (the database
@@ -127,7 +140,7 @@ impl PgStore {
             let fresh = idle.is_none();
             let mut client = match idle {
                 Some(client) => client,
-                None => self.connection.connect()?,
+                None => self.connect()?,
             };
             match client.batch_execute(begin) {
                 Ok(()) => {
@@ -149,7 +162,7 @@ impl PgStore {
         &self,
         work: impl FnOnce(&mut Client) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let mut transaction = Box::new(self.started(sql::BEGIN_CHAIN)?);
+        let mut transaction = Box::new(self.started(sql::BEGIN_READ_COMMITTED)?);
         let done = transaction.step(work)?;
         transaction.commit()?;
         Ok(done)
@@ -159,6 +172,33 @@ impl PgStore {
 impl Store for PgStore {
     fn begin(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         Ok(Box::new(self.started(sql::BEGIN)?))
+    }
+
+    fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        let mut transaction = self.started(sql::BEGIN)?;
+        let turn = |client: &mut Client| Ok(client.batch_execute(sql::BEGIN_TURN));
+        match transaction.step(turn)? {
+            Ok(()) => Ok(Box::new(transaction)),
+            // PostgreSQL answered: the turn did not come in time.
+            Err(late) if late.as_db_error().is_some() => {
+                drop(transaction);
+                self.begin()
+            }
+            Err(failure) => Err(error(failure)),
+        }
+    }
+
+    fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        Ok(Box::new(self.started(sql::BEGIN_READ_COMMITTED)?))
+    }
+
+    fn clock(&self) -> Result<SystemTime, StoreError> {
+        self.chain(|client| {
+            let row = client
+                .query_one(sql::CLOCK_ALL_TENANTS, &[])
+                .map_err(error)?;
+            get(&row, 0)
+        })
     }
 
     fn chain_audit(&self, most: u32) -> Result<u32, StoreError> {
@@ -226,6 +266,13 @@ impl Store for PgStore {
         })?;
         Ok(moved(&home, &here, self.new_timeline_is_a_restore))
     }
+}
+
+fn a_number() -> Result<i32, StoreError> {
+    let mut number = [0; 4];
+    openssl::rand::rand_bytes(&mut number)
+        .map_err(|error| StoreError::Unavailable(format!("no random number: {error}")))?;
+    Ok(i32::from_be_bytes(number))
 }
 
 /// Why a catalogue whose place was `home` and that is `here` was restored
@@ -534,6 +581,18 @@ impl Transaction for PgTransaction<'_> {
         })
     }
 
+    fn journal_take(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        during: Duration,
+    ) -> Result<bool, StoreError> {
+        self.step(|client| {
+            let values: [&(dyn ToSql + Sync); 3] = [&tenant, &entry.0, &milliseconds(during)?];
+            Ok(client.execute(sql::JOURNAL_TAKE, &values).map_err(error)? == 1)
+        })
+    }
+
     fn journal_open_on(
         &mut self,
         tenant: &str,
@@ -608,6 +667,41 @@ impl Transaction for PgTransaction<'_> {
                 }
             }
             chain::add(client, key, tenant, lines)
+        })
+    }
+
+    fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError> {
+        self.step(|client| {
+            for (object, counter, _) in uses {
+                name("the identifier of the object", &object.0)?;
+                name("a counter", counter)?;
+            }
+            let ids: Vec<&str> = uses.iter().map(|used| used.0.0.as_str()).collect();
+            let names: Vec<&str> = uses.iter().map(|used| used.1).collect();
+            let times: Vec<i64> = uses.iter().map(|used| used.2).collect();
+            // One question, as the lines it goes with (`chain::add`).
+            let done = client.query_typed(
+                sql::ADD_USES,
+                &[
+                    (&tenant, Type::TEXT),
+                    (&ids, Type::TEXT_ARRAY),
+                    (&names, Type::TEXT_ARRAY),
+                    (&times, Type::INT8_ARRAY),
+                ],
+            );
+            done.map(drop).map_err(error)
+        })
+    }
+
+    fn counted(
+        &mut self,
+        tenant: &str,
+        object: &ObjectId,
+    ) -> Result<Vec<(String, i64)>, StoreError> {
+        self.step(|client| {
+            let rows = client.query(sql::USES, &[&tenant, &object.0]);
+            let rows = rows.map_err(error)?;
+            Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
         })
     }
 
@@ -1083,6 +1177,7 @@ fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
         open_for: ago(6)?,
         due_in: ago(7)?,
         label: get::<Option<String>>(row, 8)?.map(ObjectId),
+        due_at: get(row, 9)?,
     })
 }
 
@@ -1096,6 +1191,11 @@ pub(crate) fn error(failure: postgres::Error) -> StoreError {
     let code = database.code();
     if *code == SqlState::T_R_SERIALIZATION_FAILURE || *code == SqlState::T_R_DEADLOCK_DETECTED {
         // Another transaction changed what this one read or wrote.
+        return StoreError::Conflict;
+    }
+    if *code == SqlState::FOREIGN_KEY_VIOLATION && database.constraint() == Some("counters_object")
+    {
+        // The object was removed while its use was counted.
         return StoreError::Conflict;
     }
     if *code == SqlState::UNIQUE_VIOLATION {

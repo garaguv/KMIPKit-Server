@@ -72,13 +72,16 @@ known way in.
    as `KMIPKit-Server audit line 2`, with the door at the end; the lines from before are as they
    were, and stay checked. It is not hidden in the number of the request: the trail is read by people,
    with SQL, and by other programs.
-9. **With this door, *Query Profiles* says *JSON Server* and *XML Server* too**, in KMIP 2.0
+9. **A ticket of *Login*** ([decision 0078](0078-the-rest-of-the-baseline-server.md)) **is of
+   the server and of the certificate it was given on, and not of the door**: one that a door
+   gives is taken by the other, and ended by it.
+10. **With this door, *Query Profiles* says *JSON Server* and *XML Server* too**, in KMIP 2.0
    and 2.1, and under the same conditions as *Baseline Server*, which both ask for. They ask
    for the TLS and the port of the first door as well (Profiles 2.1, section 3.1), and it has
    them; the port of HTTPS may be another (section 3.2). **It never says *HTTPS Server***,
    though its case passes: "KMIP servers that support server to client operations SHALL behave
    as a HTTPS client" (section 5.3.2), this server supports them, and it does not (point 7).
-10. **The mandatory cases of nine server profiles more are played**: HTTPS, JSON, XML, *Opaque
+11. **The mandatory cases of nine server profiles more are played**: HTTPS, JSON, XML, *Opaque
     Managed Object Store*, *AES XTS*, *Quantum Safe*, *Storage Array with Self-Encrypting Drives*,
     *Tape Library* and *PKCS#11*. The first three over HTTPS, each in its encoding, and the rest over
     TLS. What does not pass is in [`conformance/`](../../conformance), with its reason, and none of the
@@ -88,9 +91,9 @@ known way in.
 
 - One path of code answers: a request is TTLV when it reaches it, whatever it was. No
   permission, quota or journal knows of the doors.
-- A JSON can take about 100 times its size in memory while it is read. The limits of the file
-  bound it, and [`configuration.md`](../configuration.md#listenhttps-a-second-door-over-https)
-  says it.
+- A JSON or an XML takes several times its size in memory while it is read. The limits of the
+  file bound it, and
+  [`configuration.md`](../configuration.md#listenhttps-a-second-door-over-https) says how much.
 - Until the changes of point 2 are in a version of `kmipkit`, `Cargo.toml` takes one commit of
   it, as decision 0006 says. `cargo xtask check` looks that it is a commit, and refuses it once
   the first heading of `CHANGELOG.md` is a version and not *Unreleased*.

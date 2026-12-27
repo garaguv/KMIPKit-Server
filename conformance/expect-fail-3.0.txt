@@ -10,7 +10,7 @@ BL-M-20-30 The case and the specification disagree. After an Obliterate the case
 # The player.
 CS-AC-M-6-30 The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 3.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034)
 
-# What the server does not do (decision 0077, point 10).
+# What the server does not do (decision 0077, point 11).
 AX-M-1-30 It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 3.0, section 11.5). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024). And its responses have a *Server Correlation Value*, which this server does not send: the other cases have none
 AX-M-2-30 As AX-M-1-30
 QS-M-2-30 It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for

@@ -31,6 +31,8 @@ pub fn connect(
     tls.set_private_key(&key).unwrap();
     let tcp = TcpStream::connect(address).map_err(|e| e.to_string())?;
     tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    // Without it a write of two parts waits for the other end, 40 ms.
+    tcp.set_nodelay(true).unwrap();
     let tls = tls.build().connect("localhost", tcp);
     tls.map_err(|error| error.to_string())
 }

@@ -60,21 +60,21 @@ const HASHES: [(HashingAlgorithm, i32); 10] = [
 
 /// The bytes of a hash this server verifies with: SHA-1 too, which signs
 /// nothing.
-fn digest_bytes(hash: Enumerated<HashingAlgorithm>) -> Option<i32> {
+pub(super) fn digest_bytes(hash: Enumerated<HashingAlgorithm>) -> Option<i32> {
     let sha1 = [(HashingAlgorithm::Sha1, 20)];
     let known = HASHES.iter().chain(&sha1).find(|(known, _)| hash == *known);
     known.map(|(_, bytes)| *bytes)
 }
 
-/// The smallest RSA key that signs, in bits (NIST SP 800-131A Rev. 2,
-/// section 3).
-const RSA_SIGNS: i32 = 2048;
+/// The smallest RSA key that signs or encrypts, in bits (NIST SP 800-131A
+/// Rev. 2, sections 3 and 6).
+pub(super) const RSA_PROTECTS: i32 = 2048;
 
-fn unsupported(why: impl Into<String>) -> Refusal {
+pub(super) fn unsupported(why: impl Into<String>) -> Refusal {
     refusal(ResultReason::UnsupportedCryptographicParameters, why)
 }
 
-fn bad(why: impl Into<String>) -> Refusal {
+pub(super) fn bad(why: impl Into<String>) -> Refusal {
     refusal(ResultReason::BadCryptographicParameters, why)
 }
 
@@ -211,8 +211,8 @@ fn settled(
         return Ok(settled);
     }
 
-    if signs && first!(kept, CryptographicLength).is_some_and(|bits| bits < RSA_SIGNS) {
-        let why = format!("an RSA key signs from {RSA_SIGNS} bits");
+    if signs && first!(kept, CryptographicLength).is_some_and(|bits| bits < RSA_PROTECTS) {
+        let why = format!("an RSA key signs from {RSA_PROTECTS} bits");
         return Err(unsupported(why));
     }
     let padding = one(said.padding_method, padding, "Padding Method")?

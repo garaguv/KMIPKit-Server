@@ -27,10 +27,12 @@ yourself.
 
 What works today, in KMIP 2.0, 2.1 and 3.0:
 
-- *Discover Versions*, *Query*, *Interop* and *Log*;
+- *Discover Versions*, *Query*, *Interop* and *Log*, and since KMIP 2.1 *Ping*;
+- *Login* and *Logout* ([Tickets](#tickets));
+- since KMIP 2.1 *Get Constraints*, and *Set Defaults* if `objects.set_defaults` turns it on;
 - *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*,
-  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Obliterate*;
-- *Locate*, *Check*, and *Get Attributes*, *Get Attribute List*, *Add*,
+  *Register*, *Import*, *Export*, *Get*, *Activate*, *Revoke* and *Destroy*, and in KMIP 3.0 *Deactivate* and *Obliterate*;
+- *Locate*, *Check*, *Get Usage Allocation*, and *Get Attributes*, *Get Attribute List*, *Add*,
   *Modify*, *Set*, *Adjust* and *Delete Attribute*;
 - *Encrypt* and *Decrypt* with a symmetric key ([`crypt.md`](crypt.md));
 - *Sign* and *Signature Verify*, *MAC* and *MAC Verify*
@@ -94,6 +96,8 @@ limits:
   shutdown_timeout_seconds: 10
   password_failures: 5
   password_longest_wait_seconds: 900
+  ticket_longest_seconds: 3600
+  tickets_per_user: 16
 
 clients:
   - name: backup
@@ -175,6 +179,7 @@ objects:
   lease_time_seconds: 3600
   max_attributes: 1000
   max_attribute_bytes: 1048576
+  set_defaults: false
 
 streams:
   max_bytes: 16777216
@@ -186,6 +191,13 @@ key_pairs:
 
 signatures:
   verify_sha1: true
+
+hash:
+  sha1: true
+  md5: false
+
+random:
+  max_bytes: 65536
 
 status_socket: /run/kmipkit-server/status.sock
 
@@ -254,13 +266,17 @@ listen:
 It is not the default because a client that speaks TLS 1.2 alone could not come
 in. With it, and the software plugin, the server says *Baseline Server*,
 *Symmetric Key Lifecycle Server*, *Symmetric Key Foundry Server*, *Asymmetric Key
-Lifecycle Server* and *Basic Cryptographic Server*, each of KMIP 2.0 and of 2.1.
+Lifecycle Server*, *Basic Cryptographic Server*, *RNG Cryptographic Server* and
+*Advanced Cryptographic Server*, each of KMIP 2.0 and of 2.1.
 With [`listen.https`](#listenhttps-a-second-door-over-https) it says *JSON Server*
 and *XML Server* as well, and never *HTTPS Server*, which asks for a server that
 opens connections to its clients ([decision
-0077](decisions/0077-kmip-over-https.md), point 9). None of KMIP 3.0, whose
-*Baseline Server* asks for operations that are not there yet. With a backend that does less it says less: no profile with the PKCS#11
-plugin nor with the KMIP bridge.
+0077](decisions/0077-kmip-over-https.md), point 10).
+**None of KMIP 3.0**, though the server has all that its *Baseline Server* asks for: one of its
+mandatory cases, BL-M-20-30, expects another answer than the specification gives, and does
+not pass ([decision 0078](decisions/0078-the-rest-of-the-baseline-server.md)). With a
+backend that does less it says less: no profile with the PKCS#11 plugin nor with the KMIP
+bridge.
 
 It is what the server finds of itself, and not a certification of anybody. The
 port is the one in `address`: if something in front of the server gives it another,
@@ -303,20 +319,28 @@ operation was done is in the message. The other statuses have no body:
 | 413 | The body is larger than `max_request_bytes` | Closed |
 | 415 | Another `Content-Type`, or none | Stays |
 
+A client that asks before it sends the body (`Expect: 100-continue`, as some versions of
+`curl` do) is told `100 Continue`. If it is refused, it is told the status instead, and the
+connection closes.
+
 *Set Endpoint Role* is *Operation Not Supported* there: over HTTP one side asks and the
 other answers. A client that wants to be told of changes listens on the first door.
 
 **It is not for a browser.** A page cannot send any of those types to another site
 without asking first, and the server does not answer that question.
 
-**JSON takes memory while it is read**: about 100 times its size, if it is written on
-purpose to take it. With the `max_request_bytes` of 1 MiB that is 100 MiB for a request. Who
-raises `max_request_bytes`, or `max_connections_per_client`, for a client that is not
-trusted has to count it.
+> [!WARNING]
+> **A text takes more memory than its size while it is read**: the most that was measured is 8
+> times in JSON and 35 in XML. With the defaults that is up to 35 MiB for a request of
+> `max_request_bytes`, 560 MiB for a client that sends one on each of its
+> `max_connections_per_client`, and as much again for each other client, up to
+> `max_connections` at once. If not all who hold a certificate are trusted, lower
+> `max_request_bytes` and `max_connections_per_client`.
 
 ## `limits`: how much a client may take
 
-Each is a whole number, 1 or more.
+Each is a whole number, 1 or more. With [several nodes](nodes.md) they are of each
+one.
 
 | Setting | Default | What it is | When it is reached |
 |---|---|---|---|
@@ -331,6 +355,8 @@ Each is a whole number, 1 or more.
 | `shutdown_timeout_seconds` | 10 | How long the requests being answered have to end when the server is told to stop | The server stops without them |
 | `password_failures` | 5 | Wrong passwords in a row, of one [user](#users-and-passwords) from one address, that bring no wait. 100 at most | The next one brings a wait of a second, and each one after it doubles it |
 | `password_longest_wait_seconds` | 900 | The longest of those waits | It grows no more |
+| `ticket_longest_seconds` | 3600 | The longest a [ticket](#tickets) lasts, and how long one lasts that asks for nothing. 86400 at most | *Invalid Field*, to a *Login* that asks for more |
+| `tickets_per_user` | 16 | Tickets of one user of one client that are good at once. 1000 at most | *Server Limit Exceeded*, to the next *Login* |
 
 A client that keeps a connection open and silent for longer than
 `idle_timeout_seconds` finds it closed, and connects again.
@@ -419,6 +445,7 @@ gets in and may do nothing.
 **To use a key a client needs `Encrypt` and `Decrypt`**, `Sign` and
 `SignatureVerify`, or `MAC` and `MACVerify`; to make one `Create`, `CreateKeyPair` or `Register`; to
 replace one `ReKey` or `ReKeyKeyPair`; and `Activate`: each is given by its name, and none brings another.
+`Hash`, `RNGRetrieve` and `RNGSeed` use no key.
 
 **`process_with_keys` is for the extraordinary case**
 ([decision 0028](decisions/0028-a-key-that-is-not-active.md)). Leave it out,
@@ -490,7 +517,8 @@ than 600000 iterations is refused.
 *Query*, *Discover Versions* or *Interop*: KMIP says that questions about what a server
 does "SHOULD NOT require authentication", and the OASIS test cases send the marks
 of *Interop*, which change nothing, with no credential. They still need the certificate and
-the permission. Another kind of credential, or more than one, is refused.
+the permission. A [ticket](#tickets) does in the place of the password. Another kind of
+credential, or more than one, is refused.
 
 **Whoever guesses waits.** After `password_failures` wrong ones in a row of a user
 from an address, the next brings a wait of one second, and each one after it
@@ -507,6 +535,33 @@ type passwords where the name goes.
 
 **It costs time.** The first request of a connection takes a tenth of a second or more
 of a processor more; the next ones do not. Keep connections open.
+
+### Tickets
+
+*Login* gives a ticket, and *Logout* ends it. A client sends it in the *Ticket* credential,
+in the place of its user name and its password, and does not have to keep the password at
+hand. A client with no users may have one too. Both operations are given by name in
+`operations`, as any other; without `Login` there are no tickets
+([decision 0078](decisions/0078-the-rest-of-the-baseline-server.md)).
+
+- **It gives nothing that who logged in does not have.** It is good only on a connection with
+  the same client certificate. The user is looked up again in each request: if it is not
+  there, or its password is another, the ticket is over; and its permissions are those it has
+  then. A certificate that expires or is denied ends the connection, as always.
+- **It lasts** what the *Lease Time* of the *Login* says, an interval or a date, and
+  `ticket_longest_seconds` at most and if it says nothing or 0. A *Request Count* is for
+  so many requests, whatever each has in it; two at once never take the last one both.
+- **A ticket gives no other ticket**: *Permission Denied*. When it is over, whoever wants
+  another gives the password again. Nor does it open a connection the server tells of
+  changes: *Set Endpoint Role* needs the password.
+- *Logout* ends the ticket it names, and no other of the same user.
+- **It is a secret.** Whoever has it, and the key of the certificate, is that user until it
+  is over. The server keeps its SHA-256 and never its value, and writes neither in the log, the
+  audit trail or the catalogue. After `password_failures` tickets in a row that were never
+  given to the client, from an address, its tickets wait as the passwords do.
+- **They are in the memory of the process.** A restart ends all of them, and one server does not know
+  those of another. `SIGHUP` does not end them.
+- *Usage Limits* in a *Login*: *Feature Not Supported*.
 
 ### Users made by KMIP
 
@@ -825,13 +880,26 @@ The block is optional.
 | `lease_time_seconds` | 3600 | The *Lease Time* of every object made from then on: the longest lease the server would give for it, which a *Check* is held to. The server grants no lease yet (*Obtain Lease*), so today it is what a client reads and no more. From 1 to 4294967295 |
 | `max_attributes` | 1000 | The most attributes an object may have. Those the server gives are counted when a client adds one more, and not when the object is made. More is *Server Limit Exceeded*; an object that has more already keeps them, and may lose some. From 1 to 10000 |
 | `max_attribute_bytes` | 1048576 (1 MiB) | The most bytes the attributes of an object may have together, counted in the same way. From 1 to 4294967295 |
+| `set_defaults` | `false` | `true`: the operation *Set Defaults* is performed, for the clients that have `SetDefaults` in their `operations`, and the defaults it set are used. `false`: neither, and *Query* does not offer it |
+
+> [!WARNING]
+> **With `set_defaults: true`, a client changes the keys of every other client.** The
+> algorithm, the length and the uses that a *Set Defaults* leaves are those of each key that
+> anybody asks for without saying them, from then on and after a restart. Leave it out unless
+> that is what you want, and give `SetDefaults` to one client, that of an administrator.
+> [`objects.md`](objects.md#what-a-client-leaves-out) says what may have a default, how to see
+> what there is and how to put it back.
+
+**The other limits of the server are those of this file.** No operation changes them: *Set
+Constraints* is not performed, and *Get Constraints* answers that there are none, which are
+those that operation would set.
 
 ## `streams`: data in several requests
 
-An *Encrypt*, a *Decrypt*, a *Sign*, a *Signature Verify*, a *MAC* or a
-*MAC Verify* whose data comes in several requests ([`crypt.md`](crypt.md),
-[`signatures.md`](signatures.md)) is kept in memory between them. The block
-is optional.
+An *Encrypt*, a *Decrypt*, a *Sign*, a *Signature Verify*, a *MAC*, a
+*MAC Verify* or a *Hash* whose data comes in several requests
+([`crypt.md`](crypt.md), [`signatures.md`](signatures.md),
+[`hash.md`](hash.md)) is kept in memory between them. The block is optional.
 
 | Setting | Default | What it is |
 |---|---|---|
@@ -847,7 +915,7 @@ not that much to give. Data that comes in one request is held to
 `limits.max_request_bytes` instead.
 
 **It is of one process.** What is half way is lost when the server stops,
-and is not shared between nodes, for the day there are several: the client
+and is not shared between [nodes](nodes.md): in another the client
 is answered *Invalid Correlation Value* and begins again.
 
 ## `key_pairs`: what *Create Key Pair* may ask
@@ -865,6 +933,25 @@ The block is optional.
 | Setting | Default | What it is |
 |---|---|---|
 | `verify_sha1` | `true` | Whether a signature made with SHA-1 is verified. **None is made, whatever this says.** NIST SP 800-131A Rev. 2, section 9, allows to verify them as "legacy use": the signature is old, and is known to be. Who can make two texts with one SHA-1 can have one signed and show the other, so with `false` the server answers *Unsupported Cryptographic Parameters*. It is so of the hash of the data and of that of the mask of PSS. **If a request does not say the hash of the mask**, it is taken to be that of the data, and a signature whose mask is made with SHA-1 is *Invalid* |
+
+## `hash`: what *Hash* hashes with
+
+The block is optional. The hashes of SHA-2 and SHA-3 are always there
+([`hash.md`](hash.md)). One that is off is answered *Feature Not Supported*.
+Neither setting changes what signs, verifies or makes a MAC.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `sha1` | `true` | Whether *Hash* hashes with SHA-1. NIST SP 800-131A Rev. 2, section 9, allows it for what is not a signature. **It does not say that two texts are the same** if somebody could choose them: two with one SHA-1 can be made |
+| `md5` | `false` | Whether *Hash* hashes with MD5. No standard of NIST has it. Turn it on for a client that has sums of old files to compare, and nothing else |
+
+## `random`: what *RNG Retrieve* gives
+
+The block is optional.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `max_bytes` | 65536 (64 KiB) | The most bytes one *RNG Retrieve* is given. More is *Server Limit Exceeded*. A backend that gives random bytes may have a lower limit of its own, and answers the same. From 1 to 1048576 |
 
 ## `log_level`
 
@@ -898,8 +985,10 @@ escaped: a client cannot write a line of its own in the log.
 | A batch | Its items in order. After a failure the batch stops, or goes on if the request says *Continue* |
 | *Batch Error Continuation Option* *Undo*, with an item before the last that cannot be undone | *Feature Not Supported*, and nothing is performed. What can be undone is in [decision 0024](decisions/0024-the-undo-of-a-batch.md): what changes nothing, and what changes the catalogue alone |
 | *Asynchronous Indicator* *Mandatory* | *Feature Not Supported* |
-| Credentials in the header, from a client with no `users` | *Authentication Not Successful*: a client is its certificate, and a password nobody checks is not accepted |
+| A user name and a password in the header, from a client with no `users` | *Authentication Not Successful*: a client is its certificate, and a password nobody checks is not accepted |
 | No credential, a wrong one, one of another kind or more than one, from a client with `users` | *Authentication Not Successful*, for every item. With none, a request of *Query*, *Discover Versions* and *Interop* alone is answered ([Users and passwords](#users-and-passwords)) |
+| A ticket that was not given to this client on this certificate, that is over, or whose user is no longer the one that logged in | *Invalid Ticket*, for every item ([Tickets](#tickets)) |
+| A ticket whose *Request Count* was used | *Usage Limit Exceeded*, for every item |
 | A critical *Message Extension* | *Unknown Message Extension*, for every item of the request |
 | A response larger than *Maximum Response Size* | The item that makes it larger fails with *Response Too Large* |
 
@@ -933,6 +1022,11 @@ enrolled and does not get in until then.
   closed.** What it had asked for and was being done ends, and is not answered. The
   other connections stay, with their new permissions from the next request on.
 - A lab does not read its file again: `SIGHUP` ends it.
+
+> [!WARNING]
+> With [several nodes](nodes.md) each reads its own file. **A certificate that you
+> deny still gets in through every node that has not read it again**: change the file
+> in all, and send `SIGHUP` to all.
 
 ## `status_socket`: whether it can serve
 
@@ -1016,9 +1110,10 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
   still gets in, until the file denies it.
 - One certificate, or one issuer and subject, per client.
 - The wrong passwords are counted in the memory of the server: they are forgotten
-  when it stops, and two servers do not add theirs.
-- No credential but a user name and its password. No *Login* nor *Logout*, no
-  roles, and no approval by several people. No asynchronous operations.
+  when it stops, and [several nodes](nodes.md) do not add theirs: with N of them,
+  whoever guesses has N times the guesses.
+- No credential but a user name and its password, and the ticket that *Login* gives for
+  them. No roles, and no approval by several people. No asynchronous operations.
 - No *Undo* of what reaches the backend: a key that is made, given or
   destroyed, a state or an attribute the backend keeps.
 - Linux and other Unix systems only.

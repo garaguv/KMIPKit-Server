@@ -37,6 +37,9 @@ attributes; where they differ, this page says so.
 | *Check* | Whether the object may be used as the request says: see "A change of an attribute" | 2.0, 2.1, 3.0 |
 | *Locate* | The objects of the client that have the attributes it names: see "A search" | 2.0, 2.1, 3.0 |
 | *Activate* | A Pre-Active object becomes Active | 2.0, 2.1, 3.0 |
+| *Deactivate* | An Active object becomes Deactivated: see "The state" | 3.0 |
+| *Set Defaults* | What the server gives a key that a client asks for without saying it: see "What a client leaves out". **Off unless the configuration turns it on** | 2.1, 3.0 |
+| *Get Usage Allocation* | Units of the *Usage Limits* of a key, for what the client protects by itself: see "The units of a key" | 2.0, 2.1, 3.0 |
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
@@ -233,12 +236,14 @@ attribute".
 | Compromise Date | 4.10 | Server | One | When a *Revoke* compromised it |
 | Compromise Occurrence Date | 4.11 | Server | One | The one of the *Revoke*, or else the *Initial Date* |
 | Contact Information | 4.12 | Client | One | |
+| Certify, Decrypt, Encrypt, Sign and Signature Verify Counter | 4.13 of 3.0 | Server | One | KMIP 3.0 alone. See "The counters" |
 | Cryptographic Algorithm | 4.13 | Client | One | Needed by *Create*. Kept as the backend says it made the key. In a *Register*, the one of the *Key Block*, which is the one of the key where the server reads it (RSA, DSA, and EC on P-256, P-384 and P-521) |
 | Cryptographic Domain Parameters | 4.14 | Client | One | The curve of a pair, in *Create Key Pair* and in the *Register* of a public or private key that is not RSA. Any other object is refused with it |
 | Cryptographic Length | 4.15 | Client | One | The same. Both are the server's of a certificate: those of its public key |
 | Cryptographic Parameters | 4.16 | Client | Many | The first is what *Encrypt* and *Decrypt* use when the request has none ([`crypt.md`](crypt.md)) |
 | Cryptographic Usage Mask | 4.17 | Client | One | Needed by *Create*, and given to the backend. *Encrypt* and *Decrypt* obey it |
 | Deactivation Date | 4.18 | Client | One | See "The state". Refused when the backend keeps *State* |
+| Deactivation Reason | 4.21 of 3.0 | Server | One | The reason of the *Deactivate*, with its message. KMIP 3.0 alone |
 | Description | 4.19 | Client | One | |
 | Destroy Date | 4.20 | Server | One | When *Destroy* succeeded |
 | Digest | 4.21 | Server | Many | See "The Digest" |
@@ -268,6 +273,10 @@ attribute".
 | Quantum Safe | 4.45 | Client | One | |
 | Random Number Generator | 4.46 | Server in *Create*; client in *Register* | One | *Unspecified* for a key the server made: the backend cannot say what made it. A *Create* that asks for another is refused. For a registered object, what the client says, then or once with *Add Attribute* |
 | Revocation Reason | 4.47 | Server | One | The reason of the *Revoke*, with its message |
+| Rotate Automatic | 4.48 | Client | One | KMIP 2.1 and 3.0. True together with a *Rotate Interval* is *Feature Not Supported*: this server replaces no key by itself |
+| Rotate Date, Rotate Generation, Rotate Latest | 4.49, 4.50, 4.52 | Server | One | KMIP 2.1 and 3.0. See "A key that replaces another" |
+| Rotate Interval, Rotate Offset | 4.51, 4.54 | Client | One | KMIP 2.1 and 3.0. Kept, and copied to the key that replaces it |
+| Rotate Name | 4.53 | Client | One | KMIP 2.1 and 3.0. The name of the set of keys that replace one another |
 | Sensitive | 4.55 | Client | One | False unless the client says so |
 | Short Unique Identifier | 4.56 | Server | One | The SHA-256 of the *Unique Identifier* |
 | State | 4.57 | Server | One | See "The state" |
@@ -279,8 +288,27 @@ attribute".
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y`, which is the server's |
 
 Any other attribute of the specification is answered *Unsupported
-Attribute*: the counters and the rotation attributes of KMIP 3.0 among them. They arrive with the operations that
-give them a meaning.
+Attribute*.
+
+### The counters
+
+KMIP 3.0 (section 4.13) has five numbers that a certificate, a private, a public
+and a symmetric key always have: how many times it was used.
+
+- **What is counted**: each *Encrypt*, *Decrypt*, *Sign* and *Signature Verify* that ends
+  well, asked in any version of KMIP, in the object it was asked of. Data in several requests is one
+  use, counted with its last piece. A signature that is not valid is counted: the
+  operation was done. A *MAC*, a *Hash* and the random bytes have no counter in the
+  specification. *Certify Counter* is always
+  0: this server certifies nothing.
+- **A use is counted with its line of the audit trail**, in one transaction: both are
+  saved, or neither, and then the client has no answer. What was cut is counted if its line is there.
+  A counter never goes back, not when the rest of a batch is undone either.
+- **What was used before the server had counters** is counted once from the audit trail, when the
+  catalogue is brought up to date. There, each request of data in several is one use.
+- A key that is imported brings those it had, if the client says them, and a *Re-key*
+  makes a key that begins from 0.
+- They are read in KMIP 3.0 and nobody changes them. A *Locate* by one is *Feature Not Supported*.
 
 ## A change of an attribute
 
@@ -405,6 +433,7 @@ it asks (section 4.57; KMIP 2.0, section 4.50; KMIP 3.0, section 4.67).
 | Pre-Active | Active | The *Activation Date* has come. One that had already come when the object was made makes it Active at once, and stays as the client gave it |
 | Active | Deactivated | The *Deactivation Date* has come |
 | Active | Deactivated | In KMIP 2.x only: *Revoke* with a reason that is no compromise. The *Deactivation Date* becomes that moment |
+| Active | Deactivated | In KMIP 3.0 only: *Deactivate*. The *Deactivation Date* becomes that moment, or the one the request gives, which is not to come nor before the *Activation Date* |
 | Active | Deactivated | In KMIP 3.0 only: the *Protect Stop Date* has come |
 | Pre-Active, Active, Deactivated | Compromised | *Revoke* for a compromise: in KMIP 2.x, the reason *Key Compromise* or *CA Compromise*; in KMIP 3.0, any *Revoke* |
 | Pre-Active, Deactivated | Destroyed | *Destroy* |
@@ -414,7 +443,7 @@ it asks (section 4.57; KMIP 2.0, section 4.50; KMIP 3.0, section 4.67).
 - "Only the transitions described above are permitted". Any other step
   is answered *Wrong Key Lifecycle State*: *Activate* of an object that
   is not Pre-Active, *Destroy* of an Active one (section 6.1.15), a
-  *Revoke* that would deactivate an object that is not Active, a second
+  *Revoke* or a *Deactivate* of an object that is not Active, a second
   compromise. *Destroy* of a destroyed object is answered *Object
   Destroyed* (section 11.46).
 - **A client of KMIP 2.0 is told *Permission Denied*** where one of 2.1
@@ -431,7 +460,9 @@ it asks (section 4.57; KMIP 2.0, section 4.50; KMIP 3.0, section 4.67).
 - **KMIP 3.0 does not deactivate with *Revoke***: every *Revoke* of 3.0
   compromises (section 6.1.51 of KMIP 3.0), and with no reason the reason
   is *Unspecified*. To deactivate, 3.0 has the operation *Deactivate*,
-  which this server does not have yet.
+  whose reason is kept in the *Deactivation Reason*: *Unspecified* if it gives
+  none. A client of KMIP 2.x sees the state and the date, and not that reason,
+  which its version does not have.
 - A compromise sets the *Compromise Date* and the *Compromise Occurrence
   Date*, which is the one of the request or else the *Initial Date*. In
   KMIP 2.x a request that gives that date with another reason is answered
@@ -455,12 +486,62 @@ has come. So for a key such a plugin has:
 A public key and a certificate are of the catalogue, and take any date. The
 software plugin keeps no state, and takes them all.
 
-Such a plugin is told of *Activate* and of *Revoke* through the journal:
+Such a plugin is told of *Activate*, of *Deactivate* and of *Revoke* through the journal:
 [`journal.md`](journal.md), "A change of state", has what happens when
 that is cut, and
 [decision 0019](decisions/0019-a-change-of-state-and-the-backend.md) the
 reasons. A compromise is written in the catalogue first, and the client
 is answered, whatever the backend does.
+
+## What a client leaves out
+
+A *Create* and a *Create Key Pair* have to say the algorithm, the length and the uses of the
+key. With *Set Defaults* (KMIP 2.1 and 3.0) the server has those a request does not say.
+
+> [!WARNING]
+> **It is for the whole server.** Defaults that one client sets are for the keys of every client,
+> in every version of KMIP, and stay after a restart. It is **off** unless the configuration has
+> [`objects.set_defaults`](configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have),
+> and then only a client with `SetDefaults` in its `operations` may ask for it.
+
+- **What may have a default**: *Cryptographic Algorithm*, *Cryptographic Length*,
+  *Cryptographic Domain Parameters*, *Cryptographic Parameters*, *Cryptographic Usage Mask*,
+  *Extractable* and *Sensitive*, of a *Symmetric Key*, a *Private Key* and a *Public Key* that the
+  server makes. An object that is registered or imported has none.
+- **What a client says is what it gets.** A default is for what it leaves out. And a length, a
+  curve and parameters go with their algorithm: a request for another algorithm is not given them.
+  A request that says all it has to gets the same key with defaults and without them.
+- **Each *Set Defaults* takes the place of the one before**, whole.
+- **To see them**: *Query* with *Query Defaults Information*. The audit trail has who set
+  them, the log says it when they are set, and a server that starts and has them says who set them
+  and when.
+- **To put it back**: a *Set Defaults* with nothing takes them out. Or `objects.set_defaults:
+  false` and a restart: what the file says wins, and the defaults that are in the catalogue are not used.
+  If it is turned on again, they are.
+- Defaults the server could not give are refused when they are set: another attribute
+  (*Unsupported Attribute*), another type (*Invalid Object Type*), those of an *Object Group*
+  (*Feature Not Supported*), a type twice, or a pair with two algorithms, two lengths or two curves
+  (*Invalid Field*).
+
+## The units of a key
+
+A key with *Usage Limits* protects so many bytes, or so many objects, and no more. What the
+server does with it, an *Encrypt*, a *Sign* or a *MAC*, takes its units by itself
+([`crypt.md`](crypt.md)). A client that takes the key out with *Get* and protects with it by
+itself asks for them first, with *Get Usage Allocation*:
+
+- They are taken when they are answered, for good. Nothing gives back what the
+  client did not use, nor what a lost answer had. Asked again, they are others.
+- Several clients at once never get more than there are.
+- Do not ask for what the server is going to encrypt: it would be counted twice.
+
+| What is wrong | The answer |
+|---|---|
+| More than there is left | *Usage Limit Exceeded*, and nothing is taken |
+| The key has no *Usage Limits* | *Attribute Not Found* |
+| Its *Cryptographic Usage Mask* has no use that protects | *Invalid Object Type* |
+| It is not Active, or its *Protect Stop Date* has come | *Permission Denied* |
+| A count of 0 or less | *Invalid Field* |
 
 ## A key that replaces another
 
@@ -536,7 +617,7 @@ An object is read as a *Register* reads it. What is different:
 | | What the object has |
 |---|---|
 | *Unique Identifier* | That of the request: a text of 1 to 1024 bytes without control characters |
-| The attributes a server sets: *Initial Date*, *Last Change Date*, *Original Creation Date*, *Always Sensitive*, *Never Extractable*, *Fresh*, *Lease Time*, *Short Unique Identifier*, *Revocation Reason*, the dates of a compromise, *Rotate Date*, *Rotate Generation*, *Rotate Latest* | What the request says. What it does not say, the server sets as of any new object |
+| The attributes a server sets: *Initial Date*, *Last Change Date*, *Original Creation Date*, *Always Sensitive*, *Never Extractable*, *Fresh*, *Lease Time*, *Short Unique Identifier*, *Revocation Reason*, the dates of a compromise, *Rotate Date*, *Rotate Generation*, *Rotate Latest*, the five counters of KMIP 3.0 | What the request says. What it does not say, the server sets as of any new object |
 | *State* | See below |
 | *Usage Limits* | With the count of the request: what is left |
 | *Protection Storage Mask* | That of this server, whatever the request says: it is where the key is |
@@ -624,7 +705,8 @@ the request names, the most recently created first
 A client asks for the changes of its objects on the connection it has. It sends
 *Set Endpoint Role*, and from its answer on the server asks and the client
 answers ([decision 0069](decisions/0069-the-baseline-server.md)). It is what
-`Client::serve` of `kmipkit` does.
+`Client::serve` of `kmipkit` does. A request that came with a
+[ticket](configuration.md#tickets) is refused, *Permission Denied*.
 
 1. The server sends *Query*, to know what the client does. To a client that does
    neither *Notify* nor *Put* it sends *Set Endpoint Role* back, and the
@@ -660,7 +742,12 @@ What is not told:
 - That an object was made, but for one that replaces another, and that one was
   removed by *Obliterate*.
 - A state that changes because a date came: nothing is written then.
-- What another server on the same catalogue changed.
+- What another node of the server changed.
+
+> [!WARNING]
+> **With [several nodes](nodes.md), a client that listens hears of the one it is
+> connected to.** What was changed through another is not told, and nothing says that
+> something is missing. Do not rely on *Notify* nor *Put* there: ask.
 
 The two values of the *Endpoint Role* are the same to this server: either
 exchanges the roles.
@@ -670,8 +757,8 @@ exchanges the roles.
 - No change of an attribute the backend keeps that has several values.
 - *Delete Attribute* of a link of KMIP 3.0 by a reference to its kind:
   it is deleted by its value.
-- No key is replaced by itself when a date comes: of the *Rotate*
-  attributes only the three that say what was done are kept.
+- No key is replaced by itself when a date comes: a client that asks for it, with *Rotate
+  Automatic* and a *Rotate Interval*, is refused.
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
 - No key on another curve than P-256, P-384 and P-521 is converted, nor
   registered if it is private. No private key but of RSA, of DSA and of EC
@@ -686,6 +773,5 @@ exchanges the roles.
   public key a *Link* names.
 - A search by a part of a structure, such as a *Link* without its type,
   and a search by *Usage Limits*.
-- The 3.0 transitions to Deactivated by a *Usage Limit* and by the
-  operation *Deactivate*.
+- The 3.0 transition to Deactivated by a *Usage Limit*.
 - No task takes a date to a backend that keeps *State*.

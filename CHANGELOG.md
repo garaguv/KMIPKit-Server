@@ -778,6 +778,58 @@ released yet.
   - *Query* with *Query RNGs* answers *Unspecified*, as the standard asks of a server
     that cannot say, where it answered nothing.
   - Two *Get* of a new key at once change its *Last Change Date* once, and not twice.
+- **Several nodes of one server** (decision 0081): two or three `kmipkit-server` with
+  one configuration, one PostgreSQL and one backend, so that one can stop and the
+  clients go on. [`docs/nodes.md`](docs/nodes.md) says what it needs, what each thing
+  does with several nodes, how to update them and **what does not work yet**: data in
+  several requests goes on only in its node, and a client that listens hears of one.
+  With one node nothing has to change, and no setting is new.
+  - What a node left half done when it fell is ended by another, once.
+  - Creations at once through two nodes are no longer refused on a small catalogue.
+  - A key that is used through several nodes at once is counted without any use being
+    refused.
+  - A version that changes the schema of the catalogue does not start while other
+    nodes run, and says how many there are.
+  - `audit verify` takes the files that were sent out in any order, and of several
+    nodes.
+  - The log says when the clock of the machine is more than 5 seconds from that of
+    PostgreSQL.
+  - A server whose machine vanished no longer keeps what it had locked in PostgreSQL
+    for hours: 40 seconds.
+  - The server may no longer reach PostgreSQL through a pooler that shares sessions
+    (PgBouncer in transaction mode).
+- **The rest of the operations of a Baseline Server of KMIP 3.0** (decision 0078).
+  - *Deactivate*, of KMIP 3.0, with its *Deactivation Reason*. A plugin that keeps the state
+    of its keys is told as of the *Revoke* that deactivates in KMIP 2.x.
+  - *Get Usage Allocation*: units of the *Usage Limits* of a key for what a client protects by
+    itself.
+  - *Login* and *Logout*: a ticket in the place of the user name and the password, on the
+    same certificate, for an hour at most (`limits.ticket_longest_seconds`). It ends with
+    its user, with its password and with the server.
+  - *Ping*, since KMIP 2.1.
+  - *Set Defaults*: the algorithm, the length and the uses of the keys that a client asks for
+    without saying them. **It is for every client, so it is off** unless
+    `objects.set_defaults` turns it on, and it is a permission of its own. *Query* says the
+    defaults, and a server that starts says who set them. *Get Constraints* answers that there
+    are none.
+  - No client can be called `(server)` any more.
+  - The five counters of KMIP 3.0: how many times a key was used, in any version. The
+    schema of the catalogue goes from 8 to 9 when the server starts, and what was used before
+    is counted from the audit trail.
+  - *Rotate Automatic*, *Rotate Interval*, *Rotate Name* and *Rotate Offset* are kept, and a
+    *Re-key* copies them. The server replaces no key by itself, and refuses to be asked for it.
+- ***Hash*, *RNG Retrieve* and *RNG Seed*** (decision 0079,
+  [`docs/hash.md`](docs/hash.md)). *Hash* has SHA-2, SHA-3 and SHA-1, and MD5 only if
+  `hash.md5` turns it on, with whole data or in several requests. The random bytes are of
+  the backend, if it gives any. A seed is not used, and the answer says so. **A client
+  needs them in its `operations`.**
+- **An RSA public key encrypts and the private one decrypts**, with *OAEP*
+  ([`docs/crypt.md`](docs/crypt.md#with-a-key-of-rsa)). *PKCS1 v1.5* is refused. The
+  software plugin and the KMIP bridge decrypt now too, and the PKCS#11 plugin already did.
+  - For who writes a plugin: a private key may be asked to decrypt, if the plugin
+    declares it. The contract is the same, and the checker tries it in check 12.
+  - *Encrypt* with a private key, or *Decrypt* with a public one, is *Invalid Object
+    Type* now, and was *Feature Not Supported*.
 - **KMIP over HTTPS** (decision 0077): a second door, in TTLV, JSON and XML. **Closed
   unless the configuration opens it**, with `listen.https`: an address of its own, and the
   same certificates, clients, permissions and limits as the first. With it, *Query*
@@ -786,6 +838,6 @@ released yet.
 - The conformance page plays the mandatory cases of nine profiles more: HTTPS, JSON,
   XML, opaque objects, AES XTS, quantum safe, storage arrays, tape libraries and PKCS#11.
 - **A line of the audit trail says by which door its request came, and in which
-  encoding** (schema change 9). Those lines have the version 2 in what is sent out, with
+  encoding** (schema change 10). Those lines have the version 2 in what is sent out, with
   `door`, and their hash is made with it. The lines from before stay as they were, and
   `kmipkit-server audit verify` checks both.

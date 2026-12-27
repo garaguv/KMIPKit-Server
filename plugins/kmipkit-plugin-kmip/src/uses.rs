@@ -13,6 +13,7 @@ use kmipkit_plugin::{
     BackendError, Crypt, Crypted, Direction, ErrorKind, Mac, Maced, ObjectId, Sign, Signed, Step,
     StreamRef, ToSign, Verified, VerifyMac,
 };
+use kmipkit_plugin_common::oaep::Oaep;
 use kmipkit_plugin_common::signature::{self, Hashed, Hashing, Input, Plan, Scheme};
 use kmipkit_plugin_common::streams::{Name, Streams, other_use};
 
@@ -137,6 +138,12 @@ pub(crate) fn crypt(
     (id, key): (&ObjectId, &Reference),
     req: &Crypt<'_>,
 ) -> Result<Crypted, BackendError> {
+    // Asked before the other server is, and in what follows a refusal is of
+    // the data.
+    let private = key.public_key.is_some();
+    if private {
+        Oaep::of(req)?;
+    }
     let mode = req
         .parameters
         .block_cipher_mode
@@ -220,6 +227,16 @@ pub(crate) fn crypt(
                 final_indicator: piece.last,
                 authenticated_encryption_additional_data,
                 authenticated_encryption_tag: req.tag.map(<[u8]>::to_vec),
+            });
+            let answer = answer.map_err(|failed| match failed.kind {
+                // Servers have several names for it, and to tell one from
+                // another gives the message away (decision 0079).
+                ErrorKind::CryptoFailure | ErrorKind::BadParameters | ErrorKind::Internal
+                    if private =>
+                {
+                    error(ErrorKind::CryptoFailure, "the data did not decrypt")
+                }
+                _ => failed,
             })?;
             let data = match answer.data {
                 None if req.step == Step::Whole => return Err(nothing("Data")),

@@ -36,39 +36,27 @@ const ADMINISTRATOR: &str = "administrator";
 /// The client of the battery.
 const BATTERY: &str = "client-4";
 
-/// The profiles that are played: how the names of their cases start. Of
-/// *Advanced Cryptographic Server*, only the cases of what the server does: the page says so
-/// ([`page`]).
-const PROFILES: [(&[&str], &str); 15] = [
-    (&["BL-M-"], "Baseline Server"),
-    (&["SKLC-M-"], "Symmetric Key Lifecycle Server"),
-    (&["SKFF-M-"], "Symmetric Key Foundry Server"),
-    (&["AKLC-M-"], "Asymmetric Key Lifecycle Server"),
-    (&["CS-BC-M-"], "Basic Cryptographic Server"),
+/// The profiles that are played: how the names of their cases start.
+const PROFILES: [(&str, &str); 16] = [
+    ("BL-M-", "Baseline Server"),
+    ("SKLC-M-", "Symmetric Key Lifecycle Server"),
+    ("SKFF-M-", "Symmetric Key Foundry Server"),
+    ("AKLC-M-", "Asymmetric Key Lifecycle Server"),
+    ("CS-BC-M-", "Basic Cryptographic Server"),
+    ("CS-RNG-M-", "RNG Cryptographic Server"),
+    ("CS-AC-M-", "Advanced Cryptographic Server"),
+    ("MSGENC-HTTPS-M-", "HTTPS Server"),
+    ("MSGENC-JSON-M-", "JSON Server"),
+    ("MSGENC-XML-M-", "XML Server"),
+    ("OMOS-M-", "Opaque Managed Object Store Server"),
+    ("AX-M-", "AES XTS Server"),
+    ("QS-M-", "Quantum Safe Server"),
     (
-        &[
-            "CS-AC-M-1-",
-            "CS-AC-M-2-",
-            "CS-AC-M-3-",
-            "CS-AC-M-4-",
-            "CS-AC-M-5-",
-            "CS-AC-M-6-",
-            "CS-AC-M-8-",
-        ],
-        "Advanced Cryptographic Server, the cases of signatures and MACs",
-    ),
-    (&["MSGENC-HTTPS-M-"], "HTTPS Server"),
-    (&["MSGENC-JSON-M-"], "JSON Server"),
-    (&["MSGENC-XML-M-"], "XML Server"),
-    (&["OMOS-M-"], "Opaque Managed Object Store Server"),
-    (&["AX-M-"], "AES XTS Server"),
-    (&["QS-M-"], "Quantum Safe Server"),
-    (
-        &["SASED-M-"],
+        "SASED-M-",
         "Storage Array with Self-Encrypting Drives Server",
     ),
-    (&["TL-M-"], "Tape Library Server"),
-    (&["PKCS11-M-"], "PKCS#11 Server"),
+    ("TL-M-", "Tape Library Server"),
+    ("PKCS11-M-", "PKCS#11 Server"),
 ];
 
 /// The cases that are played over HTTPS, and the encoding of each.
@@ -275,8 +263,7 @@ fn cases_of(folder: &Path) -> Result<(Vec<String>, Vec<String>), String> {
 fn apart(files: &[String]) -> Option<(Vec<String>, Vec<String>)> {
     let names = files.iter().filter_map(|file| file.strip_suffix(".txt"));
     let mut names: Vec<String> = names.map(str::to_owned).collect();
-    let starts = PROFILES.iter().flat_map(|(starts, _)| *starts);
-    names.retain(|name| starts.clone().any(|start| name.starts_with(start)));
+    names.retain(|name| PROFILES.iter().any(|(start, _)| name.starts_with(start)));
     let (with_a_password, others): (Vec<_>, Vec<_>) = names
         .into_iter()
         .partition(|name| WITH_A_PASSWORD.contains(&name.as_str()));
@@ -397,10 +384,9 @@ none.
 ## The OASIS test cases
 
 OASIS publishes test cases with each version of KMIP. These are the
-mandatory ones of its server profiles, but for what the server does not do
-yet: *Hash* (CS-AC-M-7) and encryption with RSA (CS-AC-M-OAEP), of *Advanced
-Cryptographic Server*, and *RNG Retrieve* (CS-RNG-M-1). Those of KMIP 3.0 are
-of a draft.
+mandatory ones of its server profiles. Those of KMIP 3.0 are of a draft, and
+none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
+Cryptographic Server* asks for and the server does not do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
@@ -433,7 +419,7 @@ these that passed.
     );
 
     page.push_str("\n### Case by case\n");
-    for (starts, profile) in PROFILES {
+    for (start, profile) in PROFILES {
         let heads: Vec<&str> = versions.iter().map(|(version, _)| *version).collect();
         let _ = write!(
             page,
@@ -444,8 +430,7 @@ these that passed.
         // A case has one name in every version, but for its end: -20.
         let mut rows: Vec<&str> = Vec::new();
         let all = versions.iter().flat_map(|(_, cases)| cases);
-        for (name, _) in all.filter(|(name, _)| starts.iter().any(|start| name.starts_with(start)))
-        {
+        for (name, _) in all.filter(|(name, _)| name.starts_with(start)) {
             let row = without_version(name);
             if !rows.contains(&row) {
                 rows.push(row);
@@ -547,7 +532,7 @@ mod tests {
     #[test]
     fn a_folder_with_no_case_of_the_profiles_is_not_a_run_that_passed() {
         let files = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-        let all: Vec<String> = files(&["BL-M-1-30.txt", "BL-M-15-30.txt", "CS-RNG-M-1-30.txt"]);
+        let all: Vec<String> = files(&["BL-M-1-30.txt", "BL-M-15-30.txt", "BL-O-1-30.txt"]);
         let (administrator, others) = apart(&all).unwrap();
         assert_eq!(
             (&*administrator[0], &*others[0]),

@@ -2,6 +2,7 @@
 //! sends them out of the catalogue, and the command that checks them
 //! (docs/audit.md).
 
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -103,6 +104,13 @@ fn json(line: &Chained) -> Value {
     object
 }
 
+fn rewritten(place: u64) -> String {
+    format!(
+        "line {place} was sent out, and the one of the catalogue is not there or is another: \
+         somebody wrote in the audit trail"
+    )
+}
+
 /// The task of the audit trail.
 pub struct Trail<'a> {
     store: &'a dyn Store,
@@ -175,6 +183,20 @@ impl<'a> Trail<'a> {
         let after = (sent.saturating_sub(1), i64::MAX);
         let lines = self.store.audit_chained(after, PIECE).map_err(said)?;
         let mut known = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        match *known {
+            // Another node has sent more since. The last of this one has to be
+            // there all the same.
+            Some((place, hash)) if place < sent => {
+                let there = self.store.audit_chained((place - 1, i64::MAX), 1);
+                let there = there.map_err(said)?;
+                if !there.iter().any(|it| (it.place, it.hash) == (place, hash)) {
+                    return Err(rewritten(place));
+                }
+            }
+            // The catalogue went back: that is told apart (docs/backup.md).
+            Some((place, _)) if place > sent => *known = None,
+            _ => {}
+        }
         let lines = match lines.split_first() {
             _ if sent == 0 => &lines[..],
             Some((first, new))
@@ -183,12 +205,7 @@ impl<'a> Trail<'a> {
             {
                 new
             }
-            _ => {
-                return Err(format!(
-                    "line {sent} was sent out, and the one of the catalogue is not there or is \
-                     another: somebody wrote in the audit trail"
-                ));
-            }
+            _ => return Err(rewritten(sent)),
         };
         let Some(last) = lines.last() else {
             return Ok(chained == PIECE);
@@ -263,7 +280,7 @@ pub fn verify(file: &Path, sent: &[&str]) -> ExitCode {
 }
 
 /// What was found in the files.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Compared {
     pub first: u64,
     pub last: u64,
@@ -272,11 +289,41 @@ pub struct Compared {
     others: u64,
 }
 
-/// Compares the lines of the files, from the oldest to the newest, with
-/// those of the catalogue. A line may be there twice, and none may be left
-/// out between two. For the fuzzer of `fuzz/` too.
+/// The places that were seen, a bit for each, 64 in each entry.
+#[derive(Default)]
+struct Seen(BTreeMap<u64, u64>);
+
+impl Seen {
+    fn see(&mut self, place: u64) {
+        *self.0.entry(place / 64).or_default() |= 1 << (place % 64);
+    }
+
+    /// The first place that is missing between two that were seen, and the
+    /// next that was.
+    fn hole(&self) -> Option<(u64, u64)> {
+        let mut last: Option<u64> = None;
+        for (word, bits) in &self.0 {
+            let mut bits = *bits;
+            while bits != 0 {
+                let place = word * 64 + u64::from(bits.trailing_zeros());
+                if let Some(last) = last.filter(|last| last + 1 != place) {
+                    return Some((last + 1, place));
+                }
+                last = Some(place);
+                bits &= bits - 1;
+            }
+        }
+        None
+    }
+}
+
+/// Compares the lines of the files with those of the catalogue. The nodes of a
+/// server send each line once between them, so the files are of all of them,
+/// and in any order. A line may be there twice, and none may be left out
+/// between the first and the last. For the fuzzer of `fuzz/` too.
 pub fn compare(store: &dyn Store, files: &[&str]) -> Result<Compared, Unverified> {
-    let mut found = Compared::default();
+    let mut others = 0;
+    let mut seen = Seen::default();
     // Lines whose places follow each other, and how long they are together:
     // whoever wrote the file may have made each as long as it can be.
     let mut piece: Vec<(u64, Value)> = Vec::new();
@@ -294,50 +341,42 @@ pub fn compare(store: &dyn Store, files: &[&str]) -> Result<Compared, Unverified
             let line = serde_json::from_slice::<Value>(&line).ok();
             let place = line.as_ref().and_then(|line| line["place"].as_u64());
             let (Some(line), Some(place)) = (line, place.filter(|&place| place > 0)) else {
-                found.others += 1;
+                others += 1;
                 continue;
             };
-            // What is sent again was sent before, so nothing is older than
-            // the first: what is between the two may be missing.
-            if place < found.first {
-                let why = format!(
-                    "line {place} comes after line {}: name the files from the oldest to the \
-                     newest",
-                    found.first
-                );
-                return Err(Unverified::Unread(why));
-            }
-            if found.last > 0 && place > found.last + 1 {
-                let why = format!(
-                    "line {} is not in the files, and {place} is",
-                    found.last + 1
-                );
-                return Err(Unverified::Broken(why));
-            }
             let follows = piece.last().is_some_and(|(last, _)| last + 1 == place);
             held += length;
             if !follows || piece.len() == PIECE as usize || held > LONGEST as usize {
-                same(store, &mut piece)?;
+                same(store, &mut piece, &mut seen)?;
                 held = length;
             }
             piece.push((place, line));
-            found.last = found.last.max(place);
-            if found.first == 0 {
-                found.first = place;
-            }
         }
     }
-    same(store, &mut piece)?;
-    match found.last {
-        0 => Err(Unverified::Unread(
-            "the files have no line of the audit trail".to_owned(),
-        )),
-        _ => Ok(found),
+    same(store, &mut piece, &mut seen)?;
+    if let Some((missing, next)) = seen.hole() {
+        let why = format!("line {missing} is not in the files, and {next} is");
+        return Err(Unverified::Broken(why));
     }
+    let words = (seen.0.first_key_value(), seen.0.last_key_value());
+    let (Some((first, low)), Some((last, high))) = words else {
+        return Err(Unverified::Unread(
+            "the files have no line of the audit trail".to_owned(),
+        ));
+    };
+    Ok(Compared {
+        first: first * 64 + u64::from(low.trailing_zeros()),
+        last: last * 64 + 63 - u64::from(high.leading_zeros()),
+        others,
+    })
 }
 
-/// Whether the catalogue has these lines, each as it was sent.
-fn same(store: &dyn Store, piece: &mut Vec<(u64, Value)>) -> Result<(), Unverified> {
+/// Whether the catalogue has these lines, each as it was sent. They are seen.
+fn same(
+    store: &dyn Store,
+    piece: &mut Vec<(u64, Value)>,
+    seen: &mut Seen,
+) -> Result<(), Unverified> {
     let Some((first, _)) = piece.first() else {
         return Ok(());
     };
@@ -346,7 +385,10 @@ fn same(store: &dyn Store, piece: &mut Vec<(u64, Value)>) -> Result<(), Unverifi
     for (place, sent) in piece.drain(..) {
         let why = match lines.next() {
             Some(line) if line.place == place => match json(line) == sent {
-                true => continue,
+                true => {
+                    seen.see(place);
+                    continue;
+                }
                 false => "is not the one that was sent out: one of the two was changed",
             },
             _ => "was sent out and is not in the catalogue",
@@ -600,15 +642,54 @@ mod tests {
         let lines: Vec<_> = sent.lines().collect();
         std::fs::write(lab.path("newest"), lines[3]).unwrap();
         std::fs::write(lab.path("oldest"), lines[0]).unwrap();
-        let why = match lab.compare(&["newest", "oldest"]) {
-            Err(Unverified::Unread(why)) => why,
-            other => panic!("it was not found: {other:?}"),
-        };
-        assert!(why.starts_with("line 1 comes after line 4"), "{why}");
-        assert_eq!(
-            lab.broken(&["oldest", "newest"]),
-            "line 2 is not in the files, and 4 is"
-        );
+        for files in [["newest", "oldest"], ["oldest", "newest"]] {
+            let why = lab.broken(&files);
+            assert_eq!(why, "line 2 is not in the files, and 4 is");
+        }
+    }
+
+    /// Two nodes send, each to its file: every line once between them. The two
+    /// files are whole, in any order, and one alone is not; a line that is
+    /// taken out of a file or of the catalogue is found; and a node finds that
+    /// what it sent was changed though the other has sent more since.
+    #[test]
+    fn the_files_of_two_nodes_are_one_trail() {
+        let lab = Lab::new();
+        let other = lab.catalogue.open("software").unwrap();
+        let to = |name: &str| Some(Outside::File(lab.path(name).into()));
+        let nodes = [
+            Trail::new(&lab.store, to("one")),
+            Trail::new(&other, to("two")),
+        ];
+        for _ in 0..70 {
+            for node in &nodes {
+                lab.write(1);
+                node.pass(|| ());
+                assert_eq!(node.failed(), None);
+            }
+        }
+        assert_eq!(lab.chain(), Ok(140));
+        for files in [["one", "two"], ["two", "one"]] {
+            assert_eq!(lab.compare(&files), Ok((1, 140, 0)));
+        }
+        assert_eq!(lab.broken(&["one"]), "line 2 is not in the files, and 3 is");
+        let sent = std::fs::read_to_string(lab.path("two")).unwrap();
+        let mut lines: Vec<_> = sent.lines().collect();
+        lines.remove(34);
+        std::fs::write(lab.path("cut"), lines.join("\n")).unwrap();
+        let why = lab.broken(&["one", "cut"]);
+        assert_eq!(why, "line 70 is not in the files, and 71 is");
+
+        // The last line of the first node, which is not the last that was sent.
+        lab.sql("DELETE FROM audit WHERE place = 139");
+        assert!(matches!(lab.chain(), Err(Unverified::Broken(_))));
+        let why = lab.broken(&["one", "two"]);
+        assert_eq!(why, "line 139 was sent out and is not in the catalogue");
+        nodes[1].pass(|| ());
+        assert_eq!(nodes[1].failed(), None);
+        nodes[0].pass(|| ());
+        let failure = nodes[0].failed().unwrap();
+        assert!(failure.starts_with("line 139 was sent out"), "{failure}");
     }
 
     /// A thousand lines, each as long as a line may be, would be gigabytes

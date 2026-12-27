@@ -10,8 +10,12 @@
 //! A change that loses takes the turn and keeps it until it is over, and a
 //! change that begins meanwhile waits for it. What only reads, or only writes
 //! lines of the audit trail, does not wait. **The turn protects nothing**: the
-//! isolation of the catalogue does (decision 0012), also between servers, whose
-//! turns are apart. So nobody waits for it for ever.
+//! isolation of the catalogue does (decision 0012), also between servers. So
+//! nobody waits for it for ever.
+//!
+//! This turn is of one process. Whoever has it also begins its transactions in
+//! the turn of the catalogue ([`begin_in_turn`](crate::store::Store::begin_in_turn)),
+//! which is the same among the nodes of a server (decision 0081).
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -51,6 +55,11 @@ pub(super) struct Turn<'a> {
 }
 
 impl Turn<'_> {
+    /// Whether this change has it.
+    pub(super) fn is_mine(&self) -> bool {
+        self.mine
+    }
+
     /// Waits for the turn, if it does not have it.
     pub(super) fn take(&mut self) {
         if self.mine {

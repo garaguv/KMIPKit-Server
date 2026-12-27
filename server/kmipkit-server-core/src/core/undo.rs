@@ -21,8 +21,9 @@ impl Core {
             Operation::GetAttributes
             | Operation::GetAttributeList
             | Operation::Locate
-            | Operation::Check => true,
-            Operation::Activate | Operation::Revoke => !self.keeps_state(),
+            | Operation::Check
+            | Operation::GetUsageAllocation => true,
+            Operation::Activate | Operation::Deactivate | Operation::Revoke => !self.keeps_state(),
             Operation::AddAttribute
             | Operation::ModifyAttribute
             | Operation::SetAttribute

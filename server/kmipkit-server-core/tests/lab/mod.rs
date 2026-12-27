@@ -55,7 +55,7 @@ pub use kmipkit_server_postgres::testing::TestCatalogue;
 /// A core on a catalogue of its own and a fake backend, both able to fail
 /// when told.
 pub struct Lab {
-    pub catalogue: TestCatalogue,
+    pub catalogue: Arc<TestCatalogue>,
     pub plugin: Arc<dyn Plugin>,
     /// What the backend holds, with nothing that fails in between.
     pub truth: Arc<dyn Backend>,
@@ -132,7 +132,7 @@ impl Lab {
         settings: Settings,
         descriptions: Option<Descriptions>,
     ) -> Lab {
-        let catalogue = TestCatalogue::new();
+        let catalogue = Arc::new(TestCatalogue::new());
         let (store, cuts, core, desk) = started(&catalogue, backend, &settings);
         Lab {
             catalogue,
@@ -141,6 +141,25 @@ impl Lab {
             others: Vec::new(),
             descriptions,
             settings,
+            store,
+            cuts,
+            core,
+            desk,
+        }
+    }
+
+    /// Another node of the server: a core of its own, on the same catalogue
+    /// and the same backend.
+    pub fn node(&self) -> Lab {
+        let (store, cuts, core, desk) =
+            started(&self.catalogue, Arc::clone(&self.truth), &self.settings);
+        Lab {
+            catalogue: Arc::clone(&self.catalogue),
+            plugin: Arc::clone(&self.plugin),
+            truth: Arc::clone(&self.truth),
+            others: self.others.clone(),
+            descriptions: self.descriptions.clone(),
+            settings: self.settings.clone(),
             store,
             cuts,
             core,

@@ -33,6 +33,7 @@ pub mod passwords;
 pub mod request;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod tickets;
 mod turned;
 pub mod users;
 
@@ -40,7 +41,7 @@ pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step, Way};
-pub use users::{MAKE_USERS, MadeUser, Manager, Who};
+pub use users::{MAKE_USERS, MadeUser, Manager, SERVER_OWNER, Who};
 
 /// Where the server listens, and as whom.
 #[derive(Debug, Clone)]
@@ -181,6 +182,10 @@ pub struct Limits {
     pub password_failures: u32,
     /// The longest wait the next ones bring. 15 minutes.
     pub password_longest_wait: Duration,
+    /// The longest a ticket of *Login* lasts. An hour.
+    pub ticket_longest: Duration,
+    /// Tickets of one user that are good at once. 16.
+    pub tickets_per_user: usize,
 }
 
 impl Default for Limits {
@@ -197,6 +202,8 @@ impl Default for Limits {
             shutdown_timeout: Duration::from_secs(10),
             password_failures: 5,
             password_longest_wait: Duration::from_secs(15 * 60),
+            ticket_longest: Duration::from_secs(60 * 60),
+            tickets_per_user: 16,
         }
     }
 }
@@ -356,6 +363,7 @@ impl Door {
             max_batch_items: limits.max_batch_items,
             max_response_bytes: limits.max_response_bytes,
             guard: passwords::Guard::new(limits.password_failures, limits.password_longest_wait)?,
+            tickets: tickets::Tickets::new(limits.ticket_longest, limits.tickets_per_user),
             basic_suite: settings.basic_suite(),
             https: settings.https.is_some(),
             vendor: vendor.to_owned(),

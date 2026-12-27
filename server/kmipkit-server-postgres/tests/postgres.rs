@@ -63,6 +63,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
         "attributes",
         "audit",
         "audit_chain",
+        "counters",
         "journal",
         "meta",
         "names",
@@ -97,7 +98,8 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (6, "0006_compare"),
             (7, "0007_import"),
             (8, "0008_home"),
-            (9, "0009_audit_door"),
+            (9, "0009_counters"),
+            (10, "0010_audit_door"),
         ]
     );
 
@@ -206,8 +208,14 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  ALTER TABLE journal DROP COLUMN key_label; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
-                 ALTER TABLE meta DROP COLUMN home; \
-                 DELETE FROM schema_migrations WHERE version > 1";
+                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; \
+                 DELETE FROM schema_migrations WHERE version > 1; \
+                 INSERT INTO audit (tenant, request, operation, object_id, outcome) \
+                 SELECT 'default', decode(repeat('0a', 16), 'hex'), done.* FROM (VALUES \
+                     ('Signature Verify', 'older', 'success'), \
+                     ('Signature Verify', 'older', 'success (Deactivated key)'), \
+                     ('Encrypt', 'older', 'failed: PermissionDenied'), \
+                     ('Encrypt', 'gone', 'success'), ('Get', 'older', 'success')) AS done";
     client.batch_execute(first).expect("the first schema");
 
     let store = catalogue.open("software").expect("brought up to date");
@@ -215,13 +223,21 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 9);
+    assert_eq!(changes, 10);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
     for row in &filled {
         assert_eq!((row.get(0), row.get(1)), (Some(12_i64), Some(50_i64)));
     }
+    // The uses there were are those of the audit trail.
+    let mut transaction = store.begin().expect("begin");
+    let older = ObjectId("older".to_owned());
+    let counted = transaction
+        .counted("default", &older)
+        .expect("the counters");
+    assert_eq!(counted, [("Signature Verify Counter".to_owned(), 2)]);
+    drop(transaction);
     // Both had the name. Either is changed in anything else, and the newer
     // has it for good when the older is no more.
     let change = |id: &str, state| {
@@ -252,15 +268,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (10, '0010_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (11, '0011_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 10,
-            program: 9
+            catalogue: 11,
+            program: 10
         }
     );
     // And it was not touched.
@@ -268,7 +284,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 10);
+    assert_eq!(changes, 11);
 }
 
 #[test]
@@ -504,6 +520,108 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
         "{error}"
     );
     let _ = std::fs::remove_file(ca_file);
+}
+
+/// The last schema change is not there, as in the catalogue of the version
+/// before this one.
+const THE_VERSION_BEFORE: &str = "ALTER TABLE audit DROP COLUMN door; \
+                                  DELETE FROM schema_migrations WHERE version = 10";
+
+fn changes(catalogue: &TestCatalogue) -> i64 {
+    let count = "SELECT count(*) FROM schema_migrations";
+    catalogue.client().query_one(count, &[]).unwrap().get(0)
+}
+
+/// A version with a change of the schema does not make it under nodes that are
+/// running, and says how many there are. Once they stop, or while they do, it
+/// does.
+#[test]
+fn the_schema_is_not_changed_under_the_nodes_that_run() {
+    let catalogue = TestCatalogue::new();
+    let nodes = [(); 2].map(|()| catalogue.open("software").expect("a node"));
+    // More than one connection of a node is one node. Another catalogue has
+    // its own.
+    let _two = [nodes[0].begin().unwrap(), nodes[0].begin().unwrap()];
+    let elsewhere = TestCatalogue::new();
+    let _other = elsewhere.open("software").expect("another catalogue");
+    catalogue
+        .client()
+        .batch_execute(THE_VERSION_BEFORE)
+        .unwrap();
+    let alive = refused(catalogue.open("software"));
+    assert_eq!(alive, StoreError::NodesAlive(2));
+    let said = alive.to_string();
+    assert!(said.contains("2 other nodes") && said.contains("Stop all of them"));
+    assert_eq!(changes(&catalogue), 9);
+    drop(_two);
+
+    // The last of them is stopping when the new one starts.
+    let [first, last] = nodes;
+    drop(first);
+    let new = std::thread::scope(|scope| {
+        let opening = scope.spawn(|| catalogue.open("software"));
+        std::thread::sleep(Duration::from_millis(700));
+        drop(last);
+        opening.join().unwrap().expect("nobody is left")
+    });
+    assert_eq!(changes(&catalogue), 10);
+    // And with no change to make, nodes start beside each other.
+    let beside = catalogue.open("software").expect("one by one");
+    for node in [&new, &beside] {
+        node.begin().unwrap().commit().unwrap();
+    }
+}
+
+/// A node that lost the database for a moment, while a newer version changed
+/// the schema, does not come back: not after the change, and not in the middle
+/// of it.
+#[test]
+fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
+    let catalogue = TestCatalogue::new();
+    let store = catalogue.open("software").expect("a node");
+    store.begin().unwrap().commit().unwrap();
+    end_connections(&catalogue);
+
+    let mut newer = catalogue.client();
+    let locked: bool = newer
+        .query_one(
+            "SELECT pg_try_advisory_lock(x'4b4d4950'::int4, \
+                current_schema()::regnamespace::oid::int4)",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(locked, "the node is not taken for alive");
+    let refusal = std::thread::scope(|scope| {
+        let back = scope.spawn(|| store.begin().map(drop));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!back.is_finished(), "it waits for the change");
+        newer
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (11, '0011_next')")
+            .unwrap();
+        drop(newer);
+        back.join().unwrap()
+    });
+    let newer = StoreError::NewerSchema {
+        catalogue: 11,
+        program: 10,
+    };
+    assert_eq!(refusal, Err(newer.clone()));
+    assert_eq!(store.begin_in_turn().map(drop), Err(newer));
+}
+
+/// PostgreSQL asks whether the other end is there, and does not wait for hours
+/// for a machine that is gone, with what it had locked.
+#[test]
+fn a_machine_that_vanishes_is_missed_in_less_than_a_minute() {
+    let catalogue = TestCatalogue::new();
+    let mut client = catalogue.client();
+    let mut seconds = |name: &str| -> i32 {
+        let sql = format!("SELECT current_setting('tcp_keepalives_{name}')::integer");
+        client.query_one(&sql, &[]).unwrap().get(0)
+    };
+    let (idle, interval, count) = (seconds("idle"), seconds("interval"), seconds("count"));
+    assert_eq!(idle + interval * count, 40);
 }
 
 /// Ends the connections of the store of this catalogue, as a restart of

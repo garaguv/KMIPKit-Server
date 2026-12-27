@@ -37,6 +37,11 @@ BL-M-13-30 It registers a DSA key of 512 bits, which the plugin does not keep (d
 CS-AC-M-4-30 It makes an HMAC with a key it registered as AES. KMIP lets it, and PKCS#11 does not: a key of the type `CKK_AES` is no key for `CKM_SHA256_HMAC`, and the type of a key is fixed when it is made (decision 0035)
 CS-AC-M-5-30 As CS-AC-M-4-30
 CS-AC-M-6-30 As CS-AC-M-4-30
+CS-AC-M-OAEP-2-30 It decrypts with OAEP and SHA-256. SoftHSM 2.6.1 has OAEP with SHA-1 and no other hash; another token may have them. What the token refuses, the plugin refuses (decision 0079)
+CS-AC-M-OAEP-4-30 As CS-AC-M-OAEP-2-30
+CS-AC-M-OAEP-6-30 As CS-AC-M-OAEP-2-30
+CS-AC-M-OAEP-8-30 As CS-AC-M-OAEP-2-30
+CS-AC-M-OAEP-10-30 As CS-AC-M-OAEP-2-30
 
 # The ECB that nobody pads.
 CS-BC-M-8-30 It encrypts with ECB and the padding of PKCS#5, and PKCS#11 has no mechanism that pads ECB. ECB with no padding does work: CS-BC-M-1 to 7 (decision 0035)

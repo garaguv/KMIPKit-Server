@@ -1,14 +1,16 @@
 //! What the journal does with a backend that is not the fake one, whichever
 //! it is: each way it has to make a key, cut at each step.
 
-use kmipkit::protocol::attributes::{CryptographicDomainParameters, CryptographicParameters};
+use kmipkit::protocol::attributes::{
+    CryptographicDomainParameters, CryptographicParameters, UsageLimits,
+};
 use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue};
 use kmipkit::protocol::operations::{
     CreateKeyPairRequest, CreateKeyPairResponse, EncryptRequest, EncryptResponse, ExportRequest,
     ExportResponse, ImportRequest, ImportResponse, ReKeyKeyPairRequest, ReKeyKeyPairResponse,
     ReKeyRequest, ReKeyResponse,
 };
-use kmipkit::spec::{BlockCipherMode, PaddingMethod, RecommendedCurve};
+use kmipkit::spec::{BlockCipherMode, PaddingMethod, RecommendedCurve, UsageLimitsUnit};
 use kmipkit_plugin::{CreateKey, KeyClass, KeySpec};
 use kmipkit_server_core::core::adopt::Adoption;
 use kmipkit_server_core::core::compare::{Compared, Difference};
@@ -835,4 +837,13 @@ pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
         lab.destroy(id).unwrap();
     }
     lab.settled();
+}
+
+/// *Usage Limits* of this total, none of it used.
+pub fn limits(total: i64, unit: UsageLimitsUnit) -> Attribute {
+    Attribute::UsageLimits(UsageLimits {
+        total,
+        count: None,
+        unit: unit.into(),
+    })
 }

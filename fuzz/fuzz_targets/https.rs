@@ -116,7 +116,14 @@ impl Server {
     }
 
     fn connect(&self) -> Connection {
-        connect(("127.0.0.1", self.port), &self.authority, &self.client).unwrap()
+        loop {
+            match connect(("127.0.0.1", self.port), &self.authority, &self.client) {
+                Ok(connection) => return connection,
+                // By the clock of the fuzzer, which is a signal.
+                Err(why) if why.contains("Interrupted system call") => {}
+                Err(why) => panic!("{why}"),
+            }
+        }
     }
 
     /// A good request is answered on this connection.

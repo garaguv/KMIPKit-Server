@@ -8,14 +8,15 @@
 //! that whatever cuts it in between leaves a row that says what to finish
 //! or undo. [`Core::run`] is the task that does it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
+use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{ObjectType, Operation, ProfileName, ResultReason};
+use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
@@ -32,13 +33,17 @@ pub(crate) mod attributes;
 mod change;
 pub mod compare;
 mod crypt;
+mod defaults;
+mod hash;
 mod import;
 mod journal;
 mod locate;
 mod material;
+mod oaep;
 mod operations;
 mod pairs;
 mod profiles;
+mod random;
 mod rekey;
 pub mod restored;
 mod signing;
@@ -65,9 +70,8 @@ const TENANT: &str = Context::DEFAULT_TENANT;
 /// How many times a transaction that lost to another is tried again
 /// (decision 0012: `Conflict` is ordinary), each after a wait twice as
 /// long as the one before, from a millisecond to 32: four tenths of a second
-/// in all. Many tries, and not long waits, are what helps against another
-/// server on the same catalogue, whose changes do not wait for the [`turn`] of
-/// this one.
+/// in all. Many tries, and not long waits, are what helps against the changes of
+/// another node that have not lost yet, and so do not wait for the [`turn`].
 ///
 /// The wait is not a courtesy. PostgreSQL answers a serialization failure
 /// in the place of a unique violation while the transaction that won is
@@ -81,6 +85,26 @@ const CONFLICT_RETRIES: u32 = 16;
 /// Waits before the try number `tries` of a transaction that lost.
 fn wait_to_try_again(tries: u32) {
     std::thread::sleep(Duration::from_millis(1 << tries.min(5)));
+}
+
+/// How the transaction of a change begins, each time it is tried.
+enum Begins<'a> {
+    Alone,
+    /// One after the others that lost, once it lost.
+    InTurn(turn::Turn<'a>),
+    /// It only adds ([`Store::begin_adding`]).
+    Adding,
+}
+
+/// How far apart the clocks of a node and of the catalogue may be before the
+/// log says so.
+const CLOCKS_APART: Duration = Duration::from_secs(5);
+
+/// How far `theirs` is from what this machine had when it was read: some
+/// time between the two.
+fn apart((from, to): (SystemTime, SystemTime), theirs: SystemTime) -> Duration {
+    let ahead = theirs.duration_since(to).unwrap_or_default();
+    ahead.max(from.duration_since(theirs).unwrap_or_default())
 }
 
 /// How many times, and how far apart, the catalogue is read again after a
@@ -120,6 +144,9 @@ pub struct Settings {
     pub most_attributes: usize,
     /// The most bytes the attributes of an object have together. 1 MiB.
     pub most_attribute_bytes: usize,
+    /// Whether *Set Defaults* is performed, and what it left is used. False:
+    /// it changes what the server does for every client.
+    pub set_defaults: bool,
     /// The most data one use of a key in several requests takes, in all of
     /// them. 16 MiB.
     pub stream_max_bytes: usize,
@@ -134,6 +161,12 @@ pub struct Settings {
     /// Whether a signature with SHA-1 is verified. It is never made. True:
     /// NIST SP 800-131A Rev. 2, section 9, allows it for "legacy use".
     pub verify_sha1: bool,
+    /// Whether *Hash* hashes with SHA-1.
+    pub hash_sha1: bool,
+    /// Whether *Hash* hashes with MD5.
+    pub hash_md5: bool,
+    /// The most bytes one *RNG Retrieve* is given.
+    pub random_most_bytes: u32,
     /// For how long the audit trail may fail to be sent out of the
     /// catalogue ([`Core::audit_is_sent`]) before the server performs
     /// nothing more. `None`, for ever: the server says so and goes on.
@@ -157,11 +190,15 @@ impl Default for Settings {
             lease_time: 3600,
             most_attributes: 1000,
             most_attribute_bytes: 1024 * 1024,
+            set_defaults: false,
             stream_max_bytes: 16 << 20,
             stream_idle: Duration::from_secs(60),
             streams_per_client: 16,
             rsa_most_bits: 4096,
             verify_sha1: true,
+            hash_sha1: true,
+            hash_md5: false,
+            random_most_bytes: 65_536,
             audit_refuse_after: None,
             compare_interval: Duration::from_secs(86_400),
             compare_confirm_after: Duration::from_secs(60),
@@ -256,10 +293,17 @@ impl Core {
             Operation::AdjustAttribute,
             Operation::DeleteAttribute,
             Operation::Check,
+            Operation::GetUsageAllocation,
             Operation::Locate,
             Operation::Activate,
+            Operation::Deactivate,
             Operation::Revoke,
         ]);
+        // No key is used: the core does them with any backend.
+        operations.extend([Operation::Hash, Operation::RngRetrieve, Operation::RngSeed]);
+        if settings.set_defaults {
+            operations.push(Operation::SetDefaults);
+        }
         let all = [&door::OPERATIONS, operations.as_slice()].concat();
         let profiles = profiles::fulfilled(&all, &OBJECT_TYPES, capabilities);
         // The door offers them to the clients that may have users.
@@ -290,6 +334,7 @@ impl Core {
         if let Err(error) = core.look_whether_restored() {
             core.hold_unasked(&error);
         }
+        core.tell_defaults();
         core
     }
 
@@ -326,15 +371,38 @@ impl Core {
     pub fn run(&self, stop: &AtomicBool) {
         std::thread::scope(|scope| {
             scope.spawn(|| {
+                let mut apart = false;
                 while !stop.load(Ordering::SeqCst) {
                     if let Err(error) = self.look_whether_restored() {
                         log::warn!("nobody knows whether the catalogue was restored: {error}");
                     }
+                    apart = self.look_at_the_clock(apart);
                     self.wait_for_the_next(stop);
                 }
             });
             self.run_passes(stop);
         });
+    }
+
+    /// Says once that the clock of this machine and that of the catalogue are
+    /// apart: a key is used until its *Deactivation Date* by the first. Whether
+    /// they are.
+    fn look_at_the_clock(&self, before: bool) -> bool {
+        let asked = SystemTime::now();
+        let Ok(theirs) = self.store.clock() else {
+            return before;
+        };
+        let apart = apart((asked, SystemTime::now()), theirs);
+        match (before, apart > CLOCKS_APART) {
+            (false, true) => log::warn!(
+                "the clock of this machine and that of PostgreSQL are {} s apart: the dates of \
+                 the keys come when this one says, and every node has to agree",
+                apart.as_secs()
+            ),
+            (true, false) => log::info!("the clock of this machine and that of PostgreSQL agree"),
+            _ => {}
+        }
+        apart > CLOCKS_APART
     }
 
     fn run_passes(&self, stop: &AtomicBool) {
@@ -427,7 +495,7 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        self.tried(work, || ())
+        self.tried(work, Begins::Alone)
     }
 
     /// The same, for one of a request that changes an object or its row of the
@@ -436,32 +504,49 @@ impl Core {
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let mut turn = self.turns.begin();
-        self.tried(work, || turn.take())
+        self.tried(work, Begins::InTurn(self.turns.begin()))
     }
 
-    /// Tries `work` until it is saved or fails, with `lost` each time that
-    /// another change wins.
+    /// Tries `work` until it is saved or fails, taking its turn, if it has one,
+    /// when another change wins.
     fn tried<T>(
         &self,
         work: impl Fn(&mut dyn Transaction) -> Result<T, StoreError>,
-        mut lost: impl FnMut(),
+        mut begins: Begins<'_>,
     ) -> Result<T, StoreError> {
         let mut tries = 0;
         loop {
-            let mut transaction = self.store.begin()?;
+            let mut transaction = match &begins {
+                Begins::Alone => self.store.begin()?,
+                Begins::InTurn(turn) => self.begin(Some(turn))?,
+                Begins::Adding => self.store.begin_adding()?,
+            };
             let done = match work(&mut *transaction) {
                 Ok(value) => transaction.commit().map(|()| value),
                 Err(error) => Err(error),
             };
             match done {
                 Err(StoreError::Conflict) if tries < CONFLICT_RETRIES => {
-                    lost();
+                    if let Begins::InTurn(turn) = &mut begins {
+                        turn.take();
+                    }
                     wait_to_try_again(tries);
                     tries += 1;
                 }
                 done => return done,
             }
+        }
+    }
+
+    /// A transaction, which goes one after the others of its kind in all the
+    /// nodes if the change has the turn in this one.
+    fn begin(
+        &self,
+        turn: Option<&turn::Turn<'_>>,
+    ) -> Result<Box<dyn Transaction + '_>, StoreError> {
+        match turn.is_some_and(turn::Turn::is_mine) {
+            true => self.store.begin_in_turn(),
+            false => self.store.begin(),
         }
     }
 
@@ -489,7 +574,7 @@ impl Core {
         let mut tries = 0;
         let mut turn = self.turns.begin();
         let (failure, sent) = loop {
-            let mut transaction = match self.store.begin() {
+            let mut transaction = match self.begin(Some(&turn)) {
                 Ok(transaction) => transaction,
                 Err(error) => return Saved::No(error),
             };
@@ -561,8 +646,32 @@ impl Core {
     /// lines of the requests that end at once are written together
     /// ([`trail`]).
     fn audit_line(&self, line: &AuditLine) -> Result<(), Refusal> {
+        self.audit_use(line, None)
+    }
+
+    /// The same, for the line of a use of a key, which is counted with it.
+    fn audit_use(&self, line: &AuditLine, counter: Option<Tag>) -> Result<(), Refusal> {
         self.trail
-            .write(line, |lines| self.transact(|tx| tx.audit(TENANT, lines)))
+            .write((line.clone(), counter), |lines| {
+                let mut uses = BTreeMap::new();
+                for (line, counter) in lines {
+                    if let (Some(id), Some(counter)) = (&line.object, counter) {
+                        *uses.entry((id, counter.name())).or_insert(0) += 1;
+                    }
+                }
+                let uses = uses.into_iter();
+                let uses: Vec<_> = uses.map(|((id, name), n)| (id.clone(), name, n)).collect();
+                let lines: Vec<_> = lines.iter().map(|(line, _)| line.clone()).collect();
+                let add = |tx: &mut dyn Transaction| {
+                    tx.audit(TENANT, &lines)?;
+                    // The commit of a use that is counted nowhere is as it was.
+                    match uses.is_empty() {
+                        true => Ok(()),
+                        false => tx.count(TENANT, &uses),
+                    }
+                };
+                self.tried(add, Begins::Adding)
+            })
             .map_err(|error| {
                 log::error!(
                     "request {}: the audit trail cannot be written: {error}",
@@ -671,8 +780,10 @@ impl Operations for Core {
             Some(Operation::AdjustAttribute) => self.adjust_attribute(call),
             Some(Operation::DeleteAttribute) => self.delete_attribute(call),
             Some(Operation::Check) => self.check(call),
+            Some(Operation::GetUsageAllocation) => self.get_usage_allocation(call),
             Some(Operation::Locate) => self.locate(call),
             Some(Operation::Activate) => self.activate(call),
+            Some(Operation::Deactivate) => self.deactivate(call),
             Some(Operation::Revoke) => self.revoke(call),
             Some(Operation::Encrypt) => self.encrypt(call),
             Some(Operation::Decrypt) => self.decrypt(call),
@@ -680,6 +791,10 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::SetDefaults) => self.set_defaults(call),
+            Some(Operation::Hash) => self.hash(call),
+            Some(Operation::RngRetrieve) => self.rng_retrieve(call),
+            Some(Operation::RngSeed) => self.rng_seed(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),
@@ -722,6 +837,10 @@ impl Operations for Core {
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         self.find_user(clients, who)
+    }
+
+    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
+        self.defaults_set()
     }
 
     fn undoes(&self, operation: Operation) -> bool {
@@ -777,4 +896,18 @@ fn catalogue_refusal(what: &str) -> Refusal {
 fn told(error: &BackendError) -> String {
     let text = error.to_string().replace('\0', " ");
     text.chars().take(500).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_that_answers_late_is_not_apart() {
+        let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        for (theirs, seconds) in [(95, 5), (100, 0), (110, 0), (120, 0), (127, 7)] {
+            let found = apart((at(100), at(120)), at(theirs));
+            assert_eq!(found, Duration::from_secs(seconds), "{theirs}");
+        }
+    }
 }
