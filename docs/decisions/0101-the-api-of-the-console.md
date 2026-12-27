@@ -23,7 +23,8 @@ log. The configuration does not: the settings are in the code that reads the fil
 2. **Two stages.** The first only looks. The second changes things, and is there only with
    `console.allow_changes: true`, for a client whose `console` is `change`: the configuration, and what
    is done today through the [status socket](../configuration.md#status_socket-whether-it-can-serve)
-   (`compare`, `key adopt`, `restored accept`).
+   (`compare`, `key adopt`, `restored accept`). The operations of KMIP are apart from both, with a setting of their
+   own: [decision 0103](0103-kmip-from-the-console.md).
 3. **What takes long is started and then asked for**: the check of the audit chain, a comparison, an
    adoption. An answer of HTTP does not wait for the backend to say something of each key. They are of the
    node that was asked. The status says which are under way, so the page knows that one ended without asking for
@@ -38,7 +39,8 @@ log. The configuration does not: the settings are in the code that reads the fil
 ### The audit trail
 
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
-   KMIP. Its door is `console json` and its operation `console: ` and the name of the call.
+   KMIP. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
+   goes through the console has the line of any request, with that door.
 7. **The calls that say how the server is leave none**: the session, the status, the server, the plugin, the
    description of the settings and the metrics. They name no client, no object and no key.
    - With PostgreSQL gone no line can be written, and that is when somebody has to see the status.
@@ -90,19 +92,29 @@ log. The configuration does not: the settings are in the code that reads the fil
 19. **The `diff` has only the lines that change**, with none around them, and no secret: a comment beside them may
     say anything.
 
+### The languages
+
+20. **The page is in several languages, and the server in one.** To translate in the server would put every text in it once for each
+    language, and a log or an error in the words of whoever reads them last. So each text for a person has beside it a name that does not
+    change, and the page translates by it: the `code` of a problem, the `id` of a setting, the values of an enumeration.
+    - **What has no such name is a `Sentence`**, and is shown as the server says it: it has values inside, or a file, a client or a
+      backend wrote a part. A page that looked for words in it would break the day it is written better.
+    - Where the core had a sentence made of a name and two values, as what is different in a key, the API gives the three.
+    - The `path` of a setting is not enough: `plugin.settings.max_streams` is of two plugins. So each has an `id`.
+    - The names of KMIP stay as the standard writes them, which is where people look them up.
+
 ### What is not given
 
-20. **No material of a key, no reference of a plugin, no password or hash of one, no ticket and no token.** Nor what is
-    inside a file that the configuration names.
-21. **No *Digest* of a secret.** KMIP has the server keep the SHA-256 of an object, with no salt, and whoever has it can
+21. **No material of a key, no reference of a plugin, no password or hash of one, no ticket and no token.** Nor what is
+    inside a file that the configuration names. A request of KMIP has its own rule, in decision 0103.
+22. **No *Digest* of a secret.** KMIP has the server keep the SHA-256 of an object, with no salt, and whoever has it can
     try passwords against it ([the threat model](../threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)). It is left out
     of symmetric keys, private keys, secret data and opaque objects. That of a certificate or a public key is given.
-22. **The audit trail is given letter by letter**, with the names of operations as they were written, and not as
+23. **The audit trail is given letter by letter**, with the names of operations as they were written, and not as
     everywhere else in the API: its hashes are of that text.
 
 ## What is not here
 
-- **Operations of KMIP on the objects**: to activate, revoke or destroy one. A client does that, and the console is not one.
 - The restart of the server. Whatever runs it does that.
 - The operations of the journal that ended, which nothing lists yet.
 - What other nodes are doing. A node knows that the others are there, by PostgreSQL, and nothing else
