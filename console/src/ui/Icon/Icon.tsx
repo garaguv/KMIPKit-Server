@@ -6,6 +6,8 @@ import styles from "./Icon.module.css";
  * no package and no file of icons. In alphabetical order.
  */
 const drawings = {
+  "arrow-down": "M8 2.5v11M3.5 9L8 13.5L12.5 9",
+  "arrow-up": "M8 13.5v-11M3.5 7L8 2.5L12.5 7",
   audit: "M6.5 4H14M6.5 8H14M6.5 12H14M2 4l.8.8L4.3 3.2M2 8l.8.8L4.3 7.2M2 12l.8.8L4.3 11.2",
   backend:
     "M4.5 4.5h7v7h-7zM6.5 4.5v-3M9.5 4.5v-3M6.5 14.5v-3M9.5 14.5v-3M4.5 6.5h-3M4.5 9.5h-3M14.5 6.5h-3M14.5 9.5h-3",
@@ -32,6 +34,7 @@ const drawings = {
   nodes: "M2.5 2.5h11v4.5h-11zM2.5 9h11v4.5h-11zM5 4.75h.01M5 11.25h.01M8 4.75h3M8 11.25h3",
   objects: "M8.5 10.5a3 3 0 1 1-6 0a3 3 0 0 1 6 0M7.6 8.4l5.9-5.9M11 5l2 2",
   overview: "M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z",
+  plus: "M8 3v10M3 8h10",
   refresh: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9l1.6 1.4M13.5 2v3.5H10",
   search: "M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 0 1 9 0M10.3 10.3L14 14",
   "sign-out": "M6.5 2.5h-4v11h4M6 8h8M11 5l3 3l-3 3",

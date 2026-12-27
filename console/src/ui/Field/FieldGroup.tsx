@@ -1,0 +1,58 @@
+import { type ReactNode, useId } from "react";
+
+import { classes } from "../classes";
+import hidden from "../VisuallyHidden.module.css";
+import type { FieldOptions } from "./Field";
+import styles from "./Field.module.css";
+import { useUnder } from "./under";
+
+export interface FieldGroupProps extends Omit<FieldOptions, "unfinished"> {
+  /** The group is one choice: RadioGroup. */
+  choice?: boolean | undefined;
+  /** What is inside has places of its own, and what the server says of them is there. */
+  onlyHere?: boolean;
+  children: ReactNode;
+}
+
+/** The label, the hint and the error of several controls that are one thing. Only for ui/. */
+export function FieldGroup({
+  label,
+  hint,
+  error,
+  required = false,
+  labelHidden = false,
+  path,
+  actions,
+  choice = false,
+  onlyHere = false,
+  children,
+}: FieldGroupProps) {
+  const id = useId();
+  const { invalid, describedBy, under } = useUnder({ hint, error, path, onlyHere });
+  return (
+    <div
+      role={choice ? "radiogroup" : "group"}
+      aria-labelledby={id}
+      aria-describedby={describedBy}
+      {...(choice && { "aria-required": required, "aria-invalid": invalid })}
+      data-path={path}
+      // The summary of what is wrong takes the focus here.
+      tabIndex={path === undefined ? undefined : -1}
+      className={classes(styles.field, styles.group)}
+    >
+      <div className={styles.head}>
+        <span
+          id={id}
+          className={labelHidden ? hidden.hidden : classes(styles.label, styles.strong)}
+        >
+          {label}
+          {required && <span aria-hidden> *</span>}
+        </span>
+        {actions}
+      </div>
+      {/* Before what may be long. */}
+      {under}
+      {children}
+    </div>
+  );
+}

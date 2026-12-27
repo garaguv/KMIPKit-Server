@@ -1,0 +1,20 @@
+.list {
+  display: grid;
+  gap: var(--space-small);
+}
+
+.item {
+  align-items: flex-end;
+  display: flex;
+  gap: var(--space-small);
+}
+
+.center {
+  align-items: flex-start;
+}
+
+/* As wide as a control by itself, and its buttons beside it. */
+.control {
+  flex: 0 1 var(--size-field);
+  min-inline-size: 0;
+}

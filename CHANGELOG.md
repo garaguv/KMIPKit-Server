@@ -885,3 +885,6 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
   gives it yet**, and its screens are empty: they come next.
+  - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
+    said as it is written, and what the server refuses is put at the place it is about. The password of a user
+    is hashed in the browser, and only its hash leaves it.

@@ -1,4 +1,8 @@
+import { formats } from "#i18n";
+
 import type { en } from "./texts.en";
+
+const { count, number } = formats.es;
 
 export const es: typeof en = {
   appShell: {
@@ -6,6 +10,24 @@ export const es: typeof en = {
     notices: "Avisos del servidor",
     screens: "Pantallas",
     skip: "Saltar al contenido",
+  },
+  blockList: {
+    noName: (at) => `Sin nombre (${number(at)})`,
+    remove: (what, name) => (name === "" ? `¿${what}?` : `¿${what} ${name}?`),
+  },
+  bytesInput: {
+    form: "Escrito como",
+    forms: { base64: "Base64", hexadecimal: "Hexadecimal", text: "Texto" },
+    size: (bytes) => count(bytes, { one: "byte", other: "bytes" }),
+    wrong: {
+      base64: "No es Base64.",
+      hexadecimal: "Solo dígitos hexadecimales, dos por cada byte.",
+      text: "No es un texto.",
+    },
+    written: (form) => `Los bytes: ${form}`,
+  },
+  checkboxGroup: {
+    chosen: (chosen, all) => `${number(chosen)} de ${number(all)} elegidos`,
   },
   close: "Cerrar",
   code: "Texto",
@@ -19,16 +41,116 @@ export const es: typeof en = {
     loading: (what) => `Cargando ${what}`,
     old: (what) => `Error al volver a cargar ${what}: esto es lo que había antes`,
   },
+  dateTimeInput: { is: (when) => `Es el ${when}.` },
+  disclosure: {
+    wrong: (things) =>
+      count(things, { one: "cosa por corregir dentro", other: "cosas por corregir dentro" }),
+  },
   errorState: { code: "Código:", tryAgain: "Volver a intentar" },
+  filters: {
+    applied: (by) => `Filtrado por ${by.join(", ")}.`,
+    clear: "Quitar los filtros",
+    label: "Filtros",
+    submit: "Buscar",
+  },
+  fingerprintInput: { open: "Sacarla de un fichero" },
+  form: {
+    errors: (things) => count(things, { one: "cosa por corregir", other: "cosas por corregir" }),
+    leave: {
+      confirm: "Salir",
+      lost: "Lo que se ha cambiado aquí no se ha guardado, y se pierde.",
+      title: "¿Salir sin guardar?",
+    },
+    warnings: (things) => count(things, { one: "aviso", other: "avisos" }),
+  },
+  itemList: {
+    down: (item) => `Bajar: ${item}`,
+    item: (list, at) => `${list}, ${number(at)}`,
+    none: "No hay ninguno.",
+    remove: (item) => `Quitar: ${item}`,
+    up: (item) => `Subir: ${item}`,
+  },
   language: "Idioma",
   messages: "Mensajes",
+  numberInput: {
+    amounts: {
+      byte: (bytes) => count(bytes, { one: "byte", other: "bytes" }),
+      day: (days) => count(days, { one: "día", other: "días" }),
+      gibibyte: (size) => `${number(size)} GiB`,
+      hour: (hours) => count(hours, { one: "hora", other: "horas" }),
+      kibibyte: (size) => `${number(size)} KiB`,
+      mebibyte: (size) => `${number(size)} MiB`,
+      minute: (minutes) => count(minutes, { one: "minuto", other: "minutos" }),
+      one: (value) => number(value),
+      second: (seconds) => count(seconds, { one: "segundo", other: "segundos" }),
+    },
+    atLeast: (least) => `Como mínimo, ${least}.`,
+    atMost: (most) => `Como máximo, ${most}.`,
+    between: (least, most) => `De ${least} a ${most}.`,
+    digits: "Solo dígitos: es un número entero.",
+    otherwise: (value) => `Si está vacío, ${value}.`,
+    tooLarge: "Es un número demasiado grande.",
+    unitOf: (label) => `Unidad de: ${label}`,
+    units: {
+      byte: "bytes",
+      day: "días",
+      gibibyte: "GiB",
+      hour: "horas",
+      kibibyte: "KiB",
+      mebibyte: "MiB",
+      minute: "minutos",
+      one: "",
+      second: "segundos",
+    },
+  },
+  pemInput: {
+    another: "Elegir otro",
+    failed: "El navegador no ha podido leer el fichero.",
+    none: "No contiene ningún certificado ni clave. Un PEM va entero, desde BEGIN hasta END.",
+    notCertificate: "Dice que es un certificado, y no lo es.",
+    open: "Abrir un fichero",
+    other: (label, wanted) => `Es de tipo ${label}, y aquí va uno de tipo ${wanted}.`,
+    serialNumber: "Número de serie",
+    several: (things) => `Contiene ${number(things)}, y aquí va solo uno.`,
+    sha256: "SHA-256",
+    size: "Tamaño",
+    text: "Su texto, en PEM",
+    what: "Qué es",
+  },
   refresh: "Actualizar",
+  searchInput: { clear: (label) => `Vaciar: ${label}` },
+  secretInput: {
+    again: "La misma contraseña otra vez",
+    another: "Dar otro valor",
+    block: "Los ajustes, en JSON",
+    different: "Las dos no son iguales.",
+    keep: "Dejar el que había",
+    password: "Contraseña nueva",
+    set: "Está puesto",
+    shortest: (characters) => `Al menos ${number(characters)} caracteres.`,
+    take: "Usar este",
+    taken: "Uno nuevo, todavía sin guardar",
+    unfinished: (take) => `Primero hay que pulsar «${take}», o vaciarlo.`,
+  },
   states: {
     danger: "Error",
     info: "Información",
     neutral: "Nota",
     success: "Correcto",
     warning: "Aviso",
+  },
+  textArea: { json: "No es un objeto JSON: { … }." },
+  textInput: {
+    address: "Tiene que ser una dirección y un puerto: 192.0.2.7:5696, [2001:db8::7]:5696.",
+    hexadecimal: "Solo dígitos hexadecimales, con dos puntos entre ellos o sin ellos.",
+    ipAddress: "Tiene que ser una dirección IP, y no un nombre.",
+    pattern: "No está escrito como debe.",
+    port: "El puerto es 65535 como máximo.",
+    sha256: (digits) =>
+      `Tiene ${count(digits, { one: "dígito", other: "dígitos" })}, y un SHA-256 tiene 64.`,
+    tooLong: (most, bytes) =>
+      `Tiene ${count(bytes, { one: "byte", other: "bytes" })}, y caben ${number(most)}.`,
+    wholePath: "La ruta tiene que empezar en la raíz: /",
   },
   themes: { dark: "Oscuro", light: "Claro", system: "Sistema", theme: "Tema" },
 };

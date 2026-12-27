@@ -1,3 +1,4 @@
+import { Button } from "../Button/Button";
 import type { GalleryEntry } from "../gallery";
 import { Select } from "../Select/Select";
 import { Stack } from "../Stack/Stack";
@@ -11,7 +12,7 @@ export const gallery: GalleryEntry = {
     "The label, the hint and the error of a control, tied to it. A screen uses the controls that are made with it; to write another control, start from TextInput.",
   samples: [
     {
-      title: "In two controls: a hint, an error, and what is required",
+      title: "In some controls: a hint, an error, what is required, and a button beside the label",
       show: () => (
         <Stack>
           <TextInput
@@ -29,6 +30,13 @@ export const gallery: GalleryEntry = {
               { value: "ttlv", label: "TTLV" },
               { value: "xml", label: "XML" },
             ]}
+            onChange={nothing}
+          />
+          <TextInput
+            label="Path"
+            actions={<Button label="Leave the default" size="small" onPress={nothing} />}
+            code
+            value="/kmip"
             onChange={nothing}
           />
         </Stack>

@@ -38,14 +38,14 @@ how to find what exists before something is written twice. It is only in the dev
 `npm run lint` fails on any breach. A comment does not turn a rule off: an exception is written in
 [`eslint.folders.js`](eslint.folders.js), where it is seen.
 
-| Folder                 | What is in it                                                 | What it may import                                                       | What only it may do                                              |
-| ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `src/ui/`              | The components                                                | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
-| `src/api/`             | A function and a hook for each call of the server             | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
-| `src/features/<name>/` | The screens, a folder for each                                | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
-| `src/app/`             | The shell, the routes, the gate of the session                | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
-| `src/i18n/`            | The languages: how a text is found, and how a failure is said | itself, `#lib`, react                                                    |                                                                  |
-| `src/lib/`             | Small helpers: how a number or a date is written, a path      | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
+| Folder                 | What is in it                                                   | What it may import                                                       | What only it may do                                              |
+| ---------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/ui/`              | The components                                                  | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
+| `src/api/`             | A function and a hook for each call of the server               | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
+| `src/features/<name>/` | The screens, a folder for each                                  | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
+| `src/app/`             | The shell, the routes, the gate of the session                  | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
+| `src/i18n/`            | The languages: how a text is found, and how a failure is said   | itself, `#lib`, react                                                    |                                                                  |
+| `src/lib/`             | Small helpers: how a number or a date is written, a path, bytes | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
 
 So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
 component or of another screen. What it lacks is added to `src/ui/`, for every screen.
@@ -72,7 +72,13 @@ The same thing has the same name in every component.
   the button is busy, and if it fails its message is shown there. So what they call lets its error go out.
 - **`actions`** are the buttons and links of a part, already made: `actions={<Button … />}`.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
-- **`hint`** and **`error`** are the texts under a control.
+- **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
+- **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
+  of that place is shown there by itself.
+- **`value`** is what the contract takes: a number of seconds, an instant in UTC, bytes in hexadecimal. A screen
+  reads no text. `undefined` is that nothing is written, and what is wrong is not given.
+- **`children`** of a choice (a `Switch`, an option of `RadioGroup`) are the controls that it needs, which are there
+  only while it is made.
 - **Ids** are made with `useId`, inside of the component. A screen never writes one.
 - A property that may be left out is `name?: Type | undefined`, so that it can be passed on.
 - **Nothing takes `className` nor `style`.**
@@ -123,6 +129,52 @@ for `t.` and the name, and fails if nothing uses a text.
 
 **Another language**: its line in [`src/i18n/language.ts`](src/i18n/language.ts), and the typecheck says every
 file that lacks it.
+
+## The controls, and what each is for
+
+A form is made from what the server describes, and each kind of thing has its control.
+
+| A setting (`describeConfiguration`)       | Its control                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `boolean`                                 | `Checkbox`                                                                                             |
+| `integer`, `duration`, `size`             | `NumberInput`, with the same `kind`, `minimum` and `maximum`; `otherwise` is the default               |
+| `text`                                    | `TextInput`, with its `pattern`, `maxBytes` and `known`                                                |
+| `address`                                 | `TextInput` with the kind `address`, or `ip-address` if it may not be a name                           |
+| `file`                                    | `TextInput` with `code` and `known`, and the kind `whole-path` if it has to start at the root          |
+| `fingerprint`                             | `FingerprintInput`                                                                                     |
+| `choice`                                  | `RadioGroup` if its values are explained, and `Select` if not                                          |
+| `secret`, `free`                          | `SecretInput`, with the `format` of the setting, or `free`                                             |
+| `list` of names of KMIP (`names_of_kmip`) | `CheckboxGroup`                                                                                        |
+| `list` of blocks                          | `BlockList`, whose `title` is the setting that `named_by` says                                         |
+| Any other `list`                          | `ItemList`, with the control of its items; with `choices` and `ordered` if they are a `choice`         |
+| `block`                                   | `Switch` with its settings inside if it `turns_on` something; `Section` or `Disclosure` if it does not |
+| `one_of`                                  | `RadioGroup`, where each option has its setting inside                                                 |
+| `cases`                                   | None: what is drawn is the setting of the first case that holds                                        |
+
+| A value of KMIP (`describeKmip`)              | Its control                                                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Enumeration`                                 | `Select`                                                                                       |
+| `Integer` of a mask                           | `MaskInput`                                                                                    |
+| `Integer`, `LongInteger`                      | `NumberInput`                                                                                  |
+| `Interval`                                    | `NumberInput` with the kind `duration`                                                         |
+| `Boolean`                                     | `Checkbox`, or `Select` when it may be left out                                                |
+| `TextString`, `Identifier` and the references | `TextInput`, or `TextArea` for a long text; with the type `password` if it is `secret`         |
+| `ByteString`                                  | `BytesInput`, with `secret` if it is                                                           |
+| `BigInteger`                                  | `BytesInput` with the form `hexadecimal`: in the JSON it has `0x` before                       |
+| `DateTime`                                    | `DateTimeInput`                                                                                |
+| `Structure`                                   | `Section` or `Disclosure` with its fields, and `BlockList` if it is repeated                   |
+| `@attributes`                                 | `ItemList`, whose `choices` are the attributes that are left and whose `title` is that of each |
+| `@object`                                     | `PemInput` for a certificate or a key in PEM, and `BytesInput` for the rest                    |
+
+- **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
+  out one that is written, `actions` puts a small button beside its label.
+- **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
+  `errors` and `warnings`. Each is put at its `path`, and together at the top.
+- **`changed`** on a `Form` asks before going to another page with something that is not saved.
+- **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
+  audit trail.
+- **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
+  the others, whoever sends them empties them.
 
 ## Add a component
 

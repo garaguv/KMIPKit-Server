@@ -1,9 +1,17 @@
+import { type ReactNode, use, useState } from "react";
+import { createMemoryRouter, RouterProvider, useNavigate } from "react-router";
 import { expect, test, vi } from "vitest";
 
-import { render, screen, userEvent } from "#test";
+import type { Sentence } from "#lib/sentence";
+import { expectAccessible, render, renderAlone, screen, userEvent, waitFor } from "#test";
 
+import { Disclosure } from "../Disclosure/Disclosure";
 import { TextInput } from "../TextInput/TextInput";
+import { type Finding, FormContext } from "./findings";
 import { Form } from "./Form";
+
+const nothing = () => undefined;
+const found = (path: string | null, why: string): Finding => ({ path, why: why as Sentence });
 
 test("Enter in a control sends it, once while it is pending", async () => {
   let done: () => void = () => undefined;
@@ -45,4 +53,163 @@ test("the browser does not send it without what is required", async () => {
   );
   await userEvent.click(screen.getByRole("button"));
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test("what a call says of each place is at its control and at the top, which takes to it", async () => {
+  const refused = Object.assign(new Error("The configuration is not valid."), {
+    problem: {
+      errors: [
+        found("clients[1].name", "is missing"),
+        // Nobody draws it: the nearest thing around it has the focus.
+        found("clients[1].certificate_sha256", "is not a SHA-256"),
+        found(null, "nobody may change it"),
+      ],
+    },
+  });
+  const { container } = render(
+    <Form submitLabel="Save" onSubmit={() => Promise.reject(refused)}>
+      <Disclosure title="reports" path="clients[1]">
+        <TextInput label="Name" path="clients[1].name" value="" onChange={nothing} />
+      </Disclosure>
+    </Form>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const place = await screen.findByRole("button", { name: "clients[1].name" });
+  expect(screen.getByText("3 things to mend").closest("[tabindex='-1']")).toHaveFocus();
+  expect(screen.getByText("nobody may change it")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("The configuration is not valid.");
+  await expectAccessible(container);
+  await userEvent.click(place);
+  const name = screen.getByRole("textbox", { name: "Name" });
+  expect(name).toHaveFocus();
+  expect(name).toHaveAccessibleDescription("is missing");
+  await userEvent.click(screen.getByRole("button", { name: "clients[1].certificate_sha256" }));
+  expect(screen.getByText("reports").closest("summary")).toHaveFocus();
+});
+
+test("what was found before it was sent is said too, and what is a warning is not an error", () => {
+  const form = (errors: Finding[]) => (
+    <Form
+      submitLabel="Save"
+      onSubmit={nothing}
+      errors={errors}
+      warnings={[found("log_level", "is a lot")]}
+    >
+      <TextInput label="Level" path="log_level" value="trace" onChange={nothing} />
+    </Form>
+  );
+  const { rerender } = render(form([]));
+  const level = screen.getByRole("textbox", { name: "Level" });
+  expect(screen.getByText("1 warning")).toBeInTheDocument();
+  expect(level).toBeValid();
+  rerender(form([found("log_level", "is not one of them")]));
+  expect(level).toHaveAccessibleDescription("is not one of them");
+  // The same said again does not take the focus away from who writes.
+  level.focus();
+  rerender(form([found("log_level", "is not one of them")]));
+  expect(level).toHaveFocus();
+});
+
+test("what was said of a list is forgotten when its items are others", async () => {
+  function Change() {
+    const { forget } = use(FormContext);
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          forget("clients");
+        }}
+      >
+        Remove
+      </button>
+    );
+  }
+  const errors = [found("clients[1].name", "is missing"), found("clients_file", "is not there")];
+  render(
+    <Form submitLabel="Save" onSubmit={nothing} errors={errors}>
+      <Change />
+    </Form>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect(screen.getByText("1 thing to mend")).toBeInTheDocument();
+  expect(screen.getByText("clients_file")).toBeInTheDocument();
+});
+
+test("what the browser finds wrong in a closed part opens it", async () => {
+  render(
+    <Form submitLabel="Save" onSubmit={nothing}>
+      <Disclosure title="More" open>
+        <TextInput label="Name" required value="" onChange={nothing} />
+      </Disclosure>
+    </Form>,
+  );
+  await userEvent.click(screen.getByText("More"));
+  expect(await screen.findByText("1 thing to mend inside")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByLabelText(/Name/)).toBeVisible();
+});
+
+/** A page with a form, another one, and what goes from one to the other. */
+function pages(form: ReactNode) {
+  function Page() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => {
+            void navigate("/other");
+          }}
+        >
+          Go
+        </button>
+        {form}
+      </>
+    );
+  }
+  const router = createMemoryRouter([
+    { path: "/", Component: Page },
+    { path: "/other", element: <p>The other page</p> },
+  ]);
+  renderAlone(<RouterProvider router={router} />);
+}
+
+test("with something that is not saved it is asked before going to another page", async () => {
+  pages(<Form submitLabel="Save" onSubmit={nothing} changed />);
+  const go = screen.getByRole("button", { name: "Go" });
+  await userEvent.click(go);
+  expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(go).toBeInTheDocument();
+  await userEvent.click(go);
+  await userEvent.click(await screen.findByRole("button", { name: "Leave" }));
+  expect(await screen.findByText("The other page")).toBeInTheDocument();
+});
+
+test("the browser asks too, when its window is closed, and only while there is something", () => {
+  const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  pages(<Form submitLabel="Save" onSubmit={nothing} changed />);
+  expect(leaves()).toBe(false);
+});
+
+test("it asks nothing when nothing changed, nor when what was sent goes to another page", async () => {
+  function Saves() {
+    const navigate = useNavigate();
+    const [changed] = useState(true);
+    return (
+      <Form
+        submitLabel="Save"
+        changed={changed}
+        onSubmit={async () => {
+          await navigate("/other");
+        }}
+      />
+    );
+  }
+  pages(<Saves />);
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("The other page")).toBeInTheDocument();
 });

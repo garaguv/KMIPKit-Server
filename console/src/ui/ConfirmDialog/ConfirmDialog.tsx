@@ -4,7 +4,7 @@ import { useFailureText } from "#i18n";
 
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
-import { Form } from "../Form/Form";
+import { PlainForm } from "../Form/PlainForm";
 import { useTexts } from "../texts";
 import { TextInput } from "../TextInput/TextInput";
 import { useToast } from "../Toast/toast";
@@ -75,7 +75,7 @@ function Question({
   }
 
   return (
-    <Form
+    <PlainForm
       submitLabel={confirmLabel}
       submitTone={tone}
       submitDisabled={name !== undefined && typed !== name}
@@ -92,6 +92,6 @@ function Question({
           onChange={setTyped}
         />
       )}
-    </Form>
+    </PlainForm>
   );
 }
