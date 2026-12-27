@@ -25,7 +25,7 @@ use kmipkit_plugin::{
 use super::journal::{own_context, own_request, passing};
 use super::operations::first;
 use super::{Core, TENANT, attributes, material, told};
-use crate::store::{AuditLine, Object, ObjectId, StoreError, Stored, Transaction};
+use crate::store::{AuditLine, Object, ObjectId, Store as _, StoreError, Stored, Transaction};
 
 /// How many keys are read at once, of the catalogue and of the backend.
 const PAGE: u32 = 100;

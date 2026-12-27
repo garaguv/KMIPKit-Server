@@ -14,9 +14,9 @@ use kmipkit::spec::{KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, Condition, FailingStore, JournalEnd, JournalKind, KeyClass, KeyRef,
-    Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store, StoreError, Stored,
-    Transaction, UNIQUE_NAME, Waiting,
+    Attribute, AuditLine, Change, Condition, FailingStore, JournalEnd, JournalKind, KeyClass,
+    KeyRef, Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store, StoreError,
+    Stored, Transaction, UNIQUE_NAME, Waiting, WatchedStore,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -57,6 +57,7 @@ macro_rules! store_battery {
             the_objects_with_a_key_come_in_pages_and_their_keys_are_known,
             a_catalogue_that_stayed_in_its_place_was_not_restored,
             what_waits_is_counted_with_its_oldest,
+            a_listener_hears_what_is_saved_from_then_on,
         );
     };
     (@tests $with_catalogue:path: $($check:ident,)*) => {
@@ -1830,4 +1831,46 @@ pub fn a_catalogue_that_stayed_in_its_place_was_not_restored(open: &Opener<'_>) 
     let mut transaction = store.begin().expect("a transaction");
     let due = transaction.journal_due_all_tenants(10).expect("the rows");
     assert_eq!(due.len(), 1);
+}
+
+/// What a [`WatchedStore`] tells: every change that is saved after somebody
+/// listens, those of a transaction that had begun before among them.
+pub fn a_listener_hears_what_is_saved_from_then_on(opener: &Opener<'_>) {
+    let store = WatchedStore::new(open(opener));
+    let old = key("heard");
+    let mut held = store.begin().expect("begin");
+    held.insert_object(TENANT, &old).expect("insert");
+    let first = store.listen();
+    held.commit().expect("commit");
+    let made = Change {
+        before: None,
+        after: old.clone(),
+    };
+    assert_eq!(first.try_recv().expect("it is told")[..], [made]);
+
+    // What it was is known too, though it was read before.
+    let mut held = store.begin().expect("begin");
+    let stored = held.object(TENANT, &old.id).expect("read").expect("there");
+    let second = store.listen();
+    let mut new = old.clone();
+    new.state = Enumerated::Known(State::Active);
+    held.replace_object(TENANT, stored.version, &new)
+        .expect("replace");
+    held.commit().expect("commit");
+    let changed = Change {
+        before: Some(old),
+        after: new,
+    };
+    for told in [&first, &second] {
+        let told = told.try_recv().expect("it is told");
+        assert_eq!(told.as_slice(), std::slice::from_ref(&changed));
+    }
+
+    // What is not saved is not told.
+    let mut dropped = store.begin().expect("begin");
+    dropped
+        .insert_object(TENANT, &key("dropped"))
+        .expect("insert");
+    drop(dropped);
+    assert!(first.try_recv().is_err());
 }

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kmipkit::spec::{Enumeration, Operation, State};
+use kmipkit::transport::tls::TlsVersion;
 use kmipkit_server_core::core;
 use kmipkit_server_core::door::users::{SERVER_OWNER, USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
@@ -177,8 +178,12 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
         }
     };
     let mut address = lab::ADDRESS.to_owned();
+    let mut tls = Vec::new();
     if let Some(mut listen) = file.section("listen")? {
         address = listen.text("address")?.unwrap_or(address);
+        for key in ["minimum_tls_version", "tls13_cipher_suites"] {
+            tls.extend(listen.take(key).map(|node| (key, node)));
+        }
         listen.end()?;
     }
 
@@ -192,12 +197,13 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
         Ok(path) => Ok(Node::Text(path, false)),
         Err(_) => Err("the folder of the lab: its path is not text in UTF-8"),
     };
-    let listen = map(vec![
+    tls.extend([
         ("address", text(&address)),
         ("certificate_file", path(lab.certificate())?),
         ("key_file", path(lab.key())?),
         ("client_ca_file", path(lab.authority())?),
     ]);
+    let listen = map(tls);
     let mut clients = Vec::new();
     for name in lab::CLIENTS {
         let operations = Operation::ENTRIES.iter().map(|entry| text(entry.wire_name));
@@ -431,11 +437,24 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
     let mut listen = file.section("listen")?.ok_or("listen: is missing")?;
     let key_file = listen.file("key_file", folder)?;
     private(&key_file).map_err(|why| listen.wrong("key_file", &why))?;
+    let minimum_tls = match listen.text("minimum_tls_version")?.as_deref() {
+        None | Some("1.2") => TlsVersion::Tls12,
+        Some("1.3") => TlsVersion::Tls13,
+        Some(_) => return Err(listen.wrong("minimum_tls_version", "is 1.2 or 1.3")),
+    };
+    let suites = listen.list("tls13_cipher_suites")?.into_iter();
+    let suites = suites.map(|suite| match suite {
+        Node::Text(suite, _) => Ok(suite),
+        _ => Err(listen.wrong("tls13_cipher_suites", "must be a list of names")),
+    });
+    let tls13_suites = suites.collect::<Result<_, _>>()?;
     let mut door = Settings {
         address: listen.required("address")?,
         certificate_file: listen.file("certificate_file", folder)?,
         key_file,
         client_ca_file: listen.file("client_ca_file", folder)?,
+        minimum_tls,
+        tls13_suites,
         limits: Limits::default(),
     };
     listen.end()?;

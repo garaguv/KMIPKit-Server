@@ -43,7 +43,7 @@ guide, with Docker and without it.
 
 | | Today |
 |---|---|
-| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Revoke*, *Destroy*, *Obliterate* (3.0), those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Interop* and *Log* |
+| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Deactivate* (3.0), *Revoke*, *Destroy*, *Obliterate* (3.0), *Get Usage Allocation*, those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Ping*, *Get Constraints*, *Login*, *Logout*, *Interop*, *Log* and *Set Endpoint Role*, after which the server sends *Notify* and *Put* |
 | Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates, public keys, and RSA, DSA and EC private keys |
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
@@ -57,8 +57,9 @@ not wrap keys and does not replace a key by itself when a date comes; it asks
 for no list of revoked certificates; it has no
 JSON, XML nor HTTPS; it runs as one node,
 with no other to take its place; and nobody has tried it with an HSM: its
-PKCS#11 plugin was tried with SoftHSM, which is a program. It claims no KMIP
-profile yet.
+PKCS#11 plugin was tried with SoftHSM, which is a program. As it
+is configured by default it claims no KMIP profile, because of the TLS they ask
+for ([which it can claim](docs/configuration.md#the-profiles-of-kmip)).
 
 **What it was tried with** is in
 [`docs/conformance.md`](docs/conformance.md), which a program writes on
@@ -77,7 +78,7 @@ Each folder has one licence, and each package states it in its `Cargo.toml`.
 |---|---|---|
 | `server/` | The core: the server as a library, its catalogue on PostgreSQL, its side of a plugin in another process, the executable, an example of the program of a vendor | AGPL-3.0-only |
 | `plugins/` | The plugins of this project: software, compiled in or in a process of its own; PKCS#11, in a process of its own, with its systemd unit; a bridge to another KMIP server, compiled in | AGPL-3.0-only |
-| `contract/` | What the author of a plugin builds on: the contract (a Rust trait and its types), the checker a plugin must pass, a fake backend for tests, the contract as gRPC messages, the library that puts a plugin in a process of its own, an example plugin with its systemd unit | Apache-2.0 |
+| `contract/` | What the author of a plugin builds on: the contract (a Rust trait and its types), the checker a plugin must pass, a fake backend for tests, the contract as gRPC messages, the library that puts a plugin in a process of its own, an example plugin with its systemd unit, and for a plugin in C its headers, the program that loads it and an example | Apache-2.0 |
 | Everything else | The image, the lab and the systemd unit of the server (`deploy/`), the cases expected to fail (`conformance/`), the rules of the repository (`xtask/`), the documentation, the workflows | AGPL-3.0-only |
 
 The texts are [`LICENSE`](LICENSE) (the GNU Affero General Public License,
@@ -126,7 +127,8 @@ protects, from whom, and what it does not stop:
 
 The contract a plugin is written against is the package `kmipkit-plugin`.
 [`docs/plugin-author.md`](docs/plugin-author.md) goes from an empty folder to
-a plugin that passes the checker.
+a plugin that passes the checker, and
+[`docs/plugin-author-c.md`](docs/plugin-author-c.md) does it in C.
 [`docs/contract.md`](docs/contract.md) describes the contract for a vendor, and its
 code has the exact text: `cargo doc --no-deps -p kmipkit-plugin --open`.
 It is at version 0.2, and a change to it takes a written decision

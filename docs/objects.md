@@ -239,7 +239,7 @@ attribute".
 | Certify, Decrypt, Encrypt, Sign and Signature Verify Counter | 4.13 of 3.0 | Server | One | KMIP 3.0 alone. See "The counters" |
 | Cryptographic Algorithm | 4.13 | Client | One | Needed by *Create*. Kept as the backend says it made the key. In a *Register*, the one of the *Key Block*, which is the one of the key where the server reads it (RSA, DSA, and EC on P-256, P-384 and P-521) |
 | Cryptographic Domain Parameters | 4.14 | Client | One | The curve of a pair, in *Create Key Pair* and in the *Register* of a public or private key that is not RSA. Any other object is refused with it |
-| Cryptographic Length | 4.15 | Client | One | The same |
+| Cryptographic Length | 4.15 | Client | One | The same. Both are the server's of a certificate: those of its public key |
 | Cryptographic Parameters | 4.16 | Client | Many | The first is what *Encrypt* and *Decrypt* use when the request has none ([`crypt.md`](crypt.md)) |
 | Cryptographic Usage Mask | 4.17 | Client | One | Needed by *Create*, and given to the backend. *Encrypt* and *Decrypt* obey it |
 | Deactivation Date | 4.18 | Client | One | See "The state". Refused when the backend keeps *State* |
@@ -251,7 +251,7 @@ attribute".
 | Extractable | 4.23 | Client | One | True unless the client says no. False when the backend would not give the key |
 | Fresh | 4.24 | Client | One | True unless the client says no. False once a *Get* has given the object |
 | Initial Date | 4.25 | Server | One | When the object was made |
-| Key Format Type | 4.26 | Server | One | *Raw* for a key the server made. The format an object was registered in; *X.509* for a certificate and *Opaque* for an opaque object |
+| Key Format Type | 4.26 | Server | One | *Raw* for a key the server made. The format an object was registered in; *Opaque* for an opaque object; for a certificate, the default of each version: *X.509* in 2.0 and 2.1, *Raw* in 3.0, and the same in its *Digest*. A search finds it by *X.509* |
 | Key Value Location | 4.27 | Client | Many | |
 | Key Value Present | 4.28 | Server | One | False, once the backend no longer has the key. Any other object does not have it ([`compare.md`](compare.md)) |
 | Lease Time | 4.30 | Server | One | The setting `objects.lease_time_seconds`, 3600 unless told. No lease is granted yet |
@@ -282,6 +282,9 @@ attribute".
 | State | 4.57 | Server | One | See "The state" |
 | Unique Identifier | 4.58 | Server | One | A random UUID |
 | Usage Limits | 4.59 | Client | One | The count starts at the total, whatever the request says. *Encrypt* takes from it before it encrypts |
+| X.509 Certificate Identifier | 4.61 | Server | One | Of a certificate: its issuer, and its serial number as the certificate has it, with the tag and the length of DER |
+| X.509 Certificate Issuer | 4.62 | Server | One | Of a certificate: the name of its issuer, in DER, and its other names |
+| X.509 Certificate Subject | 4.63 | Server | One | The same, of its subject. An alternative name is an e-mail address, a DNS name, a URI or the bytes of an IP address; those of other kinds are left out |
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y`, which is the server's |
 
 Any other attribute of the specification is answered *Unsupported
@@ -695,6 +698,53 @@ the request names, the most recently created first
 - **The *ID Placeholder*** is the object found, if it is one. With more,
   or none, it is emptied, and an item that follows in the batch and
   names no object fails.
+
+## A client that listens
+
+A client asks for the changes of its objects on the connection it has. It sends
+*Set Endpoint Role*, and from its answer on the server asks and the client
+answers ([decision 0069](decisions/0069-the-baseline-server.md)). It is what
+`Client::serve` of `kmipkit` does. A request that came with a
+[ticket](configuration.md#tickets) is refused, *Permission Denied*.
+
+1. The server sends *Query*, to know what the client does. To a client that does
+   neither *Notify* nor *Put* it sends *Set Endpoint Role* back, and the
+   connection is as it was.
+2. For each change that is saved it sends:
+   - ***Notify***, if an attribute of an object is another: the attributes that
+     changed, with the values they have now, and the names of those that are gone.
+     It needs the permission `GetAttributes`.
+   - ***Put***, when a *Re-key* or a *Re-key Key Pair* made an object that
+     replaces another: the new object, and the identifier of the old one. It needs
+     the permission `Get`, and what a *Get* would refuse is not sent: a key that is
+     *Sensitive* or not *Extractable*. As a *Get*, it leaves the object not *Fresh*.
+   Of an object the client may not see it says nothing. Each has its line in the
+   audit trail, *Notify* or *Put*, with the name of the client.
+3. When there is nothing to say for a third of `limits.idle_timeout_seconds` it
+   sends *Discover Versions*. A client that does not answer is let go.
+
+A client that is asked for a user and its password gives them with the *Set
+Endpoint Role*. It is let go when the file is read again and that user is not there,
+or has another password. A user [made by KMIP](decisions/0070-users-made-by-kmip.md) is
+looked for before each message: it is told what its groups may see, and is let go once it
+is destroyed, or its name has another password or certificate. Any client that listens is let go when its certificate
+expires.
+
+The connection does not get its role back but in the first case: a client that
+wants to ask opens another. **Nothing is kept for a client that is not
+listening**: one that connects again reads what it wants to know. The server
+closes the connection when a change may have been missed: more than a thousand
+wait for that client, or the catalogue did not say whether one was saved.
+
+What is not told:
+
+- That an object was made, but for one that replaces another, and that one was
+  removed by *Obliterate*.
+- A state that changes because a date came: nothing is written then.
+- What another server on the same catalogue changed.
+
+The two values of the *Endpoint Role* are the same to this server: either
+exchanges the roles.
 
 ## What it does not do yet
 

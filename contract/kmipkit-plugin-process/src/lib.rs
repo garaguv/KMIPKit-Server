@@ -104,9 +104,16 @@ const USAGE: &str = "--socket <whole path> --server-user <number of the user of 
 /// The `main` of a plugin: reads the command line, writes the log on the
 /// standard error, and [serves](serve) until it is told to stop.
 ///
-/// A plugin with a command line or a log of its own calls [`serve`].
+/// A plugin with a command line or a log of its own calls [`serve`], or
+/// [`run_with`].
 pub fn run(plugin: impl Plugin) -> ExitCode {
-    let mut arguments = std::env::args_os();
+    run_with(plugin, std::env::args_os())
+}
+
+/// As [`run`], with this command line, whose first word is the name of the
+/// program: for one that has options of its own, and has taken them out.
+pub fn run_with(plugin: impl Plugin, arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let mut arguments = arguments.into_iter();
     let program = arguments.next().unwrap_or_default();
     let (place, level) = match options(arguments) {
         Ok(options) => options,

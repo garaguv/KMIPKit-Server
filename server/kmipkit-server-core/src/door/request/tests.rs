@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::message::MessageExtension;
 
+use kmipkit::spec::EndpointRole;
+
 use super::*;
 use crate::door::clients::{Clients, WrittenPermissions};
 use crate::door::passwords::PasswordHash;
@@ -23,6 +25,10 @@ struct Stub {
 impl Operations for &'static Stub {
     fn list(&self) -> &[Operation] {
         &[Operation::Create, Operation::Get, Operation::Destroy]
+    }
+
+    fn profiles(&self) -> &[ProfileName] {
+        &[ProfileName::BaselineServer]
     }
 
     fn perform(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
@@ -78,6 +84,7 @@ fn responder(operations: Box<dyn Operations>) -> Front {
         max_response_bytes: 16 * 1024 * 1024,
         guard: Guard::new(2, Duration::from_secs(60)).unwrap(),
         tickets: Tickets::new(Duration::from_secs(3600), 4),
+        basic_suite: true,
         vendor: "Acme".to_owned(),
         information: information(),
         operations,
@@ -259,7 +266,7 @@ fn discover_versions_answers_what_both_speak_the_newest_first() {
 
 #[test]
 fn query_lists_the_operations_the_server_performs_and_no_other() {
-    for (door, own) in [(door(), 8), (stubbed().0, 11)] {
+    for (door, own) in [(door(), 9), (stubbed().0, 12)] {
         for version in Version::ALL {
             let ask = query(version, &[QueryFunction::QueryOperations]);
             let response = send(&door, &request(version, vec![ask]));
@@ -308,6 +315,7 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
         assert_eq!(capabilities.asynchronous_capability, Some(false));
         assert!(answer.object_types.is_empty());
         assert!(answer.profile_information.is_empty());
+        assert_eq!(answer.rng_parameters, [unknown_generator()]);
         assert!(answer.extension_information.is_empty());
         assert!(answer.defaults_information.is_none());
     }
@@ -318,6 +326,30 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
     )];
     let response = send(&door, &request(Version::V2_1, vec![unknown]));
     assert_eq!(reasons(&response), [Some(ResultReason::InvalidField)]);
+}
+
+/// The profiles of the operations are said over the TLS the profiles ask for,
+/// and over no other.
+#[test]
+fn query_says_the_profiles_when_the_door_is_the_one_they_ask_for() {
+    for basic_suite in [true, false] {
+        let (mut door, _) = stubbed();
+        door.0.basic_suite = basic_suite;
+        for version in Version::ALL {
+            let ask = query(version, &[QueryFunction::QueryProfiles]);
+            let response = send(&door, &request(version, vec![ask]));
+            let payload = response.batch_items[0].payload.clone().unwrap();
+            let answer = QueryResponse::decode(&payload, version).unwrap();
+            let said = answer.profile_information.iter().map(|profile| {
+                let version = profile.profile_version.unwrap();
+                (profile.profile_name, version.major, version.minor)
+            });
+            let baseline = ProfileName::BaselineServer.into();
+            let expected = [(baseline, 2, 0), (baseline, 2, 1)];
+            let expected = if basic_suite { &expected[..] } else { &[] };
+            assert_eq!(said.collect::<Vec<_>>(), expected);
+        }
+    }
 }
 
 #[test]
@@ -1014,6 +1046,14 @@ fn a_ticket_stands_for_its_user_and_its_password_and_for_nothing_else() {
     let again = with_ticket(version, item(Operation::Login), &ticket);
     let denied = [Some(ResultReason::PermissionDenied)];
     assert_eq!(reasons(&send(&door, &again)), denied);
+    // Nor a connection the server tells of changes, which would outlive it.
+    let turn = SetEndpointRoleRequest {
+        endpoint_role: EndpointRole::Server.into(),
+    };
+    let turn = turn.encode(version).unwrap();
+    let turn = RequestBatchItem::new(Operation::SetEndpointRole, turn);
+    let listens = with_ticket(version, turn, &ticket);
+    assert_eq!(reasons(&send(&door, &listens)), denied);
     // Not beside a password, nor on another certificate, nor for a client that
     // did not log in.
     let mut both = create.clone();

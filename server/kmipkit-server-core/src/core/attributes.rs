@@ -25,7 +25,8 @@ use kmipkit::protocol::attributes::{
 use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    Enumeration, ObjectClass, ProtectionStorageMask, ResultReason, RngAlgorithm, State, Tag,
+    Enumeration, KeyFormatType, ObjectClass, ObjectType, ProtectionStorageMask, ResultReason,
+    RngAlgorithm, State, Tag,
 };
 use kmipkit::ttlv::{self, Value};
 
@@ -249,7 +250,6 @@ const RULES: &[Rule] = &[
     server(Tag::SignatureVerifyCounter),
     server(Tag::State),
     server(Tag::UniqueIdentifier),
-    // What an Import says of a certificate (decision 0065).
     server(Tag::X509CertificateIdentifier),
     server(Tag::X509CertificateIssuer),
     server(Tag::X509CertificateSubject),
@@ -541,7 +541,7 @@ pub(super) fn born(born: &Born<'_>) -> Vec<Given> {
 /// are unknown then the RNG Algorithm within the RNG Parameters structure
 /// SHALL be set to Unspecified." The contract has nothing for a plugin to
 /// say which it used (`docs/contract-notes.md`).
-pub(super) fn unknown_generator() -> RngParameters {
+pub(crate) fn unknown_generator() -> RngParameters {
     RngParameters {
         rng_algorithm: RngAlgorithm::Unspecified.into(),
         cryptographic_algorithm: None,
@@ -695,6 +695,21 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
         Given::State(state.map_or(object.state, Into::into)),
     ];
     all.extend(kept.iter().filter_map(|kept| spoken(kept, version)));
+    // The default format of a certificate is *X.509* in KMIP 2.0 and 2.1
+    // (section 4.26, table 81), and *Raw* in 3.0 (table 117).
+    //
+    // shortcut: a Locate of 3.0 finds a certificate by X.509, as it is kept;
+    // translate its condition when a client searches one by its format.
+    if version >= Version::V3_0 && object.object_type == ObjectType::Certificate {
+        let raw = KeyFormatType::Raw.into();
+        for attribute in &mut all {
+            match attribute {
+                Given::KeyFormatType(format) => *format = raw,
+                Given::Digest(digest) => digest.key_format_type = Some(raw),
+                _ => {}
+            }
+        }
+    }
     Ok(all)
 }
 

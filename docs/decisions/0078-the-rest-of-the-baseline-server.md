@@ -38,6 +38,8 @@ them, for how long what they say is good, and what they mean with a key that is 
    user has 16 at most (`limits.tickets_per_user`). The *Request Count* of a *Login* is
    obeyed: of two requests at once, one takes the last use.
 6. ***Logout* ends the ticket it came with** and no other.
+   *Set Endpoint Role* is refused to a ticket: the connection it opens would go on when the
+   ticket is over.
 7. **Tickets are in the memory of one server.** They end with it, and another server on the same
    catalogue does not know them. To share them is for when several nodes are one server.
 

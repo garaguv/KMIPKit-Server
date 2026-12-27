@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use kmipkit::Secret;
@@ -19,14 +20,15 @@ use kmipkit::protocol::operations::{
     CapabilityInformation, CredentialInformation, DefaultsInformation, DiscoverVersionsRequest,
     DiscoverVersionsResponse, GetConstraintsRequest, GetConstraintsResponse, InteropRequest,
     InteropResponse, LogRequest, LogResponse, LoginRequest, LoginResponse, LogoutRequest,
-    LogoutResponse, Payload, PingRequest, PingResponse, ProtocolVersion, QueryRequest,
-    QueryResponse, Raw, ServerInformation, SetDefaultsRequest,
+    LogoutResponse, Payload, PingRequest, PingResponse, ProfileInformation, ProfileVersion,
+    ProtocolVersion, QueryRequest, QueryResponse, Raw, ServerInformation, SetDefaultsRequest,
+    SetEndpointRoleRequest,
 };
 use kmipkit::protocol::{Enumerated, Error as Unreadable};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     AsynchronousIndicator, BatchErrorContinuationOption, CredentialType, Enumeration, ObjectType,
-    Operation, QueryFunction, ResultReason, ResultStatus, Tag,
+    Operation, ProfileName, QueryFunction, ResultReason, ResultStatus, Tag,
 };
 use kmipkit::ttlv::{self, DecodeError, DecodeErrorKind, Limits, Ttlv, Value};
 
@@ -36,16 +38,19 @@ use super::Known;
 use super::clients::{Permissions, UNKNOWN_USER};
 use super::passwords::{Guard, Proven, User};
 use super::tickets::{Holder, Not, Tickets};
+use super::turned::{Of, Turned};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
+use crate::core::attributes::unknown_generator;
 use crate::counts::{Done, SUCCESS};
-use crate::store::Object;
+use crate::store::{Change, Changes, Object};
 
 /// The operations the door answers itself.
-pub const OPERATIONS: [Operation; 8] = [
+pub const OPERATIONS: [Operation; 9] = [
     Operation::DiscoverVersions,
     Operation::Query,
     Operation::Interop,
     Operation::Log,
+    Operation::SetEndpointRole,
     Operation::Ping,
     Operation::Login,
     Operation::Logout,
@@ -77,6 +82,33 @@ pub trait Operations: Send + Sync {
     fn audit(&self, call: &Call<'_>, refused: Option<&Refusal>) -> Result<(), Refusal> {
         let _ = (call, refused);
         Ok(())
+    }
+
+    /// The profiles these operations fulfil, in KMIP 2.0 and in 2.1, over
+    /// the TLS that every one asks for.
+    fn profiles(&self) -> &[ProfileName] {
+        &[]
+    }
+
+    /// What changes in the catalogue from now on, for a client that listens
+    /// (decision 0069).
+    fn listen(&self) -> Receiver<Changes> {
+        channel().1
+    }
+
+    /// The payload of the request the server sends a client that listens
+    /// about `change`, one of the `changes` of a transaction, with its line
+    /// of the audit trail; `None` if there is nothing to tell it. The item
+    /// of `call` is that request, *Notify* or *Put*, with the payload of a
+    /// *Get* of the object.
+    fn tell(
+        &self,
+        call: &mut Call<'_>,
+        changes: &[Change],
+        change: &Change,
+    ) -> Result<Option<Vec<Ttlv>>, Refusal> {
+        let _ = (call, changes, change);
+        Ok(None)
     }
 
     /// The user made by KMIP that is this one, among those of `clients`. An
@@ -150,6 +182,23 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         (**self).audit(call, refused)
     }
 
+    fn profiles(&self) -> &[ProfileName] {
+        (**self).profiles()
+    }
+
+    fn listen(&self) -> Receiver<Changes> {
+        (**self).listen()
+    }
+
+    fn tell(
+        &self,
+        call: &mut Call<'_>,
+        changes: &[Change],
+        change: &Change,
+    ) -> Result<Option<Vec<Ttlv>>, Refusal> {
+        (**self).tell(call, changes, change)
+    }
+
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         (**self).made_user(clients, who)
     }
@@ -221,17 +270,17 @@ pub struct Call<'a> {
     /// the batch is to be undone if an item fails.
     pub undo: Option<&'a RefCell<Vec<Step>>>,
     /// Whether the client is asked for a user and its password.
-    has_users: bool,
+    pub(super) has_users: bool,
     /// Who a *Login* of this request gives a ticket to.
-    login: Option<&'a Holder>,
+    pub(super) login: Option<&'a Holder>,
     /// The [machine](super::machine) at the other end.
-    from: Option<IpAddr>,
+    pub(super) from: Option<IpAddr>,
     /// Whether the client may have users made by KMIP.
-    makes_users: bool,
+    pub(super) makes_users: bool,
     /// The header of the response, and the bytes the response may still
     /// have, the header and this item among them.
-    header: &'a ResponseHeader,
-    left: usize,
+    pub(super) header: &'a ResponseHeader,
+    pub(super) left: usize,
 }
 
 impl Call<'_> {
@@ -277,6 +326,9 @@ pub(crate) struct Responder {
     pub guard: Guard,
     /// Those a *Login* gave.
     pub tickets: Tickets,
+    /// Whether the door is the one the profiles ask for
+    /// ([`Settings::basic_suite`](super::Settings::basic_suite)).
+    pub basic_suite: bool,
     /// The *Vendor Identification*.
     pub vendor: String,
     /// What the server says of itself.
@@ -310,6 +362,8 @@ pub(crate) struct Session {
     /// made by KMIP: every request is of that user.
     certificate: Option<[u8; 32]>,
     proven: Proven,
+    /// Set when the last response exchanged the roles.
+    pub(super) turned: Option<Turned>,
 }
 
 /// Who a request is of.
@@ -322,6 +376,8 @@ struct Asker {
     /// Who a ticket would stand for. `None` if the request came with one: a
     /// ticket gives no other, or whoever has it would have it for ever.
     login: Option<Holder>,
+    /// That user.
+    made: Option<MadeUser>,
     /// Why it is refused.
     refused: Option<Refusal>,
 }
@@ -362,8 +418,17 @@ impl Responder {
         let (correlation, number) = self.correlation();
         let response = match self.read(request) {
             Ok(request) => {
-                let asked = self.authenticate(known, identity, session, &request);
-                self.answer(
+                let mut asked = self.authenticate(known, identity, session, &request);
+                let mut users = known.clients.users_of(client).iter();
+                let of = match (asked.made.take(), &asked.user) {
+                    (Some(user), _) => Of::Made(user, session.certificate),
+                    (None, Some(name)) => {
+                        let user = users.find(|user| user.name == *name).cloned();
+                        user.map_or(Of::Client, Of::User)
+                    }
+                    (None, None) => Of::Client,
+                };
+                let response = self.answer(
                     known,
                     identity,
                     session.from,
@@ -371,7 +436,18 @@ impl Responder {
                     &request,
                     &correlation,
                     number,
-                )
+                );
+                let turns = |item: &ResponseBatchItem| {
+                    item.is_success() && item.operation == Some(Operation::SetEndpointRole.into())
+                };
+                // Before the client hears of it: from then on it misses
+                // nothing.
+                session.turned = response.batch_items.iter().any(turns).then(|| Turned {
+                    version: response.header.version,
+                    of,
+                    changes: self.operations.listen(),
+                });
+                response
             }
             Err((version, refusal)) => {
                 log::info!(
@@ -416,7 +492,7 @@ impl Responder {
     /// The number of a request, in its two writings: the *Server
     /// Correlation Value*, and the sixteen bytes of the audit trail, which
     /// are the run and then the count, each with its high byte first.
-    fn correlation(&self) -> (String, RequestId) {
+    pub(super) fn correlation(&self) -> (String, RequestId) {
         let number = self.answered.fetch_add(1, Ordering::Relaxed);
         let mut bytes = [0; 16];
         bytes[..8].copy_from_slice(&self.run.to_be_bytes());
@@ -451,6 +527,49 @@ impl Responder {
             return Err((request.header.version, refusal));
         }
         Ok(request)
+    }
+
+    /// What the one a connection that listens is of may do now, which is
+    /// what its client may if it is `None`; or why it listens no more. Its
+    /// password was looked at when it asked to listen and it is asked no
+    /// other, so it stands while it is the one it has.
+    pub(super) fn still(
+        &self,
+        known: &Known,
+        client: &str,
+        of: &Of,
+    ) -> Result<Option<Vec<Operation>>, String> {
+        let users = known.clients.users_of(client);
+        let another = || "its user is another now, or is gone".to_owned();
+        let may = match of {
+            Of::Client if users.is_empty() => None,
+            Of::User(user) if users.contains(user) => None,
+            Of::Made(user, certificate) if known.clients.makes_users(client) => {
+                let who = match certificate {
+                    Some(certificate) => Who::Certificate(certificate),
+                    // One of the file takes its place.
+                    None if users.iter().any(|one| one.name == user.name) => return Err(another()),
+                    None => Who::Name(&user.name),
+                };
+                let proof = |user: &MadeUser| {
+                    let MadeUser { name, password, .. } = user.clone();
+                    (name, password, user.has_certificate)
+                };
+                let found = self.operations.made_user(&[client], &who);
+                let found = found.map_err(|refusal| refusal.message)?;
+                let found = found.filter(|found| proof(found) == proof(user));
+                Some(found.ok_or_else(another)?.groups)
+            }
+            _ => return Err(another()),
+        };
+        let may = may.map(|groups| known.clients.may_in(client, &groups));
+        let listens = Operation::SetEndpointRole;
+        if !known.permissions.may(client, listens)
+            || may.as_ref().is_some_and(|may| !may.contains(&listens))
+        {
+            return Err("it may listen no more".to_owned());
+        }
+        Ok(may)
     }
 
     /// The user a request is of, or was refused as, and why it was
@@ -490,8 +609,9 @@ impl Responder {
         };
         let is = |user: MadeUser| Asker {
             may: Some(known.clients.may_in(client, &user.groups)),
-            login: logs_in(Some((user.name.clone(), user.password))),
-            user: Some(user.name),
+            login: logs_in(Some((user.name.clone(), user.password.clone()))),
+            user: Some(user.name.clone()),
+            made: Some(user),
             refused: None,
         };
         let has_password = presented.as_ref().map(|user| user.password.is_some());
@@ -950,6 +1070,28 @@ impl Responder {
                     ended.map_err(Not::refusal)?;
                     Ok(LogoutResponse::default().encode(version))
                 }),
+            // The specification says who takes which role in two ways: its
+            // table, that the field is "the endpoint role for the server to
+            // apply", and its text, that "after successful completion" the
+            // two are exchanged. So either value exchanges them.
+            Some(Operation::SetEndpointRole) => SetEndpointRoleRequest::decode(fields, version)
+                .map_err(invalid)
+                .and_then(|request| {
+                    // What the connection may do later is looked at with the
+                    // password of the user, and a ticket ends before.
+                    if call.login.is_none() {
+                        let why = "Set Endpoint Role needs the password, and not a ticket";
+                        return Err(Refusal::new(ResultReason::PermissionDenied, why));
+                    }
+                    match request.endpoint_role.known() {
+                        // The answer has what the request has: the role.
+                        Some(_) => Ok(request.encode(version)),
+                        None => Err(Refusal::new(
+                            ResultReason::InvalidField,
+                            "unknown Endpoint Role",
+                        )),
+                    }
+                }),
             _ => return Err(not_supported(item.operation)),
         }?;
         payload.map_err(|error| {
@@ -1035,10 +1177,27 @@ impl Responder {
                         response.defaults_information = request.defaults_information;
                     }
                 }
-                // No namespaces, extensions, attestation,
-                // RNGs, validations, profiles, registration methods,
-                // or storage masks: the answer to each is that
-                // there is none.
+                // KMIP 2.1, section 6.1.37: "If the server is unable to
+                // specify details of the RNG", *Unspecified*. It is the
+                // backend's, and the contract does not ask which.
+                Some(QueryFunction::QueryRNGs) => {
+                    response.rng_parameters = vec![unknown_generator()];
+                }
+                Some(QueryFunction::QueryProfiles) if self.basic_suite => {
+                    let all = self.operations.profiles().iter();
+                    let versions = all.flat_map(|name| [(name, 0), (name, 1)]);
+                    response.profile_information = versions
+                        .map(|(name, minor)| ProfileInformation {
+                            profile_name: (*name).into(),
+                            profile_version: Some(ProfileVersion { major: 2, minor }),
+                            server_uri: None,
+                            server_port: None,
+                        })
+                        .collect();
+                }
+                // No namespaces, extensions, attestation, validations,
+                // profiles over another TLS, registration methods or
+                // storage masks: the answer to each is that there is none.
                 Some(_) => {}
                 None => {
                     return Err(Refusal::new(
@@ -1154,7 +1313,7 @@ fn not_supported(operation: Enumerated<Operation>) -> Refusal {
 
 /// A *Time Stamp* and a *Server Correlation Value*. `answer` takes the
 /// second away from the response to a request that names itself.
-fn response_header(version: Version, correlation: &str) -> ResponseHeader {
+pub(super) fn response_header(version: Version, correlation: &str) -> ResponseHeader {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |now| i64::try_from(now.as_secs()).unwrap_or(i64::MAX));
     ResponseHeader {

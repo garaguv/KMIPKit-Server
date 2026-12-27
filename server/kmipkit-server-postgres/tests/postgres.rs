@@ -232,7 +232,9 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
     // The uses there were are those of the audit trail.
     let mut transaction = store.begin().expect("begin");
     let older = ObjectId("older".to_owned());
-    let counted = transaction.counted("default", &older).expect("the counters");
+    let counted = transaction
+        .counted("default", &older)
+        .expect("the counters");
     assert_eq!(counted, [("Signature Verify Counter".to_owned(), 2)]);
     drop(transaction);
     // Both had the name. Either is changed in anything else, and the newer
