@@ -13,7 +13,7 @@ use std::time::Duration;
 use kmipkit::spec::{Enumeration, Operation, State};
 use kmipkit_server_core::core;
 use kmipkit_server_core::door::{
-    Clients, Enrolment, Limits, PasswordHash, Settings, WrittenPermissions, sha256_from_hex,
+    Clients, Enrolment, Https, Limits, PasswordHash, Settings, WrittenPermissions, sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
 use kmipkit_server_grpc::Socket;
@@ -174,9 +174,10 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
             return Err(format!("plugin: {why}"));
         }
     };
-    let mut address = lab::ADDRESS.to_owned();
+    let (mut address, mut https) = (lab::ADDRESS.to_owned(), None);
     if let Some(mut listen) = file.section("listen")? {
         address = listen.text("address")?.unwrap_or(address);
+        https = listen.take("https");
         listen.end()?;
     }
 
@@ -190,12 +191,13 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
         Ok(path) => Ok(Node::Text(path, false)),
         Err(_) => Err("the folder of the lab: its path is not text in UTF-8"),
     };
-    let listen = map(vec![
+    let mut listen = vec![
         ("address", text(&address)),
         ("certificate_file", path(lab.certificate())?),
         ("key_file", path(lab.key())?),
         ("client_ca_file", path(lab.authority())?),
-    ]);
+    ];
+    listen.extend(https.map(|https| ("https", https)));
     let mut clients = Vec::new();
     for name in lab::CLIENTS {
         let operations = Operation::ENTRIES.iter().map(|entry| text(entry.wire_name));
@@ -223,7 +225,7 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
         plugin.push(("settings".to_owned(), settings));
     }
     for (key, node) in [
-        ("listen", listen),
+        ("listen", map(listen)),
         ("clients", Node::List(clients)),
         ("plugin", Node::Map(plugin)),
     ] {
@@ -427,8 +429,16 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         certificate_file: listen.file("certificate_file", folder)?,
         key_file,
         client_ca_file: listen.file("client_ca_file", folder)?,
+        https: None,
         limits: Limits::default(),
     };
+    if let Some(mut https) = listen.section("https")? {
+        door.https = Some(Https {
+            address: https.required("address")?,
+            path: https.text("path")?.unwrap_or_else(|| "/kmip".to_owned()),
+        });
+        https.end()?;
+    }
     listen.end()?;
     door.check().map_err(|why| format!("listen.{why}"))?;
 

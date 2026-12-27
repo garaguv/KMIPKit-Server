@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit::Secret;
+use kmipkit::codec::Naming;
 use kmipkit::protocol::operations::ServerInformation;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
 use kmipkit::transport::{Error as Transport, Responder as _};
@@ -49,8 +50,20 @@ pub struct Settings {
     /// The authorities that may have signed the certificate of a client,
     /// in a PEM file. A client without one of theirs ends at the handshake.
     pub client_ca_file: PathBuf,
-    /// How much of everything a client may take.
+    /// The second door, over HTTPS, if there is one.
+    pub https: Option<Https>,
+    /// How much of everything a client may take, by both doors together.
     pub limits: Limits,
+}
+
+/// The door over HTTPS: the same certificates, clients and limits, on an
+/// address of its own (`docs/decisions/0077-kmip-over-https.md`).
+#[derive(Debug, Clone)]
+pub struct Https {
+    /// The address and port, such as `0.0.0.0:8443`.
+    pub address: String,
+    /// The path of the requests: `/kmip`.
+    pub path: String,
 }
 
 impl Settings {
@@ -60,6 +73,16 @@ impl Settings {
     pub fn check(&self) -> Result<(), String> {
         if let Err(error) = self.address.to_socket_addrs() {
             return Err(format!("address: {error}"));
+        }
+        if let Some(https) = &self.https {
+            if let Err(error) = https.address.to_socket_addrs() {
+                return Err(format!("https.address: {error}"));
+            }
+            let path = https.path.as_bytes();
+            if !path.starts_with(b"/") || !path.iter().all(u8::is_ascii_graphic) {
+                let why = "it starts with / and has no spaces and nothing beyond ASCII";
+                return Err(format!("https.path: {why}"));
+            }
         }
         let read = |setting: &str, file: &PathBuf| {
             std::fs::read(file).map_err(|error| format!("{setting}: {error}"))
@@ -136,6 +159,7 @@ impl Default for Limits {
 /// The door, listening.
 pub struct Door {
     listener: Listener,
+    https: Option<Listener>,
     shared: Arc<Shared>,
 }
 
@@ -240,8 +264,19 @@ impl Door {
             .timeout(Some(limits.idle_timeout))
             // How often `run` looks at whether to stop.
             .accept_timeout(Some(Duration::from_millis(50)));
-        let listener = Listener::bind(&settings.address, &config)
-            .map_err(|error| format!("cannot listen on {}: {error}", settings.address))?;
+        let listen = |address: &str, config: &ListenerConfig| {
+            Listener::bind(address, config)
+                .map_err(|error| format!("cannot listen on {address}: {error}"))
+        };
+        let listener = listen(&settings.address, &config)?;
+        let https = settings.https.as_ref().map(|https| {
+            // The forms of the Profiles and no other.
+            let mut naming = Naming::default();
+            naming.strict_reading = true;
+            let config = config.clone().https_path(&https.path).naming(naming);
+            listen(&https.address, &config)
+        });
+        let https = https.transpose()?;
         let mut run = [0; 8];
         openssl::rand::rand_bytes(&mut run).map_err(|error| error.to_string())?;
         let responder = request::Responder {
@@ -276,6 +311,7 @@ impl Door {
         };
         Ok(Door {
             listener,
+            https,
             shared: Arc::new(shared),
         })
     }
@@ -283,6 +319,12 @@ impl Door {
     /// The address the door listens on: the port, when the settings said 0.
     pub fn address(&self) -> Result<std::net::SocketAddr, String> {
         self.listener.local_addr().map_err(|e| e.to_string())
+    }
+
+    /// The address of the door over HTTPS, if there is one.
+    pub fn https_address(&self) -> Result<Option<std::net::SocketAddr>, String> {
+        let address = self.https.as_ref().map(Listener::local_addr).transpose();
+        address.map_err(|e| e.to_string())
     }
 
     /// How many connections are open now.
@@ -342,8 +384,27 @@ impl Door {
     /// for [`Limits::shutdown_timeout`] at most, and returns: the program
     /// ends, and the connections with it.
     pub fn run(&self, stop: &AtomicBool) {
+        std::thread::scope(|scope| {
+            if let Some(https) = &self.https {
+                scope.spawn(|| self.accept(https, stop));
+            }
+            self.accept(&self.listener, stop);
+        });
+        self.shared.stopping.store(true, Ordering::SeqCst);
+        let until = Instant::now() + self.shared.limits.shutdown_timeout;
+        while self.shared.answering.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let left = self.shared.answering.load(Ordering::SeqCst);
+        if left > 0 {
+            log::warn!("stopping with {left} requests not answered in time");
+        }
+    }
+
+    /// Accepts connections until `stop` is set.
+    fn accept(&self, listener: &Listener, stop: &AtomicBool) {
         while !stop.load(Ordering::SeqCst) {
-            match self.listener.incoming() {
+            match listener.incoming() {
                 Ok(incoming) => self.admit(incoming),
                 Err(error) if is_accept_timeout(&error) => {}
                 Err(error) => {
@@ -354,16 +415,7 @@ impl Door {
                 }
             }
         }
-        self.listener.close();
-        self.shared.stopping.store(true, Ordering::SeqCst);
-        let until = Instant::now() + self.shared.limits.shutdown_timeout;
-        while self.shared.answering.load(Ordering::SeqCst) > 0 && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let left = self.shared.answering.load(Ordering::SeqCst);
-        if left > 0 {
-            log::warn!("stopping with {left} requests not answered in time");
-        }
+        listener.close();
     }
 
     /// Gives a connection its thread, if there is room for one more.
@@ -545,6 +597,11 @@ impl Place {
                     log::info!("{peer}: {client:?} sent what is not a request: {error}");
                     let _ = connection.reply(&shared.responder.refuse_unread(&error));
                     break;
+                }
+                // Its text quotes what was read, which may be the rest of
+                // a message with a key in it.
+                Err(Transport::Http(_)) => {
+                    break log::info!("{peer}: {client:?} sent what is not a request of HTTP");
                 }
                 // Silence for too long, or a connection cut.
                 Err(error) => break log::debug!("{peer}: {client:?}: {error}"),

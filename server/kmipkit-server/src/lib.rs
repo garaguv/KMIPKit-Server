@@ -389,13 +389,20 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         operations,
     )?;
     let address = door.address()?;
-    if in_lab && !address.ip().is_loopback() {
-        log::warn!("the lab was asked to listen beyond this machine: {address}");
+    let https = door.https_address()?;
+    for address in https.iter().chain([&address]) {
+        if in_lab && !address.ip().is_loopback() {
+            log::warn!("the lab was asked to listen beyond this machine: {address}");
+        }
     }
     let status = config.status_socket.as_deref().map(Status::open);
     let status = status.transpose()?;
     let endpoint = config.metrics.map(Endpoint::open).transpose()?;
     let reload = Reload::default();
+    // First the other: `listening on` alone says that the server attends.
+    if let Some(https) = https {
+        log::info!("HTTPS on {https}");
+    }
     log::info!("listening on {address}");
     let version = plugin.info().version;
     let sent_out = config.audit.is_some();
