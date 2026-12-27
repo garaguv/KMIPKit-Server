@@ -560,11 +560,16 @@ hand. A client with no users may have one too. Both operations are given by name
   changes: *Set Endpoint Role* needs the password.
 - *Logout* ends the ticket it names, and no other of the same user.
 - **It is a secret.** Whoever has it, and the key of the certificate, is that user until it
-  is over. The server keeps its SHA-256 and never its value, and writes neither in the log, the
-  audit trail or the catalogue. After `password_failures` tickets in a row that were never
+  is over. The server keeps its SHA-256, in the catalogue, and never its value, and writes neither in
+  the log or the audit trail. After `password_failures` tickets in a row that were never
   given to the client, from an address, its tickets wait as the passwords do.
-- **They are in the memory of the process.** A restart ends all of them, and one server does not know
-  those of another. `SIGHUP` does not end them.
+- **They are in the catalogue** ([decision 0083](decisions/0083-the-tickets-of-login-in-the-catalogue.md)).
+  A ticket is good in every [node](nodes.md), and after a restart. Each request with one is a read more of
+  PostgreSQL, and a write if it has a *Request Count*. While PostgreSQL does not answer, a request with a
+  ticket is *General Failure*.
+- **Only the time, a *Logout* or its user ends one**: neither `SIGHUP` nor a restart does. To end those of a
+  user of the file at once, change its password.
+- The yes to a [catalogue that was restored](backup.md) ends all of them.
 - *Usage Limits* in a *Login*: *Feature Not Supported*.
 
 ### Users made by KMIP

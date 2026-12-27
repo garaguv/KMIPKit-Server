@@ -38,7 +38,7 @@ use kmipkit_plugin::{Client, RequestId};
 use super::Known;
 use super::clients::{Permissions, UNKNOWN_USER};
 use super::passwords::{Guard, Proven, User};
-use super::tickets::{Holder, Not, Tickets};
+use super::tickets::{Holder, Not, TicketKeeper, Tickets, verifier};
 use super::turned::{Of, Turned};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
 use crate::core::attributes::unknown_generator;
@@ -117,6 +117,12 @@ pub trait Operations: Send + Sync {
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         let _ = (clients, who);
         Ok(None)
+    }
+
+    /// Where the tickets of *Login* are kept. `None` if there is nowhere: then
+    /// nobody logs in.
+    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+        None
     }
 
     /// The defaults of the server, which *Query* says: those a *Set Defaults*
@@ -229,6 +235,10 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         (**self).made_user(clients, who)
+    }
+
+    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+        (**self).tickets()
     }
 
     fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
@@ -671,7 +681,10 @@ impl Responder {
         };
         let is = |user: MadeUser| Asker {
             may: Some(known.clients.may_in(client, &user.groups)),
-            login: logs_in(Some((user.name.clone(), user.password.clone()))),
+            login: logs_in(Some((
+                user.name.clone(),
+                user.password.as_ref().map(verifier),
+            ))),
             user: Some(user.name.clone()),
             made: Some(user),
             ..Asker::default()
@@ -709,12 +722,16 @@ impl Responder {
             // one that logged in (decision 0078).
             [Credential::Ticket(ticket)] => {
                 let certificate = &identity.certificate_sha256;
-                let look = |now| self.tickets.holder(client, certificate, ticket, now);
-                let holder = match self.guard.ticket(client, session.from, look) {
-                    Ok(holder) => holder,
+                let keeper = match self.keeper() {
+                    Ok(keeper) => keeper,
+                    Err(refusal) => return unknown(refusal),
+                };
+                let look = || self.tickets.good(keeper, client, certificate, ticket);
+                let good = match self.guard.ticket(client, session.from, look) {
+                    Ok(good) => good,
                     Err(not) => return unknown(not.refusal()),
                 };
-                let asker = match holder.user {
+                let asker = match good.holder().user {
                     None => (has_password.is_none() && users.is_empty()).then(Asker::default),
                     Some((name, password)) => {
                         let (all, made) = match called(&name, presented) {
@@ -723,7 +740,7 @@ impl Responder {
                         };
                         let now = all.into_iter().find(|user| user.name == name);
                         let there = now.is_some() || made.is_some();
-                        let same = there && now.map(|user| user.password) == password;
+                        let same = there && now.map(|user| verifier(&user.password)) == password;
                         same.then(|| Asker {
                             user: Some(name),
                             may: made.map(|user| known.clients.may_in(client, &user.groups)),
@@ -734,8 +751,7 @@ impl Responder {
                 let Some(asker) = asker else {
                     return unknown(Not::Over.refusal());
                 };
-                let take = |now| self.tickets.take(client, certificate, ticket, now);
-                match self.guard.ticket(client, session.from, take) {
+                match self.guard.ticket(client, session.from, || good.take()) {
                     Ok(()) => asker,
                     Err(not) => unknown(not.refusal()),
                 }
@@ -783,7 +799,7 @@ impl Responder {
                     .guard
                     .check(client, &all, from, given, &mut session.proven)
                 {
-                    let password = found.map(|user| user.password.clone());
+                    let password = found.map(|user| verifier(&user.password));
                     let of_the_file = Asker {
                         login: logs_in(Some((user.to_owned(), password))),
                         user: Some(user.to_owned()),
@@ -1111,8 +1127,9 @@ impl Responder {
                         let why = "a ticket gives no other ticket";
                         Refusal::new(ResultReason::PermissionDenied, why)
                     })?;
-                    let now = self.guard.logged_in(call.client, call.from);
-                    let ticket = self.tickets.give(call.client, holder, &request, now)?;
+                    self.guard.logged_in(call.client, call.from);
+                    let (keeper, client) = (self.keeper()?, call.client);
+                    let ticket = self.tickets.give(keeper, client, holder, &request)?;
                     let response = LoginResponse {
                         ticket,
                         raw_ttlv: Raw::default(),
@@ -1127,9 +1144,10 @@ impl Responder {
                 .map_err(invalid)
                 .and_then(|request| {
                     let certificate = &call.identity.certificate_sha256;
-                    let end = |now| {
+                    let keeper = self.keeper()?;
+                    let end = || {
                         let ticket = &request.ticket;
-                        self.tickets.end(call.client, certificate, ticket, now)
+                        self.tickets.end(keeper, call.client, certificate, ticket)
                     };
                     let ended = self.guard.ticket(call.client, call.from, end);
                     ended.map_err(Not::refusal)?;
@@ -1169,6 +1187,14 @@ impl Responder {
         payload.map_err(|error| {
             log::error!("request {}: {error}", call.correlation);
             Refusal::new(ResultReason::GeneralFailure, "the server failed")
+        })
+    }
+
+    /// Where the tickets are.
+    fn keeper(&self) -> Result<&dyn TicketKeeper, Refusal> {
+        self.operations.tickets().ok_or_else(|| {
+            let why = "this server has nowhere to keep a ticket";
+            Refusal::new(ResultReason::FeatureNotSupported, why)
         })
     }
 
