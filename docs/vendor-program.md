@@ -28,7 +28,8 @@ AGPL-3.0-only.** You have two ways:
 | A commercial licence | You buy it from the maintainers. The [front page](../README.md#licences) says whom to write to |
 
 If you want neither, do not compile your plugin in: a [plugin in a process of its
-own](plugin-author.md) is a program of yours, built on Apache-2.0 packages alone.
+own](plugin-author.md) is a program of yours, built on Apache-2.0 packages alone. So
+is [a library in C](plugin-author-c.md), which a program of this project loads.
 
 This is not legal advice. Ask a lawyer before you ship.
 
@@ -42,7 +43,7 @@ This is not legal advice. Ask a lawyer before you ship.
 | The licence | The table above | Yours |
 
 The plugin is the same code: two traits. You can begin in one way and go to the
-other.
+other. A [library in C](plugin-author-c.md) is always in a process of its own.
 [`threat-model.md`](threat-model.md) says what the server protects, and from whom.
 
 ## 1. The folder

@@ -158,7 +158,9 @@ plugin:
 - **`program`** is the path of the plugin, from the folder of the lab file
   unless it is whole. It is started with `--socket`, `--server-user` and
   `--log-level`, which is what a plugin made with
-  [`kmipkit-plugin-process`](plugin-author.md) takes. The socket is in a
+  [`kmipkit-plugin-process`](plugin-author.md) takes. For a
+  [library in C](plugin-author-c.md#1-the-folder) it is a script of two lines, which
+  adds `--library`. The socket is in a
   folder of its own, with a new name each time, in the temporary folder of
   the system (`TMPDIR`, or `/tmp`).
 - `name`, `settings` and `timeout_seconds` are those of any
@@ -243,7 +245,7 @@ The units, for the server and for a plugin in a process of its own:
 | Unit | What it is |
 |---|---|
 | [`kmipkit-server.service`](../deploy/systemd/kmipkit-server.service) | The server, with `/etc/kmipkit-server/server.yaml` |
-| [`kmipkit-plugin-example.service`](../contract/kmipkit-plugin-example/systemd/kmipkit-plugin-example.service) | The [example plugin](plugin-author.md), which protects nothing. Copy it for yours, and change its name everywhere |
+| [`kmipkit-plugin-example.service`](../contract/kmipkit-plugin-example/systemd/kmipkit-plugin-example.service) | The [example plugin](plugin-author.md), which protects nothing. Copy it for yours, and change its name everywhere. A [library in C](plugin-author-c.md#8-installing-it) changes `ExecStart` too |
 | [`kmipkit-plugin-pkcs11.service`](../plugins/kmipkit-plugin-pkcs11/systemd/kmipkit-plugin-pkcs11.service) | The [PKCS#11 plugin](plugin-pkcs11.md#installing-it), whose keys are in a token |
 
 Each side has its user, and they share the group of the socket:
