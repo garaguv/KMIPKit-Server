@@ -538,16 +538,18 @@ fn an_obliterate_whose_answer_would_not_fit_removes_nothing() {
 
 #[test]
 fn a_backend_that_destroys_later_has_nothing_removed_through_kmip() {
-    let lab = Lab::declaring(|capabilities| {
-        capabilities.destroy = kmipkit_plugin::DestroyKind::Scheduled;
-    });
-    let id = lab.register(V30, &key(), vec![usage()]).unwrap();
-    assert_eq!(
-        lab.obliterate("lab", &id),
-        Err(ResultReason::OperationNotSupported)
-    );
-    assert_eq!(lab.objects(), [(id, State::PreActive, true)]);
-    assert_eq!(lab.keys().len(), 1);
+    // Nor with the setting that allows its Destroy: nothing would say that the
+    // key is still there.
+    for allowed in [false, true] {
+        let lab = Lab::destroying_later(allowed);
+        let id = lab.register(V30, &key(), vec![usage()]).unwrap();
+        assert_eq!(
+            lab.obliterate("lab", &id),
+            Err(ResultReason::OperationNotSupported)
+        );
+        assert_eq!(lab.objects(), [(id, State::PreActive, true)]);
+        assert_eq!(lab.keys().len(), 1);
+    }
 }
 
 /// The first *Get* writes *Fresh*, and the others write nothing on the

@@ -68,4 +68,5 @@ record supersedes the old one and both stay.
 | [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
+| [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
 | [0102](0102-how-the-console-is-built.md) | How the console is built | Accepted |
