@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: f5005f2412ee3b2ad98fcba6b331c5e2b922baf6
+          ref: 838ba07c6665e14b5e76d454b5364f9c8089db7b
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -367,7 +367,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: f5005f2412ee3b2ad98fcba6b331c5e2b922baf6
+          ref: 838ba07c6665e14b5e76d454b5364f9c8089db7b
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -501,7 +501,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: f5005f2412ee3b2ad98fcba6b331c5e2b922baf6
+          ref: 838ba07c6665e14b5e76d454b5364f9c8089db7b
           path: kmipkit
           persist-credentials: false
       - name: The OASIS cases and the battery
