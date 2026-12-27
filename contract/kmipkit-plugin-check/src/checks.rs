@@ -11,16 +11,17 @@ use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit_plugin::kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
-    KeyFormatType, MaskGenerator, PaddingMethod, ProtectionStorageMask, RecommendedCurve,
-    RevocationReasonCode, State, Tag,
+    KemAlgorithm, KeyFormatType, MaskGenerator, PaddingMethod, ProtectionStorageMask,
+    RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Cursor, DestroyKind, Destroyed, Direction, ErrorKind, Feature, Found, Health,
-    ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, Mac, Material, ObjectId, Plugin,
-    RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign, Verify, VerifyMac,
+    Created, Crypt, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, ErrorKind,
+    Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, Mac, Material,
+    ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign, Verify,
+    VerifyMac,
 };
-use openssl::ec::{EcGroup, EcKey};
+use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::hash::{MessageDigest, hash};
 use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private, Public};
@@ -424,7 +425,7 @@ fn compromised() -> StateChange {
 type Check = fn(&mut Run<'_>) -> Checked;
 
 /// The checks, in order, each with what it checks.
-pub(crate) const CHECKS: [(&str, Check); 19] = [
+pub(crate) const CHECKS: [(&str, Check); 20] = [
     (
         "What is declared works, and what is not declared answers NotSupported",
         declared_works,
@@ -471,6 +472,10 @@ pub(crate) const CHECKS: [(&str, Check); 19] = [
         signatures,
     ),
     ("A MAC is the right one, and no other verifies", macs),
+    (
+        "A secret that is shared is the same for both, and wrong data gives none",
+        shared_secrets,
+    ),
     (
         "No error and no answer shows a key, the data of a call or a secret of the settings",
         nothing_shown,
@@ -659,6 +664,22 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         let request = VerifyMac::new(&nothing, b"data", b"mac");
         let answer = backend.verify_mac(&ctx, &id, &key, &request);
         not_declared("verify_mac", answer, &mut wrong);
+    }
+    let secret = CreateKey::new(
+        id.clone(),
+        KeySpec::new(KeyClass::SecretData, None, 256),
+        CryptographicUsageMask::DERIVE_KEY,
+        false,
+    );
+    if !run.declares(Call::Encapsulate) {
+        let request = Encapsulate::new(secret.clone(), &nothing, b"key");
+        let answer = backend.encapsulate(&ctx, &request).map(|made| made.secret);
+        created.extend(not_declared("encapsulate", answer, &mut wrong));
+    }
+    if !run.declares(Call::Decapsulate) {
+        let request = Decapsulate::new(secret, &nothing, b"data");
+        let answer = backend.decapsulate(&ctx, &id, &key, &request);
+        created.extend(not_declared("decapsulate", answer, &mut wrong));
     }
     if !run.declares(Call::Random) {
         not_declared("random", backend.random(&ctx, 16), &mut wrong);
@@ -2293,6 +2314,378 @@ fn macs(run: &mut Run<'_>) -> Checked {
 }
 
 // --- 14 -----------------------------------------------------------------------
+
+/// A way to share a secret, and how long all it gives is.
+struct Kem {
+    kind: KeyKind,
+    algorithm: KemAlgorithm,
+    name: &'static str,
+    secret_bits: u32,
+    data_bytes: usize,
+}
+
+const KEMS: [Kem; 2] = [
+    Kem {
+        kind: KeyKind::Rsa,
+        algorithm: KemAlgorithm::Rsasve,
+        name: "RSASVE",
+        secret_bits: 2048,
+        data_bytes: 256,
+    },
+    Kem {
+        kind: KeyKind::P256,
+        algorithm: KemAlgorithm::Dhkem,
+        name: "DHKEM on P-256",
+        secret_bits: 256,
+        data_bytes: 65,
+    },
+];
+
+/// The example of RFC 9180, appendix A.3.1: `skRm`, `enc` and
+/// `shared_secret`.
+const RFC_9180: [&str; 3] = [
+    "f3ce7fdae57e1a310d87f1ebbde6f328be0a99cdbcadf4d6589cf29de4b8ffd2",
+    "04a92719c6195d5085104f469a8b9814d5838ff72b60501e2c4466e5e67b325ac98536d7b61a1af4b78e5b7f951c09\
+     00be863c403ce65c9bfcb9382657222d18c4",
+    "c0d26aeab536609a572b07695d933b589dcf363ff9d93c93adea537aeabb8cb8",
+];
+
+fn from_hex(text: &str) -> Result<Vec<u8>, openssl::error::ErrorStack> {
+    let number = openssl::bn::BigNum::from_hex_str(text)?;
+    number.to_vec_padded(text.len() as i32 / 2)
+}
+
+impl Kem {
+    /// A private key that is not of the backend: for DHKEM that of the RFC.
+    fn private_key(&self) -> Result<PKey<Private>, openssl::error::ErrorStack> {
+        if self.kind != KeyKind::P256 {
+            return self.kind.generate();
+        }
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
+        let number = openssl::bn::BigNum::from_hex_str(RFC_9180[0])?;
+        let mut ctx = openssl::bn::BigNumContext::new_secure()?;
+        let mut public = EcPoint::new(&group)?;
+        public.mul_generator2(&group, &number, &mut ctx)?;
+        PKey::from_ec_key(EcKey::from_private_components(&group, &number, &public)?)
+    }
+
+    /// Data for the owner of a public key, and the secret it gives. For DHKEM
+    /// there is one only for the key of the RFC.
+    fn known(
+        &self,
+        public: &PKey<Public>,
+    ) -> Result<(Vec<u8>, Vec<u8>), openssl::error::ErrorStack> {
+        if self.kind == KeyKind::P256 {
+            return Ok((from_hex(RFC_9180[1])?, from_hex(RFC_9180[2])?));
+        }
+        // It begins with a zero, which is of the secret as any other byte.
+        let mut secret = pattern(self.secret_bits / 8);
+        secret[0] = 0;
+        let mut data = vec![0; self.data_bytes];
+        public
+            .rsa()?
+            .public_encrypt(&secret, &mut data, Padding::NONE)?;
+        Ok((data, secret))
+    }
+
+    /// Data that no encapsulation gives, made from some that is right.
+    fn wrong(
+        &self,
+        data: &[u8],
+        public: &PKey<Public>,
+    ) -> Result<Vec<(&'static str, Vec<u8>)>, openssl::error::ErrorStack> {
+        let (what, out_of_range) = match self.kind {
+            KeyKind::Rsa => ("the modulus", public.rsa()?.n().to_vec()),
+            _ => {
+                let mut other = data.to_vec();
+                other[self.data_bytes - 1] ^= 1;
+                ("a point that is not on the curve", other)
+            }
+        };
+        Ok(vec![
+            ("data with a byte less", data[..data.len() - 1].to_vec()),
+            ("data with a byte more", [data, &[0]].concat()),
+            ("no data", Vec::new()),
+            (what, out_of_range),
+        ])
+    }
+
+    fn parameters(&self) -> CryptographicParameters {
+        CryptographicParameters::new().kem_algorithm(self.algorithm)
+    }
+
+    fn secret(&self, id: &ObjectId, extractable: bool) -> CreateKey {
+        let spec = KeySpec::new(KeyClass::SecretData, None, self.secret_bits);
+        let usage = CryptographicUsageMask::DERIVE_KEY;
+        CreateKey::new(id.clone(), spec, usage, extractable)
+    }
+}
+
+/// A private key of the backend, to decapsulate with.
+struct Holder {
+    id: ObjectId,
+    key: KeyRef,
+    public: PKey<Public>,
+    /// Whether it is the one the checker brought.
+    brought: bool,
+}
+
+fn shared_secrets(run: &mut Run<'_>) -> Checked {
+    if ![Call::Encapsulate, Call::Decapsulate]
+        .into_iter()
+        .any(|call| run.declares(call))
+    {
+        return skip("neither encapsulate nor decapsulate is declared");
+    }
+    let mut tried = false;
+    for kem in &KEMS {
+        tried |= share_with(run, kem)?;
+    }
+    if !tried {
+        return not_tried(
+            "the backend shares no secret in the ways the checker knows, which are RSASVE with RSA \
+             of 2048 bits and DHKEM on P-256, or has no private key for them",
+        );
+    }
+    Ok(())
+}
+
+/// `false`: nothing was tried with this mechanism.
+fn share_with(run: &mut Run<'_>, kem: &Kem) -> Result<bool, Stop> {
+    let (spec, name) = (kem.kind.spec(), kem.name);
+    let own_key = own(kem.private_key())?;
+    let holder = match run.declares_for(Call::Decapsulate, &spec) {
+        true => holder(run, kem, &own_key)?,
+        false => None,
+    };
+    let mut tried = false;
+
+    // The checker encapsulates, or somebody did before: it knows the secret.
+    if let Some(holder) = &holder
+        && (holder.brought || kem.kind == KeyKind::Rsa)
+    {
+        let (data, expected) = own(kem.known(&holder.public))?;
+        let id = run.id();
+        match decapsulate(run, kem, holder, &kem.secret(&id, true), &data) {
+            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+                run.note(format!("the backend does not decapsulate with {name}"));
+                return Ok(false);
+            }
+            answer => {
+                let created = ok(&format!("decapsulate, with {name},"), answer)?;
+                let secret = shared(run, kem, "decapsulate", &id, &created, true)?;
+                ensure!(
+                    secret.is_none_or(|secret| *secret == expected),
+                    "the secret of decapsulate, with {name}, is not the one that was encapsulated"
+                );
+            }
+        }
+        for (what, wrong) in own(kem.wrong(&data, &holder.public))? {
+            let id = run.id();
+            let answer = decapsulate(run, kem, holder, &kem.secret(&id, true), &wrong);
+            if let Ok(created) = &answer {
+                run.made.push((id.clone(), created.key.clone()));
+            }
+            let call = format!("decapsulate, {what}, with {name},");
+            refused(&call, answer, &[ErrorKind::CryptoFailure])?;
+            if run.declares(Call::FindKey) {
+                run.left_nothing(&id, &call)?;
+            }
+        }
+        tried = true;
+    }
+
+    if !run.declares_for(Call::Encapsulate, &spec) {
+        return Ok(tried);
+    }
+    let public = match &holder {
+        Some(holder) => own(holder.public.public_key_to_der())?,
+        None => own(own_key.public_key_to_der())?,
+    };
+    let parameters = kem.parameters();
+    let encapsulate = |run: &Run<'_>, id: &ObjectId, extractable| {
+        let request = Encapsulate::new(kem.secret(id, extractable), &parameters, &public);
+        run.backend.encapsulate(&run.ctx(), &request)
+    };
+    let id = run.id();
+    let made = match encapsulate(run, &id, true) {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+            run.note(format!("the backend does not encapsulate with {name}"));
+            return Ok(tried);
+        }
+        answer => ok(&format!("encapsulate, with {name},"), answer)?,
+    };
+    let secret = shared(run, kem, "encapsulate", &id, &made.secret, true)?;
+    ensure!(
+        made.data.len() == kem.data_bytes,
+        "encapsulate, with {name}, gave {} bytes of data, and they are {}",
+        made.data.len(),
+        kem.data_bytes
+    );
+    // The other party recovers it: the backend, or the checker with OpenSSL.
+    let recovered = match (&holder, kem.kind) {
+        (Some(holder), _) => {
+            let id = run.id();
+            let answer = decapsulate(run, kem, holder, &kem.secret(&id, true), &made.data);
+            let call = format!("decapsulate, what encapsulate gave with {name},");
+            let created = ok(&call, answer)?;
+            shared(run, kem, "decapsulate", &id, &created, true)?
+        }
+        (None, KeyKind::Rsa) => {
+            let mut secret = vec![0; kem.data_bytes];
+            own(own_key
+                .rsa()
+                .and_then(|key| key.private_decrypt(&made.data, &mut secret, Padding::NONE)))?;
+            Some(Secret::new(secret))
+        }
+        _ => {
+            run.note(format!(
+                "with {name} the backend encapsulates and does not decapsulate: the checker did \
+                 not see whether the data gives the secret"
+            ));
+            None
+        }
+    };
+    if let (Some(secret), Some(recovered)) = (secret, recovered) {
+        ensure!(
+            secret == recovered,
+            "the secret of encapsulate, with {name}, is not the one its data gives"
+        );
+    }
+
+    if run.capabilities.labels {
+        let again = encapsulate(run, &id, true);
+        if let Ok(made) = &again {
+            run.made.push((id.clone(), made.secret.key.clone()));
+        }
+        let call = "encapsulate, again with the identifier of a key that is there,";
+        refused(call, again, &[ErrorKind::AlreadyExists])?;
+    }
+    // Another for the same key, and this secret does not leave.
+    let id = run.id();
+    let answer = encapsulate(run, &id, false);
+    let other = ok(&format!("a second encapsulate, with {name},"), answer)?;
+    shared(run, kem, "encapsulate", &id, &other.secret, false)?;
+    ensure!(
+        other.data != made.data,
+        "encapsulate, with {name}, gave the same data twice"
+    );
+    Ok(true)
+}
+
+/// The key that decapsulates: brought to the backend, or else made by it.
+fn holder(run: &mut Run<'_>, kem: &Kem, own_key: &PKey<Private>) -> Result<Option<Holder>, Stop> {
+    let (spec, name) = (kem.kind.spec(), kem.kind.name());
+    if run.declares_for(Call::ImportKey, &spec) {
+        let id = run.id();
+        let pkcs8 = own(own_key.private_key_to_pkcs8())?;
+        let material = Material::clear(KeyClass::Private, pkcs8);
+        let usage = CryptographicUsageMask::KEY_AGREEMENT;
+        let request = ImportKey::new(id.clone(), spec.clone(), usage, false, material);
+        match run.backend.import_key(&run.ctx(), &request) {
+            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {}
+            answer => {
+                let call = format!("import_key, {name}, to decapsulate with,");
+                let created = ok(&call, answer)?;
+                run.made_to_use(&id, &created)?;
+                let public = own(own_key.public_key_to_der())?;
+                return Ok(Some(Holder {
+                    id,
+                    key: created.key,
+                    public: own(PKey::public_key_from_der(&public))?,
+                    brought: true,
+                }));
+            }
+        }
+    }
+    if !run.declares_for(Call::CreateKeyPair, &spec) {
+        return Ok(None);
+    }
+    let id = run.id();
+    let usage = CryptographicUsageMask::UNWRAP_KEY;
+    let request = CreateKey::new(id.clone(), spec, usage, false);
+    match run.backend.create_key_pair(&run.ctx(), &request) {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => Ok(None),
+        answer => {
+            let call = format!("create_key_pair, {name}, to decapsulate with,");
+            let created = ok(&call, answer)?;
+            run.made_to_use(&id, &created)?;
+            let public = public_half(kem.kind, "create_key_pair", &created)?;
+            Ok(Some(Holder {
+                id,
+                key: created.key,
+                public,
+                brought: false,
+            }))
+        }
+    }
+}
+
+fn decapsulate(
+    run: &Run<'_>,
+    kem: &Kem,
+    holder: &Holder,
+    secret: &CreateKey,
+    data: &[u8],
+) -> Result<Created, BackendError> {
+    let parameters = kem.parameters();
+    let request = Decapsulate::new(secret.clone(), &parameters, data);
+    run.backend
+        .decapsulate(&run.ctx(), &holder.id, &holder.key, &request)
+}
+
+/// Looks at the new key that a secret is, and gives the secret if the backend
+/// lets it leave.
+fn shared(
+    run: &mut Run<'_>,
+    kem: &Kem,
+    call: &str,
+    id: &ObjectId,
+    created: &Created,
+    extractable: bool,
+) -> Result<Option<Secret<Vec<u8>>>, Stop> {
+    let name = kem.name;
+    run.made.push((id.clone(), created.key.clone()));
+    let spec = kem.secret(id, extractable).spec;
+    ensure!(
+        created.facts.spec == spec && created.facts.extractable == extractable,
+        "{call}, with {name}, was asked for {spec:?} with extractable: {extractable}, and made \
+         {:?} with extractable: {}",
+        created.facts.spec,
+        created.facts.extractable
+    );
+    let described = run.backend.describe_key(&run.ctx(), id, &created.key);
+    ensure!(
+        ok("describe_key of a shared secret", described)? == created.facts,
+        "describe_key does not give the facts {call} gave"
+    );
+    if !run.declares_for(Call::ExportKey, &spec) {
+        run.note(format!(
+            "export_key is not declared for secret data: the checker did not see the secret of \
+             {call}, with {name}"
+        ));
+        return Ok(None);
+    }
+    let exported = run.backend.export_key(&run.ctx(), id, &created.key);
+    if !extractable {
+        let call = "export_key of a shared secret made to stay";
+        refused(call, exported, &[ErrorKind::NotExtractable])?;
+        return Ok(None);
+    }
+    let material = ok("export_key of a shared secret", exported)?;
+    ensure!(
+        material.class == KeyClass::SecretData
+            && material.bytes.len() == kem.secret_bits as usize / 8,
+        "export_key gave the secret of {call}, with {name}, as {} bytes of the class {:?}, and it \
+         has {} of the class SecretData",
+        material.bytes.len(),
+        material.class,
+        kem.secret_bits / 8
+    );
+    Ok(Some(material.bytes))
+}
+
+// --- 15 -----------------------------------------------------------------------
 
 /// What the backend declares, without the libraries it loaded: they may
 /// change when it is opened again.

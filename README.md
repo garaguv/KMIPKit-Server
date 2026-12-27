@@ -43,11 +43,12 @@ guide, with Docker and without it.
 
 | | Today |
 |---|---|
-| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Revoke*, *Destroy*, *Obliterate* (3.0), those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Query*, *Discover Versions*, *Interop*, *Log* and *Set Endpoint Role*, after which the server sends *Notify* and *Put* |
+| Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Revoke*, *Destroy*, *Obliterate* (3.0), those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Encapsulate* and *Decapsulate* (3.0), *Query*, *Discover Versions*, *Interop*, *Log* and *Set Endpoint Role*, after which the server sends *Notify* and *Put* |
 | Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates, public keys, and RSA, DSA and EC private keys |
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
 | MACs, with the software plugin | HMAC with SHA-2 |
+| Secrets to share, with the software plugin | `RSASVE` with RSA, and `DHKEM` on P-256, P-384 and P-521. No ML-KEM |
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
 | Transport | TTLV over TLS 1.2 or later |
@@ -131,9 +132,10 @@ a plugin that passes the checker, and
 [`docs/plugin-author-c.md`](docs/plugin-author-c.md) does it in C.
 [`docs/contract.md`](docs/contract.md) describes the contract for a vendor, and its
 code has the exact text: `cargo doc --no-deps -p kmipkit-plugin --open`.
-It is at version 0.2, and a change to it takes a written decision
-([0009](docs/decisions/0009-contract-0-1-is-closed.md) and
-[0032](docs/decisions/0032-contract-0-2.md)).
+It is at version 0.3, and a change to it takes a written decision
+([0009](docs/decisions/0009-contract-0-1-is-closed.md),
+[0032](docs/decisions/0032-contract-0-2.md) and
+[0080](docs/decisions/0080-contract-0-3-key-encapsulation.md)).
 [`docs/contract-notes.md`](docs/contract-notes.md) says what changed in it
 on the way, and why.
 

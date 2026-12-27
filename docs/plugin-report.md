@@ -31,7 +31,7 @@ kmipkit-server check-plugin plugin.yaml --json plugin-report.json
 ## The first line
 
 ```text
-kmipkit-plugin-check 0.1.0: the plugin example 0.1.0, by KMIPKit, tried against contract 0.2 of KMIPKit-Server on 2026-12-25 (UTC). No KMIP was spoken: the server speaks KMIP 2.0, 2.1 and 3.0, and the contract knows no version of it. Libraries the plugin says it loaded: none. The core of KMIPKit-Server has had no external audit.
+kmipkit-plugin-check 0.1.0: the plugin example 0.1.0, by KMIPKit, tried against contract 0.3 of KMIPKit-Server on 2026-12-25 (UTC). No KMIP was spoken: the server speaks KMIP 2.0, 2.1 and 3.0, and the contract knows no version of it. Libraries the plugin says it loaded: none. The core of KMIPKit-Server has had no external audit.
 ```
 
 | It says | What that is |
@@ -64,7 +64,7 @@ measured. The last line counts the four.
 
 `<hidden>` in the reason of a check is where the backend wrote something it
 must not show: a key, the data of a call, or a secret of the settings.
-Check 14 fails for it, and the report does not repeat it. Only what the
+Check 15 fails for it, and the report does not repeat it. Only what the
 checker knows to be secret is taken out: tell it the secrets of your
 settings with `Options::secrets`, and read a report before you send it.
 `kmipkit-server check-plugin` cannot know which of the settings are secret,
@@ -76,7 +76,7 @@ nothing but `create_key` passes too.
 
 ## The endurance part
 
-Checks 1 to 14 take a few seconds. Checks 15 to 19 are tried when they are
+Checks 1 to 15 take a few seconds. Checks 16 to 20 are tried when they are
 given a time, and are `not tried` without it:
 
 ```rust
@@ -104,15 +104,15 @@ kmipkit-server check-plugin plugin.yaml --endurance 300
 
 | Check | It needs | It says in a note |
 |---|---|---|
-| 15. Many uses of one key at the same time, up to `max_concurrent` and over it | | How many were answered, and refused over it |
-| 16. Short deadlines, and a far one | | How many calls were done, and how late the latest was |
-| 17. Long data that are crossed, and left half way | | How many were left, and how long a whole call waited |
-| 18. The backend goes away and comes back | `Options::switch`: a function that stops the backend and starts it. The command has none | How long it took to use a key again |
-| 19. What grows | Linux, and the process of the plugin, `Options::process`. The command knows it if it started the program | Memory, files and threads, before and after. A process of `kmipkit-plugin-process` lets nobody count its files: they are seen when the plugin runs inside the test |
+| 16. Many uses of one key at the same time, up to `max_concurrent` and over it | | How many were answered, and refused over it |
+| 17. Short deadlines, and a far one | | How many calls were done, and how late the latest was |
+| 18. Long data that are crossed, and left half way | | How many were left, and how long a whole call waited |
+| 19. The backend goes away and comes back | `Options::switch`: a function that stops the backend and starts it. The command has none | How long it took to use a key again |
+| 20. What grows | Linux, and the process of the plugin, `Options::process`. The command knows it if it started the program | Memory, files and threads, before and after. A process of `kmipkit-plugin-process` lets nobody count its files: they are seen when the plugin runs inside the test |
 
 The time is divided among the five. **It is a measure and not a limit**: each
 thing is tried once at least, and a backend that is late takes longer. A
-machine that is slow fails nothing. Memory fails check 19 when it grew after
+machine that is slow fails nothing. Memory fails check 20 when it grew after
 each round of calls, once the process was warm, and 1 MiB or more in all. A
 plugin that fills a cache for longer than that needs more time.
 
@@ -139,7 +139,7 @@ changes its meaning. New fields may come.
 | `report` | `"kmipkit-plugin-check"` |
 | `format` | `1` |
 | `checker` | The version of the checker |
-| `contract` | The version of the contract, such as `"0.2"` |
+| `contract` | The version of the contract, such as `"0.3"` |
 | `kmip_spoken` | `false` |
 | `date` | The day, in UTC, such as `"2026-12-25"` |
 | `plugin` | `name`, `vendor`, `version`, and `contract`: the versions it speaks |

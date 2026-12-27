@@ -1,20 +1,20 @@
 //! A backend in memory that exercises the whole plugin contract, for tests.
 //!
 //! [`FakePlugin`] is a plugin of KMIPKit-Server whose backend does
-//! everything the contract (`kmipkit-plugin`, version 0.2) lets a
+//! everything the contract (`kmipkit-plugin`, version 0.3) lets a
 //! backend do: it has states of its own and uses a key only while it is
 //! Active, it has labels and a listing, it applies the usage mask of a key,
 //! it changes the format of its references, it encrypts long data in
-//! pieces, and it makes key pairs, signatures and MACs. It passes the
-//! checker
-//! (`kmipkit-plugin-check`), and it is the double the tests of the server
+//! pieces, and it makes key pairs, signatures, MACs and secrets to share. It
+//! passes the checker (`kmipkit-plugin-check`), and it is the double the tests of the server
 //! use in place of a real backend.
 //!
 //! **It protects nothing.** Its keys live in the memory of the process and
 //! are gone when the plugin is dropped. Its cipher is not a cipher: it
 //! answers to the name of AES-GCM and is a few lines of arithmetic. Its
-//! random numbers are not for cryptography. Its key pairs, signatures and
-//! MACs are real, of OpenSSL, because anybody with the public key can tell.
+//! random numbers are not for cryptography. Its key pairs, signatures, MACs
+//! and encapsulations are real, of OpenSSL, because anybody with the public
+//! key can tell.
 //! Never put a real key in it.
 //!
 //! The keys belong to the [`FakePlugin`], not to the backend it opens: a
@@ -63,15 +63,15 @@ use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
 use kmipkit_plugin::kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
-    KeyFormatType, Mask, MaskGenerator, PaddingMethod, ProtectionStorageMask, RecommendedCurve,
-    RevocationReasonCode, State, Tag,
+    KemAlgorithm, KeyFormatType, Mask, MaskGenerator, PaddingMethod, ProtectionStorageMask,
+    RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Crypted, Cursor, Destroyed, Direction, ErrorKind, Found, Health, ImportKey,
-    KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material, MaterialForm,
-    ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef, Support,
-    ToSign, Verified, Verify, VerifyMac, checked,
+    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated,
+    ErrorKind, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
+    Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange,
+    Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac, checked,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -175,14 +175,14 @@ pub enum Fault {
     RevokeAlwaysCompromises,
     /// A key is used in any state (9).
     UsesAnyState,
-    /// The error of `open` shows the settings it was given (14).
+    /// The error of `open` shows the settings it was given (15).
     SettingsInError,
-    /// The error of `import_key` shows the material it was given (14).
+    /// The error of `import_key` shows the material it was given (15).
     MaterialInError,
     /// The error of a tag that does not verify shows the tag and the clear
-    /// data (14).
+    /// data (15).
     DataInError,
-    /// The name of a key for people is its material (14).
+    /// The name of a key for people is its material (15).
     MaterialInFacts,
     /// `export_key` gives a key that was made to stay (1).
     ExportsWhatStays,
@@ -210,51 +210,66 @@ pub enum Fault {
     /// A creation that arrives after its deadline is refused, two seconds
     /// later (8).
     SlowWhenLate,
-    /// Uses of a key that come together get the data of one another (15).
+    /// Uses of a key that come together get the data of one another (16).
     MixesCalls,
     /// After more calls at the same time than it declares, the backend
-    /// takes no more (15).
+    /// takes no more (16).
     StaysFull,
-    /// A creation with a short deadline answers long after it (16).
+    /// A creation with a short deadline answers long after it (17).
     SlowWhenShort,
     /// A creation with a short deadline is refused, and the key is made all
-    /// the same (16).
+    /// the same (17).
     CreatesWhenShort,
-    /// A deadline that is far is taken for one that has passed (16).
+    /// A deadline that is far is taken for one that has passed (17).
     FarIsPast,
-    /// The long data of a key goes on with another (17).
+    /// The long data of a key goes on with another (18).
     CrossesStreams,
-    /// A call about another key that uses its reference ends long data (17).
+    /// A call about another key that uses its reference ends long data (18).
     LosesCrossedStream,
-    /// Long data that begins ends the one there was (17).
+    /// Long data that begins ends the one there was (18).
     OneStream,
-    /// Long data half way take the place of other calls (17).
+    /// Long data half way take the place of other calls (18).
     StreamsTakePlaces,
-    /// While the backend is away, no key is found (18).
+    /// While the backend is away, no key is found (19).
     NotFoundWhenAway,
     /// A creation while the backend is away is refused, and the key is made
-    /// all the same (18).
+    /// all the same (19).
     CreatesWhenAway,
     /// While the backend is away, a call answers long after its deadline
-    /// (18).
+    /// (19).
     SlowWhenAway,
-    /// While the backend is away, `health` says that all is well (18).
+    /// While the backend is away, `health` says that all is well (19).
     WellWhenAway,
-    /// A backend that comes back is not seen until it is opened again (18).
+    /// A backend that comes back is not seen until it is opened again (19).
     StaysAway,
-    /// A backend that went away comes back without its keys (18).
+    /// A backend that went away comes back without its keys (19).
     ForgetsWhenAway,
-    /// Each key that is made takes memory for good (19).
+    /// The secret of a decapsulation has a bit changed (14).
+    WrongSharedSecret,
+    /// The secret of an encapsulation is not the one its data gives (14).
+    EncapsulatesAnother,
+    /// Every encapsulation for a key is the same (14).
+    SameEncapsulation,
+    /// Data to decapsulate that no encapsulation gives makes a secret all
+    /// the same (14).
+    TakesAnyEncapsulation,
+    /// Data to decapsulate that is wrong is refused, and a key is made all
+    /// the same (14).
+    KeepsRefusedSecret,
+    /// The facts of the secret of an encapsulation have another size than it
+    /// was asked for (14).
+    SaysAnotherSecret,
+    /// Each key that is made takes memory for good (20).
     LeaksMemory,
-    /// Each opening takes a file for good (19).
+    /// Each opening takes a file for good (20).
     LeaksFiles,
 }
 
 impl Fault {
-    /// Every fault the first fourteen checks see: a test of the checker goes
+    /// Every fault the first fifteen checks see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 51] = [
+    pub const ALL: [Fault; 57] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -306,6 +321,12 @@ impl Fault {
         Fault::SaysExtractable,
         Fault::BreaksPieces,
         Fault::SlowWhenLate,
+        Fault::WrongSharedSecret,
+        Fault::EncapsulatesAnother,
+        Fault::SameEncapsulation,
+        Fault::TakesAnyEncapsulation,
+        Fault::KeepsRefusedSecret,
+        Fault::SaysAnotherSecret,
     ];
 }
 
@@ -391,7 +412,8 @@ impl FakePlugin {
     /// labels, a full listing, and the state and the usage mask kept by the
     /// backend. Keys: AES of 128, 192 and 256 bits, secret data, opaque
     /// objects, and pairs of RSA of 2048 bits and on the curve P-256. It
-    /// signs with SHA-256, and its MAC is HMAC-SHA256.
+    /// signs with SHA-256, its MAC is HMAC-SHA256, and it encapsulates with
+    /// RSASVE.
     pub fn full_capabilities() -> Capabilities {
         let aes = Some(CryptographicAlgorithm::Aes.into());
         let sizes = [128, 192, 256];
@@ -417,6 +439,11 @@ impl FakePlugin {
         pairs(Call::ImportKey);
         pairs(Call::Sign);
         pairs(Call::Verify);
+        for call in [Call::Encapsulate, Call::Decapsulate] {
+            let rsa = Some(CryptographicAlgorithm::Rsa.into());
+            let support = Support::keys(call, KeyClass::Private, rsa, &[2048]);
+            capabilities.supports.push(support);
+        }
         for call in [Call::Mac, Call::VerifyMac] {
             let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
             let support = Support::keys(call, KeyClass::Symmetric, hmac, &[]);
@@ -848,6 +875,25 @@ fn hmac(
     Signer::new(MessageDigest::sha256(), &key)
         .and_then(|mut signer| signer.sign_oneshot_to_vec(data))
         .map_err(openssl_failed)
+}
+
+/// Whether this encapsulation is the one the fake has, and its secret can be
+/// a key: RSASVE, whose secret has as many bytes as the modulus.
+fn is_rsasve(parameters: &CryptographicParameters, secret: &CreateKey) -> Result<(), BackendError> {
+    let rsasve = CryptographicParameters::new().kem_algorithm(KemAlgorithm::Rsasve);
+    if *parameters != rsasve {
+        return Err(error(
+            ErrorKind::UnsupportedParameters,
+            "the fake encapsulates with RSASVE",
+        ));
+    }
+    if secret.spec != KeySpec::new(KeyClass::SecretData, None, 2048) {
+        return Err(error(
+            ErrorKind::BadParameters,
+            "the secret of RSASVE has as many bytes as the modulus",
+        ));
+    }
+    Ok(())
 }
 
 // --- The backend --------------------------------------------------------------
@@ -1671,6 +1717,91 @@ impl Backend for FakeBackend {
                 Ok(Verified::new(same || self.has(Fault::AnyMacIsValid)))
             }
         }
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.enter(ctx)?;
+        is_rsasve(req.parameters, &req.secret)?;
+        let key = Rsa::public_key_from_der(req.public_key)
+            .ok()
+            .filter(|key| key.size() == 256)
+            .ok_or_else(|| {
+                let why = "the public key is not one of RSA of 2048 bits";
+                error(ErrorKind::BadParameters, why)
+            })?;
+        let mut secret = match self.has(Fault::SameEncapsulation) {
+            true => vec![2; 256],
+            false => random_bytes(256).to_vec(),
+        };
+        // Under the modulus, whose first bit is one.
+        secret[0] = 0;
+        let mut data = vec![0; 256];
+        key.public_encrypt(&secret, &mut data, Padding::NONE)
+            .map_err(openssl_failed)?;
+        if self.has(Fault::EncapsulatesAnother) {
+            secret[255] ^= 1;
+        }
+        let (new, secret) = (&req.secret, secret.into());
+        let mut created =
+            self.keep(&new.id, &new.spec, new.usage, new.extractable, secret, None)?;
+        if self.has(Fault::SaysAnotherSecret) {
+            created.facts.spec.length_bits -= 8;
+        }
+        Ok(Encapsulated::new(created, data))
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        is_rsasve(req.parameters, &req.secret)?;
+        let mut store = self.store();
+        let (_, found) = self.usable(&mut store, (id, key), CryptographicUsageMask::default())?;
+        let either = [
+            CryptographicUsageMask::KEY_AGREEMENT,
+            CryptographicUsageMask::UNWRAP_KEY,
+        ];
+        if !either.into_iter().any(|bit| found.usage.contains(bit)) {
+            return Err(error(
+                ErrorKind::Denied,
+                "the usage mask of the key does not allow it",
+            ));
+        }
+        let private = PKey::private_key_from_pkcs8(&found.material).and_then(|key| key.rsa());
+        let private = private.map_err(|_| no_such_parameters())?;
+        drop(store);
+        let mut secret = vec![0; 256];
+        let done = private.private_decrypt(req.data, &mut secret, Padding::NONE);
+        let new = &req.secret;
+        let keep = |secret: Vec<u8>| {
+            let secret = secret.into();
+            self.keep(&new.id, &new.spec, new.usage, new.extractable, secret, None)
+        };
+        // OpenSSL takes less than the modulus has, and more is an error.
+        if done.is_err() || req.data.len() != 256 {
+            if self.has(Fault::TakesAnyEncapsulation) {
+                return keep(secret);
+            }
+            if self.has(Fault::KeepsRefusedSecret) {
+                keep(secret)?;
+            }
+            return Err(error(
+                ErrorKind::CryptoFailure,
+                "no encapsulation for this key gives this data",
+            ));
+        }
+        if self.has(Fault::WrongSharedSecret) {
+            secret[255] ^= 1;
+        }
+        keep(secret)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

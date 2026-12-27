@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Contract 0.2 between KMIPKit-Server and a plugin, as the messages of a
+// Contract 0.3 between KMIPKit-Server and a plugin, as the messages of a
 // plugin that runs in a process of its own.
 //
 // The contract is the Rust package `kmipkit-plugin`: these messages say it
@@ -90,6 +90,10 @@ service Plugin {
   rpc Mac(MacRequest) returns (MacReply);
   // Verifies a MAC. Since 0.2.
   rpc VerifyMac(VerifyMacRequest) returns (VerifyMacReply);
+  // Makes a secret to share, and the data that gives it. Since 0.3.
+  rpc Encapsulate(EncapsulateRequest) returns (EncapsulateReply);
+  // Recovers with a private key a secret that is shared. Since 0.3.
+  rpc Decapsulate(DecapsulateRequest) returns (DecapsulateReply);
   // Gives random bytes from the backend.
   rpc Random(RandomRequest) returns (RandomReply);
   // Lists what is in the backend, a page at a time.
@@ -376,6 +380,10 @@ enum Call {
   CALL_MAC = 12;
   // `VerifyMac`.
   CALL_VERIFY_MAC = 13;
+  // `Encapsulate`. Since 0.3, as the one below.
+  CALL_ENCAPSULATE = 14;
+  // `Decapsulate`.
+  CALL_DECAPSULATE = 15;
 }
 
 // A library of somebody else that a plugin has loaded.
@@ -1063,6 +1071,78 @@ message VerifyMacReply {
     BackendError error = 1;
     // What verifying gave.
     Verified verified = 2;
+  }
+}
+
+// Makes a secret to share with the owner of a public key. Since 0.3. It is
+// about no key of the backend, and the one it makes is in `encapsulate`.
+message EncapsulateRequest {
+  reserved 2, 3;
+  // Who asks.
+  Context context = 1;
+  // What to make, and for whom.
+  Encapsulate encapsulate = 4;
+}
+
+// What to make, and for whom. Since 0.3.
+message Encapsulate {
+  // The new key that the secret is.
+  CreateKey secret = 1;
+  // Which mechanism: settled by the server, as the contract says.
+  CryptographicParameters parameters = 2;
+  // The public key: a DER SubjectPublicKeyInfo.
+  optional bytes public_key = 3;
+}
+
+// The secret and its data, or none. Since 0.3.
+message EncapsulateReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // What was made.
+    Encapsulated encapsulated = 2;
+  }
+}
+
+// A new secret, and what gives it to the other party. Since 0.3.
+message Encapsulated {
+  // The secret, which the backend keeps.
+  Created secret = 1;
+  // The data for the other party. Not a secret.
+  optional bytes data = 2;
+}
+
+// Recovers a secret with a private key. Since 0.3.
+message DecapsulateRequest {
+  // Who asks.
+  Context context = 1;
+  // The identifier of the private key.
+  optional string id = 2;
+  // Its reference.
+  Secret key = 3;
+  // What to recover.
+  Decapsulate decapsulate = 4;
+}
+
+// What to recover. Since 0.3.
+message Decapsulate {
+  // The new key that the secret is.
+  CreateKey secret = 1;
+  // Which mechanism: settled by the server, as the contract says.
+  CryptographicParameters parameters = 2;
+  // The data that came from the other party.
+  optional bytes data = 3;
+}
+
+// The secret, or none. Since 0.3.
+message DecapsulateReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The secret, which the backend keeps.
+    Created created = 2;
   }
 }
 

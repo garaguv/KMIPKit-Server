@@ -1,4 +1,4 @@
-//! The endurance part, checks 15 to 19: many calls, short deadlines, long
+//! The endurance part, checks 16 to 20: many calls, short deadlines, long
 //! data that nobody ends, a backend that goes away, and what grows.
 //!
 //! It is played when the author says how long it may take
@@ -40,7 +40,7 @@ fn play(run: &mut Run<'_>, part: Part) -> Checked {
     };
     let before = run.backend.looked().shown.len();
     let played = part(run, Instant::now() + whole / PARTS);
-    // Check 14 has ended: what is shown from there on is said here.
+    // Check 15 has ended: what is shown from there on is said here.
     let shown = run.backend.looked().shown[before..].join("; ");
     if !shown.is_empty() {
         run.note(format!(
@@ -187,7 +187,7 @@ fn absent(error: &BackendError) -> bool {
     )
 }
 
-// --- 15 -----------------------------------------------------------------------
+// --- 16 -----------------------------------------------------------------------
 
 /// What came of many calls at the same time.
 #[derive(Default)]
@@ -288,7 +288,7 @@ fn calls_together(run: &mut Run<'_>, until: Instant) -> Checked {
     )
 }
 
-// --- 16 -----------------------------------------------------------------------
+// --- 17 -----------------------------------------------------------------------
 
 fn short_deadlines(run: &mut Run<'_>, until: Instant) -> Checked {
     let used = run.used()?;
@@ -382,7 +382,7 @@ fn short_deadlines(run: &mut Run<'_>, until: Instant) -> Checked {
     Ok(())
 }
 
-// --- 17 -----------------------------------------------------------------------
+// --- 18 -----------------------------------------------------------------------
 
 /// Long data that is being encrypted.
 struct Long {
@@ -550,7 +550,7 @@ fn streams(run: &mut Run<'_>, until: Instant) -> Checked {
     Ok(())
 }
 
-// --- 18 -----------------------------------------------------------------------
+// --- 19 -----------------------------------------------------------------------
 
 fn goes_and_comes_back(run: &mut Run<'_>, until: Instant) -> Checked {
     let Some(switch) = run.options.switch.clone() else {
@@ -704,7 +704,7 @@ fn while_away(run: &mut Run<'_>, used: &Used, id: &ObjectId) -> Result<Option<Ba
     Ok(creation)
 }
 
-// --- 19 -----------------------------------------------------------------------
+// --- 20 -----------------------------------------------------------------------
 
 /// What a process has at one moment.
 struct Measured {

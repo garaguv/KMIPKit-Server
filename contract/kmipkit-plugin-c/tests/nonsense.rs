@@ -12,8 +12,8 @@ use common::{build, context, load};
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::kmipkit::spec::CryptographicUsageMask;
 use kmipkit_plugin::{
-    Backend, Config, CreateKey, Destroyed, ErrorKind, Health, KeyClass, KeyRef, KeySpec, ObjectId,
-    Plugin, Sign, ToSign, Verify,
+    Backend, Config, ContractVersion, CreateKey, Decapsulate, Destroyed, Encapsulate, ErrorKind,
+    Health, KeyClass, KeyRef, KeySpec, ObjectId, Plugin, Sign, ToSign, Verify,
 };
 use kmipkit_plugin_c::Library;
 
@@ -33,12 +33,12 @@ fn a_table_that_makes_no_sense_is_not_used() {
         ),
         ("table.known.size=0", "0 is not its size"),
         (
-            "table.known.contract_minor=3",
-            "made for the contract 0.3, and this program speaks 0.2",
+            "table.known.contract_minor=4",
+            "made for the contract 0.4, and this program speaks 0.3",
         ),
         (
             "table.known.contract_major=70000",
-            "made for the contract 65535.2",
+            "made for the contract 65535.3",
         ),
         ("table.known.destroy_key=NULL", "has no destroy_key"),
         ("table.known.name=NULL", "name: it is not there"),
@@ -70,6 +70,32 @@ fn a_table_that_makes_no_sense_is_not_used() {
     );
     // One of a newer header that uses nothing of what is new.
     assert!(wrong_table("table-newer", "table.known.size=sizeof(table)").is_ok());
+}
+
+/// One built with the header of the contract 0.2, whose table ends before the
+/// two calls: what would be in their place is not read.
+#[test]
+fn a_library_of_the_contract_0_2_works_and_has_nothing_of_0_3() {
+    let old = "table.known.size=offsetof(kmipkit_plugin,encapsulate),\
+               table.known.contract_minor=2,\
+               memset(&table.known.encapsulate,0x5a,2*sizeof(void(*)(void)))";
+    let library = wrong_table("table-0-2", old).unwrap();
+    let version = ContractVersion { major: 0, minor: 2 };
+    assert_eq!(library.info().contract, [version]);
+    // It says that it shares secrets, or the call would stop before.
+    let backend = open(&library, "shares").unwrap();
+    let id = ObjectId("secret".to_owned());
+    let spec = KeySpec::new(KeyClass::SecretData, None, 256);
+    let secret = CreateKey::new(id.clone(), spec, CryptographicUsageMask::DERIVE_KEY, true);
+    let parameters = CryptographicParameters::new();
+    let request = Encapsulate::new(secret.clone(), &parameters, b"key");
+    let made = backend.encapsulate(&context(), &request).unwrap_err();
+    assert_eq!(made.detail, "the library does not have encapsulate");
+    let request = Decapsulate::new(secret, &parameters, b"data");
+    let made = backend.decapsulate(&context(), &id, &KeyRef(vec![1]), &request);
+    let made = made.unwrap_err();
+    assert_eq!(made.kind, ErrorKind::NotSupported);
+    assert_eq!(made.detail, "the library does not have decapsulate");
 }
 
 fn open(library: &Library, how: &str) -> Result<Box<dyn Backend>, (ErrorKind, String)> {

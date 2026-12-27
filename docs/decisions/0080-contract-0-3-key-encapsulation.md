@@ -47,10 +47,13 @@ key, a mechanism and a template, and gives the data and the handle of a new key.
    else. A backend declares the calls by class and algorithm of the private key, as
    those of a signature, and needs no other field.
 6. **What a client may not choose is not in the contract**: see point 12.
-7. **What is wrong with the data is an error, when it can be known.** Data that is
-   not of the length of the mechanism is `BadParameters`. Data that is not a point,
-   or is out of range, is `CryptoFailure`. Data made for another key gives another
-   secret, and no error: that is how these mechanisms work.
+7. **Data that is wrong has one answer, and the contract says which.** Data that no
+   encapsulation for the key gives (another length, a point that is not on the curve,
+   a number out of range) is `CryptoFailure`, whatever the cause. With ML-KEM only
+   the length is: any other data gives the secret of the *implicit rejection* of FIPS
+   203, section 7.3, and the plugin says nothing of it. Data made for another key
+   gives another secret with the three, and no error. The client sees which, so a
+   plugin does not choose.
 8. **An answer without its data is `OutcomeUnknown`** in `checked`, and not
    `Internal`: the secret is made by then, and `Internal` promises that nothing
    changed. The journal finds it and destroys it.
@@ -69,26 +72,45 @@ key, a mechanism and a template, and gives the data and the handle of a new key.
     what was protected.
 12. **Refused**, because then a client could know or choose the secret: *Random*,
     *Input Key Material* and *Deterministic*. They are for the test of an algorithm.
-13. **The *Cryptographic Usage Mask* of the key has *Key Agreement***, in both
-    halves. KMIP has no bit for encapsulation. Its table says that no operation of a
-    server uses *Key Agreement*, and it was written before these two. *Encrypt* and
-    *Wrap Key* are of other operations, and a key with them is not a key for this
-    (NIST SP 800-57 Part 1 Rev. 5, section 5.2). The client of KMIPKit asks for the
-    same bit.
-14. **The new object** is a *Secret Data* of type *Seed* and format *Raw*, with the
-    attributes of the request. Without a *Cryptographic Usage Mask* it has *Derive
-    Key*, the one use a shared secret has: a server gives a default (3.0, table 49).
-15. **Both objects have their line in the audit trail**, and that of the key is
+13. **The *Cryptographic Usage Mask* of the key has *Key Agreement*, or *Wrap Key*
+    to encapsulate and *Unwrap Key* to decapsulate.** KMIP has no bit for a KEM and
+    says nothing of which to use, so a client that chose either did nothing wrong.
+    Both are how others name it: a KEM is a way to agree on a key (NIST SP 800-56A
+    and B), and in X.509 the key usage of an ML-KEM key is *keyEncipherment* (RFC
+    9935, section 5), which is to wrap one. *Encrypt* or *Decrypt* alone is not
+    enough: they are of data, and a key has one use (NIST SP 800-57 Part 1 Rev. 5,
+    section 5.2).
+14. **The *KEM Algorithm* of the request is that of the key, or it is refused**, with
+    *Bad Cryptographic Parameters*. It is never passed over. The one of the key's own
+    *Cryptographic Parameters* is held to the same. Said nowhere, it is the only one
+    that the key has.
+15. **The new object is what the client asked for, or nothing is made.** It is a
+    *Secret Data* of type *Seed* and format *Raw*, with the attributes of the
+    request. A *Cryptographic Length* that is not that of the secret is refused: a
+    secret is never cut, nor made longer. Without a *Cryptographic Usage Mask* it has
+    *Derive Key*, the one use a shared secret has: a server gives a default (3.0,
+    table 49).
+16. **Both objects have their line in the audit trail**, and that of the key is
     written with the new object: a client is never told "failed" of a secret that is
     there and whose data it lost.
+17. **The *Usage Limits* of a key are taken by *Encapsulate* alone**, which is what
+    protects. If they count bytes, they count those of the secret.
+18. **Every refusal of the data is *Cryptographic Failure*, with one text.** The
+    server gives the same to a plugin that answers `BadParameters` of it.
 
 ## Which backend does what
 
 | Plugin | | Why |
 |---|---|---|
 | Software | `RSASVE` and `DHKEM` | OpenSSL 3.5 has the three, and the Rust package `openssl` has a call for none. The first two are made of what it does have: RSA with no padding, ECDH and HKDF. ML-KEM is not, and this repository has no `unsafe` code to reach it |
-| KMIP bridge | What the other server has | With KMIP 3.0 |
+| KMIP bridge | What the other server has | With KMIP 3.0, for these two alone |
 | PKCS#11 | None | The binding has the calls of 3.2. No token here has them, so nothing would say whether they work |
+
+**The bridge goes on in KMIP 2.1 or 2.0** ([0036](0036-the-kmip-bridge.md)), where a
+*Revoke* does what the contract asks. It opens other connections in 3.0 for the two
+operations that the others do not have, if *Discover Versions* says that there is one.
+To encapsulate, the public key of the other party is registered there and destroyed
+after: KMIP takes no key by value.
 
 **ML-KEM is in the contract and in no plugin.** A key pair of ML-KEM is refused by the
 server before it reaches the plugin. The pair, its formats and its digest are a piece
@@ -101,7 +123,8 @@ of their own.
   keys of others.
 - **A symmetric key as the new object.** PKCS#11 can do it. KMIP says *Secret Data*.
   `CreateKey` has the class, so the contract does not change if KMIP does.
-- **A setting for the usage mask.** Nobody asked for another bit.
+- **Only *Key Agreement* in the usage mask.** It refuses clients that did nothing
+  wrong: `kmipkit-verify` makes its pairs with *Wrap Key* and *Unwrap Key*.
 
 ## Consequences
 

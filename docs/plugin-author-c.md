@@ -90,7 +90,7 @@ KMIPKit-Server/target/debug/kmipkit-server check-plugin plugin.yaml
 It ends with 0 if nothing failed, and its last line is:
 
 ```
-9 passed, 0 failed, 5 not declared, 5 not tried
+9 passed, 0 failed, 6 not declared, 5 not tried
 ```
 
 [`plugin-report.md`](plugin-report.md) says how to read the report. **The checker
@@ -226,6 +226,15 @@ A request to encrypt, sign or make a MAC says in `step` which piece it has. Afte
 find the operation again: a number is enough. After the last piece give the result,
 and no stream. Let one that nobody goes on with expire by itself.
 
+### Secrets to share
+
+`encapsulate` and `decapsulate` make a key, so they answer with `call->created` as
+`create_key` does, and all that is said of a creation holds for them. `encapsulate`
+gives the data for the other party too, with `KMIPKIT_GIVE_DATA`: the secret itself is
+never given. Data that no encapsulation gives is `KMIPKIT_ERROR_CRYPTO_FAILURE`,
+whatever is wrong with it, and leaves no key.
+[`contract.md`](contract.md#secrets-to-share) has the three mechanisms.
+
 ### Attributes
 
 If your backend keeps KMIP attributes, each comes and goes as its TTLV: the bytes KMIP
@@ -330,7 +339,9 @@ the sanitizers are for.
   `if (KMIPKIT_HAS(request, field))`.
 - A library made for a newer contract than that of the program is not loaded: use the
   program that came with the header.
-- The contract is version 0.2, and while it begins with 0 a new version may ask for
-  changes.
+- The contract is version 0.3, and while it begins with 0 a new version may ask for
+  changes. 0.3 has two functions more at the end of the table, `encapsulate` and
+  `decapsulate`: a library built with the header of 0.2 is loaded as it is, and has
+  none of the two.
 
 [Decision 0076](decisions/0076-a-plugin-as-a-c-library.md) has the reasons.

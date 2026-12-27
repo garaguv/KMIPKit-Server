@@ -1177,6 +1177,109 @@ pub mod verify_mac_reply {
         Verified(super::Verified),
     }
 }
+/// Makes a secret to share with the owner of a public key. Since 0.3. It is
+/// about no key of the backend, and the one it makes is in `encapsulate`.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct EncapsulateRequest {
+    /// Who asks.
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<Context>,
+    /// What to make, and for whom.
+    #[prost(message, optional, tag = "4")]
+    pub encapsulate: ::core::option::Option<Encapsulate>,
+}
+/// What to make, and for whom. Since 0.3.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Encapsulate {
+    /// The new key that the secret is.
+    #[prost(message, optional, tag = "1")]
+    pub secret: ::core::option::Option<CreateKey>,
+    /// Which mechanism: settled by the server, as the contract says.
+    #[prost(message, optional, tag = "2")]
+    pub parameters: ::core::option::Option<CryptographicParameters>,
+    /// The public key: a DER SubjectPublicKeyInfo.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub public_key: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+/// The secret and its data, or none. Since 0.3.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EncapsulateReply {
+    /// One of the two.
+    #[prost(oneof = "encapsulate_reply::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<encapsulate_reply::Result>,
+}
+/// Nested message and enum types in `EncapsulateReply`.
+pub mod encapsulate_reply {
+    /// One of the two.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        /// The backend says no.
+        #[prost(message, tag = "1")]
+        Error(super::BackendError),
+        /// What was made.
+        #[prost(message, tag = "2")]
+        Encapsulated(super::Encapsulated),
+    }
+}
+/// A new secret, and what gives it to the other party. Since 0.3.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Encapsulated {
+    /// The secret, which the backend keeps.
+    #[prost(message, optional, tag = "1")]
+    pub secret: ::core::option::Option<Created>,
+    /// The data for the other party. Not a secret.
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub data: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+/// Recovers a secret with a private key. Since 0.3.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DecapsulateRequest {
+    /// Who asks.
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<Context>,
+    /// The identifier of the private key.
+    #[prost(string, optional, tag = "2")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Its reference.
+    #[prost(message, optional, tag = "3")]
+    pub key: ::core::option::Option<crate::secret::Secret>,
+    /// What to recover.
+    #[prost(message, optional, tag = "4")]
+    pub decapsulate: ::core::option::Option<Decapsulate>,
+}
+/// What to recover. Since 0.3.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Decapsulate {
+    /// The new key that the secret is.
+    #[prost(message, optional, tag = "1")]
+    pub secret: ::core::option::Option<CreateKey>,
+    /// Which mechanism: settled by the server, as the contract says.
+    #[prost(message, optional, tag = "2")]
+    pub parameters: ::core::option::Option<CryptographicParameters>,
+    /// The data that came from the other party.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub data: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+/// The secret, or none. Since 0.3.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DecapsulateReply {
+    /// One of the two.
+    #[prost(oneof = "decapsulate_reply::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<decapsulate_reply::Result>,
+}
+/// Nested message and enum types in `DecapsulateReply`.
+pub mod decapsulate_reply {
+    /// One of the two.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        /// The backend says no.
+        #[prost(message, tag = "1")]
+        Error(super::BackendError),
+        /// The secret, which the backend keeps.
+        #[prost(message, tag = "2")]
+        Created(super::Created),
+    }
+}
 /// Asks for random bytes.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RandomRequest {
@@ -1562,6 +1665,10 @@ pub enum Call {
     Mac = 12,
     /// `VerifyMac`.
     VerifyMac = 13,
+    /// `Encapsulate`. Since 0.3, as the one below.
+    Encapsulate = 14,
+    /// `Decapsulate`.
+    Decapsulate = 15,
 }
 impl Call {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1584,6 +1691,8 @@ impl Call {
             Self::Verify => "CALL_VERIFY",
             Self::Mac => "CALL_MAC",
             Self::VerifyMac => "CALL_VERIFY_MAC",
+            Self::Encapsulate => "CALL_ENCAPSULATE",
+            Self::Decapsulate => "CALL_DECAPSULATE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1603,6 +1712,8 @@ impl Call {
             "CALL_VERIFY" => Some(Self::Verify),
             "CALL_MAC" => Some(Self::Mac),
             "CALL_VERIFY_MAC" => Some(Self::VerifyMac),
+            "CALL_ENCAPSULATE" => Some(Self::Encapsulate),
+            "CALL_DECAPSULATE" => Some(Self::Decapsulate),
             _ => None,
         }
     }

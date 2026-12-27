@@ -6,7 +6,7 @@ promises one by one, in its order, and says for each:
 - **the check** of `kmipkit-plugin-check` that looks at it, by its number;
 - **the broken backend** that proves the check: a way of being wrong of the
   fake backend (`kmipkit_plugin_fake::Fault`) with which that check fails,
-  and no other does;
+  and no other does but those that name it too;
 - or **why nothing looks at it**.
 
 A check that no broken backend makes fail proves nothing, so a row with no
@@ -17,7 +17,7 @@ The tests `each_fault_fails_its_check` run the checker with every fault, and
 The checks are those of the package
 ([its documentation](../contract/kmipkit-plugin-check/src/lib.rs) lists them).
 The checker speaks no KMIP: it calls the two traits, as the server does.
-Checks 15 to 19 are the endurance part, which is tried when the author gives
+Checks 16 to 20 are the endurance part, which is tried when the author gives
 it a time ([`plugin-report.md`](plugin-report.md#the-endurance-part)).
 
 ## What holds for every call
@@ -30,30 +30,30 @@ it a time ([`plugin-report.md`](plugin-report.md#the-endurance-part)).
 | It answers `Unavailable`, or `OutcomeUnknown`, and nothing else | 8 | `AnswersLate` |
 | A creation that is refused left no key. Seen with labels, by `find_key`, after a deadline that had passed and after a feature that is not understood | 7, 8 | `RefusesAndCreates` |
 | The backend takes `max_concurrent` calls at once | 11 | `OneCallAtATime` |
-| Uses of one key may come together, and each gets its own answer | 15 | `MixesCalls` |
-| After more calls than that, it takes `max_concurrent` again | 15 | `StaysFull` |
-| The answer comes by the deadline, or not long after it: five seconds are long | 16 | `SlowWhenShort` |
-| | 18 | `SlowWhenAway` |
-| `Unavailable` promises that a creation did nothing: with a short deadline, and with the backend away | 16 | `CreatesWhenShort` |
-| | 18 | `CreatesWhenAway` |
-| A deadline that has not passed is kept, however far | 16 | `FarIsPast` |
-| `health` says when the backend does not work | 18 | `WellWhenAway` |
+| Uses of one key may come together, and each gets its own answer | 16 | `MixesCalls` |
+| After more calls than that, it takes `max_concurrent` again | 16 | `StaysFull` |
+| The answer comes by the deadline, or not long after it: five seconds are long | 17 | `SlowWhenShort` |
+| | 19 | `SlowWhenAway` |
+| `Unavailable` promises that a creation did nothing: with a short deadline, and with the backend away | 17 | `CreatesWhenShort` |
+| | 19 | `CreatesWhenAway` |
+| A deadline that has not passed is kept, however far | 17 | `FarIsPast` |
+| `health` says when the backend does not work | 19 | `WellWhenAway` |
 
 Nothing looks at these:
 
 - **"A backend may refuse, never allow."** No call of the contract lets a
   backend allow anything.
 - **"A call the deadline cuts half way answers `OutcomeUnknown`."** The
-  checker cannot cut a call at a moment it chooses. Check 16 gives short
+  checker cannot cut a call at a moment it chooses. Check 17 gives short
   deadlines, and takes either answer.
 - **"Every kind but `OutcomeUnknown` promises that nothing changed"**, for a
   call that is not a creation. The checker does not make `set_state`,
   `set_attributes` nor `destroy_key` fail half way.
 - **"Never two changes of the same key at once"** is a promise of the server.
 - **What the backend does over `max_concurrent`.** The server never goes
-  there. Check 15 does, says how many calls were refused, and asks only that
+  there. Check 16 does, says how many calls were refused, and asks only that
   no answer is wrong.
-- **Creations that come together.** Check 15 uses one key.
+- **Creations that come together.** Check 16 uses one key.
 - **"A plugin remembers nothing between calls."** What a plugin keeps in its
   memory cannot be seen. What is lost when the backend is closed is, in
   check 3.
@@ -74,7 +74,7 @@ Nothing looks at these:
 
 - **A reference is good after a restart of the plugin or of the machine.**
   The checker closes the backend and opens it in the same process. A restart
-  of the device is tried in check 18, if the switch of the author is one.
+  of the device is tried in check 19, if the switch of the author is one.
 - **A reference holds no slot, session nor handle.** Its bytes are the
   plugin's. A handle shows only if it stops working, which a restart tells.
 - **A plugin accepts its old formats for ever.** That takes references an
@@ -154,17 +154,17 @@ and check 5 stops after the second `destroy_key`.
 | The answer to a piece that is not the last has a reference to go on | 6, 12, 13 | `NoStreamReference`, in check 6. `checked` turns that answer into `Internal` before the checker sees it, and the check fails for that |
 | That reference has 4 KiB at most | 6, 12, 13 | `HugeStreamReference` |
 | Long data that ended is known no more: `BadParameters` | 6 | `AnyStreamReference` |
-| Its reference is good for the call that gave it: not with another key | 17 | `CrossesStreams` |
-| The refusal changes nothing: the long data goes on | 17 | `LosesCrossedStream` |
-| Two long data of one key, a piece of each in turn, are both right | 17 | `OneStream` |
-| Long data that nobody ends do not take the place of other calls for good | 17 | `StreamsTakePlaces` |
+| Its reference is good for the call that gave it: not with another key | 18 | `CrossesStreams` |
+| The refusal changes nothing: the long data goes on | 18 | `LosesCrossedStream` |
+| Two long data of one key, a piece of each in turn, are both right | 18 | `OneStream` |
+| Long data that nobody ends do not take the place of other calls for good | 18 | `StreamsTakePlaces` |
 
 Nothing looks at these:
 
 - **A padding that is wrong is `CryptoFailure`.** One block in 256 that was
   changed has a right padding, and the fake has no padding to get wrong.
 - **Long data expires by itself.** The contract does not say after how long.
-  Check 17 leaves up to 300 half way, and asks only that other calls are
+  Check 18 leaves up to 300 half way, and asks only that other calls are
   taken.
 - **Long data to sign, to verify or to make a MAC of** is not crossed nor
   left half way.
@@ -196,16 +196,39 @@ of 2048 bits, on P-256 and with Ed25519, and always with SHA-256.
 Nothing looks at whether two MACs are **compared in constant time**: how
 long a call takes on a machine that does other things is no evidence.
 
+## Secrets to share
+
+| Promise | Check | Proved by |
+|---|---|---|
+| The secret of `decapsulate` is the one that was encapsulated: the checker's own with RSA, and that of RFC 9180, appendix A.3.1, on P-256 | 14 | `WrongSharedSecret` |
+| The secret of `encapsulate` is the one its data gives | 14 | `EncapsulatesAnother` |
+| Another each time | 14 | `SameEncapsulation` |
+| Data that no encapsulation gives is `CryptoFailure` | 14 | `TakesAnyEncapsulation` |
+| And makes no key | 14 | `KeepsRefusedSecret` |
+| The secret is a new key, with the facts it was asked for | 14 | `SaysAnotherSecret` |
+| A repeat makes no second one | 14 | `DuplicatesOnRepeat` |
+| One that is made to stay is not given | 14 | `SaysExtractable`, `ExportsWhatStays` |
+| One that may leave is given as it is | 14 | `ExportsOtherBytes`, `ExportsOtherClass` |
+
+The checker knows RSASVE with RSA of 2048 bits and DHKEM on P-256. A backend
+that has others is not tried with them. Its report says what the checker could
+not see: a backend that does not give its secrets, or that encapsulates on P-256
+and does not decapsulate.
+
+Nothing looks at **the detail of the error**, which may say what is wrong with
+the data: it goes to the log of the server, and the client is told one thing.
+Nor at the implicit rejection of ML-KEM: the checker does not know ML-KEM.
+
 ## Errors, and what must not be shown
 
 | Promise | Check | Proved by |
 |---|---|---|
-| The detail of an error holds no secret of the settings | 14 | `SettingsInError` |
-| Nor the material of a key | 14 | `MaterialInError` |
-| Nor the data, the tag or the MAC of a call | 14 | `DataInError` |
-| What a call answers shows none of them where it is not a secret | 14 | `MaterialInFacts` |
+| The detail of an error holds no secret of the settings | 15 | `SettingsInError` |
+| Nor the material of a key | 15 | `MaterialInError` |
+| Nor the data, the tag or the MAC of a call | 15 | `DataInError` |
+| What a call answers shows none of them where it is not a secret | 15 | `MaterialInFacts` |
 
-Check 14 reads every error and every answer of the thirteen checks before
+Check 15 reads every error and every answer of the fourteen checks before
 it, written with `Display` and with `Debug`. It looks for the material of
 each key that was imported or exported, the data, the tag and the MAC of
 each call, and the secrets of the settings the author names
@@ -264,17 +287,17 @@ Nothing looks at these:
 
 | Promise | Check | Proved by |
 |---|---|---|
-| A backend that cannot be reached is `Unavailable`, or `OutcomeUnknown`, and never `KeyNotFound` | 18 | `NotFoundWhenAway` |
-| When it is back it is used again, and the server does not open it again | 18 | `StaysAway` |
-| Its keys are there | 18 | `ForgetsWhenAway` |
-| Long data that was half way goes on right, or is `BadParameters` | 18 | none |
-| A plugin remembers nothing between calls: the memory of its process does not grow with them | 19 | `LeaksMemory` |
-| Nor do its open files and its threads, with the calls and the openings | 19 | `LeaksFiles` |
+| A backend that cannot be reached is `Unavailable`, or `OutcomeUnknown`, and never `KeyNotFound` | 19 | `NotFoundWhenAway` |
+| When it is back it is used again, and the server does not open it again | 19 | `StaysAway` |
+| Its keys are there | 19 | `ForgetsWhenAway` |
+| Long data that was half way goes on right, or is `BadParameters` | 19 | none |
+| A plugin remembers nothing between calls: the memory of its process does not grow with them | 20 | `LeaksMemory` |
+| Nor do its open files and its threads, with the calls and the openings | 20 | `LeaksFiles` |
 
 Nothing looks at these:
 
 - **The sessions of a device that are not files of the process.** If they
-  run out, a call of check 19 fails.
+  run out, a call of check 20 fails.
 - **The open files of a process that hides them**, as one of
   `kmipkit-plugin-process` does. They are counted when the plugin runs inside
   the checker, in a test.
@@ -286,7 +309,7 @@ Nothing looks at these:
 Nothing of these two sections is looked at by the fast part of the checker.
 
 - **A library that crashes or never returns** cannot be made to.
-- **A login that is lost is `Unavailable`, never `KeyNotFound`.** Check 18
+- **A login that is lost is `Unavailable`, never `KeyNotFound`.** Check 19
   sees it if that is what the switch of the author does.
 - **The messages, the greeting and the socket.** The checker calls the trait.
   `kmipkit-server check-plugin` plays it through the socket of a plugin, so
@@ -305,4 +328,4 @@ nobody has seen it fail:
 - only a backend that declares it answers `Destroyed::Scheduled` (5);
 - AES in CBC with an IV of 3 bytes is refused (6): the fake has no CBC;
 - long data that was half way when the backend went away goes on right, or is
-  `BadParameters` (18).
+  `BadParameters` (19).

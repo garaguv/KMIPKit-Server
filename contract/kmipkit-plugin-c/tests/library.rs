@@ -15,10 +15,10 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, CONTRACT, Call, Client, Config, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, DestroyKind, Destroyed, Direction, ErrorKind, Feature, Found, Health,
-    ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material,
-    ObjectId, Plugin, Sign, Signed, StateChange, Step, Storage, StreamRef, ToSign, Verified,
-    Verify, VerifyMac,
+    Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated,
+    ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
+    Listing, Mac, Maced, Material, ObjectId, Plugin, Sign, Signed, StateChange, Step, Storage,
+    StreamRef, ToSign, Verified, Verify, VerifyMac,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -173,13 +173,15 @@ fn what_the_backend_says_of_itself() {
         Call::ListKeys,
         Call::FindKey,
         Call::RefreshRef,
+        Call::Encapsulate,
+        Call::Decapsulate,
     ];
     assert_eq!(calls, every);
     let first = &can.supports[0];
     assert_eq!(first.class, Some(KeyClass::Symmetric));
     assert_eq!(first.algorithm, Some(CryptographicAlgorithm::Aes.into()));
     assert_eq!(first.lengths, [128, 256]);
-    let last = &can.supports[12];
+    let last = &can.supports[14];
     assert_eq!((last.class, last.algorithm), (None, None));
     assert!(last.lengths.is_empty());
     // The library itself, and then what it says.
@@ -351,6 +353,35 @@ fn the_calls_that_use_a_key_with_long_data() {
     request.mac = None;
     let done = backend.verify_mac(none, other, key, &request).unwrap();
     assert_eq!(done, Verified::more(more()));
+}
+
+#[test]
+fn the_calls_that_share_a_secret() {
+    let backend = open();
+    let two = Two::new();
+    let (all, none, key) = (&two.all(), &context(), &key());
+    let (every, no) = (&parameters(), &CryptographicParameters::new());
+    let usage = CryptographicUsageMask::SIGN | CryptographicUsageMask::VERIFY;
+    let created = |facts| Created::new(KeyRef(b"new".to_vec()), facts);
+    let secret = || CreateKey::new(id("all"), private(), usage, true);
+    let opaque = KeySpec::new(KeyClass::Opaque, None, 8);
+    let nothing = CryptographicUsageMask::default();
+    let other = || CreateKey::new(id("none"), opaque.clone(), nothing, false);
+
+    let request = Encapsulate::new(secret(), every, b"public");
+    let done = backend.encapsulate(all, &request).unwrap();
+    let expected = Encapsulated::new(created(facts_all()), b"DATA".to_vec());
+    assert_eq!(done, expected);
+    let done = backend.encapsulate(none, &Encapsulate::new(other(), no, b""));
+    let expected = Encapsulated::new(created(facts_none()), b"DATA".to_vec());
+    assert_eq!(done.unwrap(), expected);
+
+    let request = Decapsulate::new(secret(), every, b"data");
+    let done = backend.decapsulate(all, &id("all"), key, &request).unwrap();
+    assert_eq!(done, created(facts_all()));
+    let request = Decapsulate::new(other(), no, b"");
+    let done = backend.decapsulate(none, &id("none"), key, &request);
+    assert_eq!(done.unwrap(), created(facts_none()));
 }
 
 /// Two texts that C would read alike do not reach it, nor a number that would

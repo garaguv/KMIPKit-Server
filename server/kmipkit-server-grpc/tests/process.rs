@@ -14,9 +14,9 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     Backend, BackendError, CONTRACT, Call, Config, Context, ContractVersion, CreateKey, Crypt,
-    Direction, ErrorKind, Health, KeyClass, KeyFacts, KeyRef, KeySpec, LoadedLibrary, Mac,
-    ObjectId, Plugin, PluginInfo, RequestId, Sign, StateChange, Step, StreamRef, ToSign, Verify,
-    VerifyMac,
+    Decapsulate, Direction, Encapsulate, ErrorKind, Health, KeyClass, KeyFacts, KeyRef, KeySpec,
+    LoadedLibrary, Mac, ObjectId, Plugin, PluginInfo, RequestId, Sign, StateChange, Step,
+    StreamRef, ToSign, Verify, VerifyMac,
 };
 use kmipkit_plugin_check::{Options, Outcome, check, check_with};
 use kmipkit_plugin_fake::{FakePlugin, Fault as Fake};
@@ -525,10 +525,10 @@ fn a_reference_of_long_data_that_is_too_long_is_not_kept() {
     fails(began, ErrorKind::Unavailable, "too long");
 }
 
-/// Two keys in one call: nobody can say whether they were made. A signature
+/// A call that makes keys: nobody can say whether they were made. A signature
 /// makes nothing.
 #[test]
-fn a_connection_cut_in_a_key_pair_leaves_its_outcome_unknown() {
+fn a_connection_cut_while_a_key_is_made_leaves_its_outcome_unknown() {
     let place = Place::new();
     let served = place.serve(&Arc::new(FakePlugin::new()));
     let backend = place.open();
@@ -540,27 +540,40 @@ fn a_connection_cut_in_a_key_pair_leaves_its_outcome_unknown() {
     fails(created, ErrorKind::OutcomeUnknown, "");
     until_it_is_back(&*backend);
 
+    // The same of a secret that is shared.
     let parameters = CryptographicParameters::default();
+    let spec = KeySpec::new(KeyClass::SecretData, None, 2048);
+    let secret = CreateKey::new(id("secret"), spec, CryptographicUsageMask::DERIVE_KEY, true);
+    served.next("Encapsulate", Fault::Cuts);
+    let request = Encapsulate::new(secret.clone(), &parameters, b"key");
+    let made = backend.encapsulate(&ctx(), &request);
+    fails(made, ErrorKind::OutcomeUnknown, "");
+    until_it_is_back(&*backend);
+    served.next("Decapsulate", Fault::Cuts);
+    let request = Decapsulate::new(secret, &parameters, b"data");
+    let made = backend.decapsulate(&ctx(), &id("pair"), &KeyRef(vec![1]), &request);
+    fails(made, ErrorKind::OutcomeUnknown, "");
+    until_it_is_back(&*backend);
+
     let verify = Verify::new(b"key", &parameters, ToSign::Data(b"data"), b"signature");
     served.next("Verify", Fault::Cuts);
     let verified = backend.verify(&ctx(), &verify);
     fails(verified, ErrorKind::Unavailable, "");
 }
 
-/// A plugin written with contract 0.1: it says so, takes no other from the
-/// server, and declares none of the calls it has never heard of.
-struct Old(FakePlugin);
-
-const OLD: ContractVersion = ContractVersion { major: 0, minor: 1 };
+/// A plugin written with an older contract, 0.1 or 0.2: it says so, takes no
+/// other from the server, and declares none of the calls it has never heard
+/// of.
+struct Old(FakePlugin, ContractVersion);
 
 impl Plugin for Old {
     fn info(&self) -> PluginInfo {
         let mut info = self.0.info();
-        info.contract = vec![OLD];
+        info.contract = vec![self.1];
         info
     }
     fn open(&self, config: &Config) -> Result<Box<dyn Backend>, BackendError> {
-        assert_eq!(config.core, OLD);
+        assert_eq!(config.core, self.1);
         let mut config = config.clone();
         config.core = CONTRACT;
         self.0.open(&config)
@@ -568,19 +581,26 @@ impl Plugin for Old {
 }
 
 #[test]
-fn a_plugin_of_contract_0_1_works_and_is_asked_for_nothing_new() {
-    let new = [
+fn a_plugin_of_an_older_contract_works_and_is_asked_for_nothing_new() {
+    let of_0_3 = [Call::Encapsulate, Call::Decapsulate];
+    let of_0_2 = [
         Call::CreateKeyPair,
         Call::Sign,
         Call::Verify,
         Call::Mac,
         Call::VerifyMac,
     ];
+    old_plugin(1, &[&of_0_2[..], &of_0_3].concat());
+    old_plugin(2, &of_0_3);
+}
+
+fn old_plugin(minor: u16, new: &[Call]) {
+    let version = ContractVersion { major: 0, minor };
     let mut capabilities = FakePlugin::full_capabilities();
     capabilities
         .supports
         .retain(|support| !new.contains(&support.call));
-    let old = Old(FakePlugin::new().with_capabilities(capabilities));
+    let old = Old(FakePlugin::new().with_capabilities(capabilities), version);
     let place = Place::new();
     let served = Served::new(Arc::new(old), &place.socket()).unwrap();
     let backend = place.open();
@@ -588,18 +608,23 @@ fn a_plugin_of_contract_0_1_works_and_is_asked_for_nothing_new() {
     served.calls();
 
     let parameters = CryptographicParameters::default();
-    let verify = Verify::new(b"key", &parameters, ToSign::Data(b"data"), b"signature");
-    let verified = backend.verify(&ctx(), &verify);
-    fails(verified, ErrorKind::NotSupported, "does not declare");
-    let pair = backend.create_key_pair(&ctx(), &aes("pair"));
-    fails(pair, ErrorKind::NotSupported, "does not declare");
+    if new.contains(&Call::Verify) {
+        let verify = Verify::new(b"key", &parameters, ToSign::Data(b"data"), b"signature");
+        let verified = backend.verify(&ctx(), &verify);
+        fails(verified, ErrorKind::NotSupported, "does not declare");
+        let pair = backend.create_key_pair(&ctx(), &aes("pair"));
+        fails(pair, ErrorKind::NotSupported, "does not declare");
+    }
+    let request = Encapsulate::new(aes("secret"), &parameters, b"key");
+    let made = backend.encapsulate(&ctx(), &request);
+    fails(made, ErrorKind::NotSupported, "does not declare");
     // The plugin process did not hear of it.
     assert_eq!(served.calls(), Vec::<String>::new());
 
     // The same after a new connection: the version is agreed again.
     drop(served);
     let old = FakePlugin::new().with_capabilities(backend.capabilities());
-    let _served = Served::new(Arc::new(Old(old)), &place.socket()).unwrap();
+    let _served = Served::new(Arc::new(Old(old, version)), &place.socket()).unwrap();
     until_it_is_back(&*backend);
 }
 

@@ -85,6 +85,8 @@ replies! {
     VerifyReply: &[];
     MacReply: &[];
     VerifyMacReply: &[];
+    EncapsulateReply: &[one(2, &[one(1, &[one(2, FACTS)])])];
+    DecapsulateReply: CREATED;
     RandomReply: &[];
     ListKeysReply: FOUND;
     FindKeyReply: FOUND;

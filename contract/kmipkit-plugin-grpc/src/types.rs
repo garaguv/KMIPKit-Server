@@ -9,16 +9,16 @@ use kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use kmipkit_plugin::kmipkit::ttlv;
 use kmipkit_plugin::{
     AttributeChange, BackendError, Call, Capabilities, Client, Config, Context, ContractVersion,
-    CreateKey, Created, Crypt, Crypted, Cursor, DestroyKind, Destroyed, Direction, ErrorKind,
-    Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
-    LoadedLibrary, Mac, Maced, Material, MaterialForm, ObjectId, PluginInfo, RequestId, Sign,
-    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac,
-    kmipkit,
+    CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction,
+    Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts,
+    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, ObjectId,
+    PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign,
+    Verified, Verify, VerifyMac, kmipkit,
 };
 
 use crate::{
-    OwnedContext, OwnedCrypt, OwnedMac, OwnedSign, OwnedToSign, OwnedVerify, OwnedVerifyMac,
-    WireError, proto,
+    OwnedContext, OwnedCrypt, OwnedDecapsulate, OwnedEncapsulate, OwnedMac, OwnedSign, OwnedToSign,
+    OwnedVerify, OwnedVerifyMac, WireError, proto,
 };
 
 type Result<T> = std::result::Result<T, WireError>;
@@ -107,7 +107,7 @@ numbered! {
     DestroyKind { Immediate Scheduled }
     Call {
         CreateKey ImportKey ExportKey Crypt Random ListKeys FindKey RefreshRef CreateKeyPair Sign
-        Verify Mac VerifyMac
+        Verify Mac VerifyMac Encapsulate Decapsulate
     }
 }
 
@@ -977,6 +977,56 @@ pub(crate) fn read_verify_mac(message: Option<proto::VerifyMac>) -> Result<Owned
         parameters: read(message.parameters, "VerifyMac.parameters")?,
         data: read(message.data, "VerifyMac.data")?,
         mac: inside(message.mac),
+    })
+}
+
+pub(crate) fn write_encapsulate(req: &Encapsulate<'_>) -> Result<proto::Encapsulate> {
+    Ok(proto::Encapsulate {
+        secret: Some(req.secret.clone().write()?),
+        parameters: Some(req.parameters.clone().write()?),
+        public_key: Some(req.public_key.to_vec()),
+    })
+}
+
+pub(crate) fn read_encapsulate(message: Option<proto::Encapsulate>) -> Result<OwnedEncapsulate> {
+    let message = need(message, "encapsulate")?;
+    Ok(OwnedEncapsulate {
+        secret: read(message.secret, "Encapsulate.secret")?,
+        parameters: read(message.parameters, "Encapsulate.parameters")?,
+        public_key: need(message.public_key, "Encapsulate.public_key")?,
+    })
+}
+
+impl Carried for Encapsulated {
+    type Message = proto::Encapsulated;
+    fn write(self) -> Result<proto::Encapsulated> {
+        Ok(proto::Encapsulated {
+            secret: Some(self.secret.write()?),
+            data: Some(self.data),
+        })
+    }
+    fn read(message: proto::Encapsulated) -> Result<Self> {
+        Ok(Encapsulated::new(
+            read(message.secret, "Encapsulated.secret")?,
+            need(message.data, "Encapsulated.data")?,
+        ))
+    }
+}
+
+pub(crate) fn write_decapsulate(req: &Decapsulate<'_>) -> Result<proto::Decapsulate> {
+    Ok(proto::Decapsulate {
+        secret: Some(req.secret.clone().write()?),
+        parameters: Some(req.parameters.clone().write()?),
+        data: Some(req.data.to_vec()),
+    })
+}
+
+pub(crate) fn read_decapsulate(message: Option<proto::Decapsulate>) -> Result<OwnedDecapsulate> {
+    let message = need(message, "decapsulate")?;
+    Ok(OwnedDecapsulate {
+        secret: read(message.secret, "Decapsulate.secret")?,
+        parameters: read(message.parameters, "Decapsulate.parameters")?,
+        data: need(message.data, "Decapsulate.data")?,
     })
 }
 

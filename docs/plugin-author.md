@@ -67,7 +67,7 @@ serde_json = "1"
 kmipkit-plugin-check = { git = "https://github.com/garaguv/KMIPKit-Server" }
 ```
 
-`Cargo.lock` keeps the commit you began with. The contract is version 0.2,
+`Cargo.lock` keeps the commit you began with. The contract is version 0.3,
 and while it begins with 0 a new version may ask for changes in a plugin.
 
 Then put the example in the place of `src/main.rs`, and follow the page with
@@ -138,8 +138,8 @@ time the backend is opened.
 
 Four are required: `capabilities`, `health`, `describe_key` and
 `destroy_key`. The example has four more: `create_key`, `export_key`,
-`find_key` and `random`. It does not encrypt, make key pairs, sign nor make
-MACs, does not declare it, and so the server never asks for it. Those calls
+`find_key` and `random`. It does not encrypt, make key pairs, sign, make
+MACs nor share secrets, does not declare it, and so the server never asks for it. Those calls
 are yours to add, with the cryptography of your backend:
 [`contract.md`](contract.md) has the rules of each, and
 [`kmipkit-plugin-fake`](../contract/kmipkit-plugin-fake/src/lib.rs) has them
@@ -221,11 +221,11 @@ It starts your program where you are, plays the checks over its
 socket, stops it and ends with 0 if none failed. The report ends with:
 
 ```
-9 passed, 0 failed, 5 not declared, 5 not tried
+9 passed, 0 failed, 6 not declared, 5 not tried
 ```
 
 A check is not declared when the backend does not say it does what the
-check is about: the example does not encrypt, sign nor make MACs, keeps no
+check is about: the example does not encrypt, sign, make MACs nor share secrets, keeps no
 states and does not list its keys. It is not tried when the backend says so
 and the checker does not know how to try it, or was not asked to: the last
 five are the

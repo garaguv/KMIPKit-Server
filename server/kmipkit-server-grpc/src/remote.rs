@@ -40,9 +40,9 @@ use std::time::{Duration, Instant};
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Config, Context, CreateKey, Created,
-    Crypt, Crypted, Cursor, Destroyed, ErrorKind, Found, Health, ImportKey, KeyFacts, KeyPage,
-    KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Step, StreamRef, Verified,
-    Verify, VerifyMac,
+    Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found,
+    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
+    StateChange, Step, StreamRef, Verified, Verify, VerifyMac,
 };
 use kmipkit_plugin_grpc::{Reply, WireError, largest_message, proto};
 use prost::Message;
@@ -101,6 +101,8 @@ const SIGN: Rpc = rpc!("Sign", false, false);
 const VERIFY: Rpc = rpc!("Verify", false, false);
 const MAC: Rpc = rpc!("Mac", false, false);
 const VERIFY_MAC: Rpc = rpc!("VerifyMac", false, false);
+const ENCAPSULATE: Rpc = rpc!("Encapsulate", true, false);
+const DECAPSULATE: Rpc = rpc!("Decapsulate", true, false);
 const RANDOM: Rpc = rpc!("Random", false, true);
 const LIST_KEYS: Rpc = rpc!("ListKeys", false, false);
 const FIND_KEY: Rpc = rpc!("FindKey", false, false);
@@ -732,6 +734,24 @@ impl Backend for Remote {
         req: &VerifyMac<'_>,
     ) -> Result<Verified, BackendError> {
         ask_piece!(self.VERIFY_MAC(ctx, id, key; req) VerifyMacRequest VerifyMacReply)
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        ask!(self.ENCAPSULATE(ctx, req) EncapsulateRequest EncapsulateReply)
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        ask!(self.DECAPSULATE(ctx, id, key, req) DecapsulateRequest DecapsulateReply)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

@@ -10,8 +10,9 @@ use crate::backend::Backend;
 use crate::error::{BackendError, ErrorKind};
 use crate::types::{
     AttributeChange, Call, Capabilities, Context, CreateKey, Created, Crypt, Crypted, Cursor,
-    Destroyed, Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
-    Sign, Signed, StateChange, Step, StreamRef, ToSign, Verified, Verify, VerifyMac,
+    Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey, KeyFacts, KeyPage,
+    KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Step, StreamRef, ToSign,
+    Verified, Verify, VerifyMac,
 };
 
 /// Wraps a backend, and enforces the rules that do not depend on the
@@ -30,8 +31,9 @@ use crate::types::{
 /// - **A request larger than [`Capabilities::max_message_bytes`]** answers
 ///   [`NoSpace`](ErrorKind::NoSpace). The size of a message is the bytes of
 ///   its data: the material of a key; the data, IV, additional data and
-///   tag of a [`Crypt`]; or the public key, the data, and the signature or
-///   the MAC of the calls that sign and verify.
+///   tag of a [`Crypt`]; the public key, the data, and the signature or
+///   the MAC of the calls that sign and verify; or the public key and the
+///   data of an encapsulation.
 /// - **An IV that AES cannot have in its mode** answers
 ///   [`BadParameters`](ErrorKind::BadParameters): in CBC, CFB and OFB the
 ///   IV is one block, 16 bytes. The rule holds when the parameters name
@@ -46,6 +48,10 @@ use crate::types::{
 /// step asks for: the last piece has the signature, the MAC or whether it is
 /// valid, and any other has the reference to go on. And so are random bytes
 /// that are not as many as were asked for.
+///
+/// **An encapsulation with no data, or with more than fits, is
+/// [`OutcomeUnknown`](ErrorKind::OutcomeUnknown)**: the secret was made, and
+/// any other error would say that nothing was.
 ///
 /// Two answers to a question about keys are turned into
 /// [`Unavailable`](ErrorKind::Unavailable), because they say nothing of what
@@ -364,6 +370,37 @@ impl Backend for Checked {
         Ok(verified)
     }
 
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.declared(ctx, Call::Encapsulate, "encapsulate")?;
+        self.fits(req.public_key.len(), ErrorKind::NoSpace, "the request")?;
+        let encapsulated = self.backend.encapsulate(ctx, req)?;
+        // The secret is there by now: not `Internal`, which promises that
+        // nothing changed.
+        let bytes = encapsulated.data.len();
+        self.fits(bytes, ErrorKind::OutcomeUnknown, "the answer")?;
+        if bytes == 0 {
+            let why = "encapsulate gave a secret and no data for the other party";
+            return Err(BackendError::new(ErrorKind::OutcomeUnknown, why));
+        }
+        Ok(encapsulated)
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.declared(ctx, Call::Decapsulate, "decapsulate")?;
+        self.fits(req.data.len(), ErrorKind::NoSpace, "the request")?;
+        self.backend.decapsulate(ctx, id, key, req)
+    }
+
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         self.declared(ctx, Call::Random, "random")?;
         // The answer is as large as what is asked.
@@ -574,6 +611,25 @@ mod tests {
         ) -> Result<Verified, BackendError> {
             self.piece(&req.step, Verified::new(true), Verified::more)
         }
+        fn encapsulate(
+            &self,
+            _: &Context<'_>,
+            _: &Encapsulate<'_>,
+        ) -> Result<Encapsulated, BackendError> {
+            let secret = Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true));
+            self.called(Encapsulated::new(secret, vec![0; self.answer]))
+        }
+
+        fn decapsulate(
+            &self,
+            _: &Context<'_>,
+            _: &ObjectId,
+            _: &KeyRef,
+            _: &Decapsulate<'_>,
+        ) -> Result<Created, BackendError> {
+            self.called(Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true)))
+        }
+
         fn random(&self, _: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
             let more = usize::from(self.backwards);
             self.called(Secret::new(vec![0; bytes as usize + more]))
@@ -601,7 +657,7 @@ mod tests {
     }
 
     const LIMIT: u32 = 64;
-    const CALLS: [Call; 13] = [
+    const CALLS: [Call; 15] = [
         Call::CreateKey,
         Call::ImportKey,
         Call::ExportKey,
@@ -615,6 +671,8 @@ mod tests {
         Call::Verify,
         Call::Mac,
         Call::VerifyMac,
+        Call::Encapsulate,
+        Call::Decapsulate,
     ];
 
     fn nothing_declared() -> Capabilities {
@@ -719,6 +777,22 @@ mod tests {
                     &VerifyMac::new(&parameters, b"data", b"mac"),
                 )),
             ),
+            (
+                "encapsulate",
+                kind(
+                    backend
+                        .encapsulate(ctx, &Encapsulate::new(create.clone(), &parameters, b"key")),
+                ),
+            ),
+            (
+                "decapsulate",
+                kind(backend.decapsulate(
+                    ctx,
+                    &id,
+                    &key,
+                    &Decapsulate::new(create, &parameters, b"data"),
+                )),
+            ),
             ("random", kind(backend.random(ctx, 8))),
             ("list_keys", kind(backend.list_keys(ctx, None, 10))),
             ("find_key", kind(backend.find_key(ctx, &id))),
@@ -733,7 +807,7 @@ mod tests {
         for (call, error) in call_all(backend.as_ref(), &context(&known)) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 17);
+        assert_eq!(calls.load(Ordering::Relaxed), 19);
         assert_eq!(backend.health(Instant::now()), Health::Ok);
         assert_eq!(backend.capabilities(), everything_declared());
     }
@@ -897,6 +971,13 @@ mod tests {
         let mac = Mac::new(&parameters, &data);
         let error = backend.mac(&ctx, &id, &key, &mac).unwrap_err();
         assert_eq!(error.kind, ErrorKind::NoSpace);
+        let secret = CreateKey::new(id.clone(), spec(), CryptographicUsageMask::default(), true);
+        let to_peer = Encapsulate::new(secret.clone(), &parameters, &data);
+        let error = backend.encapsulate(&ctx, &to_peer).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::NoSpace);
+        let of_peer = Decapsulate::new(secret, &parameters, &data);
+        let error = backend.decapsulate(&ctx, &id, &key, &of_peer);
+        assert_eq!(error.unwrap_err().kind, ErrorKind::NoSpace);
 
         assert_eq!(calls.load(Ordering::Relaxed), 5);
     }
@@ -945,6 +1026,25 @@ mod tests {
         let mac = Mac::new(&parameters, b"data");
         let error = backend.mac(&ctx, &id, &key, &mac).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Internal);
+    }
+
+    /// The secret of such an answer is in the backend, and the error does not
+    /// deny it.
+    #[test]
+    fn an_encapsulation_whose_data_is_no_use_is_an_outcome_nobody_knows() {
+        let parameters = CryptographicParameters::new();
+        for (bytes, expected) in [
+            (0, Some(ErrorKind::OutcomeUnknown)),
+            (LIMIT as usize, None),
+            (LIMIT as usize + 1, Some(ErrorKind::OutcomeUnknown)),
+        ] {
+            let (backend, _) = wrap(everything_declared(), bytes);
+            let id = ObjectId("id".to_owned());
+            let secret = CreateKey::new(id, spec(), CryptographicUsageMask::default(), true);
+            let request = Encapsulate::new(secret, &parameters, b"key");
+            let error = backend.encapsulate(&context(&[]), &request).err();
+            assert_eq!(error.map(|error| error.kind), expected, "{bytes}");
+        }
     }
 
     /// Each call that takes long data, with this step. What is verified goes
@@ -1055,6 +1155,6 @@ mod tests {
         for (call, error) in call_all(twice.as_ref(), &context(&[])) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 17);
+        assert_eq!(calls.load(Ordering::Relaxed), 19);
     }
 }
