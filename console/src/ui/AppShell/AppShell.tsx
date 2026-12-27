@@ -25,7 +25,7 @@ export interface AppShellProps {
   items: readonly NavItem[];
   /** How the server is, always in sight in the bar. */
   status?: ReactNode;
-  /** Who is here, and how to leave. On a phone it is with the navigation, and so are the language and the theme. */
+  /** Who is here, and how to leave. In a narrow window it is in the menu, and so are the language and the theme. */
   account?: ReactNode;
   /** Under the navigation: the version. */
   foot?: ReactNode;

@@ -157,8 +157,19 @@
   padding: var(--space-small);
 }
 
-/* A narrow window: the navigation has its icons, and a screen reader and the mouse still say the names. */
+/*
+ * A narrow window: the navigation has its icons, and a screen reader and the mouse still say the names. Who is
+ * here, the language and the theme do not fit in the bar, and are in the menu with the whole navigation.
+ */
 @media (width < 960px) {
+  .menu {
+    display: block;
+  }
+
+  .end {
+    display: none;
+  }
+
   .shell {
     grid-template-columns: var(--size-nav-narrow) minmax(0, 1fr);
   }
@@ -179,19 +190,14 @@
   }
 }
 
-/* A phone: the navigation, who is here, the language and the theme are in the menu. */
+/* A phone: the navigation is in the menu alone. */
 @media (width < 600px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .side,
-  .end {
+  .side {
     display: none;
-  }
-
-  .menu {
-    display: block;
   }
 
   .bar {

@@ -76,11 +76,13 @@ test("the focus goes to the heading when the route changes, and not when the pag
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });
 
-test("the menu of a phone has the navigation and who is here, and closes when a screen is chosen", async () => {
+test("the menu has the navigation, who is here and the two choices, and closes when a screen is chosen", async () => {
   render(<Sample />);
   await userEvent.click(screen.getByRole("button", { name: "Menu" }));
   const drawer = screen.getByRole("dialog", { name: "Menu" });
   expect(drawer).toHaveTextContent("ana");
+  expect(within(drawer).getByRole("combobox", { name: "Language" })).toBeInTheDocument();
+  expect(within(drawer).getByRole("combobox", { name: "Theme" })).toBeInTheDocument();
   await userEvent.click(within(drawer).getByRole("link", { name: "Objects" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(where()).toBe("/objects");
