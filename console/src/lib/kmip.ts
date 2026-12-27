@@ -210,8 +210,13 @@ export function kmipRequest(kmip: KmipTables, operation: string, values: KmipVal
 
 // --- To read --------------------------------------------------------------------
 
-const childOf = (item: KmipItem | undefined, tag: string) =>
-  Array.isArray(item?.value) ? item.value.find((child) => child.tag === tag) : undefined;
+/** The first item with a tag inside of another, or inside of one that is inside, and so on. */
+export const kmipChild = (item: KmipItem | undefined, ...path: string[]): KmipItem | undefined =>
+  path.reduce(
+    (there, tag) =>
+      Array.isArray(there?.value) ? there.value.find((child) => child.tag === tag) : undefined,
+    item,
+  );
 
 const textOf = (item: KmipItem | undefined) =>
   typeof item?.value === "string" ? item.value : undefined;
@@ -228,14 +233,14 @@ export interface KmipReply {
 
 /** Reads the answer to a message of one operation. `undefined` if it is not one. */
 export function kmipReply(message: KmipItem): KmipReply | undefined {
-  const item = childOf(message, "BatchItem");
-  const status = textOf(childOf(item, "ResultStatus"));
+  const item = kmipChild(message, "BatchItem");
+  const status = textOf(kmipChild(item, "ResultStatus"));
   if (status === undefined) return undefined;
-  const payload = childOf(item, "ResponsePayload")?.value;
+  const payload = kmipChild(item, "ResponsePayload")?.value;
   return {
     status,
-    reason: textOf(childOf(item, "ResultReason")),
-    message: textOf(childOf(item, "ResultMessage")) as Sentence | undefined,
+    reason: textOf(kmipChild(item, "ResultReason")),
+    message: textOf(kmipChild(item, "ResultMessage")) as Sentence | undefined,
     payload: Array.isArray(payload) ? payload : [],
   };
 }
@@ -285,6 +290,19 @@ export const kmipPayload = (kmip: KmipTables, operation: string, payload: readon
 /** The attributes of an object as plain values: those of `getObject`, which gives them as items. */
 export const kmipAttributes = (kmip: KmipTables, attributes: readonly KmipItem[]) =>
   kmipValues(kmip, fieldsOf(kmip, { type: "Structure", of: "@attributes" }), attributes);
+
+/** A value in one line, to be read by a person: the names of a mask, or the fields of a structure, one after another. */
+export function kmipText(value: KmipValue | undefined): string {
+  if (value === undefined) return "";
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value !== "object") return String(value);
+  if (isTyped(value)) return kmipText(value.value);
+  if (isFields(value))
+    return Object.entries(value)
+      .map(([tag, inside]) => `${tag}: ${kmipText(inside)}`)
+      .join(", ");
+  return value.map(kmipText).join(", ");
+}
 
 /** The tags that may have a secret, which the page neither draws nor keeps. */
 export const kmipSecrets = (kmip: KmipTables): ReadonlySet<string> =>

@@ -885,3 +885,6 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
   gives it yet**, and its screens are empty: they come next.
+- What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
+  each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
+  contract and its examples are checked in every change.

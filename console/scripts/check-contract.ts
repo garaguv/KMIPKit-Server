@@ -8,6 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
 import type { components } from "../src/api/schema.ts";
+import { kmipChild } from "../src/lib/kmip.ts";
 import {
   api,
   callsOf,
@@ -454,11 +455,9 @@ function attributeFits(item: Item, kmip: Kmip, at: string, refuse: Refuse) {
 }
 
 function answerFits(message: Item, kmip: Kmip, refuse: Refuse) {
-  const child = (item: Item | undefined, tag: string) =>
-    Array.isArray(item?.value) ? item.value.find((it) => it.tag === tag) : undefined;
-  const batchItem = child(message, "BatchItem");
-  const name = child(batchItem, "Operation")?.value;
-  const payload = child(batchItem, "ResponsePayload")?.value;
+  const batchItem = kmipChild(message, "BatchItem");
+  const name = kmipChild(batchItem, "Operation")?.value;
+  const payload = kmipChild(batchItem, "ResponsePayload")?.value;
   const operation = kmip.operations.find((it) => it.name === name);
   if (operation === undefined || !Array.isArray(payload)) refuse("kmip.POST: nothing can read it");
   else fieldsFit(payload, operation.response, kmip, "kmip.POST", refuse);

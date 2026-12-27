@@ -4,22 +4,17 @@ import { example, oasis, refusedKmip } from "#test";
 
 import {
   kmipAttributes,
+  kmipChild,
   type KmipItem,
   kmipPayload,
   kmipReply,
   kmipRequest,
   kmipSecrets,
+  kmipText,
   type KmipValues,
 } from "./kmip";
 
 const kmip = example("describeKmip");
-
-const child = (item: KmipItem | undefined, ...path: string[]): KmipItem | undefined =>
-  path.reduce<KmipItem | undefined>(
-    (there, tag) =>
-      Array.isArray(there?.value) ? there.value.find((it) => it.tag === tag) : undefined,
-    item,
-  );
 
 /** The message without what the page does not send: the header has the version alone. */
 const bare = (message: KmipItem | undefined): KmipItem => ({
@@ -27,9 +22,9 @@ const bare = (message: KmipItem | undefined): KmipItem => ({
   value: [
     {
       tag: "RequestHeader",
-      value: [child(message, "RequestHeader", "ProtocolVersion") ?? { tag: "", value: "" }],
+      value: [kmipChild(message, "RequestHeader", "ProtocolVersion") ?? { tag: "", value: "" }],
     },
-    child(message, "BatchItem") ?? { tag: "", value: "" },
+    kmipChild(message, "BatchItem") ?? { tag: "", value: "" },
   ],
 });
 
@@ -164,8 +159,8 @@ test("what is read is written again as it was", () => {
     operations: kmip.operations.map((it) => ({ ...it, response: it.request })),
   };
   for (const message of requests) {
-    const operation = child(message, "BatchItem", "Operation")?.value as string;
-    const payload = child(message, "BatchItem", "RequestPayload")?.value as KmipItem[];
+    const operation = kmipChild(message, "BatchItem", "Operation")?.value as string;
+    const payload = kmipChild(message, "BatchItem", "RequestPayload")?.value as KmipItem[];
     const values = kmipPayload(both, operation, payload);
     expect(sorted(kmipRequest(kmip, operation, values))).toEqual(sorted(bare(message)));
   }
@@ -197,7 +192,8 @@ test("each value goes with its type", () => {
       ObjectType: "SymmetricKey",
       Attributes: { [tag]: value },
     });
-    const { value: attributes } = child(message, "BatchItem", "RequestPayload", "Attributes") ?? {};
+    const { value: attributes } =
+      kmipChild(message, "BatchItem", "RequestPayload", "Attributes") ?? {};
     return (attributes as KmipItem[]).map(({ type, value: written }) => [type, written]);
   };
   expect(attribute("CryptographicUsageMask", [])).toEqual([["Integer", 0]]);
@@ -234,7 +230,7 @@ test("a number that JSON does not hold goes in hexadecimal, with its sign", () =
       ObjectType: "SymmetricKey",
       Attributes: { UsageLimits: { UsageLimitsTotal, UsageLimitsUnit: "Byte" } },
     });
-    return child(
+    return kmipChild(
       message,
       "BatchItem",
       "RequestPayload",
@@ -260,7 +256,7 @@ test("a key in its parts is of the structure that has them", () => {
         KeyBlock: { KeyFormatType: "TransparentECPublicKey", KeyValue: { KeyMaterial } },
       },
     });
-    return child(message, "BatchItem", "RequestPayload", "PublicKey", "KeyBlock", "KeyValue");
+    return kmipChild(message, "BatchItem", "RequestPayload", "PublicKey", "KeyBlock", "KeyValue");
   };
   expect(material({ QString: "04ab", RecommendedCurve: "P_256" })?.value).toEqual([
     {
@@ -275,7 +271,7 @@ test("a key in its parts is of the structure that has them", () => {
 
 test("the header is that of each version", () => {
   const header = (version: string) =>
-    child(kmipRequest({ ...kmip, version }, "Destroy", {}), "RequestHeader")?.value;
+    kmipChild(kmipRequest({ ...kmip, version }, "Destroy", {}), "RequestHeader")?.value;
   // KMIP 2.1, 9.5: Batch Count is required. KMIP 3.0 has none.
   expect(header("2.1")).toHaveLength(2);
   expect(header("2.1")).toContainEqual({ tag: "BatchCount", type: "Integer", value: 1 });
@@ -306,4 +302,22 @@ test("the tags that may have a secret are known", () => {
   const secrets = kmipSecrets(kmip);
   expect([...secrets]).toEqual(expect.arrayContaining(["KeyMaterial", "Data", "Seed", "D"]));
   expect(secrets.has("UniqueIdentifier")).toBe(false);
+});
+
+test("a value is written in a line", () => {
+  const { attributes } = example("getObject");
+  const { CryptographicUsageMask, Name, Attribute, SignCounter, Sensitive, Comment } =
+    kmipAttributes(kmip, attributes);
+  expect(
+    [CryptographicUsageMask, Name, Attribute, SignCounter, Sensitive, Comment].map(kmipText),
+  ).toEqual([
+    "Sign",
+    "invoices 2026",
+    "VendorIdentification: example, AttributeName: department, AttributeValue: billing",
+    "5120",
+    "true",
+    "",
+  ]);
+  expect(kmipText(["Sign", { type: "NameReference", value: "a" }])).toBe("Sign, a");
+  expect(kmipText(new Date(0))).toBe("1970-01-01T00:00:00.000Z");
 });

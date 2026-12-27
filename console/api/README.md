@@ -10,7 +10,7 @@ here**: a change of the API begins in this folder. The reasons are in
 | [`openapi.yaml`](openapi.yaml) | The contract, in OpenAPI 3.1. Its head has what holds for every call: errors, pages, times, secrets |
 | `examples/v1/` | The answer of each call that goes well, at the path of the call |
 | `examples/problems/` | Some errors, each by its `code` |
-| `examples/kmip/` | Other answers of `sendKmip`, for the tests: a *Get* that is refused |
+| `examples/kmip/` | Other answers of `sendKmip`: a *Get* that is refused, and one for each operation that needs its own, by its name |
 
 The examples were made once by a script that is not here, and are edited by hand from now on.
 `v1/configuration/description.GET.json` is more than an example: it is the text of
@@ -25,16 +25,20 @@ an `enum`), and what is a `Sentence` is not translated. The head of `openapi.yam
 
 ## The mock
 
-For development and tests, `vite` answers `/api/v1/…` with these files.
+For development, `vite` answers `/api/v1/…` with these files ([`scripts/mock.ts`](../scripts/mock.ts)), and the tests take
+them from here too.
 
-- `GET /api/v1/objects/6f0c…` is `v1/objects/_id.GET.json`: a segment that begins with `_` takes any value. The query is
+- `GET /api/v1/objects/6f0c…` is `v1/objects/_id.GET.json`: `_id` stands for the `{id}` of the path. The query is
   not looked at, so every list has one page.
-- The status is 200, but for `POST` of `audit/verification`, `comparison/run` and `adoption`, which is 202. A problem has
-  the `status` it says, and `application/problem+json`.
-- `POST /api/v1/kmip` is answered `v1/kmip.POST.json`, whatever the message says: the answer of a *Create*.
+- The status is that of the contract. A problem that has no file is made of the table of the codes.
+- `POST /api/v1/kmip` is answered `kmip/<Operation>.json` if there is one, and if not `v1/kmip.POST.json`, the answer of a
+  *Create*, whatever the message says.
+- What takes long is under way for 20 seconds since it is asked for, and the status says so.
 - **It keeps in memory whether somebody has signed in, and starts with nobody.** Until then every call is
-  `problems/not_signed_in.json`. `POST /api/v1/session` with any user and password signs in, and answers
-  `v1/session.POST.json`. `DELETE /api/v1/session` signs out: 204, with no body and no file.
+  `problems/not_signed_in.json`. `POST /api/v1/session` with any user and password signs in, but for three
+  users, and answers with that name. `DELETE /api/v1/session` signs out: 204, with no body and no file.
+
+How each state of a screen is seen is in [the page of the console](../README.md#run-it).
 
 ## How it is checked
 
