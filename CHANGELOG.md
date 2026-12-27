@@ -836,13 +836,26 @@ released yet.
   ([`docs/crypt.md`](docs/crypt.md#a-secret-to-share)). Two new permissions,
   `Encapsulate` and `Decapsulate`.
   - The software plugin has both, and the KMIP bridge if the other server speaks
-    KMIP 3.0 and has them. The PKCS#11 plugin does not. **There is no ML-KEM yet**: the
-    contract has room for it, and no plugin and no key of this server do.
+    KMIP 3.0 and has them. The PKCS#11 plugin does not.
   - For whoever writes a plugin: `encapsulate` and `decapsulate` in the contract, its
     messages and its header in C. Nothing of 0.2 changes. A plugin process of 0.1
     or 0.2 and a library built with the header of 0.2 work as they were.
   - The checker has twenty checks. The new one is number 14, and those after it have
     one number more.
+- **ML-KEM, the standard FIPS 203 of NIST** (decision 0082): ML-KEM-512, ML-KEM-768 and
+  ML-KEM-1024, in KMIP 3.0. *Create Key Pair*, *Register*, *Get* and *Export* in *PKCS#8*,
+  *Seed Private Key*, *X.509* and *Raw*, and *Encapsulate* and *Decapsulate*.
+  - **A wrong secret looks like a good one**: ML-KEM never says that the *Data* is wrong.
+    Read [the warning](docs/crypt.md#a-secret-to-share) before you use it.
+  - It needs OpenSSL 3.5 or later. With an older one the server says so, and the rest works.
+  - The software plugin has it, and the KMIP bridge if the other server speaks KMIP 3.0
+    and shares secrets. The bridge was tried with this server alone. The PKCS#11 plugin
+    has none yet.
+  - A client of KMIP 2.0 or 2.1 sees such a key without its algorithm, which has no name there.
+  - For whoever writes a plugin: check 14 tries it with examples of NIST, if the
+    plugin declares it.
+- **An algorithm that the version of a request does not define is refused**, *Invalid
+  Attribute Value*, in *Create Key Pair*, *Register* and *Import*. Its number was taken before.
 - **A plugin refuses a parameter that would change a signature or a MAC and that it does
   not apply**, such as a *Context String*, with `UnsupportedParameters`. The contract said
   that it was ignored. The checker asks for it in checks 12 and 13. `ToSign` is

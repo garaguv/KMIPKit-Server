@@ -133,8 +133,8 @@ An object is kept in two parts
 
 ### The formats of a key
 
-The server reads an RSA key, a DSA key and a key on the curves P-256, P-384
-and P-521, private or public, and gives it in any format of its algorithm
+The server reads an RSA key, a DSA key, a key on the curves P-256, P-384
+and P-521 and, with OpenSSL 3.5 or later, one of ML-KEM, private or public, and gives it in any format of its algorithm
 ([decision 0025](decisions/0025-the-formats-of-a-key.md)). OpenSSL reads
 it and writes it: the server parses no key by hand. The first format of
 each row is the default one of KMIP for that key (section 4.26, table
@@ -148,6 +148,8 @@ each row is the default one of KMIP for that key (section 4.26, table
 | DSA public | *Transparent DSA Public Key*, *X.509* | The same | The same |
 | EC private | *Transparent EC Private Key*, *PKCS#8* | Its PKCS#8, in the backend | As of RSA. The public point is computed, and is not in the transparent format |
 | EC public | *Transparent EC Public Key*, *X.509* | As it came, in the catalogue | As of RSA. A compressed point is given whole in another format than the one it came in |
+| ML-KEM private | *PKCS#8* (RFC 9935), *Seed Private Key* | Its PKCS#8, in the backend | As of a *PKCS#8*. It has the seed if the seed came, and the key always: one that came as its seed alone is given with both |
+| ML-KEM public | *X.509*, *Raw* | As it came, in the catalogue | As of RSA |
 | Symmetric | *Raw*, *Transparent Symmetric Key* | Its bytes, in the backend | Nothing: both are the same bytes |
 | Any other public key (EC on another curve, DH, an *X.509* of another algorithm) | The format it came in, and no other | As it came, in the catalogue | Nothing |
 
@@ -177,6 +179,21 @@ each row is the default one of KMIP for that key (section 4.26, table
   object says `EC`. The *Key Block* of a public key given in the format it
   came in still says what it said. A key on another curve is not read, and
   keeps the name it came with.
+- **KMIP says no default format for ML-KEM**, and its table has no row for it. Here they
+  are the first of each row, which say the algorithm themselves
+  ([decision 0082](decisions/0082-ml-kem.md)).
+- **Each half of an ML-KEM pair has its own length**, in the bits of that key as FIPS
+  203 writes it: 13056, 19200 or 25344 the private one, and 6400, 9472 or 12544 the
+  public one. The number in the name of the algorithm is no length.
+- **A *Seed Private Key* whose seed does not give its key** is *Invalid Field*, as is a
+  private key of ML-KEM whose parts do not agree, or a public one with a number out of
+  range (FIPS 203, section 7.2).
+- **KMIP 2.0 and 2.1 have no name for ML-KEM.** A client of theirs finds such a key by
+  its *Object Type*, its *Name* or its length, and not by any algorithm. Its attributes
+  come without the *Cryptographic Algorithm*. *Get* and *Export* give it in *PKCS#8* or
+  *X.509*, whose bytes say what it is, with no algorithm and no length in the *Key
+  Block*. Any other format is *Key Format Type Not Supported*, and the message says
+  why. They can neither make one nor register it.
 - **A size the server takes**: an RSA key of 512 to 8192 bits and a DSA
   key of 512 to 3072. A key in DER has at most 6 KiB, and a number 1032
   bytes. A larger one is *Invalid Field*, before it is read: checking a
@@ -188,7 +205,7 @@ each row is the default one of KMIP for that key (section 4.26, table
   missing: they are computed.
 - **What this server does not register** is answered *Feature Not
   Supported*: a private key of another algorithm or curve (DH, Ed25519,
-  secp256k1, the algorithms of KMIP 3.0), a format of another kind of key, *PKCS#12*. *Register*
+  secp256k1, ML-DSA, SLH-DSA), a format of another kind of key, *PKCS#12*. *Register*
   has no *Key Format Type Not Supported* among its errors (section
   6.1.43.1): that one is of a *Get*.
 - **The two halves of a pair are not matched.** A *Link* from a private
@@ -238,7 +255,7 @@ attribute".
 | Compromise Occurrence Date | 4.11 | Server | One | The one of the *Revoke*, or else the *Initial Date* |
 | Contact Information | 4.12 | Client | One | |
 | Certify, Decrypt, Encrypt, Sign and Signature Verify Counter | 4.13 of 3.0 | Server | One | KMIP 3.0 alone. See "The counters" |
-| Cryptographic Algorithm | 4.13 | Client | One | Needed by *Create*. Kept as the backend says it made the key. In a *Register*, the one of the *Key Block*, which is the one of the key where the server reads it (RSA, DSA, and EC on P-256, P-384 and P-521) |
+| Cryptographic Algorithm | 4.13 | Client | One | Needed by *Create*. Kept as the backend says it made the key. In a *Register*, the one of the *Key Block*, which is the one of the key where the server reads it (RSA, DSA, ML-KEM, and EC on P-256, P-384 and P-521) |
 | Cryptographic Domain Parameters | 4.14 | Client | One | The curve of a pair, in *Create Key Pair* and in the *Register* of a public or private key that is not RSA. Any other object is refused with it |
 | Cryptographic Length | 4.15 | Client | One | The same. Both are the server's of a certificate: those of its public key |
 | Cryptographic Parameters | 4.16 | Client | Many | The first is what *Encrypt* and *Decrypt* use when the request has none ([`crypt.md`](crypt.md)) |
@@ -417,6 +434,7 @@ each request:
 | *Name* | A structure: value and type | A text. A name whose type is not *Uninterpreted Text String* is left out |
 | A link | *Link*, with its type | *Public Key Link*, *Parent Link* and so on. A link by the name of its object is left out in 2.x |
 | *Object Group* | As given | Left out |
+| *Cryptographic Algorithm* of a key of ML-KEM | Left out | As it is |
 
 What a version cannot write is left out of its answer and stays on the
 object: a client of another version reads it.

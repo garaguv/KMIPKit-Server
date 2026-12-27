@@ -189,8 +189,9 @@ limits are settings ([`configuration.md`](configuration.md), `streams`).
 
 *Encapsulate* and *Decapsulate* are of KMIP 3.0 alone, and are offered if the
 backend has them: the [software plugin](plugin-software.md) does, and the [KMIP
-bridge](plugin-kmip.md) if the other server does. The reasons are in [decision
-0080](decisions/0080-contract-0-3-key-encapsulation.md).
+bridge](plugin-kmip.md) if the other server does. The reasons are in the decisions
+[0080](decisions/0080-contract-0-3-key-encapsulation.md) and, for ML-KEM,
+[0082](decisions/0082-ml-kem.md).
 
 > [!WARNING]
 > **To encapsulate proves nothing of who can decapsulate.** A backend may have one of
@@ -210,8 +211,35 @@ the secret in it**.
 |---|---|---|---|
 | RSA, of 2048 bits or more | `RSASVE` (NIST SP 800-56B Rev. 2, section 7.2.1) | As many bytes as the modulus | As many bytes as the modulus |
 | EC on P-256, P-384 or P-521 | `DHKEM` (RFC 9180, section 4.1) | 65, 97 or 133 bytes | 256, 384 or 512 bits |
+| ML-KEM-512, ML-KEM-768 or ML-KEM-1024 | `MLKEM` (FIPS 203) | 768, 1088 or 1568 bytes | 256 bits |
 
-There is no ML-KEM: the server keeps no key of it.
+> [!WARNING]
+> **With ML-KEM a wrong secret looks like a good one.** *Data* of the right length
+> always gives a secret, and *Decapsulate* always answers *Success*: also if the
+> *Data* was damaged on its way, was made for another key, or was never encapsulated
+> by anybody. FIPS 203 asks for it (section 7.3, the *implicit rejection*), because an
+> error would help whoever attacks the key. Neither the answer, nor the audit trail,
+> nor the log says that it happened. The same *Data* gives the same wrong secret each
+> time, so asking twice shows nothing.
+>
+> So **prove that both have the same secret before you depend on it.** Send a first
+> message under a key derived from it, with AES-GCM or with a MAC: if the other party
+> cannot verify it, the secrets are not the same. Do not encrypt with it in a mode that
+> has no tag, such as CBC: what comes out is rubbish and no error says so. And do not
+> keep anything under it until that first message was verified.
+
+**About ML-KEM:**
+
+- **It is the standard of NIST, FIPS 203, and no draft.** What is called Kyber is
+  another algorithm with keys of the same lengths, and does not agree with this one.
+- **NIST recommends ML-KEM-768** if nothing asks for another (FIPS 203, section 8).
+- **It needs OpenSSL 3.5 or later** where the server runs, and where the software
+  plugin does. With an older one, *Create Key Pair* and *Register* answer *Feature
+  Not Supported* and say why, and the software plugin does not declare it. The image of
+  the server has it.
+- **Its keys have a name in KMIP 3.0 alone.** What 2.0 and 2.1 see of them, and the
+  formats, are in [`objects.md`](objects.md#the-formats-of-a-key). How to make a pair
+  is in [`signatures.md`](signatures.md#making-a-pair).
 
 **Before you use it:**
 
@@ -240,12 +268,12 @@ Usage Mask* is *Derive Key* if the request gives none. It is *Active* if its
 |---|---|
 | The key is of another type | *Invalid Object Type* |
 | Its state, its dates, its mask or its limits do not allow it | [As to encrypt](#which-key) |
-| The key shares no secret here: DSA, another curve, or RSA of less than 2048 bits | *Unsupported Cryptographic Parameters* |
+| The key shares no secret here: DSA, another curve, RSA of less than 2048 bits, or a kind of key that the backend shares none with | *Unsupported Cryptographic Parameters* |
 | The *KEM Algorithm*, of the request or of the key, is not that of the key | *Bad Cryptographic Parameters* |
 | Any other parameter, among them *Random*, *Input Key Material* and *Deterministic*, with which a client could know or choose the secret | *Unsupported Cryptographic Parameters* |
 | A *Cryptographic Length* that is not that of the secret. It is never cut, nor made longer | *Invalid Attribute Value* |
 | A *Cryptographic Algorithm* for the secret: a *Secret Data* has none | *Invalid Attribute* |
-| The *Data* cannot be of this key, whatever is wrong with it | *Cryptographic Failure*, always with the same text |
+| The *Data* cannot be of this key, whatever is wrong with it. With ML-KEM only its length can be wrong | *Cryptographic Failure*, always with the same text |
 
 The audit trail has the line of the key and those of the new object. If either
 cannot be written there is no secret. An operation that is cut half way is undone

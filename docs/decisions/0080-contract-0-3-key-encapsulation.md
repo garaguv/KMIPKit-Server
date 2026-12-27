@@ -1,7 +1,8 @@
 # 0080. Contract 0.3: key encapsulation
 
 **Status:** Accepted · 2026-12-27. It follows the rules of
-[decision 0009](0009-contract-0-1-is-closed.md).
+[decision 0009](0009-contract-0-1-is-closed.md). ML-KEM, which this one leaves for later,
+came with [0082](0082-ml-kem.md).
 
 ## Context
 
