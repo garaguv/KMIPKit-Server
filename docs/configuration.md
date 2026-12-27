@@ -101,11 +101,16 @@ clients:
     issuer_and_serial_number:
       issuer_file: clients-ca.pem
       serial_number: "4C:01:9A:77:E2"
-    operations: [DiscoverVersions, Query, Get]
+    operations: [DiscoverVersions, Query, Get, GetAttributes, Locate, Destroy, CreateCredential, CreateGroup, CreateUser]
     # Only for a client that has to give a password too:
     users:
       - name: ana
         password_hash: $pbkdf2-sha256$i=600000$wMIia0SoV/cQuBiVHmW4Zw$SUI2vlMPiN0cUe2gLJpQNOlDfdgPte7fwPiAjE3hMGs
+    # Only for a client whose users can be made with KMIP 3.0 too:
+    kmip_users:
+      groups:
+        - name: readers
+          operations: [Get]
 
 denied_certificates:
   - issuer_and_serial_number:
@@ -266,13 +271,14 @@ key, nobody gets in.
 
 | Setting | What it is |
 |---|---|
-| `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, and written once |
+| `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, and written once. It does not start with `(users) `, which the server keeps for itself |
 | `certificate_sha256` | Enrols one certificate: its SHA-256 fingerprint, 64 hexadecimal digits, with or without `:` |
 | `issuer_and_serial_number` | Enrols one certificate too, by two things: `issuer_file`, a PEM file with the certificate of the authority that signed it and nothing else, which must be one of `client_ca_file`; and `serial_number`, in hexadecimal, with or without `:` |
 | `issuer_and_subject_of` | Enrols a certificate and those that renew it: a PEM file with a certificate of the client. Two clients cannot have the same subject from the same authority, in whatever file |
 | `operations` | The operations the client may ask for, named as KMIP writes them in JSON and XML: `DiscoverVersions`, `GetAttributes` |
 | `process_with_keys` | Special permissions, none unless they are written: `Deactivated` and `Compromised`, the states other than *Active* in which the client may still decrypt with its keys. Never encrypt. See below |
 | `users` | The users of the client, each with a `name` and a `password_hash`. None unless they are written, and then each request has to give one. See [below](#users-and-passwords) |
+| `kmip_users` | Users of the client can be made with KMIP 3.0. Off unless it is written. See [below](#users-made-by-kmip) |
 
 Each client has `certificate_sha256`, `issuer_and_serial_number` or
 `issuer_and_subject_of`, one of the three.
@@ -378,7 +384,7 @@ credential of KMIP, besides its certificate:
   a request is read.
 - Nor does it with the certificate of another client. A user is looked up among
   those of the client the certificate is of.
-- A user has no permissions of its own. What it may do and see are the client's.
+- A user written here has no permissions of its own. What it may do and see are the client's.
   The audit trail says which user it was.
 
 | Setting of a user | What it is |
@@ -397,8 +403,9 @@ more. The hash is PBKDF2 with HMAC-SHA-256, a random salt and 600000 iterations
 than 600000 iterations is refused.
 
 **Which requests need it.** All, but for one with no credential in which every item is
-*Query* or *Discover Versions*: KMIP says that questions about what a server
-does "SHOULD NOT require authentication". They still need the certificate and
+*Query*, *Discover Versions* or *Interop*: KMIP says that questions about what a server
+does "SHOULD NOT require authentication", and the OASIS test cases send the marks
+of *Interop*, which change nothing, with no credential. They still need the certificate and
 the permission. Another kind of credential, or more than one, is refused.
 
 **Whoever guesses waits.** After `password_failures` wrong ones in a row of a user
@@ -416,6 +423,70 @@ type passwords where the name goes.
 
 **It costs time.** The first request of a connection takes a tenth of a second or more
 of a processor more; the next ones do not. Keep connections open.
+
+### Users made by KMIP
+
+KMIP 3.0 has operations to make users: *Create User*, *Create Group* and *Create
+Credential*. They are **off**. A client has them if it has the block `kmip_users`,
+which may be empty, and the operations are among those it may ask for
+([decision 0070](decisions/0070-users-made-by-kmip.md)).
+
+| Setting | What it is |
+|---|---|
+| `groups` | What the users that are made may do: a list, each with a `name` and its `operations`. None unless they are written |
+| `name` | The *Name* of a group of KMIP. 1024 bytes at most, and written once |
+| `operations` | What a user in that group may ask for. An error if the client may not, or if it is one of the three that make users |
+
+**Who makes them.** Only a user written in this file, under `users`, with its
+password. So the client must have one: without it the file is not valid. A user
+that was made never makes another, nor sees or destroys one, whatever its group.
+
+**What a user that was made may do.** What is written here for its groups, and of that
+only what the client may. **In no group, or in groups that are not written here, it may do
+nothing.** Making a group with KMIP gives no permission: it does something once its
+name is in this file. Whoever makes users chooses their groups, so whoever has the
+password of a user of the file can give out everything written here for a group,
+and nothing else. The objects a user sees are those of the client, as those of a user of
+the file, and `process_with_keys` is not for users that were made.
+
+**How one is made**, in KMIP 3.0, each step with the user and password of the file:
+
+1. *Create Group*, with the *Name* that is written in `groups`.
+2. *Create Credential*, of a password in the clear, 8 characters or more, or of an X.509
+   certificate. The server salts the password and keeps its hash, as
+   `hash-password` does. One that comes salted is refused.
+3. *Create User*, with a *Name*, a *Credential Link* for each credential, one of
+   them a password at most, and a *Group Link* for each group.
+
+**How one comes in.**
+
+| Its credentials | How |
+|---|---|
+| A password | On a connection of the client, with its certificate, giving its *Name* and its password, as a user of the file |
+| A certificate | On a connection of its own, with that certificate and no credential. `client_ca_file` must have the authority that signed it. It is enrolled nowhere else |
+| Both | With its certificate, and its name and password |
+
+**How one is seen and undone.** *Locate* with an *Object Class Mask* of *System* finds the
+users, groups and credentials of the client; *Get Attributes* and *Get Attribute List*
+say what each is; and *Destroy* ends it. All three with a user of the file, in KMIP
+3.0. No other operation finds them.
+
+- **To take a user out at once, destroy the user**: from its next request on it is
+  nobody, on the connections it has open too. Its credentials and groups can be destroyed
+  after it, and not before.
+- What a user has cannot be changed. For another password or another group, destroy the
+  user and make it again.
+- To take them all out, take `kmip_users` out and have the file
+  [read again](#reading-the-file-again). They stay in the catalogue, and come back with the
+  block. They come back too if a client is taken out and another is written with its name,
+  as its keys do.
+- **A catalogue restored from a copy has the users of that day**, those destroyed since
+  among them ([`backup.md`](backup.md#what-the-comparison-says-now)).
+- A certificate that is enrolled in this file, or denied in it, is what the file says.
+- A name that a user of the file has is refused; and one written in the file later wins.
+
+The audit trail says who made and destroyed each, and has the name of a user that was made
+in the lines of what it asks for. Wrong passwords are counted as those of any other user.
 
 ## `denied_certificates`: a stolen certificate
 
@@ -743,7 +814,7 @@ escaped: a client cannot write a line of its own in the log.
 | *Batch Error Continuation Option* *Undo*, with an item before the last that cannot be undone | *Feature Not Supported*, and nothing is performed. What can be undone is in [decision 0024](decisions/0024-the-undo-of-a-batch.md): what changes nothing, and what changes the catalogue alone |
 | *Asynchronous Indicator* *Mandatory* | *Feature Not Supported* |
 | Credentials in the header, from a client with no `users` | *Authentication Not Successful*: a client is its certificate, and a password nobody checks is not accepted |
-| No credential, a wrong one, one of another kind or more than one, from a client with `users` | *Authentication Not Successful*, for every item. With none, a request of *Query* and *Discover Versions* alone is answered ([Users and passwords](#users-and-passwords)) |
+| No credential, a wrong one, one of another kind or more than one, from a client with `users` | *Authentication Not Successful*, for every item. With none, a request of *Query*, *Discover Versions* and *Interop* alone is answered ([Users and passwords](#users-and-passwords)) |
 | A critical *Message Extension* | *Unknown Message Extension*, for every item of the request |
 | A response larger than *Maximum Response Size* | The item that makes it larger fails with *Response Too Large* |
 
@@ -860,8 +931,8 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
 - The wrong passwords are counted in the memory of the server: they are forgotten
   when it stops, and two servers do not add theirs.
 - No JSON, XML or HTTPS.
-- No credential but a user name and its password, and no operation that makes
-  users: they are written in the file. No asynchronous operations.
+- No credential but a user name and its password. No *Login* nor *Logout*, no
+  roles, and no approval by several people. No asynchronous operations.
 - No *Undo* of what reaches the backend: a key that is made, given or
   destroyed, a state or an attribute the backend keeps.
 - Linux and other Unix systems only.

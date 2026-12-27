@@ -11,6 +11,7 @@ fn write(store: &PgStore, count: u8) {
         request: RequestId([number; 16]),
         client: Some("lab".to_owned()),
         user: (number % 2 == 0).then(|| "ana".to_owned()),
+        door: (number % 2 == 0).then(|| "https json".to_owned()),
         operation: "Create".to_owned(),
         object: Some(ObjectId(format!("object {number}"))),
         outcome: Some("success".to_owned()),
@@ -50,6 +51,8 @@ fn whoever_writes_in_the_table_is_found() {
         "client = ''",
         "user_name = 'eve'",
         "user_name = NULL",
+        "door = 'tls ttlv'",
+        "door = NULL",
         "operation = 'Destroy'",
         "object_id = 'object 5'",
         "outcome = NULL",
@@ -199,7 +202,8 @@ fn the_lines_of_before_enter_the_chain() {
         let mut client = catalogue.client();
         let before = "ALTER TABLE meta DROP COLUMN home; \
                       DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
-                      DROP COLUMN place, DROP COLUMN hash; DROP INDEX objects_by_reference; \
+                      DROP COLUMN place, DROP COLUMN hash, DROP COLUMN door; \
+                      DROP INDEX objects_by_reference; \
                       ALTER TABLE objects DROP COLUMN key_label; \
                       ALTER TABLE journal DROP COLUMN key_label; \
                       DELETE FROM schema_migrations WHERE version >= 5; \
@@ -211,7 +215,7 @@ fn the_lines_of_before_enter_the_chain() {
         let Err(StoreError::Invalid(why)) = PgStore::look(&config) else {
             panic!("it is not this program's yet");
         };
-        assert!(why.contains("lacks 4 schema changes"), "{why}");
+        assert!(why.contains("lacks 5 schema changes"), "{why}");
 
         let store = PgStore::open(&config, "software").unwrap();
         assert_eq!(store.audit_head().unwrap().waiting, 2503);

@@ -558,6 +558,7 @@ impl Core {
                         request,
                         client: None,
                         user: None,
+                        door: None,
                         operation: "Adopt".to_owned(),
                         object: Some(object.id.clone()),
                         outcome: Some(format!(

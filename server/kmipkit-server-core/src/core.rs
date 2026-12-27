@@ -18,7 +18,7 @@ use kmipkit::spec::{ObjectType, Operation, ResultReason};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
-use crate::door::{Call, Operations, Step};
+use crate::door::{Call, MAKE_USERS, MadeUser, Operations, Step, Way, Who};
 use crate::gate::Gate;
 use crate::store::{AuditLine, ObjectId, Store, StoreError, Transaction};
 use kmipkit_plugin::RequestId;
@@ -42,6 +42,7 @@ mod states;
 mod trail;
 mod turn;
 mod undo;
+mod users;
 
 /// The one tenant, while the server has one.
 const TENANT: &str = Context::DEFAULT_TENANT;
@@ -242,6 +243,8 @@ impl Core {
             Operation::Activate,
             Operation::Revoke,
         ]);
+        // The door offers them to the clients that may have users.
+        operations.extend(MAKE_USERS);
         // Until the task asks it: what whoever opened the gate was told.
         let health = match gate.is_down() {
             true => Health::Down("it was down when the server started".to_owned()),
@@ -558,6 +561,7 @@ impl Core {
             request,
             client: None,
             user: None,
+            door: None,
             operation: "Configuration".to_owned(),
             object: None,
             outcome: Some(change.clone()),
@@ -659,6 +663,9 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::CreateCredential) => self.create_credential(call),
+            Some(Operation::CreateGroup) => self.create_group(call),
+            Some(Operation::CreateUser) => self.create_user(call),
             // The door asks for nothing that is not in the list.
             _ => {
                 let why = format!("this server does not perform {}", call.item.operation);
@@ -672,10 +679,15 @@ impl Operations for Core {
             request: call.request,
             client: Some(call.client.to_owned()),
             user: call.user.map(str::to_owned),
+            door: Some(call.door.text().to_owned()),
             operation: call.item.operation.to_string(),
             object: None,
             outcome: Some(outcome(refused)),
         })
+    }
+
+    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+        self.find_user(clients, who)
     }
 
     fn undoes(&self, operation: Operation) -> bool {
@@ -686,10 +698,11 @@ impl Operations for Core {
         &self,
         client: &str,
         user: Option<&str>,
+        door: Way,
         request: RequestId,
         steps: &[Step],
     ) -> Result<(), Refusal> {
-        self.undo_steps(client, user, request, steps)
+        self.undo_steps(client, user, door, request, steps)
     }
 }
 

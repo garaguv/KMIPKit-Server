@@ -460,6 +460,7 @@ mod tests {
             certificate_file,
             key_file,
             client_ca_file,
+            https: None,
             limits: Limits::default(),
         };
         let permissions = Box::new(WrittenPermissions::default());

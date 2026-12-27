@@ -99,9 +99,11 @@ the chain of the audit trail,
 [`0006_compare.sql`](../server/kmipkit-server-postgres/migrations/0006_compare.sql)
 an index of the references, to compare with the backend,
 [`0007_import.sql`](../server/kmipkit-server-postgres/migrations/0007_import.sql)
-the label of a key that was imported, and
+the label of a key that was imported,
 [`0008_home.sql`](../server/kmipkit-server-postgres/migrations/0008_home.sql)
-the place it is in.
+the place it is in, and
+[`0009_audit_door.sql`](../server/kmipkit-server-postgres/migrations/0009_audit_door.sql)
+the door of an audit line.
 
 | Table | What it holds |
 |---|---|
@@ -110,7 +112,7 @@ the place it is in.
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
 | `journal` | One row per operation that changes something in the backend: the object, the label of the key if it is another, the kind, the phase (`open`, `done`, `failed`, `undone`), the attempts, the last error, when it was opened and when it is due |
-| `audit` | One row per line: when, the number of the request, the tenant, the client, the user of KMIP if it gave one ([decision 0062](decisions/0062-the-identity-of-the-clients.md)), the operation, the object, the outcome, and its hash. Rows are added, and changed once: a moment later each gets its place in the chain and the hash of the chain there |
+| `audit` | One row per line: when, the number of the request, the tenant, the client, the user of KMIP if it gave one ([decision 0062](decisions/0062-the-identity-of-the-clients.md)), the door it came by and its encoding ([decision 0077](decisions/0077-kmip-over-https.md)), the operation, the object, the outcome, and its hash. Rows are added, and changed once: a moment later each gets its place in the chain and the hash of the chain there |
 | `audit_chain` | One row: where the chain ends, up to where it was sent out, and which key it was begun with, told by a hash that says nothing of the key |
 | `schema_migrations` | Which schema changes have been applied |
 
@@ -171,6 +173,15 @@ length it came with. A public key and a certificate have nothing secret
 and are whole there, in the clear. The core writes it and reads it
 ([`objects.md`](objects.md), "What an object is made of"); a destroyed
 object has none.
+
+**One row has something else there: the credential of a user that KMIP made**
+([decision 0070](decisions/0070-users-made-by-kmip.md)). Of a password it is its
+salted hash, the text the configuration file has of a user that is written in
+it, and never the password. Whoever reads the table, or a copy of it, can try to
+guess the password on a machine of their own: keep both as that file is kept.
+*Destroy* takes the hash out of the row, and not out of the copies made before.
+These users, their groups and credentials are rows of `objects` whose owner is
+`(users) ` and the name of the client. No client can have such a name.
 
 A reference is still not shown: no error and no log holds one.
 

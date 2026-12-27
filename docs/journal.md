@@ -88,7 +88,7 @@ write is one change of the catalogue, and each commit is one more.
 | *Set Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 | *Delete Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
 
-With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*.
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->
 
 **Each of those writes and calls is cut by a test**, and those of the task
@@ -469,7 +469,9 @@ Every call to the plugin goes through `Gate`:
   If the group is not saved, every request in it is refused.
 - A line says who, what, on which object and how it went. Who is the client,
   and the user of KMIP if the request gave one
-  ([decision 0062](decisions/0062-the-identity-of-the-clients.md)). How it went is `success`,
+  ([decision 0062](decisions/0062-the-identity-of-the-clients.md)). It says too
+  by which door the request came, and in which encoding: `tls ttlv` or, over
+  HTTPS, `https ttlv`, `https json` or `https xml`. How it went is `success`,
   `failed: ` and the name of the result reason, or `unknown: left to the
   journal`. A *Decrypt* that needed a special permission has the state of the
   key after it, as in `success (Deactivated key)`

@@ -113,6 +113,7 @@ impl Core {
                 request,
                 client: None,
                 user: None,
+                door: None,
                 operation: RESTORE.to_owned(),
                 object: None,
                 outcome: Some(format!(

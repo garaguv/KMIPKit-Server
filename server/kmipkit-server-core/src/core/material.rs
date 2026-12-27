@@ -74,9 +74,14 @@ fn not_yet(why: impl Into<String>) -> Refusal {
 /// The *Digest* of an object (KMIP 2.1, section 4.21): SHA-256 of its
 /// material in the format it has, which a key and a secret datum name.
 fn digest(material: &[u8], format: Option<Enumerated<KeyFormatType>>) -> Given {
+    digest_is(openssl::sha::sha256(material).to_vec(), format)
+}
+
+/// The *Digest* that has this SHA-256.
+pub(super) fn digest_is(hash: Vec<u8>, format: Option<Enumerated<KeyFormatType>>) -> Given {
     Given::Digest(Digest {
         hashing_algorithm: HashingAlgorithm::Sha256.into(),
-        digest_value: Some(openssl::sha::sha256(material).to_vec()),
+        digest_value: Some(hash),
         key_format_type: format,
     })
 }

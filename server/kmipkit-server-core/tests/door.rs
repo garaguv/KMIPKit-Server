@@ -110,6 +110,7 @@ impl Lab {
             certificate_file,
             key_file,
             client_ca_file: folder.join("ca.pem"),
+            https: None,
             limits,
         };
         let known_as = ("KMIPKit", ServerInformation::default());

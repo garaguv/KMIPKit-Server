@@ -11,12 +11,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use kmipkit::client::ClientBuilder;
-use kmipkit::protocol::attributes::{Attribute, WithAttributes};
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::{Attribute, Name, WithAttributes};
 use kmipkit::protocol::credential::Credential;
-use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject};
+use kmipkit::protocol::objects::{
+    Certificate, KeyBlock, KeyMaterial, KeyValue, ManagedObject, PasswordCredential,
+};
+use kmipkit::protocol::operations::{
+    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
+};
 use kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, KeyFormatType,
-    Operation, QueryFunction, ResultReason, RevocationReasonCode,
+    BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
+    CryptographicUsageMask, Enumeration, KeyFormatType, Operation, QueryFunction, ResultReason,
+    RevocationReasonCode,
 };
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::{Client, Error, Version};
@@ -1081,6 +1088,150 @@ fn a_user_is_in_the_audit_trail_and_its_password_nowhere() {
     );
 }
 
+/// A user made by KMIP, over TLS: with a password on the certificate of its
+/// client, and with a certificate of its own, which nothing in the file
+/// enrols. It outlives a restart, and ends when the file or the user of the
+/// file says so.
+#[test]
+fn a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let secrets = ["the password of the file", "the password of ana"];
+    let users = format!(
+        "    users:\n      - name: admin\n        password_hash: {}\n",
+        hash_of(secrets[0])
+    );
+    let made = "    kmip_users:\n      groups:\n        - name: makers\n          \
+                operations: [Create]\n";
+    let served = folder.served(&catalogue).replace(
+        "SignatureVerify,",
+        "SignatureVerify, CreateUser, CreateGroup, CreateCredential,",
+    );
+    let off = served.replace("catalogue:\n", &format!("{users}catalogue:\n"));
+    let on = served.replace("catalogue:\n", &format!("{users}{made}catalogue:\n"));
+    let (server, said, mut log, port) = folder.start(&on);
+
+    let connect = |identity: &Identity, port: u16, user: Option<(&str, &str)>| {
+        let tls = TlsConfig::new()
+            .ca_pem(folder.authority.pem())
+            .identity_pem(identity.certificate_pem(), identity.key_pem());
+        let client = Client::builder("127.0.0.1").port(port).tls(tls);
+        let client = client.version(Version::V3_0);
+        match user {
+            None => client.connect(),
+            Some((username, password)) => {
+                let password = Some(password.into());
+                let username = username.to_owned();
+                let user = Credential::UsernameAndPassword { username, password };
+                client.credential(user).connect()
+            }
+        }
+    };
+    let create = |client: &mut Client| {
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        key.usage(CryptographicUsageMask::ENCRYPT).send().map(drop)
+    };
+    let name = |name: &str| Attribute::Name(Name::new(name));
+    let link = |id: &Identifier| match id {
+        Identifier::Id(id) => Identifier::Reference(id.clone()),
+        other => panic!("{other:?}"),
+    };
+    let robot = folder.authority.issue("robot");
+    let der = X509::from_pem(&robot.certificate_pem()).unwrap();
+    let mut admin = connect(&folder.lab, port, Some(("admin", secrets[0]))).unwrap();
+    // Nobody yet: its connection ends before anything of it is read.
+    let stranger = connect(&robot, port, None).and_then(|mut client| create(&mut client));
+    assert!(stranger.is_err());
+
+    let group = CreateGroupRequest {
+        attributes: vec![name("makers")],
+    };
+    let group = admin.send(&group).unwrap().unique_identifier;
+    let password = ManagedObject::PasswordCredential(PasswordCredential {
+        password: Some(secrets[1].to_owned().into()),
+        password_salt: None,
+        password_salt_algorithm: None,
+        salted_password: None,
+        iteration_count: None,
+    });
+    let certificate = Certificate::new(CertificateType::X509, der.to_der().unwrap());
+    let certificate = ManagedObject::Certificate(certificate);
+    let mut ids = Vec::new();
+    for (user, credential_type, credential) in [
+        ("ana", CredentialType::Password, password),
+        ("robot", CredentialType::Certificate, certificate),
+    ] {
+        let credential = CreateCredentialRequest {
+            credential_type: credential_type.into(),
+            attributes: Vec::new(),
+            credential,
+        };
+        let credential = admin.send(&credential).unwrap().unique_identifier;
+        let attributes = vec![
+            name(user),
+            Attribute::CredentialLink(link(&credential)),
+            Attribute::GroupLink(link(&group)),
+        ];
+        let user = admin.send(&CreateUserRequest { attributes }).unwrap();
+        ids.push(user.unique_identifier);
+    }
+    let ana = Some(("ana", secrets[1]));
+    create(&mut connect(&folder.lab, port, ana).unwrap()).unwrap();
+    create(&mut connect(&robot, port, None).unwrap()).unwrap();
+    drop(admin);
+    stop(server, said, &mut log);
+
+    // The same after a restart. What it was not given it may not.
+    let (server, mut said, mut more, port) = folder.start(&on);
+    let mut client = connect(&robot, port, None).unwrap();
+    create(&mut client).unwrap();
+    let denied = refused(client.query([QueryFunction::QueryOperations]).send());
+    assert_eq!(denied, Some(ResultReason::PermissionDenied));
+    // Turned off, its connection is closed and no password is of a user.
+    folder.write("server.yaml", &off, 0o600);
+    let line = read_again(&server, &mut said, &mut more);
+    assert!(line.contains("2 changes"), "{line}");
+    assert!(line.contains("1 connections closed"), "{line}");
+    assert!(create(&mut client).is_err());
+    let gone = connect(&robot, port, None).and_then(|mut client| create(&mut client));
+    assert!(gone.is_err());
+    let nobody = Some(ResultReason::AuthenticationNotSuccessful);
+    let mut client = connect(&folder.lab, port, ana).unwrap();
+    assert_eq!(refused(create(&mut client)), nobody);
+    let mut admin = connect(&folder.lab, port, Some(("admin", secrets[0]))).unwrap();
+    let group = CreateGroupRequest {
+        attributes: vec![name("another")],
+    };
+    let not_there = Some(ResultReason::OperationNotSupported);
+    assert_eq!(refused(admin.send(&group)), not_there);
+
+    // On again, with the certificate denied; and then without that.
+    let fingerprint = format!("certificate_sha256: \"{}\"", robot.fingerprint());
+    let denied = format!("{on}denied_certificates:\n  - {fingerprint}\n");
+    folder.write("server.yaml", &denied, 0o600);
+    read_again(&server, &mut said, &mut more);
+    let gone = connect(&robot, port, None).and_then(|mut client| create(&mut client));
+    assert!(gone.is_err());
+    folder.write("server.yaml", &on, 0o600);
+    read_again(&server, &mut said, &mut more);
+    let mut client = connect(&robot, port, None).unwrap();
+    create(&mut client).unwrap();
+    // Destroyed, it is nobody at once, on the connection it has too.
+    admin.destroy(ids[1].clone()).send().unwrap();
+    assert_eq!(refused(create(&mut client)), nobody);
+    drop((client, admin));
+    stop(server, said, &mut more);
+    log += &more;
+
+    // No password, nor the hash of one, in the log or in the audit trail.
+    let mut sql = catalogue.client();
+    let lines = "SELECT coalesce(string_agg(a::text, ' '), '') FROM audit a";
+    let trail: String = sql.query_one(lines, &[]).unwrap().get(0);
+    for secret in [secrets[0], secrets[1], "pbkdf2"] {
+        assert!(!log.contains(secret) && !trail.contains(secret), "{secret}");
+    }
+    assert!(trail.contains("ana") && trail.contains("robot"), "{trail}");
+}
+
 /// `SIGHUP`: the clients of the file, with the change in the audit trail; and
 /// a file that is not valid, which changes nothing and is said.
 #[test]
@@ -1583,6 +1734,32 @@ fn a_user_or_a_certificate_that_is_wrong_is_an_error_that_names_it() {
         &with(&user("ana", SECRET)),
         "clients[0].users[0].password_hash: ",
     );
+    // The users made by KMIP: the first user is of the file, and a group has
+    // nothing its client has not, nor the making of users.
+    let made = |groups: &str| format!("    kmip_users:\n{groups}");
+    let on = |groups: &str| with(&(user("ana", &hash) + &made(groups)));
+    let group = |name: &str, operations: &str| {
+        let head = if name == "a" { "      groups:\n" } else { "" };
+        format!("{head}        - name: {name}\n          operations: [{operations}]\n")
+    };
+    assert_eq!(folder.validate(&on(&group("a", "Create, Get"))), None);
+    let empty = with(&(user("ana", &hash) + "    kmip_users: {}\n"));
+    assert_eq!(folder.validate(&empty), None);
+    let alone = made(&group("a", "Create")) + "catalogue:\n";
+    folder.refused(
+        &valid.replace("catalogue:\n", &alone),
+        "clients[0].kmip_users: the client has no users",
+    );
+    let operations = "clients[0].kmip_users.groups[0].operations: ";
+    folder.refused(&on(&group("a", "Everything")), operations);
+    folder.refused(&on(&group("a", "Poll")), operations);
+    let makes = on(&group("a", "CreateUser")).replace("SignatureVerify,", "CreateUser,");
+    folder.refused(&makes, operations);
+    let twice = group("a", "Create") + &group("a", "Get").replace("      groups:\n", "");
+    folder.refused(&on(&twice), "clients[0].kmip_users.groups[1].name: ");
+    let reserved = valid.replace("- name: lab", "- name: \"(users) lab\"");
+    folder.refused(&reserved, "clients[0].name: ");
+
     let cheap = hash.replace("i=600000", "i=1000");
     folder.refused(
         &with(&user("ana", &cheap)),
@@ -1840,7 +2017,9 @@ fn a_private_key_is_registered_and_given_in_every_format_of_its_algorithm() {
     assert!(kept.len() > 10_000);
     let said = log.to_lowercase();
     for secret in secrets {
-        assert!(secret.len() >= 20);
+        // What is looked for below. A private number may start with zeros, which
+        // a number does not keep: one of DSA has 20 bytes, or fewer.
+        assert!(secret.len() >= 16);
         let hex: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
         assert!(!kept.contains(&hex));
         assert!(!said.contains(&hex) && !said.contains(&hex[..32]));
@@ -2320,6 +2499,32 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
     ] {
         assert!(!decrypts_once_revoked(&mut client, reason), "{reason:?}");
     }
+    // The password everybody knows opens nothing but its own client.
+    let known = || Credential::UsernameAndPassword {
+        username: "administrator".to_owned(),
+        password: Some("password".into()),
+    };
+    for (client, reason) in [
+        ("client-1", Some(ResultReason::AuthenticationNotSuccessful)),
+        ("administrator", None),
+    ] {
+        let tls = TlsConfig::new()
+            .ca_file(made.join("clients/test-ca.pem"))
+            .identity_files(
+                made.join(format!("clients/test-{client}.pem")),
+                made.join(format!("clients/test-{client}.key")),
+            );
+        let client = Client::builder("127.0.0.1").port(port).tls(tls);
+        let client = client.version(Version::V3_0).credential(known());
+        let mut client = client.connect().unwrap();
+        let group = client.send(&CreateGroupRequest {
+            attributes: vec![Attribute::Name(Name::new("a group"))],
+        });
+        match reason {
+            None => drop(group.unwrap()),
+            Some(_) => assert_eq!(refused(group), reason),
+        }
+    }
     // A client may ask for anything, and does not see another's objects.
     let mut other = connect(port, "client-4");
     let hidden = refused(other.get(key.unique_identifier.clone()).send());
@@ -2364,7 +2569,7 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
             names.push(name);
         }
     }
-    assert_eq!(names.len(), 12, "{names:?}");
+    assert_eq!(names.len(), 14, "{names:?}");
     assert!(!names.contains(&"test-ca.key".to_owned()));
 
     // Started again, it is the same lab: the certificates its clients have

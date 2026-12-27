@@ -102,11 +102,12 @@ Each line is a JSON object:
 
 | Key | What it is |
 |---|---|
-| `version` | 1: how this object and the hashes are made |
+| `version` | 1 or 2: how this object and the hashes are made. 2 has `door` |
 | `place` | Its place in the chain. **To discard the repeated ones, look at this** |
 | `number` | Its number in the table. Some are left out: a transaction that was not saved had them |
 | `at_microseconds` | When, since 1970-01-01 UTC |
 | `tenant`, `client`, `user`, `operation`, `object`, `outcome` | As in the table: `null` is none |
+| `door` | Only with version 2: the door the request came by and the encoding of its messages, `tls ttlv`, `https ttlv`, `https json` or `https xml`. The lines of what the server does by itself, and those from before the server wrote it, are of version 1 |
 | `request` | The number of the request, in hexadecimal |
 | `line_hash`, `hash` | The hash of the line, and that of the chain |
 
@@ -156,6 +157,10 @@ line_hash = H( "KMIPKit-Server audit line 1" 00
                tenant, client, user, operation, object, outcome:
                                  00 if there is none; if there is,
                                  01, its length in 8 bytes, and its text )
+
+line_hash of a line with a door (version 2), the same with:
+            H( "KMIPKit-Server audit line 2" 00
+               ... and after outcome, door, written as they are )
 
 hash      = H( "KMIPKit-Server audit chain 1" 00
                place             8 bytes
