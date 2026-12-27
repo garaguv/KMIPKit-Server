@@ -7,6 +7,9 @@ listen:
   # Every address of the container. compose.yaml publishes the port on
   # 127.0.0.1 of the machine alone.
   address: 0.0.0.0:5696
+  # KMIP over HTTPS, in TTLV, JSON and XML.
+  https:
+    address: 0.0.0.0:5697
 
 catalogue:
   # The folder of the Unix socket of PostgreSQL.

@@ -10,9 +10,11 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 use kmipkit::spec::BatchErrorContinuationOption;
+use kmipkit::transport::Encoding;
 use kmipkit_server_grpc::testing::Served;
 use kmipkit_server_grpc::{PluginProcess, Socket};
 
+mod http;
 mod lab;
 use lab::asks::{ASKS, each_text, slot_name, slots};
 use lab::*;
@@ -191,5 +193,38 @@ fn files() {
         "{\"place\":1,\"version\":1}\n",
     ] {
         corpus.add(lines.as_bytes());
+    }
+}
+
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
+fn over_https() {
+    let mut corpus = Corpus::of("https");
+    let encodings = [Encoding::Ttlv, Encoding::Json, Encoding::Xml];
+    for (operation, payload) in [
+        (Operation::Query, Vec::new()),
+        (Operation::DiscoverVersions, Vec::new()),
+        (
+            Operation::Locate,
+            vec![ttlv::Ttlv::new(Tag::MaximumItems, ttlv::Value::Integer(5))],
+        ),
+    ] {
+        let item = RequestBatchItem::new(operation, payload);
+        let request = RequestMessage::new(Version::V2_1, vec![item]);
+        let request = ttlv::encode(&request.encode().unwrap()).unwrap();
+        for (way, encoding) in (1..).zip(encodings) {
+            let (content_type, body) = http::written(encoding, &request);
+            corpus.add(&[&[way], &body[..]].concat());
+            corpus.add(&[&[0], &http::post(content_type, &body)[..]].concat());
+        }
+    }
+    for text in [
+        "POST /kmip HTTP/1.1\r\nHost: a\r\nContent-Type: text/xml\r\n\
+         Transfer-Encoding: chunked\r\n\r\n3;a=b\r\n<a>\r\n4\r\n</a>\r\n0\r\nb: c\r\n\r\n",
+        "POST /kmip HTTP/1.1\r\nExpect: 100-continue\r\nContent-Type: application/json; \
+         charset=utf-8\r\nContent-Length: 2\r\n\r\n{}",
+        "GET /kmip HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+    ] {
+        corpus.add(&[&[0], text.as_bytes()].concat());
     }
 }

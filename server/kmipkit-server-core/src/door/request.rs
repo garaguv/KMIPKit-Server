@@ -338,6 +338,8 @@ pub(crate) struct Responder {
     /// Whether the door is the one the profiles ask for
     /// ([`Settings::basic_suite`](super::Settings::basic_suite)).
     pub basic_suite: bool,
+    /// Whether there is a door over HTTPS, where JSON and XML are.
+    pub https: bool,
     /// The *Vendor Identification*.
     pub vendor: String,
     /// What the server says of itself.
@@ -1095,8 +1097,14 @@ impl Responder {
                     response.rng_parameters = vec![unknown_generator()];
                 }
                 Some(QueryFunction::QueryProfiles) if self.basic_suite => {
-                    let all = self.operations.profiles().iter();
-                    let versions = all.flat_map(|name| [(name, 0), (name, 1)]);
+                    let all = self.operations.profiles();
+                    // Each asks for *Baseline Server*. *HTTPS Server* is not
+                    // here: decision 0077, point 9.
+                    let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
+                    let more = self.https && all.contains(&ProfileName::BaselineServer);
+                    let encodings = encodings.iter().filter(|_| more);
+                    let versions = all.iter().chain(encodings);
+                    let versions = versions.flat_map(|name| [(name, 0), (name, 1)]);
                     response.profile_information = versions
                         .map(|(name, minor)| ProfileInformation {
                             profile_name: (*name).into(),

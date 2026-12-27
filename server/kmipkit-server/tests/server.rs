@@ -826,6 +826,81 @@ fn a_key_is_created_and_destroyed_and_the_catalogue_says_so_after_a_restart() {
     assert!(!log.lines().any(|line| line.starts_with("ERROR")), "{log}");
 }
 
+/// The library as the client, by the four ways and in the three versions: what
+/// was made by one is used and destroyed by the next, and the trail says each.
+#[test]
+fn a_client_does_the_same_by_each_door_and_in_each_encoding() {
+    use kmipkit::protocol::attributes::{CryptographicParameters, RevocationReason};
+    use kmipkit::protocol::operations::{DecryptRequest, EncryptRequest};
+
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = with_https(&folder.served(&catalogue));
+    let (server, said, mut log, port) = folder.start(&configuration);
+    let https = https_port(&log);
+    let ways = [
+        ("tls ttlv", None),
+        ("https ttlv", Some(Encoding::Ttlv)),
+        ("https json", Some(Encoding::Json)),
+        ("https xml", Some(Encoding::Xml)),
+    ];
+    let secret = b"what is encrypted by one way is decrypted by the next";
+    let usage = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+    let gcm = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Gcm);
+    for version in Version::ALL {
+        let mut clients = ways.map(|(_, encoding)| {
+            let client = match encoding {
+                None => builder(&folder, port),
+                Some(encoding) => builder(&folder, https).https().encoding(encoding),
+            };
+            client.version(version).connect().unwrap()
+        });
+        for at in 0..ways.len() {
+            let name = format!("{version} {}", ways[at].0);
+            let [one, next] = clients
+                .get_disjoint_mut([at, (at + 1) % ways.len()])
+                .unwrap();
+            let key = one.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+            let key = key.cryptographic_usage_mask(usage).name(name.as_str());
+            let id = key.send().unwrap().unique_identifier;
+            let found = next.locate().name(name.as_str()).send().unwrap();
+            assert_eq!(found.unique_identifiers, std::slice::from_ref(&id));
+            next.activate(id.clone()).send().unwrap();
+            let encrypt = EncryptRequest {
+                unique_identifier: Some(id.clone()),
+                cryptographic_parameters: Some(gcm.clone()),
+                data: Some(secret.to_vec().into()),
+                ..EncryptRequest::default()
+            };
+            let sealed = one.send(&encrypt).unwrap();
+            let decrypt = DecryptRequest {
+                unique_identifier: Some(id.clone()),
+                cryptographic_parameters: Some(gcm.clone()),
+                data: sealed.data.map(Into::into),
+                iv_counter_nonce: sealed.iv_counter_nonce,
+                authenticated_encryption_tag: sealed.authenticated_encryption_tag,
+                ..DecryptRequest::default()
+            };
+            let opened = next.send(&decrypt).unwrap();
+            assert_eq!(opened.data.unwrap().as_slice(), secret);
+            let given = one.get(id.clone()).send().unwrap().object;
+            assert_eq!(given, next.get(id.clone()).send().unwrap().object);
+            let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+            next.revoke(id.clone(), reason).send().unwrap();
+            one.destroy(id.clone()).send().unwrap();
+            let gone = refused(next.get(id).send());
+            assert_eq!(gone, Some(ResultReason::ObjectDestroyed), "{name}");
+        }
+    }
+    stop(server, said, &mut log);
+    let mut sql = catalogue.client();
+    let lines = "SELECT count(*) FROM audit WHERE operation = 'Create' AND door = $1";
+    for (way, _) in ways {
+        let lines: i64 = sql.query_one(lines, &[&way]).unwrap().get(0);
+        // Two in each version: the intention, and the result.
+        assert_eq!(lines, 6, "{way}");
+    }
+}
+
 /// The TLS of the file is the one spoken, and no other.
 #[test]
 fn the_tls_is_the_one_the_file_says() {

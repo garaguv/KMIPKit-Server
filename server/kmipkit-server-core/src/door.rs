@@ -357,6 +357,7 @@ impl Door {
             max_response_bytes: limits.max_response_bytes,
             guard: passwords::Guard::new(limits.password_failures, limits.password_longest_wait)?,
             basic_suite: settings.basic_suite(),
+            https: settings.https.is_some(),
             vendor: vendor.to_owned(),
             information,
             operations,

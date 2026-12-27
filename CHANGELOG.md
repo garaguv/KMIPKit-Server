@@ -780,7 +780,11 @@ released yet.
   - Two *Get* of a new key at once change its *Last Change Date* once, and not twice.
 - **KMIP over HTTPS** (decision 0077): a second door, in TTLV, JSON and XML. **Closed
   unless the configuration opens it**, with `listen.https`: an address of its own, and the
-  same certificates, clients, permissions and limits as the first.
+  same certificates, clients, permissions and limits as the first. With it, *Query*
+  says the profiles *JSON Server* and *XML Server* where it says *Baseline Server*. The
+  lab of `deploy/` opens it on the port 5697.
+- The conformance page plays the mandatory cases of nine profiles more: HTTPS, JSON,
+  XML, opaque objects, AES XTS, quantum safe, storage arrays, tape libraries and PKCS#11.
 - **A line of the audit trail says by which door its request came, and in which
   encoding** (schema change 9). Those lines have the version 2 in what is sent out, with
   `door`, and their hash is made with it. The lines from before stay as they were, and

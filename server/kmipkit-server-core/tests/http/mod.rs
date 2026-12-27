@@ -1,6 +1,9 @@
 //! KMIP over HTTP and over TLS, written by hand: what a client says is what the
 //! test wants, right or wrong.
 
+// A test or a fuzzer takes what it needs.
+#![allow(dead_code)]
+
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;

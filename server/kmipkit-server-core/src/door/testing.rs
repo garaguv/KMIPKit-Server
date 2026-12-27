@@ -114,6 +114,7 @@ impl Desk {
             max_response_bytes: limits.max_response_bytes,
             guard: guard.expect("random bytes"),
             basic_suite: true,
+            https: false,
             vendor: "KMIPKit".to_owned(),
             information: Default::default(),
             operations,

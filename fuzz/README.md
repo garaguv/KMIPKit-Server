@@ -12,14 +12,16 @@ last nightly run kept ([`fuzz.yml`](../.github/workflows/fuzz.yml)).
 | Fuzzer | What it reads |
 |---|---|
 | `request` | A request of KMIP, already read by the library, from a client, from the one that makes users or from a user made by KMIP, to the core on a real catalogue and the fake backend, while a write of the catalogue or a call to the backend fails. After it the journal is settled, the backend has the keys of the objects and no other, and what was answered *Success* was done. |
+| `https` | What a client sends to the door over HTTPS, over TLS: any bytes as its HTTP, or as the body of a good one in TTLV, JSON or XML. A body has one answer, in its encoding, and the next request on the connection is answered. The operations do nothing here. |
 | `plugin_messages` | Any bytes as the request and as the answer of every call of a plugin in a process of its own. What is read of an answer is written and read again. |
 | `plugin_answers` | Any bytes as the answer to one call, through the socket, to a server in the middle of an operation. Afterwards the journal is settled. |
 | `config` | Any text as the file of a server, of a lab, and as what `check-plugin` and `audit verify` read of it. |
 | `audit_lines` | Any file as the lines `audit verify` compares with the catalogue. A file with a line that was changed, or without one, never fits. |
 
-**What is not fuzzed here.** TTLV, JSON, XML and the payloads of KMIP are read
-by the library, [KMIPKit](https://github.com/garaguv/KMIPKit), which has its
-own fuzzers. HTTP/2 is of the crate `h2`, TLS of OpenSSL, and the YAML of the
+**What is not fuzzed here.** HTTP, TTLV, JSON, XML and the payloads of KMIP are
+read by the library, [KMIPKit](https://github.com/garaguv/KMIPKit), which has its
+own fuzzers: they try more inputs in a second than `https`, which goes through
+TLS and the whole door. HTTP/2 is of the crate `h2`, TLS of OpenSSL, and the YAML of the
 configuration of `saphyr-parser`, which `config` does go through. The plugins
 are not fuzzed: `check-plugin` is what tries them. `request` cuts one thing in
 each request, and cuts no call with a refusal that is the last word of a

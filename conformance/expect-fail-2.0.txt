@@ -6,3 +6,13 @@
 
 CS-BC-M-13-20 The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026)
 CS-AC-M-6-20 The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034)
+
+# What the server does not do (decision 0077, point 10).
+AX-M-1-20 It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.0, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024)
+AX-M-2-20 As AX-M-1-20
+QS-M-2-20 It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for
+TL-M-2-20 It creates a key with *Application Specific Information*, an attribute that the server does not keep yet
+TL-M-3-20 It looks for the key of TL-M-2-20 by the same attribute
+
+# The library.
+PKCS11-M-1-20 The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either

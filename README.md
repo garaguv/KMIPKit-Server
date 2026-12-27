@@ -62,8 +62,8 @@ for ([which it can claim](docs/configuration.md#the-profiles-of-kmip)).
 
 **What it was tried with** is in
 [`docs/conformance.md`](docs/conformance.md), which a program writes on
-every change: the mandatory OASIS test cases of five server profiles and
-those of signatures and MACs of a sixth, with the reason of each that fails,
+every change: the mandatory OASIS test cases of the server profiles, but for
+those of what it does not do yet, with the reason of each that fails,
 and the battery of KMIPKit. That is with the software plugin;
 [`docs/conformance-pkcs11.md`](docs/conformance-pkcs11.md) is the same with the
 PKCS#11 one, and [`docs/conformance-kmip.md`](docs/conformance-kmip.md) with the

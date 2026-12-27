@@ -401,6 +401,8 @@ jobs:
           cat > "$RUNNER_TEMP/lab.yaml" <<END
           listen:
             address: 127.0.0.1:5697
+            https:
+              address: 127.0.0.1:5698
           catalogue:
             host: 127.0.0.1
             port: 15432
@@ -508,6 +510,8 @@ jobs:
           cat > "$RUNNER_TEMP/lab.yaml" <<END
           listen:
             address: 127.0.0.1:5696
+            https:
+              address: 127.0.0.1:5697
           catalogue:
             host: 127.0.0.1
             port: 15432

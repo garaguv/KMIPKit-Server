@@ -255,8 +255,11 @@ It is not the default because a client that speaks TLS 1.2 alone could not come
 in. With it, and the software plugin, the server says *Baseline Server*,
 *Symmetric Key Lifecycle Server*, *Symmetric Key Foundry Server*, *Asymmetric Key
 Lifecycle Server* and *Basic Cryptographic Server*, each of KMIP 2.0 and of 2.1.
-None of KMIP 3.0, whose *Baseline Server* asks for operations that are not there
-yet. With a backend that does less it says less: no profile with the PKCS#11
+With [`listen.https`](#listenhttps-a-second-door-over-https) it says *JSON Server*
+and *XML Server* as well, and never *HTTPS Server*, which asks for a server that
+opens connections to its clients ([decision
+0077](decisions/0077-kmip-over-https.md), point 9). None of KMIP 3.0, whose
+*Baseline Server* asks for operations that are not there yet. With a backend that does less it says less: no profile with the PKCS#11
 plugin nor with the KMIP bridge.
 
 It is what the server finds of itself, and not a certification of anybody. The

@@ -33,3 +33,13 @@ BL-M-13-21 It registers a DSA key. The bridge takes private keys of RSA and of t
 
 # As with the software plugin.
 CS-AC-M-6-21 The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.1, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034)
+
+# What fails with any plugin (conformance/expect-fail-2.1.txt).
+AX-M-1-21 It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.1, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024)
+AX-M-2-21 As AX-M-1-21
+QS-M-2-21 It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for
+TL-M-2-21 It creates a key with *Application Specific Information*, an attribute that the server does not keep yet
+TL-M-3-21 It looks for the key of TL-M-2-21 by the same attribute
+
+# The library.
+PKCS11-M-1-21 The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either

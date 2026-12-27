@@ -70,6 +70,17 @@ known way in.
    as `KMIPKit-Server audit line 2`, with the door at the end; the lines from before are as they
    were, and stay checked. It is not hidden in the number of the request: the trail is read by people,
    with SQL, and by other programs.
+9. **With this door, *Query Profiles* says *JSON Server* and *XML Server* too**, in KMIP 2.0
+   and 2.1, and under the same conditions as *Baseline Server*, which both ask for. They ask
+   for the TLS and the port of the first door as well (Profiles 2.1, section 3.1), and it has
+   them; the port of HTTPS may be another (section 3.2). **It never says *HTTPS Server***,
+   though its case passes: "KMIP servers that support server to client operations SHALL behave
+   as a HTTPS client" (section 5.3.2), this server supports them, and it does not (point 7).
+10. **The mandatory cases of nine server profiles more are played**: HTTPS, JSON, XML, *Opaque
+    Managed Object Store*, *AES XTS*, *Quantum Safe*, *Storage Array with Self-Encrypting Drives*,
+    *Tape Library* and *PKCS#11*. The first three over HTTPS, each in its encoding, and the rest over
+    TLS. What does not pass is in [`conformance/`](../../conformance), with its reason, and none of the
+    last six is announced.
 
 ## Consequences
 

@@ -37,9 +37,9 @@ const ADMINISTRATOR: &str = "administrator";
 const BATTERY: &str = "client-4";
 
 /// The profiles that are played: how the names of their cases start. Of
-/// the last, only the cases of what the server does: the page says so
+/// *Advanced Cryptographic Server*, only the cases of what the server does: the page says so
 /// ([`page`]).
-const PROFILES: [(&[&str], &str); 6] = [
+const PROFILES: [(&[&str], &str); 15] = [
     (&["BL-M-"], "Baseline Server"),
     (&["SKLC-M-"], "Symmetric Key Lifecycle Server"),
     (&["SKFF-M-"], "Symmetric Key Foundry Server"),
@@ -57,7 +57,32 @@ const PROFILES: [(&[&str], &str); 6] = [
         ],
         "Advanced Cryptographic Server, the cases of signatures and MACs",
     ),
+    (&["MSGENC-HTTPS-M-"], "HTTPS Server"),
+    (&["MSGENC-JSON-M-"], "JSON Server"),
+    (&["MSGENC-XML-M-"], "XML Server"),
+    (&["OMOS-M-"], "Opaque Managed Object Store Server"),
+    (&["AX-M-"], "AES XTS Server"),
+    (&["QS-M-"], "Quantum Safe Server"),
+    (
+        &["SASED-M-"],
+        "Storage Array with Self-Encrypting Drives Server",
+    ),
+    (&["TL-M-"], "Tape Library Server"),
+    (&["PKCS11-M-"], "PKCS#11 Server"),
 ];
+
+/// The cases that are played over HTTPS, and the encoding of each.
+const OVER_HTTPS: [(&str, &str); 3] = [
+    ("MSGENC-HTTPS-M-", "ttlv"),
+    ("MSGENC-JSON-M-", "json"),
+    ("MSGENC-XML-M-", "xml"),
+];
+
+/// The encoding of a case that is played over HTTPS.
+fn over_https(name: &str) -> Option<&'static str> {
+    let of = OVER_HTTPS.iter().find(|(start, _)| name.starts_with(start));
+    of.map(|(_, encoding)| *encoding)
+}
 
 /// A plugin with a page of its own.
 pub struct Plugin {
@@ -140,7 +165,14 @@ struct Battery {
 /// Plays everything against the lab on `port` of this machine, with the
 /// clients whose certificates are in `clients`, and writes the page of the
 /// plugin the lab has.
+///
+/// Its door over HTTPS is on the port after.
 pub fn run(kmipkit: &str, clients: &str, port: &str, plugin: &Plugin) -> Result<(), String> {
+    let after = port
+        .parse::<u16>()
+        .ok()
+        .and_then(|port| port.checked_add(1));
+    let https_port = after.ok_or_else(|| format!("{port}: not a port with one after it"))?;
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
     let kmipkit = Path::new(kmipkit);
     let clients = Path::new(clients);
@@ -166,12 +198,26 @@ pub fn run(kmipkit: &str, clients: &str, port: &str, plugin: &Plugin) -> Result<
         let (with_a_password, without) = cases_of(&folder)?;
         println!("KMIP {version}: the OASIS cases");
         let mut cases = Vec::new();
-        for (client, names) in [(client, without), (ADMINISTRATOR, with_a_password)] {
+        let (https, tls): (Vec<_>, Vec<_>) = without
+            .into_iter()
+            .partition(|name| over_https(name).is_some());
+        let mut runs = vec![(client, tls), (ADMINISTRATOR, with_a_password)];
+        // Each has its encoding, and so its run.
+        runs.extend(https.into_iter().map(|name| (client, vec![name])));
+        for (client, names) in runs {
             if names.is_empty() {
                 continue;
             }
             let mut play = tool(kmipkit, "kmipkit-oasis-player");
-            play.args(with(client)).args(["--port", port]);
+            play.args(with(client));
+            match over_https(&names[0]) {
+                None => play.args(["--port", port]),
+                Some(encoding) => play.args(["--port", &https_port.to_string()]).args([
+                    "--https",
+                    "--encoding",
+                    encoding,
+                ]),
+            };
             play.arg("--cases").arg(&folder);
             for name in &names {
                 play.args(["--only", name]);
@@ -339,7 +385,8 @@ fn page(plugin: &Plugin, versions: &[(&str, Played)], battery: &Battery) -> Stri
 > fails if this page is not what they say.
 
 What was played: `kmipkit-server lab`, {played} and
-PostgreSQL, over TTLV on TLS. {others}
+PostgreSQL, over TTLV on TLS; and the cases of the HTTPS, JSON and XML profiles
+over HTTPS, each in its encoding. {others}
 
 **Passing the cases is not claiming the profiles.** The profiles ask for
 more than their mandatory cases try, the TLS among it. *Query* announces a
@@ -350,11 +397,10 @@ none.
 ## The OASIS test cases
 
 OASIS publishes test cases with each version of KMIP. These are the
-mandatory ones of five server profiles, and seven of a sixth, *Advanced
-Cryptographic Server*: those of signatures and MACs. The rest of that
-profile is not played, because the server does not do it yet: *Hash*
-(CS-AC-M-7) and encryption with RSA (CS-AC-M-OAEP). Those of KMIP 3.0 are of
-a draft.
+mandatory ones of its server profiles, but for what the server does not do
+yet: *Hash* (CS-AC-M-7) and encryption with RSA (CS-AC-M-OAEP), of *Advanced
+Cryptographic Server*, and *RNG Retrieve* (CS-RNG-M-1). Those of KMIP 3.0 are
+of a draft.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
@@ -471,7 +517,8 @@ cargo xtask conformance ../KMIPKit lab-clients{more}
 ```
 
 A port other than 5696 is a third argument, and the name of the plugin a
-fourth. It writes this page. **The catalogue must be empty**: some cases
+fourth. The door over HTTPS ([`listen.https`](configuration.md)) must be on the
+port after. It writes this page. **The catalogue must be empty**: some cases
 leave an object with a name, and a second run finds the name taken.
 ",
     );
@@ -500,7 +547,7 @@ mod tests {
     #[test]
     fn a_folder_with_no_case_of_the_profiles_is_not_a_run_that_passed() {
         let files = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-        let all: Vec<String> = files(&["BL-M-1-30.txt", "BL-M-15-30.txt", "AX-M-1-30.txt"]);
+        let all: Vec<String> = files(&["BL-M-1-30.txt", "BL-M-15-30.txt", "CS-RNG-M-1-30.txt"]);
         let (administrator, others) = apart(&all).unwrap();
         assert_eq!(
             (&*administrator[0], &*others[0]),
