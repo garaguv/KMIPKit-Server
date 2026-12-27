@@ -2,7 +2,7 @@ import { type ReactNode, useId } from "react";
 
 import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
-import { VisuallyHidden } from "../VisuallyHidden";
+import hidden from "../VisuallyHidden.module.css";
 import styles from "./Field.module.css";
 
 /** What every control of a form takes, and passes on to its Field. */
@@ -51,8 +51,8 @@ export function Field({
   const described = [hint !== undefined && hintId, error !== undefined && errorId].filter(Boolean);
   return (
     <div className={classes(styles.field, beside ? styles.beside : styles.under)}>
-      <label htmlFor={id} className={styles.label}>
-        {labelHidden ? <VisuallyHidden>{label}</VisuallyHidden> : label}
+      <label htmlFor={id} className={labelHidden ? hidden.hidden : styles.label}>
+        {label}
         {/* The control says to a screen reader that it is required. */}
         {required && <span aria-hidden> *</span>}
       </label>

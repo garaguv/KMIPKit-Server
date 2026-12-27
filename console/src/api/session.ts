@@ -84,7 +84,13 @@ export function useSignIn() {
 export function useSignOut() {
   const client = useQueryClient();
   return async () => {
-    await request<undefined>("DELETE", path);
+    try {
+      await request<undefined>("DELETE", path);
+    } catch (error) {
+      // It was over already, and `request` has told it.
+      if (error instanceof ApiError && error.code === "not_signed_in") return;
+      throw error;
+    }
     forget(client, false);
   };
 }

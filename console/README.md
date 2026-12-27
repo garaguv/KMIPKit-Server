@@ -67,7 +67,7 @@ The same thing has the same name in every component.
   `Inline` and `Grid` put space. No component has a margin.
 - **`onPress`** is what a button does. **`onChange(value)`** gives the new value and not an event.
   **`onClose`** asks to be closed. **`onSubmit`** and **`onConfirm`** may give a promise: while it is pending
-  the button is busy, and if it fails its message is shown there.
+  the button is busy, and if it fails its message is shown there. So what they call lets its error go out.
 - **`actions`** are the buttons and links of a part, already made: `actions={<Button … />}`.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
 - **`hint`** and **`error`** are the texts under a control.
@@ -96,11 +96,14 @@ Look in the gallery first. A variant more in a component that exists is better t
 
 ## Add a screen
 
-1. Its calls, in `src/api/`. A function named as its `operationId` in the contract, and its hook:
+1. Its calls, in `src/api/`: a hook for each, and its line in [`index.ts`](src/api/index.ts).
 
    ```ts
    export const useNodes = () => useAnswer<Nodes>("/api/v1/nodes");
    ```
+
+   It is named after the `operationId` of the contract. Those that read lose their verb (`listNodes` is
+   `useNodes`, `getStatus` is `useStatus`), and the others keep it (`runComparison` is `useRunComparison`).
 
    `useAnswer` asks once, when the screen opens, and again only with `RefreshButton`. **It has no timer, and
    that is on purpose**: almost every call leaves a line in the audit trail and prolongs the session. The

@@ -13,8 +13,8 @@ const colour = new RegExp(
   `#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\\(|(?<![\\w-])(?:${namedColours.join("|")})(?![\\w-])`,
   "i",
 );
-/** A number with a unit. `fr`, `%` and `deg` are proportions, and the whole height of the window is not a size. */
-const size = /(?<![\w.-])-?(?:\d+\.?\d*|\.\d+)(?!(?:fr|deg|turn)\b)[a-z]+\b/i;
+/** A number with a unit. `fr`, `%`, `lh` and `deg` are proportions, and the whole height of the window is not a size. */
+const size = /(?<![\w.-])-?(?:\d+\.?\d*|\.\d+)(?!(?:fr|deg|turn|lh)\b)[a-z]+\b/i;
 /** What has no unit, or has words of its own, and is a token too. */
 const alwaysTokens =
   /^(?:box-shadow|text-shadow|z-index|font-family|font-size|font-weight|line-height|border-radius)$/;

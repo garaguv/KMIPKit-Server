@@ -131,6 +131,14 @@ test("signing out goes back to signing in, and does not say that the session end
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("signing out of a session that is over already is no failure", async () => {
+  serve({ "GET /api/v1/session": { json: session }, "DELETE /api/v1/session": signedOut });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+  expect(screen.queryByText(/Could not sign out/)).toBeNull();
+});
+
 test("if signing out fails it says so, and who was here still is", async () => {
   serve({
     "GET /api/v1/session": { json: session },

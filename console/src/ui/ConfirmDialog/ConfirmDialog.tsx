@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { Form } from "../Form/Form";
 import { TextInput } from "../TextInput/TextInput";
+import { useToast } from "../Toast/toast";
 
 export type ConfirmDialogProps = {
   /** It stays in the page while it is closed, so that the focus goes back to what opened it. */
@@ -15,7 +16,7 @@ export type ConfirmDialogProps = {
   children: ReactNode;
   /** What the button does, with a verb: "Destroy". */
   confirmLabel: string;
-  /** Does it. The dialog closes when it ends well; if it fails, it says why and stays. */
+  /** Does it. The dialog closes when it ends well; if it fails, it says why and stays. Closed before the end, a toast says it. */
   onConfirm: () => void | Promise<void>;
 } & (
   | { tone?: "accent" | undefined; name?: undefined }
@@ -27,7 +28,7 @@ export type ConfirmDialogProps = {
 export function ConfirmDialog({ open, onClose, title, ...question }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} title={title}>
-      <Question onClose={onClose} {...question} />
+      <Question onClose={onClose} title={title} {...question} />
     </Dialog>
   );
 }
@@ -35,26 +36,46 @@ export function ConfirmDialog({ open, onClose, title, ...question }: ConfirmDial
 /** Apart, so that what was typed is forgotten each time it is closed. */
 function Question({
   onClose,
+  title,
   children,
   confirmLabel,
   onConfirm,
   tone = "accent",
   name,
-}: Omit<ConfirmDialogProps, "open" | "title" | "tone" | "name"> & {
+}: Omit<ConfirmDialogProps, "open" | "tone" | "name"> & {
   tone?: "accent" | "danger" | undefined;
   name?: string | undefined;
 }) {
   const [typed, setTyped] = useState("");
+  const toast = useToast();
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  async function confirm() {
+    try {
+      await onConfirm();
+    } catch (error) {
+      if (!here.current) {
+        const why = error instanceof Error ? error.message : String(error);
+        toast({ tone: "danger", title: `${title} It was not done: ${why}` });
+      }
+      throw error;
+    }
+    if (here.current) onClose();
+  }
+
   return (
     <Form
       submitLabel={confirmLabel}
       submitTone={tone}
       submitDisabled={name !== undefined && typed !== name}
       actions={<Button label="Cancel" onPress={onClose} />}
-      onSubmit={async () => {
-        await onConfirm();
-        onClose();
-      }}
+      onSubmit={confirm}
     >
       {children}
       {name !== undefined && (

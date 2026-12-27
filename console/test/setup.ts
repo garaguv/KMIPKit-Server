@@ -3,7 +3,15 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-afterEach(cleanup);
+import { unforeseen } from "./serve";
+
+afterEach(() => {
+  cleanup();
+  // The page takes it as a server that does not answer, and the test could pass for that.
+  const asked = unforeseen.splice(0);
+  if (asked.length > 0)
+    throw new Error(`\`serve\` does not say what this answers: ${asked.join(", ")}`);
+});
 
 /*
  * jsdom has <dialog>, and not what makes it modal. This stands for what the tests look at: it opens and

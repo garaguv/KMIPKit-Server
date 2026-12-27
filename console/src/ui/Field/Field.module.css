@@ -2,6 +2,8 @@
   display: grid;
   gap: var(--space-tiny) var(--space-small);
   min-inline-size: 0;
+  /* A label that is hidden stays inside. */
+  position: relative;
 }
 
 .under {

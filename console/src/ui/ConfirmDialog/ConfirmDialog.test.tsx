@@ -47,6 +47,17 @@ test("if it fails it says why and stays", async () => {
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
+test("if it is closed before it fails, a toast says it", async () => {
+  let fail: (why: Error) => void = () => undefined;
+  render(<Destroy onConfirm={() => new Promise((_, reject) => (fail = reject))} />);
+  await userEvent.keyboard("payments{Enter}{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fail(new Error("The key is Active."));
+  expect(
+    await screen.findByText("Destroy this key? It was not done: The key is Active."),
+  ).toBeInTheDocument();
+});
+
 test("one that is not dangerous has the focus on Cancel, and does nothing with it", async () => {
   const [onConfirm, onClose] = [vi.fn(), vi.fn()];
   render(
