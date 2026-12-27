@@ -207,6 +207,7 @@ that is not here is an error, and so is a value out of its range.
 | `pin_credential` | none: one of the two | a name | The credential of systemd that has the PIN |
 | `import` | `false` | `true`, `false` | Whether *Register* and *Import* may bring a key to the token |
 | `other_keys` | `true` | `true`, `false` | Whether the list of the keys of the token has those the plugin did not make, which is what [`adopt`](adopt.md) and [`compare`](compare.md) see. With `false`, only those with a `CKA_ID` of the plugin. It takes no right away: who has the PIN has every key |
+| `change_uses` | `true` | `true`, `false` | Whether the token takes a change of the *Cryptographic Usage Mask*. Say `false` if its library has no `C_SetAttributeValue`. The server then keeps the change alone: it refuses a use that was taken away, and a use that was added is refused by the token. A program with the PIN has the uses the key was made with |
 | `sessions` | 8 | 1 to 512 | How many calls it takes at the same time, each with a session of the token. An HSM says how many it does well. Over 64, raise [`plugin.max_concurrent`](configuration.md#how-far-the-server-goes-with-it) too |
 | `max_message_bytes` | 1048576 (1 MiB) | 1 to 67108864 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces. Over 16 MiB, raise `plugin.max_message_bytes` too |
 | `max_streams` | 16 | 1 to 512 | How many long data may be half way at the same time. Each has a session of its own, but for signatures, which are hashed in the plugin |

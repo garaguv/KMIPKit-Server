@@ -871,4 +871,6 @@ released yet.
   - A token that does not say that it has a PIN (`CKF_USER_PIN_INITIALIZED`) is logged in.
   - A new setting, `known_by`: with `label`, the catalogue knows the token by its label
     and not by its serial number, for several devices that are one token.
+  - A new setting, `change_uses`: with `false`, for a library with no
+    `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.

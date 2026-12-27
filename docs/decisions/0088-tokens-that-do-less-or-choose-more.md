@@ -58,6 +58,10 @@ IV later would have written in memory that is of something else.
    the two it was made (its first byte), and one of the other kind is `Internal`,
    not `KeyNotFound`: the key may be there, and a *Destroy* must not believe that
    it is gone.
+11. **`change_uses: false` is for a library with no `C_SetAttributeValue`.** The
+    plugin then does not declare that the token keeps the usage mask, and the server
+    keeps a change of it alone. PKCS#11 has no way to ask for this before there is a
+    key: a function that is there may only answer that it is not supported.
 
 ## Consequences
 

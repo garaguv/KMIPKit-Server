@@ -112,7 +112,9 @@ impl Plugin for Pkcs11Plugin {
         );
         capabilities.labels = true;
         capabilities.listing = Listing::Full;
-        capabilities.keeps = vec![Tag::CryptographicUsageMask];
+        if settings.change_uses {
+            capabilities.keeps = vec![Tag::CryptographicUsageMask];
+        }
         capabilities.supports = able.supports(settings.import);
         capabilities.loaded = vec![loaded];
         Ok(checked(Box::new(Pkcs11Backend {

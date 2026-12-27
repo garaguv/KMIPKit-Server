@@ -46,6 +46,10 @@ pub struct Settings {
     /// Whether the keys the plugin did not make are in the list of keys, and
     /// so can be adopted. Default: yes.
     pub other_keys: bool,
+    /// Whether the token takes a change of what a key is for
+    /// (`C_SetAttributeValue`). If not, the server alone keeps the change.
+    /// Default: yes.
+    pub change_uses: bool,
     /// How many calls the plugin takes at the same time, each with a
     /// session of the token. Default: 8.
     pub sessions: u32,
@@ -81,7 +85,7 @@ pub enum Pin {
     Credential(String),
 }
 
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 13] = [
     "library",
     "token",
     "serial",
@@ -90,6 +94,7 @@ const NAMES: [&str; 12] = [
     "pin_credential",
     "import",
     "other_keys",
+    "change_uses",
     "sessions",
     "max_message_bytes",
     "max_streams",
@@ -190,6 +195,7 @@ impl Settings {
             pin,
             import: choice("import", false)?,
             other_keys: choice("other_keys", true)?,
+            change_uses: choice("change_uses", true)?,
             sessions: number("sessions", 8, 512)?,
             // C_Encrypt and the others count in a CK_ULONG, and a call that
             // is in the library cannot be cut: more than this is long data.
@@ -254,19 +260,19 @@ mod tests {
         let settings = Settings::from_json(ONE).unwrap();
         assert_eq!(settings.pin, Pin::File("/pin".into()));
         assert!(!settings.import, "a key is not imported unless it is said");
-        assert!(settings.other_keys);
+        assert!(settings.other_keys && settings.change_uses);
         assert_eq!(settings.known_by, KnownBy::Serial);
         assert_eq!((settings.sessions, settings.max_streams), (8, 16));
 
         let all = Settings::from_json(
             r#"{"library": "/p11.so", "token": "t", "serial": "0042", "pin_credential": "pin",
-                "import": true, "other_keys": false, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
+                "import": true, "other_keys": false, "change_uses": false, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
                 "stream_idle_seconds": 5}"#,
         )
         .unwrap();
         assert_eq!(all.pin, Pin::Credential("pin".to_owned()));
         assert_eq!(all.serial.as_deref(), Some("0042"));
-        assert!(all.import && !all.other_keys);
+        assert!(all.import && !all.other_keys && !all.change_uses);
         assert_eq!(
             (all.sessions, all.max_message_bytes, all.max_streams),
             (2, 4096, 3)
