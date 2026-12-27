@@ -256,16 +256,17 @@ fn derive(
     hkdf.derive_init()?;
     hkdf.set_hkdf_md((curve.md)())?;
     hkdf.set_hkdf_key(&ikm)?;
-    for part in [
+    // At once: OpenSSL 3.0.13 keeps the last part alone of one that is added in
+    // several, and gives a secret that nobody else has.
+    let info = [
         &length[..],
         b"HPKE-v1KEM",
         &id,
         b"shared_secret",
         enc,
         recipient,
-    ] {
-        hkdf.add_hkdf_info(part)?;
-    }
+    ];
+    hkdf.add_hkdf_info(&info.concat())?;
     let mut secret = Zeroizing::new(vec![0; curve.secret]);
     hkdf.derive(Some(&mut secret))?;
     Ok(secret)

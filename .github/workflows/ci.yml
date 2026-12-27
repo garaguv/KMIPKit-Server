@@ -80,7 +80,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       - name: The software plugin declares no ML-KEM, and passes the checker
-        run: cargo test -p kmipkit-plugin-software --locked --test ml_kem --test checker
+        run: cargo test -p kmipkit-plugin-software --locked --test ml_kem --test kem --test checker
       - name: Start PostgreSQL
         run: |
           eval "$(scripts/test-postgres.sh start)"
