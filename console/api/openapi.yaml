@@ -86,6 +86,13 @@ info:
       is said. A page may have fewer items than that, or none, and still have a `next`.
     - A list that the configuration file bounds, such as the clients, comes whole.
 
+    ## What takes long
+
+    The check of the audit chain, a comparison and an adoption are started with a `POST`, which is answered
+    202 at once. `getStatus` says in `under_way` which are being done, and the page asks for it anyway: when
+    one is no longer there, the `GET` of the same path has how it went. So nobody asks for that again and
+    again, which would leave a line each time.
+
     ## How things are written
 
     - **A time** is RFC 3339 in UTC: `2026-12-27T18:20:33Z`, with as many decimals as are known. How
@@ -1251,7 +1258,7 @@ components:
         why: { type: [string, "null"], description: "`null` when it is `ok`." }
     Status:
       type: object
-      required: [at, node, can_serve, cannot_serve, degraded, backend, restored, comparison]
+      required: [at, node, can_serve, cannot_serve, degraded, backend, restored, comparison, under_way]
       properties:
         at: { $ref: "#/components/schemas/Time" }
         node: { $ref: "#/components/schemas/Node" }
@@ -1277,6 +1284,10 @@ components:
                   type: boolean
                   description: Whether a comparison got to its end since, without which it cannot be accepted.
         comparison: { $ref: "#/components/schemas/Comparison" }
+        under_way:
+          type: array
+          description: What somebody asked for in this node and has not ended. The comparison the server does by itself is not here.
+          items: { type: string, enum: [audit_verification, comparison, adoption] }
     Server:
       type: object
       required: [product, notices, in_lab, node, addresses, kmip]

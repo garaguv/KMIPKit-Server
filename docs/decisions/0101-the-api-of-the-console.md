@@ -25,8 +25,9 @@ log. The configuration does not: the settings are in the code that reads the fil
    is done today through the [status socket](../configuration.md#status_socket-whether-it-can-serve)
    (`compare`, `key adopt`, `restored accept`).
 3. **What takes long is started and then asked for**: the check of the audit chain, a comparison, an
-   adoption. An answer of HTTP does not wait for the backend to say something of each key. One runs at a
-   time, and it is of the node that was asked.
+   adoption. An answer of HTTP does not wait for the backend to say something of each key. They are of the
+   node that was asked. The status says which are under way, so the page knows that one ended without asking for
+   it again and again, which would leave a line in the audit trail each time.
 4. **What changes a lot is said first**, with `apply: false`, and done with `apply: true`, as `key adopt`
    does.
 5. **A page of the audit trail is of the lines that were looked at**, 100000 at most, and says how many and
