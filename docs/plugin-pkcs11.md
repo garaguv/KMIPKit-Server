@@ -20,6 +20,7 @@ it claims none.
 | RSA-OAEP | With SHA-1, of data OpenSSL encrypted | With SHA-2: SoftHSM refuses it |
 | The IV of a token that chooses its own | With a library that does so on purpose: it writes over the one it is given, wants zeros, says nothing, or writes it when the data ends | One that really does |
 | A token that refuses a template for an attribute its keys do not have | With a library that refuses it on purpose, in front of SoftHSM | One that really does |
+| A library that cannot change a key, with `change_uses: false` | With a library that says so on purpose, in front of SoftHSM: the checker of the contract passes | One that really does |
 | The token is taken out and put in again | With a library that says so on purpose, in front of SoftHSM | A real one, pulled out |
 | An answer that is lost, a device that fails | The same | The errors of a real device |
 | A wrong PIN, a PIN that is locked or in its last try | Wrong: SoftHSM, which never locks. The other two: the flags, set on purpose | A token that locks |

@@ -867,6 +867,21 @@ fn a_token_with_less() {
     drop(open(&few));
 }
 
+/// A library that cannot change a key passes the checker if the settings say
+/// so: nothing is declared that the token then refuses.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_library_that_cannot_change_a_key() {
+    let orders = Orders::new();
+    // CKR_FUNCTION_NOT_SUPPORTED.
+    orders.are("before C_SetAttributeValue 0x54");
+    let mut settings = settings();
+    settings["change_uses"] = false.into();
+    let report = check(&Pkcs11Plugin::default(), &config(&settings));
+    println!("{report}");
+    assert!(report.passed(), "{report}");
+}
+
 /// A library that is not thread safe takes one call at a time, and the whole
 /// contract works.
 #[test]
