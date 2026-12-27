@@ -77,6 +77,12 @@ sees that two nodes do not write over each other:
   between all the nodes, and not 20 in each.
 - **The [counters](objects.md#the-counters) of a key** (KMIP 3.0): each use through any node is counted, once.
 - The [defaults](objects.md#what-a-client-leaves-out) that *Set Defaults* leaves.
+- **The [tickets](configuration.md#tickets) of *Login*.** One that a node gave is good in all, a
+  *Logout* ends it in all, and its *Request Count* is one for all. That of a user of the file needs
+  the same file in every node, copied and not made again: the same password written twice is not the same line.
+  **A standby of PostgreSQL that takes over
+  without the last changes may bring back a ticket whose *Logout* it did not receive**, until its time
+  comes, if `catalogue.new_timeline_is_a_restore` is `false`.
 - The users and the groups made by KMIP. One that is destroyed does not come in
   through another node.
 - One operation at a time on one object. A request waits for another, whatever
@@ -115,8 +121,8 @@ you say them to one:
 
 > [!WARNING]
 > `kmipkit-server key adopt --apply` gives the keys to a client in every node.
-> `kmipkit-server restored accept` lets every node serve again, and closes what
-> any of them had half done. `kmipkit-server restored <file>` makes every node
+> `kmipkit-server restored accept` lets every node serve again, closes what
+> any of them had half done, and ends every ticket of *Login*. `kmipkit-server restored <file>` makes every node
 > stop performing in a few seconds.
 
 ## What does not work yet
@@ -134,10 +140,6 @@ you say them to one:
   for each request does. If the node stops, the data begins again too.
 - ***Hash* in several requests** is the same: it goes on only in the node where it
   began.
-- **A ticket of *Login*** is good only in the node that gave it. In another the client is
-  answered *Invalid Ticket*, and logs in again. **A client with several connections has
-  them in several nodes**, so there its ticket fails now and then: give the user name and
-  the password in each request instead.
 - **A TLS session is not resumed in another node.** The client makes a whole
   handshake, which is slower. Nothing fails.
 - There is no guide yet for a given balancer.

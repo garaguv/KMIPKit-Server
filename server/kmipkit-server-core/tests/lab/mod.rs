@@ -13,16 +13,16 @@ pub use kmipkit::Version;
 pub use kmipkit::protocol::Identifier;
 pub use kmipkit::protocol::attributes::Attribute;
 pub use kmipkit::protocol::attributes::{Name, RevocationReason};
-pub use kmipkit::protocol::credential::Credential;
+pub use kmipkit::protocol::credential::{Credential, Ticket};
 pub use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 pub use kmipkit::protocol::objects::ManagedObject;
 pub use kmipkit::protocol::operations::{
     ActivateRequest, AddAttributeRequest, AdjustAttributeRequest, AdjustmentValue,
     AttributeReference, CheckRequest, CreateRequest, CreateResponse, DeleteAttributeRequest,
     DestroyRequest, GetAttributeListRequest, GetAttributeListResponse, GetAttributesRequest,
-    GetAttributesResponse, GetRequest, GetResponse, LocateRequest, LocateResponse,
-    ModifyAttributeRequest, ObliterateRequest, Payload, QueryRequest, RegisterRequest,
-    RegisterResponse, RevokeRequest, SetAttributeRequest,
+    GetAttributesResponse, GetRequest, GetResponse, LocateRequest, LocateResponse, LoginRequest,
+    LoginResponse, LogoutRequest, ModifyAttributeRequest, ObliterateRequest, Payload, QueryRequest,
+    RegisterRequest, RegisterResponse, RevokeRequest, SetAttributeRequest,
 };
 pub use kmipkit::spec::{
     AdjustmentType, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, KeyFormatType,
@@ -158,6 +158,27 @@ impl Lab {
             core,
             desk,
         }
+    }
+
+    /// A *Login* of the client `lab`: its ticket, for so many requests.
+    pub fn log_in(&self, request_count: Option<i32>) -> Ticket {
+        let login = LoginRequest {
+            request_count,
+            ..LoginRequest::default()
+        };
+        let login = login.encode(Version::V2_1).unwrap();
+        let login = RequestBatchItem::new(Operation::Login, login);
+        let fields = self.one("lab", Version::V2_1, login).unwrap();
+        LoginResponse::decode(&fields, Version::V2_1)
+            .unwrap()
+            .ticket
+    }
+
+    /// The client `lab` asks for it with a ticket.
+    pub fn with_ticket(&self, ticket: &Ticket, item: RequestBatchItem) -> Answer<()> {
+        let mut request = RequestMessage::new(Version::V2_1, vec![item]);
+        request.header.credentials = vec![Credential::Ticket(ticket.clone())];
+        answer_of(&self.ask_as("lab", &request), 0).map(drop)
     }
 
     /// Another node of the server: a core of its own, on the same catalogue
@@ -823,6 +844,13 @@ pub fn activate_item(version: Version, id: Option<&str>) -> RequestBatchItem {
         unique_identifier: id.map(|id| Identifier::Id(id.to_owned())),
     };
     RequestBatchItem::new(Operation::Activate, request.encode(version).unwrap())
+}
+
+pub fn logout_item(ticket: &Ticket) -> RequestBatchItem {
+    let request = LogoutRequest {
+        ticket: ticket.clone(),
+    };
+    RequestBatchItem::new(Operation::Logout, request.encode(Version::V2_1).unwrap())
 }
 
 pub fn get_item(
