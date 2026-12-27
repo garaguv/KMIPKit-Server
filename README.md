@@ -162,7 +162,8 @@ PostgreSQL. [`docs/objects.md`](docs/objects.md) has what an object is
 made of, the attributes the server keeps of it, how each version of KMIP
 is told them, and the states of an object. [`docs/crypt.md`](docs/crypt.md)
 has how a client encrypts and decrypts with a key, and what it is answered
-when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
+when it may not, and [`docs/hash.md`](docs/hash.md) how it asks a hash and
+random bytes. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
 [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore

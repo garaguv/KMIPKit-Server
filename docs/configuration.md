@@ -181,6 +181,13 @@ key_pairs:
 signatures:
   verify_sha1: true
 
+hash:
+  sha1: true
+  md5: false
+
+random:
+  max_bytes: 65536
+
 status_socket: /run/kmipkit-server/status.sock
 
 metrics:
@@ -335,6 +342,7 @@ gets in and may do nothing.
 **To use a key a client needs `Encrypt` and `Decrypt`**, `Sign` and
 `SignatureVerify`, or `MAC` and `MACVerify`; to make one `Create`, `CreateKeyPair` or `Register`; to
 replace one `ReKey` or `ReKeyKeyPair`; and `Activate`: each is given by its name, and none brings another.
+`Hash`, `RNGRetrieve` and `RNGSeed` use no key.
 
 **`process_with_keys` is for the extraordinary case**
 ([decision 0028](decisions/0028-a-key-that-is-not-active.md)). Leave it out,
@@ -744,10 +752,10 @@ The block is optional.
 
 ## `streams`: data in several requests
 
-An *Encrypt*, a *Decrypt*, a *Sign*, a *Signature Verify*, a *MAC* or a
-*MAC Verify* whose data comes in several requests ([`crypt.md`](crypt.md),
-[`signatures.md`](signatures.md)) is kept in memory between them. The block
-is optional.
+An *Encrypt*, a *Decrypt*, a *Sign*, a *Signature Verify*, a *MAC*, a
+*MAC Verify* or a *Hash* whose data comes in several requests
+([`crypt.md`](crypt.md), [`signatures.md`](signatures.md),
+[`hash.md`](hash.md)) is kept in memory between them. The block is optional.
 
 | Setting | Default | What it is |
 |---|---|---|
@@ -781,6 +789,25 @@ The block is optional.
 | Setting | Default | What it is |
 |---|---|---|
 | `verify_sha1` | `true` | Whether a signature made with SHA-1 is verified. **None is made, whatever this says.** NIST SP 800-131A Rev. 2, section 9, allows to verify them as "legacy use": the signature is old, and is known to be. Who can make two texts with one SHA-1 can have one signed and show the other, so with `false` the server answers *Unsupported Cryptographic Parameters*. It is so of the hash of the data and of that of the mask of PSS. **If a request does not say the hash of the mask**, it is taken to be that of the data, and a signature whose mask is made with SHA-1 is *Invalid* |
+
+## `hash`: what *Hash* hashes with
+
+The block is optional. The hashes of SHA-2 and SHA-3 are always there
+([`hash.md`](hash.md)). One that is off is answered *Feature Not Supported*.
+Neither setting changes what signs, verifies or makes a MAC.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `sha1` | `true` | Whether *Hash* hashes with SHA-1. NIST SP 800-131A Rev. 2, section 9, allows it for what is not a signature. **It does not say that two texts are the same** if somebody could choose them: two with one SHA-1 can be made |
+| `md5` | `false` | Whether *Hash* hashes with MD5. No standard of NIST has it. Turn it on for a client that has sums of old files to compare, and nothing else |
+
+## `random`: what *RNG Retrieve* gives
+
+The block is optional.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `max_bytes` | 65536 (64 KiB) | The most bytes one *RNG Retrieve* is given. More is *Server Limit Exceeded*. A backend that gives random bytes may have a lower limit of its own, and answers the same. From 1 to 1048576 |
 
 ## `log_level`
 

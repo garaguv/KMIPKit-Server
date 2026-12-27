@@ -232,7 +232,8 @@ impl Drop for Folder {
 const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, Create, Register, Get, \
     Import, Export, GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
-    Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify]";
+    Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify, Hash, \
+    RNGRetrieve, RNGSeed]";
 
 /// The example of `docs/configuration.md`, as it is written there.
 fn example() -> String {
@@ -2891,6 +2892,23 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
             &sha1(wrong),
             "signatures.verify_sha1: must be true or false",
         );
+    }
+    let more = |of: &str, value: &str| format!("{valid}{of}: {value}\n");
+    for (of, setting, right, wrong, must) in [
+        ("hash", "sha1", "false", "1", "true or false"),
+        ("hash", "md5", "true", "yes", "true or false"),
+        (
+            "random",
+            "max_bytes",
+            "1048576",
+            "1048577",
+            "a whole number",
+        ),
+        ("random", "max_bytes", "1", "0", "a whole number"),
+    ] {
+        let with = |value: &str| more(of, &format!("\n  {setting}: {value}"));
+        assert_eq!(folder.validate(&with(right)), None);
+        folder.refused(&with(wrong), &format!("{of}.{setting}: must be {must}"));
     }
 }
 

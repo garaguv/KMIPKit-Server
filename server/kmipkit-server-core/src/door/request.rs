@@ -867,6 +867,7 @@ impl Responder {
                                         | Operation::SignatureVerify
                                         | Operation::Mac
                                         | Operation::MacVerify
+                                        | Operation::Hash
                                 )
                             },
                         )),
