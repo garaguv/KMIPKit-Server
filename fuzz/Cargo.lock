@@ -436,7 +436,7 @@ dependencies = [
 [[package]]
 name = "kmipkit"
 version = "1.3.0"
-source = "git+https://github.com/garaguv/KMIPKit?rev=52b5c4757eeea4bc90a38f1c4ba6b01472023f97#52b5c4757eeea4bc90a38f1c4ba6b01472023f97"
+source = "git+https://github.com/garaguv/KMIPKit?rev=838ba07c6665e14b5e76d454b5364f9c8089db7b#838ba07c6665e14b5e76d454b5364f9c8089db7b"
 dependencies = [
  "log",
  "openssl",

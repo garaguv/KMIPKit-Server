@@ -53,7 +53,9 @@ known way in.
 4. **An error of HTTP is a status and nothing else.** No body, no name of the server. What
    KMIP can answer, it answers: a JSON or an XML that is not a request has a KMIP response, in
    its encoding, with *Invalid Message*, and the connection goes on. It was read whole, so
-   the next one starts where it should.
+   the next one starts where it should. XML has no way to write some characters, those of
+   control among them: an answer that has one, such as the name of an object that was given in
+   TTLV, is *General Failure* there, and says that what was asked may be done.
 5. **It is not for a browser.** The three types are not among those a page may send to
    another site without asking (`OPTIONS`), and the answer to that is 405, with no header of
    CORS.

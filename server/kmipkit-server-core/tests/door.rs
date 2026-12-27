@@ -20,7 +20,7 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::spec::{
     BatchErrorContinuationOption, EndpointRole, Enumeration, InteropFunction, Operation,
-    QueryFunction, ResultReason,
+    QueryFunction, ResultReason, Tag,
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::{TlsConfig, TlsVersion};
@@ -1104,6 +1104,8 @@ fn a_text_that_is_no_request_is_told_so_in_its_encoding() {
             "<!DOCTYPE a [<!ENTITY b 'c'>]><a>&b;</a>".to_owned(),
         ),
         (Encoding::Xml, "<a>".repeat(5000)),
+        // The error quotes what XML cannot write.
+        (Encoding::Xml, "<Req\0POST\u{FFFE}>".to_owned()),
     ];
     for (encoding, text) in cases {
         let (content_type, good) = written(encoding, &request(Operation::Query));
@@ -1119,6 +1121,36 @@ fn a_text_that_is_no_request_is_told_so_in_its_encoding() {
         let answer = exchange_http(&mut connection, &post(content_type, &good));
         assert_eq!(answer.unwrap().0, 200);
     }
+}
+
+/// Answers with a character that XML has no way to write.
+struct Unwritable;
+
+impl Operations for Unwritable {
+    fn list(&self) -> &[Operation] {
+        &[Operation::Create]
+    }
+
+    fn perform(&self, _: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        let id = ttlv::Value::TextString("a\u{1}".to_owned());
+        Ok(vec![Ttlv::new(Tag::UniqueIdentifier, id)])
+    }
+}
+
+/// The client is told, and the connection goes on.
+#[test]
+fn an_answer_that_xml_cannot_write_is_told() {
+    let lab = Lab::start_with(Limits::default(), Box::new(Unwritable));
+    let mut connection = lab.connect_https(&lab.lab);
+    let (media, create) = written(Encoding::Xml, &request(Operation::Create));
+    let answer = exchange_http(&mut connection, &post(media, &create));
+    let (status, _, body) = answer.unwrap();
+    assert_eq!(status, 200);
+    let told = reason(&reading(Encoding::Xml, &body));
+    assert_eq!(told, Some(ResultReason::GeneralFailure));
+    let (media, create) = written(Encoding::Json, &request(Operation::Create));
+    let answer = exchange_http(&mut connection, &post(media, &create));
+    assert_eq!(reason(&reading(Encoding::Json, &answer.unwrap().2)), None);
 }
 
 #[test]
