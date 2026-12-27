@@ -999,10 +999,6 @@ impl Responder {
                         LogResponse::default().encode(version)
                     })
             }
-            // The specification says who takes which role in two ways: its
-            // table, that the field is "the endpoint role for the server to
-            // apply", and its text, that "after successful completion" the
-            // two are exchanged. So either value exchanges them.
             // One side of HTTP asks and the other answers (decision 0077).
             Some(Operation::SetEndpointRole) if call.door != Way::TlsTtlv => {
                 return Err(Refusal::new(
@@ -1010,6 +1006,10 @@ impl Responder {
                     "the roles are not exchanged over HTTPS",
                 ));
             }
+            // The specification says who takes which role in two ways: its
+            // table, that the field is "the endpoint role for the server to
+            // apply", and its text, that "after successful completion" the
+            // two are exchanged. So either value exchanges them.
             Some(Operation::SetEndpointRole) => SetEndpointRoleRequest::decode(fields, version)
                 .map_err(invalid)
                 .and_then(|request| {

@@ -77,9 +77,9 @@ known way in.
 
 - One path of code answers: a request is TTLV when it reaches it, whatever it was. No
   permission, quota or journal knows of the doors.
-- A JSON can take about 100 times its size in memory while it is read. The limits of the file
-  bound it, and [`configuration.md`](../configuration.md#listenhttps-a-second-door-over-https)
-  says it.
+- A JSON or an XML takes several times its size in memory while it is read. The limits of the
+  file bound it, and
+  [`configuration.md`](../configuration.md#listenhttps-a-second-door-over-https) says how much.
 - Until the changes of point 2 are in a version of `kmipkit`, `Cargo.toml` takes one commit of
   it, as decision 0006 says. `cargo xtask check` looks that it is a commit, and refuses it once
   the first heading of `CHANGELOG.md` is a version and not *Unreleased*.

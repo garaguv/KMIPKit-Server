@@ -300,16 +300,23 @@ operation was done is in the message. The other statuses have no body:
 | 413 | The body is larger than `max_request_bytes` | Closed |
 | 415 | Another `Content-Type`, or none | Stays |
 
+A client that asks before it sends the body (`Expect: 100-continue`, as some versions of
+`curl` do) is told `100 Continue`. If it is refused, it is told the status instead, and the
+connection closes.
+
 *Set Endpoint Role* is *Operation Not Supported* there: over HTTP one side asks and the
 other answers. A client that wants to be told of changes listens on the first door.
 
 **It is not for a browser.** A page cannot send any of those types to another site
 without asking first, and the server does not answer that question.
 
-**JSON takes memory while it is read**: about 100 times its size, if it is written on
-purpose to take it. With the `max_request_bytes` of 1 MiB that is 100 MiB for a request. Who
-raises `max_request_bytes`, or `max_connections_per_client`, for a client that is not
-trusted has to count it.
+> [!WARNING]
+> **A text takes more memory than its size while it is read**: the most that was measured is 8
+> times in JSON and 35 in XML. With the defaults that is up to 35 MiB for a request of
+> `max_request_bytes`, 560 MiB for a client that sends one on each of its
+> `max_connections_per_client`, and as much again for each other client, up to
+> `max_connections` at once. If not all who hold a certificate are trusted, lower
+> `max_request_bytes` and `max_connections_per_client`.
 
 ## `limits`: how much a client may take
 

@@ -78,4 +78,4 @@ bench = false
 
 # As in the root: `cargo xtask check` compares them.
 [patch.crates-io]
-kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "838ba07c6665e14b5e76d454b5364f9c8089db7b" }
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "bedb5b5390b539512d8edec03e519bf4257da1a5" }

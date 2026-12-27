@@ -76,9 +76,9 @@ stop the server.
 
 **What is not stopped:**
 
-- **Memory, with a JSON made to take it.** One takes about 100 times its size while it
-  is read, up to `max_request_bytes`, in each connection of the client. It ends with the
-  request. Without the door over HTTPS there is no JSON.
+- **Memory, with many large texts at once.** A JSON or an XML takes [several times its
+  size](configuration.md#listenhttps-a-second-door-over-https) while it is read, up to
+  `max_request_bytes`, in each connection of the client. It ends with the request.
 - **A stolen certificate** is that client until you [deny
   it](configuration.md#denied_certificates-a-stolen-certificate). The server asks
   for no list of revoked certificates.
