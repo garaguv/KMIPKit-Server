@@ -1,0 +1,16 @@
+{
+  "every_seconds": 86400,
+  "last": {
+    "ended_at": "2026-12-27T07:04:52Z",
+    "found": {
+      "objects": 1200,
+      "listed": null,
+      "gone": 1,
+      "back": 0,
+      "different": 0,
+      "unknown": 0,
+      "changing": 0
+    }
+  },
+  "failed": null
+}

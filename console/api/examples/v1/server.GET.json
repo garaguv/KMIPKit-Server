@@ -1,0 +1,394 @@
+{
+  "product": {
+    "vendor": "KMIPKit",
+    "name": "KMIPKit-Server",
+    "version": "0.1.0",
+    "source": "https://github.com/garaguv/KMIPKit-Server",
+    "built_on": "It is built on KMIPKit-Server 0.1.0 (AGPL-3.0-only). Its source: https://github.com/garaguv/KMIPKit-Server"
+  },
+  "notices": [
+    "KMIPKit-Server is NOT FOR PRODUCTION: it has had no external audit, and it must not hold keys that protect anything real.",
+    "It does not cover: a stolen certificate, which is the client until the file denies it and is read again (no CRL and no OCSP is asked); and whoever administers this machine or its database, who can use or change what is in them."
+  ],
+  "in_lab": false,
+  "node": {
+    "id": "5f3a91c2",
+    "started_at": "2026-12-24T07:02:11Z"
+  },
+  "addresses": {
+    "kmip": "0.0.0.0:5696",
+    "https": "0.0.0.0:8443",
+    "console": "0.0.0.0:9443",
+    "metrics": "127.0.0.1:9464"
+  },
+  "kmip": {
+    "versions": [
+      "2.0",
+      "2.1",
+      "3.0"
+    ],
+    "operations": [
+      {
+        "name": "Create",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "CreateKeyPair",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Register",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "ReKey",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Locate",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Check",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Get",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "GetAttributes",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "GetAttributeList",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "AddAttribute",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "ModifyAttribute",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "DeleteAttribute",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "GetUsageAllocation",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Activate",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Revoke",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Destroy",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Query",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "ReKeyKeyPair",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "DiscoverVersions",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Encrypt",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Decrypt",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Sign",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "SignatureVerify",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "MAC",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "MACVerify",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "RNGRetrieve",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "RNGSeed",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Hash",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Import",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Export",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Log",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Login",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Logout",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "AdjustAttribute",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "SetAttribute",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "SetEndpointRole",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Interop",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "GetConstraints",
+        "versions": [
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "Ping",
+        "versions": [
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "CreateGroup",
+        "versions": [
+          "3.0"
+        ]
+      },
+      {
+        "name": "Obliterate",
+        "versions": [
+          "3.0"
+        ]
+      },
+      {
+        "name": "CreateUser",
+        "versions": [
+          "3.0"
+        ]
+      },
+      {
+        "name": "CreateCredential",
+        "versions": [
+          "3.0"
+        ]
+      },
+      {
+        "name": "Deactivate",
+        "versions": [
+          "3.0"
+        ]
+      },
+      {
+        "name": "Encapsulate",
+        "versions": [
+          "3.0"
+        ]
+      },
+      {
+        "name": "Decapsulate",
+        "versions": [
+          "3.0"
+        ]
+      }
+    ],
+    "object_types": [
+      "Certificate",
+      "SymmetricKey",
+      "PublicKey",
+      "PrivateKey",
+      "SecretData",
+      "OpaqueObject"
+    ],
+    "profiles": []
+  }
+}

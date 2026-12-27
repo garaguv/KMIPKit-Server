@@ -1,0 +1,27 @@
+{
+  "items": [
+    {
+      "id": "3c5d9e10-84ab-4f27-9d63-a1b7c2e8f405",
+      "name": "luis",
+      "groups": [
+        "readers"
+      ],
+      "operations": [
+        "Get"
+      ],
+      "has_password": false,
+      "has_certificate": true,
+      "made_at": "2026-12-11T10:30:00Z"
+    },
+    {
+      "id": "a8f2b746-0c31-4e9d-8b75-6de940c1f3a2",
+      "name": "marta",
+      "groups": [],
+      "operations": [],
+      "has_password": true,
+      "has_certificate": false,
+      "made_at": "2026-12-02T08:15:22Z"
+    }
+  ],
+  "next": null
+}
