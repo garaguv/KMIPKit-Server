@@ -1068,3 +1068,26 @@ restart of anything but the backend object.
 
 - **Section 3.11 has the first line of the report say "KMIP such".** The
   checker speaks no KMIP, and the contract knows no version of it.
+
+## Contract 0.3
+
+[Decision 0080](decisions/0080-contract-0-3-key-encapsulation.md) added
+`encapsulate` and `decapsulate`. What was seen while three backends were written for
+them:
+
+- **A backend that holds nothing seals the secret as an import.** The software plugin
+  makes the secret in memory and gives a reference of it. The rule "the server never
+  sees it" is kept by the call, not by the process, when the plugin is inside the
+  server.
+- **A KMIP server takes no public key by value.** The bridge registers it, uses it and
+  destroys it. If the connection is lost between the two a public key stays there,
+  and the contract has no place to say so: a detail is of an error, and this is not
+  one.
+- **A KMIP server may say another size of the secret, or none.** KMIP 3.0 has it say
+  the *Cryptographic Length* of a *Secret Data*, and 2.1 does not. The server of the
+  contract compares what the facts say with what it asked, and undoes the secret.
+- **The checker cannot tell a backend that has no RSA to encapsulate with from one
+  that declares it by mistake.** `UnsupportedParameters` is a note in its report, as
+  with `sign`.
+- **Nothing here tried ML-KEM**, so its row of the contract is what FIPS 203 says and
+  what PKCS#11 3.2 does, and no backend has confirmed it.

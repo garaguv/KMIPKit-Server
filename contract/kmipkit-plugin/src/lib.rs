@@ -6,18 +6,22 @@
 //! keeps the keys and does the cryptography with them, in its *backend*: an
 //! HSM, another key manager, an encrypted file.
 //!
-//! **This is contract 0.2.** Contract 0.1 was closed when two plugins
+//! **This is contract 0.3.** Contract 0.1 was closed when two plugins
 //! written against real backends had met it, a KMIP server and a PKCS#11
 //! token. 0.2 adds five calls to it, [`create_key_pair`], [`sign`],
-//! [`verify`], [`mac`] and [`verify_mac`], and changes none. A server of 0.2
-//! works with a plugin process of 0.1, and offers its clients nothing of what
-//! is new. A change to the contract takes a written decision of the project.
+//! [`verify`], [`mac`] and [`verify_mac`], and 0.3 two, [`encapsulate`] and
+//! [`decapsulate`]. Neither changes what was there. A server of 0.3 works
+//! with a plugin process of 0.1 or 0.2, and offers its clients nothing of
+//! what is new. A change to the contract takes a written decision of the
+//! project.
 //!
 //! [`create_key_pair`]: Backend::create_key_pair
 //! [`sign`]: Backend::sign
 //! [`verify`]: Backend::verify
 //! [`mac`]: Backend::mac
 //! [`verify_mac`]: Backend::verify_mac
+//! [`encapsulate`]: Backend::encapsulate
+//! [`decapsulate`]: Backend::decapsulate
 //!
 //! # What a plugin writes
 //!
@@ -260,12 +264,19 @@ mod tests {
                 &key,
                 &VerifyMac::new(&parameters, b"data", b"mac"),
             )),
+            kind(Bare.encapsulate(&ctx, &Encapsulate::new(create.clone(), &parameters, b"key"))),
+            kind(Bare.decapsulate(
+                &ctx,
+                &id,
+                &key,
+                &Decapsulate::new(create, &parameters, b"data"),
+            )),
             kind(Bare.random(&ctx, 8)),
             kind(Bare.list_keys(&ctx, None, 10)),
             kind(Bare.find_key(&ctx, &id)),
             kind(Bare.refresh_ref(&ctx, &id, &key)),
         ];
-        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 15]);
+        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 17]);
     }
 
     #[test]
@@ -294,7 +305,11 @@ mod tests {
             assert!(text.contains(length), "{text}");
         }
 
-        // What is signed, a signature and a MAC show their length.
+        // What is signed, a signature and a MAC show their length, and what
+        // gives a shared secret too.
+        let spec = KeySpec::new(KeyClass::SecretData, None, 256);
+        let created = Created::new(KeyRef(vec![1]), KeyFacts::new(spec.clone(), true));
+        let secret = CreateKey::new(ObjectId("id".to_owned()), spec, usage, true);
         for text in [
             format!("{:?}", Sign::new(&parameters, ToSign::Data(&data))),
             format!("{:?}", Sign::new(&parameters, ToSign::Digest(&data))),
@@ -305,6 +320,9 @@ mod tests {
             ),
             format!("{:?}", Mac::new(&parameters, &data)),
             format!("{:?}", VerifyMac::new(&parameters, &data, &data)),
+            format!("{:?}", Encapsulate::new(secret.clone(), &parameters, &data)),
+            format!("{:?}", Encapsulated::new(created, data.to_vec())),
+            format!("{:?}", Decapsulate::new(secret, &parameters, &data)),
         ] {
             assert!(!shows_the_secret(&text), "{text}");
             assert!(text.contains("<32 bytes>"), "{text}");
@@ -350,7 +368,7 @@ mod tests {
 
     #[test]
     fn this_package_is_contract_0_2() {
-        assert_eq!(CONTRACT.to_string(), "0.2");
+        assert_eq!(CONTRACT.to_string(), "0.3");
         assert_eq!(PluginInfo::new("p", "v", "1").contract, [CONTRACT]);
         assert_eq!(Config::new("{}").core, CONTRACT);
     }

@@ -5,6 +5,7 @@
  * opened, and by the identifier of the key in a call. */
 #include "kmipkit_plugin.h"
 
+#include <stddef.h>
 #include <stdio.h>
 
 static bool is(const char *id, const char *text) { return strcmp(id, text) == 0; }
@@ -157,6 +158,9 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         {.call = KMIPKIT_CALL_VERIFY},     {.call = KMIPKIT_CALL_RANDOM},
         {.call = KMIPKIT_CALL_SIGN},       {.call = 99},
     };
+    static const kmipkit_support shares[] = {
+        {.call = KMIPKIT_CALL_ENCAPSULATE}, {.call = KMIPKIT_CALL_DECAPSULATE},
+    };
     static const kmipkit_loaded loaded = {NULL, {0}};
     static const uint32_t no_tag = 5;
     static const char *const no_text = NULL;
@@ -186,6 +190,8 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         can.destroy = 2;
     if (is(wrong, "supports"))
         can.supports_count = 6;
+    if (is(wrong, "shares"))
+        can.supports = shares, can.supports_count = 2;
     if (is(wrong, "keeps"))
         can.keeps = &no_tag, can.keeps_count = 1;
     if (is(wrong, "understands"))

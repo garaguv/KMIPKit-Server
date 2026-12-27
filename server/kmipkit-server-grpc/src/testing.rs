@@ -299,6 +299,12 @@ fn perform(state: &State, name: &str, request: &[u8]) -> Vec<u8> {
         "VerifyMac" => call!(VerifyMacRequest VerifyMacReply, |ctx, id, key, req| {
             backend().verify_mac(&ctx.as_context(), &id, &key, &req.as_verify_mac())
         }),
+        "Encapsulate" => call!(EncapsulateRequest EncapsulateReply, |ctx, req| {
+            backend().encapsulate(&ctx.as_context(), &req.as_encapsulate())
+        }),
+        "Decapsulate" => call!(DecapsulateRequest DecapsulateReply, |ctx, id, key, req| {
+            backend().decapsulate(&ctx.as_context(), &id, &key, &req.as_decapsulate())
+        }),
         "Random" => call!(RandomRequest RandomReply, |ctx, bytes| {
             backend().random(&ctx.as_context(), bytes)
         }),

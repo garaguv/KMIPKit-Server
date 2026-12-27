@@ -3,8 +3,9 @@
 
 use kmipkit_plugin::kmipkit::client::{CallOptions, PooledClient};
 use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, Name, RevocationReason};
+use kmipkit_plugin::kmipkit::protocol::objects::ManagedObject;
 use kmipkit_plugin::kmipkit::protocol::operations::Operation;
-use kmipkit_plugin::kmipkit::spec::{RevocationReasonCode, State};
+use kmipkit_plugin::kmipkit::spec::{CryptographicUsageMask, RevocationReasonCode, State};
 use kmipkit_plugin::{BackendError, Context, ErrorKind, KeyClass, KeyFacts, ObjectId};
 
 use crate::failure::{error, failure, unsupported};
@@ -15,7 +16,7 @@ use crate::keys::{self, Reference, Seen};
 pub(crate) struct Talk<'a> {
     pub client: PooledClient,
     ctx: &'a Context<'a>,
-    changed: bool,
+    pub changed: bool,
     /// What an *Invalid Field* of the other server means in this call.
     pub field: ErrorKind,
 }
@@ -224,6 +225,35 @@ impl<'a> Talk<'a> {
         let mut request = self.client.revoke(uid, reason).into_request();
         request.compromise_occurrence_date = compromised_at;
         self.change(&request).map(drop)
+    }
+
+    /// Registers the public key of somebody else, in use already and with no
+    /// name, to be used once: its identifier there. It is no change of the
+    /// contract, so what fails after it did nothing.
+    pub fn lend(&mut self, object: ManagedObject) -> Result<String, BackendError> {
+        let mut request = self.client.register(object).into_request();
+        let usage = CryptographicUsageMask::KEY_AGREEMENT | CryptographicUsageMask::WRAP_KEY;
+        request.attributes = vec![Attribute::CryptographicUsageMask(usage)];
+        let lent = self.change(&request)?.unique_identifier.to_string();
+        self.changed = false;
+        let request = self.client.activate(lent.as_str()).into_request();
+        let active = self.change(&request);
+        self.changed = false;
+        match active {
+            Ok(_) => Ok(lent),
+            Err(failed) => {
+                let _ = self.take_back(&lent);
+                Err(failed)
+            }
+        }
+    }
+
+    /// Destroys what was [`lent`](Talk::lend).
+    pub fn take_back(&mut self, uid: &str) -> Result<(), BackendError> {
+        let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+        // One that is not Active yet is destroyed as it is.
+        let _ = self.revoke(uid, reason, None);
+        self.discard(uid)
     }
 
     /// Looks at a key that was just made, and undoes it if it is not what

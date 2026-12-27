@@ -199,6 +199,7 @@ key before.
 | Imports private keys | RSA, DSA, and EC on the same curves, as PKCS#8, which is the format of the contract. It answers the public key of each |
 | Signs and verifies | See "What it signs with". Whole data, long data in pieces, or a digest |
 | Makes and verifies MACs | See "What it signs with". Whole data, or long data in pieces |
+| Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). Not ML-KEM: OpenSSL has it from 3.5 on, and the library this plugin reaches it with has no call for it |
 | Exports | Any of them, in the clear, if it was made to leave |
 | Encrypts and decrypts | See the table below. Whole data, or long data in pieces |
 | Decrypts with a private key | RSA of 1024 to 8192 bits, with *OAEP*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, any of them for the mask (MGF1), and a label (*P Source*). Whole data |

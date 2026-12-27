@@ -1,13 +1,13 @@
 //! The checker a plugin of KMIPKit-Server must pass.
 //!
 //! [`check`] takes a plugin and its configuration, calls its backend as the
-//! server would, and returns a [`Report`]: nineteen checks, each passed,
+//! server would, and returns a [`Report`]: twenty checks, each passed,
 //! failed, not declared or not tried. A check is not declared when the
 //! backend does not say it does what the check is about, and not tried when
 //! it says so and the checker does not know how to try it. The report says
 //! which, and why.
 //!
-//! It checks contract 0.2 of `kmipkit-plugin`. It speaks no KMIP.
+//! It checks contract 0.3 of `kmipkit-plugin`. It speaks no KMIP.
 //!
 //! # The report
 //!
@@ -87,7 +87,11 @@
 //! 13. An HMAC-SHA256 is the one OpenSSL makes with the same key, whole and
 //!     in pieces. The backend says a right one is valid, and a wrong one is
 //!     not: never an error.
-//! 14. No error and no answer of all the checks before shows the material
+//! 14. A secret that is shared, with RSASVE or with DHKEM on P-256, is the
+//!     one the other party has, of its whole length, and is a new key as
+//!     any other. Two for the same key are not the same. Data that no
+//!     encapsulation gives answers `CryptoFailure` and leaves no key.
+//! 15. No error and no answer of all the checks before shows the material
 //!     of a key that was imported or exported, the data, the tag or the MAC
 //!     of a call, nor a secret of the settings ([`Options::secrets`]):
 //!     as it is, in hexadecimal, in base64 or as a list of numbers.
@@ -96,24 +100,24 @@
 //! says how long they may take ([`Options::endurance`]). A slow machine
 //! fails none of them: what is slow is said in a note.
 //!
-//! 15. Uses of one key come together, as many as `max_concurrent`, again
+//! 16. Uses of one key come together, as many as `max_concurrent`, again
 //!     and again, and each answer is right. Over that number a call may be
 //!     refused, and never answered wrong; afterwards all are taken again.
-//! 16. A call with a deadline of 1 to 250 ms answers by it, and not five
+//! 17. A call with a deadline of 1 to 250 ms answers by it, and not five
 //!     seconds later: what was asked, `Unavailable` or `OutcomeUnknown`. A
 //!     creation that answers `Unavailable` left no key. A deadline in a
 //!     year is a deadline. After a call with no answer it asks `health`, as
 //!     the server does, and the backend is there again within 30 seconds.
-//! 17. Long data of a key is not gone on with by another key, and is not
+//! 18. Long data of a key is not gone on with by another key, and is not
 //!     lost for it. Two of one key, a piece of each in turn, are both
 //!     right. Many that nobody ends do not take the place of other calls
 //!     for good.
-//! 18. While the backend is away ([`Options::switch`]) a call answers
+//! 19. While the backend is away ([`Options::switch`]) a call answers
 //!     `Unavailable` or `OutcomeUnknown`, in time, and never `KeyNotFound`;
 //!     and `health` does not say that all is well. When it is back the keys
 //!     are used again without opening the backend again, and what was
 //!     refused was not done.
-//! 19. After many keys that were made, used and destroyed, the process of
+//! 20. After many keys that were made, used and destroyed, the process of
 //!     the plugin ([`Options::process`]) has no more memory, open files nor
 //!     threads. It is seen on Linux.
 //!
@@ -122,7 +126,8 @@
 //! # What it does not check
 //!
 //! It encrypts with AES only, in GCM and in CBC. It signs with RSA of 2048
-//! bits, on P-256 and with Ed25519, and hashes with SHA-256 alone. It cannot
+//! bits, on P-256 and with Ed25519, and hashes with SHA-256 alone. It shares
+//! no secret with ML-KEM nor on other curves. It cannot
 //! see whether a reference survives a restart it was not given
 //! ([`Options::switch`]), whether a key
 //! that must not leave is really kept in, whether two MACs are compared in
@@ -163,7 +168,7 @@ pub struct Report {
     pub date: String,
     /// The libraries of others the backend said it loaded.
     pub libraries: Vec<Library>,
-    /// The nineteen checks, in order.
+    /// The twenty checks, in order.
     pub checks: Vec<Check>,
 }
 
@@ -174,18 +179,18 @@ pub struct Report {
 pub struct Options {
     /// The values of the settings that are secret, such as a PIN or a
     /// password, of four bytes or more. The checker looks for each in every
-    /// error and every answer of the backend (check 14). One of four digits
+    /// error and every answer of the backend (check 15). One of four digits
     /// may be found by chance, in a number that is not it.
     pub secrets: Vec<Secret<String>>,
-    /// How long the endurance part, checks 15 to 19, may take in all: a few
+    /// How long the endurance part, checks 16 to 20, may take in all: a few
     /// seconds see something, and some minutes more. It is a measure and
     /// not a limit: each thing is tried once at least, and a backend that
     /// answers late takes longer. With `None` it is not tried.
     pub endurance: Option<Duration>,
-    /// How to take the backend away and bring it back, for check 18.
+    /// How to take the backend away and bring it back, for check 19.
     /// Without it, that check is not tried.
     pub switch: Option<Switch>,
-    /// Where the plugin runs, for check 19.
+    /// Where the plugin runs, for check 20.
     pub process: Process,
 }
 
@@ -215,7 +220,7 @@ impl fmt::Debug for Switch {
     }
 }
 
-/// The process that is measured in check 19.
+/// The process that is measured in check 20.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Process {
     /// This one: the plugin runs inside.
@@ -223,14 +228,14 @@ pub enum Process {
     This,
     /// The one with this number, on this machine.
     Other(u32),
-    /// Another, and nobody knows which: check 19 is not tried.
+    /// Another, and nobody knows which: check 20 is not tried.
     Unknown,
 }
 
 /// One check of a [`Report`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
-    /// Its number, from 1 to 19.
+    /// Its number, from 1 to 20.
     pub number: u8,
     /// What it checks.
     pub name: &'static str,
@@ -328,7 +333,7 @@ pub fn check_with(plugin: &dyn Plugin, config: &Config, options: &Options) -> Re
                 let _ = panic::catch_unwind(AssertUnwindSafe(|| run.clean()));
                 let notes = std::mem::take(&mut run.notes);
                 // What the backend said goes in the report without what it
-                // must not show: check 14 says that it showed it.
+                // must not show: check 15 says that it showed it.
                 let clean = |text: String| run.said(&text);
                 let outcome = match outcome {
                     Outcome::Passed => Outcome::Passed,

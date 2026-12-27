@@ -20,10 +20,10 @@ use kmipkit::spec::{
 ///
 /// While the major number is 0, a new version may break a plugin written
 /// for the one before. Each change takes a written decision of the
-/// project. 0.2 only adds to 0.1: a plugin in a process of its own that
-/// speaks 0.1 works with a server that speaks 0.2, and is asked nothing of
-/// what 0.2 adds.
-pub const CONTRACT: ContractVersion = ContractVersion { major: 0, minor: 2 };
+/// project. 0.2 and 0.3 only add: a plugin in a process of its own that
+/// speaks 0.1 or 0.2 works with a server that speaks 0.3, and is asked
+/// nothing of what is newer.
+pub const CONTRACT: ContractVersion = ContractVersion { major: 0, minor: 3 };
 
 /// A version of the contract.
 ///
@@ -223,7 +223,9 @@ pub struct KeySpec {
     pub algorithm: Option<Enumerated<CryptographicAlgorithm>>,
     /// The size, in bits: the KMIP *Cryptographic Length*. Of a private
     /// key, that of the modulus of RSA, of the prime `p` of DSA, and of the
-    /// order of the curve: 256 for P-256, 521 for P-521, 256 for Ed25519.
+    /// order of the curve: 256 for P-256, 521 for P-521, 256 for Ed25519. Of
+    /// ML-KEM, that of the decapsulation key of FIPS 203: 19200 for
+    /// ML-KEM-768.
     pub length_bits: u32,
     /// The curve, for a key on an elliptic curve. The algorithm of such a
     /// key is `EC`, whatever it is used for, or `Ed25519`, which has one
@@ -289,7 +291,8 @@ pub enum MaterialForm {
 }
 
 /// The request of [`create_key`](crate::Backend::create_key) and of
-/// [`create_key_pair`](crate::Backend::create_key_pair).
+/// [`create_key_pair`](crate::Backend::create_key_pair), and the secret of an
+/// [`Encapsulate`] and of a [`Decapsulate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CreateKey {
@@ -940,6 +943,122 @@ impl fmt::Debug for VerifyMac<'_> {
     }
 }
 
+/// The request of [`encapsulate`](crate::Backend::encapsulate). Since 0.3.
+///
+/// # The parameters of an encapsulation
+///
+/// The server has settled them. *KEM Algorithm* is always there, and nothing
+/// else is. It is the one of the key:
+///
+/// | Key | *KEM Algorithm* | The data | The secret |
+/// |---|---|---|---|
+/// | `RSA` | `RSASVE`, of NIST SP 800-56B Rev. 2, section 7.2.1 | As many bytes as the modulus | As many bytes as the modulus |
+/// | `EC` | `DHKEM`, of RFC 9180, section 4.1, with the hash it has for the curve | The point of the ephemeral key, not compressed | 32, 48 or 64 bytes with P-256, P-384 or P-521 |
+/// | `ML-KEM-512`, `ML-KEM-768`, `ML-KEM-1024` | `MLKEM`, of FIPS 203 | 768, 1088 or 1568 bytes | 32 bytes |
+///
+/// `Debug` shows the length of the public key.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Encapsulate<'a> {
+    /// The new key that the secret is: its identifier, of class
+    /// [`KeyClass::SecretData`] and with no algorithm, of the size the
+    /// mechanism gives, its use, and whether it may leave.
+    pub secret: CreateKey,
+    /// Which mechanism.
+    pub parameters: &'a CryptographicParameters,
+    /// The public key, as a DER *SubjectPublicKeyInfo*.
+    pub public_key: &'a [u8],
+}
+
+impl<'a> Encapsulate<'a> {
+    /// A request for a secret to share with the owner of this key.
+    pub fn new(
+        secret: CreateKey,
+        parameters: &'a CryptographicParameters,
+        public_key: &'a [u8],
+    ) -> Encapsulate<'a> {
+        Encapsulate {
+            secret,
+            parameters,
+            public_key,
+        }
+    }
+}
+
+impl fmt::Debug for Encapsulate<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encapsulate")
+            .field("secret", &self.secret)
+            .field("parameters", &self.parameters)
+            .field("public_key", &Length(self.public_key))
+            .finish()
+    }
+}
+
+/// The answer of [`encapsulate`](crate::Backend::encapsulate). Since 0.3.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Encapsulated {
+    /// The secret, which the backend keeps.
+    pub secret: Created,
+    /// The data for the other party, who recovers the secret from it. It is
+    /// not a secret.
+    pub data: Vec<u8>,
+}
+
+impl Encapsulated {
+    /// A new secret and the data that gives it to the other party.
+    pub fn new(secret: Created, data: Vec<u8>) -> Encapsulated {
+        Encapsulated { secret, data }
+    }
+}
+
+impl fmt::Debug for Encapsulated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encapsulated")
+            .field("secret", &self.secret)
+            .field("data", &Length(&self.data))
+            .finish()
+    }
+}
+
+/// The request of [`decapsulate`](crate::Backend::decapsulate). Since 0.3.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Decapsulate<'a> {
+    /// The new key that the secret is, as in [`Encapsulate::secret`].
+    pub secret: CreateKey,
+    /// Which mechanism. See [`Encapsulate`].
+    pub parameters: &'a CryptographicParameters,
+    /// The data that came from the other party ([`Encapsulated::data`]).
+    pub data: &'a [u8],
+}
+
+impl<'a> Decapsulate<'a> {
+    /// A request for the secret this data gives.
+    pub fn new(
+        secret: CreateKey,
+        parameters: &'a CryptographicParameters,
+        data: &'a [u8],
+    ) -> Decapsulate<'a> {
+        Decapsulate {
+            secret,
+            parameters,
+            data,
+        }
+    }
+}
+
+impl fmt::Debug for Decapsulate<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decapsulate")
+            .field("secret", &self.secret)
+            .field("parameters", &self.parameters)
+            .field("data", &Length(self.data))
+            .finish()
+    }
+}
+
 // --- Listing ------------------------------------------------------------------
 
 /// Where a page of [`list_keys`](crate::Backend::list_keys) ended. Only the
@@ -1233,6 +1352,12 @@ pub enum Call {
     /// [`verify_mac`](crate::Backend::verify_mac). The algorithm is that of
     /// the MAC. Since 0.2.
     VerifyMac,
+    /// [`encapsulate`](crate::Backend::encapsulate). The class is
+    /// [`KeyClass::Private`]: that of the key that will decapsulate. Since
+    /// 0.3.
+    Encapsulate,
+    /// [`decapsulate`](crate::Backend::decapsulate). Since 0.3.
+    Decapsulate,
     /// [`random`](crate::Backend::random).
     Random,
     /// [`list_keys`](crate::Backend::list_keys).
@@ -1260,7 +1385,7 @@ pub struct LoadedLibrary {
 /// each such addition has a name: a backend lists the names it knows in
 /// [`Capabilities::understands`], the server puts the ones a request uses in
 /// [`Context::must`], and a call with a name the backend does not know is
-/// refused before it reaches it. Contract 0.2 defines none.
+/// refused before it reaches it. Contract 0.3 defines none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Feature(pub String);
 

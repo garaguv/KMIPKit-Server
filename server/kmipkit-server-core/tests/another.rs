@@ -6,8 +6,9 @@ mod lab;
 use kmipkit::protocol::attributes::{CryptographicParameters, Link, Name};
 use kmipkit::protocol::message::ResponseBatchItem;
 use kmipkit::protocol::operations::{
-    DeactivateRequest, DecryptRequest, EncryptRequest, ExportRequest, GetUsageAllocationRequest,
-    MacRequest, MacVerifyRequest, SignRequest, SignatureVerifyRequest,
+    DeactivateRequest, DecapsulateRequest, DecryptRequest, EncapsulateRequest, EncryptRequest,
+    ExportRequest, GetUsageAllocationRequest, MacRequest, MacVerifyRequest, SignRequest,
+    SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm, LinkType, PaddingMethod};
 use lab::makings::{aes, importing, of_key, of_pair, pair_of};
@@ -66,6 +67,17 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
         mac_data: Some(vec![1; 32]),
         ..MacVerifyRequest::default()
     };
+    let encapsulate = EncapsulateRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        cryptographic_parameters: None,
+        attributes: None,
+    };
+    let decapsulate = DecapsulateRequest {
+        unique_identifier: Identifier::Id(id.to_owned()),
+        cryptographic_parameters: None,
+        data: vec![1; 256].into(),
+        attributes: None,
+    };
     let export = ExportRequest {
         unique_identifier: named(),
         ..ExportRequest::default()
@@ -114,6 +126,8 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
         asked(Operation::SignatureVerify, verify.encode(V)),
         asked(Operation::Mac, mac.encode(V)),
         asked(Operation::MacVerify, verify_mac.encode(V)),
+        asked(Operation::Encapsulate, encapsulate.encode(V)),
+        asked(Operation::Decapsulate, decapsulate.encode(V)),
         asked(Operation::ReKey, of_key(id).encode(V)),
         asked(Operation::ReKeyKeyPair, of_pair(id).encode(V)),
         asked(Operation::GetUsageAllocation, units.encode(V)),

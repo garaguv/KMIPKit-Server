@@ -1,4 +1,4 @@
-//! The endurance part of the checker, checks 15 to 19, against the fake
+//! The endurance part of the checker, checks 16 to 20, against the fake
 //! backend and its faults. In a file of its own: it measures this process,
 //! which must do nothing else meanwhile.
 
@@ -42,31 +42,31 @@ fn failed(report: &Report) -> Vec<u8> {
 /// What each fault of this part must be caught for.
 const FAULTS: [(Fault, u8, &str); 17] = [
     // A mixed call gives a wrong answer or a refusal, as the threads fall.
-    (Fault::MixesCalls, 15, "uses of one key at the same time"),
-    (Fault::StaysFull, 15, "after 17 calls at the same time"),
-    (Fault::SlowWhenShort, 16, "a creation with a deadline of"),
-    (Fault::CreatesWhenShort, 16, "and left a key"),
-    (Fault::FarIsPast, 16, "with a deadline in a year"),
-    (Fault::CrossesStreams, 17, "going on with the long data of"),
+    (Fault::MixesCalls, 16, "uses of one key at the same time"),
+    (Fault::StaysFull, 16, "after 17 calls at the same time"),
+    (Fault::SlowWhenShort, 17, "a creation with a deadline of"),
+    (Fault::CreatesWhenShort, 17, "and left a key"),
+    (Fault::FarIsPast, 17, "with a deadline in a year"),
+    (Fault::CrossesStreams, 18, "going on with the long data of"),
     (
         Fault::LosesCrossedStream,
-        17,
+        18,
         "after a call about another key used its reference",
     ),
-    (Fault::OneStream, 17, "a piece of each in turn"),
-    (Fault::StreamsTakePlaces, 17, "that nobody ends take"),
-    (Fault::NotFoundWhenAway, 18, "was away answered KeyNotFound"),
-    (Fault::CreatesWhenAway, 18, "left a key in the backend"),
-    (Fault::SlowWhenAway, 18, "after its deadline"),
-    (Fault::WellWhenAway, 18, "health says Ok"),
-    (Fault::StaysAway, 18, "opened again it works"),
+    (Fault::OneStream, 18, "a piece of each in turn"),
+    (Fault::StreamsTakePlaces, 18, "that nobody ends take"),
+    (Fault::NotFoundWhenAway, 19, "was away answered KeyNotFound"),
+    (Fault::CreatesWhenAway, 19, "left a key in the backend"),
+    (Fault::SlowWhenAway, 19, "after its deadline"),
+    (Fault::WellWhenAway, 19, "health says Ok"),
+    (Fault::StaysAway, 19, "opened again it works"),
     (
         Fault::ForgetsWhenAway,
-        18,
+        19,
         "for this reference when it came back",
     ),
-    (Fault::LeaksMemory, 19, "has more KiB of memory"),
-    (Fault::LeaksFiles, 19, "has more open files"),
+    (Fault::LeaksMemory, 20, "has more KiB of memory"),
+    (Fault::LeaksFiles, 20, "has more open files"),
 ];
 
 #[test]
@@ -76,15 +76,15 @@ fn the_fake_passes_the_endurance_part_and_the_report_says_what_was_measured() {
     let report = run(&plugin, &options(&plugin));
     let text = report.to_string();
     assert!(
-        text.ends_with("19 passed, 0 failed, 0 not declared, 0 not tried"),
+        text.ends_with("20 passed, 0 failed, 0 not declared, 0 not tried"),
         "{text}"
     );
     for (check, said) in [
-        (15, "which is over max_concurrent"),
-        (16, "after its deadline"),
-        (17, "long data were left half way"),
-        (18, "after the backend came back"),
-        (19, "KiB of memory"),
+        (16, "which is over max_concurrent"),
+        (17, "after its deadline"),
+        (18, "long data were left half way"),
+        (19, "after the backend came back"),
+        (20, "KiB of memory"),
     ] {
         let notes = &report.checks[check - 1].notes;
         assert!(notes.iter().any(|note| note.contains(said)), "{text}");
@@ -122,21 +122,21 @@ fn what_the_author_does_not_give_is_not_tried() {
             "{report}"
         );
     };
-    for check in 15..=19 {
+    for check in 16..=20 {
         not_tried(&Options::default(), check, "was not asked for");
     }
     let mut some = options(&plugin);
     some.switch = None;
     some.process = Process::Unknown;
-    not_tried(&some, 18, "Options::switch");
-    not_tried(&some, 19, "Options::process");
+    not_tried(&some, 19, "Options::switch");
+    not_tried(&some, 20, "Options::process");
     // One that takes nothing away, and one that cannot.
     some.switch = Some(Switch::new(|_| Ok(())));
     some.process = Process::Other(u32::MAX);
-    not_tried(&some, 18, "it was not away");
-    not_tried(&some, 19, "cannot be read");
+    not_tried(&some, 19, "it was not away");
+    not_tried(&some, 20, "cannot be read");
     some.switch = Some(Switch::new(|_| Err("the cable is glued".to_owned())));
-    not_tried(&some, 18, "the cable is glued");
+    not_tried(&some, 19, "the cable is glued");
 }
 
 /// The page of the promises names every fault, with the check that sees it.

@@ -7,8 +7,9 @@ use kmipkit::Secret;
 use crate::error::{BackendError, ErrorKind};
 use crate::types::{
     AttributeChange, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted, Cursor,
-    Destroyed, Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
-    PluginInfo, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
+    Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey, KeyFacts, KeyPage,
+    KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign, Signed, StateChange, Verified,
+    Verify, VerifyMac,
 };
 
 /// The code that knows how to speak to one kind of backend. A server has
@@ -67,7 +68,8 @@ fn not_supported<T>(call: &str) -> Result<T, BackendError> {
 /// - **At the same time.** The server sends at most
 ///   [`Capabilities::max_concurrent`] calls at once, and never two changes
 ///   of the same key at once. Uses of one key ([`crypt`](Backend::crypt),
-///   [`sign`](Backend::sign), [`mac`](Backend::mac)) may come together.
+///   [`sign`](Backend::sign), [`mac`](Backend::mac),
+///   [`decapsulate`](Backend::decapsulate)) may come together.
 /// - **The identifier.** Each call about a key gives the [`KeyRef`] the
 ///   backend made for it and the [`ObjectId`] the server knows it by. A
 ///   backend that only needs the reference ignores the identifier. A plugin
@@ -307,6 +309,62 @@ pub trait Backend: Send + Sync {
     ) -> Result<Verified, BackendError> {
         let _ = (ctx, id, key, req);
         not_supported("verify_mac")
+    }
+
+    /// Makes a secret to share with the owner of a public key, and the data
+    /// that gives it to them: a key encapsulation mechanism, a KEM. Declared
+    /// with [`Call::Encapsulate`](crate::Call::Encapsulate). Since 0.3.
+    ///
+    /// **The secret is a new key of the backend.** The request describes it
+    /// in [`Encapsulate::secret`](crate::Encapsulate::secret), and the rules
+    /// of [`create_key`](Backend::create_key) hold for it: its label, a
+    /// repeat, whether it may leave. The answer is its reference and its
+    /// facts. The server never sees the secret: a backend that has it in its
+    /// hands and not in a device keeps it by itself, as its
+    /// [`import_key`](Backend::import_key) would.
+    ///
+    /// The public key comes in the request, as in
+    /// [`verify`](Backend::verify), and there is no reference: it is of the
+    /// other party. One that the mechanism cannot use is
+    /// [`BadParameters`](ErrorKind::BadParameters).
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        let _ = (ctx, req);
+        not_supported("encapsulate")
+    }
+
+    /// Recovers with a private key the secret that somebody encapsulated for
+    /// it. Declared with [`Call::Decapsulate`](crate::Call::Decapsulate).
+    /// Since 0.3.
+    ///
+    /// `id` and `key` are of the private key. The secret is a new key of the
+    /// backend, as in [`encapsulate`](Backend::encapsulate), with the
+    /// identifier of [`Decapsulate::secret`](crate::Decapsulate::secret).
+    ///
+    /// **Data that is wrong has one answer.** Data that no encapsulation for
+    /// this key gives (of another length, a point that is not on the curve, a
+    /// number out of range) is
+    /// [`CryptoFailure`](ErrorKind::CryptoFailure), whatever the cause, and
+    /// makes no key. With ML-KEM only the length is: any other
+    /// data gives the secret of the *implicit rejection* of FIPS 203, section
+    /// 7.3, with no error, and nothing says that it was one. With the three,
+    /// data that was made for another key gives another secret and no error.
+    ///
+    /// KMIP has no bit of the *Cryptographic Usage Mask* for this. A backend
+    /// that applies the mask of its keys takes *Key Agreement* or *Unwrap
+    /// Key*, as the server does.
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        let _ = (ctx, id, key, req);
+        not_supported("decapsulate")
     }
 
     /// Gives random bytes from the backend: exactly `bytes` of them.

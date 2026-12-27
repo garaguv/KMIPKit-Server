@@ -830,3 +830,16 @@ released yet.
     declares it. The contract is the same, and the checker tries it in check 12.
   - *Encrypt* with a private key, or *Decrypt* with a public one, is *Invalid Object
     Type* now, and was *Feature Not Supported*.
+- ***Encapsulate* and *Decapsulate*, of KMIP 3.0, and contract 0.3** (decision 0080): a
+  secret shared with the owner of a public key, with RSA (`RSASVE`) and on P-256,
+  P-384 and P-521 (`DHKEM`). It is a new *Secret Data* that the backend keeps
+  ([`docs/crypt.md`](docs/crypt.md#a-secret-to-share)). Two new permissions,
+  `Encapsulate` and `Decapsulate`.
+  - The software plugin has both, and the KMIP bridge if the other server speaks
+    KMIP 3.0 and has them. The PKCS#11 plugin does not. **There is no ML-KEM yet**: the
+    contract has room for it, and no plugin and no key of this server do.
+  - For whoever writes a plugin: `encapsulate` and `decapsulate` in the contract, its
+    messages and its header in C. Nothing of 0.2 changes. A plugin process of 0.1
+    or 0.2 and a library built with the header of 0.2 work as they were.
+  - The checker has twenty checks. The new one is number 14, and those after it have
+    one number more.

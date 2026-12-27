@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 use kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Destroyed, ErrorKind, Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef,
-    Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
+    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
+    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
+    StateChange, Verified, Verify, VerifyMac,
 };
 
 /// How a call to the backend is cut.
@@ -320,6 +321,24 @@ impl Backend for FailingBackend {
         req: &VerifyMac<'_>,
     ) -> Result<Verified, BackendError> {
         self.cut("verify_mac", || self.inner.verify_mac(ctx, id, key, req))
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.cut("encapsulate", || self.inner.encapsulate(ctx, req))
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.cut("decapsulate", || self.inner.decapsulate(ctx, id, key, req))
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

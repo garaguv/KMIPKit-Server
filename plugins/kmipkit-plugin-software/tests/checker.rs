@@ -33,5 +33,5 @@ fn the_plugin_passes_the_checker() {
     let not_tried = report.checks.iter();
     let not_tried = not_tried.filter(|check| matches!(check.outcome, Outcome::NotTried(_)));
     let not_tried: Vec<u8> = not_tried.map(|check| check.number).collect();
-    assert_eq!(not_tried, [18], "{report}");
+    assert_eq!(not_tried, [19], "{report}");
 }

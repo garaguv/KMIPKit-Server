@@ -247,7 +247,7 @@ const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, SetEndpointRol
     GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
     Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify, Hash, \
-    RNGRetrieve, RNGSeed]";
+    RNGRetrieve, RNGSeed, Encapsulate, Decapsulate]";
 
 /// The example of `docs/configuration.md`, as it is written there.
 fn example() -> String {
@@ -665,9 +665,10 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own nine, the eleven of the plugin, the eighteen of the catalogue
+    // Its own nine, the thirteen of the plugin, the eighteen of the catalogue
     // and the three that have no key.
-    assert_eq!(answer.operations.len(), 41);
+    assert_eq!(client.version(), Version::V3_0);
+    assert_eq!(answer.operations.len(), 43);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -2889,6 +2890,67 @@ fn what_is_signed_is_nowhere_but_in_the_answers() {
     }
 }
 
+/// A secret is shared with each kind of key that the software plugin has for it:
+/// both have the same, of the size of its standard, and it is nowhere but in
+/// the answers to *Get*.
+#[test]
+fn a_secret_that_is_shared_is_nowhere_but_in_a_get() {
+    use kmipkit::protocol::attributes::CryptographicDomainParameters;
+    use kmipkit::protocol::operations::CreateKeyPairRequest;
+    use kmipkit::spec::RecommendedCurve;
+
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let (server, said, mut log, port) = folder.start(&folder.served(&catalogue));
+    let client = builder(&folder, port).version(Version::V3_0);
+    let mut client = client.connect().unwrap();
+    let mut nowhere = Vec::new();
+    let of =
+        |algorithm: CryptographicAlgorithm| Attribute::CryptographicAlgorithm(algorithm.into());
+    let on = |curve| {
+        let domain = CryptographicDomainParameters::curve(curve);
+        let domain = Attribute::CryptographicDomainParameters(domain);
+        vec![of(CryptographicAlgorithm::Ec), domain]
+    };
+    let rsa = vec![
+        of(CryptographicAlgorithm::Rsa),
+        Attribute::CryptographicLength(2048),
+    ];
+    for (kind, bytes) in [
+        (rsa, 256),
+        (on(RecommendedCurve::P256), 32),
+        (on(RecommendedCurve::P384), 48),
+        (on(RecommendedCurve::P521), 64),
+    ] {
+        let usage = |mask| Some(vec![Attribute::CryptographicUsageMask(mask)]);
+        let pair = client
+            .send(&CreateKeyPairRequest {
+                common_attributes: Some(kind),
+                private_key_attributes: usage(CryptographicUsageMask::UNWRAP_KEY),
+                public_key_attributes: usage(CryptographicUsageMask::WRAP_KEY),
+                ..CreateKeyPairRequest::default()
+            })
+            .unwrap();
+        let private = pair.private_key_unique_identifier;
+        let public = pair.public_key_unique_identifier;
+        for id in [&private, &public] {
+            client.activate(id.clone()).send().unwrap();
+        }
+        let ours = client.encapsulate(&public).send().unwrap();
+        let theirs = client.decapsulate(&private, ours.data.to_vec());
+        let theirs = theirs.send().unwrap();
+        let ids = [ours.unique_identifier, theirs.unique_identifier];
+        let [ours, theirs] = ids.map(|id| {
+            let object = client.get(id).send().unwrap().object;
+            object.key_bytes().unwrap().to_vec()
+        });
+        assert_eq!(ours, theirs);
+        assert_eq!(ours.len(), bytes);
+        nowhere.push(ours);
+    }
+    stop(server, said, &mut log);
+    nowhere_in(&catalogue, &log, nowhere);
+}
+
 /// Why the server refused it.
 fn refused<T: std::fmt::Debug>(answer: Result<T, Error>) -> Option<ResultReason> {
     match answer.unwrap_err() {
@@ -3837,10 +3899,10 @@ fn a_plugin_in_another_process_passes_the_checker() {
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["plugin"]["name"], "fake");
     // All but the one that asks for a backend that goes away.
-    assert_eq!(json["totals"]["passed"], 18, "{json}");
-    assert_eq!(json["checks"][17]["outcome"], "not_tried");
+    assert_eq!(json["totals"]["passed"], 19, "{json}");
+    assert_eq!(json["checks"][18]["outcome"], "not_tried");
     // What was measured is the plugin, and not this program.
-    let measured = json["checks"][18]["notes"][0].as_str().unwrap();
+    let measured = json["checks"][19]["notes"][0].as_str().unwrap();
     assert!(
         measured.contains("files that it lets nobody count"),
         "{measured}"

@@ -1,6 +1,7 @@
-# Encrypting and decrypting
+# Encrypting, decrypting and sharing a secret
 
-What the server does when a client asks *Encrypt* or *Decrypt*. The
+What the server does when a client asks *Encrypt* or *Decrypt*, and at the end
+[*Encapsulate* or *Decapsulate*](#a-secret-to-share). The
 reasons are in [decision 0026](decisions/0026-encrypt-and-decrypt.md), and
 in [0028](decisions/0028-a-key-that-is-not-active.md) for a key that is not
 *Active*. With a key of RSA, see [below](#with-a-key-of-rsa).
@@ -117,6 +118,13 @@ key. They are not mixed.
 
 ## With a key of RSA
 
+> [!WARNING]
+> **A backend may decrypt with fewer hashes than the server encrypts with**, because
+> the server encrypts and the backend decrypts: SoftHSM has SHA-1 alone. What is
+> encrypted with a hash the backend does not have cannot be read by anybody through
+> this server. Before you encrypt what matters, encrypt something and decrypt it, with
+> the same *Cryptographic Parameters*.
+
 The public key encrypts and the private one decrypts, with *OAEP*. **It is for a
 key or another short secret**, and not for data: a key of 2048 bits with SHA-256
 takes 190 bytes.
@@ -148,9 +156,6 @@ takes 190 bytes.
 | Data in several requests | *Feature Not Supported* |
 | The data does not decrypt | *Cryptographic Failure*, always with the same text, here and in the log |
 
-A backend may decrypt with fewer hashes than the server encrypts with: SoftHSM has
-SHA-1 alone. **Decrypt something before you depend on it.**
-
 ## Data in several requests
 
 1. The first has *Init Indicator* true, and the parameters, the IV, the
@@ -179,6 +184,72 @@ of the key have left is refused for its key: a smaller one may follow. Data
 counts among those of its client from its first request to its last, also
 while the backend has a piece of it. A restart of the server ends all of it. The
 limits are settings ([`configuration.md`](configuration.md), `streams`).
+
+## A secret to share
+
+*Encapsulate* and *Decapsulate* are of KMIP 3.0 alone, and are offered if the
+backend has them: the [software plugin](plugin-software.md) does, and the [KMIP
+bridge](plugin-kmip.md) if the other server does. The reasons are in [decision
+0080](decisions/0080-contract-0-3-key-encapsulation.md).
+
+> [!WARNING]
+> **To encapsulate proves nothing of who can decapsulate.** A backend may have one of
+> the two operations and not the other, or with fewer keys, and this server looks at the
+> public key alone. If nobody can decapsulate, the *Data* gives the secret to nobody,
+> and what is encrypted with it is lost with the object that holds it here. Before you
+> depend on a pair, encapsulate with its public key, decapsulate with its private one,
+> and see that both secrets are the same.
+
+Whoever has a public key asks *Encapsulate* with it, and gets a new secret and some
+*Data*. The *Data* goes to the owner of the key by any way: it is not secret. The
+owner asks *Decapsulate* with the private key and the *Data*, and has the same
+secret. Each one's secret is a new object in its server, and **neither answer has
+the secret in it**.
+
+| Key | *KEM Algorithm* | The *Data* | The secret |
+|---|---|---|---|
+| RSA, of 2048 bits or more | `RSASVE` (NIST SP 800-56B Rev. 2, section 7.2.1) | As many bytes as the modulus | As many bytes as the modulus |
+| EC on P-256, P-384 or P-521 | `DHKEM` (RFC 9180, section 4.1) | 65, 97 or 133 bytes | 256, 384 or 512 bits |
+
+There is no ML-KEM: the server keeps no key of it.
+
+**Before you use it:**
+
+- **The secret is not a key yet.** Derive one from it, more so with `RSASVE`, whose
+  secret is as long as the modulus. This server does not perform *Derive Key*: until
+  it does, a client that has to use the secret gets it, with *Get*.
+- **Nothing says who encapsulated.** Anybody with the public key can. If it matters,
+  the other party has to prove who it is in another way.
+- **A secret that comes back is not a proof that both have the same.** *Data* that
+  was made for another key gives another secret, and no error.
+
+**The key** is of the client that asks: to encapsulate, a *Public Key* that is
+*Active*. To decapsulate, a *Private Key* that is *Active*, or is not and the client
+has [the special permission](#a-key-that-is-no-longer-active). Its *Cryptographic
+Usage Mask* has *Key Agreement*, or *Wrap Key* to encapsulate and *Unwrap Key* to
+decapsulate. KMIP has no use of its own for this, and *Encrypt* or *Decrypt* alone is
+not enough. Its *Usage Limits* are taken by *Encapsulate* alone, by the bytes of the
+secret if they count bytes.
+
+**The new object** is a *Secret Data* of the type *Seed*, and the *ID Placeholder* of
+the batch is that object. It has the *Attributes* of the request. Its *Cryptographic
+Usage Mask* is *Derive Key* if the request gives none. It is *Active* if its
+*Activation Date* has come, and *Pre-Active* if not.
+
+| What is wrong | The answer |
+|---|---|
+| The key is of another type | *Invalid Object Type* |
+| Its state, its dates, its mask or its limits do not allow it | [As to encrypt](#which-key) |
+| The key shares no secret here: DSA, another curve, or RSA of less than 2048 bits | *Unsupported Cryptographic Parameters* |
+| The *KEM Algorithm*, of the request or of the key, is not that of the key | *Bad Cryptographic Parameters* |
+| Any other parameter, among them *Random*, *Input Key Material* and *Deterministic*, with which a client could know or choose the secret | *Unsupported Cryptographic Parameters* |
+| A *Cryptographic Length* that is not that of the secret. It is never cut, nor made longer | *Invalid Attribute Value* |
+| A *Cryptographic Algorithm* for the secret: a *Secret Data* has none | *Invalid Attribute* |
+| The *Data* cannot be of this key, whatever is wrong with it | *Cryptographic Failure*, always with the same text |
+
+The audit trail has the line of the key and those of the new object. If either
+cannot be written there is no secret. An operation that is cut half way is undone
+([`journal.md`](journal.md)).
 
 ## What is left of it
 

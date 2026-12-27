@@ -34,6 +34,7 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Step, StreamRef};
 
 use super::hash::Hashing;
+use super::kem::Mechanism;
 use super::operations::{first, invalid, named, refusal, too_large, visible};
 use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, oaep, outcome};
 use crate::door::Call;
@@ -52,6 +53,8 @@ pub(super) enum Use {
     Verify,
     Mac,
     VerifyMac,
+    Encapsulate,
+    Decapsulate,
 }
 
 impl Use {
@@ -59,32 +62,41 @@ impl Use {
     /// (decision 0028).
     fn protects(self) -> bool {
         match self {
-            Use::Encrypt | Use::Sign | Use::Mac => true,
-            Use::Decrypt | Use::Verify | Use::VerifyMac => false,
+            Use::Encrypt | Use::Sign | Use::Mac | Use::Encapsulate => true,
+            Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate => false,
         }
     }
 
-    /// What the *Cryptographic Usage Mask* of the key must have.
-    fn needs(self) -> CryptographicUsageMask {
+    /// What the *Cryptographic Usage Mask* of the key must have: any of them.
+    fn needs(self) -> &'static [CryptographicUsageMask] {
         match self {
-            Use::Encrypt => CryptographicUsageMask::ENCRYPT,
-            Use::Decrypt => CryptographicUsageMask::DECRYPT,
-            Use::Sign => CryptographicUsageMask::SIGN,
-            Use::Verify => CryptographicUsageMask::VERIFY,
-            Use::Mac => CryptographicUsageMask::MAC_GENERATE,
-            Use::VerifyMac => CryptographicUsageMask::MAC_VERIFY,
+            Use::Encrypt => &[CryptographicUsageMask::ENCRYPT],
+            Use::Decrypt => &[CryptographicUsageMask::DECRYPT],
+            Use::Sign => &[CryptographicUsageMask::SIGN],
+            Use::Verify => &[CryptographicUsageMask::VERIFY],
+            Use::Mac => &[CryptographicUsageMask::MAC_GENERATE],
+            Use::VerifyMac => &[CryptographicUsageMask::MAC_VERIFY],
+            // KMIP has no bit for these two (decision 0080, point 13).
+            Use::Encapsulate => &[
+                CryptographicUsageMask::KEY_AGREEMENT,
+                CryptographicUsageMask::WRAP_KEY,
+            ],
+            Use::Decapsulate => &[
+                CryptographicUsageMask::KEY_AGREEMENT,
+                CryptographicUsageMask::UNWRAP_KEY,
+            ],
         }
     }
 
     /// Where it is counted (KMIP 3.0, section 4.13), which has no counter for
-    /// a *MAC*.
+    /// a *MAC*, an *Encapsulate* or a *Decapsulate*.
     fn counter(self) -> Option<Tag> {
         match self {
             Use::Encrypt => Some(Tag::EncryptCounter),
             Use::Decrypt => Some(Tag::DecryptCounter),
             Use::Sign => Some(Tag::SignCounter),
             Use::Verify => Some(Tag::SignatureVerifyCounter),
-            Use::Mac | Use::VerifyMac => None,
+            Use::Mac | Use::VerifyMac | Use::Encapsulate | Use::Decapsulate => None,
         }
     }
 
@@ -455,6 +467,8 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
         Use::Verify => (&[PublicKey], "verifies a signature with a public key"),
         Use::Mac => (&[SymmetricKey], "makes a MAC with a symmetric key"),
         Use::VerifyMac => (&[SymmetricKey], "verifies a MAC with a symmetric key"),
+        Use::Encapsulate => (&[PublicKey], "encapsulates a secret with a public key"),
+        Use::Decapsulate => (&[PrivateKey], "decapsulates a secret with a private key"),
     };
     let object_type = object.object_type.known();
     match object_type.is_some_and(|known| takes.contains(&known)) {
@@ -491,7 +505,8 @@ fn usable(
     if let Some(why) = out_of_time {
         return Err(refusal(ResultReason::WrongKeyLifecycleState, why));
     }
-    if !first!(kept, CryptographicUsageMask).is_some_and(|mask| mask.contains(what.needs())) {
+    let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
+    if !what.needs().iter().any(|bit| mask.contains(*bit)) {
         let why = "the Cryptographic Usage Mask of the key does not allow it";
         let reason = ResultReason::IncompatibleCryptographicUsageMask;
         return Err(refusal(reason, why));
@@ -655,37 +670,7 @@ impl Core {
         ready: impl FnOnce(&Object, &[Given]) -> Result<W, Refusal>,
         run: impl FnOnce(W) -> Result<(Vec<Ttlv>, GoesOn), Refusal>,
     ) -> Result<Vec<Ttlv>, Refusal> {
-        // Read again for each request of long data: a key that was
-        // revoked in between is not used for the rest of it, unless the
-        // client has the permission its new state asks for.
-        let ready = self.look(call, piece.id).and_then(|stored| {
-            let (kept, special) = usable(call, &stored.object, piece.what)?;
-            // Only what protects is limited (section 4.59). Looked at
-            // before the long data is taken out of the table: a piece that
-            // asks for more than is left is refused for its key, and its
-            // data goes on. A key with nothing left begins nothing, of no
-            // bytes either. `allocate` decides, in its transaction.
-            let units = match first!(kept, UsageLimits) {
-                Some(limits) if piece.what.protects() => {
-                    let units = units(&limits, piece)?;
-                    let left = limits.count.unwrap_or(limits.total);
-                    if units > left || (left <= 0 && piece.part.begins()) {
-                        return Err(not_that_much());
-                    }
-                    units
-                }
-                _ => 0,
-            };
-            let work = ready(&stored.object, &kept)?;
-            Ok((work, special, units))
-        });
-        let (work, special, units) = match ready {
-            Ok(ready) => ready,
-            Err(refused) => return self.answer(call, piece.id, Err(refused)),
-        };
-        if units > 0 {
-            self.allocate(call, piece, units)?;
-        }
+        let (work, special) = self.may_use(call, piece, ready)?;
         let (done, goes_on) = match run(work) {
             Ok((payload, goes_on)) => (Ok(payload), goes_on),
             Err(refused) => (Err(refused), None),
@@ -709,6 +694,55 @@ impl Core {
             self.streams().half_way.insert(name, stream);
         }
         Ok(payload)
+    }
+
+    /// What `ready` makes of a key that the client may use, once what the use
+    /// takes of its *Usage Limits* is taken, and the state whose special
+    /// permission it needed. A refusal has its line in the audit trail.
+    pub(super) fn may_use<W>(
+        &self,
+        call: &Call<'_>,
+        piece: Piece<'_>,
+        ready: impl FnOnce(&Object, &[Given]) -> Result<W, Refusal>,
+    ) -> Result<(W, Option<State>), Refusal> {
+        // Read again for each request of long data: a key that was
+        // revoked in between is not used for the rest of it, unless the
+        // client has the permission its new state asks for.
+        let ready = self.look(call, piece.id).and_then(|stored| {
+            let (kept, special) = usable(call, &stored.object, piece.what)?;
+            // Only what protects is limited (section 4.59). Looked at
+            // before the long data is taken out of the table: a piece that
+            // asks for more than is left is refused for its key, and its
+            // data goes on. A key with nothing left begins nothing, of no
+            // bytes either. `allocate` decides, in its transaction.
+            let units = match first!(kept, UsageLimits) {
+                Some(limits) if piece.what.protects() => {
+                    let bytes = match piece.what {
+                        // What it protects is the secret, not in the request.
+                        Use::Encapsulate => Mechanism::of(&kept)?.secret_bytes,
+                        _ => piece.bytes,
+                    };
+                    let piece = Piece { bytes, ..piece };
+                    let units = units(&limits, piece)?;
+                    let left = limits.count.unwrap_or(limits.total);
+                    if units > left || (left <= 0 && piece.part.begins()) {
+                        return Err(not_that_much());
+                    }
+                    units
+                }
+                _ => 0,
+            };
+            let work = ready(&stored.object, &kept)?;
+            Ok((work, special, units))
+        });
+        let (work, special, units) = match ready {
+            Ok(ready) => ready,
+            Err(refused) => return self.answer(call, piece.id, Err(refused)),
+        };
+        if units > 0 {
+            self.allocate(call, piece, units)?;
+        }
+        Ok((work, special))
     }
 
     /// Whether long data may begin with this piece, and its place if it

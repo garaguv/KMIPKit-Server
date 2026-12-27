@@ -339,7 +339,7 @@ none.
 OASIS publishes test cases with each version of KMIP. These are the
 mandatory ones of seven server profiles. Those of KMIP 3.0 are of a draft, and
 none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
-Cryptographic Server* asks for and the server does not do.
+Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
