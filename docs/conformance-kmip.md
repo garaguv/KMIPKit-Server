@@ -236,10 +236,10 @@ server does not have, and says so.
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 629 | 337 | 0 | 212 | 1 | 14 | 65 | 0 |
-| 2.1 TTLV/TLS | 629 | 341 | 0 | 236 | 1 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 629 | 331 | 0 | 265 | 1 | 23 | 9 | 0 |
-| **Total** | 1887 | 1009 | 0 | 713 | 3 | 51 | 111 | 0 |
+| 2.0 TTLV/TLS | 629 | 341 | 0 | 208 | 1 | 14 | 65 | 0 |
+| 2.1 TTLV/TLS | 629 | 359 | 0 | 218 | 1 | 14 | 37 | 0 |
+| 3.0 TTLV/TLS | 629 | 357 | 0 | 244 | 1 | 18 | 9 | 0 |
+| **Total** | 1887 | 1057 | 0 | 670 | 3 | 46 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
@@ -253,13 +253,10 @@ says of each what it expected; run it to read it.
 | Check | KMIP |
 |---|---|
 | Batch Error Continuation Option: Undo / a failure after a Create | 2.0, 2.1, 3.0 |
-| Certify Counter / 0 for a key never used | 3.0 |
 | Deactivation Date / set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
-| Decrypt Counter / 0 for a key never used | 3.0 |
 | Digest / set by the server: Digest after Create (AES-256) | 2.0, 2.1, 3.0 |
 | EC Private Key: Transparent EC Private Key / the default format of Get | 2.0, 2.1, 3.0 |
 | EC Public Key: Transparent EC Public Key / the default format of Get | 2.0, 2.1, 3.0 |
-| Encrypt Counter / goes up with each Encrypt | 3.0 |
 | Extension Information / returned by Query Extension List | 2.0, 2.1, 3.0 |
 | Extension Information / returned by Query Extension Map | 2.0, 2.1, 3.0 |
 | Get / a Deactivated key | 3.0 |
@@ -271,8 +268,6 @@ says of each what it expected; run it to read it.
 | RSA-OAEP / Hashing Algorithm SHA-384 | 2.0, 2.1, 3.0 |
 | RSA-OAEP / Hashing Algorithm SHA-512 | 2.0, 2.1, 3.0 |
 | Revoke / Cessation of Operation | 3.0 |
-| Sign Counter / goes up with each Sign | 3.0 |
-| Signature Verify Counter / goes up with each Signature Verify | 3.0 |
 | State / set by the server: State after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
 | Validation Information / returned by Query Validations | 2.0, 2.1, 3.0 |
 | Wrapped for a cloud (RSA-OAEP, then RFC 5649) / a private key, PKCS#8; unwrap with OpenSSL | 2.0, 2.1, 3.0 |
