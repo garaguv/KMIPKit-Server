@@ -18,12 +18,12 @@ pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL SERIALIZABLE";
 /// like this, and not an advisory lock: `LOCK` is the one way to wait before a
 /// serializable transaction sees the catalogue, and what it saw before its
 /// turn would make it lose again.
-pub(crate) const TURN: &str = "\
+pub(crate) const BEGIN_TURN: &str = "\
     SET LOCAL lock_timeout = '5s'; \
     LOCK TABLE meta IN SHARE UPDATE EXCLUSIVE MODE; \
     SET LOCAL lock_timeout TO DEFAULT";
 
-pub(crate) const CLOCK: &str = "SELECT clock_timestamp()";
+pub(crate) const CLOCK_ALL_TENANTS: &str = "SELECT clock_timestamp()";
 
 pub(crate) const INSERT_OBJECT: &str = "\
     INSERT INTO objects \
@@ -235,17 +235,17 @@ pub(crate) const KNOWN_KEYS: &str =
 
 /// Not in the statement that reads the schema: that one would see it as it was
 /// before the wait.
-pub(crate) const NODE_JOINS: &str = "\
+pub(crate) const NODE_JOINS_ALL_TENANTS: &str = "\
     SELECT pg_advisory_lock_shared(x'4b4d4950'::int4, current_schema()::regnamespace::oid::int4), \
         pg_advisory_lock_shared(current_schema()::regnamespace::oid::int4, $1::int4)";
 
-pub(crate) const NODES_ARE_GONE: &str = "\
+pub(crate) const NODES_ARE_GONE_ALL_TENANTS: &str = "\
     SELECT pg_try_advisory_lock(x'4b4d4950'::int4, current_schema()::regnamespace::oid::int4)";
 
-pub(crate) const NODES_MAY_JOIN: &str = "\
+pub(crate) const NODES_MAY_JOIN_ALL_TENANTS: &str = "\
     SELECT pg_advisory_unlock(x'4b4d4950'::int4, current_schema()::regnamespace::oid::int4)";
 
-pub(crate) const NODES: &str = "\
+pub(crate) const NODES_ALL_TENANTS: &str = "\
     SELECT count(DISTINCT objid) FROM pg_locks \
     WHERE locktype = 'advisory' AND objsubid = 2 AND granted \
         AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
@@ -406,9 +406,9 @@ mod tests {
                 );
             }
         }
-        // Those of the chain and of the place of the catalogue, which are of
-        // the server.
-        let of_the_server = ["CHAIN_", "META_", "HOME_", "WHOLE_"];
+        // Those of the chain, of the place of the catalogue, of its clock and of
+        // the nodes, which are of the server.
+        let of_the_server = ["CHAIN_", "META_", "HOME_", "WHOLE_", "CLOCK_", "NODE"];
         all_tenants.retain(|name| !of_the_server.iter().any(|start| name.starts_with(start)));
         assert_eq!(
             all_tenants,

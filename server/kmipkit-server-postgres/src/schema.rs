@@ -112,7 +112,7 @@ pub(crate) fn look(client: &mut Client, key: &AuditKey, node: i32) -> Result<(),
 /// schema has the lock meanwhile, so what is seen after it is what there is.
 pub(crate) fn join(client: &mut Client, node: i32) -> Result<(), StoreError> {
     client
-        .execute(sql::NODE_JOINS, &[&node])
+        .execute(sql::NODE_JOINS_ALL_TENANTS, &[&node])
         .map_err(unavailable)?;
     match pending(&applied(client)?)? {
         0 => Ok(()),
@@ -181,7 +181,7 @@ fn prepare_locked(
     }
     if pending > 0 {
         client
-            .execute(sql::NODES_MAY_JOIN, &[])
+            .execute(sql::NODES_MAY_JOIN_ALL_TENANTS, &[])
             .map_err(unavailable)?;
     }
 
@@ -223,7 +223,7 @@ fn prepare_locked(
 fn alone(client: &mut Client) -> Result<(), StoreError> {
     let until = Instant::now() + LEAVING;
     loop {
-        let gone = client.query_one(sql::NODES_ARE_GONE, &[]);
+        let gone = client.query_one(sql::NODES_ARE_GONE_ALL_TENANTS, &[]);
         if gone.map_err(unavailable)?.get(0) {
             return Ok(());
         }
@@ -232,7 +232,9 @@ fn alone(client: &mut Client) -> Result<(), StoreError> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let nodes = client.query_one(sql::NODES, &[]).map_err(unavailable)?;
+    let nodes = client
+        .query_one(sql::NODES_ALL_TENANTS, &[])
+        .map_err(unavailable)?;
     Err(StoreError::NodesAlive(
         nodes.get::<_, i64>(0).unsigned_abs(),
     ))

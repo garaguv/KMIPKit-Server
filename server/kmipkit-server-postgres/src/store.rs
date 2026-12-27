@@ -176,7 +176,7 @@ impl Store for PgStore {
 
     fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         let mut transaction = self.started(sql::BEGIN)?;
-        let turn = |client: &mut Client| Ok(client.batch_execute(sql::TURN));
+        let turn = |client: &mut Client| Ok(client.batch_execute(sql::BEGIN_TURN));
         match transaction.step(turn)? {
             Ok(()) => Ok(Box::new(transaction)),
             // PostgreSQL answered: the turn did not come in time.
@@ -190,7 +190,9 @@ impl Store for PgStore {
 
     fn clock(&self) -> Result<SystemTime, StoreError> {
         self.chain(|client| {
-            let row = client.query_one(sql::CLOCK, &[]).map_err(error)?;
+            let row = client
+                .query_one(sql::CLOCK_ALL_TENANTS, &[])
+                .map_err(error)?;
             get(&row, 0)
         })
     }
