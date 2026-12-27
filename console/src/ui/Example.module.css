@@ -1,0 +1,8 @@
+/* The measure of what is as high as the window (100cqb): inside of it, that is the height of this frame. */
+.frame {
+  block-size: var(--size-frame);
+  border: var(--line) dashed var(--color-line-control);
+  border-radius: var(--radius-medium);
+  container-type: size;
+  overflow: auto;
+}

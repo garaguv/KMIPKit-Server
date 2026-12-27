@@ -37,7 +37,7 @@ is built on, uses OpenSSL).
 | Folder | Licence |
 |---|---|
 | `contract/` | Apache-2.0 |
-| Everything else: `server/`, `plugins/`, `xtask/` | AGPL-3.0-only |
+| Everything else: `server/`, `plugins/`, `console/`, `xtask/` | AGPL-3.0-only |
 
 - Each package writes its licence in its own `Cargo.toml`, with
   `publish = false` until it is released.
@@ -70,7 +70,8 @@ is built on, uses OpenSSL).
 - What the operator decides is a setting, with a default and its row in
   `docs/configuration.md`.
 - A new dependency is a decision, written in
-  [`docs/decisions/`](docs/decisions/README.md).
+  [`docs/decisions/`](docs/decisions/README.md). So is a package more in the web
+  console ([decision 0102](docs/decisions/0102-how-the-console-is-built.md)).
 - A change to the plugin contract (`contract/kmipkit-plugin`) is a
   decision too, with its record
   ([decision 0009](docs/decisions/0009-contract-0-1-is-closed.md)). It
@@ -122,6 +123,14 @@ sanitizers of GCC (`libasan`): `build-essential` has them in Debian and Ubuntu.
 
 The fuzzers need a nightly compiler and are run apart
 ([`fuzz/README.md`](fuzz/README.md)).
+
+The web console needs Node and nothing of the above. Its checks are run apart too, in the
+CI by `.github/workflows/console.yml`, and
+[`console/README.md`](console/README.md) has its rules:
+
+```bash
+cd console && npm ci && npm run check
+```
 
 ### The page of conformance
 

@@ -882,3 +882,6 @@ released yet.
   - A new setting, `change_uses`: with `false`, for a library with no
     `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
+- **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
+  sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
+  gives it yet**, and its screens are empty: they come next.

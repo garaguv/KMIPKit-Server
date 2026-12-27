@@ -1,0 +1,5 @@
+.checkbox {
+  accent-color: var(--color-accent);
+  block-size: var(--size-mark);
+  inline-size: var(--size-mark);
+}

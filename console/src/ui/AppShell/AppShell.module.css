@@ -1,0 +1,216 @@
+.shell {
+  display: grid;
+  grid-template-columns: var(--size-nav) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-block-size: 100dvh;
+}
+
+/* Over everything when it has the focus, and out of the page when it has not. */
+.skip {
+  background: var(--color-raised);
+  border-radius: var(--radius-medium);
+  color: var(--color-accent);
+  inset-block-start: var(--space-small);
+  inset-inline-start: var(--space-small);
+  padding: var(--space-small) var(--space-medium);
+  position: fixed;
+  transform: translateY(-200%);
+  z-index: var(--layer-skip);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.bar {
+  align-items: center;
+  background: var(--color-surface);
+  border-block-end: var(--line) solid var(--color-line);
+  display: flex;
+  gap: var(--space-medium);
+  grid-column: 1 / -1;
+  inset-block-start: 0;
+  min-block-size: var(--size-bar);
+  padding: 0 var(--space-large);
+  position: sticky;
+  z-index: var(--layer-bar);
+}
+
+.product {
+  font-size: var(--text-large);
+  font-weight: var(--weight-strong);
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.end {
+  align-items: center;
+  display: flex;
+  gap: var(--space-medium);
+  margin-inline-start: auto;
+}
+
+.choices {
+  display: flex;
+  gap: var(--space-small);
+}
+
+.menu {
+  display: none;
+}
+
+.side {
+  align-self: start;
+  background: var(--color-surface);
+  block-size: calc(100dvh - var(--size-bar));
+  border-inline-end: var(--line) solid var(--color-line);
+  display: flex;
+  flex-direction: column;
+  inset-block-start: var(--size-bar);
+  overflow-y: auto;
+  position: sticky;
+}
+
+.nav {
+  flex: 1;
+  padding: var(--space-small);
+}
+
+.item {
+  align-items: center;
+  border-radius: var(--radius-medium);
+  color: var(--color-text);
+  display: flex;
+  gap: var(--space-small);
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-small);
+  text-decoration: none;
+}
+
+.item:hover {
+  background: var(--color-sunken);
+}
+
+.item[aria-current="page"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+  font-weight: var(--weight-strong);
+}
+
+.foot {
+  padding: var(--space-medium) var(--space-large);
+}
+
+.content {
+  min-inline-size: 0;
+}
+
+.notices {
+  background: var(--color-warning-soft);
+  border-block-end: var(--line) solid var(--color-line);
+  color: var(--color-warning);
+}
+
+.notice {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-small);
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-huge);
+}
+
+/* One line until it is opened. */
+.first {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notices [open] .first {
+  white-space: normal;
+}
+
+.other {
+  color: var(--color-text);
+  max-inline-size: var(--size-line);
+  padding: 0 var(--space-huge) var(--space-small);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-huge);
+  max-inline-size: var(--size-page);
+  padding: var(--space-huge);
+}
+
+.inside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-small);
+  min-block-size: 100%;
+  padding: var(--space-small);
+}
+
+/*
+ * A narrow window: the navigation has its icons, and a screen reader and the mouse still say the names. Who is
+ * here, the language and the theme do not fit in the bar, and are in the menu with the whole navigation.
+ */
+@media (width < 960px) {
+  .menu {
+    display: block;
+  }
+
+  .end {
+    display: none;
+  }
+
+  .shell {
+    grid-template-columns: var(--size-nav-narrow) minmax(0, 1fr);
+  }
+
+  .side .label,
+  .side .foot {
+    block-size: var(--line);
+    clip-path: inset(50%);
+    inline-size: var(--line);
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+  }
+
+  .side .item {
+    justify-content: center;
+  }
+}
+
+/* A phone: the navigation is in the menu alone. */
+@media (width < 600px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    display: none;
+  }
+
+  .bar {
+    gap: var(--space-small);
+    padding: 0 var(--space-small);
+  }
+
+  .main {
+    padding: var(--space-large);
+  }
+
+  .notice,
+  .other {
+    padding-inline: var(--space-large);
+  }
+}

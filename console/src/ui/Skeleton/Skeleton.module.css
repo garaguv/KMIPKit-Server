@@ -1,0 +1,42 @@
+.skeleton {
+  display: grid;
+  gap: var(--space-small);
+}
+
+.part {
+  animation: pulse var(--time-pulse) ease-in-out infinite;
+  background: var(--color-sunken);
+  border-radius: var(--radius-medium);
+}
+
+.text .part {
+  block-size: var(--space-large);
+  max-inline-size: var(--size-line);
+}
+
+.text .part:last-child {
+  inline-size: 60%;
+}
+
+.table {
+  gap: var(--space-tiny);
+}
+
+.table .part {
+  block-size: var(--size-row);
+}
+
+.cards {
+  gap: var(--space-large);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-column)), 1fr));
+}
+
+.cards .part {
+  block-size: calc(4 * var(--size-row));
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}

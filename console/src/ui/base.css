@@ -1,0 +1,45 @@
+/* What every page starts from. The look of each thing is in the module of its component. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+html {
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-text);
+  line-height: var(--leading-text);
+  /* What the keyboard goes to is not left under the bar. */
+  scroll-padding-block-start: calc(var(--size-bar) + var(--space-large));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-size: var(--text-medium);
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+
+/* The focus is always seen, and looks the same everywhere. No component takes it away. */
+:focus-visible {
+  outline: var(--line-strong) solid var(--color-focus);
+  outline-offset: var(--line);
+}

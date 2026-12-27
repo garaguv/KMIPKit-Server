@@ -1,0 +1,8 @@
+.hidden {
+  block-size: var(--line);
+  clip-path: inset(50%);
+  inline-size: var(--line);
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+}

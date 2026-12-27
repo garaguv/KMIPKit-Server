@@ -9,3 +9,6 @@ target
 /fuzz/corpus/
 /fuzz/artifacts/
 /fuzz/coverage/
+# The web console: its packages, and what `npm run build` makes (console/README.md).
+/console/node_modules
+/console/dist
