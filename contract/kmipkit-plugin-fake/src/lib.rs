@@ -84,6 +84,10 @@ use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
 use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Signer};
 
+mod ml_kem;
+
+use ml_kem::{SEED_BYTES, Set};
+
 /// The IV of the pretend AES-GCM, in bytes.
 const IV_BYTES: usize = 12;
 /// Long data that nobody finishes is forgotten after this long.
@@ -267,6 +271,18 @@ pub enum Fault {
     /// The facts of the secret of an encapsulation have another size than it
     /// was asked for (14).
     SaysAnotherSecret,
+    /// `decapsulate` refuses what no encapsulation of ML-KEM gave, and ML-KEM
+    /// does not tell (14).
+    TellsTheRejection,
+    /// `decapsulate` gives another secret each time for what no encapsulation
+    /// of ML-KEM gave (14).
+    RejectsWithAnother,
+    /// `import_key` takes a key of ML-KEM as its seed and not as itself (14).
+    OnlySeeds,
+    /// `import_key` takes a key of ML-KEM with the seed of another (14).
+    SeedOfAnother,
+    /// `encapsulate` takes a public key of ML-KEM that is none (14).
+    TakesAnyPublicKey,
     /// Each key that is made takes memory for good (20).
     LeaksMemory,
     /// Each opening takes a file for good (20).
@@ -277,7 +293,7 @@ impl Fault {
     /// Every fault the first fifteen checks see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 60] = [
+    pub const ALL: [Fault; 65] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -338,6 +354,11 @@ impl Fault {
         Fault::TakesAnyEncapsulation,
         Fault::KeepsRefusedSecret,
         Fault::SaysAnotherSecret,
+        Fault::TellsTheRejection,
+        Fault::RejectsWithAnother,
+        Fault::OnlySeeds,
+        Fault::SeedOfAnother,
+        Fault::TakesAnyPublicKey,
     ];
 }
 
@@ -424,7 +445,7 @@ impl FakePlugin {
     /// backend. Keys: AES of 128, 192 and 256 bits, secret data, opaque
     /// objects, and pairs of RSA of 2048 bits and on the curve P-256. It
     /// signs with SHA-256, its MAC is HMAC-SHA256, and it encapsulates with
-    /// RSASVE.
+    /// RSASVE and with the three parameter sets of ML-KEM.
     pub fn full_capabilities() -> Capabilities {
         let aes = Some(CryptographicAlgorithm::Aes.into());
         let sizes = [128, 192, 256];
@@ -460,6 +481,23 @@ impl FakePlugin {
             let rsa = Some(CryptographicAlgorithm::Rsa.into());
             let support = Support::keys(call, KeyClass::Private, rsa, &[2048]);
             capabilities.supports.push(support);
+        }
+        for set in &ml_kem::SETS {
+            let KeySpec {
+                class,
+                algorithm,
+                length_bits,
+                ..
+            } = set.spec();
+            for call in [
+                Call::CreateKeyPair,
+                Call::ImportKey,
+                Call::Encapsulate,
+                Call::Decapsulate,
+            ] {
+                let support = Support::keys(call, class, algorithm, &[length_bits]);
+                capabilities.supports.push(support);
+            }
         }
         for call in [Call::Mac, Call::VerifyMac] {
             let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
@@ -699,6 +737,7 @@ fn supported(spec: &KeySpec) -> Result<(), BackendError> {
                 || (known(CryptographicAlgorithm::Ec)
                     && spec.length_bits == 256
                     && spec.curve == p256)
+                || Set::of(spec).is_some()
         }
         _ => false,
     };
@@ -936,6 +975,27 @@ fn new_pair(spec: &KeySpec) -> Result<PKey<Private>, ErrorStack> {
     PKey::from_ec_key(EcKey::generate(&group)?)
 }
 
+/// A new secret for an RSA key of 2048 bits, and its data.
+fn rsasve(public: &[u8], same: bool) -> Result<(Vec<u8>, Vec<u8>), BackendError> {
+    let key = Rsa::public_key_from_der(public)
+        .ok()
+        .filter(|key| key.size() == 256)
+        .ok_or_else(|| {
+            let why = "the public key is not one of RSA of 2048 bits";
+            error(ErrorKind::BadParameters, why)
+        })?;
+    let mut secret = match same {
+        true => vec![2; 256],
+        false => random_bytes(256).to_vec(),
+    };
+    // Under the modulus, whose first bit is one.
+    secret[0] = 0;
+    let mut data = vec![0; 256];
+    key.public_encrypt(&secret, &mut data, Padding::NONE)
+        .map_err(openssl_failed)?;
+    Ok((secret, data))
+}
+
 fn hmac(
     key: &[u8],
     parameters: &CryptographicParameters,
@@ -951,23 +1011,30 @@ fn hmac(
         .map_err(openssl_failed)
 }
 
-/// Whether this encapsulation is the one the fake has, and its secret can be
-/// a key: RSASVE, whose secret has as many bytes as the modulus.
-fn is_rsasve(parameters: &CryptographicParameters, secret: &CreateKey) -> Result<(), BackendError> {
-    let rsasve = CryptographicParameters::new().kem_algorithm(KemAlgorithm::Rsasve);
-    if *parameters != rsasve {
-        return Err(error(
+/// The mechanism of an encapsulation, if the fake has it and its secret can be
+/// a key: that of RSASVE has as many bytes as the modulus, and that of ML-KEM
+/// has 32.
+fn mechanism(
+    parameters: &CryptographicParameters,
+    secret: &CreateKey,
+) -> Result<KemAlgorithm, BackendError> {
+    let known = [(KemAlgorithm::Rsasve, 2048), (KemAlgorithm::Mlkem, 256)];
+    let asked = known.into_iter().find(|(algorithm, _)| {
+        *parameters == CryptographicParameters::new().kem_algorithm(*algorithm)
+    });
+    let (algorithm, bits) = asked.ok_or_else(|| {
+        error(
             ErrorKind::UnsupportedParameters,
-            "the fake encapsulates with RSASVE",
-        ));
-    }
-    if secret.spec != KeySpec::new(KeyClass::SecretData, None, 2048) {
+            "the fake encapsulates with RSASVE and ML-KEM",
+        )
+    })?;
+    if secret.spec != KeySpec::new(KeyClass::SecretData, None, bits) {
         return Err(error(
             ErrorKind::BadParameters,
-            "the secret of RSASVE has as many bytes as the modulus",
+            format!("the secret of this mechanism is secret data of {bits} bits"),
         ));
     }
-    Ok(())
+    Ok(algorithm)
 }
 
 // --- The backend --------------------------------------------------------------
@@ -1335,15 +1402,25 @@ impl Backend for FakeBackend {
                 "the request of a pair is of its private key",
             ));
         }
-        let pair = new_pair(&req.spec).map_err(openssl_failed)?;
-        let material = pair.private_key_to_pkcs8().map_err(openssl_failed)?;
-        let public = pair.public_key_to_der().map_err(openssl_failed)?;
+        let (material, public) = match Set::of(&req.spec) {
+            Some(set) => {
+                let material = set.pkcs8(&random_bytes(SEED_BYTES));
+                let (_, public) = set.read(&material, false).ok_or_else(no_such_parameters)?;
+                (material, set.spki(&public))
+            }
+            None => {
+                let pair = new_pair(&req.spec).map_err(openssl_failed)?;
+                let material = pair.private_key_to_pkcs8().map_err(openssl_failed)?;
+                let public = pair.public_key_to_der().map_err(openssl_failed)?;
+                (material.into(), public)
+            }
+        };
         self.keep(
             &req.id,
             &req.spec,
             req.usage,
             req.extractable,
-            material.into(),
+            material,
             Some(public),
         )
     }
@@ -1359,7 +1436,19 @@ impl Backend for FakeBackend {
         }
         let mut bits = req.material.bytes.len() * 8;
         let mut public = None;
-        if req.spec.class == KeyClass::Private {
+        if let Some(set) = Set::of(&req.spec) {
+            if self.has(Fault::OnlySeeds) && req.material.bytes.len() > 128 {
+                let why = "the fake takes the seed of a key of ML-KEM";
+                return Err(error(ErrorKind::UnsupportedParameters, why));
+            }
+            let read = set.read(&req.material.bytes, self.has(Fault::SeedOfAnother));
+            let (_, key) = read.ok_or_else(|| {
+                let why = "the material is not a PKCS#8 of this ML-KEM";
+                error(ErrorKind::BadParameters, why)
+            })?;
+            bits = req.spec.length_bits as usize;
+            public = Some(set.spki(&key));
+        } else if req.spec.class == KeyClass::Private {
             // RSA, or the one curve the fake has: see `supported`.
             let is_asked = |key: &PKey<Private>| match req.spec.curve {
                 None => key.id() == Id::RSA,
@@ -1811,25 +1900,18 @@ impl Backend for FakeBackend {
         req: &Encapsulate<'_>,
     ) -> Result<Encapsulated, BackendError> {
         self.enter(ctx)?;
-        is_rsasve(req.parameters, &req.secret)?;
-        let key = Rsa::public_key_from_der(req.public_key)
-            .ok()
-            .filter(|key| key.size() == 256)
-            .ok_or_else(|| {
-                let why = "the public key is not one of RSA of 2048 bits";
-                error(ErrorKind::BadParameters, why)
-            })?;
-        let mut secret = match self.has(Fault::SameEncapsulation) {
-            true => vec![2; 256],
-            false => random_bytes(256).to_vec(),
+        let (mut secret, data) = match mechanism(req.parameters, &req.secret)? {
+            KemAlgorithm::Mlkem => {
+                let any = self.has(Fault::TakesAnyPublicKey);
+                let made = Set::encapsulate(req.public_key, any);
+                made.map_err(|why| error(ErrorKind::BadParameters, why))?
+            }
+            _ => rsasve(req.public_key, self.has(Fault::SameEncapsulation))?,
         };
-        // Under the modulus, whose first bit is one.
-        secret[0] = 0;
-        let mut data = vec![0; 256];
-        key.public_encrypt(&secret, &mut data, Padding::NONE)
-            .map_err(openssl_failed)?;
-        if self.has(Fault::EncapsulatesAnother) {
-            secret[255] ^= 1;
+        if self.has(Fault::EncapsulatesAnother)
+            && let Some(last) = secret.last_mut()
+        {
+            *last ^= 1;
         }
         let (new, secret) = (&req.secret, secret.into());
         let mut created =
@@ -1848,7 +1930,7 @@ impl Backend for FakeBackend {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.enter(ctx)?;
-        is_rsasve(req.parameters, &req.secret)?;
+        let algorithm = mechanism(req.parameters, &req.secret)?;
         let mut store = self.store();
         let (_, found) = self.usable(&mut store, (id, key), CryptographicUsageMask::default())?;
         let either = [
@@ -1861,18 +1943,37 @@ impl Backend for FakeBackend {
                 "the usage mask of the key does not allow it",
             ));
         }
-        let private = PKey::private_key_from_pkcs8(&found.material).and_then(|key| key.rsa());
-        let private = private.map_err(|_| no_such_parameters())?;
+        let (spec, material) = (found.spec.clone(), found.material.clone());
         drop(store);
-        let mut secret = vec![0; 256];
-        let done = private.private_decrypt(req.data, &mut secret, Padding::NONE);
+        // What a mechanism refuses, and the secret of the data it takes.
+        let mut secret = vec![0; req.secret.spec.length_bits as usize / 8];
+        let done = if algorithm == KemAlgorithm::Mlkem {
+            let set = Set::of(&spec).ok_or_else(no_such_parameters)?;
+            match set.decapsulate(&material, req.data) {
+                None => false,
+                Some((_, true)) if self.has(Fault::TellsTheRejection) => false,
+                Some((_, true)) if self.has(Fault::RejectsWithAnother) => {
+                    secret = random_bytes(32).to_vec();
+                    true
+                }
+                Some((given, _)) => {
+                    secret = given;
+                    true
+                }
+            }
+        } else {
+            let private = PKey::private_key_from_pkcs8(&material).and_then(|key| key.rsa());
+            let private = private.map_err(|_| no_such_parameters())?;
+            let done = private.private_decrypt(req.data, &mut secret, Padding::NONE);
+            // OpenSSL takes less than the modulus has, and more is an error.
+            done.is_ok() && req.data.len() == 256
+        };
         let new = &req.secret;
         let keep = |secret: Vec<u8>| {
             let secret = secret.into();
             self.keep(&new.id, &new.spec, new.usage, new.extractable, secret, None)
         };
-        // OpenSSL takes less than the modulus has, and more is an error.
-        if done.is_err() || req.data.len() != 256 {
+        if !done {
             if self.has(Fault::TakesAnyEncapsulation) {
                 return keep(secret);
             }
@@ -1884,8 +1985,10 @@ impl Backend for FakeBackend {
                 "no encapsulation for this key gives this data",
             ));
         }
-        if self.has(Fault::WrongSharedSecret) {
-            secret[255] ^= 1;
+        if self.has(Fault::WrongSharedSecret)
+            && let Some(last) = secret.last_mut()
+        {
+            *last ^= 1;
         }
         keep(secret)
     }

@@ -28,10 +28,11 @@ use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private, Public};
 use openssl::pkey_ctx::PkeyCtx;
 use openssl::rsa::{Padding, Rsa};
+use openssl::sha::sha256;
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 
 use crate::watch::Watched;
-use crate::{Library, Options};
+use crate::{Library, Options, ml_kem};
 
 /// How long the checker gives a call.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -2547,10 +2548,15 @@ impl Kem {
     }
 
     fn secret(&self, id: &ObjectId, extractable: bool) -> CreateKey {
-        let spec = KeySpec::new(KeyClass::SecretData, None, self.secret_bits);
-        let usage = CryptographicUsageMask::DERIVE_KEY;
-        CreateKey::new(id.clone(), spec, usage, extractable)
+        shared_key(id, self.secret_bits, extractable)
     }
+}
+
+/// The key that a shared secret is asked for as.
+fn shared_key(id: &ObjectId, bits: u32, extractable: bool) -> CreateKey {
+    let spec = KeySpec::new(KeyClass::SecretData, None, bits);
+    let usage = CryptographicUsageMask::DERIVE_KEY;
+    CreateKey::new(id.clone(), spec, usage, extractable)
 }
 
 /// A private key of the backend, to decapsulate with.
@@ -2573,10 +2579,19 @@ fn shared_secrets(run: &mut Run<'_>) -> Checked {
     for kem in &KEMS {
         tried |= share_with(run, kem)?;
     }
+    let sets = [
+        (CryptographicAlgorithm::MlKem512, 1632),
+        (CryptographicAlgorithm::MlKem768, 2400),
+        (CryptographicAlgorithm::MlKem1024, 3168),
+    ];
+    for (name, (algorithm, bytes)) in ml_kem::SETS.into_iter().zip(sets) {
+        let spec = KeySpec::new(KeyClass::Private, Some(algorithm.into()), bytes * 8);
+        tried |= share_with_ml_kem(run, name, &spec)?;
+    }
     if !tried {
         return not_tried(
             "the backend shares no secret in the ways the checker knows, which are RSASVE with RSA \
-             of 2048 bits and DHKEM on P-256, or has no private key for them",
+             of 2048 bits, DHKEM on P-256 and ML-KEM, or has no private key for them",
         );
     }
     Ok(())
@@ -2605,7 +2620,7 @@ fn share_with(run: &mut Run<'_>, kem: &Kem) -> Result<bool, Stop> {
             }
             answer => {
                 let created = ok(&format!("decapsulate, with {name},"), answer)?;
-                let secret = shared(run, kem, "decapsulate", &id, &created, true)?;
+                let secret = shared(run, name, "decapsulate", &kem.secret(&id, true), &created)?;
                 ensure!(
                     secret.is_none_or(|secret| *secret == expected),
                     "the secret of decapsulate, with {name}, is not the one that was encapsulated"
@@ -2647,7 +2662,13 @@ fn share_with(run: &mut Run<'_>, kem: &Kem) -> Result<bool, Stop> {
         }
         answer => ok(&format!("encapsulate, with {name},"), answer)?,
     };
-    let secret = shared(run, kem, "encapsulate", &id, &made.secret, true)?;
+    let secret = shared(
+        run,
+        name,
+        "encapsulate",
+        &kem.secret(&id, true),
+        &made.secret,
+    )?;
     ensure!(
         made.data.len() == kem.data_bytes,
         "encapsulate, with {name}, gave {} bytes of data, and they are {}",
@@ -2661,7 +2682,7 @@ fn share_with(run: &mut Run<'_>, kem: &Kem) -> Result<bool, Stop> {
             let answer = decapsulate(run, kem, holder, &kem.secret(&id, true), &made.data);
             let call = format!("decapsulate, what encapsulate gave with {name},");
             let created = ok(&call, answer)?;
-            shared(run, kem, "decapsulate", &id, &created, true)?
+            shared(run, name, "decapsulate", &kem.secret(&id, true), &created)?
         }
         (None, KeyKind::Rsa) => {
             let mut secret = vec![0; kem.data_bytes];
@@ -2697,11 +2718,189 @@ fn share_with(run: &mut Run<'_>, kem: &Kem) -> Result<bool, Stop> {
     let id = run.id();
     let answer = encapsulate(run, &id, false);
     let other = ok(&format!("a second encapsulate, with {name},"), answer)?;
-    shared(run, kem, "encapsulate", &id, &other.secret, false)?;
+    shared(
+        run,
+        name,
+        "encapsulate",
+        &kem.secret(&id, false),
+        &other.secret,
+    )?;
     ensure!(
         other.data != made.data,
         "encapsulate, with {name}, gave the same data twice"
     );
+    Ok(true)
+}
+
+/// As [`share_with`], with a parameter set of ML-KEM. The keys are bytes, for
+/// an OpenSSL that does not have it, and what is known of them is of NIST.
+fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bool, Stop> {
+    let usage = CryptographicUsageMask::KEY_AGREEMENT;
+    let example = |value| ml_kem::example(name, value);
+    let parameters = CryptographicParameters::new().kem_algorithm(KemAlgorithm::Mlkem);
+    // The backend's answer to data, as a key that may leave.
+    let open = |run: &Run<'_>, (id, key): &(ObjectId, KeyRef), data: &[u8]| {
+        let new = shared_key(&run.id(), 256, true);
+        let request = Decapsulate::new(new.clone(), &parameters, data);
+        let answer = run.backend.decapsulate(&run.ctx(), id, key, &request);
+        (new, answer)
+    };
+    let decapsulates = run.declares_for(Call::Decapsulate, spec);
+    let mut tried = false;
+
+    if run.declares_for(Call::ImportKey, spec) {
+        let import = |run: &Run<'_>, id: &ObjectId, seed: &[u8], key: &[u8]| {
+            let pkcs8 = ml_kem::pkcs8(name, seed, key);
+            let material = Material::clear(KeyClass::Private, pkcs8);
+            let request = ImportKey::new(id.clone(), spec.clone(), usage, false, material);
+            run.backend.import_key(&run.ctx(), &request)
+        };
+        let (seed, whole) = (example("seed"), example("seed.dk"));
+        for (what, seed, key) in [
+            ("its seed", &seed[..], &[][..]),
+            ("the key", &[], &whole),
+            ("its seed and the key", &seed, &whole),
+        ] {
+            let id = run.id();
+            let call = format!("import_key, {name} as {what},");
+            let created = ok(&call, import(run, &id, seed, key))?;
+            run.made.push((id, created.key));
+            let public = created.facts.public_key;
+            ensure!(
+                public.is_none_or(|public| {
+                    let key = public.strip_prefix(&ml_kem::spki(name, &[])[..]);
+                    key.is_some_and(|key| sha256(key)[..] == example("ek.sha256"))
+                }),
+                "{call} gave another public key than the one of its seed"
+            );
+        }
+        let id = run.id();
+        let answer = import(run, &id, &seed, &example("dk"));
+        if let Ok(created) = &answer {
+            run.made.push((id, created.key.clone()));
+        }
+        let call = format!("import_key, {name} with the seed of another key,");
+        refused(&call, answer, &[ErrorKind::BadParameters])?;
+
+        if decapsulates {
+            let id = run.id();
+            let call = format!("import_key, {name}, to decapsulate with,");
+            let created = ok(&call, import(run, &id, &[], &example("dk")))?;
+            run.made_to_use(&id, &created)?;
+            let holder = (id, created.key);
+            for (what, data, secret) in [
+                ("what was encapsulated", "c", "k"),
+                ("data that nobody encapsulated", "c.bad", "k.bad"),
+            ] {
+                let (new, answer) = open(run, &holder, &example(data));
+                let call = format!("decapsulate, {what}, with {name},");
+                let given = shared(run, name, "decapsulate", &new, &ok(&call, answer)?)?;
+                ensure!(
+                    given.is_none_or(|given| *given == example(secret)),
+                    "{call} does not give the secret that FIPS 203 says"
+                );
+            }
+            let data = example("c");
+            for (what, wrong) in [
+                ("data with a byte less", &data[1..]),
+                ("data with a byte more", &[&data[..], &[0]].concat()),
+                ("no data", &[]),
+            ] {
+                let (new, answer) = open(run, &holder, wrong);
+                if let Ok(created) = &answer {
+                    run.made.push((new.id.clone(), created.key.clone()));
+                }
+                let call = format!("decapsulate, {what}, with {name},");
+                refused(&call, answer, &[ErrorKind::CryptoFailure])?;
+                if run.declares(Call::FindKey) {
+                    run.left_nothing(&new.id, &call)?;
+                }
+            }
+        }
+        tried = true;
+    }
+
+    // A pair of the backend, and what its public key encapsulates.
+    let mut pair = None;
+    if run.declares_for(Call::CreateKeyPair, spec) {
+        let id = run.id();
+        let request = CreateKey::new(id.clone(), spec.clone(), usage, false);
+        let call = format!("create_key_pair, {name},");
+        let created = ok(&call, run.backend.create_key_pair(&run.ctx(), &request))?;
+        run.made_to_use(&id, &created)?;
+        ensure!(
+            created.facts.spec == *spec,
+            "{call} was asked for {spec:?} and made {:?}",
+            created.facts.spec
+        );
+        let public = created.facts.public_key.unwrap_or_default();
+        let bytes = ml_kem::spki(name, &example("ek")).len();
+        ensure!(
+            public.starts_with(&ml_kem::spki(name, &[])) && public.len() == bytes,
+            "{call} did not give its public key as a SubjectPublicKeyInfo of {bytes} bytes"
+        );
+        pair = Some(((id, created.key), public));
+        tried = true;
+    }
+    if !run.declares_for(Call::Encapsulate, spec) {
+        return Ok(tried);
+    }
+    let public = match &pair {
+        Some((_, public)) => public.clone(),
+        None => ml_kem::spki(name, &example("ek")),
+    };
+    let encapsulate = |run: &Run<'_>, new: &CreateKey, public: &[u8]| {
+        let request = Encapsulate::new(new.clone(), &parameters, public);
+        run.backend.encapsulate(&run.ctx(), &request)
+    };
+    let call = format!("encapsulate, with {name},");
+    let mut before = None;
+    for _ in 0..2 {
+        let new = shared_key(&run.id(), 256, true);
+        let made = ok(&call, encapsulate(run, &new, &public))?;
+        let secret = shared(run, name, "encapsulate", &new, &made.secret)?;
+        let (bytes, gave) = (example("c").len(), made.data.len());
+        ensure!(
+            gave == bytes,
+            "{call} gave {gave} bytes of data, and they are {bytes}"
+        );
+        if let Some((holder, _)) = pair.as_ref().filter(|_| decapsulates) {
+            let (new, answer) = open(run, holder, &made.data);
+            let call = format!("decapsulate, what encapsulate gave with {name},");
+            let recovered = shared(run, name, "decapsulate", &new, &ok(&call, answer)?)?;
+            ensure!(
+                secret == recovered,
+                "the secret of encapsulate, with {name}, is not the one its data gives"
+            );
+        }
+        ensure!(
+            before.as_ref() != Some(&made.data),
+            "{call} gave the same data twice"
+        );
+        before = Some(made.data);
+    }
+    if pair.is_none() || !decapsulates {
+        run.note(format!(
+            "with {name} the backend encapsulates, and makes no pair to decapsulate with: the \
+             checker did not see whether the data gives the secret"
+        ));
+    }
+    // FIPS 203, section 7.2: a number over the modulus, and another length.
+    let mut over = public.clone();
+    let numbers = ml_kem::spki(name, &[]).len();
+    over[numbers..numbers + 3].fill(0xFF);
+    for (what, wrong) in [
+        ("a public key with a number over the modulus", &over[..]),
+        ("a public key with a byte less", &public[..public.len() - 1]),
+    ] {
+        let new = shared_key(&run.id(), 256, true);
+        let answer = encapsulate(run, &new, wrong);
+        if let Ok(made) = &answer {
+            run.made.push((new.id, made.secret.key.clone()));
+        }
+        let call = format!("encapsulate, {what}, with {name},");
+        refused(&call, answer, &[ErrorKind::BadParameters])?;
+    }
     Ok(true)
 }
 
@@ -2770,17 +2969,15 @@ fn decapsulate(
 /// lets it leave.
 fn shared(
     run: &mut Run<'_>,
-    kem: &Kem,
+    name: &str,
     call: &str,
-    id: &ObjectId,
+    asked: &CreateKey,
     created: &Created,
-    extractable: bool,
 ) -> Result<Option<Secret<Vec<u8>>>, Stop> {
-    let name = kem.name;
+    let (id, spec, extractable) = (&asked.id, &asked.spec, asked.extractable);
     run.made.push((id.clone(), created.key.clone()));
-    let spec = kem.secret(id, extractable).spec;
     ensure!(
-        created.facts.spec == spec && created.facts.extractable == extractable,
+        created.facts.spec == *spec && created.facts.extractable == extractable,
         "{call}, with {name}, was asked for {spec:?} with extractable: {extractable}, and made \
          {:?} with extractable: {}",
         created.facts.spec,
@@ -2791,7 +2988,7 @@ fn shared(
         ok("describe_key of a shared secret", described)? == created.facts,
         "describe_key does not give the facts {call} gave"
     );
-    if !run.declares_for(Call::ExportKey, &spec) {
+    if !run.declares_for(Call::ExportKey, spec) {
         run.note(format!(
             "export_key is not declared for secret data: the checker did not see the secret of \
              {call}, with {name}"
@@ -2807,12 +3004,12 @@ fn shared(
     let material = ok("export_key of a shared secret", exported)?;
     ensure!(
         material.class == KeyClass::SecretData
-            && material.bytes.len() == kem.secret_bits as usize / 8,
+            && material.bytes.len() == spec.length_bits as usize / 8,
         "export_key gave the secret of {call}, with {name}, as {} bytes of the class {:?}, and it \
          has {} of the class SecretData",
         material.bytes.len(),
         material.class,
-        kem.secret_bits / 8
+        spec.length_bits / 8
     );
     Ok(Some(material.bytes))
 }

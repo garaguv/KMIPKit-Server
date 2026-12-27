@@ -168,7 +168,10 @@ done to the key between them.
 The material of a key has one format for each class. A symmetric key, a
 secret data and an opaque object are their bytes. A private key is PKCS#8
 in DER: the `PrivateKeyInfo` of version 0, in the clear and with no
-attributes, which is what OpenSSL writes. The server converts to the many
+attributes, which is what OpenSSL writes. That of ML-KEM has the seed, the
+expanded key of FIPS 203, or both (RFC 9935, section 6). `import_key` takes the
+three, and a seed that is not of the key beside it is `BadParameters`;
+`export_key` gives the seed if the backend has it. The server converts to the many
 formats of KMIP. The contract has clear material only; wrapped material
 comes later, with its feature.
 
@@ -322,7 +325,9 @@ are a *key encapsulation mechanism*, a KEM.
 - **The parameters are settled by the server**: *KEM Algorithm*, which is that
   of the key, and nothing else. Another one, and a secret of another size than
   the mechanism gives, are `BadParameters`. Never cut a secret.
-- **The public key travels in `encapsulate`**, as in `verify`.
+- **The public key travels in `encapsulate`**, as in `verify`. One of ML-KEM that
+  fails the checks of FIPS 203, section 7.2 (its length, a number over the
+  modulus), is `BadParameters`.
 - **Data that is wrong has one answer.** With `RSASVE` and `DHKEM`, data that no
   encapsulation for this key gives (its length, a point that is not on the
   curve, a number out of range) is `CryptoFailure`, and makes no key. With
@@ -659,9 +664,8 @@ reason of each.
   software plugin and SoftHSM have them
   ([`plugin-pkcs11.md`](plugin-pkcs11.md)). No HSM and no other server was
   tried with them.
-- **ML-KEM in a plugin.** The contract has it, and no plugin here does. The
-  checker does not know it either. Key pairs of ML-KEM are not in the contract as
-  something a backend makes: the server refuses them.
+- **ML-KEM in a device.** The software plugin has it, with its key pairs, and so
+  does the fake backend. No HSM was tried with it.
 - **Wrapped material.** A key that may leave an HSM only wrapped says
   `extractable: false` today.
 - **The usage mask of an HSM.** PKCS#11 has an attribute for some uses of

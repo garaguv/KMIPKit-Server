@@ -421,7 +421,8 @@ enum KeyClass {
   KEY_CLASS_UNSPECIFIED = 0;
   // A symmetric key. Material: the bytes of the key.
   KEY_CLASS_SYMMETRIC = 1;
-  // A private key. Material: PKCS#8, in DER.
+  // A private key. Material: PKCS#8, in DER. Of ML-KEM, with the seed, the
+  // expanded key or both (RFC 9935, section 6).
   KEY_CLASS_PRIVATE = 2;
   // A KMIP Secret Data object. Material: its bytes.
   KEY_CLASS_SECRET_DATA = 3;

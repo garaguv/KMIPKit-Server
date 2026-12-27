@@ -1089,8 +1089,10 @@ them:
 - **The checker cannot tell a backend that has no RSA to encapsulate with from one
   that declares it by mistake.** `UnsupportedParameters` is a note in its report, as
   with `sign`.
-- **Nothing here tried ML-KEM**, so its row of the contract is what FIPS 203 says and
-  what PKCS#11 3.2 does, and no backend has confirmed it.
+- **ML-KEM came after**, in the software plugin and in the fake backend, which are two
+  implementations. Its row of the contract did not have to change. What was missing was
+  which PKCS#8 a private key is: RFC 9935 has three, and a client may have a key with
+  no seed, so a backend that imports takes the three. Checked with examples of NIST.
 
 Before ML-KEM was written, the contract was read again for the keys of FIPS 203, 204
 and 205, while nothing of it is released:

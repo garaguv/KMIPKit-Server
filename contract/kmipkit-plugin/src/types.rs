@@ -206,6 +206,15 @@ pub enum KeyClass {
     Symmetric,
     /// A private key. Material: PKCS#8, in DER: a *PrivateKeyInfo* of
     /// version 0, with no attributes, which is what OpenSSL writes.
+    ///
+    /// Of ML-KEM it has the seed, the key as FIPS 203 expands it, or both (RFC
+    /// 9935, section 6). [`import_key`](crate::Backend::import_key) takes the
+    /// three, because the client may have no other: if a backend cannot keep
+    /// one of them, it does not declare the import of these keys. A seed that
+    /// is not of the key beside it is
+    /// [`BadParameters`](crate::ErrorKind::BadParameters).
+    /// [`export_key`](crate::Backend::export_key) gives the seed if the backend
+    /// has it.
     Private,
     /// A KMIP *Secret Data* object, such as a password. Material: its bytes.
     SecretData,
@@ -979,7 +988,9 @@ pub struct Encapsulate<'a> {
     pub secret: CreateKey,
     /// Which mechanism.
     pub parameters: &'a CryptographicParameters,
-    /// The public key, as a DER *SubjectPublicKeyInfo*.
+    /// The public key, as a DER *SubjectPublicKeyInfo*. One of ML-KEM that
+    /// fails the checks of FIPS 203, section 7.2, is
+    /// [`BadParameters`](crate::ErrorKind::BadParameters).
     pub public_key: &'a [u8],
 }
 

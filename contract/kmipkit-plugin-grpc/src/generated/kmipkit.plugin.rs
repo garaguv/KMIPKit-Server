@@ -1731,7 +1731,8 @@ pub enum KeyClass {
     Unspecified = 0,
     /// A symmetric key. Material: the bytes of the key.
     Symmetric = 1,
-    /// A private key. Material: PKCS#8, in DER.
+    /// A private key. Material: PKCS#8, in DER. Of ML-KEM, with the seed, the
+    /// expanded key or both (RFC 9935, section 6).
     Private = 2,
     /// A KMIP Secret Data object. Material: its bytes.
     SecretData = 3,

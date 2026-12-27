@@ -94,7 +94,7 @@ Nothing looks at these:
 | `export_key` answers `NotExtractable` for it | 1 | `ExportsWhatStays` |
 | A key that is imported and exported comes back the same: a symmetric one its bytes, a private one its PKCS#8 | 1, 12 | `ExportsOtherBytes` |
 | What `export_key` gives is of the class the key has | 1, 12 | `ExportsOtherClass` |
-| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12 | `PairWithoutPublic` |
+| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12, 14 | `PairWithoutPublic` |
 | A digest among the facts is that of the material. Seen for the SHA-256 of a symmetric key that leaves | 2 | `WrongDigest` |
 | `kept` has the usage mask, when the backend keeps it | 1, 2 | `HidesKept` |
 | `kept` has the state, when the backend keeps it | 9 | `HidesKept` |
@@ -215,15 +215,21 @@ long a call takes on a machine that does other things is no evidence.
 | A repeat makes no second one | 14 | `DuplicatesOnRepeat` |
 | One that is made to stay is not given | 14 | `SaysExtractable`, `ExportsWhatStays` |
 | One that may leave is given as it is | 14 | `ExportsOtherBytes`, `ExportsOtherClass` |
+| A key of ML-KEM comes as its seed, as itself or as both, and gives the public key of NIST's example | 14 | `OnlySeeds` |
+| A seed that is not of the key beside it is `BadParameters` | 14 | `SeedOfAnother` |
+| What nobody encapsulated with ML-KEM is no error | 14 | `TellsTheRejection` |
+| And gives the secret of the implicit rejection, that of NIST's example | 14 | `RejectsWithAnother` |
+| A public key of ML-KEM that fails the checks of FIPS 203, section 7.2, is `BadParameters` | 14 | `TakesAnyPublicKey` |
 
-The checker knows RSASVE with RSA of 2048 bits and DHKEM on P-256. A backend
+The checker knows RSASVE with RSA of 2048 bits, DHKEM on P-256 and the three
+parameter sets of ML-KEM. It needs no OpenSSL that has ML-KEM: what it knows of it
+are [examples of NIST](../contract/kmipkit-plugin-check/src/ml_kem.txt). A backend
 that has others is not tried with them. Its report says what the checker could
 not see: a backend that does not give its secrets, or that encapsulates on P-256
-and does not decapsulate.
+or with ML-KEM and does not decapsulate.
 
 Nothing looks at **the detail of the error**, which may say what is wrong with
 the data: it goes to the log of the server, and the client is told one thing.
-Nor at the implicit rejection of ML-KEM: the checker does not know ML-KEM.
 
 ## Errors, and what must not be shown
 

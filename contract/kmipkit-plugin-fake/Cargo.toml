@@ -10,6 +10,10 @@ publish = false
 
 [dependencies]
 kmipkit-plugin = { path = "../kmipkit-plugin" }
+# docs/decisions/0082-ml-kem.md: another ML-KEM than that of the plugins, to
+# test one with the other. Nobody has audited it: `cargo xtask check` looks
+# that nothing but the fake has it.
+ml-kem = { version = "0.3.8", features = ["getrandom", "zeroize"] }
 # Key pairs, signatures and MACs: what has a public key must be right for
 # whoever has it. `kmipkit` brings it already (docs/decisions/0032).
 openssl = "0.10"

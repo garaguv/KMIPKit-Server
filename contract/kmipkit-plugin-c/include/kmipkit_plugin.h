@@ -137,7 +137,8 @@ typedef struct kmipkit_bytes {
 enum {
     /* The bytes of the key. */
     KMIPKIT_CLASS_SYMMETRIC = 1,
-    /* PKCS#8 in DER, version 0 and with no attributes. */
+    /* PKCS#8 in DER, version 0 and with no attributes. Of ML-KEM, with the
+     * seed, the expanded key or both (RFC 9935, section 6). */
     KMIPKIT_CLASS_PRIVATE = 2,
     /* The bytes of a KMIP Secret Data. */
     KMIPKIT_CLASS_SECRET_DATA = 3,

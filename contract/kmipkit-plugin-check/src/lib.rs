@@ -87,10 +87,13 @@
 //! 13. An HMAC-SHA256 is the one OpenSSL makes with the same key, whole and
 //!     in pieces. The backend says a right one is valid, and a wrong one is
 //!     not: never an error.
-//! 14. A secret that is shared, with RSASVE or with DHKEM on P-256, is the
+//! 14. A secret that is shared, with RSASVE, DHKEM on P-256 or ML-KEM, is the
 //!     one the other party has, of its whole length, and is a new key as
 //!     any other. Two for the same key are not the same. Data that no
 //!     encapsulation gives answers `CryptoFailure` and leaves no key.
+//!     With ML-KEM a key is brought as its seed, as itself and as both, and
+//!     such data gives the secret of FIPS 203 if it has the right length:
+//!     the examples are of NIST ([`ml_kem`]).
 //! 15. No error and no answer of all the checks before shows the material
 //!     of a key that was imported or exported, the data, the tag or the MAC
 //!     of a call, nor a secret of the settings ([`Options::secrets`]):
@@ -127,7 +130,7 @@
 //!
 //! It encrypts with AES only, in GCM and in CBC. It signs with RSA of 2048
 //! bits, on P-256 and with Ed25519, and hashes with SHA-256 alone. It shares
-//! no secret with ML-KEM nor on other curves. It cannot
+//! no secret on other curves. It cannot
 //! see whether a reference survives a restart it was not given
 //! ([`Options::switch`]), whether a key
 //! that must not leave is really kept in, whether two MACs are compared in
