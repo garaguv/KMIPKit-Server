@@ -1264,7 +1264,7 @@ impl Responder {
                 Some(QueryFunction::QueryProfiles) if self.basic_suite => {
                     let all = self.operations.profiles();
                     // Each asks for *Baseline Server*. *HTTPS Server* is not
-                    // here: decision 0077, point 9.
+                    // here: decision 0077, point 10.
                     let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
                     let more = self.https && all.contains(&ProfileName::BaselineServer);
                     let encodings = encodings.iter().filter(|_| more);
