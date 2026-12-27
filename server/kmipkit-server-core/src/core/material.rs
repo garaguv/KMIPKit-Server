@@ -30,7 +30,10 @@
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::Attribute as Given;
-use kmipkit::protocol::attributes::{CryptographicDomainParameters, Digest};
+use kmipkit::protocol::attributes::{
+    CryptographicDomainParameters, Digest, X509CertificateIdentifier, X509CertificateIssuer,
+    X509CertificateSubject,
+};
 use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
@@ -41,7 +44,8 @@ use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit::{Secret, Version};
 use kmipkit_plugin::{KeyClass, Material};
 use openssl::nid::Nid;
-use openssl::x509::{X509, X509NameRef};
+use openssl::stack::Stack;
+use openssl::x509::{GeneralName, GeneralNameRef, X509, X509NameRef};
 
 use super::attributes::KEPT_AS;
 use super::catalogue_refusal;
@@ -77,8 +81,14 @@ fn digest(material: &[u8], format: Option<Enumerated<KeyFormatType>>) -> Given {
     digest_is(openssl::sha::sha256(material).to_vec(), format)
 }
 
+/// The *Digest* of the certificate whose DER has this SHA-256: what it is kept
+/// with, and what the user it is a credential of is looked for by.
+pub(super) fn certificate_digest(hash: Vec<u8>) -> Given {
+    digest_is(hash, Some(KeyFormatType::X509.into()))
+}
+
 /// The *Digest* that has this SHA-256.
-pub(super) fn digest_is(hash: Vec<u8>, format: Option<Enumerated<KeyFormatType>>) -> Given {
+fn digest_is(hash: Vec<u8>, format: Option<Enumerated<KeyFormatType>>) -> Given {
     Given::Digest(Digest {
         hashing_algorithm: HashingAlgorithm::Sha256.into(),
         digest_value: Some(hash),
@@ -391,7 +401,8 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
             }
             said = said_by_certificate(&certificate.certificate_value)?;
             said.push(Given::CertificateType(certificate.certificate_type));
-            said.push(digest(&certificate.certificate_value, None));
+            let hash = openssl::sha::sha256(&certificate.certificate_value);
+            said.push(certificate_digest(hash.to_vec()));
             (None, object.clone(), None)
         }
         ManagedObject::PrivateKey(block) => {
@@ -517,9 +528,56 @@ fn signed_with(nid: Nid) -> Option<DigitalSignatureAlgorithm> {
     })
 }
 
+/// The alternative names of a certificate, each with the bytes of its value:
+/// a text, or an address.
+///
+/// shortcut: a name of another kind is left out, as OpenSSL does not give it
+/// here; write its DER when somebody searches for one.
+fn alternative(names: Option<Stack<GeneralName>>) -> Vec<Vec<u8>> {
+    let value = |name: &GeneralNameRef| {
+        let text = name.email().or(name.dnsname()).or(name.uri());
+        text.map(str::as_bytes)
+            .or(name.ipaddress())
+            .map(<[u8]>::to_vec)
+    };
+    names.iter().flatten().filter_map(value).collect()
+}
+
+/// The first element of some DER: its contents, and what follows it.
+fn element(der: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (first, after) = (*der.get(1)?, der.get(2..)?);
+    let (length, after) = match usize::from(first) {
+        short @ 0..=0x7F => (short, after),
+        // Bytes that say the length.
+        long @ 0x81..=0x84 => {
+            let (length, after) = after.split_at_checked(long - 0x80)?;
+            let add = |length, byte: &u8| length << 8 | usize::from(*byte);
+            (length.iter().fold(0, add), after)
+        }
+        // A length that is not said, or a certificate of 4 GiB.
+        _ => return None,
+    };
+    after.split_at_checked(length)
+}
+
+/// The *Serial Number* field of a certificate, the DER of a number, tag and
+/// length too, as the test cases TC-IMPEXP-5 and TC-CERTATTR-1 have it
+/// (RFC 5280, section 4.1).
+fn serial_number(certificate: &[u8]) -> Option<&[u8]> {
+    let (certificate, _) = element(certificate)?;
+    let (mut fields, _) = element(certificate)?;
+    // The version comes first, if it is said.
+    if fields.first() == Some(&0xA0) {
+        (_, fields) = element(fields)?;
+    }
+    let (_, after) = element(fields)?;
+    (fields.first() == Some(&0x02)).then(|| &fields[..fields.len() - after.len()])
+}
+
 /// What an X.509 certificate says of itself: the attributes of sections
-/// 4.6, 4.8, 4.22 and 4.26 of KMIP 2.1. A part of a name that is not text
-/// is left out.
+/// 4.6, 4.8, 4.15, 4.17, 4.22, 4.26 and 4.61 to 4.63 of KMIP 2.1. A part of
+/// a name that is not text is left out, and so is the algorithm of a public
+/// key this server does not know.
 fn said_by_certificate(der: &[u8]) -> Result<Vec<Given>, Refusal> {
     let certificate = X509::from_der(der).map_err(|_| {
         let why = "the Certificate Value is not an X.509 certificate";
@@ -542,6 +600,32 @@ fn said_by_certificate(der: &[u8]) -> Result<Vec<Given>, Refusal> {
     };
     name(certificate.subject_name(), true);
     name(certificate.issuer_name(), false);
+    if let Ok(key) = certificate.public_key()
+        && let Some(algorithm) = keys::algorithm_of(&key)
+    {
+        said.push(Given::CryptographicAlgorithm(algorithm.into()));
+        said.push(Given::CryptographicLength(keys::bits_of(&key)));
+    }
+    let failed = |_| catalogue_refusal("the server failed");
+    let issuer = certificate.issuer_name().to_der().map_err(failed)?;
+    let serial = serial_number(der).ok_or_else(|| {
+        let why = "the Certificate Value is not an X.509 certificate in DER";
+        refusal(ResultReason::InvalidField, why)
+    })?;
+    said.push(Given::X509CertificateIdentifier(
+        X509CertificateIdentifier {
+            issuer_distinguished_name: issuer.clone(),
+            certificate_serial_number: serial.to_vec(),
+        },
+    ));
+    said.push(Given::X509CertificateIssuer(X509CertificateIssuer {
+        issuer_distinguished_name: issuer,
+        issuer_alternative_names: alternative(certificate.issuer_alt_names()),
+    }));
+    said.push(Given::X509CertificateSubject(X509CertificateSubject {
+        subject_distinguished_name: certificate.subject_name().to_der().map_err(failed)?,
+        subject_alternative_names: alternative(certificate.subject_alt_names()),
+    }));
     Ok(said)
 }
 
@@ -902,6 +986,14 @@ mod tests {
         let day = |after| openssl::asn1::Asn1Time::days_from_now(after).unwrap();
         builder.set_not_before(&day(0)).unwrap();
         builder.set_not_after(&day(1)).unwrap();
+        let serial = openssl::bn::BigNum::from_u32(0xE3).unwrap();
+        builder
+            .set_serial_number(&serial.to_asn1_integer().unwrap())
+            .unwrap();
+        let mut names = openssl::x509::extension::SubjectAlternativeName::new();
+        let names = names.dns("a.test").ip("192.0.2.1");
+        let names = names.build(&builder.x509v3_context(None, None)).unwrap();
+        builder.append_extension(names).unwrap();
         builder.sign(&key, MessageDigest::sha256()).unwrap();
         let der = builder.build().to_der().unwrap();
 
@@ -922,7 +1014,33 @@ mod tests {
         ] {
             assert!(said.contains(&expected), "{expected:?}");
         }
-        assert_eq!(digests(said)[0].key_format_type, None);
+        assert_eq!(
+            digests(said)[0].key_format_type,
+            Some(KeyFormatType::X509.into())
+        );
+        let (subject, issuer) = (name.to_der().unwrap(), name.to_der().unwrap());
+        for expected in [
+            Given::CryptographicAlgorithm(CryptographicAlgorithm::Rsa.into()),
+            Given::CryptographicLength(2048),
+            Given::X509CertificateIdentifier(X509CertificateIdentifier {
+                issuer_distinguished_name: issuer.clone(),
+                // As a number, it would be negative without the zero.
+                certificate_serial_number: vec![0x02, 0x02, 0x00, 0xE3],
+            }),
+            Given::X509CertificateIssuer(X509CertificateIssuer {
+                issuer_distinguished_name: issuer,
+                issuer_alternative_names: Vec::new(),
+            }),
+            Given::X509CertificateSubject(X509CertificateSubject {
+                subject_distinguished_name: subject,
+                subject_alternative_names: vec![b"a.test".to_vec(), vec![192, 0, 2, 1]],
+            }),
+        ] {
+            assert!(said.contains(&expected), "{expected:?}");
+        }
+        for cut in 0..der.len().min(40) {
+            assert_eq!(serial_number(&der[..cut]), None);
+        }
 
         let noise = Certificate::new(CertificateType::X509, b"not a certificate".to_vec());
         let refused = brought_err(&ManagedObject::Certificate(noise));

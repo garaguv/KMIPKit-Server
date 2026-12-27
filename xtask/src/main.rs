@@ -134,18 +134,22 @@ fn workspace_packages() -> Result<Vec<Package>, String> {
     Ok(packages)
 }
 
+/// The lines of a manifest that replace a crate.
+fn replaced(manifest: &str) -> impl Iterator<Item = &str> {
+    manifest
+        .lines()
+        .skip_while(|line| !line.starts_with("[patch."))
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
 /// What is taken from KMIPKit instead of crates.io (docs/decisions/0006): one
 /// commit of it, never a branch, and nothing once a version is released, which
 /// is when the first heading of the changelog is no longer `Unreleased`.
 fn replacements(manifest: &str, changelog: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    let replaced = manifest
-        .lines()
-        .skip_while(|line| !line.starts_with("[patch."))
-        .skip(1)
-        .take_while(|line| !line.starts_with('['))
-        .filter(|line| !line.is_empty() && !line.starts_with('#'));
-    for line in replaced {
+    for line in replaced(manifest) {
         let of_kmipkit = line.contains("git = \"https://github.com/garaguv/KMIPKit\"");
         let commit = line
             .split_once("rev = \"")
@@ -176,7 +180,12 @@ fn check() -> Result<(), String> {
     let read = |name: &str| {
         std::fs::read_to_string(root.join(name)).map_err(|error| format!("{name}: {error}"))
     };
-    problems.extend(replacements(&read("Cargo.toml")?, &read("CHANGELOG.md")?));
+    let (manifest, fuzz) = (read("Cargo.toml")?, read("fuzz/Cargo.toml")?);
+    problems.extend(replacements(&manifest, &read("CHANGELOG.md")?));
+    // A workspace of its own, with a replacement of its own.
+    if !replaced(&manifest).eq(replaced(&fuzz)) {
+        problems.push("fuzz/Cargo.toml does not replace what Cargo.toml does".to_owned());
+    }
     if problems.is_empty() {
         println!(
             "check: {} packages, the licence of each is its folder's, contract/ stands \

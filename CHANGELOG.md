@@ -761,6 +761,23 @@ released yet.
   password, from a client that has users: until now *Interop* did.
 - The lab has a fifth client, `administrator`, with the user and password of the OASIS
   test cases. A lab that was made before makes all its certificates again.
+- **What the *Baseline Server* of KMIP 2.0 and 2.1 still asked for** (decision
+  0069):
+  - A certificate has the attributes the standard says the server sets: *Cryptographic
+    Algorithm* and *Cryptographic Length*, of its public key, and *X.509 Certificate
+    Identifier*, *Issuer* and *Subject*. In KMIP 3.0 its *Key Format Type* is *Raw*.
+    One registered before does not get them.
+  - *Set Endpoint Role*: a client listens on its connection, and the server tells it
+    of the changes in its objects with *Notify*, and sends it the key that replaces
+    another with *Put*. It needs the new permission `SetEndpointRole`, and
+    `GetAttributes` and `Get` for what it is told.
+  - *Query* says the profiles the server fulfils as it is running, and none with the
+    default settings: they ask for a TLS that is chosen with the new
+    `listen.minimum_tls_version` and `listen.tls13_cipher_suites`. The defaults are
+    the TLS there was.
+  - *Query* with *Query RNGs* answers *Unspecified*, as the standard asks of a server
+    that cannot say, where it answered nothing.
+  - Two *Get* of a new key at once change its *Last Change Date* once, and not twice.
 - **KMIP over HTTPS** (decision 0077): a second door, in TTLV, JSON and XML. **Closed
   unless the configuration opens it**, with `listen.https`: an address of its own, and the
   same certificates, clients, permissions and limits as the first.

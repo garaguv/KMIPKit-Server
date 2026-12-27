@@ -442,7 +442,7 @@ impl Core {
                         found.extend(users.into_iter().map(|user| (*client, user)));
                     }
                     Who::Certificate(hash) => {
-                        let digest = material::digest_is(hash.to_vec(), None);
+                        let digest = material::certificate_digest(hash.to_vec());
                         for of in having(tx, client, ObjectType::Certificate, &digest)? {
                             let of = link(&of, Given::CredentialLink);
                             let users = having(tx, client, ObjectType::User, &of)?;

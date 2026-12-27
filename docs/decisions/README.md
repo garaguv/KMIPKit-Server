@@ -56,9 +56,10 @@ record supersedes the old one and both stay.
 | [0066](0066-fuzzing-and-a-cut-at-every-step.md) | Fuzzing, and a cut at every step | Accepted |
 | [0067](0067-the-keys-a-backend-had.md) | The keys a backend had | Accepted |
 | [0068](0068-a-catalogue-that-was-restored.md) | A catalogue that was restored | Accepted |
+| [0069](0069-the-baseline-server.md) | What the Baseline Server still asked for | Accepted |
 | [0070](0070-users-made-by-kmip.md) | Users made by KMIP | Accepted |
-| [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
 | [0072](0072-the-metrics.md) | The metrics | Accepted |
+| [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
 | [0076](0076-a-plugin-as-a-c-library.md) | A plugin as a C library | Accepted |
 | [0077](0077-kmip-over-https.md) | KMIP over HTTPS, in TTLV, JSON and XML | Accepted |

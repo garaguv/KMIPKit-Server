@@ -8,7 +8,9 @@
 mod lab;
 
 use kmipkit::protocol::attributes::Name;
-use kmipkit::spec::KeyFormatType;
+use kmipkit::protocol::operations::QueryResponse;
+use kmipkit::spec::ProfileName;
+use kmipkit_plugin::{Call as Declared, DestroyKind, Support};
 use lab::*;
 
 /// A backend that keeps no state: the dates of an object may move it.
@@ -346,4 +348,58 @@ fn a_backend_with_states_of_its_own_gets_no_date_that_moves_them() {
     let id = lab.create_with(Version::V2_1, vec![Attribute::Name(Name::new("a"))]);
     assert_eq!(lab.state(&id.unwrap()), State::PreActive);
     lab.settled();
+}
+
+/// *Query Profiles* is worked out from what the backend does: the profile goes
+/// with the operation it needs.
+#[test]
+fn query_says_the_profiles_the_backend_lets() {
+    use ProfileName as P;
+    let said = |change: &dyn Fn(&mut Capabilities)| {
+        let lab = Lab::declaring(|capabilities| {
+            capabilities.keeps.clear();
+            capabilities.supports = [
+                Declared::CreateKey,
+                Declared::ImportKey,
+                Declared::ExportKey,
+                Declared::Crypt,
+                Declared::CreateKeyPair,
+            ]
+            .map(Support::new)
+            .to_vec();
+            change(capabilities);
+        });
+        let query = QueryRequest {
+            query_functions: vec![QueryFunction::QueryProfiles.into()],
+            ..QueryRequest::default()
+        };
+        let said = [Version::V2_0, Version::V2_1, Version::V3_0].map(|version| {
+            let item = RequestBatchItem::new(Operation::Query, query.encode(version).unwrap());
+            let fields = lab.one("lab", version, item).unwrap();
+            let answer = QueryResponse::decode(&fields, version).unwrap();
+            let names = answer.profile_information.into_iter();
+            names
+                .map(|one| one.profile_name.known().unwrap())
+                .step_by(2)
+                .collect::<Vec<_>>()
+        });
+        assert!(said[0] == said[1] && said[1] == said[2]);
+        said[0].clone()
+    };
+    let without = |call| {
+        move |capabilities: &mut Capabilities| {
+            capabilities.supports.retain(|support| support.call != call);
+        }
+    };
+    let (symmetric, foundry) = (P::SymmetricKeyLifecycleServer, P::SymmetricKeyFoundryServer);
+    let (pairs, crypt) = (P::AsymmetricKeyLifecycleServer, P::BasicCryptographicServer);
+    let baseline = P::BaselineServer;
+    assert_eq!(said(&|_| ()), [baseline, symmetric, foundry, pairs, crypt]);
+    // *Encrypt* and *Decrypt*, *Create*, and *Destroy*, which all need.
+    let gone = said(&without(Declared::Crypt));
+    assert_eq!(gone, [baseline, symmetric, foundry, pairs]);
+    let gone = said(&without(Declared::CreateKey));
+    assert_eq!(gone, [baseline, pairs, crypt]);
+    let gone = said(&|capabilities| capabilities.destroy = DestroyKind::Scheduled);
+    assert_eq!(gone, []);
 }

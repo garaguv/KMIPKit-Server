@@ -67,6 +67,7 @@ no series until there is one of it.
 | `kmipkit_request_duration_seconds` | histogram | How long each took, by `operation`, its line of the audit trail included. Not the TLS, the reading of the message or the check of a password |
 
 An item that was done and then undone with its batch counts as it went first.
+What the server asks of [a client that listens](objects.md) is not counted.
 
 ### Connections
 

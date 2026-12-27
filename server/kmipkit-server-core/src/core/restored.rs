@@ -11,7 +11,7 @@ use std::sync::{MutexGuard, PoisonError};
 
 use super::journal::{own_line, own_request};
 use super::{Core, TENANT};
-use crate::store::{AuditLine, JournalEntry, StoreError};
+use crate::store::{AuditLine, JournalEntry, Store as _, StoreError};
 
 /// The operation of the line of the audit trail that says that a copy was
 /// accepted.

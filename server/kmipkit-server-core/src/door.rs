@@ -18,6 +18,7 @@ use kmipkit::Secret;
 use kmipkit::codec::Naming;
 use kmipkit::protocol::operations::ServerInformation;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
+use kmipkit::transport::tls::TlsVersion;
 use kmipkit::transport::{Encoding, Error as Transport, Responder as _};
 use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
@@ -32,6 +33,7 @@ pub mod passwords;
 pub mod request;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod turned;
 pub mod users;
 
 pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
@@ -54,6 +56,11 @@ pub struct Settings {
     pub client_ca_file: PathBuf,
     /// The second door, over HTTPS, if there is one.
     pub https: Option<Https>,
+    /// The oldest TLS it speaks. TLS 1.2, unless told.
+    pub minimum_tls: TlsVersion,
+    /// The cipher suites of TLS 1.3, by their names, the preferred first.
+    /// Empty: the three of OpenSSL, [`SUITES`].
+    pub tls13_suites: Vec<String>,
     /// How much of everything a client may take, by both doors together.
     pub limits: Limits,
 }
@@ -71,7 +78,33 @@ pub struct Https {
     pub accept_other_forms: bool,
 }
 
+/// The cipher suites of TLS 1.3 that can be chosen, in the order of OpenSSL.
+pub const SUITES: [&str; 3] = [
+    "TLS_AES_256_GCM_SHA384",
+    "TLS_CHACHA20_POLY1305_SHA256",
+    "TLS_AES_128_GCM_SHA256",
+];
+
+/// The port of KMIP.
+const PORT: u16 = 5696;
+
 impl Settings {
+    /// Whether the door fulfils the *Basic Authentication Suite* of the
+    /// profiles 2.0 and 2.1 (section 3.1), which every server profile asks
+    /// for: TLS 1.3 with its two cipher suites and no other, and the port of
+    /// KMIP. Of TLS 1.2 it names suites this door does not have.
+    pub fn basic_suite(&self) -> bool {
+        let has = |suite: &str| self.tls13_suites.iter().any(|one| one == suite);
+        let port = |mut all: std::vec::IntoIter<std::net::SocketAddr>| {
+            all.all(|address| address.port() == PORT)
+        };
+        self.minimum_tls == TlsVersion::Tls13
+            && has(SUITES[0])
+            && has(SUITES[1])
+            && !has(SUITES[2])
+            && self.address.to_socket_addrs().is_ok_and(port)
+    }
+
     /// Whether the door could open with these files and this address,
     /// without opening it. The error starts with the setting that is wrong,
     /// and quotes nothing of a file.
@@ -88,6 +121,13 @@ impl Settings {
                 let why = "it starts with / and has no spaces and nothing beyond ASCII";
                 return Err(format!("https.path: {why}"));
             }
+        }
+        let unknown = |suite: &&String| !SUITES.contains(&suite.as_str());
+        if let Some(suite) = self.tls13_suites.iter().find(unknown) {
+            let all = SUITES.join(", ");
+            return Err(format!(
+                "tls13_cipher_suites: {suite:?} is not one of {all}"
+            ));
         }
         let read = |setting: &str, file: &PathBuf| {
             std::fs::read(file).map_err(|error| format!("{setting}: {error}"))
@@ -278,17 +318,19 @@ impl Door {
         let mut sizes = kmipkit::ttlv::Limits::default();
         sizes.max_message_size = limits.max_request_bytes;
         sizes.max_depth = limits.max_depth;
-        // TLS 1.2 or later with the cipher suites `kmipkit` chooses: the
-        // listener of `kmipkit` 1.1.0 has no setting for them. From 1.2.0
-        // it has, and they are set here, from `Settings`.
-        let config = ListenerConfig::new()
+        // Of TLS 1.2, the cipher suites `kmipkit` chooses.
+        let mut config = ListenerConfig::new()
             .identity_files(&settings.certificate_file, &settings.key_file)
             .ca_file(&settings.client_ca_file)
             .limits(sizes)
             .handshake_timeout(Some(limits.handshake_timeout))
             .timeout(Some(limits.idle_timeout))
             // How often `run` looks at whether to stop.
-            .accept_timeout(Some(Duration::from_millis(50)));
+            .accept_timeout(Some(Duration::from_millis(50)))
+            .minimum_version(settings.minimum_tls);
+        if !settings.tls13_suites.is_empty() {
+            config = config.cipher_suites(settings.tls13_suites.join(":"));
+        }
         let listen = |address: &str, config: &ListenerConfig| {
             Listener::bind(address, config)
                 .map_err(|error| format!("cannot listen on {address}: {error}"))
@@ -314,6 +356,7 @@ impl Door {
             max_batch_items: limits.max_batch_items,
             max_response_bytes: limits.max_response_bytes,
             guard: passwords::Guard::new(limits.password_failures, limits.password_longest_wait)?,
+            basic_suite: settings.basic_suite(),
             vendor: vendor.to_owned(),
             information,
             operations,
@@ -660,29 +703,44 @@ impl Place {
                 // Silence for too long, or a connection cut.
                 Err(error) => break log::debug!("{peer}: {client:?}: {error}"),
             };
-            let _answering = Answering::start(&shared);
+            let answering = Answering::start(&shared);
             if shared.stopping.load(Ordering::SeqCst) {
                 break;
             }
             // A request that had arrived when its certificate was denied is
             // not performed.
-            let known = {
+            let known = || {
                 let inside = locked(&shared.inside);
                 let is_open = inside.open.contains_key(&number);
                 is_open.then(|| Arc::clone(&inside.known))
             };
-            let Some(known) = known else { break };
+            let Some(now) = known() else { break };
             // The handshake looked at its dates once, and a connection may
             // stay open for months.
-            if !read.as_deref().is_ok_and(is_still_valid) {
+            let is_valid = || read.as_deref().is_ok_and(is_still_valid);
+            if !is_valid() {
                 break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
             }
             session.door = way(self.https, connection.encoding());
             let response = shared
                 .responder
-                .respond(&known, &identity, &mut session, &request);
+                .respond(&now, &identity, &mut session, &request);
             if let Err(error) = connection.reply(&response) {
                 break log::debug!("{peer}: {client:?}: {error}");
+            }
+            drop(answering);
+            let Some(turned) = session.turned.take() else {
+                continue;
+            };
+            log::info!("{peer}: {client:?} listens");
+            // Often enough for the other end, whose patience may be as long.
+            let beat = shared.limits.idle_timeout / 3;
+            // It makes no other request: its certificate is looked at here.
+            let goes_on = || is_valid() && !shared.stopping.load(Ordering::SeqCst);
+            let known = || known().filter(|_| goes_on());
+            let responder = &shared.responder;
+            if let Err(why) = turned.serve(responder, &mut connection, &identity, beat, known) {
+                break log::info!("{peer}: {client:?} listens no more: {why}");
             }
         }
         log::debug!("{peer}: {client:?} is gone");

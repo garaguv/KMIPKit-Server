@@ -461,6 +461,8 @@ mod tests {
             key_file,
             client_ca_file,
             https: None,
+            minimum_tls: kmipkit::transport::tls::TlsVersion::Tls12,
+            tls13_suites: Vec::new(),
             limits: Limits::default(),
         };
         let permissions = Box::new(WrittenPermissions::default());

@@ -69,9 +69,9 @@ stop the server.
 | An HTTP request that two readers would understand in two ways, or one with no end | The listener of `kmipkit` | `what_is_not_kmip_over_http_is_refused_and_told_nothing`, `a_client_that_falls_silent_over_https_is_cut` |
 | A JSON or an XML that is small and nests without end, or brings its own entities | The same: the depth is looked at before it is parsed, and an XML with a DTD is refused | `a_text_that_is_no_request_is_told_so_in_its_encoding` |
 | A page in the browser of somebody who has a certificate, asking in their name | The types of the contents need a question first, which is answered 405 | `what_is_not_kmip_over_http_is_refused_and_told_nothing` |
-| A connection that was open when its certificate was denied, or expired | `door.rs` | `a_certificate_that_is_denied_loses_its_connections`, `a_connection_ends_with_its_certificate` |
+| A connection that was open when its certificate was denied, or expired | `door.rs` | `a_certificate_that_is_denied_loses_its_connections`, `a_connection_ends_with_its_certificate`, `a_connection_that_listens_ends_with_its_certificate` |
 | Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
-| A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
+| A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off`, `a_user_made_by_kmip_that_listens_is_looked_at_before_each_message` |
 | Guessing the password of a user of the same client: each failure makes the next wait longer | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one` |
 
 **What is not stopped:**

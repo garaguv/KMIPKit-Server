@@ -75,6 +75,8 @@ listen:
   certificate_file: server.pem
   key_file: server.key
   client_ca_file: clients-ca.pem
+  minimum_tls_version: 1.2
+  tls13_cipher_suites: [TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256]
   https:                       # without this block there is no HTTPS
     address: 0.0.0.0:8443
     path: /kmip
@@ -229,10 +231,37 @@ log_level: info
 | `certificate_file` | none | The certificate of the server, in PEM, followed by its chain |
 | `key_file` | none | Its private key, in PEM, not encrypted. Refused if others than its owner can open it |
 | `client_ca_file` | none | The authorities that may have signed the certificate of a client, in PEM |
+| `minimum_tls_version` | 1.2 | The oldest TLS that is spoken: `1.2` or `1.3`. The cipher suites of TLS 1.2 are those of the `kmipkit` library |
+| `tls13_cipher_suites` | the three | The cipher suites of TLS 1.3, one or more of `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256`, the preferred first |
 
 Messages are TTLV, straight over TLS. Every client must show a
-certificate. TLS is 1.2 or later, with the cipher suites of the `kmipkit`
-library; there is no setting for either yet.
+certificate.
+
+### The profiles of KMIP
+
+*Query* with *Query Profiles* says which profiles of OASIS the server fulfils as
+it is running ([decision 0069](decisions/0069-the-baseline-server.md)). With the
+default settings it says **none**, because each of them asks for this TLS and no
+other (Profiles 2.0 and 2.1, section 3.1):
+
+```yaml
+listen:
+  address: 0.0.0.0:5696
+  minimum_tls_version: 1.3
+  tls13_cipher_suites: [TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256]
+```
+
+It is not the default because a client that speaks TLS 1.2 alone could not come
+in. With it, and the software plugin, the server says *Baseline Server*,
+*Symmetric Key Lifecycle Server*, *Symmetric Key Foundry Server*, *Asymmetric Key
+Lifecycle Server* and *Basic Cryptographic Server*, each of KMIP 2.0 and of 2.1.
+None of KMIP 3.0, whose *Baseline Server* asks for operations that are not there
+yet. With a backend that does less it says less: no profile with the PKCS#11
+plugin nor with the KMIP bridge.
+
+It is what the server finds of itself, and not a certification of anybody. The
+port is the one in `address`: if something in front of the server gives it another,
+the server does not know.
 
 ### `listen.https`: a second door, over HTTPS
 
@@ -247,7 +276,7 @@ XML ([decision 0077](decisions/0077-kmip-over-https.md)).
 | `accept_other_forms` | `false` | Whether JSON and XML are read also in two forms that other programs write and the Profiles do not define: a name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`). What the server writes does not change |
 
 **It is another way in to the same server, and nothing more.** The certificate of the
-server, the authorities, the clients, their users, what each may do and the
+server, its TLS, the authorities, the clients, their users, what each may do and the
 [limits](#limits-how-much-a-client-may-take) are the same, and the connections of both
 count together. The [audit trail](audit.md) says by which one each request came, and in
 which encoding.
@@ -270,6 +299,9 @@ operation was done is in the message. The other statuses have no body:
 | 405 | Another method than `POST` | Stays |
 | 413 | The body is larger than `max_request_bytes` | Closed |
 | 415 | Another `Content-Type`, or none | Stays |
+
+*Set Endpoint Role* is *Operation Not Supported* there: over HTTP one side asks and the
+other answers. A client that wants to be told of changes listens on the first door.
 
 **It is not for a browser.** A page cannot send any of those types to another site
 without asking first, and the server does not answer that question.
@@ -971,9 +1003,9 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
   of the listener of `kmipkit`: 120 seconds from its first byte to its last,
   or `idle_timeout_seconds` if that is more. A client that sends a request a
   little at a time is cut then.
-- No setting for the version of TLS or its cipher suites.
+- No setting for the cipher suites of TLS 1.2.
 - **Over HTTPS the server answers and never asks.** What a server sends to a client goes
-  straight over TLS alone.
+  straight over TLS alone: *Set Endpoint Role* is refused there.
 - No encrypted private key, and no PKCS#12.
 - Only the clients and the denied certificates are read again: any other change
   to the file needs a restart.

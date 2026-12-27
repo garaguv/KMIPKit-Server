@@ -67,8 +67,10 @@ pub mod battery;
 pub mod chain;
 #[cfg(feature = "testing")]
 mod failing;
+mod watched;
 #[cfg(feature = "testing")]
 pub use failing::FailingStore;
+pub use watched::{Change, Changes, WatchedStore};
 
 use chain::{AuditHead, Chained};
 

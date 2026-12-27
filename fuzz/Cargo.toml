@@ -75,3 +75,7 @@ path = "fuzz_targets/audit_lines.rs"
 test = false
 doc = false
 bench = false
+
+# As in the root: `cargo xtask check` compares them.
+[patch.crates-io]
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "52b5c4757eeea4bc90a38f1c4ba6b01472023f97" }

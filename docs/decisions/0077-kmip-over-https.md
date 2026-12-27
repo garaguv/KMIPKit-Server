@@ -59,8 +59,12 @@ known way in.
    CORS.
 6. **JSON and XML are read as the Profiles write them.** Two forms more, which other programs
    write, are read with `accept_other_forms`, which is off.
-7. **The server never asks first over HTTPS.** A connection of HTTP has one side that asks.
-   What makes the server the one that asks belongs to the first door.
+7. **The server never asks first over HTTPS.** *Set Endpoint Role*
+   ([decision 0069](0069-the-baseline-server.md)) is answered *Operation Not Supported*
+   there, and *Query* over HTTPS does not say it. A connection of HTTP has one side that
+   asks. To send *Notify* and *Put* the server would have to open connections to
+   an address of the client, which is another thing: nothing in the configuration says one. It
+   sends them on the first door.
 8. **The audit trail says the door and the encoding of each request**, in a column of
    its own: `tls ttlv`, `https ttlv`, `https json`, `https xml`. A line that has it is hashed
    as `KMIPKit-Server audit line 2`, with the door at the end; the lines from before are as they
