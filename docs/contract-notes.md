@@ -529,9 +529,10 @@ do it well, or left it to choose.
   journal tries the first three again and ends the row on the others.
 - **`Destroyed::Scheduled`** is accepted when a creation is undone: the
   key is gone for the contract. For a *Destroy* of a client the contract
-  leaves it to the configuration, which has no setting for it yet, so
-  with a backend that declares `DestroyKind::Scheduled` the server does
-  not offer *Destroy*.
+  leaves it to the configuration: with a backend that declares
+  `DestroyKind::Scheduled` the server offers *Destroy* only if
+  [`plugin.may_destroy_later`](configuration.md#a-backend-that-erases-later)
+  is `true`.
 - **`max_concurrent` of zero** is a backend that takes no call: every
   call is answered `Unavailable` by the core.
 - **`Health::Down`** stops the calls of requests, not those of the task,
@@ -928,7 +929,7 @@ looked at then.
 - For how long to look for a key after an outcome nobody knows: a setting
   of the journal.
 - Whether *Destroy* takes `Destroyed::Scheduled`: a setting of the server,
-  which is not there yet.
+  `plugin.may_destroy_later`.
 - *Fresh*, and what the server changes by itself.
 
 ## The PKCS#11 plugin, against contract 0.2
