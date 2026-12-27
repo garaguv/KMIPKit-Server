@@ -10,6 +10,9 @@
 //! SHA-224, SHA-256, SHA-384 or SHA-512. SHA-1 and RSA of less than 2048
 //! bits verify and never sign: NIST SP 800-131A Rev. 2, sections 3 and 9,
 //! allows them for "legacy use" alone. DSA keys are kept and do nothing.
+//!
+//! An RSA key decrypts too, with OAEP and any of those hashes, SHA-1 among
+//! them (decision 0079).
 
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
@@ -18,7 +21,8 @@ use kmipkit_plugin::kmipkit::spec::{
     CryptographicAlgorithm, HashingAlgorithm, KeyFormatType, RecommendedCurve, Tag,
 };
 use kmipkit_plugin::kmipkit::ttlv::{self, Ttlv, Value};
-use kmipkit_plugin::{BackendError, ErrorKind, KeyClass, KeySpec};
+use kmipkit_plugin::{BackendError, Crypt, Crypted, ErrorKind, KeyClass, KeySpec};
+use kmipkit_plugin_common::oaep::Oaep;
 pub(crate) use kmipkit_plugin_common::signature::CURVES;
 use kmipkit_plugin_common::signature::{Plan, Scheme, spec_of};
 use openssl::ec::{EcGroup, EcKey};
@@ -125,6 +129,16 @@ impl PrivateKey {
             // left is a salt that does not fit in the key with the digest.
             .map_err(|_| bad("OpenSSL does not sign so: the salt may be too long for the key"))?;
         Ok(signature)
+    }
+
+    /// Decrypts with OAEP, if it is a key of RSA.
+    pub(crate) fn decrypt(&self, req: &Crypt<'_>) -> Result<Crypted, BackendError> {
+        if self.key.id() != Id::RSA {
+            let why = "of the private keys, the plugin decrypts with those of RSA";
+            return Err(unsupported(why));
+        }
+        let mut data = Oaep::of(req)?.decrypt(&self.key, req.data)?;
+        Ok(Crypted::new(std::mem::take(&mut *data)))
     }
 
     pub(crate) fn said(&self) -> Result<Said, BackendError> {

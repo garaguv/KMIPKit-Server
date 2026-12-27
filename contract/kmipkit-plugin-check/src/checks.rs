@@ -22,8 +22,10 @@ use kmipkit_plugin::{
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::hash::{MessageDigest, hash};
+use openssl::md::Md;
 use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private, Public};
+use openssl::pkey_ctx::PkeyCtx;
 use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 
@@ -1918,6 +1920,7 @@ fn signatures(run: &mut Run<'_>) -> Checked {
             tried += usize::from(verify_with(run, kind)?);
         }
     }
+    tried += usize::from(oaep(run)?);
     let declared = [Call::CreateKeyPair, Call::Sign, Call::Verify];
     if tried == 0 && !declared.into_iter().any(|call| run.declares(call)) {
         return skip("neither create_key_pair, sign nor verify is declared");
@@ -1929,6 +1932,104 @@ fn signatures(run: &mut Run<'_>) -> Checked {
         );
     }
     Ok(())
+}
+
+/// Decrypts with a private key what OpenSSL encrypted with its public key,
+/// and data that does not decrypt. The key is another than those that sign: a
+/// key has one use (NIST SP 800-57 Part 1 Rev. 5, section 5.2). `false`: the
+/// backend does not do it.
+fn oaep(run: &mut Run<'_>) -> Result<bool, Stop> {
+    let (kind, usage) = (KeyKind::Rsa, CryptographicUsageMask::DECRYPT);
+    let spec = kind.spec();
+    if !run.declares_for(Call::Crypt, &spec) {
+        return Ok(false);
+    }
+    let id = run.id();
+    let created = if run.declares_for(Call::CreateKeyPair, &spec) {
+        let request = CreateKey::new(id.clone(), spec, usage, false);
+        run.backend.create_key_pair(&run.ctx(), &request)
+    } else if run.declares_for(Call::ImportKey, &spec) {
+        let pkcs8 = own(own(kind.generate())?.private_key_to_pkcs8())?;
+        let material = Material::clear(KeyClass::Private, pkcs8);
+        let request = ImportKey::new(id.clone(), spec, usage, false, material);
+        run.backend.import_key(&run.ctx(), &request)
+    } else {
+        return Ok(false);
+    };
+    let created = match created {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+            run.note("the backend has no RSA key of 2048 bits that decrypts".to_owned());
+            return Ok(false);
+        }
+        other => ok("a key pair that decrypts", other)?,
+    };
+    run.made_to_use(&id, &created)?;
+    let public = public_half(kind, "a key pair that decrypts", &created)?;
+
+    let mut parameters = CryptographicParameters::new()
+        .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+        .padding_method(PaddingMethod::Oaep)
+        .hashing_algorithm(HashingAlgorithm::Sha256);
+    parameters.mask_generator = Some(MaskGenerator::Mgf1.into());
+    let mut tried = false;
+    // The default of KMIP for the mask, and the hash of the data.
+    for mask in [HashingAlgorithm::Sha1, HashingAlgorithm::Sha256] {
+        parameters.mask_generator_hashing_algorithm = Some(mask.into());
+        let md = match mask {
+            HashingAlgorithm::Sha1 => Md::sha1(),
+            _ => Md::sha256(),
+        };
+        let data = pattern(28);
+        let mut encrypted = Vec::new();
+        own(PkeyCtx::new(&public).and_then(|mut ctx| {
+            ctx.encrypt_init()?;
+            ctx.set_rsa_padding(Padding::PKCS1_OAEP)?;
+            ctx.set_rsa_oaep_md(Md::sha256())?;
+            ctx.set_rsa_mgf1_md(md)?;
+            ctx.encrypt_to_vec(&data, &mut encrypted)
+        }))?;
+        let decrypt = |parameters: &CryptographicParameters, data: &[u8]| {
+            let request = Crypt::new(Direction::Decrypt, parameters, data);
+            run.backend.crypt(&run.ctx(), &id, &created.key, &request)
+        };
+        let name = format!("OAEP with SHA-256, and {mask:?} for the mask");
+        let clear = match decrypt(&parameters, &encrypted) {
+            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+                run.note(format!("the backend does not decrypt with {name}"));
+                continue;
+            }
+            other => ok(&format!("crypt, {name},"), other)?,
+        };
+        tried = true;
+        ensure!(
+            *clear.data == data,
+            "crypt, {name}, does not give back what was encrypted"
+        );
+        let another = CryptographicParameters {
+            p_source: Some(b"another label".to_vec()),
+            ..parameters.clone()
+        };
+        let mut changed = encrypted.clone();
+        changed[255] ^= 1;
+        let mut failures = Vec::new();
+        for (what, answer) in [
+            ("a bit changed", decrypt(&parameters, &changed)),
+            ("another label", decrypt(&another, &encrypted)),
+        ] {
+            let failure = answer.as_ref().err().cloned();
+            refused(
+                &format!("crypt, {name}, of data with {what},"),
+                answer,
+                &[ErrorKind::CryptoFailure],
+            )?;
+            failures.push(failure);
+        }
+        ensure!(
+            failures[0] == failures[1],
+            "how a decryption with {name} fails says why, which gives the message away"
+        );
+    }
+    Ok(tried)
 }
 
 /// The public key in the facts of a private one, which must be there.

@@ -181,10 +181,14 @@ Nothing looks at these:
 | A signature on a curve is the DER of `r` and `s` | 12 | `SignsWithoutDer` |
 | A digest that has not the length of its hash is not signed | 12 | `SignsAnyDigest` |
 | A wrong signature is an answer, `valid: Some(false)`, not an error | 12 | `AnySignatureIsValid` |
+| A private key decrypts, with OAEP, what was encrypted with its public key outside the backend | 12 | none |
+| Data that does not decrypt with a private key is one failure, whatever was wrong | 12 | `TellsThePadding` |
 
-Nothing looks at **the table of parameters** of `contract.md`: the server
+Nothing looks at **how long a decryption that fails takes**, as nothing does
+with MACs below. Nothing looks at **the table of parameters** of `contract.md`: the server
 settles them, and the checker sends what the server would. It signs with RSA
-of 2048 bits, on P-256 and with Ed25519, and always with SHA-256.
+of 2048 bits, on P-256 and with Ed25519, and always with SHA-256. It decrypts
+with SHA-256, and with SHA-1 and SHA-256 for the mask.
 
 ## MACs
 
@@ -303,6 +307,7 @@ nobody has seen it fail:
 
 - the reference `refresh_ref` gives is of the same key (3);
 - only a backend that declares it answers `Destroyed::Scheduled` (5);
+- a private key decrypts what its public key encrypted (12);
 - AES in CBC with an IV of 3 bytes is refused (6): the fake has no CBC;
 - long data that was half way when the backend went away goes on right, or is
   `BadParameters` (18).
