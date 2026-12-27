@@ -49,6 +49,12 @@ pub struct Hash {
     md: fn() -> &'static MdRef,
 }
 
+impl Hash {
+    pub(crate) fn md(&self) -> &'static MdRef {
+        (self.md)()
+    }
+}
+
 const fn hash(
     name: HashingAlgorithm,
     bytes: usize,
@@ -163,8 +169,11 @@ pub struct Plan {
 }
 
 /// The hash a field names. SHA-1 is taken where it does not sign.
-fn hash_of(named: Option<Enumerated<HashingAlgorithm>>, sha1: bool) -> Result<Hash, BackendError> {
-    let named = named.ok_or_else(|| bad("a signature needs a Hashing Algorithm"))?;
+pub(crate) fn hash_of(
+    named: Option<Enumerated<HashingAlgorithm>>,
+    sha1: bool,
+) -> Result<Hash, BackendError> {
+    let named = named.ok_or_else(|| bad("a Hashing Algorithm is needed"))?;
     let known = |hash: &&Hash| named == hash.name && (sha1 || hash.name != HashingAlgorithm::Sha1);
     HASHES
         .iter()

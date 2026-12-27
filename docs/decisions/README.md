@@ -63,3 +63,4 @@ record supersedes the old one and both stay.
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
 | [0076](0076-a-plugin-as-a-c-library.md) | A plugin as a C library | Accepted |
 | [0078](0078-the-rest-of-the-baseline-server.md) | The rest of the Baseline Server of KMIP 3.0 | Accepted |
+| [0079](0079-hash-random-and-rsa-that-encrypts.md) | Hash, random bytes, and RSA that encrypts | Accepted |

@@ -696,6 +696,23 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         signatures.end()?;
     }
 
+    if let Some(mut hash) = file.section("hash")? {
+        if let Some(hashed) = hash.flag("sha1")? {
+            core.hash_sha1 = hashed;
+        }
+        if let Some(hashed) = hash.flag("md5")? {
+            core.hash_md5 = hashed;
+        }
+        hash.end()?;
+    }
+
+    if let Some(mut random) = file.section("random")? {
+        if let Some(bytes) = random.number("max_bytes", 1 << 20)? {
+            core.random_most_bytes = bytes as u32;
+        }
+        random.end()?;
+    }
+
     let metrics = metrics(&mut file)?;
     let status_socket = match file.has("status_socket") {
         true => Some(file.file("status_socket", folder)?),

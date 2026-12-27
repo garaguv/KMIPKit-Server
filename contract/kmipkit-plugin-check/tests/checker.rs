@@ -321,6 +321,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         12,
         "does not verify with the public key",
     ),
+    (Fault::TellsThePadding, 12, "gives the message away"),
     (Fault::SignsAnyDigest, 12, "a digest of 20 bytes"),
     (Fault::AnySignatureIsValid, 12, "a bit changed is not valid"),
     (Fault::PairWithoutPublic, 12, "have no public key"),

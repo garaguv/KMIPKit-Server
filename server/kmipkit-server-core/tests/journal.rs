@@ -1449,6 +1449,9 @@ fn query_offers_what_the_backend_declares() {
         Operation::Activate,
         Operation::Deactivate,
         Operation::Revoke,
+        Operation::Hash,
+        Operation::RngRetrieve,
+        Operation::RngSeed,
         // The door offers these to a client that may have users (users.rs).
         Operation::CreateCredential,
         Operation::CreateGroup,

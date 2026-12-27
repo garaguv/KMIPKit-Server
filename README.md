@@ -63,8 +63,8 @@ for ([which it can claim](docs/configuration.md#the-profiles-of-kmip)).
 
 **What it was tried with** is in
 [`docs/conformance.md`](docs/conformance.md), which a program writes on
-every change: the mandatory OASIS test cases of five server profiles and
-those of signatures and MACs of a sixth, with the reason of each that fails,
+every change: the mandatory OASIS test cases of seven server profiles, with
+the reason of each that fails,
 and the battery of KMIPKit. That is with the software plugin;
 [`docs/conformance-pkcs11.md`](docs/conformance-pkcs11.md) is the same with the
 PKCS#11 one, and [`docs/conformance-kmip.md`](docs/conformance-kmip.md) with the
@@ -163,7 +163,8 @@ PostgreSQL. [`docs/objects.md`](docs/objects.md) has what an object is
 made of, the attributes the server keeps of it, how each version of KMIP
 is told them, and the states of an object. [`docs/crypt.md`](docs/crypt.md)
 has how a client encrypts and decrypts with a key, and what it is answered
-when it may not. [`docs/compare.md`](docs/compare.md) has how the server finds
+when it may not, and [`docs/hash.md`](docs/hash.md) how it asks a hash and
+random bytes. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
 [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore

@@ -246,7 +246,8 @@ const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, SetEndpointRol
     GetUsageAllocation, Deactivate, \
     GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
-    Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify]";
+    Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify, Hash, \
+    RNGRetrieve, RNGSeed]";
 
 /// The example of `docs/configuration.md`, as it is written there.
 fn example() -> String {
@@ -664,9 +665,9 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own nine, the eleven of the plugin and the eighteen of the
-    // catalogue.
-    assert_eq!(answer.operations.len(), 38);
+    // Its own nine, the eleven of the plugin, the eighteen of the catalogue
+    // and the three that have no key.
+    assert_eq!(answer.operations.len(), 41);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -676,7 +677,7 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         Err(Error::Server { reason, .. }) => reason.and_then(|reason| reason.known()),
         _ => panic!("it was not refused"),
     };
-    let not_written = client.rng_retrieve(16).send();
+    let not_written = client.validate().send();
     assert_eq!(
         refused(not_written.map(drop)),
         Some(ResultReason::PermissionDenied)
@@ -844,6 +845,8 @@ fn the_software_plugin_fulfils_the_profiles_that_are_played() {
             ProfileName::SymmetricKeyFoundryServer,
             ProfileName::AsymmetricKeyLifecycleServer,
             ProfileName::BasicCryptographicServer,
+            ProfileName::RngCryptographicServer,
+            ProfileName::AdvancedCryptographicServer,
         ]
     );
 }
@@ -3387,6 +3390,23 @@ fn the_plugin_and_the_journal_are_settings_like_any_other() {
             &sha1(wrong),
             "signatures.verify_sha1: must be true or false",
         );
+    }
+    let more = |of: &str, value: &str| format!("{valid}{of}: {value}\n");
+    for (of, setting, right, wrong, must) in [
+        ("hash", "sha1", "false", "1", "true or false"),
+        ("hash", "md5", "true", "yes", "true or false"),
+        (
+            "random",
+            "max_bytes",
+            "1048576",
+            "1048577",
+            "a whole number",
+        ),
+        ("random", "max_bytes", "1", "0", "a whole number"),
+    ] {
+        let with = |value: &str| more(of, &format!("\n  {setting}: {value}"));
+        assert_eq!(folder.validate(&with(right)), None);
+        folder.refused(&with(wrong), &format!("{of}.{setting}: must be {must}"));
     }
 }
 

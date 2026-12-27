@@ -298,7 +298,8 @@ and a symmetric key always have: how many times it was used.
 - **What is counted**: each *Encrypt*, *Decrypt*, *Sign* and *Signature Verify* that ends
   well, asked in any version of KMIP, in the object it was asked of. Data in several requests is one
   use, counted with its last piece. A signature that is not valid is counted: the
-  operation was done. A *MAC* has no counter in the specification. *Certify Counter* is always
+  operation was done. A *MAC*, a *Hash* and the random bytes have no counter in the
+  specification. *Certify Counter* is always
   0: this server certifies nothing.
 - **A use is counted with its line of the audit trail**, in one transaction: both are
   saved, or neither, and then the client has no answer. What was cut is counted if its line is there.

@@ -35,11 +35,12 @@ that and nothing more:
 | Imports | Symmetric keys, private keys of RSA and of the curves, secret data, opaque objects: the types it lists | *Register*, *Import* |
 | Gives a key that may leave | The same | *Get* |
 | Encrypts and decrypts, whole and in pieces | What it takes. Not to decrypt in pieces with a mode that has a tag | *Encrypt*, *Decrypt* |
+| Decrypts with a private key | RSA with *OAEP*, whole data. The other server may have fewer hashes: what it refuses is refused here | *Decrypt* |
 | Signs | RSA with *PKCS1 v1.5* and *PSS*, and ECDSA, with SHA-2. Each signature is verified here before it is given | *Sign* |
 | Verifies signatures | With OpenSSL, as [the software plugin](plugin-software.md#what-it-signs-with) | None |
 | Makes and verifies MACs | HMAC with SHA-1 and SHA-2. A client can ask for SHA-2 alone: the server refuses SHA-1 ([decision 0034](decisions/0034-macs.md)) | *MAC*, *MAC Verify* |
 | Keeps the state | [See below](#two-servers-with-one-key) | *Activate*, *Revoke* |
-| Gives random bytes. No operation of this server asks a plugin for them yet | | *RNG Retrieve* |
+| Gives random bytes | | *RNG Retrieve* |
 
 It does not open if the other server does not list *Get Attributes*, *Locate*,
 *Activate*, *Revoke* and *Destroy*, or does not let this client ask them.
