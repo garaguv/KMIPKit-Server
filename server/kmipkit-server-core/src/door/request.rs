@@ -16,9 +16,11 @@ use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
 };
 use kmipkit::protocol::operations::{
-    CapabilityInformation, CredentialInformation, DiscoverVersionsRequest,
-    DiscoverVersionsResponse, InteropRequest, InteropResponse, LogRequest, LogResponse, Payload,
-    ProtocolVersion, QueryRequest, QueryResponse, ServerInformation,
+    CapabilityInformation, CredentialInformation, DefaultsInformation, DiscoverVersionsRequest,
+    DiscoverVersionsResponse, GetConstraintsRequest, GetConstraintsResponse, InteropRequest,
+    InteropResponse, LogRequest, LogResponse, LoginRequest, LoginResponse, LogoutRequest,
+    LogoutResponse, Payload, PingRequest, PingResponse, ProtocolVersion, QueryRequest,
+    QueryResponse, Raw, ServerInformation, SetDefaultsRequest,
 };
 use kmipkit::protocol::{Enumerated, Error as Unreadable};
 use kmipkit::s2c::Refusal;
@@ -33,20 +35,25 @@ use kmipkit_plugin::{Client, RequestId};
 use super::Known;
 use super::clients::{Permissions, UNKNOWN_USER};
 use super::passwords::{Guard, Proven, User};
+use super::tickets::{Holder, Not, Tickets};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
 use crate::counts::{Done, SUCCESS};
 use crate::store::Object;
 
 /// The operations the door answers itself.
-pub const OPERATIONS: [Operation; 4] = [
+pub const OPERATIONS: [Operation; 8] = [
     Operation::DiscoverVersions,
     Operation::Query,
     Operation::Interop,
     Operation::Log,
+    Operation::Ping,
+    Operation::Login,
+    Operation::Logout,
+    Operation::GetConstraints,
 ];
 
-/// The operations beyond the four of the door: the rest of the core. *Query*
-/// tells a client the four and [`list`](Operations::list), and nothing
+/// The operations beyond those of the door: the rest of the core. *Query*
+/// tells a client the [`OPERATIONS`] of the door and [`list`](Operations::list), and nothing
 /// else; any other operation is answered *Operation Not Supported*.
 pub trait Operations: Send + Sync {
     /// The operations [`perform`](Operations::perform) performs.
@@ -64,7 +71,7 @@ pub trait Operations: Send + Sync {
     fn perform(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal>;
 
     /// Writes the line of the audit trail of an item the door answered
-    /// itself: one of its four operations, or a refusal, with why. An
+    /// itself: one of its own operations, or a refusal, with why. An
     /// error is the answer of the item instead: what cannot be audited is
     /// refused. Nothing is written until there is a catalogue.
     fn audit(&self, call: &Call<'_>, refused: Option<&Refusal>) -> Result<(), Refusal> {
@@ -76,6 +83,12 @@ pub trait Operations: Send + Sync {
     /// error is that the catalogue could not be asked: then it is nobody.
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         let _ = (clients, who);
+        Ok(None)
+    }
+
+    /// The defaults of the server, which *Query* says: those a *Set Defaults*
+    /// left.
+    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
         Ok(None)
     }
 
@@ -141,6 +154,10 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         (**self).made_user(clients, who)
     }
 
+    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
+        (**self).defaults()
+    }
+
     fn undoes(&self, operation: Operation) -> bool {
         (**self).undoes(operation)
     }
@@ -156,7 +173,7 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
     }
 }
 
-/// No operation beyond the four of the door.
+/// No operation beyond those of the door.
 pub struct NoOperations;
 
 impl Operations for NoOperations {
@@ -205,6 +222,10 @@ pub struct Call<'a> {
     pub undo: Option<&'a RefCell<Vec<Step>>>,
     /// Whether the client is asked for a user and its password.
     has_users: bool,
+    /// Who a *Login* of this request gives a ticket to.
+    login: Option<&'a Holder>,
+    /// The [machine](super::machine) at the other end.
+    from: Option<IpAddr>,
     /// Whether the client may have users made by KMIP.
     makes_users: bool,
     /// The header of the response, and the bytes the response may still
@@ -254,6 +275,8 @@ pub(crate) struct Responder {
     pub max_response_bytes: usize,
     /// What checks the passwords.
     pub guard: Guard,
+    /// Those a *Login* gave.
+    pub tickets: Tickets,
     /// The *Vendor Identification*.
     pub vendor: String,
     /// What the server says of itself.
@@ -296,6 +319,9 @@ struct Asker {
     user: Option<String>,
     /// Of a user made by KMIP, what its groups may.
     may: Option<Vec<Operation>>,
+    /// Who a ticket would stand for. `None` if the request came with one: a
+    /// ticket gives no other, or whoever has it would have it for ever.
+    login: Option<Holder>,
     /// Why it is refused.
     refused: Option<Refusal>,
 }
@@ -336,8 +362,16 @@ impl Responder {
         let (correlation, number) = self.correlation();
         let response = match self.read(request) {
             Ok(request) => {
-                let asked = self.authenticate(known, client, session, &request);
-                self.answer(known, identity, asked, &request, &correlation, number)
+                let asked = self.authenticate(known, identity, session, &request);
+                self.answer(
+                    known,
+                    identity,
+                    session.from,
+                    asked,
+                    &request,
+                    &correlation,
+                    number,
+                )
             }
             Err((version, refusal)) => {
                 log::info!(
@@ -424,10 +458,11 @@ impl Responder {
     fn authenticate(
         &self,
         known: &Known,
-        client: &str,
+        identity: &Client,
         session: &mut Session,
         request: &RequestMessage,
     ) -> Asker {
+        let client = identity.name.as_str();
         let users = known.clients.users_of(client);
         let makes_users = known.clients.makes_users(client);
         let find = |who: &Who<'_>| match makes_users {
@@ -449,15 +484,80 @@ impl Responder {
                 Err(refusal) => return unknown(refusal),
             },
         };
+        let logs_in = |user| {
+            let certificate = identity.certificate_sha256;
+            Some(Holder { certificate, user })
+        };
         let is = |user: MadeUser| Asker {
             may: Some(known.clients.may_in(client, &user.groups)),
+            login: logs_in(Some((user.name.clone(), user.password))),
             user: Some(user.name),
             refused: None,
         };
         let has_password = presented.as_ref().map(|user| user.password.is_some());
+        // The users a request that gives this name is looked for among, with
+        // their passwords; and the one made by KMIP that has it.
+        let called = |name: &str, presented: Option<MadeUser>| {
+            let mut all = match &presented {
+                Some(_) => Vec::new(),
+                None => users.to_vec(),
+            };
+            // Those of the file, and first: a user that was made never takes
+            // the place of one of them.
+            let made = match presented {
+                Some(user) => Some(user).filter(|user| user.name == name),
+                None if users.iter().any(|user| user.name == name) => None,
+                // One with a certificate comes with it, or not at all.
+                None => find(&Who::Name(name))?.filter(|user| !user.has_certificate),
+            };
+            all.extend(made.iter().filter_map(|user| {
+                let (name, password) = (user.name.clone(), user.password.clone()?);
+                Some(User { name, password })
+            }));
+            Ok::<_, Refusal>((all, made))
+        };
         match request.header.credentials.as_slice() {
             [] if has_password == Some(false) => presented.map(is).unwrap_or_default(),
-            [] if has_password.is_none() && users.is_empty() => Asker::default(),
+            [] if has_password.is_none() && users.is_empty() => Asker {
+                login: logs_in(None),
+                ..Asker::default()
+            },
+            // In the place of the user name and the password, and of nothing
+            // else: whom it stands for is looked for again, and has to be the
+            // one that logged in (decision 0078).
+            [Credential::Ticket(ticket)] => {
+                let certificate = &identity.certificate_sha256;
+                let look = |now| self.tickets.holder(client, certificate, ticket, now);
+                let holder = match self.guard.ticket(client, session.from, look) {
+                    Ok(holder) => holder,
+                    Err(not) => return unknown(not.refusal()),
+                };
+                let asker = match holder.user {
+                    None => (has_password.is_none() && users.is_empty()).then(Asker::default),
+                    Some((name, password)) => {
+                        let (all, made) = match called(&name, presented) {
+                            Ok(found) => found,
+                            Err(refusal) => return unknown(refusal),
+                        };
+                        let now = all.into_iter().find(|user| user.name == name);
+                        let there = now.is_some() || made.is_some();
+                        let same = there && now.map(|user| user.password) == password;
+                        same.then(|| Asker {
+                            user: Some(name),
+                            may: made.map(|user| known.clients.may_in(client, &user.groups)),
+                            ..Asker::default()
+                        })
+                    }
+                };
+                let Some(asker) = asker else {
+                    return unknown(Not::Over.refusal());
+                };
+                let take = |now| self.tickets.take(client, certificate, ticket, now);
+                match self.guard.ticket(client, session.from, take) {
+                    Ok(()) => asker,
+                    Err(not) => unknown(not.refusal()),
+                }
+            }
             // Checking none of them and going on would accept a wrong
             // password.
             _ if has_password == Some(false) => Asker::refused(
@@ -490,33 +590,20 @@ impl Responder {
             }
             [Credential::UsernameAndPassword { username, password }] => {
                 let password = password.as_ref().map_or("", |password| password.as_str());
-                // Those of the file, and first: a user that was made never
-                // takes the place of one of them.
-                let made = match presented {
-                    Some(user) => Some(user).filter(|user| user.name == *username),
-                    None if users.iter().any(|user| user.name == *username) => None,
-                    // One with a certificate comes with it, or not at all.
-                    None => match find(&Who::Name(username)) {
-                        Ok(user) => user.filter(|user| !user.has_certificate),
-                        Err(refusal) => return unknown(refusal),
-                    },
+                let (all, made) = match called(username, presented) {
+                    Ok(found) => found,
+                    Err(refusal) => return unknown(refusal),
                 };
-                let mut all = match has_password {
-                    Some(_) => Vec::new(),
-                    None => users.to_vec(),
-                };
-                all.extend(made.iter().filter_map(|user| {
-                    let (name, password) = (user.name.clone(), user.password.clone()?);
-                    Some(User { name, password })
-                }));
-                let user = all.iter().find(|user| user.name == *username);
-                let user = user.map_or(UNKNOWN_USER, |user| user.name.as_str());
+                let found = all.iter().find(|user| user.name == *username);
+                let user = found.map_or(UNKNOWN_USER, |user| user.name.as_str());
                 let (from, given) = (session.from, (username.as_str(), password));
                 if self
                     .guard
                     .check(client, &all, from, given, &mut session.proven)
                 {
+                    let password = found.map(|user| user.password.clone());
                     let of_the_file = Asker {
+                        login: logs_in(Some((user.to_owned(), password))),
                         user: Some(user.to_owned()),
                         ..Asker::default()
                     };
@@ -530,7 +617,7 @@ impl Responder {
             }
             _ => Asker::refused(
                 None,
-                "the one credential taken here is a user name and its password",
+                "the one credential taken here is a user name and its password, or a ticket",
             ),
         }
     }
@@ -539,6 +626,7 @@ impl Responder {
         &self,
         known: &Known,
         identity: &Client,
+        from: Option<IpAddr>,
         asker: Asker,
         request: &RequestMessage,
         correlation: &str,
@@ -547,7 +635,7 @@ impl Responder {
         let client = identity.name.as_str();
         let has_users = !known.clients.users_of(client).is_empty();
         let makes_users = known.clients.makes_users(client);
-        let user = asker.user.as_deref();
+        let (user, login) = (asker.user.as_deref(), asker.login.as_ref());
         // A user of the file, that proved to be it.
         let manages = makes_users && user.is_some() && asker.may.is_none();
         let manager = manages.then_some(Manager {
@@ -604,6 +692,8 @@ impl Responder {
                     placeholder: &mut None,
                     undo: None,
                     has_users,
+                    login,
+                    from,
                     makes_users,
                     header: &header,
                     left: usize::MAX,
@@ -673,6 +763,8 @@ impl Responder {
                 placeholder: &mut placeholder,
                 undo: undo.then_some(&steps),
                 has_users,
+                login,
+                from,
                 makes_users,
                 header: &head,
                 left: most.saturating_sub(written),
@@ -743,8 +835,13 @@ impl Responder {
     /// that says so, or one of the door that changes nothing. *Log* and
     /// *Interop* leave a line that is not taken back.
     fn undoes(&self, operation: Operation) -> bool {
-        matches!(operation, Operation::Query | Operation::DiscoverVersions)
-            || self.operations.undoes(operation)
+        matches!(
+            operation,
+            Operation::Query
+                | Operation::DiscoverVersions
+                | Operation::Ping
+                | Operation::GetConstraints
+        ) || self.operations.undoes(operation)
     }
 
     /// One item: what is not written is denied, before anything is said
@@ -778,7 +875,7 @@ impl Responder {
         answer
     }
 
-    /// The four operations of the door, and the answer to any other.
+    /// The operations of the door, and the answer to any other.
     fn own(&self, call: &Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
         let item = call.item;
         let operation = item.operation.known();
@@ -814,6 +911,45 @@ impl Responder {
                         LogResponse::default().encode(version)
                     })
             }
+            Some(Operation::Ping) => PingRequest::decode(fields, version)
+                .map_err(invalid)
+                .map(|_| PingResponse::default().encode(version)),
+            // There is none, and no operation sets one: what the server limits
+            // is in its configuration.
+            Some(Operation::GetConstraints) => GetConstraintsRequest::decode(fields, version)
+                .map_err(invalid)
+                .map(|_| GetConstraintsResponse::default().encode(version)),
+            Some(Operation::Login) => LoginRequest::decode(fields, version)
+                .map_err(invalid)
+                .and_then(|request| {
+                    let holder = call.login.ok_or_else(|| {
+                        let why = "a ticket gives no other ticket";
+                        Refusal::new(ResultReason::PermissionDenied, why)
+                    })?;
+                    let now = self.guard.logged_in(call.client, call.from);
+                    let ticket = self.tickets.give(call.client, holder, &request, now)?;
+                    let response = LoginResponse {
+                        ticket,
+                        raw_ttlv: Raw::default(),
+                        raw_json: Raw::default(),
+                        raw_xml: Raw::default(),
+                        extensions: Vec::new(),
+                        unread_attributes: Vec::new(),
+                    };
+                    Ok(response.encode(version))
+                }),
+            Some(Operation::Logout) => LogoutRequest::decode(fields, version)
+                .map_err(invalid)
+                .and_then(|request| {
+                    let certificate = &call.identity.certificate_sha256;
+                    let end = |now| {
+                        let ticket = &request.ticket;
+                        self.tickets.end(call.client, certificate, ticket, now)
+                    };
+                    let ended = self.guard.ticket(call.client, call.from, end);
+                    ended.map_err(Not::refusal)?;
+                    Ok(LogoutResponse::default().encode(version))
+                }),
             _ => return Err(not_supported(item.operation)),
         }?;
         payload.map_err(|error| {
@@ -882,15 +1018,27 @@ impl Responder {
                         ..CapabilityInformation::default()
                     }];
                 }
-                Some(QueryFunction::QueryCredentialInformation) if users => {
+                Some(QueryFunction::QueryCredentialInformation) => {
+                    let password = users.then_some(CredentialType::UsernameAndPassword);
+                    let all = password.into_iter().chain([CredentialType::Ticket]);
                     response.credential_information = Some(CredentialInformation {
-                        credential_types: vec![CredentialType::UsernameAndPassword.into()],
+                        credential_types: all.map(Enumerated::from).collect(),
                     });
+                }
+                Some(QueryFunction::QueryDefaultsInformation) => {
+                    let request = SetDefaultsRequest {
+                        defaults_information: self.operations.defaults()?,
+                    };
+                    // What this version cannot write is left out, as an
+                    // attribute is.
+                    if request.encode(version).is_ok() {
+                        response.defaults_information = request.defaults_information;
+                    }
                 }
                 // No namespaces, extensions, attestation,
                 // RNGs, validations, profiles, registration methods,
-                // defaults, storage masks or, for a client with no users,
-                // credentials: the answer to each is that there is none.
+                // or storage masks: the answer to each is that
+                // there is none.
                 Some(_) => {}
                 None => {
                     return Err(Refusal::new(

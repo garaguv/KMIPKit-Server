@@ -38,6 +38,7 @@ attributes; where they differ, this page says so.
 | *Locate* | The objects of the client that have the attributes it names: see "A search" | 2.0, 2.1, 3.0 |
 | *Activate* | A Pre-Active object becomes Active | 2.0, 2.1, 3.0 |
 | *Deactivate* | An Active object becomes Deactivated: see "The state" | 3.0 |
+| *Set Defaults* | What the server gives a key that a client asks for without saying it: see "What a client leaves out". **Off unless the configuration turns it on** | 2.1, 3.0 |
 | *Get Usage Allocation* | Units of the *Usage Limits* of a key, for what the client protects by itself: see "The units of a key" | 2.0, 2.1, 3.0 |
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
@@ -466,6 +467,36 @@ that is cut, and
 [decision 0019](decisions/0019-a-change-of-state-and-the-backend.md) the
 reasons. A compromise is written in the catalogue first, and the client
 is answered, whatever the backend does.
+
+## What a client leaves out
+
+A *Create* and a *Create Key Pair* have to say the algorithm, the length and the uses of the
+key. With *Set Defaults* (KMIP 2.1 and 3.0) the server has those a request does not say.
+
+> [!WARNING]
+> **It is for the whole server.** Defaults that one client sets are for the keys of every client,
+> in every version of KMIP, and stay after a restart. It is **off** unless the configuration has
+> [`objects.set_defaults`](configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have),
+> and then only a client with `SetDefaults` in its `operations` may ask for it.
+
+- **What may have a default**: *Cryptographic Algorithm*, *Cryptographic Length*,
+  *Cryptographic Domain Parameters*, *Cryptographic Parameters*, *Cryptographic Usage Mask*,
+  *Extractable* and *Sensitive*, of a *Symmetric Key*, a *Private Key* and a *Public Key* that the
+  server makes. An object that is registered or imported has none.
+- **What a client says is what it gets.** A default is for what it leaves out. And a length, a
+  curve and parameters go with their algorithm: a request for another algorithm is not given them.
+  A request that says all it has to gets the same key with defaults and without them.
+- **Each *Set Defaults* takes the place of the one before**, whole.
+- **To see them**: *Query* with *Query Defaults Information*. The audit trail has who set
+  them, the log says it when they are set, and a server that starts and has them says who set them
+  and when.
+- **To put it back**: a *Set Defaults* with nothing takes them out. Or `objects.set_defaults:
+  false` and a restart: what the file says wins, and the defaults that are in the catalogue are not used.
+  If it is turned on again, they are.
+- Defaults the server could not give are refused when they are set: another attribute
+  (*Unsupported Attribute*), another type (*Invalid Object Type*), those of an *Object Group*
+  (*Feature Not Supported*), a type twice, or a pair with two algorithms, two lengths or two curves
+  (*Invalid Field*).
 
 ## The units of a key
 

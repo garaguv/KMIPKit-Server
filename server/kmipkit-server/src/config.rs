@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use kmipkit::spec::{Enumeration, Operation, State};
 use kmipkit_server_core::core;
-use kmipkit_server_core::door::users::{USERS_OWNER, users_owner};
+use kmipkit_server_core::door::users::{SERVER_OWNER, USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
     Clients, Enrolment, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
     sha256_from_hex,
@@ -479,6 +479,9 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         if let Some(failures) = limits.number("password_failures", 100)? {
             all.password_failures = failures as u32;
         }
+        if let Some(most) = limits.number("tickets_per_user", 1000)? {
+            all.tickets_per_user = most as usize;
+        }
         let times = [
             ("handshake_timeout_seconds", &mut all.handshake_timeout),
             ("idle_timeout_seconds", &mut all.idle_timeout),
@@ -487,6 +490,7 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
                 "password_longest_wait_seconds",
                 &mut all.password_longest_wait,
             ),
+            ("ticket_longest_seconds", &mut all.ticket_longest),
         ];
         for (key, time) in times {
             if let Some(seconds) = limits.number(key, DAY)? {
@@ -520,6 +524,10 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         };
         if clients.has(&name, &enrolment) {
             return Err(client.wrong("name", "this client, or its certificate, is written twice"));
+        }
+        if name == SERVER_OWNER {
+            let why = format!("no client is called {SERVER_OWNER}");
+            return Err(client.wrong("name", &why));
         }
         if name.starts_with(USERS_OWNER) {
             let why = format!("no client is called {USERS_OWNER}and something else");
@@ -632,6 +640,9 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         // A length of TTLV has 32 bits.
         if let Some(bytes) = objects.number("max_attribute_bytes", u32::MAX.into())? {
             core.most_attribute_bytes = bytes as usize;
+        }
+        if let Some(on) = objects.flag("set_defaults")? {
+            core.set_defaults = on;
         }
         objects.end()?;
     }

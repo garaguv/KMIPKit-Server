@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{ObjectType, Operation, ResultReason};
 use kmipkit::ttlv::Ttlv;
@@ -29,6 +30,7 @@ pub(crate) mod attributes;
 mod change;
 pub mod compare;
 mod crypt;
+mod defaults;
 mod import;
 mod journal;
 mod locate;
@@ -105,6 +107,9 @@ pub struct Settings {
     pub most_attributes: usize,
     /// The most bytes the attributes of an object have together. 1 MiB.
     pub most_attribute_bytes: usize,
+    /// Whether *Set Defaults* is performed, and what it left is used. False:
+    /// it changes what the server does for every client.
+    pub set_defaults: bool,
     /// The most data one use of a key in several requests takes, in all of
     /// them. 16 MiB.
     pub stream_max_bytes: usize,
@@ -142,6 +147,7 @@ impl Default for Settings {
             lease_time: 3600,
             most_attributes: 1000,
             most_attribute_bytes: 1024 * 1024,
+            set_defaults: false,
             stream_max_bytes: 16 << 20,
             stream_idle: Duration::from_secs(60),
             streams_per_client: 16,
@@ -245,6 +251,9 @@ impl Core {
             Operation::Deactivate,
             Operation::Revoke,
         ]);
+        if settings.set_defaults {
+            operations.push(Operation::SetDefaults);
+        }
         // The door offers them to the clients that may have users.
         operations.extend(MAKE_USERS);
         // Until the task asks it: what whoever opened the gate was told.
@@ -272,6 +281,7 @@ impl Core {
         if let Err(error) = core.look_whether_restored() {
             core.hold_unasked(&error);
         }
+        core.tell_defaults();
         core
     }
 
@@ -666,6 +676,7 @@ impl Operations for Core {
             Some(Operation::SignatureVerify) => self.signature_verify(call),
             Some(Operation::Mac) => self.mac(call),
             Some(Operation::MacVerify) => self.mac_verify(call),
+            Some(Operation::SetDefaults) => self.set_defaults(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),
@@ -690,6 +701,10 @@ impl Operations for Core {
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         self.find_user(clients, who)
+    }
+
+    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
+        self.defaults_set()
     }
 
     fn undoes(&self, operation: Operation) -> bool {

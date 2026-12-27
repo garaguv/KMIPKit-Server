@@ -356,7 +356,9 @@ impl Core {
                 if request.protection_storage_masks.is_some() {
                     return Err(no_masks());
                 }
-                let mut wanted = wanted(&request.attributes, &self.settings)?;
+                let asked = [(ObjectType::SymmetricKey, request.attributes)];
+                let [asked] = self.with_defaults(asked)?;
+                let mut wanted = wanted(&asked, &self.settings)?;
                 let key = key_wanted(&wanted.given)?;
                 made_here(&mut wanted)?;
                 if wanted.dated && self.keeps_state() {
