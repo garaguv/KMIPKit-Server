@@ -807,7 +807,9 @@ fn a_commit_that_lands_late_is_waited_for() {
 /// it was saved, and the key is not touched.
 #[test]
 fn a_commit_that_lands_after_the_wait_is_not_known() {
-    // The test holds the commit, however slow the machine is.
+    // The test holds the commit, however slow the machine is. The second that
+    // each statement has is a guess: with 100 ms this failed once on a loaded
+    // machine, and nobody could look at that failure.
     let lock = "pg_advisory_lock(hashtext(current_schema()))";
     let lab = landing_late(Duration::from_secs(1), lock);
     let mut holder = lab.catalogue.client();
