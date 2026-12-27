@@ -5,7 +5,7 @@
 //! one says the same, for a plugin that runs in a process of its own: it
 //! adds no call, no field, no error and no default. `proto/plugin.proto` has
 //! the messages and the service, with their rules; [`proto`] is the code
-//! `prost` makes from it. Contract 0.2, and 0.1 with a plugin that speaks no
+//! `prost` makes from it. Contract 0.3, and 0.2 and 0.1 with a plugin that speaks no
 //! other ([`SPOKEN`]).
 //!
 //! **Nothing here listens or connects.** The two sides that do are written
@@ -72,8 +72,8 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::{
-    CONTRACT, Client, Context, ContractVersion, Crypt, Direction, Feature, Mac, RequestId, Sign,
-    Step, ToSign, Verify, VerifyMac,
+    CONTRACT, Client, Context, ContractVersion, CreateKey, Crypt, Decapsulate, Direction,
+    Encapsulate, Feature, Mac, RequestId, Sign, Step, ToSign, Verify, VerifyMac,
 };
 
 mod calls;
@@ -133,15 +133,19 @@ pub fn largest_message(max_message_bytes: u32) -> u32 {
 }
 
 /// The versions of the contract a server can speak with these messages: the
-/// one of the package `kmipkit-plugin`, and 0.1.
+/// one of the package `kmipkit-plugin`, 0.2 and 0.1.
 ///
-/// What 0.2 adds to 0.1 is calls, each with its messages, and their names
-/// among the calls a backend declares. A plugin that speaks 0.1 declares
-/// none of them, so it is asked for none, and all it says is read as
-/// before. The other way round there is nothing in common: a plugin that
-/// declares a call a server of 0.1 has never heard of could not be read, so
-/// it does not say that it speaks 0.1.
-pub const SPOKEN: [ContractVersion; 2] = [CONTRACT, ContractVersion { major: 0, minor: 1 }];
+/// What 0.2 adds to 0.1, and 0.3 to 0.2, is calls, each with its messages,
+/// and their names among the calls a backend declares. A plugin that speaks
+/// an older one declares none of the new, so it is asked for none, and all
+/// it says is read as before. The other way round there is nothing in
+/// common: a plugin that declares a call an older server has never heard of
+/// could not be read, so it says only the version it was written from.
+pub const SPOKEN: [ContractVersion; 3] = [
+    CONTRACT,
+    ContractVersion { major: 0, minor: 2 },
+    ContractVersion { major: 0, minor: 1 },
+];
 
 /// The version of the contract that two sides speak: the newest that both
 /// have in their list. An error that names the versions of each if there is
@@ -156,12 +160,12 @@ pub const SPOKEN: [ContractVersion; 2] = [CONTRACT, ContractVersion { major: 0, 
 /// use kmipkit_plugin::{CONTRACT, ContractVersion};
 /// use kmipkit_plugin_grpc::agree;
 ///
-/// let next = ContractVersion { major: 0, minor: 3 };
+/// let next = ContractVersion { major: 0, minor: 4 };
 /// assert_eq!(agree(&[CONTRACT], &[next, CONTRACT]).unwrap(), CONTRACT);
 /// let error = agree(&[CONTRACT], &[next]).unwrap_err();
 /// assert_eq!(
 ///     error.to_string(),
-///     "no version of the contract in common: this side speaks 0.2 and the other 0.3"
+///     "no version of the contract in common: this side speaks 0.3 and the other 0.4"
 /// );
 /// ```
 pub fn agree(
@@ -382,5 +386,53 @@ impl OwnedVerifyMac {
         verify.step = self.step.clone();
         verify.mac = self.mac.as_ref().map(|mac| mac.as_slice());
         verify
+    }
+}
+
+/// An [`Encapsulate`] that came in a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnedEncapsulate {
+    /// The new key that the secret is.
+    pub secret: CreateKey,
+    /// Which mechanism.
+    pub parameters: CryptographicParameters,
+    /// The public key.
+    pub public_key: Vec<u8>,
+}
+
+impl OwnedEncapsulate {
+    /// The request to call a backend with.
+    pub fn as_encapsulate(&self) -> Encapsulate<'_> {
+        Encapsulate::new(self.secret.clone(), &self.parameters, &self.public_key)
+    }
+}
+
+impl fmt::Debug for OwnedEncapsulate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_encapsulate().fmt(f)
+    }
+}
+
+/// A [`Decapsulate`] that came in a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnedDecapsulate {
+    /// The new key that the secret is.
+    pub secret: CreateKey,
+    /// Which mechanism.
+    pub parameters: CryptographicParameters,
+    /// The data that came from the other party.
+    pub data: Vec<u8>,
+}
+
+impl OwnedDecapsulate {
+    /// The request to call a backend with.
+    pub fn as_decapsulate(&self) -> Decapsulate<'_> {
+        Decapsulate::new(self.secret.clone(), &self.parameters, &self.data)
+    }
+}
+
+impl fmt::Debug for OwnedDecapsulate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_decapsulate().fmt(f)
     }
 }

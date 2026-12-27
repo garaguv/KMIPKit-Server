@@ -39,8 +39,13 @@ that and nothing more:
 | Signs | RSA with *PKCS1 v1.5* and *PSS*, and ECDSA, with SHA-2. Each signature is verified here before it is given | *Sign* |
 | Verifies signatures | With OpenSSL, as [the software plugin](plugin-software.md#what-it-signs-with) | None |
 | Makes and verifies MACs | HMAC with SHA-1 and SHA-2. A client can ask for SHA-2 alone: the server refuses SHA-1 ([decision 0034](decisions/0034-macs.md)) | *MAC*, *MAC Verify* |
+| Shares secrets, if the other server speaks KMIP 3.0 | `RSASVE` with RSA and `DHKEM` on the curves: what it takes. See [`crypt.md`](crypt.md#a-secret-to-share) | *Encapsulate* and *Register*, *Decapsulate* |
 | Keeps the state | [See below](#two-servers-with-one-key) | *Activate*, *Revoke* |
 | Gives random bytes | | *RNG Retrieve* |
+
+It speaks KMIP 2.1 or 2.0 with the other server, and KMIP 3.0 for *Encapsulate* and
+*Decapsulate* alone, which the others do not have. When it opens it asks which
+versions there are (*Discover Versions*).
 
 It does not open if the other server does not list *Get Attributes*, *Locate*,
 *Activate*, *Revoke* and *Destroy*, or does not let this client ask them.
@@ -97,7 +102,7 @@ attributes, its owner and its state too. The *Name* of the key there is the
 ## Settings
 
 The block `plugin.settings` of the configuration of the server
-([`configuration.md`](configuration.md#the-plugin)). A name that is not here is
+([`configuration.md`](configuration.md#plugin-where-the-keys-are)). A name that is not here is
 an error, and so is a value out of its range.
 
 | Setting | Default | Range | What it is |
@@ -109,7 +114,7 @@ an error, and so is a value out of its range.
 | `certificate_file` | none: it must be given | a file | The certificate of this server for the other one, in PEM, with its chain |
 | `key_file` | none: it must be given | a file | Its private key, in PEM. Of the user of the server and mode 0600: one that others can open is refused |
 | `profile` | none: the standard | `product/version` | What the library `kmipkit` knows of that server: `cosmian_kms/5.30.0`, `utimaco_eskm/8.54.9`. **Give it if it is one of them**: without it a wrong *Digest* is passed on, and pairs are offered that cannot be made |
-| `connections` | 8 | 1 to 256 | How many calls it takes at the same time, each with a connection. There is one more, to ask whether the other server is well |
+| `connections` | 8 | 1 to 256 | How many calls it takes at the same time, each with a connection. There is one more, to ask whether the other server is well, and up to as many again in KMIP 3.0, if it speaks it |
 | `connect_seconds` | 5 | 1 to 600 | How long opening a connection may take. Less than `plugin.timeout_seconds` |
 | `max_message_bytes` | 1048576 (1 MiB) | 1 to 16777216 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces |
 | `max_streams` | 64 | 1 to 512 | How many long data may be half way at the same time, of all the clients. Keep it above `streams.max_per_client` of the server (16 unless told), or one client can take them all. The other server has a limit of its own, and this server is one client there |
@@ -201,6 +206,10 @@ The detail, in the log of this server, has what the other one said.
 
 - **Each operation with a key is a round trip**, a creation is three at least,
   and a pair four.
+- **An *Encapsulate* is seven requests and two connections.** KMIP encapsulates with
+  a public key that is an object, so the one of the other party is registered
+  there, with no name, and destroyed when it was used. If the connection is lost
+  in the middle it may stay there. It is a public key, and nothing uses it.
 - **To list the keys asks for all the identifiers for each page**, and then the
   attributes of each key. It is for some thousands of keys. The checker, the
   journal, the [comparison](compare.md) and the [adoption](adopt.md) list.

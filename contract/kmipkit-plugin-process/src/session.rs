@@ -210,6 +210,17 @@ impl Session {
                     backend.verify_mac(ctx, &id, &key, &req.as_verify_mac())
                 })
             }
+            // Both make a key. What gives the secret is as small as a signature.
+            "Encapsulate" => {
+                call!(Changes EncapsulateRequest EncapsulateReply, |backend, ctx, req| {
+                    backend.encapsulate(ctx, &req.as_encapsulate())
+                })
+            }
+            "Decapsulate" => {
+                call!(Changes DecapsulateRequest DecapsulateReply, |backend, ctx, id, key, req| {
+                    backend.decapsulate(ctx, &id, &key, &req.as_decapsulate())
+                })
+            }
             "Random" => {
                 call!(Gives RandomRequest RandomReply, |backend, ctx, bytes| {
                     backend.random(ctx, bytes)

@@ -8,15 +8,16 @@ use std::time::Instant;
 use kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Destroyed, ErrorKind, Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef,
-    Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
+    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
+    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
+    StateChange, Verified, Verify, VerifyMac,
 };
 
 use crate::counts::{Done, SUCCESS};
 
 /// The functions of [`Backend`] that are counted: all but `capabilities`,
 /// which is asked once.
-const FUNCTIONS: [&str; 18] = [
+const FUNCTIONS: [&str; 20] = [
     "health",
     "describe_key",
     "destroy_key",
@@ -31,6 +32,8 @@ const FUNCTIONS: [&str; 18] = [
     "verify",
     "mac",
     "verify_mac",
+    "encapsulate",
+    "decapsulate",
     "random",
     "list_keys",
     "find_key",
@@ -200,6 +203,24 @@ impl Backend for Counted {
         req: &VerifyMac<'_>,
     ) -> Result<Verified, BackendError> {
         self.count("verify_mac", || self.inner.verify_mac(ctx, id, key, req))
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.count("encapsulate", || self.inner.encapsulate(ctx, req))
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.count("decapsulate", || self.inner.decapsulate(ctx, id, key, req))
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

@@ -65,4 +65,5 @@ record supersedes the old one and both stay.
 | [0077](0077-kmip-over-https.md) | KMIP over HTTPS, in TTLV, JSON and XML | Accepted |
 | [0078](0078-the-rest-of-the-baseline-server.md) | The rest of the Baseline Server of KMIP 3.0 | Accepted |
 | [0079](0079-hash-random-and-rsa-that-encrypts.md) | Hash, random bytes, and RSA that encrypts | Accepted |
+| [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |

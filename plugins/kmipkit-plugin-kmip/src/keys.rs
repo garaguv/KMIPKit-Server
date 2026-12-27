@@ -253,6 +253,15 @@ pub(crate) fn public_key(object: &ManagedObject) -> Result<Vec<u8>, BackendError
         .map_err(|_| strange())
 }
 
+/// A public key that came as a DER *SubjectPublicKeyInfo*, to register it.
+pub(crate) fn public_object(spki: &[u8]) -> Result<ManagedObject, BackendError> {
+    let (_, spec) = signature::public_key(spki)?;
+    let mut block = KeyBlock::new(KeyFormatType::X509, spki.to_vec());
+    block.cryptographic_algorithm = spec.algorithm;
+    block.cryptographic_length = Some(length(&spec)?);
+    Ok(ManagedObject::PublicKey(block))
+}
+
 fn rsa(modulus: &[u8], exponent: &[u8]) -> Result<PKey<Public>, ErrorStack> {
     let (n, e) = (BigNum::from_slice(modulus)?, BigNum::from_slice(exponent)?);
     PKey::from_rsa(Rsa::from_public_components(n, e)?)

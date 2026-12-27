@@ -58,7 +58,7 @@ extern "C" {
 
 /* The version of the contract this header says. */
 #define KMIPKIT_CONTRACT_MAJOR 0
-#define KMIPKIT_CONTRACT_MINOR 2
+#define KMIPKIT_CONTRACT_MINOR 3
 
 /* Empties a structure and sets its size: `kmipkit_facts facts;
  * KMIPKIT_INIT(facts);` */
@@ -250,8 +250,9 @@ struct kmipkit_call {
 
     /* The answer of `capabilities`. */
     void (*capabilities)(kmipkit_call *call, const kmipkit_capabilities *capabilities);
-    /* The answer of `create_key`, `import_key` and `create_key_pair`: the
-     * reference of the new key and its facts. The reference has from 1 byte to
+    /* The answer of `create_key`, `import_key`, `create_key_pair`,
+     * `encapsulate` and `decapsulate`: the reference of the new key and its
+     * facts. The reference has from 1 byte to
      * 64 KiB, is good for ever, and its first byte is the version of its
      * format. */
     void (*created)(kmipkit_call *call, kmipkit_bytes key, const kmipkit_facts *facts);
@@ -322,7 +323,11 @@ enum {
     KMIPKIT_CALL_RANDOM = 10,
     KMIPKIT_CALL_LIST_KEYS = 11,
     KMIPKIT_CALL_FIND_KEY = 12,
-    KMIPKIT_CALL_REFRESH_REF = 13
+    KMIPKIT_CALL_REFRESH_REF = 13,
+    /* Since the contract 0.3, as the one below. Its class is that of the key
+     * that will decapsulate. */
+    KMIPKIT_CALL_ENCAPSULATE = 14,
+    KMIPKIT_CALL_DECAPSULATE = 15
 };
 
 /* An optional call the backend answers, and for which keys. */
@@ -349,7 +354,7 @@ typedef struct kmipkit_loaded {
  * each time the same settings are opened. */
 struct kmipkit_capabilities {
     size_t size;
-    /* The features you understand. Contract 0.2 defines none. */
+    /* The features you understand. Contract 0.3 defines none. */
     const char *const *understands;
     size_t understands_count;
     /* KMIPKIT_STORAGE_ */
@@ -554,6 +559,19 @@ typedef struct kmipkit_mac {
     kmipkit_bytes mac;
 } kmipkit_mac;
 
+/* Of `encapsulate` and `decapsulate`. Since the contract 0.3. */
+typedef struct kmipkit_kem {
+    size_t size;
+    /* The new key that the secret is. */
+    const kmipkit_new_key *secret;
+    /* The `kem_algorithm`, and nothing more. */
+    const kmipkit_parameters *parameters;
+    /* In `encapsulate`: a SubjectPublicKeyInfo in DER. */
+    kmipkit_bytes public_key;
+    /* In `decapsulate`: what came from the other party. */
+    kmipkit_bytes data;
+} kmipkit_kem;
+
 /* --- The table ------------------------------------------------------------- */
 
 /* Each function returns KMIPKIT_OK or a KMIPKIT_ERROR_, but for `close` and
@@ -627,6 +645,15 @@ typedef struct kmipkit_plugin {
     /* Answers with KMIPKIT_GIVE_KEY, or with nothing: the reference is the
      * current one. */
     uint32_t (*refresh_ref)(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key);
+
+    /* Since the contract 0.3. */
+
+    /* Answers with `call->created`, which is the secret, and with
+     * KMIPKIT_GIVE_DATA for the other party. */
+    uint32_t (*encapsulate)(void *backend, kmipkit_call *call, const kmipkit_kem *request);
+    /* Answers with `call->created`. `id` and `key` are of the private key. */
+    uint32_t (*decapsulate)(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                            const kmipkit_kem *request);
 } kmipkit_plugin;
 
 /* The first fields of the table: `{ KMIPKIT_PLUGIN_INIT, "acme", ... }` */

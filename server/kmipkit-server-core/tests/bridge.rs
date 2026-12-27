@@ -8,7 +8,10 @@
 mod lab;
 
 use kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit::protocol::operations::EncryptRequest;
+use kmipkit::protocol::operations::{
+    DecapsulateRequest, DecapsulateResponse, EncapsulateRequest, EncapsulateResponse,
+    EncryptRequest,
+};
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm, RecommendedCurve};
 use kmipkit_plugin::{
     BackendError, CreateKey, Created, Crypt, Direction, Health, ImportKey, KeyClass, KeySpec, Mac,
@@ -17,6 +20,7 @@ use kmipkit_plugin::{
 use kmipkit_plugin_check::{Options, Process, Switch, check_with};
 use kmipkit_plugin_kmip::BridgePlugin;
 use kmipkit_server_core::door::testing::Authority;
+use lab::asks::{kem_private, kem_public};
 use lab::makings;
 use lab::other::{Fault, Other, with_tag};
 use lab::*;
@@ -37,6 +41,8 @@ fn open(other: &Other, more: &[(&str, &str)]) -> Box<dyn Backend> {
         Call::Sign,
         Call::Mac,
         Call::VerifyMac,
+        Call::Encapsulate,
+        Call::Decapsulate,
     ] {
         assert!(capabilities.declares(call), "{call:?}");
     }
@@ -126,6 +132,61 @@ fn the_bridge_passes_the_checker() {
         0,
         "the checker destroyed all, and both halves of a pair"
     );
+}
+
+/// The two operations of KMIP 3.0, through this server and the other one: the
+/// secret is the same, and nothing is left there of the public key that was
+/// lent.
+#[test]
+fn a_secret_is_shared_through_the_other_server() {
+    let v = Version::V3_0;
+    let other = Other::new();
+    let lab = near(&other);
+    let (public, private) = (kem_public(&lab, vec![]), kem_private(&lab, vec![]));
+    let there = other.there();
+    let request = EncapsulateRequest {
+        unique_identifier: Identifier::Id(public),
+        cryptographic_parameters: None,
+        attributes: None,
+    };
+    let encapsulate = || {
+        let item = RequestBatchItem::new(Operation::Encapsulate, request.encode(v).unwrap());
+        let fields = lab.one("lab", v, item)?;
+        Ok::<_, ResultReason>(EncapsulateResponse::decode(&fields, v).unwrap())
+    };
+    let made = encapsulate().unwrap();
+    assert_eq!(other.there(), there + 1);
+    let decapsulate = |data: Vec<u8>| {
+        let request = DecapsulateRequest {
+            unique_identifier: Identifier::Id(private.clone()),
+            cryptographic_parameters: None,
+            data: data.into(),
+            attributes: None,
+        };
+        let item = RequestBatchItem::new(Operation::Decapsulate, request.encode(v).unwrap());
+        let fields = lab.one("lab", v, item)?;
+        Ok::<_, ResultReason>(DecapsulateResponse::decode(&fields, v).unwrap())
+    };
+    let shared = decapsulate(made.data.to_vec()).unwrap();
+    assert_eq!(other.there(), there + 2);
+    let bytes = |id: &Identifier| {
+        let object = lab.get(v, &id.to_string(), None).unwrap();
+        object.key_bytes().unwrap().to_vec()
+    };
+    let secret = bytes(&made.unique_identifier);
+    assert_eq!(secret.len(), 256);
+    assert_eq!(bytes(&shared.unique_identifier), secret);
+
+    let refused = decapsulate(vec![1; 255]).unwrap_err();
+    assert_eq!(refused, ResultReason::CryptographicFailure);
+    // An answer that is lost: the journal finds the secret, and destroys it.
+    other.next(Operation::Encapsulate, Fault::AnswerLost);
+    let refused = encapsulate().unwrap_err();
+    assert_eq!(refused, ResultReason::ProtectionStorageUnavailable);
+    lab.later(1000);
+    lab.core.pass();
+    assert_eq!(other.there(), there + 2);
+    lab.settled();
 }
 
 /// Every kind but `OutcomeUnknown` promises that nothing changed: each

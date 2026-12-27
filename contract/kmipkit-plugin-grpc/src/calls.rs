@@ -10,19 +10,19 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, BackendError, Capabilities, Config, Context, ContractVersion, CreateKey,
-    Created, Crypt, Crypted, Cursor, Destroyed, Found, Health, ImportKey, KeyFacts, KeyPage,
-    KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign, Signed, StateChange, Verified,
-    Verify, VerifyMac,
+    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
+    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign,
+    Signed, StateChange, Verified, Verify, VerifyMac,
 };
 
 use crate::types::{
-    Carried, deadline, need, read, read_context, read_crypt, read_mac, read_sign, read_verify,
-    read_verify_mac, remaining_nanos, write_context, write_crypt, write_mac, write_sign,
-    write_verify, write_verify_mac,
+    Carried, deadline, need, read, read_context, read_crypt, read_decapsulate, read_encapsulate,
+    read_mac, read_sign, read_verify, read_verify_mac, remaining_nanos, write_context, write_crypt,
+    write_decapsulate, write_encapsulate, write_mac, write_sign, write_verify, write_verify_mac,
 };
 use crate::{
-    OwnedContext, OwnedCrypt, OwnedMac, OwnedSign, OwnedVerify, OwnedVerifyMac, SPOKEN, WireError,
-    proto,
+    OwnedContext, OwnedCrypt, OwnedDecapsulate, OwnedEncapsulate, OwnedMac, OwnedSign, OwnedVerify,
+    OwnedVerifyMac, SPOKEN, WireError, proto,
 };
 
 type Result<T> = StdResult<T, WireError>;
@@ -111,6 +111,7 @@ with_a_key! {
     SignRequest(sign: Sign, OwnedSign) write_sign read_sign
     MacRequest(mac: Mac, OwnedMac) write_mac read_mac
     VerifyMacRequest(verify: VerifyMac, OwnedVerifyMac) write_verify_mac read_verify_mac
+    DecapsulateRequest(decapsulate: Decapsulate, OwnedDecapsulate) write_decapsulate read_decapsulate
 }
 
 // --- The other requests ---------------------------------------------------------
@@ -158,6 +159,25 @@ impl proto::VerifyRequest {
     /// counts from here.
     pub fn read(self) -> Result<(OwnedContext, OwnedVerify)> {
         Ok((read_context(self.context)?, read_verify(self.verify)?))
+    }
+}
+
+impl proto::EncapsulateRequest {
+    /// The request of this call.
+    pub fn new(ctx: &Context<'_>, req: &Encapsulate<'_>) -> Result<Self> {
+        Ok(proto::EncapsulateRequest {
+            context: Some(write_context(ctx)?),
+            encapsulate: Some(write_encapsulate(req)?),
+        })
+    }
+
+    /// What the call receives. Read it as soon as it arrives: the deadline
+    /// counts from here.
+    pub fn read(self) -> Result<(OwnedContext, OwnedEncapsulate)> {
+        Ok((
+            read_context(self.context)?,
+            read_encapsulate(self.encapsulate)?,
+        ))
     }
 }
 
@@ -345,6 +365,8 @@ answers! {
     VerifyReply(verify_reply::Verified: Verified)
     MacReply(mac_reply::Maced: Maced)
     VerifyMacReply(verify_mac_reply::Verified: Verified)
+    EncapsulateReply(encapsulate_reply::Encapsulated: Encapsulated)
+    DecapsulateReply(decapsulate_reply::Created: Created)
     RandomReply(random_reply::Bytes: Secret<Vec<u8>>)
     ListKeysReply(list_keys_reply::Page: KeyPage)
     FindKeyReply(find_key_reply::Found: Vec<Found>)

@@ -14,8 +14,9 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Destroyed, Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced,
-    Material, ObjectId, Sign, Signed, StateChange, ToSign, Verified, Verify, VerifyMac,
+    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey,
+    KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, ToSign,
+    Verified, Verify, VerifyMac,
 };
 
 /// Fewer bytes than this are found by chance: they are not looked for.
@@ -365,6 +366,24 @@ impl Backend for Watched {
         self.hide("the data of a call", req.data);
         self.hide("the MAC of a call", req.mac.unwrap_or_default());
         self.seen("verify_mac", self.inner.verify_mac(ctx, id, key, req))
+    }
+
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.seen("encapsulate", self.inner.encapsulate(ctx, req))
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.seen("decapsulate", self.inner.decapsulate(ctx, id, key, req))
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

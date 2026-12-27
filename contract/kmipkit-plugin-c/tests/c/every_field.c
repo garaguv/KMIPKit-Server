@@ -171,12 +171,12 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const uint32_t keeps[] = {KMIPKIT_TAG_STATE, KMIPKIT_TAG_CRYPTOGRAPHIC_USAGE_MASK,
                                      KMIPKIT_TAG_CONTACT_INFORMATION};
     static const uint32_t lengths[] = {128, 256};
-    kmipkit_support supports[13];
+    kmipkit_support supports[15];
     kmipkit_loaded loaded = {"/lib/acme.so", {0}};
     kmipkit_capabilities can;
     CHECK(backend == &backend_of_this);
     memset(supports, 0, sizeof(supports));
-    for (uint32_t at = 0; at < 13; at++)
+    for (uint32_t at = 0; at < 15; at++)
         supports[at].call = at + 1;
     supports[0].key_class = KMIPKIT_CLASS_SYMMETRIC;
     supports[0].algorithm = KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES;
@@ -196,7 +196,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.keeps_count = 3;
     can.destroy = KMIPKIT_DESTROY_SCHEDULED;
     can.supports = supports;
-    can.supports_count = 13;
+    can.supports_count = 15;
     can.loaded = &loaded;
     can.loaded_count = 1;
     call->capabilities(call, &can);
@@ -466,6 +466,26 @@ static uint32_t refresh_ref(void *backend, kmipkit_call *call, const char *id, k
     return KMIPKIT_OK;
 }
 
+static uint32_t encapsulate(void *backend, kmipkit_call *call, const kmipkit_kem *request)
+{
+    bool all = is(request->secret->id, "all");
+    CHECK(request->size == sizeof(kmipkit_kem));
+    CHECK_PARAMETERS();
+    CHECK(same(request->public_key, all ? "public" : "") && request->data.data == NULL);
+    call->bytes(call, KMIPKIT_GIVE_DATA, give("DATA"));
+    return create_key(backend, call, request->secret);
+}
+
+static uint32_t decapsulate(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                            const kmipkit_kem *request)
+{
+    CHECK_KEY();
+    CHECK(request->size == sizeof(kmipkit_kem));
+    CHECK_PARAMETERS();
+    CHECK(same(request->data, all ? "data" : "") && request->public_key.data == NULL);
+    return create_key(backend, call, request->secret);
+}
+
 const kmipkit_plugin *kmipkit_plugin_entry(void)
 {
     static const kmipkit_plugin plugin = {
@@ -494,6 +514,8 @@ const kmipkit_plugin *kmipkit_plugin_entry(void)
         .list_keys = list_keys,
         .find_key = find_key,
         .refresh_ref = refresh_ref,
+        .encapsulate = encapsulate,
+        .decapsulate = decapsulate,
     };
     return &plugin;
 }

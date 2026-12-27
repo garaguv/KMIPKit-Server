@@ -1,17 +1,19 @@
-# The plugin contract, version 0.2
+# The plugin contract, version 0.3
 
 This page is for a vendor who wants to put its product behind
 KMIPKit-Server and has never seen the server. It describes the whole
 contract. The exact text of each rule is the documentation of the package
 `kmipkit-plugin`: `cargo doc --no-deps -p kmipkit-plugin --open`.
 
-**Contract 0.2 is contract 0.1 and five calls more**: creating a key pair,
-signing, verifying a signature, making a MAC and verifying one. It changes
-no call of 0.1. Contract 0.1 was closed when three backends passed the same
+**Contract 0.3 is contract 0.2 and two calls more**: encapsulating a secret and
+decapsulating it. Contract 0.2 is 0.1 and five: creating a key pair,
+signing, verifying a signature, making a MAC and verifying one. Neither changes
+a call of the one before. Contract 0.1 was closed when three backends passed the same
 checker: the fake backend in memory, Cosmian KMS through the [KMIP bridge](plugin-kmip.md),
 and SoftHSM through the [PKCS#11 plugin](plugin-pkcs11.md). A change to the contract takes a
 written decision in [`docs/decisions/`](decisions/README.md); that of 0.2 is
-[0032](decisions/0032-contract-0-2.md).
+[0032](decisions/0032-contract-0-2.md), and that of 0.3,
+[0080](decisions/0080-contract-0-3-key-encapsulation.md).
 [`contract-notes.md`](contract-notes.md) has what changed on the way, and
 why.
 
@@ -292,6 +294,39 @@ an HMAC with a key that says it is of AES.
 Both, and `sign` and `verify`, take long data in pieces as `crypt` does. The
 signature or the MAC to look at comes with the last piece.
 
+## Secrets to share
+
+`encapsulate` makes a secret for the owner of a public key, and the data that
+gives it to them. `decapsulate` recovers the secret with the private key. They
+are a *key encapsulation mechanism*, a KEM.
+
+| Key | *KEM Algorithm* | The data | The secret |
+|---|---|---|---|
+| `RSA` | `RSASVE`: NIST SP 800-56B Rev. 2, section 7.2.1 | As many bytes as the modulus | The same |
+| `EC` | `DHKEM`: RFC 9180, section 4.1 | The ephemeral point, not compressed | 32, 48 or 64 bytes with P-256, P-384 or P-521 |
+| `ML-KEM-512`, `-768`, `-1024` | `MLKEM`: FIPS 203 | 768, 1088 or 1568 bytes | 32 bytes |
+
+- **The secret is a new key of the backend**, of the class `SecretData`, and the
+  server never sees it. The request describes it in `secret`, a `CreateKey`: its
+  identifier, its size, its use and whether it may leave. All that holds for
+  `create_key` holds for it, a repeat included. A device keeps it as one more
+  object. A backend with no device keeps it as its `import_key` would.
+- **The parameters are settled by the server**: *KEM Algorithm*, which is that
+  of the key, and nothing else. Another one, and a secret of another size than
+  the mechanism gives, are `BadParameters`. Never cut a secret.
+- **The public key travels in `encapsulate`**, as in `verify`.
+- **Data that is wrong has one answer.** With `RSASVE` and `DHKEM`, data that no
+  encapsulation for this key gives (its length, a point that is not on the
+  curve, a number out of range) is `CryptoFailure`, and makes no key. With
+  `MLKEM` only the length is: any other data gives the secret of the *implicit
+  rejection* of FIPS 203, section 7.3, and no error. Do not report that it was
+  one. The server tells the client the same whatever the cause.
+- **Data made for another key is not an error.** It gives another secret, with
+  the three.
+
+A plugin that applies the usage mask of its keys takes *Key Agreement* or *Unwrap
+Key* to decapsulate: KMIP has no bit of its own for it.
+
 ## Errors
 
 A call answers a `BackendError`: a kind and a detail. The detail goes to
@@ -367,6 +402,9 @@ An answer that is not what its step asks for is `Internal`: the last piece
 gives the end result, and any other the reference to go on. So are random bytes
 that are not as many as were asked for.
 
+An encapsulation with no data, or with more than `max_message_bytes`, is
+`OutcomeUnknown`: the secret was made, and any other error would deny it.
+
 A page of `list_keys` with more keys than its limit, and a key with another label
 from `find_key`, are `Unavailable`: they say nothing of what the backend has. The
 server destroys what `find_key` gives, and it asks again.
@@ -411,17 +449,20 @@ The contract defines no feature so far.
 `PluginInfo::contract` lists the versions a plugin speaks.
 `Config::core` says the version that is spoken with it.
 
-### 0.1 and 0.2
+### 0.1, 0.2 and 0.3
 
 | The server | The plugin | What happens |
 |---|---|---|
-| 0.2 | 0.2 | All of it |
-| 0.2 | 0.1, in a process of its own | It works, in 0.1. The plugin declares none of the new calls, so the server sends it none and offers its clients none of their operations |
-| 0.1 | 0.2, in a process of its own | They do not greet each other: "this side speaks 0.1 and the other 0.2". The server does not start |
+| 0.3 | 0.3 | All of it |
+| 0.3 | 0.2 or 0.1, in a process of its own | It works, in that version. The plugin declares none of the new calls, so the server sends it none and offers its clients none of their operations |
+| 0.2 or 0.1 | 0.3, in a process of its own | They do not greet each other: "this side speaks 0.2 and the other 0.3". The server does not start |
 | Either | In the process of the server | Both are compiled with one version of the package |
 
-A plugin of 0.2 declares calls a server of 0.1 has no name for, and a value
-that is not known is an error. So it lists 0.2 alone.
+A plugin of 0.3 declares calls a server of 0.2 has no name for, and a value
+that is not known is an error. So it lists 0.3 alone.
+
+**To take a plugin from 0.2 to 0.3**, compile it with the new package. Nothing
+it wrote has changed.
 
 **To take a plugin from 0.1 to 0.2**, compile it with the new package. No
 call it wrote has changed. What it does not write answers `NotSupported`.
@@ -512,7 +553,7 @@ reasons.
 
 `kmipkit-plugin-check` is the checker a plugin must pass. It takes a
 plugin and its configuration, calls the backend as the server would, and
-writes a report of nineteen checks: each passed, failed, was not declared by
+writes a report of twenty checks: each passed, failed, was not declared by
 the backend, or was not tried ([`plugin-report.md`](plugin-report.md)).
 [`contract-checks.md`](contract-checks.md) takes this page promise by
 promise: the check that looks at each, the broken backend that proves the
@@ -559,7 +600,11 @@ create.
     the length of its hash is not signed. A private key that is
     imported comes back the same when it is exported.
 13. A MAC is the right one, and no other verifies.
-14. No error and no answer of the checks before shows the material of a
+14. A secret that is shared is the same for both parties, and is another each
+    time. Data that no encapsulation gives is `CryptoFailure` and makes no key.
+    The checker does the part of the other party with OpenSSL, and with the
+    example of RFC 9180.
+15. No error and no answer of the checks before shows the material of a
     key, the data, the tag or the MAC of a call, nor a secret of the
     settings that the author names: as it is, in hexadecimal, in base64 or
     as a list of numbers.
@@ -567,17 +612,18 @@ create.
 The last five are tried when the author says how long they may take
 ([`plugin-report.md`](plugin-report.md#the-endurance-part)).
 
-15. Many uses of one key at the same time are right. Over `max_concurrent`
+16. Many uses of one key at the same time are right. Over `max_concurrent`
     a call may be refused, and afterwards all are taken again.
-16. A call answers by its deadline, a short one and a far one.
-17. Long data of a key is not gone on with by another, nor lost for it. Long
+17. A call answers by its deadline, a short one and a far one.
+18. Long data of a key is not gone on with by another, nor lost for it. Long
     data that nobody ends do not take the place of other calls for good.
-18. While the backend is away calls answer `Unavailable` or
+19. While the backend is away calls answer `Unavailable` or
     `OutcomeUnknown`, and when it is back its keys are used again.
-19. Memory, open files and threads do not grow with the calls.
+20. Memory, open files and threads do not grow with the calls.
 
 The checker cannot see everything. It signs with RSA of 2048 bits, on P-256
-and with Ed25519, always with SHA-256, and its MAC is HMAC-SHA256. It cannot
+and with Ed25519, always with SHA-256, and its MAC is HMAC-SHA256. It shares
+secrets with RSA of 2048 bits and on P-256. It cannot
 see whether a reference survives a restart of the machine, whether a key that
 must not leave is really kept in, whether a MAC is compared in constant time,
 or what a plugin writes in its own log.
@@ -587,9 +633,9 @@ checks, and that can be told to break each promise they look at
 (`Fault`). It is also the example of every call. `kmipkit-plugin-example` is the
 one of a whole plugin, in a process of its own.
 
-## What 0.2 leaves open
+## What 0.3 leaves open
 
-These are known, and are not part of 0.2.
+These are known, and are not part of 0.3.
 [`contract-notes.md`](contract-notes.md#contract-02) has the rest, with the
 reason of each.
 
@@ -598,6 +644,9 @@ reason of each.
   software plugin and SoftHSM have them
   ([`plugin-pkcs11.md`](plugin-pkcs11.md)). No HSM and no other server was
   tried with them.
+- **ML-KEM in a plugin.** The contract has it, and no plugin here does. The
+  checker does not know it either. Key pairs of ML-KEM are not in the contract as
+  something a backend makes: the server refuses them.
 - **Wrapped material.** A key that may leave an HSM only wrapped says
   `extractable: false` today.
 - **The usage mask of an HSM.** PKCS#11 has an attribute for some uses of

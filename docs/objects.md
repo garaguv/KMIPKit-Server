@@ -42,6 +42,7 @@ attributes; where they differ, this page says so.
 | *Get Usage Allocation* | Units of the *Usage Limits* of a key, for what the client protects by itself: see "The units of a key" | 2.0, 2.1, 3.0 |
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
+| *Encapsulate*, *Decapsulate* | A secret shared with the owner of a public key, as a new secret datum: see [`crypt.md`](crypt.md#a-secret-to-share) | 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
 | *Create Credential*, *Create Group*, *Create User* | The users of a client, if the configuration turns them on: see [`configuration.md`](configuration.md#users-made-by-kmip) | 3.0 |
 
@@ -298,8 +299,8 @@ and a symmetric key always have: how many times it was used.
 - **What is counted**: each *Encrypt*, *Decrypt*, *Sign* and *Signature Verify* that ends
   well, asked in any version of KMIP, in the object it was asked of. Data in several requests is one
   use, counted with its last piece. A signature that is not valid is counted: the
-  operation was done. A *MAC*, a *Hash* and the random bytes have no counter in the
-  specification. *Certify Counter* is always
+  operation was done. A *MAC*, a *Hash*, the random bytes, an *Encapsulate* and a
+  *Decapsulate* have no counter in the specification, and are not counted in another. *Certify Counter* is always
   0: this server certifies nothing.
 - **A use is counted with its line of the audit trail**, in one transaction: both are
   saved, or neither, and then the client has no answer. What was cut is counted if its line is there.
@@ -526,7 +527,7 @@ key. With *Set Defaults* (KMIP 2.1 and 3.0) the server has those a request does 
 ## The units of a key
 
 A key with *Usage Limits* protects so many bytes, or so many objects, and no more. What the
-server does with it, an *Encrypt*, a *Sign* or a *MAC*, takes its units by itself
+server does with it, an *Encrypt*, a *Sign*, a *MAC* or an *Encapsulate*, takes its units by itself
 ([`crypt.md`](crypt.md)). A client that takes the key out with *Get* and protects with it by
 itself asks for them first, with *Get Usage Allocation*:
 

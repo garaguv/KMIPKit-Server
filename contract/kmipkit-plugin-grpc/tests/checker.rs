@@ -7,9 +7,9 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Crypted, Cursor, Destroyed, Found, Health, ImportKey, KeyFacts, KeyPage,
-    KeyRef, Mac, Maced, Material, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange,
-    Verified, Verify, VerifyMac,
+    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
+    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Plugin,
+    PluginInfo, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
 };
 use kmipkit_plugin_check::{Outcome, check};
 use kmipkit_plugin_fake::{FakePlugin, Fault};
@@ -169,6 +169,28 @@ impl Backend for FarBackend {
         let ctx = ctx.as_context();
         let answer = self.0.verify_mac(&ctx, &id, &key, &req.as_verify_mac());
         read(sent(proto::VerifyMacReply::new(answer)).read())
+    }
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        let (ctx, req) = read(sent(proto::EncapsulateRequest::new(ctx, req)).read());
+        let answer = self.0.encapsulate(&ctx.as_context(), &req.as_encapsulate());
+        read(sent(proto::EncapsulateReply::new(answer)).read())
+    }
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        let request = proto::DecapsulateRequest::new(ctx, id, key, req);
+        let (ctx, id, key, req) = read(sent(request).read());
+        let ctx = ctx.as_context();
+        let answer = self.0.decapsulate(&ctx, &id, &key, &req.as_decapsulate());
+        read(sent(proto::DecapsulateReply::new(answer)).read())
     }
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         let (ctx, bytes) = read(sent(proto::RandomRequest::new(ctx, bytes)).read());

@@ -27,10 +27,11 @@ use ::kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicPa
 use ::kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use ::kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, Config, Context,
-    ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, DestroyKind, Destroyed, Direction,
-    ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
-    Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, ObjectId, PluginInfo, Sign, Signed,
-    StateChange, Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac,
+    ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
+    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
+    KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material,
+    MaterialForm, ObjectId, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    Support, ToSign, Verified, Verify, VerifyMac,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
 use libloading::os::unix;
@@ -269,6 +270,13 @@ of_the_header! {
         data: kmipkit_bytes,
         mac: kmipkit_bytes,
     }
+    struct kmipkit_kem {
+        size: usize,
+        secret: *const kmipkit_new_key,
+        parameters: *const kmipkit_parameters,
+        public_key: kmipkit_bytes,
+        data: kmipkit_bytes,
+    }
     struct kmipkit_plugin {
         size: usize,
         abi: u32,
@@ -301,6 +309,8 @@ of_the_header! {
             Option<unsafe extern "C" fn(*mut c_void, *mut kmipkit_call, kmipkit_bytes, u32) -> u32>,
         find_key: Option<unsafe extern "C" fn(*mut c_void, *mut kmipkit_call, Text) -> u32>,
         refresh_ref: Option<OnKey>,
+        encapsulate: Option<OnRequest<kmipkit_kem>>,
+        decapsulate: Option<OnKeyWith<kmipkit_kem>>,
     }
 }
 
@@ -332,7 +342,7 @@ const CLASSES: [KeyClass; 4] = [
 ];
 const FORMS: [MaterialForm; 1] = [MaterialForm::Clear];
 const STORAGES: [Storage; 2] = [Storage::Resident, Storage::InReference];
-const CALLS: [Call; 13] = [
+const CALLS: [Call; 15] = [
     Call::CreateKey,
     Call::ImportKey,
     Call::ExportKey,
@@ -346,6 +356,8 @@ const CALLS: [Call; 13] = [
     Call::ListKeys,
     Call::FindKey,
     Call::RefreshRef,
+    Call::Encapsulate,
+    Call::Decapsulate,
 ];
 
 fn of<T: Copy>(table: &[T], number: u32) -> Option<T> {
@@ -1296,15 +1308,7 @@ impl Library {
                 bytes: lend(&material.bytes),
             }),
         };
-        let (spec, usage, extractable) = given;
-        let request = kmipkit_new_key {
-            size: size_of::<kmipkit_new_key>(),
-            id: id.as_ptr(),
-            spec: spec_for_c(spec)?,
-            usage,
-            extractable,
-            material: point(material.as_ref()),
-        };
+        let request = new_key_for_c(&id, given, material.as_ref())?;
         let perform = |backend, call| {
             // SAFETY: as in `on_key`.
             unsafe { function(backend, call, &raw const request) }
@@ -1568,6 +1572,46 @@ impl Backend for Library {
         self.on_key_with(function, false, ctx, (id, key), &request, verified)
     }
 
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        let function = self.opened.table.encapsulate;
+        let function = function.ok_or_else(|| missing("encapsulate"))?;
+        let (id, secret) = (text(&req.secret.id.0)?, &req.secret);
+        let given = (&secret.spec, secret.usage.bits(), secret.extractable);
+        let secret = new_key_for_c(&id, given, None)?;
+        let parameters = parameters_for_c(req.parameters)?;
+        let request = kem_for_c(&secret, &parameters, Some(req.public_key), None);
+        let perform = |backend, call| {
+            // SAFETY: as in `on_key`.
+            unsafe { function(backend, call, &raw const request) }
+        };
+        self.ask(true, ctx, perform, |given| {
+            let data = given.data.take()?;
+            Some(Encapsulated::new(given.created.take()?, data.to_vec()))
+        })
+    }
+
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        let (own, secret) = (text(&req.secret.id.0)?, &req.secret);
+        let given = (&secret.spec, secret.usage.bits(), secret.extractable);
+        let secret = new_key_for_c(&own, given, None)?;
+        let parameters = parameters_for_c(req.parameters)?;
+        let request = kem_for_c(&secret, &parameters, None, Some(req.data));
+        let function = ("decapsulate", self.opened.table.decapsulate);
+        self.on_key_with(function, true, ctx, (id, key), &request, |given| {
+            given.created.take()
+        })
+    }
+
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         let function = self.opened.table.random.ok_or_else(|| missing("random"))?;
         let perform = |backend, call| {
@@ -1619,6 +1663,37 @@ impl Backend for Library {
         self.on_key(function, false, ctx, (id, key), |given| {
             Some(given.key.take())
         })
+    }
+}
+
+/// It points at the identifier and the material.
+fn new_key_for_c(
+    id: &CString,
+    (spec, usage, extractable): (&KeySpec, u32, bool),
+    material: Option<&kmipkit_material>,
+) -> Result<kmipkit_new_key, BackendError> {
+    Ok(kmipkit_new_key {
+        size: size_of::<kmipkit_new_key>(),
+        id: id.as_ptr(),
+        spec: spec_for_c(spec)?,
+        usage,
+        extractable,
+        material: point(material),
+    })
+}
+
+fn kem_for_c(
+    secret: &kmipkit_new_key,
+    parameters: &kmipkit_parameters,
+    public_key: Option<&[u8]>,
+    data: Option<&[u8]>,
+) -> kmipkit_kem {
+    kmipkit_kem {
+        size: size_of::<kmipkit_kem>(),
+        secret,
+        parameters,
+        public_key: lend_if(public_key),
+        data: lend_if(data),
     }
 }
 
