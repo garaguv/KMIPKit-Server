@@ -20,18 +20,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kmipkit::Version;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
-    Attribute as Given, RngParameters, UsageLimits, VendorAttribute,
+    Attribute as Given, Link, RngParameters, UsageLimits, VendorAttribute,
 };
 use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    CryptographicAlgorithm, Enumeration, KeyFormatType, ObjectClass, ObjectType,
+    CryptographicAlgorithm, Enumeration, KeyFormatType, LinkType, ObjectClass, ObjectType,
     ProtectionStorageMask, ResultReason, RngAlgorithm, State, Tag,
 };
 use kmipkit::ttlv::{self, Value};
 
 use super::catalogue_refusal;
-use crate::store::{Attribute, Condition, Match, Object, ObjectId, SearchKey};
+use crate::store::{Attribute, Condition, Match, Object, ObjectId, SearchKey, Told};
 
 mod change;
 
@@ -802,6 +802,99 @@ pub(super) fn add_counters(said: &mut Vec<Given>, counted: &[(String, i64)]) {
     }
 }
 
+/// The name an attribute is told by to who listens: that of its row, and for a
+/// link that of its kind in KMIP 3.0. For 2.0 and 2.1 all the links are *Link*.
+fn told_name(attribute: &Given) -> String {
+    let kind = attribute.as_link().map(|link| link.link_type);
+    let tag = kind.and_then(|kind| Link::tag(kind, Version::V3_0));
+    tag.map_or_else(|| row_name(attribute), |tag| tag.name().to_owned())
+}
+
+/// The attribute with a [`told_name`], as `version` names it, if it has it.
+fn told_reference(name: &str, version: Version) -> Option<AttributeReference> {
+    if let Some((vendor, name)) = name.split_once(':') {
+        return Some(AttributeReference::Vendor {
+            vendor_identification: vendor.to_owned(),
+            attribute_name: name.to_owned(),
+        });
+    }
+    let tag = Tag::from_name(name)?;
+    let of_link = LinkType::ENTRIES.iter().map(|entry| entry.item);
+    let kind = { of_link }.find(|kind| Link::tag(*kind, Version::V3_0) == Some(tag));
+    let tag = match kind {
+        Some(kind) => Link::tag(kind, version)?,
+        None => Some(tag).filter(|tag| tag.is_defined_in(version))?,
+    };
+    Some(AttributeReference::Standard(tag.into()))
+}
+
+/// Of what is `said` of an object now, in `version`, the attributes that
+/// changed; and the names of those that are gone. Nothing at all if this
+/// version has none of them.
+pub(super) fn told(
+    mut said: Vec<Given>,
+    told: &Told,
+    version: Version,
+) -> (Vec<Given>, Vec<AttributeReference>) {
+    let named = |all: &[String]| -> Vec<AttributeReference> {
+        let all = all.iter().filter_map(|name| told_reference(name, version));
+        all.collect()
+    };
+    let (mut changed, mut gone) = (named(&told.changed), Vec::new());
+    for name in named(&told.gone) {
+        // In 2.0 and 2.1 a link that is gone may leave others.
+        let left = said.iter().any(|one| names(&name, one));
+        let of = if left { &mut changed } else { &mut gone };
+        if !of.contains(&name) {
+            of.push(name);
+        }
+    }
+    let last = AttributeReference::Standard(Tag::LastChangeDate.into());
+    if !changed.is_empty() || !gone.is_empty() {
+        changed.push(last);
+    }
+    said.retain(|one| changed.iter().any(|name| names(name, one)));
+    (said, gone)
+}
+
+/// The attributes that have another value in `after`, and those that have none
+/// there, by their [`told_name`].
+pub(super) fn differences(before: &Object, after: &Object) -> (Vec<String>, Vec<String>) {
+    let named = |object: &Object| -> Vec<(String, Vec<u8>)> {
+        let rows = object.attributes.iter().map(|row| {
+            let link = (row.name == Tag::Link.name()).then(|| read(row)).flatten();
+            let name = link.map_or_else(|| row.name.clone(), |link| told_name(&link));
+            (name, row.value.clone())
+        });
+        rows.collect()
+    };
+    let (old, new) = (named(before), named(after));
+    let values = |rows: &[(String, Vec<u8>)], name: &str| -> Vec<Vec<u8>> {
+        let rows = rows.iter().filter(|(of, _)| of == name);
+        rows.map(|(_, value)| value.clone()).collect()
+    };
+    let (mut changed, mut gone) = (Vec::new(), Vec::new());
+    for (name, _) in new.iter().chain(&old) {
+        if changed.contains(name) || gone.contains(name) {
+            continue;
+        }
+        let now = values(&new, name);
+        if now.is_empty() {
+            gone.push(name.clone());
+        } else if now != values(&old, name) {
+            changed.push(name.clone());
+        }
+    }
+    // It is no row, and a date may move it.
+    let now = self::now();
+    let state = |object, version| state_of(object, version, now).ok().flatten();
+    let moved = |version| state(before, version) != state(after, version);
+    if before.state != after.state || [Version::V2_1, Version::V3_0].into_iter().any(moved) {
+        changed.push(Tag::State.name().to_owned());
+    }
+    (changed, gone)
+}
+
 /// Whether a reference of *Get Attributes* names this attribute.
 pub(super) fn names(reference: &AttributeReference, attribute: &Given) -> bool {
     match (reference, attribute) {
@@ -1295,5 +1388,75 @@ mod tests {
         assert!(quantum_safe(&[Given::QuantumSafe(true)]).is_err());
         let rsa = Given::CryptographicAlgorithm(Of::Rsa.into());
         assert!(quantum_safe(&[rsa, Given::QuantumSafe(false)]).is_ok());
+    }
+
+    /// Who listens is told by the names of its version: what the others have
+    /// and it does not is left out.
+    #[test]
+    fn what_changed_is_named_as_each_version_does() {
+        let link =
+            |kind: LinkType, to: &str| Given::Link(Link::new(kind, Identifier::Id(to.to_owned())));
+        let vendor = Given::Vendor(VendorAttribute {
+            vendor_identification: "x".to_owned(),
+            attribute_name: "a:b".to_owned(),
+            attribute_value: Some(Value::TextString("one".to_owned())),
+        });
+        let comment = Given::Comment("a note".to_owned());
+        let old = object(&[
+            comment.clone(),
+            vendor.clone(),
+            link(LinkType::PublicKeyLink, "a"),
+            link(LinkType::ReplacedObjectLink, "b"),
+            Given::ProtectStopDate(4_000_000_000),
+        ]);
+        let mut new = object(&[
+            comment,
+            link(LinkType::PublicKeyLink, "another"),
+            Given::ProtectStopDate(5),
+        ]);
+        new.state = State::Active.into();
+        let (changed, gone) = differences(&old, &new);
+        assert_eq!(changed, ["Public Key Link", "Protect Stop Date", "State"]);
+        assert_eq!(gone, ["x:a:b", "Replaced Object Link"]);
+        assert_eq!(differences(&new, &new), (vec![], vec![]));
+
+        let changes = Told {
+            object: new.id.clone(),
+            owner: new.owner.clone(),
+            changed,
+            gone,
+            replaced: None,
+        };
+        let of = |version| {
+            let (given, gone) = told(all(&new, version, now()).unwrap(), &changes, version);
+            (given.iter().map(Given::tag).collect::<Vec<_>>(), gone)
+        };
+        let is_gone = AttributeReference::Vendor {
+            vendor_identification: "x".to_owned(),
+            attribute_name: "a:b".to_owned(),
+        };
+        // One link is gone and another is there: the links are others.
+        for version in [Version::V2_0, Version::V2_1] {
+            let (given, gone) = of(version);
+            assert_eq!(given, [Tag::State, Tag::Link, Tag::ProtectStopDate]);
+            assert_eq!(gone, std::slice::from_ref(&is_gone));
+        }
+        let (given, gone) = of(Version::V3_0);
+        assert_eq!(
+            given,
+            [Tag::State, Tag::PublicKeyLink, Tag::ProtectStopDate]
+        );
+        let replaced = AttributeReference::Standard(Tag::ReplacedObjectLink.into());
+        assert_eq!(gone, [is_gone, replaced]);
+
+        // KMIP 2.0 has it not.
+        let of_later = Told {
+            changed: Vec::new(),
+            gone: vec!["Rotate Name".to_owned()],
+            ..changes
+        };
+        let said = |version| told(all(&new, version, now()).unwrap(), &of_later, version);
+        assert_eq!(said(Version::V2_0), (vec![], vec![]));
+        assert_eq!(said(Version::V3_0).1.len(), 1);
     }
 }

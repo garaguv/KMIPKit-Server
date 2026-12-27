@@ -260,9 +260,63 @@ fn a_ticket_is_good_in_every_node() {
     nodes[0].with_ticket(&ticket, create_item(V)).unwrap();
 }
 
+/// Who listens to a node hears what is changed in any: which attributes, and
+/// what replaces what, and never a value. Of a new object, nothing.
+#[test]
+fn who_listens_hears_every_node() {
+    let one = Lab::new();
+    let two = one.node();
+    let listening = one.core.listen();
+    // Any transaction of the whole PostgreSQL may delay it, of another test too.
+    let heard = |count: usize| {
+        let mut all = Vec::new();
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(1050));
+            one.core.hear();
+            all.extend(listening.try_iter().flat_map(|one| one.to_vec()));
+            if all.len() >= count {
+                break;
+            }
+        }
+        all
+    };
+    let comment = |text: &str| Attribute::Comment(text.to_owned());
+    let id = two.create_with(V, vec![comment("the first")]).unwrap();
+    assert_eq!(heard(0), []);
+    two.change(&id, Change::Modify(None, comment("another")))
+        .unwrap();
+    two.activate(&id).unwrap();
+    one.change(&id, Change::Delete(Some(comment("another")), None))
+        .unwrap();
+    let said: Vec<_> = heard(3)
+        .into_iter()
+        .map(|told| {
+            assert_eq!((&told.object.0, &*told.owner), (&id, "lab"));
+            assert_eq!(told.replaced, None);
+            (told.changed, told.gone)
+        })
+        .collect();
+    let names = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let is = |place: usize, changed: &[&str], gone: &[&str]| {
+        let mut both = said[place].clone();
+        both.0.retain(|name| name != "Last Change Date");
+        both.0.sort();
+        assert_eq!(both, (names(changed), names(gone)));
+    };
+    is(0, &["Comment"], &[]);
+    is(1, &["Activation Date", "State"], &[]);
+    is(2, &[], &["Comment"]);
+    assert_eq!(said.len(), 3);
+}
+
 /// What a page says that does not go from a node to the other.
 #[test]
-fn long_data_a_listener_and_wrong_passwords_are_of_one_node() {
+fn long_data_and_wrong_passwords_are_of_one_node() {
     let one = Lab::new();
     let two = one.node();
     let id = limited(&one, 5);
@@ -283,18 +337,6 @@ fn long_data_a_listener_and_wrong_passwords_are_of_one_node() {
     let unknown = encrypt(&two, last()).unwrap_err();
     assert_eq!(unknown, ResultReason::InvalidCorrelationValue);
     encrypt(&one, last()).unwrap();
-
-    // Who listens hears its node.
-    let heard = one.core.listen();
-    let name = |node: &Lab, name: &str| {
-        node.create_with(V, vec![Attribute::Comment(name.to_owned())])
-            .unwrap()
-    };
-    name(&two, "of the other");
-    let mine = name(&one, "of this one");
-    let changes = heard.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(changes[0].after.id.0, mine);
-    assert!(heard.try_recv().is_err());
 
     // A user that has to wait in one, for its wrong passwords, does not in the
     // other.

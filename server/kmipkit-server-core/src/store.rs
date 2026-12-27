@@ -80,6 +80,39 @@ use chain::{AuditHead, Chained};
 /// management server").
 pub const UNIQUE_NAME: &str = "Name";
 
+/// What a client that listens may be told of an object: names, and never a
+/// value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    /// The object.
+    pub object: ObjectId,
+    /// Whose it is, when this is read: that of when it was written is not kept.
+    pub owner: String,
+    /// The attributes that have another value.
+    pub changed: Vec<String>,
+    /// Those that have none now.
+    pub gone: Vec<String>,
+    /// The object is new, and replaces this one.
+    pub replaced: Option<ObjectId>,
+}
+
+/// A place among the changes: the number of a transaction, and which of its
+/// changes.
+pub type Place = (u64, i32);
+
+/// What changed since a [`Place`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct News {
+    /// The changes, in order, of objects that are there still.
+    pub told: Vec<Told>,
+    /// Where to go on from.
+    pub until: Place,
+    /// When this was read, by the clock of the catalogue.
+    pub at: SystemTime,
+    /// There may be more already.
+    pub more: bool,
+}
+
 /// A ticket of *Login*, as the catalogue keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptTicket {
@@ -117,6 +150,14 @@ pub trait Store: Send + Sync {
     /// second. **What it reads is not one moment of the catalogue**, so nothing
     /// is decided in it.
     fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
+
+    /// The changes that were saved after a place, `most` at most: only those
+    /// with no transaction before them that goes on, whoever's it is, so that
+    /// none is skipped. With 0, how far it is alone.
+    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError>;
+
+    /// Forgets the changes of the transactions before the one of this place.
+    fn forget_changes(&self, before: Place) -> Result<(), StoreError>;
 
     /// The time by the clock of the catalogue, which its servers share.
     fn clock(&self) -> Result<SystemTime, StoreError>;
@@ -206,6 +247,14 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         (**self).begin_adding()
+    }
+
+    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
+        (**self).changes(tenant, after, most)
+    }
+
+    fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
+        (**self).forget_changes(before)
     }
 
     fn clock(&self) -> Result<SystemTime, StoreError> {
@@ -405,6 +454,10 @@ pub trait Transaction {
     /// it answers which. The tickets end, those a *Logout* ended after the copy
     /// too. [`StoreError::NotFound`] if it was accepted already.
     fn accept_restored(&mut self, note: &str) -> Result<Vec<JournalEntry>, StoreError>;
+
+    /// Writes what this transaction changed, for who listens to any node. It is
+    /// for the [`WatchedStore`], and nobody else calls it.
+    fn tell(&mut self, tenant: &str, changes: &[Told]) -> Result<(), StoreError>;
 
     // --- The tickets of Login --------------------------------------------------
 

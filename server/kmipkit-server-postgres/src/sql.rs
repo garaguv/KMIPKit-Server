@@ -372,6 +372,34 @@ pub(crate) const HOME_ALL_TENANTS: &str = here!("SELECT home, ", " FROM meta");
 
 pub(crate) const HOME_LEFT_ALL_TENANTS: &str = "UPDATE meta SET home = ''";
 
+// What changed, for who listens.
+
+pub(crate) const INSERT_CHANGE: &str = "\
+    INSERT INTO changes (tenant, place, object, changed, gone, replaced) \
+    VALUES ($1, $2, $3, $4, $5, $6)";
+
+/// What was saved after a place, up to the oldest transaction that goes on:
+/// one that began before others may be saved after them. There is always a
+/// row, which says how far it is and when.
+pub(crate) const CHANGES: &str = "\
+    WITH now AS MATERIALIZED ( \
+        SELECT pg_snapshot_xmin(pg_current_snapshot()) AS oldest, clock_timestamp() AS at) \
+    SELECT now.oldest::text, now.at, told.xid::text, told.place, told.object, told.owner, \
+        told.changed, told.gone, told.replaced \
+    FROM now LEFT JOIN LATERAL ( \
+        SELECT changes.*, objects.owner FROM changes \
+        JOIN objects ON objects.tenant = changes.tenant AND objects.id = changes.object \
+        WHERE changes.tenant = $1 AND (changes.xid, changes.place) > ($2::text::xid8, $3) \
+            AND changes.xid < now.oldest \
+        ORDER BY changes.xid, changes.place LIMIT $4) AS told ON true \
+    ORDER BY told.xid, told.place";
+
+pub(crate) const FORGET_CHANGES_ALL_TENANTS: &str =
+    "DELETE FROM changes WHERE xid < $1::text::xid8";
+
+/// A copy has those of another time, with numbers that will come again.
+pub(crate) const END_CHANGES_ALL_TENANTS: &str = "DELETE FROM changes";
+
 // The tickets of *Login*. Their time is that of the clock of PostgreSQL, which
 // is one for all the nodes.
 
@@ -486,6 +514,8 @@ mod tests {
                 "JOURNAL_DUE_ALL_TENANTS",
                 "AUDIT_STAMPS_ALL_TENANTS",
                 "WAITING_ALL_TENANTS",
+                "FORGET_CHANGES_ALL_TENANTS",
+                "END_CHANGES_ALL_TENANTS",
                 "END_TICKETS_ALL_TENANTS",
                 "JOURNAL_LEAVE_ALL_TENANTS"
             ]

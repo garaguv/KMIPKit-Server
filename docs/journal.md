@@ -32,7 +32,7 @@ each, with its audit line, and nothing can be cut in between.
 |---|---|---|
 | 1 | **The intention.** The row of the journal and the audit line with no outcome, in one transaction | Catalogue |
 | 2 | **The call.** `create_key`, `create_key_pair`, `import_key`, `encapsulate`, `decapsulate`, `destroy_key`, `set_state` or `set_attributes`, with the deadline of the request | Backend |
-| 3 | **The result.** What changes in the catalogue (the new object; or the state *Destroyed* and no reference; or, for an *Obliterate*, no object), the audit line with the outcome and the end of the row, in one transaction | Catalogue |
+| 3 | **The result.** What changes in the catalogue (the new object; or the state *Destroyed* and no reference; or, for an *Obliterate*, no object), the audit line with the outcome, the end of the row and what is told to [who listens](objects.md#a-client-that-listens), in one transaction | Catalogue |
 
 - The identifier of a new object is made by the server before step 1: a
   random UUID. It is the label of the key in the backend, and what the
@@ -71,24 +71,24 @@ write is one change of the catalogue, and each commit is one more.
 | *Create*, born Active | `create` | 9 | `create_key`, `set_state` |
 | *Create Key Pair* | `create` | 8 | `create_key_pair` |
 | *Create Key Pair*, born Active | `create` | 10 | `create_key_pair`, `set_state` |
-| *Re-key* | `create` | 10 | `create_key` |
-| *Re-key*, of a key in use | `create` | 12 | `create_key`, `set_state` |
-| *Re-key Key Pair*, of a pair in use | `create` | 16 | `create_key_pair`, `set_state` |
+| *Re-key* | `create` | 11 | `create_key` |
+| *Re-key*, of a key in use | `create` | 13 | `create_key`, `set_state` |
+| *Re-key Key Pair*, of a pair in use | `create` | 17 | `create_key_pair`, `set_state` |
 | *Register*, a key | `import` | 7 | `import_key` |
 | *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
 | *Import*, a key | `import` | 8 | `import_key` |
-| *Import*, a key that replaces another | `import`, `replace` | 12 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
-| *Import*, a public key that replaces a key | `replace` | 8 | `describe_key`, `set_state`, `destroy_key` |
-| *Destroy* | `destroy` | 8 | `destroy_key` |
+| *Import*, a key that replaces another | `import`, `replace` | 13 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Import*, a public key that replaces a key | `replace` | 9 | `describe_key`, `set_state`, `destroy_key` |
+| *Destroy* | `destroy` | 9 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
-| *Activate* | `state` | 8 | `set_state` |
-| *Deactivate* | `state` | 8 | `set_state` |
-| *Revoke*, deactivates | `state` | 8 | `set_state` |
-| *Revoke*, a compromise | `state` | 7 | `set_state` |
-| *Add Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
-| *Modify Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
-| *Set Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
-| *Delete Attribute*, one the backend keeps | `attributes` | 8 | `set_attributes` |
+| *Activate* | `state` | 9 | `set_state` |
+| *Deactivate* | `state` | 9 | `set_state` |
+| *Revoke*, deactivates | `state` | 9 | `set_state` |
+| *Revoke*, a compromise | `state` | 8 | `set_state` |
+| *Add Attribute*, one the backend keeps | `attributes` | 9 | `set_attributes` |
+| *Modify Attribute*, one the backend keeps | `attributes` | 9 | `set_attributes` |
+| *Set Attribute*, one the backend keeps | `attributes` | 9 | `set_attributes` |
+| *Delete Attribute*, one the backend keeps | `attributes` | 9 | `set_attributes` |
 | *Encapsulate* | `create` | 9 | `encapsulate` |
 | *Encapsulate*, born Active | `create` | 11 | `encapsulate`, `set_state` |
 | *Decapsulate* | `create` | 9 | `decapsulate` |

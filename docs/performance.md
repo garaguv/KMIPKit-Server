@@ -164,6 +164,27 @@ more than that among themselves.
 wait for each other at its counter, and each writes together the uses that came meanwhile.
 None was refused.
 
+## Telling who listens
+
+Measured on 2026-12-27, on the same laptop with more programs running and its disk busy. Each change of
+an object writes one row more, for the [clients that listen](objects.md#a-client-that-listens) to any node.
+Every server pays for it, with nobody listening too. One client and one node; 547 pairs of the same
+operation with the row and without it, one after the other.
+
+| Time of one, the median | Without the row | With it | Difference |
+|---|---:|---:|---:|
+| *Activate* | 26.4 ms | 26.9 ms | 1.7 % (from −1.0 to 3.4) |
+| *Modify Attribute* | 26.3 ms | 27.0 ms | 2.7 % (from 0.2 to 5.2) |
+| *Create*, which writes none | 28.5 ms | 28.6 ms | 0.3 % (from −2.7 to 2.4) |
+
+**What the row adds is from 0.4 to 0.8 ms.** The disk was slow here, so an operation took long: with a faster
+one the row is less time too, but it can be a larger part of the whole than in this table. With several clients at once it was not known: the
+numbers of the disk changed more than what was measured.
+
+**However many listen to a node, it reads once a second.** With 200 clients that listen and nothing to tell,
+PostgreSQL was asked 20 times in 20 seconds. The *Get* of another client took 6.5 to 12.6 ms then,
+and 7.6 to 9.7 ms with nobody listening: no difference that can be seen.
+
 ## Over HTTPS, and in JSON and XML
 
 Measured on 2026-12-27, on the same laptop with more programs running than in the first
