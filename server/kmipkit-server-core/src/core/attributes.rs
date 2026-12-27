@@ -25,8 +25,8 @@ use kmipkit::protocol::attributes::{
 use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    Enumeration, KeyFormatType, ObjectClass, ObjectType, ProtectionStorageMask, ResultReason,
-    RngAlgorithm, State, Tag,
+    CryptographicAlgorithm, Enumeration, KeyFormatType, ObjectClass, ObjectType,
+    ProtectionStorageMask, ResultReason, RngAlgorithm, State, Tag,
 };
 use kmipkit::ttlv::{self, Value};
 
@@ -161,6 +161,7 @@ impl Rule {
 const RULES: &[Rule] = &[
     once(Tag::ActivationDate).changed(Change::PreActive),
     many(Tag::AlternativeName).free(),
+    many(Tag::ApplicationSpecificInformation).free(),
     server(Tag::AlwaysSensitive),
     server(Tag::CertificateLength),
     server(Tag::CertificateType),
@@ -193,6 +194,9 @@ const RULES: &[Rule] = &[
     // (decision 0022): `one_way`.
     once(Tag::Extractable).changed(Change::Always),
     once(Tag::Fresh),
+    // KMIP 3.0 alone (section 4.35.7), for the objects of a client. A user has
+    // it from its *Create User*, and nobody changes it (`core/users.rs`).
+    many(Tag::GroupLink).free(),
     server(Tag::InitialDate),
     server(Tag::KeyFormatType),
     many(Tag::KeyValueLocation).free(),
@@ -258,9 +262,9 @@ const RULES: &[Rule] = &[
     once(Tag::UsageLimits).free(),
 ];
 
-/// What only the users, groups and credentials of `core/users.rs` have, which
+/// What only the users of `core/users.rs` have, which
 /// a client gives when it makes one and never to another object.
-const OF_USERS: [Tag; 3] = [Tag::CredentialLink, Tag::CredentialType, Tag::GroupLink];
+const OF_USERS: [Tag; 2] = [Tag::CredentialLink, Tag::CredentialType];
 
 /// The rule of every *Vendor Attribute* a client may name (section 4.60):
 /// it is the client's, to add, change and delete, with as many values as
@@ -396,9 +400,57 @@ fn heard(attribute: &Given) -> Result<(Given, Option<Rule>), Refusal> {
             let why = "unknown Name Type";
             return Err(refusal(ResultReason::InvalidAttributeValue, why));
         }
+        // Section 4.4: the server would write the data of a namespace it
+        // supports, and it supports none, as *Query Application Namespaces* says.
+        Given::ApplicationSpecificInformation(information) if information.data.is_none() => {
+            let why = "this server writes the Application Data of no Application Namespace";
+            return Err(refusal(ResultReason::ApplicationNamespaceNotSupported, why));
+        }
         _ => {}
     }
     Ok((attribute, tag.and_then(rule).copied()))
+}
+
+/// Refuses an object that is asked to be *Quantum Safe* and is not, by the
+/// table of decision 0086. `object` is what is known of it: this attribute, and
+/// its algorithm and length.
+///
+/// *General Failure* is the reason that the case QS-M-2 asks for.
+pub(super) fn quantum_safe<'a>(object: impl IntoIterator<Item = &'a Given>) -> Result<(), Refusal> {
+    let (mut asked, mut algorithm, mut length) = (false, None, 0);
+    for given in object {
+        match given {
+            Given::QuantumSafe(safe) => asked |= safe,
+            Given::CryptographicAlgorithm(named) => algorithm = named.known(),
+            Given::CryptographicLength(bits) => length = *bits,
+            _ => {}
+        }
+    }
+    use CryptographicAlgorithm as Of;
+    let safe = match algorithm {
+        Some(
+            Of::Aes
+            | Of::HmacSha224
+            | Of::HmacSha256
+            | Of::HmacSha384
+            | Of::HmacSha512
+            | Of::HmacSha3_224
+            | Of::HmacSha3_256
+            | Of::HmacSha3_384
+            | Of::HmacSha3_512,
+        ) => length >= 192,
+        Some(Of::ChaCha20 | Of::ChaCha20Poly1305) => length == 256,
+        _ => false,
+    };
+    if !asked || safe {
+        return Ok(());
+    }
+    let what = match algorithm {
+        Some(algorithm) => format!("{} of {length} bits", algorithm.name()),
+        None => "an object with no Cryptographic Algorithm".to_owned(),
+    };
+    let why = format!("NOT_SAFE: {what} is not Quantum Safe for this server");
+    Err(refusal(ResultReason::GeneralFailure, why))
 }
 
 fn read_only(reason: ResultReason, name: &str) -> Refusal {
@@ -448,6 +500,12 @@ pub(super) fn sought(attribute: &Given) -> Result<(Condition, Option<i64>), Refu
         // shortcut: the uses are in a table that a search does not join, for
         // when somebody asks for it.
         let why = "this server does not search by the counters";
+        return Err(refusal(ResultReason::FeatureNotSupported, why));
+    }
+    if matches!(&attribute, Given::ApplicationSpecificInformation(asked) if asked.data.is_none()) {
+        // shortcut: a structure is compared whole, and this is a part of one;
+        // when a client needs to find what is of a namespace.
+        let why = "this server does not search by an Application Namespace alone";
         return Err(refusal(ResultReason::FeatureNotSupported, why));
     }
     let row = kept(&attribute)?;
@@ -1194,5 +1252,48 @@ mod tests {
             reason(all(&object, Version::V2_1, 10)),
             ResultReason::GeneralFailure
         );
+    }
+
+    /// The table of decision 0086, on both sides of each line.
+    #[test]
+    fn what_is_quantum_safe() {
+        use CryptographicAlgorithm as Of;
+        let safe = |algorithm: Of, length| {
+            let object = [
+                Given::CryptographicAlgorithm(algorithm.into()),
+                Given::CryptographicLength(length),
+                Given::QuantumSafe(true),
+            ];
+            quantum_safe(&object).is_ok()
+        };
+        for (algorithm, length) in [
+            (Of::Aes, 192),
+            (Of::Aes, 256),
+            (Of::HmacSha224, 192),
+            (Of::HmacSha256, 256),
+            (Of::HmacSha3_512, 512),
+            (Of::ChaCha20, 256),
+            (Of::ChaCha20Poly1305, 256),
+        ] {
+            assert!(safe(algorithm, length), "{algorithm:?} {length}");
+        }
+        for (algorithm, length) in [
+            (Of::Aes, 128),
+            (Of::HmacSha256, 128),
+            (Of::HmacSha1, 256),
+            (Of::HmacMd5, 256),
+            (Of::TripleDes, 192),
+            (Of::Camellia, 256),
+            (Of::Rsa, 15360),
+            (Of::Ec, 521),
+            (Of::Ed448, 456),
+        ] {
+            assert!(!safe(algorithm, length), "{algorithm:?} {length}");
+        }
+        // An object the server knows no algorithm of is not said to be, and one
+        // that does not ask is not looked at.
+        assert!(quantum_safe(&[Given::QuantumSafe(true)]).is_err());
+        let rsa = Given::CryptographicAlgorithm(Of::Rsa.into());
+        assert!(quantum_safe(&[rsa, Given::QuantumSafe(false)]).is_ok());
     }
 }

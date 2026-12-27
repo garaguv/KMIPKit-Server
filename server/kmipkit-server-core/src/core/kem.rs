@@ -201,6 +201,8 @@ impl Core {
                        and no Cryptographic Domain Parameters";
             return Err(refusal(ResultReason::InvalidAttribute, why));
         }
+        // RSA and the curves shared it: none of them is.
+        attributes::quantum_safe(given)?;
         made_here(&mut asked.secret)?;
         if asked.secret.dated && self.keeps_state() {
             return Err(no_dates());

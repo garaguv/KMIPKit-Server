@@ -291,6 +291,7 @@ impl Core {
             return Err(no_dates());
         }
         let pair = pair_wanted(&private, &public, self.settings.rsa_most_bits)?;
+        attributes::quantum_safe(private.given.iter().chain(&public.given))?;
         same_parameters(&mut private, &mut public)?;
         Ok(Asked {
             private,
