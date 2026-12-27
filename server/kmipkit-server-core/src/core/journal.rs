@@ -47,7 +47,7 @@ use super::{
     Core, Saved, TENANT, Working, attributes, backend_refusal, catalogue_refusal, material,
     outcome, told,
 };
-use crate::door::Call;
+use crate::door::{Call, Way};
 use crate::store::{
     AuditLine, JournalEnd, JournalEntry, JournalId, JournalKind, Object, ObjectId, RequestId,
     StoreError, Stored, Transaction,
@@ -92,6 +92,7 @@ pub(super) struct Asked<'a> {
     correlation: &'a str,
     identity: &'a Client,
     user: Option<&'a str>,
+    door: Way,
     /// The operation, as the audit trail names it.
     operation: String,
 }
@@ -103,6 +104,7 @@ impl<'a> Asked<'a> {
             correlation: call.correlation,
             identity: call.identity,
             user: call.user,
+            door: call.door,
             operation: call.item.operation.to_string(),
         }
     }
@@ -114,6 +116,7 @@ impl<'a> Asked<'a> {
             request: self.request,
             client: Some(self.identity.name.clone()),
             user: self.user.map(str::to_owned),
+            door: Some(self.door.text().to_owned()),
             operation: self.operation.clone(),
             object: Some(object.clone()),
             outcome,
@@ -1283,6 +1286,7 @@ pub(super) fn own_line(request: RequestId, entry: &JournalEntry, outcome: &str) 
         request,
         client: None,
         user: None,
+        door: None,
         operation: format!("journal: {:?}", entry.kind),
         object: Some(entry.object.clone()),
         outcome: Some(outcome.to_owned()),

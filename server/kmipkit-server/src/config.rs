@@ -15,7 +15,7 @@ use kmipkit::transport::tls::TlsVersion;
 use kmipkit_server_core::core;
 use kmipkit_server_core::door::users::{SERVER_OWNER, USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
-    Clients, Enrolment, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
+    Clients, Enrolment, Https, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
     sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
@@ -181,7 +181,7 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
     let mut tls = Vec::new();
     if let Some(mut listen) = file.section("listen")? {
         address = listen.text("address")?.unwrap_or(address);
-        for key in ["minimum_tls_version", "tls13_cipher_suites"] {
+        for key in ["minimum_tls_version", "tls13_cipher_suites", "https"] {
             tls.extend(listen.take(key).map(|node| (key, node)));
         }
         listen.end()?;
@@ -453,10 +453,19 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         certificate_file: listen.file("certificate_file", folder)?,
         key_file,
         client_ca_file: listen.file("client_ca_file", folder)?,
+        https: None,
         minimum_tls,
         tls13_suites,
         limits: Limits::default(),
     };
+    if let Some(mut https) = listen.section("https")? {
+        door.https = Some(Https {
+            address: https.required("address")?,
+            path: https.text("path")?.unwrap_or_else(|| "/kmip".to_owned()),
+            accept_other_forms: https.flag("accept_other_forms")?.unwrap_or(false),
+        });
+        https.end()?;
+    }
     listen.end()?;
     door.check().map_err(|why| format!("listen.{why}"))?;
 

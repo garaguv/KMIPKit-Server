@@ -20,7 +20,7 @@ use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReaso
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
-use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, Who};
+use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, Way, Who};
 use crate::gate::Gate;
 use crate::store::{
     AuditLine, Change, Changes, ObjectId, Store, StoreError, Transaction, WatchedStore,
@@ -697,6 +697,7 @@ impl Core {
             request,
             client: None,
             user: None,
+            door: None,
             operation: "Configuration".to_owned(),
             object: None,
             outcome: Some(change.clone()),
@@ -819,6 +820,7 @@ impl Operations for Core {
             request: call.request,
             client: Some(call.client.to_owned()),
             user: call.user.map(str::to_owned),
+            door: Some(call.door.text().to_owned()),
             operation: call.item.operation.to_string(),
             object: None,
             outcome: Some(outcome(refused)),
@@ -858,10 +860,11 @@ impl Operations for Core {
         &self,
         client: &str,
         user: Option<&str>,
+        door: Way,
         request: RequestId,
         steps: &[Step],
     ) -> Result<(), Refusal> {
-        self.undo_steps(client, user, request, steps)
+        self.undo_steps(client, user, door, request, steps)
     }
 }
 

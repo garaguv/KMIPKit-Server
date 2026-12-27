@@ -537,6 +537,7 @@ pub(super) fn done_line(call: &Call<'_>, id: Option<&ObjectId>) -> AuditLine {
         request: call.request,
         client: Some(call.client.to_owned()),
         user: call.user.map(str::to_owned),
+        door: Some(call.door.text().to_owned()),
         operation: call.item.operation.to_string(),
         object: id.cloned(),
         outcome: Some(outcome(None)),

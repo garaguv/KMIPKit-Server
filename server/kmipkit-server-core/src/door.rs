@@ -15,10 +15,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit::Secret;
+use kmipkit::codec::Naming;
 use kmipkit::protocol::operations::ServerInformation;
 use kmipkit::transport::listener::{Closer, Incoming, Listener, ListenerConfig, is_accept_timeout};
 use kmipkit::transport::tls::TlsVersion;
-use kmipkit::transport::{Error as Transport, Responder as _};
+use kmipkit::transport::{Encoding, Error as Transport, Responder as _};
 use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
 use openssl::x509::{X509, X509Ref};
@@ -39,7 +40,7 @@ pub mod users;
 pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
-pub use request::{Call, NoOperations, OPERATIONS, Operations, Step};
+pub use request::{Call, NoOperations, OPERATIONS, Operations, Step, Way};
 pub use users::{MAKE_USERS, MadeUser, Manager, SERVER_OWNER, Who};
 
 /// Where the server listens, and as whom.
@@ -54,13 +55,28 @@ pub struct Settings {
     /// The authorities that may have signed the certificate of a client,
     /// in a PEM file. A client without one of theirs ends at the handshake.
     pub client_ca_file: PathBuf,
+    /// The second door, over HTTPS, if there is one.
+    pub https: Option<Https>,
     /// The oldest TLS it speaks. TLS 1.2, unless told.
     pub minimum_tls: TlsVersion,
     /// The cipher suites of TLS 1.3, by their names, the preferred first.
     /// Empty: the three of OpenSSL, [`SUITES`].
     pub tls13_suites: Vec<String>,
-    /// How much of everything a client may take.
+    /// How much of everything a client may take, by both doors together.
     pub limits: Limits,
+}
+
+/// The door over HTTPS: the same certificates, clients and limits, on an
+/// address of its own (`docs/decisions/0077-kmip-over-https.md`).
+#[derive(Debug, Clone)]
+pub struct Https {
+    /// The address and port, such as `0.0.0.0:8443`.
+    pub address: String,
+    /// The path of the requests: `/kmip`.
+    pub path: String,
+    /// Whether JSON and XML are read also in the forms that others write and
+    /// the Profiles do not define.
+    pub accept_other_forms: bool,
 }
 
 /// The cipher suites of TLS 1.3 that can be chosen, in the order of OpenSSL.
@@ -96,6 +112,16 @@ impl Settings {
     pub fn check(&self) -> Result<(), String> {
         if let Err(error) = self.address.to_socket_addrs() {
             return Err(format!("address: {error}"));
+        }
+        if let Some(https) = &self.https {
+            if let Err(error) = https.address.to_socket_addrs() {
+                return Err(format!("https.address: {error}"));
+            }
+            let path = https.path.as_bytes();
+            if !path.starts_with(b"/") || !path.iter().all(u8::is_ascii_graphic) {
+                let why = "it starts with / and has no spaces and nothing beyond ASCII";
+                return Err(format!("https.path: {why}"));
+            }
         }
         let unknown = |suite: &&String| !SUITES.contains(&suite.as_str());
         if let Some(suite) = self.tls13_suites.iter().find(unknown) {
@@ -185,6 +211,7 @@ impl Default for Limits {
 /// The door, listening.
 pub struct Door {
     listener: Listener,
+    https: Option<Listener>,
     shared: Arc<Shared>,
 }
 
@@ -311,8 +338,24 @@ impl Door {
         if !settings.tls13_suites.is_empty() {
             config = config.cipher_suites(settings.tls13_suites.join(":"));
         }
-        let listener = Listener::bind(&settings.address, &config)
-            .map_err(|error| format!("cannot listen on {}: {error}", settings.address))?;
+        let listen = |address: &str, config: &ListenerConfig| {
+            Listener::bind(address, config)
+                .map_err(|error| format!("cannot listen on {address}: {error}"))
+        };
+        let listener = listen(&settings.address, &config)?;
+        let https = settings.https.as_ref().map(|https| {
+            let mut naming = Naming::default();
+            // INTEROP (2026-12-27, Cosmian KMS and others): with the setting,
+            // a name that differs from KMIP's in underscores and a hexadecimal
+            // number shorter than its width are read, because such servers and
+            // their clients write them. The Profiles define neither (2.1,
+            // section 5.4.1.1). What is written does not change.
+            naming.strict_reading = !https.accept_other_forms;
+            let config = config.clone().https_path(&https.path).naming(naming);
+            let config = config.hand_over_unreadable(true);
+            listen(&https.address, &config)
+        });
+        let https = https.transpose()?;
         let mut run = [0; 8];
         openssl::rand::rand_bytes(&mut run).map_err(|error| error.to_string())?;
         let responder = request::Responder {
@@ -322,6 +365,7 @@ impl Door {
             guard: passwords::Guard::new(limits.password_failures, limits.password_longest_wait)?,
             tickets: tickets::Tickets::new(limits.ticket_longest, limits.tickets_per_user),
             basic_suite: settings.basic_suite(),
+            https: settings.https.is_some(),
             vendor: vendor.to_owned(),
             information,
             operations,
@@ -349,6 +393,7 @@ impl Door {
         };
         Ok(Door {
             listener,
+            https,
             shared: Arc::new(shared),
         })
     }
@@ -356,6 +401,12 @@ impl Door {
     /// The address the door listens on: the port, when the settings said 0.
     pub fn address(&self) -> Result<std::net::SocketAddr, String> {
         self.listener.local_addr().map_err(|e| e.to_string())
+    }
+
+    /// The address of the door over HTTPS, if there is one.
+    pub fn https_address(&self) -> Result<Option<std::net::SocketAddr>, String> {
+        let address = self.https.as_ref().map(Listener::local_addr).transpose();
+        address.map_err(|e| e.to_string())
     }
 
     /// How many connections are open now.
@@ -417,19 +468,12 @@ impl Door {
     /// for [`Limits::shutdown_timeout`] at most, and returns: the program
     /// ends, and the connections with it.
     pub fn run(&self, stop: &AtomicBool) {
-        while !stop.load(Ordering::SeqCst) {
-            match self.listener.incoming() {
-                Ok(incoming) => self.admit(incoming),
-                Err(error) if is_accept_timeout(&error) => {}
-                Err(error) => {
-                    // Out of file descriptors, for one: wait for some.
-                    count(&self.shared.counts.system);
-                    log::warn!("a connection could not be accepted: {error}");
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+        std::thread::scope(|scope| {
+            if let Some(https) = &self.https {
+                scope.spawn(|| self.accept(https, true, stop));
             }
-        }
-        self.listener.close();
+            self.accept(&self.listener, false, stop);
+        });
         self.shared.stopping.store(true, Ordering::SeqCst);
         let until = Instant::now() + self.shared.limits.shutdown_timeout;
         while self.shared.answering.load(Ordering::SeqCst) > 0 && Instant::now() < until {
@@ -441,14 +485,32 @@ impl Door {
         }
     }
 
+    /// Accepts connections until `stop` is set.
+    fn accept(&self, listener: &Listener, https: bool, stop: &AtomicBool) {
+        while !stop.load(Ordering::SeqCst) {
+            match listener.incoming() {
+                Ok(incoming) => self.admit(incoming, https),
+                Err(error) if is_accept_timeout(&error) => {}
+                Err(error) => {
+                    // Out of file descriptors, for one: wait for some.
+                    count(&self.shared.counts.system);
+                    log::warn!("a connection could not be accepted: {error}");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+        listener.close();
+    }
+
     /// Gives a connection its thread, if there is room for one more.
-    fn admit(&self, incoming: Incoming) {
+    fn admit(&self, incoming: Incoming, https: bool) {
         let most = self.shared.limits.max_connections;
         let mut place = Place {
             shared: Arc::clone(&self.shared),
             client: None,
             handshake: None,
             open: None,
+            https,
         };
         // Counted before it is compared: two cannot take the last place.
         if self.shared.connections.fetch_add(1, Ordering::SeqCst) >= most {
@@ -490,6 +552,8 @@ struct Place {
     handshake: Option<IpAddr>,
     /// Its number among the connections of [`Inside`].
     open: Option<u64>,
+    /// Whether it came by the door over HTTPS.
+    https: bool,
 }
 
 impl Drop for Place {
@@ -615,7 +679,8 @@ impl Place {
             self.client = Some(client.to_owned());
         }
         count(&shared.counts.accepted);
-        log::debug!("{peer}: {client:?} connected, certificate SHA-256 {fingerprint}");
+        let over = if self.https { " over HTTPS" } else { "" };
+        log::debug!("{peer}: {client:?} connected{over}, certificate SHA-256 {fingerprint}");
         let mut session = request::Session::new(address.map(|peer| machine(peer.ip())), of_user);
         loop {
             let request = match connection.receive() {
@@ -625,6 +690,24 @@ impl Place {
                     log::info!("{peer}: {client:?} sent what is not a request: {error}");
                     let _ = connection.reply(&shared.responder.refuse_unread(&error));
                     break;
+                }
+                // A JSON or an XML that is no request. It was read whole, so
+                // the connection goes on. The log has where in it, and only
+                // the client that wrote it, what.
+                Err(Transport::DecodeText { error, .. }) => {
+                    let (path, encoding) = (&error.path, connection.encoding());
+                    log::info!(
+                        "{peer}: {client:?} sent {encoding:?} that is not a request: at {path:?}"
+                    );
+                    if let Err(error) = connection.reply(&shared.responder.refuse_text(&error)) {
+                        break log::debug!("{peer}: {client:?}: {error}");
+                    }
+                    continue;
+                }
+                // Its text quotes what was read, which may be the rest of
+                // a message with a key in it.
+                Err(Transport::Http(_)) => {
+                    break log::info!("{peer}: {client:?} sent what is not a request of HTTP");
                 }
                 // Silence for too long, or a connection cut.
                 Err(error) => break log::debug!("{peer}: {client:?}: {error}"),
@@ -647,10 +730,11 @@ impl Place {
             if !is_valid() {
                 break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
             }
+            session.door = way(self.https, connection.encoding());
             let response = shared
                 .responder
                 .respond(&now, &identity, &mut session, &request);
-            if let Err(error) = connection.reply(&response) {
+            if let Err(error) = reply(&mut connection, &shared.responder, &response) {
                 break log::debug!("{peer}: {client:?}: {error}");
             }
             drop(answering);
@@ -669,6 +753,29 @@ impl Place {
             }
         }
         log::debug!("{peer}: {client:?} is gone");
+    }
+}
+
+/// How a request in this encoding came.
+fn way(https: bool, encoding: Encoding) -> Way {
+    match (https, encoding) {
+        (false, _) => Way::TlsTtlv,
+        (true, Encoding::Json) => Way::HttpsJson,
+        (true, Encoding::Xml) => Way::HttpsXml,
+        (true, _) => Way::HttpsTtlv,
+    }
+}
+
+/// Sends an answer, or says that the encoding cannot write it: a name with a
+/// control character has no way to be written in XML.
+fn reply(
+    connection: &mut impl kmipkit::transport::Responder,
+    responder: &request::Responder,
+    answer: &[u8],
+) -> Result<(), Transport> {
+    match connection.reply(answer) {
+        Err(Transport::Encoding(_)) => connection.reply(&responder.refuse_unwritable()),
+        sent => sent,
     }
 }
 

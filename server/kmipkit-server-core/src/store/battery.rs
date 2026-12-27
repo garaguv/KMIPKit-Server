@@ -125,6 +125,7 @@ fn line(object: &ObjectId, outcome: Option<&str>) -> AuditLine {
         request: RequestId([7; 16]),
         client: Some("alice".to_owned()),
         user: Some("ana".to_owned()),
+        door: Some("tls ttlv".to_owned()),
         operation: "Create".to_owned(),
         object: Some(object.clone()),
         outcome: outcome.map(str::to_owned),
@@ -1008,6 +1009,7 @@ pub fn text_from_outside_is_never_a_statement(opener: &Opener<'_>) {
                     request: RequestId([0; 16]),
                     client: Some((*text_value).to_owned()),
                     user: Some((*text_value).to_owned()),
+                    door: Some((*text_value).to_owned()),
                     operation: (*text_value).to_owned(),
                     object: Some(object.id.clone()),
                     outcome: Some((*text_value).to_owned()),
@@ -1710,9 +1712,14 @@ pub fn audit_lines_stay_as_written(opener: &Opener<'_>) {
             request: RequestId([0xAB; 16]),
             client: None,
             user: None,
+            door: None,
             operation: "journal".to_owned(),
             object: Some(object.clone()),
             outcome: Some("Undone: ñ 鍵 🔑".to_owned()),
+        },
+        AuditLine {
+            door: Some("https json".to_owned()),
+            ..line(&object, None)
         },
         line(&object, Some("Success")),
     ];

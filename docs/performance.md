@@ -164,6 +164,23 @@ more than that among themselves.
 wait for each other at its counter, and each writes together the uses that came meanwhile.
 None was refused.
 
+## Over HTTPS, and in JSON and XML
+
+Measured on 2026-12-27, on the same laptop with more programs running than in the first
+measurement: compare these rows with each other alone. One client, *Get* of an AES-256 key,
+5 seconds each, with `catalogue.idle_connections: 32`.
+
+| The messages | Operations/s | Median | 99 % below |
+|---|---:|---:|---:|
+| TTLV over TLS | 109 | 8.78 ms | 14.73 ms |
+| TTLV over HTTPS | 110 | 8.93 ms | 12.62 ms |
+| JSON over HTTPS | 95 | 10.30 ms | 14.49 ms |
+| XML over HTTPS | 90 | 10.26 ms | 21.52 ms |
+
+**The door is not what takes the time, nor much the encoding**: a second pass of the same run
+gave 102, 127 and 112 for the three of HTTPS. Most of a request is the catalogue and the
+audit trail, which are the same by both.
+
 ## What was not measured
 
 - Several nodes on several machines, and through a balancer.

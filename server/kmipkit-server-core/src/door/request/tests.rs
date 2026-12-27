@@ -85,6 +85,7 @@ fn responder(operations: Box<dyn Operations>) -> Front {
         guard: Guard::new(2, Duration::from_secs(60)).unwrap(),
         tickets: Tickets::new(Duration::from_secs(3600), 4),
         basic_suite: true,
+        https: false,
         vendor: "Acme".to_owned(),
         information: information(),
         operations,
@@ -329,12 +330,19 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
 }
 
 /// The profiles of the operations are said over the TLS the profiles ask for,
-/// and over no other.
+/// and over no other; those of JSON and XML, if there is where to speak them.
 #[test]
 fn query_says_the_profiles_when_the_door_is_the_one_they_ask_for() {
-    for basic_suite in [true, false] {
+    use ProfileName::{BaselineServer, JsonServer, XmlServer};
+    for (basic_suite, https, expected) in [
+        (true, false, &[BaselineServer][..]),
+        (true, true, &[BaselineServer, JsonServer, XmlServer]),
+        (false, true, &[]),
+        (false, false, &[]),
+    ] {
         let (mut door, _) = stubbed();
         door.0.basic_suite = basic_suite;
+        door.0.https = https;
         for version in Version::ALL {
             let ask = query(version, &[QueryFunction::QueryProfiles]);
             let response = send(&door, &request(version, vec![ask]));
@@ -344,10 +352,10 @@ fn query_says_the_profiles_when_the_door_is_the_one_they_ask_for() {
                 let version = profile.profile_version.unwrap();
                 (profile.profile_name, version.major, version.minor)
             });
-            let baseline = ProfileName::BaselineServer.into();
-            let expected = [(baseline, 2, 0), (baseline, 2, 1)];
-            let expected = if basic_suite { &expected[..] } else { &[] };
-            assert_eq!(said.collect::<Vec<_>>(), expected);
+            let expected = expected
+                .iter()
+                .flat_map(|name| [((*name).into(), 2, 0), ((*name).into(), 2, 1)]);
+            assert_eq!(said.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
         }
     }
 }

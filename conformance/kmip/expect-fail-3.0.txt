@@ -37,3 +37,15 @@ BL-M-14-30 It registers an AES key and expects a *Protection Storage Mask* of *S
 # As with the software plugin.
 BL-M-20-30 The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020)
 CS-AC-M-6-30 The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 3.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034)
+
+# What fails with any plugin (conformance/expect-fail-3.0.txt).
+AX-M-1-30 It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 3.0, section 11.5). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024). And its responses have a *Server Correlation Value*, which this server does not send: the other cases have none
+AX-M-2-30 As AX-M-1-30
+QS-M-2-30 It asks for an AES-128 key with *Quantum Safe*, and has the answer that it is not. The server makes the key: it keeps the attribute, and does not look yet at whether the algorithm is what it asks for
+TL-M-2-30 It creates a key with *Application Specific Information*, an attribute that the server does not keep yet
+TL-M-3-30 It looks for the key of TL-M-2-30 by the same attribute
+SASED-M-2-30 It registers a password with a *Group Link*, an attribute that the server does not keep yet
+SASED-M-3-30 It reads the password of SASED-M-2-30
+
+# The library.
+PKCS11-M-1-30 The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 3.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either

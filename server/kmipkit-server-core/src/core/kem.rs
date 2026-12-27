@@ -260,6 +260,7 @@ impl Core {
             request: call.request,
             client: Some(call.client.to_owned()),
             user: call.user.map(str::to_owned),
+            door: Some(call.door.text().to_owned()),
             operation: call.item.operation.to_string(),
             object: Some(asked.id.clone()),
             outcome: Some(said(None)),

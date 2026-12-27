@@ -7,6 +7,7 @@ mod lab;
 
 use kmipkit::protocol::attributes::Name;
 use kmipkit::spec::BatchErrorContinuationOption;
+use kmipkit_server_core::door::Way;
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -173,7 +174,9 @@ fn an_undo_that_is_not_saved_leaves_the_items_done_and_says_so() {
         after: lab.stored(&id),
     }];
     lab.activate(&id).unwrap();
-    let refused = lab.core.undo("lab", None, RequestId([0; 16]), &steps);
+    let refused = lab
+        .core
+        .undo("lab", None, Way::default(), RequestId([0; 16]), &steps);
     assert!(refused.is_err());
     assert_eq!(lab.state(&id), State::Active);
     // The line of what is undone has the user of the request.
@@ -184,9 +187,13 @@ fn an_undo_that_is_not_saved_leaves_the_items_done_and_says_so() {
             ..step
         });
     let steps: Vec<_> = steps.collect();
-    let undone = lab
-        .core
-        .undo("lab", Some("ana"), RequestId([0; 16]), &steps);
+    let undone = lab.core.undo(
+        "lab",
+        Some("ana"),
+        Way::HttpsJson,
+        RequestId([0; 16]),
+        &steps,
+    );
     assert!(undone.is_ok());
     let last = "SELECT operation, user_name FROM audit ORDER BY seq DESC LIMIT 1";
     let line = ["undo: Activate", "ana"].map(|text| Some(text.to_owned()));

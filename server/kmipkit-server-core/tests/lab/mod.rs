@@ -658,6 +658,13 @@ pub fn started_on(
         Gate::new(Box::new(backend)),
         settings.clone(),
     ));
+    let (clients, permissions) = who();
+    let desk = Desk::with_users(clients, Box::new(permissions), Box::new(Arc::clone(&core)));
+    (store, cuts, core, desk)
+}
+
+/// The clients of the lab and what each may, with no certificate.
+pub fn who() -> (Clients, WrittenPermissions) {
     let mut permissions = WrittenPermissions::default();
     let all: Vec<Operation> = Operation::ENTRIES.iter().map(|entry| entry.item).collect();
     permissions.allow("lab", all.clone());
@@ -687,8 +694,7 @@ pub fn started_on(
         .filter(|one| !MAKE_USERS.contains(one))
         .collect();
     clients.allow_made_users(MANAGER, vec![(MAKERS.to_owned(), made)]);
-    let desk = Desk::with_users(clients, Box::new(permissions), Box::new(Arc::clone(&core)));
-    (store, cuts, core, desk)
+    (clients, permissions)
 }
 
 /// The three attributes a symmetric key is asked with.

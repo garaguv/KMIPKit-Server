@@ -81,6 +81,10 @@ listen:
   client_ca_file: clients-ca.pem
   minimum_tls_version: 1.2
   tls13_cipher_suites: [TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256]
+  https:                       # without this block there is no HTTPS
+    address: 0.0.0.0:8443
+    path: /kmip
+    accept_other_forms: false
 
 limits:
   max_connections: 256
@@ -266,14 +270,74 @@ in. With it, and the software plugin, the server says *Baseline Server*,
 *Symmetric Key Lifecycle Server*, *Symmetric Key Foundry Server*, *Asymmetric Key
 Lifecycle Server*, *Basic Cryptographic Server*, *RNG Cryptographic Server* and
 *Advanced Cryptographic Server*, each of KMIP 2.0 and of 2.1.
+With [`listen.https`](#listenhttps-a-second-door-over-https) it says *JSON Server*
+and *XML Server* as well, and never *HTTPS Server*, which asks for a server that
+opens connections to its clients ([decision
+0077](decisions/0077-kmip-over-https.md), point 10).
 **None of KMIP 3.0**, though the server has all that its *Baseline Server* asks for: one of its
 mandatory cases, BL-M-20-30, expects another answer than the specification gives, and does
-not pass ([decision 0078](decisions/0078-the-rest-of-the-baseline-server.md)). With a backend that does less it says less: no profile with the PKCS#11
-plugin nor with the KMIP bridge.
+not pass ([decision 0078](decisions/0078-the-rest-of-the-baseline-server.md)). With a
+backend that does less it says less: no profile with the PKCS#11 plugin nor with the KMIP
+bridge.
 
 It is what the server finds of itself, and not a certification of anybody. The
 port is the one in `address`: if something in front of the server gives it another,
 the server does not know.
+
+### `listen.https`: a second door, over HTTPS
+
+It is closed unless the file has this block. With it, the server listens at one
+more address, where the messages of KMIP come in HTTP requests, in TTLV, JSON or
+XML ([decision 0077](decisions/0077-kmip-over-https.md)).
+
+| Setting | Default | What it is |
+|---|---|---|
+| `address` | none | The address and port, another than `listen.address`: a port has one of the two |
+| `path` | `/kmip` | The path of the requests, the one the Profiles recommend |
+| `accept_other_forms` | `false` | Whether JSON and XML are read also in two forms that other programs write and the Profiles do not define: a name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`). What the server writes does not change |
+
+**It is another way in to the same server, and nothing more.** The certificate of the
+server, its TLS, the authorities, the clients, their users, what each may do and the
+[limits](#limits-how-much-a-client-may-take) are the same, and the connections of both
+count together. The [audit trail](audit.md) says by which one each request came, and in
+which encoding.
+
+A client sends `POST`, with one of these as its `Content-Type`, and is answered in the same:
+
+| The message is in | `Content-Type` |
+|---|---|
+| TTLV | `application/octet-stream` |
+| JSON | `application/json` |
+| XML | `text/xml` |
+
+Anything that KMIP has an answer for has the status 200, a refusal too: whether the
+operation was done is in the message. The other statuses have no body:
+
+| Status | Why | The connection |
+|---|---|---|
+| 400 | It is not HTTP/1.0 or 1.1, a line has more than 8 KiB, there are more than 100 headers, or its length can be understood in two ways | Closed |
+| 404 | Another path | Stays |
+| 405 | Another method than `POST` | Stays |
+| 413 | The body is larger than `max_request_bytes` | Closed |
+| 415 | Another `Content-Type`, or none | Stays |
+
+A client that asks before it sends the body (`Expect: 100-continue`, as some versions of
+`curl` do) is told `100 Continue`. If it is refused, it is told the status instead, and the
+connection closes.
+
+*Set Endpoint Role* is *Operation Not Supported* there: over HTTP one side asks and the
+other answers. A client that wants to be told of changes listens on the first door.
+
+**It is not for a browser.** A page cannot send any of those types to another site
+without asking first, and the server does not answer that question.
+
+> [!WARNING]
+> **A text takes more memory than its size while it is read**: the most that was measured is 8
+> times in JSON and 35 in XML. With the defaults that is up to 35 MiB for a request of
+> `max_request_bytes`, 560 MiB for a client that sends one on each of its
+> `max_connections_per_client`, and as much again for each other client, up to
+> `max_connections` at once. If not all who hold a certificate are trusted, lower
+> `max_request_bytes` and `max_connections_per_client`.
 
 ## `limits`: how much a client may take
 
@@ -919,7 +983,7 @@ escaped: a client cannot write a line of its own in the log.
 |---|---|
 | A request in KMIP 2.0, 2.1 or 3.0 | A response in the same version, with *Time Stamp*, and with *Server Correlation Value* unless the request has a *Client Correlation Value*, as the OASIS test cases have it (decision 0017). The log has both, at `debug` |
 | A request in another version, KMIP 1.x among them | *Unsupported Protocol Version*, in the nearest version the server speaks: 2.0 for KMIP 1.x. The connection stays open |
-| What is not a request | *Invalid Message*, in KMIP 2.0 if it does not say its version |
+| What is not a request | *Invalid Message*, in KMIP 2.0 if it does not say its version, and in the encoding it was in |
 | A batch | Its items in order. After a failure the batch stops, or goes on if the request says *Continue* |
 | *Batch Error Continuation Option* *Undo*, with an item before the last that cannot be undone | *Feature Not Supported*, and nothing is performed. What can be undone is in [decision 0024](decisions/0024-the-undo-of-a-batch.md): what changes nothing, and what changes the catalogue alone |
 | *Asynchronous Indicator* *Mandatory* | *Feature Not Supported* |
@@ -1039,6 +1103,8 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
   or `idle_timeout_seconds` if that is more. A client that sends a request a
   little at a time is cut then.
 - No setting for the cipher suites of TLS 1.2.
+- **Over HTTPS the server answers and never asks.** What a server sends to a client goes
+  straight over TLS alone: *Set Endpoint Role* is refused there.
 - No encrypted private key, and no PKCS#12.
 - Only the clients and the denied certificates are read again: any other change
   to the file needs a restart.
@@ -1048,9 +1114,8 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
 - The wrong passwords are counted in the memory of the server: they are forgotten
   when it stops, and [several nodes](nodes.md) do not add theirs: with N of them,
   whoever guesses has N times the guesses.
-- No JSON, XML or HTTPS.
-- No credential but a user name and its password. No *Login* nor *Logout*, no
-  roles, and no approval by several people. No asynchronous operations.
+- No credential but a user name and its password, and the ticket that *Login* gives for
+  them. No roles, and no approval by several people. No asynchronous operations.
 - No *Undo* of what reaches the backend: a key that is made, given or
   destroyed, a state or an attribute the backend keeps.
 - Linux and other Unix systems only.

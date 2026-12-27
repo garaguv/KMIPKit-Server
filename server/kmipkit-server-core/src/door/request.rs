@@ -12,6 +12,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use kmipkit::Secret;
 use kmipkit::Version;
+use kmipkit::codec;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
@@ -133,16 +134,17 @@ pub trait Operations: Send + Sync {
     }
 
     /// Undoes what the items of a request of `client` changed, which
-    /// they wrote in [`Call::undo`]: all of it or nothing. `user` is
-    /// [`Call::user`].
+    /// they wrote in [`Call::undo`]: all of it or nothing. `user` and
+    /// `door` are those of [`Call`].
     fn undo(
         &self,
         client: &str,
         user: Option<&str>,
+        door: Way,
         request: RequestId,
         steps: &[Step],
     ) -> Result<(), Refusal> {
-        let _ = (client, user, request);
+        let _ = (client, user, door, request);
         match steps {
             [] => Ok(()),
             _ => Err(Refusal::new(
@@ -162,6 +164,32 @@ pub struct Step {
     pub before: Object,
     /// The object as the item left it.
     pub after: Object,
+}
+
+/// The door a request came by, and the encoding of its messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Way {
+    /// TTLV, straight over TLS.
+    #[default]
+    TlsTtlv,
+    /// TTLV, over HTTPS.
+    HttpsTtlv,
+    /// JSON, over HTTPS.
+    HttpsJson,
+    /// XML, over HTTPS.
+    HttpsXml,
+}
+
+impl Way {
+    /// As the audit trail has it.
+    pub fn text(self) -> &'static str {
+        match self {
+            Way::TlsTtlv => "tls ttlv",
+            Way::HttpsTtlv => "https ttlv",
+            Way::HttpsJson => "https json",
+            Way::HttpsXml => "https xml",
+        }
+    }
 }
 
 /// The rest of the core is shared with its own task.
@@ -215,10 +243,11 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         &self,
         client: &str,
         user: Option<&str>,
+        door: Way,
         request: RequestId,
         steps: &[Step],
     ) -> Result<(), Refusal> {
-        (**self).undo(client, user, request, steps)
+        (**self).undo(client, user, door, request, steps)
     }
 }
 
@@ -242,6 +271,9 @@ pub struct Call<'a> {
     /// The user of KMIP the request is of, for the audit trail alone: what
     /// it may do is in `permissions`.
     pub user: Option<&'a str>,
+    /// The door it came by: for the audit trail, and for *Set Endpoint Role*,
+    /// the one operation that only the first door has.
+    pub door: Way,
     /// Whether the request may make users, see them and destroy them.
     pub manager: Option<Manager<'a>>,
     /// The client as a plugin is told of it: its name and its certificate.
@@ -329,6 +361,8 @@ pub(crate) struct Responder {
     /// Whether the door is the one the profiles ask for
     /// ([`Settings::basic_suite`](super::Settings::basic_suite)).
     pub basic_suite: bool,
+    /// Whether there is a door over HTTPS, where JSON and XML are.
+    pub https: bool,
     /// The *Vendor Identification*.
     pub vendor: String,
     /// What the server says of itself.
@@ -362,6 +396,8 @@ pub(crate) struct Session {
     /// made by KMIP: every request is of that user.
     certificate: Option<[u8; 32]>,
     proven: Proven,
+    /// The door of the request that is answered now.
+    pub(crate) door: Way,
     /// Set when the last response exchanged the roles.
     pub(super) turned: Option<Turned>,
 }
@@ -380,6 +416,8 @@ struct Asker {
     made: Option<MadeUser>,
     /// Why it is refused.
     refused: Option<Refusal>,
+    /// The door it came by.
+    door: Way,
 }
 
 impl Asker {
@@ -418,7 +456,10 @@ impl Responder {
         let (correlation, number) = self.correlation();
         let response = match self.read(request) {
             Ok(request) => {
-                let mut asked = self.authenticate(known, identity, session, &request);
+                let mut asked = Asker {
+                    door: session.door,
+                    ..self.authenticate(known, identity, session, &request)
+                };
                 let mut users = known.clients.users_of(client).iter();
                 let of = match (asked.made.take(), &asked.user) {
                     (Some(user), _) => Of::Made(user, session.certificate),
@@ -471,7 +512,29 @@ impl Responder {
     /// that is larger than the limit, or does not start as a message. What
     /// follows it on the connection cannot be read either.
     pub(crate) fn refuse_unread(&self, error: &DecodeError) -> Secret<Vec<u8>> {
-        let response = refused(OLDEST, &self.correlation().0, unread(error));
+        self.refuse_whole(unread(error))
+    }
+
+    /// The response to a JSON or an XML that cannot be read as a message.
+    pub(crate) fn refuse_text(&self, error: &codec::Error) -> Secret<Vec<u8>> {
+        // It quotes what was read, and XML cannot write all of it.
+        let unwritable = |c: char| c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}');
+        self.refuse_whole(Refusal::new(
+            ResultReason::InvalidMessage,
+            error.to_string().replace(unwritable, " "),
+        ))
+    }
+
+    /// The answer in the place of one that the encoding cannot write.
+    pub(crate) fn refuse_unwritable(&self) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::GeneralFailure,
+            "the answer has a character that this encoding cannot write; what was asked may be done",
+        ))
+    }
+
+    fn refuse_whole(&self, refusal: Refusal) -> Secret<Vec<u8>> {
+        let response = refused(OLDEST, &self.correlation().0, refusal);
         self.count(&response.batch_items[0], Instant::now());
         encode(&response).unwrap_or_else(|_| Secret::new(Vec::new()))
     }
@@ -611,7 +674,7 @@ impl Responder {
             login: logs_in(Some((user.name.clone(), user.password.clone()))),
             user: Some(user.name.clone()),
             made: Some(user),
-            refused: None,
+            ..Asker::default()
         };
         let has_password = presented.as_ref().map(|user| user.password.is_some());
         // The users a request that gives this name is looked for among, with
@@ -800,6 +863,7 @@ impl Responder {
                 let call = Call {
                     client,
                     user,
+                    door: asker.door,
                     manager,
                     identity,
                     permissions,
@@ -871,6 +935,7 @@ impl Responder {
             let mut call = Call {
                 client,
                 user,
+                door: asker.door,
                 manager,
                 identity,
                 permissions,
@@ -919,7 +984,9 @@ impl Responder {
             self.count(&answered, began);
             written += whole.saturating_sub(alone);
             if !answered.is_success() && undo {
-                let undone = self.operations.undo(client, user, number, &steps.borrow());
+                let undone =
+                    self.operations
+                        .undo(client, user, asker.door, number, &steps.borrow());
                 let earlier = response.batch_items.len() - 1;
                 match undone {
                     // The items before it say so, each with the payload
@@ -1068,6 +1135,13 @@ impl Responder {
                     ended.map_err(Not::refusal)?;
                     Ok(LogoutResponse::default().encode(version))
                 }),
+            // One side of HTTP asks and the other answers (decision 0077).
+            Some(Operation::SetEndpointRole) if call.door != Way::TlsTtlv => {
+                return Err(Refusal::new(
+                    ResultReason::OperationNotSupported,
+                    "the roles are not exchanged over HTTPS",
+                ));
+            }
             // The specification says who takes which role in two ways: its
             // table, that the field is "the endpoint role for the server to
             // apply", and its text, that "after successful completion" the
@@ -1108,6 +1182,9 @@ impl Responder {
                     let all = OPERATIONS.iter().chain(self.operations.list());
                     response.operations = all
                         .filter(|operation| operation.is_defined_in(version))
+                        .filter(|operation| {
+                            call.door == Way::TlsTtlv || **operation != Operation::SetEndpointRole
+                        })
                         .filter(|operation| call.makes_users || !MAKE_USERS.contains(operation))
                         .map(|operation| (*operation).into())
                         .collect();
@@ -1185,8 +1262,14 @@ impl Responder {
                     response.rng_parameters = vec![unknown_generator()];
                 }
                 Some(QueryFunction::QueryProfiles) if self.basic_suite => {
-                    let all = self.operations.profiles().iter();
-                    let versions = all.flat_map(|name| [(name, 0), (name, 1)]);
+                    let all = self.operations.profiles();
+                    // Each asks for *Baseline Server*. *HTTPS Server* is not
+                    // here: decision 0077, point 10.
+                    let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
+                    let more = self.https && all.contains(&ProfileName::BaselineServer);
+                    let encodings = encodings.iter().filter(|_| more);
+                    let versions = all.iter().chain(encodings);
+                    let versions = versions.flat_map(|name| [(name, 0), (name, 1)]);
                     response.profile_information = versions
                         .map(|(name, minor)| ProfileInformation {
                             profile_name: (*name).into(),
