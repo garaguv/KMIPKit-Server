@@ -70,6 +70,9 @@ Three profiles ask for what the server did not have (KMIP Profiles 2.0, 2.1 and
 
 ## Consequences
 
+- ***Query* may say two profiles more**, of KMIP 2.0 and 2.1, by the rules of
+  [decision 0069](0069-the-baseline-server.md): *RNG Cryptographic Server* and
+  *Advanced Cryptographic Server*.
 - **The *Advanced Cryptographic Server* of KMIP 3.0 is not whole.** *Decapsulate*
   uses a private key to make a new *Secret Data*, and the contract has no call for
   it. It needs a new version of the contract.

@@ -207,6 +207,31 @@ fn a_registered_object_has_what_it_says_of_itself_and_what_the_server_sets() {
     let said = lab.attributes(V21, &id);
     assert!(said.contains(&Attribute::CertificateSubjectCn("a test".to_owned())));
     assert!(said.contains(&Attribute::CertificateType(CertificateType::X509.into())));
+    // Its format is Raw in KMIP 3.0 and X.509 before (tables 117 and 81),
+    // and that of its digest.
+    for (version, format) in [
+        (Version::V2_0, KeyFormatType::X509),
+        (V21, KeyFormatType::X509),
+        (V30, KeyFormatType::Raw),
+    ] {
+        let said = lab.attributes(version, &id);
+        assert!(said.contains(&Attribute::KeyFormatType(format.into())));
+        let digest = first(&said, |attribute| match attribute {
+            Attribute::Digest(digest) => digest.key_format_type,
+            _ => None,
+        });
+        assert_eq!(digest, Some(format.into()));
+        for tag in [
+            Tag::CryptographicAlgorithm,
+            Tag::CryptographicLength,
+            Tag::X509CertificateIdentifier,
+            Tag::X509CertificateIssuer,
+            Tag::X509CertificateSubject,
+        ] {
+            let has = said.iter().any(|attribute| attribute.tag() == tag);
+            assert!(has, "{version} {tag:?}");
+        }
+    }
     lab.settled();
 }
 
@@ -574,6 +599,27 @@ fn a_second_get_that_is_overtaken_gives_nothing() {
         assert!(last.3.starts_with("failed"), "{last:?}");
     }
     lab.settled();
+}
+
+/// Two at once: both found it fresh, and only the first changes it.
+#[test]
+fn a_get_that_waited_for_another_changes_nothing() {
+    let lab = Lab::new();
+    let id = lab.create().unwrap();
+    let stop = Stop::default();
+    lab.cuts.next("export_key", Cut::Stopped(stop.clone()));
+    std::thread::scope(|scope| {
+        let get = scope.spawn(|| lab.get(V21, &id, None));
+        stop.wait();
+        lab.get(V21, &id, None).unwrap();
+        let after = lab.attributes(V21, &id);
+        // A date has seconds.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        stop.go();
+        get.join().unwrap().unwrap();
+        assert_eq!(lab.attributes(V21, &id), after);
+    });
+    assert_eq!(fresh(&lab, &id), Some(false));
 }
 
 #[test]

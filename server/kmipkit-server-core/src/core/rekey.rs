@@ -89,7 +89,7 @@ fn replaceable(
 }
 
 /// The object a link of this kind names.
-fn linked(kept: &[Given], kind: LinkType) -> Option<Link> {
+pub(super) fn linked(kept: &[Given], kind: LinkType) -> Option<Link> {
     let mut links = kept.iter().filter_map(Given::as_link);
     links.find(|link| link.link_type.known() == Some(kind))
 }

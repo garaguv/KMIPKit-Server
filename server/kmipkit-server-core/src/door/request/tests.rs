@@ -25,6 +25,10 @@ impl Operations for &'static Stub {
         &[Operation::Create, Operation::Get, Operation::Destroy]
     }
 
+    fn profiles(&self) -> &[ProfileName] {
+        &[ProfileName::BaselineServer]
+    }
+
     fn perform(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
         match call.item.operation.known() {
             Some(Operation::Create) => {
@@ -77,6 +81,7 @@ fn responder(operations: Box<dyn Operations>) -> Front {
         max_batch_items: 8,
         max_response_bytes: 16 * 1024 * 1024,
         guard: Guard::new(2, Duration::from_secs(60)).unwrap(),
+        basic_suite: true,
         vendor: "Acme".to_owned(),
         information: information(),
         operations,
@@ -258,7 +263,7 @@ fn discover_versions_answers_what_both_speak_the_newest_first() {
 
 #[test]
 fn query_lists_the_operations_the_server_performs_and_no_other() {
-    for (door, own) in [(door(), 4), (stubbed().0, 7)] {
+    for (door, own) in [(door(), 5), (stubbed().0, 8)] {
         for version in Version::ALL {
             let ask = query(version, &[QueryFunction::QueryOperations]);
             let response = send(&door, &request(version, vec![ask]));
@@ -305,6 +310,7 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
         assert_eq!(capabilities.asynchronous_capability, Some(false));
         assert!(answer.object_types.is_empty());
         assert!(answer.profile_information.is_empty());
+        assert_eq!(answer.rng_parameters, [unknown_generator()]);
         assert!(answer.extension_information.is_empty());
     }
     let mut unknown = query(Version::V2_1, &[]);
@@ -314,6 +320,30 @@ fn query_answers_every_function_and_claims_nothing_it_does_not_do() {
     )];
     let response = send(&door, &request(Version::V2_1, vec![unknown]));
     assert_eq!(reasons(&response), [Some(ResultReason::InvalidField)]);
+}
+
+/// The profiles of the operations are said over the TLS the profiles ask for,
+/// and over no other.
+#[test]
+fn query_says_the_profiles_when_the_door_is_the_one_they_ask_for() {
+    for basic_suite in [true, false] {
+        let (mut door, _) = stubbed();
+        door.0.basic_suite = basic_suite;
+        for version in Version::ALL {
+            let ask = query(version, &[QueryFunction::QueryProfiles]);
+            let response = send(&door, &request(version, vec![ask]));
+            let payload = response.batch_items[0].payload.clone().unwrap();
+            let answer = QueryResponse::decode(&payload, version).unwrap();
+            let said = answer.profile_information.iter().map(|profile| {
+                let version = profile.profile_version.unwrap();
+                (profile.profile_name, version.major, version.minor)
+            });
+            let baseline = ProfileName::BaselineServer.into();
+            let expected = [(baseline, 2, 0), (baseline, 2, 1)];
+            let expected = if basic_suite { &expected[..] } else { &[] };
+            assert_eq!(said.collect::<Vec<_>>(), expected);
+        }
+    }
 }
 
 #[test]

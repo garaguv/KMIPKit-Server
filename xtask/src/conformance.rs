@@ -36,27 +36,15 @@ const ADMINISTRATOR: &str = "administrator";
 /// The client of the battery.
 const BATTERY: &str = "client-4";
 
-/// The profiles that are played: how the names of their cases start. Of
-/// the last, only the cases of what the server does: the page says so
-/// ([`page`]).
-const PROFILES: [(&[&str], &str); 6] = [
-    (&["BL-M-"], "Baseline Server"),
-    (&["SKLC-M-"], "Symmetric Key Lifecycle Server"),
-    (&["SKFF-M-"], "Symmetric Key Foundry Server"),
-    (&["AKLC-M-"], "Asymmetric Key Lifecycle Server"),
-    (&["CS-BC-M-"], "Basic Cryptographic Server"),
-    (
-        &[
-            "CS-AC-M-1-",
-            "CS-AC-M-2-",
-            "CS-AC-M-3-",
-            "CS-AC-M-4-",
-            "CS-AC-M-5-",
-            "CS-AC-M-6-",
-            "CS-AC-M-8-",
-        ],
-        "Advanced Cryptographic Server, the cases of signatures and MACs",
-    ),
+/// The profiles that are played: how the names of their cases start.
+const PROFILES: [(&str, &str); 7] = [
+    ("BL-M-", "Baseline Server"),
+    ("SKLC-M-", "Symmetric Key Lifecycle Server"),
+    ("SKFF-M-", "Symmetric Key Foundry Server"),
+    ("AKLC-M-", "Asymmetric Key Lifecycle Server"),
+    ("CS-BC-M-", "Basic Cryptographic Server"),
+    ("CS-RNG-M-", "RNG Cryptographic Server"),
+    ("CS-AC-M-", "Advanced Cryptographic Server"),
 ];
 
 /// A plugin with a page of its own.
@@ -229,8 +217,7 @@ fn cases_of(folder: &Path) -> Result<(Vec<String>, Vec<String>), String> {
 fn apart(files: &[String]) -> Option<(Vec<String>, Vec<String>)> {
     let names = files.iter().filter_map(|file| file.strip_suffix(".txt"));
     let mut names: Vec<String> = names.map(str::to_owned).collect();
-    let starts = PROFILES.iter().flat_map(|(starts, _)| *starts);
-    names.retain(|name| starts.clone().any(|start| name.starts_with(start)));
+    names.retain(|name| PROFILES.iter().any(|(start, _)| name.starts_with(start)));
     let (with_a_password, others): (Vec<_>, Vec<_>) = names
         .into_iter()
         .partition(|name| WITH_A_PASSWORD.contains(&name.as_str()));
@@ -342,17 +329,17 @@ What was played: `kmipkit-server lab`, {played} and
 PostgreSQL, over TTLV on TLS. {others}
 
 **Passing the cases is not claiming the profiles.** The profiles ask for
-more than their mandatory cases try, and the server does not do all of it
-yet. *Query* announces no profile.
+more than their mandatory cases try, the TLS among it. *Query* announces a
+profile only when the server fulfils it as it is configured
+([how](configuration.md#the-profiles-of-kmip)); the one played here announces
+none.
 
 ## The OASIS test cases
 
 OASIS publishes test cases with each version of KMIP. These are the
-mandatory ones of five server profiles, and seven of a sixth, *Advanced
-Cryptographic Server*: those of signatures and MACs. The rest of that
-profile is not played, because the server does not do it yet: *Hash*
-(CS-AC-M-7) and encryption with RSA (CS-AC-M-OAEP). Those of KMIP 3.0 are of
-a draft.
+mandatory ones of seven server profiles. Those of KMIP 3.0 are of a draft, and
+none of them tries *Encapsulate* and *Decapsulate*, which its *Advanced
+Cryptographic Server* asks for and the server does not do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
@@ -385,7 +372,7 @@ these that passed.
     );
 
     page.push_str("\n### Case by case\n");
-    for (starts, profile) in PROFILES {
+    for (start, profile) in PROFILES {
         let heads: Vec<&str> = versions.iter().map(|(version, _)| *version).collect();
         let _ = write!(
             page,
@@ -396,8 +383,7 @@ these that passed.
         // A case has one name in every version, but for its end: -20.
         let mut rows: Vec<&str> = Vec::new();
         let all = versions.iter().flat_map(|(_, cases)| cases);
-        for (name, _) in all.filter(|(name, _)| starts.iter().any(|start| name.starts_with(start)))
-        {
+        for (name, _) in all.filter(|(name, _)| name.starts_with(start)) {
             let row = without_version(name);
             if !rows.contains(&row) {
                 rows.push(row);

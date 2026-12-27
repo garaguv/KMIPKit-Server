@@ -519,13 +519,15 @@ fn what_a_signature_cannot_ask() {
 
 // --- OAEP ---------------------------------------------------------------------
 
-const HASHES: [(HashingAlgorithm, fn() -> &'static MdRef); 5] = [
-    (Sha1, Md::sha1),
-    (Sha224, Md::sha224),
-    (Sha256, Md::sha256),
-    (Sha384, Md::sha384),
-    (Sha512, Md::sha512),
-];
+fn md_ref(hash: HashingAlgorithm) -> &'static MdRef {
+    match hash {
+        Sha1 => Md::sha1(),
+        Sha224 => Md::sha224(),
+        Sha256 => Md::sha256(),
+        Sha384 => Md::sha384(),
+        _ => Md::sha512(),
+    }
+}
 
 fn oaep(hash: HashingAlgorithm, mask: HashingAlgorithm, label: &[u8]) -> CryptographicParameters {
     CryptographicParameters {
@@ -563,10 +565,11 @@ fn a_private_key_decrypts_with_oaep_what_openssl_encrypted() {
         let request = Crypt::new(Direction::Decrypt, parameters, data);
         backend.crypt(&ctx(), &id("oaep"), &made.key, &request)
     };
-    for (hash, md) in HASHES {
-        for (mask, mask_md) in HASHES {
+    let hashes = [Sha1, Sha224, Sha256, Sha384, Sha512];
+    for hash in hashes {
+        for mask in hashes {
             for label in [&b""[..], b"a label"] {
-                let sent = encrypted(&key, md(), mask_md(), label);
+                let sent = encrypted(&key, md_ref(hash), md_ref(mask), label);
                 let clear = ask(&oaep(hash, mask, label), &sent).unwrap();
                 assert_eq!(*clear.data, DATA, "{hash:?} {mask:?}");
             }

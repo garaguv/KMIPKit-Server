@@ -75,6 +75,8 @@ listen:
   certificate_file: server.pem
   key_file: server.key
   client_ca_file: clients-ca.pem
+  minimum_tls_version: 1.2
+  tls13_cipher_suites: [TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256]
 
 limits:
   max_connections: 256
@@ -232,10 +234,38 @@ log_level: info
 | `certificate_file` | none | The certificate of the server, in PEM, followed by its chain |
 | `key_file` | none | Its private key, in PEM, not encrypted. Refused if others than its owner can open it |
 | `client_ca_file` | none | The authorities that may have signed the certificate of a client, in PEM |
+| `minimum_tls_version` | 1.2 | The oldest TLS that is spoken: `1.2` or `1.3`. The cipher suites of TLS 1.2 are those of the `kmipkit` library |
+| `tls13_cipher_suites` | the three | The cipher suites of TLS 1.3, one or more of `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256`, the preferred first |
 
 Messages are TTLV, straight over TLS. Every client must show a
-certificate. TLS is 1.2 or later, with the cipher suites of the `kmipkit`
-library; there is no setting for either yet.
+certificate.
+
+### The profiles of KMIP
+
+*Query* with *Query Profiles* says which profiles of OASIS the server fulfils as
+it is running ([decision 0069](decisions/0069-the-baseline-server.md)). With the
+default settings it says **none**, because each of them asks for this TLS and no
+other (Profiles 2.0 and 2.1, section 3.1):
+
+```yaml
+listen:
+  address: 0.0.0.0:5696
+  minimum_tls_version: 1.3
+  tls13_cipher_suites: [TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256]
+```
+
+It is not the default because a client that speaks TLS 1.2 alone could not come
+in. With it, and the software plugin, the server says *Baseline Server*,
+*Symmetric Key Lifecycle Server*, *Symmetric Key Foundry Server*, *Asymmetric Key
+Lifecycle Server*, *Basic Cryptographic Server*, *RNG Cryptographic Server* and
+*Advanced Cryptographic Server*, each of KMIP 2.0 and of 2.1.
+None of KMIP 3.0, whose *Baseline Server* asks for operations that are not there
+yet. With a backend that does less it says less: no profile with the PKCS#11
+plugin nor with the KMIP bridge.
+
+It is what the server finds of itself, and not a certification of anybody. The
+port is the one in `address`: if something in front of the server gives it another,
+the server does not know.
 
 ## `limits`: how much a client may take
 
@@ -949,7 +979,7 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
   of the listener of `kmipkit`: 120 seconds from its first byte to its last,
   or `idle_timeout_seconds` if that is more. A client that sends a request a
   little at a time is cut then.
-- No setting for the version of TLS or its cipher suites.
+- No setting for the cipher suites of TLS 1.2.
 - No encrypted private key, and no PKCS#12.
 - Only the clients and the denied certificates are read again: any other change
   to the file needs a restart.
