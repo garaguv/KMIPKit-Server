@@ -115,6 +115,8 @@ Each line is a JSON object:
   - `console: ` and the name of [each other call](console.md), as `console: listNodes`, but those that only say how the
     server is. It is written **before** anything is done, so `success` says that whoever asked may ask, and not what the answer
     was; `failed: not_allowed`, `failed: changes_off` and `failed: kmip_off` say that they may not. `object` is the one it is about;
+  - a request of KMIP has the lines of any request, one for each operation with its own name, and `console json` as its `door`.
+    `console: sendKmip` is there only if it was refused before it got to KMIP;
   - `console: signOut`, which is written after the session ended: later, if PostgreSQL was down;
   - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
     `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or

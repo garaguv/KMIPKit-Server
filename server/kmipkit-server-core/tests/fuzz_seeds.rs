@@ -297,6 +297,13 @@ fn to_the_console() {
     for cookies in ["theme=dark", "__Host-console=0", "=; ;a=b=c"] {
         corpus.add(&[&[5][..], cookies.as_bytes()].concat());
     }
+    for operation in [Operation::Get, Operation::Login, Operation::Query] {
+        let item = RequestBatchItem::new(operation, Vec::new());
+        let request = RequestMessage::new(Version::V3_0, vec![item]);
+        let request = ttlv::encode(&request.encode().unwrap()).unwrap();
+        let (_, body) = http::written(Encoding::Json, &request);
+        corpus.add(&[&[6], &body[..]].concat());
+    }
 }
 
 #[test]

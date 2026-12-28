@@ -994,7 +994,11 @@ released yet.
   browser imports.
 - **The web console is told how the server is**, also with PostgreSQL down, and which nodes have the catalogue open. Each
   call but those that say how the server is has its line in the audit trail before it is answered. A new setting, `console.kmip`
-  (false), lets the console ask for operations of KMIP: nothing asks for one yet.
+  (false), lets the console ask for operations of KMIP.
+- **KMIP from the web console**, with `console.kmip: true` ([`docs/console.md`](docs/console.md#kmip-from-the-console), decision
+  0103): a request in the JSON of the standard, asked as the client and the user that signed in, with what they may at the door of
+  KMIP. A key that is secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material`
+  (false) is `true`.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

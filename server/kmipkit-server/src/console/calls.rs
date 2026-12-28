@@ -38,6 +38,8 @@ use crate::console::frame::{self, Answers, Call, Line, May};
 use crate::reload::Reload;
 
 // By their path, as this file is.
+#[path = "calls/kmip.rs"]
+mod kmip;
 #[path = "calls/server.rs"]
 mod server;
 #[cfg(test)]
@@ -85,6 +87,8 @@ pub static TABLE: &[Call<Server>] = &[
     // objects
     // audit
     // kmip
+    call("getKmip", "GET", "/kmip", &[], May::Kmip, Line::None, true, kmip::get_kmip),
+    kmip::SEND_KMIP,
 ];
 
 #[expect(clippy::too_many_arguments, reason = "each is a column of the table")]

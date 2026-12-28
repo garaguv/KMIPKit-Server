@@ -35,8 +35,6 @@ const NOT_BUILT: &[&str] = &[
     "verifyAudit",
     "getComparison",
     // kmip
-    "getKmip",
-    "sendKmip",
     "describeKmip",
     // Those that change something, which come after.
     "changeConfiguration",
@@ -112,9 +110,12 @@ fn the_table_is_what_the_contract_says() {
 #[test]
 fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
-    let asked: [(&str, &str, &str, Value); 2] = [
+    kmip::tests::lets_in(&lab.console, false);
+    let asked: [(&str, &str, &str, Value); 4] = [
         ("getStatus", "GET", "/status", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
+        ("getKmip", "GET", "/kmip", Value::Null),
+        ("sendKmip", "POST", "/kmip", kmip::tests::a_message()),
     ];
     let mut seen = BTreeSet::new();
     for (id, method, path, body) in asked {
