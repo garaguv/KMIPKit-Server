@@ -3,7 +3,9 @@
 
 use cryptoki::error::{Error, RvError};
 use cryptoki::mechanism::MechanismType;
-use cryptoki::object::{Attribute, AttributeType, KeyType, ObjectClass, ObjectHandle};
+use cryptoki::object::{
+    Attribute, AttributeInfo, AttributeType, KeyType, ObjectClass, ObjectHandle,
+};
 use cryptoki::session::Session;
 use cryptoki::types::Ulong;
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
@@ -738,37 +740,73 @@ pub(crate) fn does(facts: &KeyFacts, usage: CryptographicUsageMask) -> bool {
     facts.kept == [Kmip::CryptographicUsageMask(usage)]
 }
 
-/// Whether the token made what it was asked: a key that stays there, and
-/// that signs nothing which gives back what was signed (`CKA_SIGN_RECOVER`,
-/// a use KMIP does not have). It is read, and not assumed.
+/// Refuses a new key unless the token says that it stays there, and that it
+/// signs nothing which gives back what was signed (`CKA_SIGN_RECOVER`, a use
+/// KMIP does not have). It is read, and not assumed. `made`: this very call made
+/// it, in the token.
 ///
-/// `made`: the token made the key, so it never was anywhere else, and the
-/// token says so.
+/// For a key that is made, that is also that it never could leave
+/// (`CKA_ALWAYS_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`). A token may not have
+/// the two. If `unknown_history` lets it, `CKA_LOCAL` is taken in their place:
+/// the key was made there, and it was asked to be sensitive and not
+/// extractable, which PKCS#11 lets nobody undo (2.40, tables 25 and 27). Of a
+/// key that is brought nothing says what it was before, so there is nothing to
+/// take.
 pub(crate) fn stays(
     session: &Session,
     handle: ObjectHandle,
     made: bool,
-) -> Result<bool, BackendError> {
+    unknown_history: bool,
+) -> Result<(), BackendError> {
     use AttributeType as T;
+    let history = [
+        (T::AlwaysSensitive, Attribute::AlwaysSensitive(true)),
+        (T::NeverExtractable, Attribute::NeverExtractable(true)),
+    ];
     let mut wanted = vec![
         Attribute::Token(true),
         Attribute::Private(true),
         Attribute::Sensitive(true),
         Attribute::Extractable(false),
     ];
-    let mut asked = vec![T::Token, T::Private, T::Sensitive, T::Extractable];
-    if made {
-        wanted.extend([
-            Attribute::AlwaysSensitive(true),
-            Attribute::NeverExtractable(true),
-        ]);
-        asked.extend([T::AlwaysSensitive, T::NeverExtractable]);
-    }
+    let mut asked = vec![T::Token, T::Private, T::Sensitive, T::Extractable, T::Local];
+    asked.extend(history.iter().map(|(kind, _)| *kind));
     // Only a private key may have it.
     asked.push(T::SignRecover);
     let said = session.get_attributes(handle, &asked).map_err(read)?;
-    Ok(wanted.iter().all(|attribute| said.contains(attribute))
-        && !said.contains(&Attribute::SignRecover(true)))
+    for (kind, never) in history {
+        if said.iter().any(|it| it.attribute_type() == kind) {
+            wanted.extend(made.then_some(never));
+            continue;
+        }
+        // Asked alone: "it does not have it" and "it does not say it" have two
+        // codes, and of several attributes a token gives either.
+        let info = session.get_attribute_info(handle, &[kind]).map_err(read)?;
+        if !matches!(info[..], [AttributeInfo::TypeInvalid]) {
+            return Err(unsupported(format!(
+                "the token does not say {kind} of the key"
+            )));
+        }
+        if !made {
+            return Err(unsupported(format!(
+                "the token does not have {kind}: what a key that is brought was before cannot be \
+                 known, and this plugin only makes keys in such a token"
+            )));
+        }
+        if !unknown_history {
+            return Err(unsupported(format!(
+                "the token does not have {kind}, so it cannot be seen that the key never could \
+                 leave it. The setting \"accept_unknown_key_history\" takes the keys it makes \
+                 without that"
+            )));
+        }
+        wanted.push(Attribute::Local(true));
+    }
+    let stays = wanted.iter().all(|attribute| said.contains(attribute))
+        && !said.contains(&Attribute::SignRecover(true));
+    stays.then_some(()).ok_or_else(|| {
+        unsupported("the token made a key that can leave it, or does not say that it cannot")
+    })
 }
 
 #[cfg(test)]

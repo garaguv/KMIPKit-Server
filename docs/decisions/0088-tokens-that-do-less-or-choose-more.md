@@ -1,7 +1,8 @@
 # 0088. Tokens that do less than PKCS#11 has, or choose more
 
 **Status:** Accepted · 2026-12-27. It changes points 7, 13 and 14 of
-[decision 0035](0035-the-pkcs11-plugin.md).
+[decision 0035](0035-the-pkcs11-plugin.md). What a token may lack goes on in points 13
+and 14 of [decision 0091](0091-a-library-that-is-started-again.md).
 
 ## Context
 

@@ -634,6 +634,7 @@ dependencies = [
  "openssl",
  "rustix",
  "serde_json",
+ "signal-hook",
  "zeroize",
 ]
 
