@@ -124,8 +124,13 @@ From an empty checkout:
 - **From a machine that is named as a balancer** ([`listen.proxy_protocol_from`](configuration.md#listenproxy_protocol_from-behind-a-balancer))
   a connection has to say who it is of, as at the doors of KMIP. So a browser on that machine, or a tunnel that ends in it, is
   closed, and the log says that it is a balancer with no header.
-- **With PostgreSQL down nobody signs in or out**, because it cannot be written in the audit trail, and the answer says why.
-  Who was in stays.
+- **With PostgreSQL down nobody signs in**, because it cannot be written in the audit trail, and the answer says why.
+  Who was in stays, and can sign out. The line of each session that ends is written when PostgreSQL is back; the log has it
+  at once.
+- **With PostgreSQL down a file that is read again is not taken**, and what it takes away from the console ends at once all the
+  same: the sessions of a user, a password, a client or a certificate that is not in it. Nobody can sign in again until PostgreSQL is
+  back. The server tries the file again each minute, so **for a minute after that the old file still says who may sign in**: send the
+  `SIGHUP` again when PostgreSQL is back.
 
 ## What is refused
 
@@ -135,7 +140,7 @@ From an empty checkout:
 | A call before signing in | 401, `not_signed_in` |
 | A wrong user or a wrong password, with the same words | 401, `wrong_user_or_password` |
 | Any password after too many wrong ones: the [same wait](configuration.md#users-and-passwords) as in KMIP, and one count for both | 429, `too_many_attempts` |
-| To sign in or out with PostgreSQL down | 503, `catalogue_unavailable` |
+| To sign in with PostgreSQL down | 503, `catalogue_unavailable` |
 | What a page of another site asks, or a link in it: open the console by writing its address | 403, `not_from_the_console` |
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
 | A header that is missing or is there twice, what is not a path, or a sign-in without its user or its password | 400, `bad_request` |

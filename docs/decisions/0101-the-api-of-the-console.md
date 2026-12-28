@@ -39,7 +39,7 @@ log. The configuration does not: the settings are in the code that reads the fil
 ### The audit trail
 
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
-   KMIP. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
+   KMIP. Signing out alone is not refused: it only takes away, and its line is written after. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
    goes through the console has the line of any request, with that door. **A request that the
    page did not make** (403 `not_from_the_console`) leaves one a minute at most, and the metrics count them all: a page
    of somebody else decides how many there are, and would fill a trail that only grows.

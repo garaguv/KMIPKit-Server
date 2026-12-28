@@ -125,7 +125,8 @@ browser of somebody who signed in.
 | The cookie of somebody else: it is good on its certificate alone | `door/console.rs` | `a_session_is_of_the_certificate_that_made_it_until_it_is_signed_out` |
 | A page of another site that asks with the certificate and the cookie of the browser; and showing the console in a frame | `console.rs` | `what_the_page_did_not_ask_is_refused`, `every_answer_has_the_same_headers_and_none_of_cors` |
 | Reading a file of the machine by a path | `console.rs`: the files are a table in the program | `a_file_is_one_of_the_table_and_any_other_path_is_the_page` |
-| Staying in after the file took away the user, its password, the console or the certificate | `door.rs`, `door/console.rs` | `a_connection_ends_when_the_console_is_taken_from_its_client`, `a_session_ends_with_its_user_and_with_its_password` |
+| Staying in after the file took away the user, its password, the console or the certificate, also with PostgreSQL down | `door.rs`, `door/console.rs`, `reload.rs` | `a_connection_ends_when_the_console_is_taken_from_its_client`, `a_session_ends_with_its_user_and_with_its_password`, `a_change_that_waits_for_the_catalogue_ends_the_sessions_it_would_end` |
+| Keeping a session open that its user wants to end, by having PostgreSQL down | `door/console.rs` | `with_the_catalogue_down_nobody_signs_in_and_who_was_in_stays` |
 | Keeping the clients of KMIP out by filling this door, or the other way round | `door.rs` | `a_connection_has_the_limits_of_the_others_and_places_of_its_own` |
 
 **What is not stopped:**
@@ -135,6 +136,8 @@ browser of somebody who signed in.
 - **Taking the 64 connections**, by one who has a certificate with the console, or by several machines at once with
   handshakes that do not end. The clients of KMIP do not notice.
 - **Making a user wait** by guessing with its name, from the same address. It takes a certificate with the console.
+- **Signing in by the file as it was**, for a minute at most: with PostgreSQL down a file that is read again is not taken,
+  and once it is back the server tries it again each minute. The sessions it takes away have ended by then.
 - **Knowing that the door is there**, as with that of KMIP.
 - **Knowing why PostgreSQL does not answer**, with the certificate and no password: to sign in then is refused with the
   words of the status, for whoever has to mend it. They may name its address or its role, and never its password.

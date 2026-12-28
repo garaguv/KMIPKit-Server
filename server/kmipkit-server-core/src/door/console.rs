@@ -145,6 +145,14 @@ impl Door {
         Ok(address)
     }
 
+    /// Ends the sessions of the console that these clients would end, though they
+    /// are not taken yet: what they take away does not wait for the catalogue.
+    pub fn end_sessions_over_with(&self, clients: &Clients) {
+        if let Some((_, console)) = &self.console {
+            console.end(clients, true, false);
+        }
+    }
+
     /// The counts of the connections of the console, if it is open, and its
     /// sessions.
     pub fn console(&self) -> Option<(&Places, usize)> {
@@ -375,24 +383,21 @@ impl Visit<'_> {
         })
     }
 
-    /// Ends the session of this token, if there is one. It goes on if its line
-    /// of the audit trail cannot be written.
-    pub fn sign_out(&self, token: &str) -> Result<(), NotIn> {
+    /// Ends the session of this token, if there is one. It waits for nothing: to
+    /// end one only takes away, so its line of the audit trail is written after,
+    /// when the catalogue takes it.
+    pub fn sign_out(&self, token: &str) {
         let sessions = &self.console.sessions;
-        let Some(user) = sessions.with(self, token, |session, _| session.user.name.clone()) else {
-            return Ok(());
-        };
-        let line = Line {
-            client: self.client(),
-            user: Some(&user),
-            call: "signOut",
-            outcome: SUCCESS,
-        };
-        let operations = &self.shared.responder.operations;
-        operations.audit_console(&[line]).map_err(NotIn::Away)?;
+        if sessions.with(self, token, |_, _| ()).is_none() {
+            return;
+        }
         let digest = sha256(token.as_bytes());
-        locked(&sessions.all).retain(|session| session.token != digest);
-        Ok(())
+        let mut all = locked(&sessions.all);
+        let place = all.iter().position(|session| session.token == digest);
+        let session = place.map(|place| all.remove(place));
+        drop(all);
+        let ended = session.map(|session| Ended::new(session, "signOut", SUCCESS));
+        locked(&self.console.owed).extend(ended);
     }
 }
 
@@ -557,12 +562,12 @@ impl Sessions {
     fn take_over(&self, over: impl Fn(&Session) -> Option<&'static str>) -> Vec<Ended> {
         let mut ended = Vec::new();
         for session in locked(&self.replaced).drain(..) {
-            ended.push(Ended::new(session, "replaced_by_another"));
+            ended.push(Ended::new(session, "endSession", "replaced_by_another"));
         }
         let mut all = locked(&self.all);
         for session in std::mem::take(&mut *all) {
             match over(&session) {
-                Some(why) => ended.push(Ended::new(session, why)),
+                Some(why) => ended.push(Ended::new(session, "endSession", why)),
                 None => all.push(session),
             }
         }
@@ -570,19 +575,27 @@ impl Sessions {
     }
 }
 
-/// A session the server ended, and why.
+/// A session that ended, by whom and why, as the audit trail says it: `signOut`,
+/// or `endSession` if it was the server.
 #[derive(Clone)]
 struct Ended {
     client: String,
     user: String,
-    why: &'static str,
+    call: &'static str,
+    outcome: &'static str,
 }
 
 impl Ended {
-    fn new(session: Session, why: &'static str) -> Ended {
+    /// It is in the log at once: its line may take long to be written.
+    fn new(session: Session, call: &'static str, outcome: &'static str) -> Ended {
         let (client, user) = (session.client, session.user.name);
-        log::info!("{client:?}: the session of {user:?} in the console is over: {why}");
-        Ended { client, user, why }
+        log::info!("{client:?}: the session of {user:?} in the console is over: {call} {outcome}");
+        Ended {
+            client,
+            user,
+            call,
+            outcome,
+        }
     }
 }
 
@@ -590,7 +603,7 @@ fn line_of_the_end(ended: &Ended) -> Line<'_> {
     Line {
         client: &ended.client,
         user: Some(&ended.user),
-        call: "endSession",
-        outcome: ended.why,
+        call: ended.call,
+        outcome: ended.outcome,
     }
 }

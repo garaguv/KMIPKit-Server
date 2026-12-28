@@ -77,10 +77,13 @@ the page gets into the program. What the API gives is in decisions 0101 and 0103
 13. **Its connections are counted apart**, 64 at most. Whoever fills one door does not close the other,
     and it is when the clients cannot get in that somebody has to look. The rest of the limits are those
     of `limits`.
-14. **The audit trail has who signs in, who signs out and which session was ended by the server.** The first two are
-    written before they are answered, and refused if they cannot be: with PostgreSQL down nobody signs in,
-    and it costs no try. Asking for the session has no line, or a page that is left open would fill a
-    chain that only grows. **A request that came from elsewhere** (403, point 9) **has one, once a minute**: how many there
+14. **The audit trail has who signs in, who signs out and which session was ended by the server.** To sign in is
+    written before it is answered, and refused if it cannot be: with PostgreSQL down nobody signs in,
+    and it costs no try. **The end of a session waits for nothing**, whoever ends it: it only takes away, and to
+    refuse it would keep open what somebody wants closed. Its line is written after, when PostgreSQL takes it, and
+    the log has it at once. That holds for a file that is read again too: a change waits until its lines are
+    written ([decision 0062](0062-the-identity-of-the-clients.md), point 14), and the sessions it would end do not.
+    Asking for the session has no line, or a page that is left open would fill a chain that only grows. **A request that came from elsewhere** (403, point 9) **has one, once a minute**: how many there
     are is decided by a page of somebody else, and each line stays for ever. The log says it as often, and the
     metrics count all.
 

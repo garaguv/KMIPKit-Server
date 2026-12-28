@@ -469,24 +469,21 @@ impl Console {
 /// Signs out, if somebody signed in. There is no session afterwards, whatever the
 /// browser had.
 fn sign_out(visit: &Visit<'_>, request: &HttpRequest) -> Told {
-    let ended = match token(request) {
+    match token(request) {
         Ok(Some(token)) => visit.sign_out(token),
-        Ok(None) => Ok(()),
+        Ok(None) => {}
         Err(refused) => return refused,
-    };
-    match ended {
-        Ok(()) => Told {
-            status: 204,
-            code: SUCCESS,
-            headers: vec![("Cache-Control", "no-store".into())],
-            body: Cow::Borrowed(&[]),
-        }
-        .and("Set-Cookie", cookie("") + "; Max-Age=0"),
-        Err(why) => not_done(&why),
     }
+    Told {
+        status: 204,
+        code: SUCCESS,
+        headers: vec![("Cache-Control", "no-store".into())],
+        body: Cow::Borrowed(&[]),
+    }
+    .and("Set-Cookie", cookie("") + "; Max-Age=0")
 }
 
-/// Why somebody was not let in or out, when it is not for what they sent.
+/// Why somebody was not let in, when it is not for what they sent.
 fn not_done(why: &NotIn) -> Told {
     match why {
         NotIn::Away(why) => {

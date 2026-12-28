@@ -4562,6 +4562,20 @@ mod console {
             &less.replace("    console: change\n", ""),
             0o600,
         );
+        // With no audit trail to write it in the file is not taken: the
+        // connection stays, and nobody is signed in on it.
+        let mut sql = catalogue.client();
+        sql.batch_execute("ALTER TABLE audit RENAME TO away")
+            .unwrap();
+        let line = read_again(&server, &mut said, &mut log);
+        assert!(
+            line.contains("cannot be written in the audit trail"),
+            "{line}"
+        );
+        let (head, _) = ask(&mut connection, ("GET", SESSION), &cookie, "").unwrap();
+        assert!(head.starts_with("HTTP/1.1 401 "), "{head}");
+        sql.batch_execute("ALTER TABLE away RENAME TO audit")
+            .unwrap();
         read_again(&server, &mut said, &mut log);
         let out = "out: client \"lab\" has the console, to change";
         assert!(log.contains(out), "{log}");

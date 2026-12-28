@@ -289,7 +289,14 @@ impl Lab {
 
     /// The file is read again, and says this.
     fn reads_again(&self, written: &Written<'_>) -> usize {
-        let clients = clients(
+        self.door.replace(
+            self.clients(written),
+            Box::new(WrittenPermissions::default()),
+        )
+    }
+
+    fn clients(&self, written: &Written<'_>) -> Clients {
+        clients(
             &[
                 &self.admin,
                 &self.looks,
@@ -298,9 +305,7 @@ impl Lab {
                 &self.renewed,
             ],
             written,
-        );
-        self.door
-            .replace(clients, Box::new(WrittenPermissions::default()))
+        )
     }
 
     /// A connection with this certificate, or with none.
@@ -1200,6 +1205,7 @@ fn a_session_is_of_the_certificate_that_made_it_until_it_is_signed_out() {
     }
     // The second pair is of the other certificate.
     let both = ["admin ana signIn success", "admin ana signOut success"];
+    becomes(4, "lines", || lab.trail.lines().len() as u64);
     let mut lines = lab.trail.lines();
     lines.sort_unstable();
     assert_eq!(lines, [both[0], both[0], both[1], both[1]]);
@@ -1466,12 +1472,59 @@ fn with_the_catalogue_down_nobody_signs_in_and_who_was_in_stays() {
     assert_eq!(said.code(), "catalogue_unavailable");
     assert!(said.header("Set-Cookie").is_none());
     assert_eq!(lab.door.console().unwrap().1, 1);
-    // Nor out: the session goes on, and says so.
-    assert_eq!(browser.signs_out().code(), "catalogue_unavailable");
-    assert_eq!(browser.session().status, 200);
-    lab.trail.away.store(false, Ordering::SeqCst);
-    assert_eq!(other.signs_in("ana", PASSWORD).status, 200);
+    // But who is in gets out: to end a session gives nobody anything. The trail
+    // is told when it is back.
+    let (cookie, lines) = (browser.cookie.clone(), lab.trail.lines());
     assert_eq!(browser.signs_out().status, 204);
+    browser.cookie = cookie;
+    assert_eq!(browser.session().code(), "not_signed_in");
+    assert_eq!(lab.door.console().unwrap().1, 0);
+    assert_eq!(lab.trail.lines(), lines);
+    lab.trail.away.store(false, Ordering::SeqCst);
+    lab.trail.waits_for("admin ana signOut success");
+    assert_eq!(other.signs_in("ana", PASSWORD).status, 200);
+}
+
+/// What the file takes from the console is gone though its change cannot be
+/// written yet, and so is not taken. The rest goes on.
+#[test]
+fn a_change_that_waits_for_the_catalogue_ends_the_sessions_it_would_end() {
+    for (written, why) in [
+        (
+            Written {
+                password: "another password",
+                ..WRITTEN
+            },
+            "user_changed",
+        ),
+        (
+            Written {
+                admin: None,
+                ..WRITTEN
+            },
+            "client_changed",
+        ),
+        (
+            Written {
+                denied: true,
+                ..WRITTEN
+            },
+            "client_changed",
+        ),
+    ] {
+        let lab = Lab::start();
+        let mut browser = lab.signed_in(&lab.admin);
+        let mut looks = lab.signed_in(&lab.looks);
+        lab.trail.away.store(true, Ordering::SeqCst);
+        lab.door.end_sessions_over_with(&lab.clients(&written));
+        assert_eq!(browser.session().code(), "not_signed_in", "{why}");
+        assert_eq!(looks.session().status, 200);
+        // Nobody signs in until the trail is back, and by then it is told.
+        let said = browser.signs_in("ana", PASSWORD);
+        assert_eq!(said.code(), "catalogue_unavailable");
+        lab.trail.away.store(false, Ordering::SeqCst);
+        lab.trail.waits_for(&format!("admin ana endSession {why}"));
+    }
 }
 
 #[test]
