@@ -3,6 +3,7 @@ import { Link as RouterLink } from "react-router";
 
 import { type ConsolePath, isConsolePath } from "#lib/path";
 
+import { InsideLinkContext } from "../insideLink";
 import styles from "./Link.module.css";
 
 export interface LinkProps {
@@ -16,7 +17,7 @@ export function Link({ to, children }: LinkProps) {
   if (!isConsolePath(to)) return <span>{children}</span>;
   return (
     <RouterLink to={to} className={styles.link}>
-      {children}
+      <InsideLinkContext value>{children}</InsideLinkContext>
     </RouterLink>
   );
 }

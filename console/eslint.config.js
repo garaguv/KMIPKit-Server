@@ -65,8 +65,9 @@ export default defineConfig(
       "react/no-danger": ["error", { customComponentNames: ["*"] }],
       "react/no-array-index-key": "error",
       "react-hooks/exhaustive-deps": "error",
-      // What scrolls has to be reached by keyboard: a region with a name (src/ui/Table).
-      "jsx-a11y/no-noninteractive-tabindex": ["error", { tags: [], roles: ["region"] }],
+      // What scrolls has to be reached by keyboard: a region with a name (src/ui/Table). And after a tab one goes to
+      // what it shows.
+      "jsx-a11y/no-noninteractive-tabindex": ["error", { tags: [], roles: ["region", "tabpanel"] }],
     },
   },
   folders,

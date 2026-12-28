@@ -1,0 +1,43 @@
+.identifier {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-tiny);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  /* What is only for a screen reader stays inside. */
+  position: relative;
+  vertical-align: middle;
+}
+
+/* A column of a table is as wide as what it has: here it has to be told when to cut. */
+td .identifier,
+th .identifier {
+  max-inline-size: var(--size-column);
+}
+
+/* The link, when there is one, is cut as what it has inside. */
+.identifier > * {
+  min-inline-size: 0;
+}
+
+.identifier > button {
+  flex: none;
+}
+
+.text {
+  display: flex;
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  min-inline-size: 0;
+  white-space: pre;
+}
+
+.start {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.end {
+  flex: none;
+}

@@ -1,0 +1,28 @@
+import type { GalleryEntry } from "../gallery";
+import { Link } from "../Link/Link";
+import { StatList } from "./StatList";
+
+export const gallery: GalleryEntry = {
+  component: "StatList",
+  about:
+    "The few numbers for which one opens a screen. If there are more than six, they are not a few: a Table or a KeyValueList.",
+  samples: [
+    {
+      title: "With a hint, with a state, and with a link to what is counted",
+      show: () => (
+        <StatList
+          items={[
+            { label: "Objects", value: "1,200" },
+            { label: "Calls to the backend", value: "1", hint: "of 64 at once" },
+            {
+              label: "Keys that are gone",
+              value: <Link to="/objects?key_gone=true">1</Link>,
+              tone: "warning",
+            },
+            { label: "Audit lines that wait", value: "0", tone: "success" },
+          ]}
+        />
+      ),
+    },
+  ],
+};

@@ -14,9 +14,14 @@ test.each([
   ["Button", "button"],
   ["Code", "inline"],
   ["IconButton", "button"],
+  ["Identifier", "identifier"],
   ["Link", "link"],
+  ["Menu", "around"],
+  ["Moment", "moment"],
+  ["Secret", "secret"],
   ["Spinner", "spinner"],
   ["StatusBadge", "badge"],
+  ["Tooltip", "around"],
 ])("%s is not stretched by what it is in", (component, name) => {
   const sheet = sheets[`./${component}/${component}.module.css`] ?? "";
   const rules = Array.from(sheet.matchAll(/([^{}]+)\{([^}]*)\}/g))
