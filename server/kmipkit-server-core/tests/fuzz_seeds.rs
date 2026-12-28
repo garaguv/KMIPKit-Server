@@ -182,6 +182,25 @@ fn files() {
         corpus.add(example.split("```").next().unwrap().as_bytes());
     }
 
+    // The complete one with the web console, which is a comment in it.
+    let whole = page.split("```yaml\n").nth(1).unwrap();
+    let whole = whole.split("```").next().unwrap();
+    let open = whole
+        .replace("\n# console:\n", "\nconsole:\n")
+        .replace("\n#   ", "\n  ")
+        .replace(
+            "    kmip_users:\n",
+            "    console: change\n    kmip_users:\n",
+        );
+    for line in [
+        "\nconsole:\n  address: ",
+        "\n  allow_changes: ",
+        "    console: change\n",
+    ] {
+        assert!(open.contains(line), "{line:?}: {open}");
+    }
+    corpus.add(open.as_bytes());
+
     // `<1` and `>1` are the two halves of the first line that was sent.
     let mut corpus = Corpus::of("audit_lines");
     for lines in [
