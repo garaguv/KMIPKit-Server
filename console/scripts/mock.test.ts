@@ -66,6 +66,17 @@ test("it starts with nobody signed in, and signing out goes back there", () => {
   expect(server("GET", "/api/v1/session").status).toBe(401);
 });
 
+test("who may only look is refused what changes something, and KMIP", () => {
+  const server = mockServer(contract);
+  server("POST", "/api/v1/session", { user: "look", password: "x" });
+  expect(server("GET", "/api/v1/objects").status).toBe(200);
+  expect(server("POST", "/api/v1/comparison/run", {})).toMatchObject({
+    status: 403,
+    body: { code: "not_allowed" },
+  });
+  expect(server("GET", "/api/v1/kmip")).toMatchObject({ body: { code: "kmip_off" } });
+});
+
 test("three users do not get in, each for a reason", () => {
   const server = mockServer(contract);
   const signIn = (user: string) => server("POST", "/api/v1/session", { user });

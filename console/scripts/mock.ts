@@ -28,6 +28,7 @@ import {
   readContract,
   type Schema,
 } from "./contract.ts";
+import { refuserOf } from "./requests.ts";
 
 type Schemas = components["schemas"];
 type Task = Schemas["Status"]["under_way"][number];
@@ -59,10 +60,19 @@ const refusedUsers: Readonly<Record<string, string>> = {
 };
 
 /** What the mock says of itself, in the place of what the example of a problem says. */
-const said = (detail: string) => ({ detail: detail as Schemas["Sentence"], errors: [] });
+const mine = (detail: string) => ({ detail: detail as Schemas["Sentence"], errors: [] });
 
 const read = (name: string): unknown =>
   JSON.parse(readFileSync(join(api, "examples", name), "utf8"));
+
+function problem(code: string, other: Partial<Schemas["Problem"]> = {}): Answer {
+  const body = read(`problems/${code}.json`) as Schemas["Problem"];
+  return {
+    status: body.status,
+    body: { ...body, ...other },
+    ...(code === "too_many_attempts" && { retryAfter: 30 }),
+  };
+}
 
 /** An answer with nothing in it that its schema lets be missing: no item, `null`, and what nobody asked for yet. */
 export function least(contract: Contract, schema: Schema, value: unknown): unknown {
@@ -122,19 +132,12 @@ export function mockServer(contract = readContract()) {
     ),
   ]);
   let user: string | undefined;
+  const whole = read("v1/session.GET.json") as Schemas["Session"];
+  const may = (): Schemas["Session"]["may"] => (user === "look" ? ["look"] : whole.may);
   const metrics = movingMetrics();
   /** What is under way, and when it ends. */
   const ends = new Map<Task, number>();
   const isUnderWay = (task: Task) => (ends.get(task) ?? 0) > Date.now();
-
-  function problem(code: string, mine: Partial<Schemas["Problem"]> = {}): Answer {
-    const body = read(`problems/${code}.json`) as Schemas["Problem"];
-    return {
-      status: body.status,
-      body: { ...body, ...mine },
-      ...(code === "too_many_attempts" && { retryAfter: 30 }),
-    };
-  }
 
   /** What the address of the screen says of a call: of that one first, and of all if not. */
   function stateOf(id: string, screen: string | undefined) {
@@ -161,9 +164,7 @@ export function mockServer(contract = readContract()) {
       user = asked;
     }
     if (user === undefined) return problem("not_signed_in");
-    const whole = read("v1/session.GET.json") as Schemas["Session"];
-    const may: Schemas["Session"]["may"] = user === "look" ? ["look"] : whole.may;
-    return { status: 200, body: { ...whole, user: { name: user }, may } };
+    return { status: 200, body: { ...whole, user: { name: user }, may: may() } };
   }
 
   /** An example with what is not always the same. */
@@ -191,7 +192,10 @@ export function mockServer(contract = readContract()) {
     if (user === undefined) return problem("not_signed_in");
     const call = calls.find((it) => it.method === method && it.fits.test(path));
     if (call === undefined)
-      return problem("not_found", said(`The contract has no call ${method} ${path}.`));
+      return problem("not_found", mine(`The contract has no call ${method} ${path}.`));
+
+    const needed = call.call["x-permission"] as Schemas["Session"]["may"][number];
+    if (!may().includes(needed)) return problem(needed === "kmip" ? "kmip_off" : "not_allowed");
 
     const state = stateOf(call.id, screen) ?? "";
     if (codes.has(state)) return problem(state);
@@ -200,7 +204,7 @@ export function mockServer(contract = readContract()) {
     if (!["", "none", "slow"].includes(state) && refusal === undefined)
       return problem(
         "bad_request",
-        said(
+        mine(
           `The mock has no state ${state}: none, slow, a code of the contract, or one of them for a call, as listObjects:none.`,
         ),
       );
@@ -216,7 +220,7 @@ export function mockServer(contract = readContract()) {
       const name = typeof operation === "string" ? operation : "";
       const own = refusal ?? kmipAnswers.get(name);
       if (own === undefined)
-        return problem("bad_request", said(`The mock has no answer of KMIP to ${name}.`));
+        return problem("bad_request", mine(`The mock has no answer of KMIP to ${name}.`));
       file = own;
     }
     const answer = ofNow(call.id, read(file), body);
@@ -233,23 +237,27 @@ export function mockServer(contract = readContract()) {
 }
 
 async function answer(
-  server: ReturnType<typeof mockServer>,
+  {
+    server,
+    refuse,
+  }: { server: ReturnType<typeof mockServer>; refuse: ReturnType<typeof refuserOf> },
   request: IncomingMessage,
   response: ServerResponse,
 ) {
   const parts: Buffer[] = [];
   for await (const part of request) parts.push(part as Buffer);
   const text = Buffer.concat(parts).toString("utf8");
-  const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  const { method = "GET", url: target = "/", headers } = request;
+  const refusal = refuse({ method, target, headers, text });
   const said: Answer =
-    request.headers["x-kmipkit-console"] === "1"
+    refusal === undefined
       ? server(
-          request.method ?? "GET",
-          path,
+          method,
+          target.split("?")[0] ?? "",
           text === "" ? undefined : JSON.parse(text),
-          request.headers.referer,
+          headers.referer,
         )
-      : { status: 403, body: read("problems/not_from_the_console.json") };
+      : problem(refusal.code, mine(refusal.detail));
   if (said.after !== undefined) await setTimeout(said.after * 1000);
   response.statusCode = said.status;
   response.setHeader("Cache-Control", "no-store");
@@ -267,13 +275,14 @@ async function answer(
 
 export function mock(): Plugin {
   const middleware = () => {
-    const server = mockServer();
+    const contract = readContract();
+    const both = { server: mockServer(contract), refuse: refuserOf(contract) };
     return (
       request: IncomingMessage,
       response: ServerResponse,
       next: (error?: unknown) => void,
     ) => {
-      if (request.url?.startsWith("/api/") === true) answer(server, request, response).catch(next);
+      if (request.url?.startsWith("/api/") === true) answer(both, request, response).catch(next);
       else next();
     };
   };

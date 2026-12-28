@@ -8,6 +8,7 @@ here**: a change of the API begins in this folder. The reasons are in
 | File | What it is |
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | The contract, in OpenAPI 3.1. Its head has what holds for every call: errors, pages, times, secrets |
+| [`headers.json`](headers.json) | The headers that the page puts in a request, for each method. A test of the page fails if it sends another, and the tests of the server send these |
 | `examples/v1/` | The answer of each call that goes well, at the path of the call |
 | `examples/problems/` | An error for each `code` |
 | `examples/kmip/` | The other answers of `sendKmip`: one for each operation, by its name, and three that refuse one |
@@ -41,6 +42,12 @@ them from here too.
 - The status is that of the contract.
 - `POST /api/v1/kmip` is answered `kmip/<Operation>.json`, by the operation of the message. That of a *Create* is
   `v1/kmip.POST.json`.
+- **It refuses what the server refuses for how it is asked**, with its code ([`scripts/requests.ts`](../scripts/requests.ts)):
+  a header of the contract that is missing or another, a parameter that is not one, that comes twice or that cannot be, a
+  body that does not fit its schema, one that is too large, a method that a path has not, and what the user `look` may
+  not do. A test sends what the page sends for each call through it.
+- It does not look at the certificate nor at the cookie: who has signed in is the same for every browser. It gives no
+  `Allow` with `method_not_allowed`. Nor does it know a cursor, or a `version` of the configuration, that it did not give.
 - What takes long is under way for 20 seconds since it is asked for, and the status says so.
 - **It keeps in memory whether somebody has signed in, and starts with nobody.** Until then every call is
   `problems/not_signed_in.json`. `POST /api/v1/session` with any user and password signs in, but for three
