@@ -15,10 +15,22 @@
   .long > .actions {
     background: var(--color-page);
     border-block-end: var(--line) solid var(--color-line);
+    container-type: scroll-state;
     inset-block-start: var(--size-bar);
     padding: var(--space-small) 0;
     position: sticky;
     z-index: var(--layer-bar);
+  }
+
+  /* A line that is seen while what is inside goes under them. A browser without scroll-state() has the soft one alone. */
+  @container scroll-state(stuck: top) {
+    .long > .actions::after {
+      background: var(--color-line-control);
+      block-size: var(--line);
+      content: "";
+      inset: auto 0 calc(-1 * var(--line));
+      position: absolute;
+    }
   }
 
   /* What the keyboard goes to is not left under them. */

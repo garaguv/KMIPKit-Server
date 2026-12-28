@@ -913,6 +913,8 @@ released yet.
   - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
     said as it is written, and what the server refuses is put at the place it is about. The password of a user
     is hashed in the browser, and only its hash leaves it.
+  - What KMIP answers, or why something was not done, comes into view when it arrives, and a link to a setting
+    leaves it in the middle of the window.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
