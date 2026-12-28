@@ -669,8 +669,10 @@ fn console() -> Setting {
                    does not count."),
         seconds("session_longest_seconds", "How long a session lasts at most.", 28_800, DAY),
         count("sessions_per_user", "Sessions of one user that are open at once.", 4, 100)
-            .more("One more ends the one that has been idle for longest."),
+            .more("Less than `console.max_sessions`. One more ends the one that has been idle for \
+                   longest."),
         count("max_sessions", "Sessions that are open at once, of everybody.", 64, 10_000)
+            .minimum(2)
             .more("One more ends the one that has been idle for longest."),
         flag("allow_changes", "Whether the console may change things, and not only look.", false)
             .more("Only for the clients whose `console` is `change`.")

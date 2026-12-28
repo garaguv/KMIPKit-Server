@@ -516,7 +516,15 @@ fn console(file: &mut Section) -> Result<Option<(console::Settings, bool)>, Stri
         settings.sessions_per_user = most as usize;
     }
     if let Some(most) = section.number("max_sessions", 10_000)? {
+        if most < 2 {
+            return Err(section.wrong("max_sessions", "must be 2 at least"));
+        }
         settings.max_sessions = most as usize;
+    }
+    // One user would end the sessions of everybody else by signing in.
+    if settings.sessions_per_user >= settings.max_sessions {
+        let why = "must be less than max_sessions, or one user would have the place of everybody";
+        return Err(section.wrong("sessions_per_user", why));
     }
     let changes = section.flag("allow_changes")?.unwrap_or(false);
     section.end()?;

@@ -1180,8 +1180,8 @@ refuses. Only a program that was built with it takes the block: any other refuse
 | `address` | none | The address and port, which no other door of the server has. Its TLS, its certificate and its authorities are those of [`listen`](#listen-where-and-as-whom) |
 | `session_idle_seconds` | 900 | How long a session lasts with no request. 86400 at most, and no more than the next |
 | `session_longest_seconds` | 28800 | How long it lasts in any case. 86400 at most |
-| `sessions_per_user` | 4 | Sessions of one user at once. One more ends the one that was used the longest ago. 100 at most |
-| `max_sessions` | 64 | The same, of all the users. 10000 at most |
+| `sessions_per_user` | 4 | Sessions of one user at once. One more ends the one that was used the longest ago. 100 at most, and less than the next |
+| `max_sessions` | 64 | The same, of all the users. From 2 to 10000 |
 | `allow_changes` | `false` | Whether a client with `console: change` may change things in it. There is nothing to change yet |
 
 Who may sign in is in [`clients`](#clients-who-gets-in-and-what-each-may-do). It has 64 connections of its own, which

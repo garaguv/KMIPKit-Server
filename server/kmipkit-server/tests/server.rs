@@ -4641,6 +4641,18 @@ mod console {
                 "console.sessions_per_user: must be",
             ),
             ("  max_sessions: 0\n", "console.max_sessions: must be"),
+            (
+                "  max_sessions: 1\n",
+                "console.max_sessions: must be 2 at least",
+            ),
+            (
+                "  max_sessions: 4\n",
+                "console.sessions_per_user: must be less than max_sessions",
+            ),
+            (
+                "  sessions_per_user: 64\n",
+                "console.sessions_per_user: must be less than max_sessions",
+            ),
         ] {
             folder.refused(&format!("{valid}{more}"), why);
         }

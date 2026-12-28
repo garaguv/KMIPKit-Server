@@ -278,6 +278,9 @@ fn with_what_it_takes(file: &Value, setting: &Setting, place: &str, value: Value
         "console.session_longest_seconds" => {
             with(&file, "console.session_idle_seconds", Some(1.into()))
         }
+        // One user has not the place of everybody.
+        "console.sessions_per_user" => with(&file, "console.max_sessions", Some(10_000.into())),
+        "console.max_sessions" => with(&file, "console.sessions_per_user", Some(1.into())),
         _ => file,
     }
 }
