@@ -11,7 +11,7 @@ export const es: typeof en = {
     "Se arregla fuera de la consola: PostgreSQL, o la red hasta él. Mientras no responda nadie puede iniciar sesión, y solo se pueden ver esta pantalla, el backend y las métricas.",
   description: "Si el servidor puede atender peticiones, y qué conviene mirar.",
   health: {
-    asked: "Así estaba",
+    asked: "Última consulta",
     backend: "El backend",
     comparison: "La última comparación",
     found: ({ objects: all, gone, back, different, unknown }) =>

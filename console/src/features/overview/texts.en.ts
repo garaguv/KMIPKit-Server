@@ -16,7 +16,7 @@ export const en = {
     "It is mended outside of the console: PostgreSQL, or the network to it. Until it answers nobody can sign in, and only this screen, the backend and the metrics can be seen.",
   description: "Whether the server can serve, and what needs a look.",
   health: {
-    asked: "As it was",
+    asked: "Last asked",
     backend: "The backend",
     comparison: "The last comparison",
     found: ({ objects, gone, back, different, unknown }: Found) =>

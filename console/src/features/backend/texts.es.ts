@@ -25,7 +25,7 @@ export const es: typeof en = {
     labels: "Etiquetas",
     largest: "El mensaje más grande",
     listing: "Enumeración",
-    none: "Ninguno",
+    none: "No hay",
     protection: "Protección",
     protectionMeans:
       "Cómo están protegidas las claves, tal como lo dice la Protection Storage Mask de KMIP.",
