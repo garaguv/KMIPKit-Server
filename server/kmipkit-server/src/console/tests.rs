@@ -81,6 +81,8 @@ struct Trail {
     away: AtomicBool,
     /// It goes away after it has been asked once more.
     goes_away: AtomicBool,
+    /// How many times it was asked while it was away.
+    in_vain: AtomicUsize,
     makes_users: AtomicBool,
 }
 
@@ -129,6 +131,7 @@ impl Operations for Kept {
 
     fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {
         if self.0.away.load(Ordering::SeqCst) {
+            self.0.in_vain.fetch_add(1, Ordering::SeqCst);
             return Err("away".to_owned());
         }
         let goes = self.0.goes_away.swap(false, Ordering::SeqCst);
@@ -1274,6 +1277,22 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
     assert_eq!(said.code(), "not_signed_in");
     lab.trail.waits_for("admin ana endSession lasted_too_long");
+}
+
+/// Its line is written when the catalogue is back. Meanwhile the log is for who
+/// has to mend it: each try that fails is an error there.
+#[test]
+fn a_session_that_ends_with_the_catalogue_down_waits_for_its_line() {
+    let second = Duration::from_secs(1);
+    let lab = Lab::with(|_| {}, |sessions| sessions.session_idle = second);
+    let mut browser = lab.signed_in(&lab.admin);
+    lab.trail.away.store(true, Ordering::SeqCst);
+    std::thread::sleep(3 * second);
+    // It is over all the same.
+    assert_eq!(browser.session().code(), "not_signed_in");
+    assert_eq!(lab.trail.in_vain.load(Ordering::SeqCst), 1);
+    lab.trail.away.store(false, Ordering::SeqCst);
+    lab.trail.waits_for("admin ana endSession idle_too_long");
 }
 
 #[test]

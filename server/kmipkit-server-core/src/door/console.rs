@@ -48,6 +48,10 @@ const MOST_CONNECTIONS: usize = 64;
 /// another.
 const MOST_REQUESTS: usize = 1000;
 
+/// How long the lines of the audit trail that could not be written wait for the
+/// next try: each one that fails is an error in the log.
+const AGAIN: Duration = Duration::from_secs(5);
+
 /// What a request of the console is answered.
 pub struct Answer {
     /// The status of HTTP.
@@ -151,6 +155,7 @@ impl Console {
     pub(super) fn tend(&self, shared: &Shared, stop: &AtomicBool) {
         let mut ended = Vec::new();
         let mut looked: Option<Arc<Known>> = None;
+        let mut next = Instant::now();
         loop {
             let stopping = stop.load(Ordering::SeqCst);
             let known = Arc::clone(&locked(&shared.inside).known);
@@ -168,11 +173,12 @@ impl Console {
                 over.or_else(|| stopping.then_some("server_stopped"))
             }));
             looked = Some(known);
-            if !ended.is_empty() {
+            if !ended.is_empty() && (now >= next || stopping) {
                 let lines: Vec<_> = ended.iter().map(line_of_the_end).collect();
-                // The log of the catalogue has why not: they are tried again.
-                if shared.responder.operations.audit_console(&lines).is_ok() {
-                    ended.clear();
+                match shared.responder.operations.audit_console(&lines) {
+                    Ok(()) => ended.clear(),
+                    // It said why in the log.
+                    Err(_) => next = Instant::now() + AGAIN,
                 }
             }
             if stopping {
