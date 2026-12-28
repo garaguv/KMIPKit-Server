@@ -1,0 +1,67 @@
+/** What a key is used for on a small text, or what is asked of the server with none, and what each asks for. */
+interface Use {
+  /** What the key has to be, and what it has to let be done with it. Without it, there is no key. */
+  key?: { types: readonly string[]; usage: string };
+  /** The bytes that it needs, by their tag. */
+  asks: readonly string[];
+  /** Those that it may have. */
+  may: readonly string[];
+  /** What may be said of how, of the *Cryptographic Parameters*. What nobody says is what the key has written. */
+  parameters: readonly string[];
+}
+
+const toEncrypt = [
+  "BlockCipherMode",
+  "PaddingMethod",
+  "HashingAlgorithm",
+  "MaskGeneratorHashingAlgorithm",
+];
+const toSign = ["DigitalSignatureAlgorithm", "HashingAlgorithm", "PaddingMethod"];
+
+export const uses = {
+  Encrypt: {
+    key: { types: ["SymmetricKey", "PublicKey"], usage: "Encrypt" },
+    asks: ["Data"],
+    may: ["AuthenticatedEncryptionAdditionalData"],
+    parameters: toEncrypt,
+  },
+  Decrypt: {
+    key: { types: ["SymmetricKey", "PrivateKey"], usage: "Decrypt" },
+    asks: ["Data"],
+    may: ["IVCounterNonce", "AuthenticatedEncryptionTag", "AuthenticatedEncryptionAdditionalData"],
+    parameters: toEncrypt,
+  },
+  Sign: {
+    key: { types: ["PrivateKey"], usage: "Sign" },
+    asks: ["Data"],
+    may: [],
+    parameters: toSign,
+  },
+  SignatureVerify: {
+    key: { types: ["PublicKey"], usage: "Verify" },
+    asks: ["Data", "SignatureData"],
+    may: [],
+    parameters: toSign,
+  },
+  MAC: {
+    key: { types: ["SymmetricKey"], usage: "MACGenerate" },
+    asks: ["Data"],
+    may: [],
+    parameters: ["CryptographicAlgorithm"],
+  },
+  MACVerify: {
+    key: { types: ["SymmetricKey"], usage: "MACVerify" },
+    asks: ["Data", "MACData"],
+    may: [],
+    parameters: ["CryptographicAlgorithm"],
+  },
+  Hash: { asks: ["Data"], may: [], parameters: ["HashingAlgorithm"] },
+  RNGRetrieve: { asks: ["DataLength"], may: [], parameters: [] },
+} as const satisfies Record<string, Use>;
+
+export type UseName = keyof typeof uses;
+/** The operations that have a form for a small text. */
+export const small = Object.keys(uses) as UseName[];
+
+/** The same with the types that a screen reads: whichever it is. */
+export const asksOf = (name: UseName): Use => uses[name];

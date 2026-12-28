@@ -18,7 +18,10 @@ interface SettingNames {
 export interface Names {
   /** How the backend is, by its `state`. */
   backend: Readonly<Record<string, string>>;
-  /** By the `code` of a problem, and the three of the console: `timeout`, `unexpected_answer`, `unreachable`. */
+  /**
+   * By the `code` of a problem, and the three of the console: `timeout`, `unexpected_answer`, `unreachable`. And by
+   * the *Result Reason* of what KMIP refuses, as its JSON writes it: `PermissionDenied`.
+   */
   error: Readonly<Record<string, string>>;
   /** What a metric counts, by its `name`. */
   metric: Readonly<Record<string, string>>;

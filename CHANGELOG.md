@@ -916,6 +916,12 @@ released yet.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- **KMIP from the console** (decision 0103), if the server lets it: a form for what is done every day, in the words of
+  whoever operates the server and with the name of KMIP beside each thing. A symmetric key or a pair is made with what
+  is recommended; a certificate, a key or a secret that there is already is registered, from its PEM or its bytes;
+  objects are found; and a key is used on a small text, to see that it works. **Every other operation has its form
+  too**, made from what the server describes, in each version of KMIP that it describes. What is asked is asked as the
+  client that is signed in, and nothing of it is kept. What may be a secret in an answer goes to a file, and is never shown.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes

@@ -186,14 +186,21 @@ A form is made from what the server describes, and each kind of thing has its co
 | `Integer` of a mask                           | `MaskInput`                                                                                    |
 | `Integer`, `LongInteger`                      | `NumberInput`                                                                                  |
 | `Interval`                                    | `NumberInput` with the kind `duration`                                                         |
-| `Boolean`                                     | `Checkbox`, or `Select` when it may be left out                                                |
+| `Boolean`                                     | `Select`, because nobody said "no" by leaving it alone                                         |
 | `TextString`, `Identifier` and the references | `TextInput`, or `TextArea` for a long text; with the type `password` if it is `secret`         |
 | `ByteString`                                  | `BytesInput`, with `secret` if it is                                                           |
 | `BigInteger`                                  | `BytesInput` with the form `hexadecimal`: in the JSON it has `0x` before                       |
 | `DateTime`                                    | `DateTimeInput`                                                                                |
-| `Structure`                                   | `Section` or `Disclosure` with its fields, and `BlockList` if it is repeated                   |
+| `Structure`                                   | `Disclosure` with its fields, and `BlockList` if it is repeated                                |
+| Any other that is repeated                    | `CheckboxGroup` for an `Enumeration`, and `ItemList` for the rest                              |
+| One that may be of several types              | A `Select` for the type, and the control of that one                                           |
 | `@attributes`                                 | `ItemList`, whose `choices` are the attributes that are left and whose `title` is that of each |
-| `@object`                                     | `PemInput` for a certificate or a key in PEM, and `BytesInput` for the rest                    |
+| `@attribute`                                  | `Select` for which one, and the control of that one                                            |
+| `@object`                                     | Its fields, and over them a `PemInput` for a certificate or a key of a pair, which fills them  |
+
+**`KmipFields` is that second table**: it is given the description, some fields of it (those of a request, or of one
+structure) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
+its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
   out one that is written, `actions` puts a small button beside its label.
@@ -283,6 +290,8 @@ Look in the gallery first. A variant more in a component that exists is better t
    render(<NodesScreen />);
    ```
 
+   One that reads a name in its address is given both: `render(<Screen />, { at: "/nodes/7", route: "/nodes/:id" })`.
+
 Besides:
 
 - **A list that comes in pages** has a `ListFoot` under it: how many are shown, and the way to see more. A page
@@ -296,6 +305,9 @@ Besides:
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
+- **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
+  with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
+  meanwhile and says why it failed, and what the file has is never in a state.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,
   `` `/objects/${encodeURIComponent(id)}` ``, and shows as a text what is not one.

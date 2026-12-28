@@ -6,6 +6,16 @@ import { ClientsScreen } from "#features/clients";
 import { ComparisonScreen } from "#features/comparison";
 import { ConfigurationScreen } from "#features/configuration";
 import { JournalScreen } from "#features/journal";
+import {
+  CreateKeyScreen,
+  CreatePairScreen,
+  FindScreen,
+  KmipScreen,
+  OperationScreen,
+  OperationsScreen,
+  RegisterScreen,
+  UseScreen,
+} from "#features/kmip";
 import { MetricsScreen } from "#features/metrics";
 import { NodesScreen } from "#features/nodes";
 import { ObjectsScreen } from "#features/objects";
@@ -26,6 +36,21 @@ export interface ScreenEntry extends Omit<NavItem, "label"> {
 export const screens: ScreenEntry[] = [
   { name: "overview", icon: "overview", to: "/", screen: OverviewScreen },
   { name: "objects", icon: "objects", to: "/objects", screen: ObjectsScreen },
+  {
+    name: "kmip",
+    icon: "kmip",
+    to: "/kmip",
+    screen: KmipScreen,
+    inner: [
+      { path: "/kmip/create", screen: CreateKeyScreen },
+      { path: "/kmip/create-pair", screen: CreatePairScreen },
+      { path: "/kmip/register", screen: RegisterScreen },
+      { path: "/kmip/find", screen: FindScreen },
+      { path: "/kmip/use/:operation", screen: UseScreen },
+      { path: "/kmip/operations", screen: OperationsScreen },
+      { path: "/kmip/operations/:operation", screen: OperationScreen },
+    ],
+  },
   { name: "clients", icon: "clients", to: "/clients", screen: ClientsScreen },
   { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
   { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
