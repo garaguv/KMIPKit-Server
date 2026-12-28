@@ -52,7 +52,7 @@ info:
     **`signOut` is not refused**: it only takes away. It answers with the catalogue down too, and its line is
     written after, when it can be.
 
-    **A 403 `not_from_the_console` leaves one a minute at most**, however many there are: a page of
+    **A 403 `not_from_the_console` leaves one a minute at most** for each client and call, however many there are: a page of
     somebody else decides how many, and each line stays for ever. The metrics count all of them. It has no
     user, and its operation is `console: (unknown)` if what was asked is no call.
 

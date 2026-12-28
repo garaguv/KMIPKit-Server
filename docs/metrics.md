@@ -103,7 +103,7 @@ Only while [the console](console.md) is open. Its connections are not in those a
 | `kmipkit_console_connections_limit` | gauge | The most there may be: 64 |
 | `kmipkit_console_connections_refused_total` | counter | Those closed before any request. The `reason` is one of the table above, or `no_console`: the certificate is of a client that has not the console |
 | `kmipkit_console_sessions` | gauge | Users signed in |
-| `kmipkit_console_requests_total` | counter | Requests answered, by `call` (`page` for its files, `getSession`, `signIn`, `signOut`, and `other` for what was refused before it was known) and by `result`: `success` or the `code` of the error |
+| `kmipkit_console_requests_total` | counter | Requests answered, by `call` (`page` for its files, `getSession`, `signIn`, `signOut`, and `other` for a call that is not there and for what is not a request of HTTP) and by `result`: `success` or the `code` of the error |
 | `kmipkit_console_request_duration_seconds` | histogram | How long each took, by `call` |
 
 `result="not_from_the_console"` that grows is a page of another site that asks in the name of somebody who has the console.

@@ -121,7 +121,8 @@ Each line is a JSON object:
     came with, and the log has whose session it is. If nobody changed the certificate of a browser, somebody took that
     cookie. There is one a minute at most for each session;
   - the same calls with `failed: not_from_the_console` and no user: a
-    page of another site asked in the name of the client. There is one a minute at most, however many there were.
+    page of another site asked in the name of the client. There is one a minute at most for each client and call,
+    however many there were.
 - **Each line is sent once or more.** The catalogue keeps up to where they were
   sent; if the server falls before it writes that down, it sends them again.
 - **If the place takes nothing**, the lines wait in the catalogue and the log

@@ -9,6 +9,7 @@
 //! goes through it.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -81,8 +82,8 @@ const CODES: [&str; 12] = [
 /// few bytes of JSON can be many values in the memory.
 const LARGEST_SIGN_IN: usize = 8 * 1024;
 
-/// How often it is said that requests come from elsewhere: a page of somebody
-/// else decides how many there are.
+/// How often it is said that requests of one client for one call come from
+/// elsewhere: a page of somebody else decides how many there are.
 const EVERY: Duration = Duration::from_secs(60);
 
 /// What answers the requests of the console.
@@ -91,8 +92,9 @@ pub struct Console {
     product: Value,
     notices: Vec<&'static str>,
     requests: Arc<Done>,
-    /// When it was last said that one came from elsewhere.
-    said: Mutex<Option<Instant>>,
+    /// When it was last said that one came from elsewhere, by its client and its
+    /// call.
+    said: Mutex<HashMap<(String, &'static str), Instant>>,
 }
 
 /// An answer, and what it is counted as: a code, or that it went well.
@@ -185,6 +187,11 @@ fn is_of_the_api(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/")
 }
 
+/// The path of what is asked for, as it came.
+fn path_of(request: &HttpRequest) -> &str {
+    request.target.split('?').next().unwrap_or_default()
+}
+
 /// The methods what is at this path has.
 fn methods(path: &str) -> &'static str {
     match path {
@@ -204,7 +211,7 @@ fn check(request: &HttpRequest) -> Result<&str, Told> {
     if !target.starts_with('/') || !target.bytes().all(|byte| byte.is_ascii_graphic()) {
         return bad("what is asked for is not a path");
     }
-    let path = target.split('?').next().unwrap_or_default();
+    let path = path_of(request);
     // `OPTIONS` among them: whoever asks whether another site may ask is told
     // nothing.
     if !["GET", "HEAD", "POST", "DELETE"].contains(&request.method.as_str()) {
@@ -244,8 +251,7 @@ fn check(request: &HttpRequest) -> Result<&str, Told> {
 
 /// What the API calls a request, for the audit trail.
 fn call_of(request: &HttpRequest) -> &'static str {
-    let path = request.target.split('?').next().unwrap_or_default();
-    match (request.method.as_str(), path) {
+    match (request.method.as_str(), path_of(request)) {
         ("GET" | "HEAD", SESSION) => "getSession",
         ("POST", SESSION) => "signIn",
         ("DELETE", SESSION) => "signOut",
@@ -329,20 +335,20 @@ impl Console {
         Arc::clone(&self.requests)
     }
 
-    /// The answer to a request, and the call it is counted as.
-    fn told(&self, visit: &Visit<'_>, request: &HttpRequest) -> (&'static str, Told) {
+    /// The answer to a request.
+    fn told(&self, visit: &Visit<'_>, request: &HttpRequest) -> Told {
         let path = match check(request) {
             Ok(path) => path,
             Err(refused) => {
                 if refused.code == "not_from_the_console" {
                     self.say(visit, request);
                 }
-                return ("", refused);
+                return refused;
             }
         };
         match is_of_the_api(path) {
             true => self.api(visit, request, path),
-            false => ("page", self.page(request, path)),
+            false => self.page(request, path),
         }
     }
 
@@ -375,11 +381,11 @@ impl Console {
 
     /// The API. Whoever has not signed in gets no further than its first lines,
     /// whatever it asks for: no call looks at that by itself.
-    fn api(&self, visit: &Visit<'_>, request: &HttpRequest, path: &str) -> (&'static str, Told) {
+    fn api(&self, visit: &Visit<'_>, request: &HttpRequest, path: &str) -> Told {
         // The two that need no session: to begin one, and to have none.
         match (request.method.as_str(), path) {
-            ("POST", SESSION) => return ("signIn", self.sign_in(visit, request)),
-            ("DELETE", SESSION) => return ("signOut", sign_out(visit, request)),
+            ("POST", SESSION) => return self.sign_in(visit, request),
+            ("DELETE", SESSION) => return sign_out(visit, request),
             _ => {}
         }
         // The page asks for the session by itself, now and then: that is not
@@ -387,16 +393,15 @@ impl Console {
         let watches = path == SESSION && only_looks(request);
         let token = match token(request) {
             Ok(token) => token,
-            Err(refused) => return ("", refused),
+            Err(refused) => return refused,
         };
         let signed_in = token.and_then(|token| visit.signed_in(token, call_of(request), !watches));
         let Some(signed_in) = signed_in else {
-            let call = if watches { "getSession" } else { "" };
-            return (call, self.not_signed_in());
+            return self.not_signed_in();
         };
         match (request.method.as_str(), path) {
-            ("GET" | "HEAD", SESSION) => ("getSession", self.session(visit, &signed_in)),
-            _ => ("", Told::problem(404, "not_found", "there is no such call")),
+            ("GET" | "HEAD", SESSION) => self.session(visit, &signed_in),
+            _ => Told::problem(404, "not_found", "there is no such call"),
         }
     }
 
@@ -458,23 +463,27 @@ impl Console {
     }
 
     /// Says in the log and in the audit trail that a request came from elsewhere:
-    /// once a minute. How many there are is decided by a page of somebody else,
-    /// and each line of the trail stays for ever.
+    /// once a minute for each client and call, so that none hides another. How many
+    /// there are is decided by a page of somebody else, and each line of the trail
+    /// stays for ever.
     fn say(&self, visit: &Visit<'_>, request: &HttpRequest) {
         let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-        if said.is_some_and(|at| at.elapsed() < EVERY) {
+        said.retain(|_, at| at.elapsed() < EVERY);
+        let call = call_of(request);
+        let key = (visit.client().to_owned(), call);
+        if said.contains_key(&key) {
             return;
         }
-        *said = Some(Instant::now());
+        said.insert(key, Instant::now());
         drop(said);
         log::warn!(
-            "{}: {:?}: the console refuses a request that its page did not make. If nobody wrote \
-             it by hand, a page of another site is asking in the name of this client. The metrics \
-             count them all, and this is said once a minute",
+            "{}: {:?}: {call}: the console refuses a request that its page did not make. If nobody \
+             wrote it by hand, a page of another site is asking in the name of this client. The \
+             metrics count them all, and this is said once a minute for each client and call",
             visit.peer(),
             visit.client()
         );
-        visit.refused(call_of(request), "not_from_the_console");
+        visit.refused(call, "not_from_the_console");
     }
 }
 
@@ -512,7 +521,13 @@ impl Page for Console {
     fn answer(&self, visit: &Visit<'_>, request: Result<&HttpRequest, u16>) -> Answer {
         let began = Instant::now();
         let (call, told) = match request {
-            Ok(request) => self.told(visit, request),
+            Ok(request) => {
+                let call = match is_of_the_api(path_of(request)) {
+                    true => call_of(request),
+                    false => "page",
+                };
+                (call, self.told(visit, request))
+            }
             Err(413) => (
                 "",
                 Told::problem(413, "too_large", "the request is too large"),

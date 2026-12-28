@@ -158,6 +158,8 @@ impl Operations for Kept {
 struct Lab {
     door: Arc<Door>,
     trail: Arc<Trail>,
+    /// What the metrics have of its requests.
+    requests: Arc<Done>,
     stop: Arc<AtomicBool>,
     running: Option<JoinHandle<()>>,
     port: u16,
@@ -256,6 +258,7 @@ impl Lab {
         )
         .unwrap();
         let page = Console::new(&PRODUCT, vec!["a notice"], &FILES);
+        let requests = page.requests();
         let opened = door.open_console(&settings, &of_console, Box::new(page));
         let port = opened.unwrap().port();
         std::fs::remove_dir_all(&folder).unwrap();
@@ -267,6 +270,7 @@ impl Lab {
         Lab {
             door,
             trail,
+            requests,
             stop,
             running,
             port,
@@ -864,10 +868,13 @@ fn what_the_page_did_not_ask_is_refused() {
         assert!(said.header("Set-Cookie").is_none());
     }
     // Not one of them was a try, nor ended the session. That somebody asked from
-    // elsewhere is said once, however many there were.
+    // elsewhere is said once for each call, however many there were.
     let lines = [
         "admin ana signIn success",
         "admin - getSession failed: not_from_the_console",
+        "admin - signIn failed: not_from_the_console",
+        "admin - signOut failed: not_from_the_console",
+        "admin - (unknown) failed: not_from_the_console",
     ];
     assert_eq!(lab.trail.lines(), lines);
     assert_eq!(browser.session().status, 200);
@@ -896,6 +903,45 @@ fn what_the_page_did_not_ask_is_refused() {
     ];
     let said = browser.asks("POST", SESSION, &other, body).unwrap();
     assert_eq!(said.code(), "wrong_user_or_password");
+}
+
+/// What is said once a minute is of one client and one call, and what is counted
+/// says which call it was.
+#[test]
+fn no_request_from_elsewhere_hides_that_of_another() {
+    let lab = Lab::start();
+    let mut browsers = [lab.browser(&lab.looks), lab.signed_in(&lab.admin)];
+    let (looks, admin) = (0, 1);
+    let forged = [LOOKS[0], "Sec-Fetch-Site: cross-site", LOOKS[2]];
+    for (who, method, path, times) in [
+        (looks, "GET", SESSION, 3),
+        (admin, "DELETE", SESSION, 20),
+        (admin, "GET", SESSION, 2),
+        (admin, "GET", "/", 4),
+    ] {
+        for _ in 0..times {
+            let said = browsers[who].asks(method, path, &forged, "").unwrap();
+            assert_eq!(said.code(), "not_from_the_console");
+        }
+    }
+    let lines = [
+        "admin ana signIn success",
+        "looks - getSession failed: not_from_the_console",
+        "admin - signOut failed: not_from_the_console",
+        "admin - getSession failed: not_from_the_console",
+        "admin - (unknown) failed: not_from_the_console",
+    ];
+    assert_eq!(lab.trail.lines(), lines);
+    let counted: Vec<_> = lab.requests.results().collect();
+    for one in [
+        ("page", "not_from_the_console", 4),
+        ("getSession", "not_from_the_console", 5),
+        ("signIn", SUCCESS, 1),
+        ("signOut", "not_from_the_console", 20),
+    ] {
+        assert!(counted.contains(&one), "{one:?}: {counted:?}");
+    }
+    assert_eq!(counted.len(), 4, "{counted:?}");
 }
 
 #[test]

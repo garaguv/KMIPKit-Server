@@ -153,8 +153,8 @@ From an empty checkout:
 
 An error is JSON as RFC 9457 writes it, with a `code`. To sign out with no session is not one: it is 204, as with it.
 
-A request that came from elsewhere is said in the log and in the [audit trail](audit.md), once a minute at most, and
-all are counted in the [metrics](metrics.md#the-web-console).
+A request that came from elsewhere is said in the log and in the [audit trail](audit.md), once a minute at most for each
+client and call, and all are counted in the [metrics](metrics.md#the-web-console).
 
 ## With a program
 
