@@ -1,10 +1,188 @@
+import { formats } from "#i18n";
+
 import type { en } from "./texts.en";
 
+const { count } = formats.es;
+
+const settings = { one: "ajuste", many: "de ajustes", other: "ajustes" };
+
 export const es: typeof en = {
-  description: "Todos los ajustes del servidor: qué hacen, su valor y el que tendrían por defecto.",
-  soon: {
-    description: "Tendrá lo que dice la línea de arriba.",
-    title: "Esta pantalla todavía no está hecha",
+  byHand: {
+    close: "Cerrar",
+    diff: "Lo que cambia en el fichero",
+    secret:
+      "Donde dice `<secret>` va el nuevo, que aquí no se muestra. El de una contraseña es lo que escribe `kmipkit-server hash-password`.",
+    then: "Hay que hacer este cambio en ese fichero o, si se guarda en Git y se trae de allí, confirmarlo allí. Cuando el fichero lo tenga, «Volver a leer el fichero» lo aplica.",
+    title: "El servidor no puede escribir en su fichero",
+    where: "El fichero",
   },
+  confirm: {
+    apply: "Escribirlo en el fichero",
+    dangers: "Puede dejar fuera a alguien, o impedir que el servidor arranque",
+    diff: "Lo que cambia en el fichero",
+    fine: "El cambio es válido. Esto es lo que hace.",
+    nothing: "En el fichero no cambia nada: ya dice esto.",
+    notApplied: "El servidor no ha escrito el fichero.",
+    stays: "El fichero que había se queda a su lado, con `.before` al final del nombre.",
+    title: "¿Escribir este cambio en el fichero?",
+    unchecked: "Sin comprobar, porque este cliente solo puede mirar",
+    warnings: (things) =>
+      `${count(things, { one: "cosa", other: "cosas" })} de las que avisa el servidor`,
+    whenReadAgain: "Enseguida, porque el servidor vuelve a leer el fichero al escribirlo",
+    whenRestart: "Cuando el servidor vuelva a arrancar",
+  },
+  dangers: {
+    address:
+      "Quien entre por la dirección que había tiene que saber la nueva, y el servidor no arranca si no puede escuchar en ella.",
+    another:
+      "Cambia lo que lo distingue de los demás: un certificado que valía para esto deja de valer.",
+    file: "Si el fichero nuevo no está, o no es el que tiene que ser, el servidor no arranca o rechaza a quien debería entrar.",
+    gone: (name) => (name === "" ? "Se quita." : `Se quita «${name}».`),
+    off: "Se apaga: quien lo usaba ya no puede.",
+    yourself: (name) =>
+      `«${name}» es el cliente de esta sesión: con este cambio se puede perder la consola.`,
+  },
+  default: {
+    holds: (value) => `Sin escribir: vale lo que tiene por defecto, ${value}.`,
+    missing: "Sin escribir, y el fichero no es válido sin él.",
+    none: "Sin escribir.",
+    other: (value) => `Por defecto es ${value}.`,
+    required: "El fichero no es válido sin él.",
+    same: "Es lo que tiene por defecto.",
+    unwritten: (what) => `Sin escribir: ${what}`,
+    without: (what) => `Sin él: ${what}`,
+  },
+  description: "Todos los ajustes del servidor: qué hacen, su valor y el que tendrían por defecto.",
+  discard: {
+    confirm: "Descartar",
+    label: "Descartar los cambios",
+    lost: "Lo que se ha cambiado aquí sin guardar se pierde. El fichero se queda como está.",
+    title: "¿Descartar los cambios?",
+  },
+  effect: {
+    read_again: "Un cambio vale en cuanto se guarda aquí, o cuando se vuelve a leer el fichero.",
+    restart: "Un cambio espera a que el servidor vuelva a arrancar.",
+  },
+  file: {
+    changed: {
+      does: "El servidor sigue con lo que leyó. Para cambiar algo aquí, antes hay que volver a leer el fichero: lo que se haya escrito aquí se conserva donde siga encajando.",
+      title: "Alguien ha escrito en el fichero desde que se leyó",
+    },
+    lab: {
+      does: "Hace una parte de su configuración él mismo y no vuelve a leerla, así que desde aquí no se puede cambiar nada.",
+      title: "Este servidor es un laboratorio, y no tiene un fichero propio",
+    },
+    path: "Fichero",
+    readAt: "Leído",
+    refused: {
+      another: "El fichero ya no es el que se rechazó.",
+      still: "El fichero sigue siendo el que se rechazó.",
+      title:
+        "El fichero se rechazó al volver a leerlo, y el servidor sigue con la configuración que tenía",
+    },
+    waits: {
+      caption: "Lo que espera a un reinicio",
+      does: "El fichero dice una cosa y el servidor funciona con otra hasta que vuelva a arrancar.",
+      file: "El fichero dice",
+      now: "El servidor funciona con",
+      setting: "Ajuste",
+      title: (things) => `Del fichero, ${count(things, settings)} a la espera de un reinicio`,
+    },
+  },
+  groups: "Los grupos de ajustes",
+  head: {
+    changed: (things) => `${count(things, settings)} con cambios sin guardar.`,
+    differs: (things) => `${count(things, settings)} con otro valor que el de por defecto.`,
+    has: (things) => `Tiene ${count(things, { one: "bloque", other: "bloques" })}.`,
+    is: (value) => `Ahora: ${value}.`,
+    off: "Apagado.",
+    waits: (things) => `${count(things, settings)} a la espera de un reinicio.`,
+  },
+  leaveOut: (name) => `Quitar ${name} del fichero`,
+  limits: {
+    atLeast: (least) => `Como mínimo, ${least}.`,
+    between: (least, most) => `De ${least} a ${most}.`,
+    bytes: (most) => `Como máximo, ${most}.`,
+    ipAddress: "Una dirección IP, y no un nombre.",
+    items: (least) =>
+      `Si se escribe, necesita al menos ${count(least, { one: "elemento", other: "elementos" })}.`,
+    oneOf: (values) => `Uno de estos: ${values}.`,
+    pattern: (pattern) => `Se escribe como ${pattern}`,
+    private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su dueño.",
+    wholePath: "Una ruta que empieza en la raíz.",
+  },
+  list: {
+    add: (name) => `Añadir a ${name}`,
+    remove: (name) => `Quitar de ${name}`,
+    removed:
+      "Se va con todo lo que tiene dentro cuando se escriba el cambio. Hasta entonces se puede descartar.",
+  },
+  look: "Para cambiar algo, el cliente necesita `console: change` y el servidor, `console.allow_changes: true`.",
+  moved: {
+    kept: "El fichero ha cambiado mientras se escribía esto. Lo que se había cambiado aquí se conserva sobre lo que el fichero dice ahora: conviene mirarlo antes de volver a comprobarlo.",
+    lost: "El fichero ha cambiado en los mismos sitios, y en ellos queda lo que dice ahora:",
+    title: "Se empieza otra vez desde lo que es ahora el fichero",
+  },
+  needs: (what) => `Necesita ${what}, que no está escrito.`,
+  noSetting: {
+    description: "Aquí estarían los ajustes del servidor.",
+    title: "El servidor no describe ningún ajuste",
+  },
+  nothingChanged: "No hay ningún cambio.",
+  nowhere: {
+    does: "Puede que se haya quitado del fichero, o que sea de otro complemento.",
+    title: (place) => `En esta configuración no hay ${place}`,
+  },
+  page: (page) => `Se explica en ${page}`,
+  readAgain: {
+    confirm: "Volver a leerlo",
+    does: "El servidor toma del fichero los clientes, lo que puede hacer cada uno, sus usuarios y los certificados denegados, y lo demás que no espera a un reinicio. Las conexiones de un certificado que ya no sea del mismo cliente se cierran.",
+    done: "Se ha vuelto a leer el fichero",
+    label: "Volver a leer el fichero",
+    node: "Es solo de este nodo: si hay varios, cada uno lee su fichero. Si el fichero no es válido, no cambia nada.",
+    title: "¿Volver a leer el fichero?",
+  },
+  search: {
+    caption: (found, shown) =>
+      found === shown
+        ? count(found, {
+            one: "ajuste lo tiene",
+            many: "de ajustes lo tienen",
+            other: "ajustes lo tienen",
+          })
+        : `${count(found, { one: "ajuste lo tiene", many: "de ajustes lo tienen", other: "ajustes lo tienen" })}: estos son los primeros ${shown}`,
+    hint: "Su nombre, su sitio en el fichero o una palabra de lo que hace.",
+    label: "Buscar un ajuste",
+    none: {
+      description: "El ajuste tiene que tener todas las palabras. Con menos se encuentran más.",
+      title: "Ningún ajuste tiene eso",
+    },
+    of: "De",
+    setting: "Ajuste",
+    what: "Qué es",
+  },
+  secret: "un secreto, que no se muestra",
+  settings: "la descripción de los ajustes",
+  stray: "El servidor no describe este ajuste: se queda en el fichero como está.",
+  submit: "Comprobar el cambio",
   title: "Configuración",
+  unknownKind: "Esta consola no conoce este tipo de ajuste: se cambia en el fichero.",
+  values: {
+    empty: "ninguno",
+    no: "No",
+    unwritten: "Sin escribir",
+    written: "Escrito",
+    yes: "Sí",
+  },
+  waits: {
+    file: (value) => `Espera a un reinicio. El fichero dice: ${value}`,
+    now: (value) => `Espera a un reinicio. El servidor funciona con: ${value}`,
+  },
+  wasInFile: (value) => `Cambiado aquí, sin guardar. El fichero dice: ${value}`,
+  warning: "Antes de cambiarlo",
+  what: "la configuración",
+  written: {
+    done: "El cambio está en el fichero",
+    waits: (things) => `Del cambio, ${count(things, settings)} a la espera de un reinicio.`,
+  },
 };
