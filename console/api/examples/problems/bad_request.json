@@ -1,0 +1,13 @@
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "bad_request",
+  "detail": "a parameter cannot have this value",
+  "errors": [
+    {
+      "path": "limit",
+      "why": "must be a whole number from 1 to 200"
+    }
+  ]
+}

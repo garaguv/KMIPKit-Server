@@ -23,6 +23,9 @@ the test cases of OASIS for KMIP 3.0 that have them. The answers in `examples/km
 and values that fit the other examples. *Get Usage Allocation*, *Encapsulate* and *Decapsulate* are in no case, and have
 that of the specification.
 
+`examples/problems/` has an error for each `code` of the table in the head of `openapi.yaml`, with a `detail` as the server
+writes it.
+
 **For the page in other languages**: what is translated is found by a name (the `code`, the `id` of a setting, a value of
 an `enum`), and what is a `Sentence` is not translated. The head of `openapi.yaml` says which is which.
 

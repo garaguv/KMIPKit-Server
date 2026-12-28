@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "not_restored",
+  "detail": "the catalogue was not restored, or was accepted already"
+}
