@@ -128,7 +128,11 @@ curl --cacert ca.pem --cert operations.pem --key operations.key --cookie-jar ses
 ## What was tried, and what was not
 
 Tried, by the tests of this repository: every row of the table above, over TLS, with a client written for it; the
-headers of each kind of answer; the two times of a session; and the file read again under a session that is open.
+headers of each kind of answer; the two times of a session; and the file read again under a session that is open. A
+fuzzer sends its door anything ([`fuzz/README.md`](../fuzz/README.md)).
+
+Tried by hand, on 2026-12-28: a lab with the page of `console/` built in, opened with `curl` as above. Each file came as
+it was built, and the sign-in and the sign-out are those of this page.
 
 **Not tried**: a browser. What this page says of browsers is what they document. Nor a balancer in front of it, which has to pass the
 TLS on as it comes.
