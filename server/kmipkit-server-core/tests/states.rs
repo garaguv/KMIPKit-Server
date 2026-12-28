@@ -500,9 +500,10 @@ fn a_backend_is_told_of_a_compromise_when_3_0_makes_one_of_another_reason() {
 /// The writes of a change the backend makes first: the end of the reading
 /// that says the key is the backend's (1); the row and the line of the
 /// intention (2, 3) and their commit (4); the object, the line of the
-/// result and the end of the row (5, 6, 7) and their commit (8).
+/// result, the end of the row and what is told to who listens (5 to 8) and
+/// their commit (9).
 const INTENTION: std::ops::RangeInclusive<u64> = 1..=4;
-const RESULT: std::ops::RangeInclusive<u64> = 5..=8;
+const RESULT: std::ops::RangeInclusive<u64> = 5..=9;
 
 #[test]
 fn activate_when_the_intention_is_not_saved_the_backend_is_not_called() {
@@ -691,11 +692,11 @@ fn states_that_differ_with_no_change_to_explain_it_are_reported_and_left() {
 // --- The catalogue first: a compromise -----------------------------------------
 
 /// The writes of a compromise: the end of the reading that says the key is
-/// the backend's (1); the object, the row and the line (2, 3, 4) and their
-/// commit (5); then, the backend told, the end of the row (6) and its
-/// commit (7).
-const COMPROMISE: std::ops::RangeInclusive<u64> = 1..=5;
-const TOLD: std::ops::RangeInclusive<u64> = 6..=7;
+/// the backend's (1); the object, the row, the line and what is told to who
+/// listens (2 to 5) and their commit (6); then, the backend told, the end of
+/// the row (7) and its commit (8).
+const COMPROMISE: std::ops::RangeInclusive<u64> = 1..=6;
+const TOLD: std::ops::RangeInclusive<u64> = 7..=8;
 
 fn compromise(lab: &Lab, id: &str) -> Answer<()> {
     lab.revoke(V21, id, Some(Code::KeyCompromise), Some(77))

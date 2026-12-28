@@ -105,6 +105,37 @@ fn what_the_items_before_a_failure_changed_is_put_back() {
     lab.settled();
 }
 
+/// Who listens hears what the batch changed, and then what was put back: that
+/// the date it had been told of is gone.
+#[test]
+fn who_listens_is_told_what_is_put_back() {
+    let lab = lab();
+    let id = lab.create().unwrap();
+    let listening = lab.core.listen();
+    undone(&lab, vec![activate_item(V, Some(&id)), failing(&id)]);
+    assert_eq!(lab.state(&id), State::PreActive);
+    let mut told = Vec::new();
+    // Any transaction of the whole PostgreSQL may delay it, of another test too.
+    for _ in 0..90 {
+        std::thread::sleep(std::time::Duration::from_millis(1050));
+        lab.core.hear();
+        told.extend(listening.try_iter().flat_map(|one| one.to_vec()));
+        if told.len() >= 2 {
+            break;
+        }
+    }
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told.iter().all(|told| told.object.0 == id));
+    let has = |names: &[String], name: &str| names.iter().any(|one| one == name);
+    for told in &told {
+        assert!(has(&told.changed, "State"), "{told:?}");
+    }
+    let date = "Activation Date";
+    assert!(has(&told[0].changed, date) && !has(&told[0].gone, date));
+    assert!(has(&told[1].gone, date) && !has(&told[1].changed, date));
+    lab.settled();
+}
+
 #[test]
 fn what_could_not_be_undone_is_refused_before_anything_is_done() {
     // A key that is made cannot be unmade for the client that has seen it.

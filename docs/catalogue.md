@@ -106,9 +106,11 @@ the place it is in,
 the counters of the uses of a key, which it fills from the audit trail: it reads the
 whole of it once,
 [`0010_audit_door.sql`](../server/kmipkit-server-postgres/migrations/0010_audit_door.sql)
-the door of an audit line, and
+the door of an audit line,
 [`0011_tickets.sql`](../server/kmipkit-server-postgres/migrations/0011_tickets.sql)
-the tickets of *Login*.
+the tickets of *Login*, and
+[`0012_changes.sql`](../server/kmipkit-server-postgres/migrations/0012_changes.sql)
+what is told to who listens.
 
 | Table | What it holds |
 |---|---|
@@ -118,6 +120,7 @@ the tickets of *Login*.
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
 | `counters` | One row per object and counter that is not zero: how many times a key was used ([`objects.md`](objects.md#the-counters)). It goes with the object |
 | `tickets` | One row per ticket of *Login* that is good, or was a short time ago: the SHA-256 of its value, its client, its user, and until when ([`configuration.md`](configuration.md#tickets)). Never the value |
+| `changes` | One row per object that a transaction changed, for ten to twenty minutes: the number of the transaction, the object, the names of the attributes that changed, and the object it replaces. For [who listens](objects.md#a-client-that-listens). Never a value of an attribute |
 | `journal` | One row per operation that changes something in the backend: the object, the label of the key if it is another, the kind, the phase (`open`, `done`, `failed`, `undone`), the attempts, the last error, when it was opened and when it is due |
 | `audit` | One row per line: when, the number of the request, the tenant, the client, the user of KMIP if it gave one ([decision 0062](decisions/0062-the-identity-of-the-clients.md)), the door it came by and its encoding ([decision 0077](decisions/0077-kmip-over-https.md)), the operation, the object, the outcome, and its hash. Rows are added, and changed once: a moment later each gets its place in the chain and the hash of the chain there |
 | `audit_chain` | One row: where the chain ends, up to where it was sent out, and which key it was begun with, told by a hash that says nothing of the key |

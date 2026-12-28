@@ -1,0 +1,76 @@
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-small);
+  min-inline-size: 0;
+}
+
+.head {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-large);
+  justify-content: space-between;
+}
+
+.label {
+  color: var(--color-text-muted);
+}
+
+.last {
+  font-size: var(--text-large);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-strong);
+}
+
+.plot {
+  color: var(--color-text-muted);
+  display: grid;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-tiny) var(--space-small);
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* The 0 at the foot of the drawing, and the most at its head. */
+.scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: end;
+}
+
+.drawing {
+  block-size: calc(2 * var(--size-row));
+  border-block: var(--line) solid var(--color-line);
+  inline-size: 100%;
+  overflow: visible;
+}
+
+.line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: var(--line-strong);
+  /* The drawing is stretched, and the line is not. */
+  vector-effect: non-scaling-stroke;
+}
+
+.found {
+  fill: transparent;
+}
+
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-large);
+  grid-column: 2;
+  justify-content: space-between;
+}
+
+.values {
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: var(--text-small);
+  inline-size: fit-content;
+}

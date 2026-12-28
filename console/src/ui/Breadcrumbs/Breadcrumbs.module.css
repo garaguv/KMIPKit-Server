@@ -1,0 +1,17 @@
+.list {
+  color: var(--color-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-small);
+  gap: var(--space-tiny);
+}
+
+.item {
+  align-items: center;
+  display: flex;
+  gap: var(--space-tiny);
+}
+
+.here {
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,11 @@
 import { type ReactNode, useId } from "react";
 
+import type { ConsolePath } from "#lib/path";
+
 import { classes } from "../classes";
+import { Link } from "../Link/Link";
+import { Nothing } from "../Nothing";
+import { useTexts } from "../texts";
 import { VisuallyHidden } from "../VisuallyHidden";
 import styles from "./Table.module.css";
 
@@ -11,6 +16,9 @@ export interface TableColumn<Row> {
   label: string;
   /** `end` for numbers, so that their digits are one under another. */
   align?: "start" | "end" | undefined;
+  /** It is left out in a narrow window: what the screen of the row has too, or matters less. */
+  hideNarrow?: boolean | undefined;
+  /** What the row has in it. `null` is that there is none, and is said so. */
   cell: (row: Row) => ReactNode;
 }
 
@@ -24,17 +32,29 @@ export interface TableProps<Row> {
   rows: readonly Row[];
   /** What tells one row from another: its identifier. */
   rowKey: (row: Row) => string;
+  /** The screen of a row. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
+  rowTo?: ((row: Row) => ConsolePath) | undefined;
+  /** What can be done with a row, at its end: a CopyButton, a Menu, a small Button. */
+  rowActions?: ((row: Row) => ReactNode) | undefined;
 }
 
-/** Rows of the same kind of thing. When it does not fit, it scrolls by itself and not the page. */
+/**
+ * Rows of the same kind of thing. When it does not fit, it scrolls by itself and not the page, and the titles of
+ * the columns stay. In a narrow window it is still a table, with fewer columns, for its rows to be compared.
+ */
 export function Table<Row>({
   caption,
   captionHidden = false,
   columns,
   rows,
   rowKey,
+  rowTo,
+  rowActions,
 }: TableProps<Row>) {
   const id = useId();
+  const t = useTexts();
+  const look = ({ align = "start", hideNarrow = false }: TableColumn<Row>) =>
+    classes(styles[align], hideNarrow && styles.wide);
   return (
     // It scrolls, so the keyboard has to reach it.
     <div role="region" aria-labelledby={id} tabIndex={0} className={styles.frame}>
@@ -44,26 +64,44 @@ export function Table<Row>({
         </caption>
         <thead>
           <tr>
-            {columns.map(({ key, label, align = "start" }) => (
-              <th key={key} scope="col" className={classes(styles.head, styles[align])}>
-                {label}
+            {columns.map((column) => (
+              <th key={column.key} scope="col" className={classes(styles.head, look(column))}>
+                {column.label}
               </th>
             ))}
+            {rowActions !== undefined && (
+              <th scope="col" className={styles.head}>
+                <VisuallyHidden>{t.table.actions}</VisuallyHidden>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={rowKey(row)} className={styles.row}>
-              {columns.map(({ key, align = "start", cell }, index) =>
-                index === 0 ? (
-                  <th key={key} scope="row" className={classes(styles.cell, styles[align])}>
-                    {cell(row)}
+              {columns.map((column, index) => {
+                const cell = column.cell(row) ?? <Nothing />;
+                if (index > 0) {
+                  return (
+                    <td key={column.key} className={classes(styles.cell, look(column))}>
+                      {cell}
+                    </td>
+                  );
+                }
+                return (
+                  <th
+                    key={column.key}
+                    scope="row"
+                    className={classes(styles.cell, look(column), rowTo && styles.goes)}
+                  >
+                    {rowTo === undefined ? cell : <Link to={rowTo(row)}>{cell}</Link>}
                   </th>
-                ) : (
-                  <td key={key} className={classes(styles.cell, styles[align])}>
-                    {cell(row)}
-                  </td>
-                ),
+                );
+              })}
+              {rowActions !== undefined && (
+                <td className={styles.cell}>
+                  <div className={styles.actions}>{rowActions(row)}</div>
+                </td>
               )}
             </tr>
           ))}

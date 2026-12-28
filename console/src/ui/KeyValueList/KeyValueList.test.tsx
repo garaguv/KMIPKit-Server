@@ -19,3 +19,17 @@ test("each value goes with its name", () => {
     "256 bits",
   ]);
 });
+
+test("what there is none of is said, and two may have one name", () => {
+  render(
+    <KeyValueList
+      items={[
+        { key: "1", label: "Name", value: "payroll" },
+        { key: "2", label: "Name", value: "payroll 2026" },
+        { label: "Algorithm", value: null },
+      ]}
+    />,
+  );
+  expect(screen.getAllByText("Name")).toHaveLength(2);
+  expect(screen.getAllByRole("definition").at(-1)).toHaveTextContent("None");
+});

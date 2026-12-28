@@ -1,0 +1,75 @@
+.list {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+}
+
+.item + .item {
+  border-block-start: var(--line) solid var(--color-line);
+}
+
+/* Each line has the same columns, so that what is of one kind is one under another. */
+.line {
+  align-items: center;
+  cursor: pointer;
+  display: grid;
+  gap: var(--space-tiny) var(--space-medium);
+  grid-template-columns: var(--size-icon) minmax(0, 5fr) repeat(3, minmax(0, 3fr));
+  min-block-size: var(--size-row);
+  padding: var(--space-tiny) var(--space-medium);
+}
+
+.ofMany .line {
+  grid-template-columns: var(--size-icon) minmax(0, 5fr) repeat(4, minmax(0, 3fr));
+}
+
+.line:hover {
+  background: var(--color-page);
+}
+
+.line > svg {
+  color: var(--color-text-muted);
+  transition: transform var(--time-fast);
+}
+
+[open] > .line > svg {
+  transform: rotate(90deg);
+}
+
+.title {
+  font-weight: var(--weight-strong);
+}
+
+.title,
+.who {
+  overflow-wrap: anywhere;
+}
+
+.about {
+  display: flex;
+  min-inline-size: 0;
+}
+
+.details {
+  border-block-start: var(--line) solid var(--color-line);
+  padding: var(--space-medium) var(--space-large);
+}
+
+/* A narrow window: two columns, and what was done is beside when. */
+@media (width < 960px) {
+  .line,
+  .ofMany .line {
+    grid-template-columns: var(--size-icon) minmax(0, 1fr) minmax(0, 1fr);
+    padding-block: var(--space-small);
+  }
+
+  .about,
+  .who,
+  .line > :last-child {
+    grid-column: 2 / -1;
+  }
+
+  .about:empty {
+    display: none;
+  }
+}

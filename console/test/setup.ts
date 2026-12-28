@@ -52,3 +52,54 @@ if (typeof HTMLDialogElement !== "undefined") {
     if (key === "Escape") document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
   });
 }
+
+/*
+ * The same for the Popover API, of which jsdom has only that a popover is not seen: it is shown and hidden by
+ * the code and by its button, a press outside and Escape hide the one that is `auto`, and then the focus comes
+ * back. Where it is drawn is not tested here.
+ */
+if (typeof HTMLElement !== "undefined") {
+  const openers = new Map<HTMLElement, Element | null>();
+  const tell = (popover: HTMLElement, type: string, open: boolean) => {
+    const [newState, oldState] = open ? ["open", "closed"] : ["closed", "open"];
+    popover.dispatchEvent(new ToggleEvent(type, { newState, oldState }));
+  };
+  HTMLElement.prototype.togglePopover = function togglePopover(given) {
+    const open = typeof given === "object" ? given.force : given;
+    const isOpen = openers.has(this);
+    if (open === isOpen) return isOpen;
+    tell(this, "beforetoggle", !isOpen);
+    if (isOpen) {
+      const opener = openers.get(this);
+      openers.delete(this);
+      this.style.removeProperty("display");
+      if (this.contains(document.activeElement) && opener instanceof HTMLElement) opener.focus();
+    } else {
+      openers.set(this, document.activeElement);
+      this.style.display = "block";
+    }
+    tell(this, "toggle", !isOpen);
+    return !isOpen;
+  };
+  const buttonOf = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest("button[popovertarget]") : null;
+  const popoverOf = (button: Element | null) =>
+    document.getElementById(button?.getAttribute("popovertarget") ?? "");
+  const hideAuto = (but?: (popover: HTMLElement) => boolean) => {
+    for (const popover of [...openers.keys()]) {
+      if (popover.getAttribute("popover") === "auto" && but?.(popover) !== true) {
+        popover.togglePopover(false);
+      }
+    }
+  };
+  document.addEventListener("click", ({ target }) => popoverOf(buttonOf(target))?.togglePopover());
+  document.addEventListener("pointerdown", ({ target }) => {
+    hideAuto((it) => it.contains(target as Node) || it === popoverOf(buttonOf(target)));
+  });
+  document.addEventListener("keydown", ({ key }) => {
+    if (key === "Escape") hideAuto();
+  });
+  afterEach(() => {
+    openers.clear();
+  });
+}
