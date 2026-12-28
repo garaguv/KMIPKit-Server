@@ -20,7 +20,7 @@ npm run dev        # http://127.0.0.1:5173, with a server that is only examples
 There is no real server behind it. It answers every call with its example in the contract (`api/examples/`),
 and remembers in memory whether you signed in, and for 20 seconds what you asked for and takes long. Any user
 and password get in, and three users do not, so that those screens can be seen: `wrong` (401), `slow` (429)
-and `down` (503).
+and `down` (503). The user `look` may only look: it sees each screen as who can change nothing.
 
 **A screen has four states, and each is seen by writing it in its address.** The page knows nothing of it: the
 browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
@@ -34,6 +34,9 @@ when you go to another screen.
 | `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
 | `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
 | `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
+
+The example of a configuration has something to mend. With `/configuration?mock=validateConfiguration:none` nothing is
+wrong, and what the change would do is seen. The metrics move at each answer, for their lines to be seen.
 
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
@@ -270,7 +273,8 @@ Look in the gallery first. A variant more in a component that exists is better t
 
    `PageHeader` goes first and outside of `DataView`: the focus goes to its title when the route changes.
    `DataView` draws the four states of what the server gives (it is coming, it failed, there is none, it is
-   here), and is the only way of doing it.
+   here), and is the only way of doing it. What changes the question (filters, a search, a form) goes outside of the
+   `DataView` that it changes: while the answer comes, or when there is none, what is inside is not there.
 
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
    made. Its name in the navigation is a text of
@@ -300,8 +304,6 @@ Besides:
 - **To send somebody to a setting**, its place in the file is the address: `/configuration?setting=clients[2].operations`,
   percent-encoded. Who knows a client by its name and not by its number gives the `id` of the setting and a `name=` for
   each block it is inside of: `/configuration?setting=clients[].users[].name&name=reports&name=ana`.
-- What somebody writes goes outside of the `DataView` that it changes: a filter that finds nothing takes the view away,
-  with what is in it.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.

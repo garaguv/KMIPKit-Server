@@ -2,11 +2,13 @@
 // (api/openapi.yaml) with its example, and remembers in memory who signed in and what is under way. Nothing of
 // it is in dist/.
 //
-// Signing in: any user and password get in, but the user `wrong` (401), `slow` (429) and `down` (503).
+// Signing in: any user and password get in, but the user `wrong` (401), `slow` (429) and `down` (503). The user `look`
+// may only look.
 //
 // The other states of a screen are seen by writing them in its address, and the page knows nothing of it: the
 // browser says in each request where it was made from. `/objects?mock=none`, `?mock=slow`, `?mock=not_found` or
 // any other code of the contract, for all that the screen asks for; `?mock=runComparison:busy`, for one call.
+// `?mock=validateConfiguration:none` is a configuration with nothing wrong, for what comes after it to be seen.
 // What KMIP refuses is no error of the call: `?mock=sendKmip:refused`, or any other of api/examples/kmip/.
 import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -82,6 +84,28 @@ export function least(contract: Contract, schema: Schema, value: unknown): unkno
   );
 }
 
+/**
+ * The metrics of a server that works: each answer is of now, and has what was done since the one before. Those that are
+ * nothing or almost, as what was refused, stay so.
+ */
+function movingMetrics() {
+  let times = 0;
+  let done = 0;
+  return (example: Schemas["Metrics"]): Schemas["Metrics"] => {
+    const some = (times++ * 7) % 11;
+    done += some;
+    const items = example.items.map((metric) => {
+      if (metric.type === "histogram") return metric;
+      const more = (value: number) => {
+        if (metric.name === "kmipkit_connections_open") return value + some;
+        return metric.type === "counter" && value > 100 ? value + done : value;
+      };
+      return { ...metric, samples: metric.samples.map((it) => ({ ...it, value: more(it.value) })) };
+    });
+    return { ...example, at: new Date().toISOString(), items };
+  };
+}
+
 /** A server with nobody signed in. */
 export function mockServer(contract = readContract()) {
   const calls = callsOf(contract).map((it) => ({
@@ -98,6 +122,7 @@ export function mockServer(contract = readContract()) {
     ),
   ]);
   let user: string | undefined;
+  const metrics = movingMetrics();
   /** What is under way, and when it ends. */
   const ends = new Map<Task, number>();
   const isUnderWay = (task: Task) => (ends.get(task) ?? 0) > Date.now();
@@ -137,7 +162,28 @@ export function mockServer(contract = readContract()) {
     }
     if (user === undefined) return problem("not_signed_in");
     const whole = read("v1/session.GET.json") as Schemas["Session"];
-    return { status: 200, body: { ...whole, user: { name: user } } };
+    const may: Schemas["Session"]["may"] = user === "look" ? ["look"] : whole.may;
+    return { status: 200, body: { ...whole, user: { name: user }, may } };
+  }
+
+  /** An example with what is not always the same. */
+  function ofNow(id: string, example: unknown, asked: unknown): unknown {
+    switch (id) {
+      case "changeConfiguration":
+        return {
+          ...(example as Schemas["ConfigurationChanged"]),
+          applied: (asked as Partial<Schemas["ConfigurationChange"]> | undefined)?.apply === true,
+        };
+      case "getMetrics":
+        return metrics(example as Schemas["Metrics"]);
+      case "getStatus":
+        return {
+          ...(example as Schemas["Status"]),
+          under_way: Object.values(tasks).filter(isUnderWay),
+        };
+      default:
+        return example;
+    }
   }
 
   return (method: string, path: string, body?: unknown, screen?: string): Answer => {
@@ -173,14 +219,14 @@ export function mockServer(contract = readContract()) {
         return problem("bad_request", said(`The mock has no answer of KMIP to ${name}.`));
       file = own;
     }
-    const example = read(file);
-    const answer =
-      call.id === "getStatus"
-        ? { ...(example as Schemas["Status"]), under_way: Object.values(tasks).filter(isUnderWay) }
-        : example;
+    const answer = ofNow(call.id, read(file), body);
+    const nothing = () => ({
+      ...(least(contract, call.schema ?? {}, answer) as object),
+      ...(call.id === "validateConfiguration" && { valid: true }),
+    });
     return {
       status: call.status,
-      body: state === "none" ? least(contract, call.schema ?? {}, answer) : answer,
+      body: state === "none" ? nothing() : answer,
       ...(state === "slow" && { after: slowSeconds }),
     };
   };
