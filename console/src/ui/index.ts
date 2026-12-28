@@ -56,6 +56,7 @@ export { Progress } from "./Progress/Progress";
 export { Prose } from "./Prose/Prose";
 export { RadioGroup, type RadioOption } from "./RadioGroup/RadioGroup";
 export { RefreshButton } from "./RefreshButton/RefreshButton";
+export { saveFile } from "./DownloadButton/saveFile";
 export { SearchInput } from "./SearchInput/SearchInput";
 export { Secret } from "./Secret/Secret";
 export { type FreeBlock, SecretInput, type SecretValue } from "./SecretInput/SecretInput";
