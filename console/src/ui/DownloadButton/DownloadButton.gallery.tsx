@@ -4,7 +4,7 @@ import { DownloadButton } from "./DownloadButton";
 export const gallery: GalleryEntry = {
   component: "DownloadButton",
   about:
-    "Saves something in a file: a certificate, a public key, and what may leave the server and is never drawn. A short text is copied with a CopyButton.",
+    "Saves in a file what the page has already: a change, a certificate. What has to be asked for, or may be a secret, is saved with `saveFile` when a ConfirmDialog is confirmed. A short text is copied with a CopyButton.",
   samples: [
     {
       title: "A file of a text",

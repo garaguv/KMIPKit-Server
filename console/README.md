@@ -296,6 +296,9 @@ Besides:
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
+- **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
+  with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
+  meanwhile and says why it failed, and what the file has is never in a state.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,
   `` `/objects/${encodeURIComponent(id)}` ``, and shows as a text what is not one.
