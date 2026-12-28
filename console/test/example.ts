@@ -13,6 +13,24 @@ export function example<Id extends Exclude<Call, "signOut">>(id: Id): Result<Id>
   return structuredClone(file) as Result<Id>;
 }
 
+const looks = Object.entries(calls).flatMap(([id, [method, path]]) =>
+  method === "GET"
+    ? {
+        id: id as Parameters<typeof example>[0],
+        asked: new RegExp(`^GET /api/v1${path.replace(/\{\w+\}/g, "[^/?]+")}(\\?|$)`),
+      }
+    : [],
+);
+
+/**
+ * The example of a look by how it is asked, whatever the name in its path and its query:
+ * `exampleOf("GET /api/v1/clients/x/tickets?limit=50")`. `undefined` if the contract has no such look.
+ */
+export function exampleOf(asked: string): unknown {
+  const look = looks.find((it) => it.asked.test(asked));
+  return look && example(look.id);
+}
+
 const ofKmip = (name: string) =>
   structuredClone(files[`../api/examples/kmip/${name}.json`]) as Result<"sendKmip">;
 
