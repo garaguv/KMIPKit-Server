@@ -230,10 +230,14 @@ fn header() -> PathBuf {
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let asked = Command::new(cargo)
         .args(["metadata", "--format-version=1", "--offline", "--locked"])
+        // Without it cargo wants the packages of every other system too, which
+        // are not there where only this one was ever built.
+        .args(["--filter-platform", "host-tuple"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();
-    assert!(asked.status.success(), "cargo does not say where it is");
+    let why = String::from_utf8_lossy(&asked.stderr);
+    assert!(asked.status.success(), "cargo does not say where it is: {why}");
     let packages: Value = serde_json::from_slice(&asked.stdout).unwrap();
     let packages = packages["packages"].as_array().unwrap();
     let is = |package: &&Value| package["name"] == "cryptoki-sys";
