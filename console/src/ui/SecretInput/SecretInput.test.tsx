@@ -29,7 +29,7 @@ const press = (name: string) => userEvent.click(screen.getByRole("button", { nam
 
 test("one that is set says where, and stays as it is unless another is given", async () => {
   render(<Password start={kept} />);
-  expect(screen.getByText("It is set")).toBeInTheDocument();
+  expect(screen.getByText("Set, and not shown")).toBeInTheDocument();
   expect(screen.getByText(kept.from)).toBeInTheDocument();
   await press("Give another");
   expect(screen.getByLabelText(/^New password/)).toHaveFocus();
@@ -37,7 +37,8 @@ test("one that is set says where, and stays as it is unless another is given", a
   await press("Save");
   expect(onSubmit).not.toHaveBeenCalled();
   await press("Cancel");
-  expect(screen.getByRole("button", { name: "Give another" })).toHaveFocus();
+  // The button is gone: the group has the focus, and says what it is.
+  expect(screen.getByRole("group", { name: "Password" })).toHaveFocus();
   await press("Save");
   expect(onSubmit).toHaveBeenCalledOnce();
   expect(said()).toEqual(kept);

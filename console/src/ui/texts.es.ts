@@ -2,7 +2,7 @@ import { formats } from "#i18n";
 
 import type { en } from "./texts.en";
 
-const { count, number } = formats.es;
+const { count, exact, number } = formats.es;
 
 export const es: typeof en = {
   appShell: {
@@ -19,7 +19,6 @@ export const es: typeof en = {
   bytesInput: {
     form: "Escrito como",
     forms: { base64: "Base64", hexadecimal: "Hexadecimal", text: "Texto" },
-    size: (bytes) => count(bytes, { one: "byte", other: "bytes" }),
     wrong: {
       base64: "No es Base64.",
       hexadecimal: "Solo dígitos hexadecimales, dos por cada byte.",
@@ -77,7 +76,6 @@ export const es: typeof en = {
   itemList: {
     down: (item) => `Bajar: ${item}`,
     item: (list, at) => `${list}, ${number(at)}`,
-    none: "No hay ninguno.",
     remove: (item) => `Quitar: ${item}`,
     up: (item) => `Subir: ${item}`,
   },
@@ -108,17 +106,6 @@ export const es: typeof en = {
   messages: "Mensajes",
   nothing: "No hay",
   numberInput: {
-    amounts: {
-      byte: (bytes) => count(bytes, { one: "byte", other: "bytes" }),
-      day: (days) => count(days, { one: "día", other: "días" }),
-      gibibyte: (size) => `${number(size)} GiB`,
-      hour: (hours) => count(hours, { one: "hora", other: "horas" }),
-      kibibyte: (size) => `${number(size)} KiB`,
-      mebibyte: (size) => `${number(size)} MiB`,
-      minute: (minutes) => count(minutes, { one: "minuto", other: "minutos" }),
-      one: (value) => number(value),
-      second: (seconds) => count(seconds, { one: "segundo", other: "segundos" }),
-    },
     atLeast: (least) => `Como mínimo, ${least}.`,
     atMost: (most) => `Como máximo, ${most}.`,
     between: (least, most) => `De ${least} a ${most}.`,
@@ -162,7 +149,6 @@ export const es: typeof en = {
     different: "Las dos no son iguales.",
     keep: "Dejar el que había",
     password: "Contraseña nueva",
-    set: "Está puesto",
     shortest: (characters) => `Al menos ${number(characters)} caracteres.`,
     take: "Usar este",
     taken: "Uno nuevo, todavía sin guardar",
@@ -185,8 +171,7 @@ export const es: typeof en = {
     port: "El puerto es 65535 como máximo.",
     sha256: (digits) =>
       `Tiene ${count(digits, { one: "dígito", other: "dígitos" })}, y un SHA-256 tiene 64.`,
-    tooLong: (most, bytes) =>
-      `Tiene ${count(bytes, { one: "byte", other: "bytes" })}, y caben ${number(most)}.`,
+    tooLong: (most, bytes) => `Tiene ${exact(bytes, "size")}, y caben ${exact(most, "size")}.`,
     wholePath: "La ruta tiene que empezar en la raíz: /",
   },
   themes: { dark: "Oscuro", light: "Claro", system: "Sistema", theme: "Tema" },

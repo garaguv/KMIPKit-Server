@@ -1,12 +1,14 @@
 import { useId } from "react";
 
+import { factorOf, inUnits, type NumberKind, type Unit, unitsOf } from "#lib/units";
+import { useFormats } from "#i18n";
+
 import { classes } from "../classes";
 import { useDraft } from "../draft";
 import { Field, type FieldOptions } from "../Field/Field";
 import field from "../Field/Field.module.css";
 import { useTexts } from "../texts";
 import styles from "./NumberInput.module.css";
-import { factorOf, inUnits, type NumberKind, type Unit, unitsOf } from "./units";
 
 export interface NumberInputProps extends FieldOptions {
   /** `undefined` is that nothing is written. A `duration` is in seconds and a `size` in bytes. */
@@ -40,6 +42,7 @@ export function NumberInput({
   ...options
 }: NumberInputProps) {
   const t = useTexts();
+  const { exact } = useFormats();
   const suffixId = useId();
   const units = unitsOf(kind);
   const [draft, setDraft] = useDraft(value, (it) => {
@@ -48,10 +51,7 @@ export function NumberInput({
     return { text: String(count), unit };
   });
 
-  const said = (it: number) => {
-    const { count, unit } = inUnits(it, kind);
-    return t.numberInput.amounts[unit](count);
-  };
+  const said = (it: number) => exact(it, kind);
   const limits =
     minimum !== undefined && typeof maximum === "number"
       ? t.numberInput.between(said(minimum), said(maximum))

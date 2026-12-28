@@ -4,6 +4,7 @@ import type { FieldOptions } from "../Field/Field";
 import field from "../Field/Field.module.css";
 import { FieldGroup } from "../Field/FieldGroup";
 import { IconButton } from "../IconButton/IconButton";
+import { Nothing } from "../Nothing";
 import { Text } from "../Text/Text";
 import { useTexts } from "../texts";
 import { AddItem, type AddOptions } from "./AddItem";
@@ -49,7 +50,9 @@ export function ItemList<Item>({
   return (
     <FieldGroup {...group} onlyHere>
       {rows.length === 0 ? (
-        <Text muted>{t.itemList.none}</Text>
+        <Text muted>
+          <Nothing />
+        </Text>
       ) : (
         <ul ref={list} className={styles.list}>
           {rows.map(({ key, item, at, set }) => {

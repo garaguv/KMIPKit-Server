@@ -35,9 +35,9 @@ test("a certificate is read from its text, and it says which one it is", async (
   expect(screen.getByText(certificate.serialNumber)).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent(/^\{"kind":"CERTIFICATE","bytes":"30820187/);
   // The box is gone, and the keyboard goes on from what there is.
-  const another = screen.getByRole("button", { name: "Choose another" });
-  expect(another).toHaveFocus();
-  await userEvent.click(another);
+  expect(screen.getByRole("group", { name: "Certificate" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: `Copy ${certificate.sha256}` })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Choose another" }));
   expect(box()).toHaveValue("");
   expect(box()).toHaveFocus();
 });

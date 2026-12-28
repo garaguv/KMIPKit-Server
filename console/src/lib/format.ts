@@ -1,3 +1,8 @@
+import { inUnits, type NumberKind, type Unit } from "./units";
+
+/** They are written the same in every language, and `Intl` does not know them. */
+const binary: Partial<Record<Unit, string>> = { kibibyte: "KiB", mebibyte: "MiB", gibibyte: "GiB" };
+
 /** The forms of a word for the numbers of a language: `one` and `other` in English; Spanish may have `many`. */
 export type Forms = { other: string } & Partial<Record<Intl.LDMLPluralRule, string>>;
 
@@ -46,6 +51,19 @@ export function formatsIn(language: string) {
       if (seconds < 90 * 60) return inUnit("minute", 0).format(seconds / 60);
       if (seconds < 36 * 3600) return inUnit("hour", 0).format(seconds / 3600);
       return inUnit("day", 0).format(seconds / 86_400);
+    },
+
+    /**
+     * The value of a setting, whole, in the largest unit in which it is exact: 90 seconds are "90 seconds" and 1048576
+     * bytes "1 MiB". `duration` and `size` round, which is for what is measured.
+     */
+    exact: (value: number, kind: NumberKind) => {
+      const { count, unit } = inUnits(value, kind);
+      if (unit === "one") return numbers.format(count);
+      const name = binary[unit];
+      return name === undefined
+        ? inUnit(unit, 0).format(count)
+        : `${numbers.format(count)} ${name}`;
     },
 
     /** An instant as the server writes it (RFC 3339), in the time of whoever looks, which it says. */

@@ -1,4 +1,5 @@
 import { fromBase64, fromHex, toHex } from "#lib/bytes";
+import { useFormats } from "#i18n";
 
 import { useDraft } from "../draft";
 import type { FieldOptions } from "../Field/Field";
@@ -42,6 +43,7 @@ export function BytesInput({
   ...group
 }: BytesInputProps) {
   const t = useTexts();
+  const { size } = useFormats();
   const [draft, setDraft] = useDraft(value, (it): { form: BytesForm; text: string } =>
     it === undefined ? { form, text: "" } : { form: "hexadecimal", text: it },
   );
@@ -83,7 +85,7 @@ export function BytesInput({
         <TextArea {...control} lines={3} code={draft.form !== "text"} />
       )}
       <Text size="small" muted>
-        {t.bytesInput.size(bytes?.length ?? 0)}
+        {size(bytes?.length ?? 0)}
       </Text>
     </FieldGroup>
   );

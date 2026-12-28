@@ -2,12 +2,14 @@ import { useState } from "react";
 
 import { sha256, toHex } from "#lib/bytes";
 import { type PemBlock, readPem, serialNumberOf } from "#lib/pem";
+import { useFormats } from "#i18n";
 
 import { Button } from "../Button/Button";
 import { Code } from "../Code/Code";
 import type { FieldOptions } from "../Field/Field";
 import { FieldGroup } from "../Field/FieldGroup";
 import { useFocusKept } from "../focus";
+import { Identifier } from "../Identifier/Identifier";
 import { KeyValueList } from "../KeyValueList/KeyValueList";
 import { useLatest } from "../latest";
 import { TextArea } from "../TextArea/TextArea";
@@ -48,6 +50,7 @@ async function pemOf({ kind, der }: PemBlock): Promise<Pem> {
  */
 export function PemInput({ value, onChange, accept, required, ...group }: PemInputProps) {
   const t = useTexts();
+  const { size } = useFormats();
   const [text, setText] = useState("");
   const [refused, setRefused] = useState<string>();
   const give = useLatest(onChange);
@@ -79,12 +82,15 @@ export function PemInput({ value, onChange, accept, required, ...group }: PemInp
           items={[
             { label: t.pemInput.what, value: <Code>{value.kind}</Code> },
             ...(certificate === undefined
-              ? [{ label: t.pemInput.size, value: t.bytesInput.size(value.bytes.length / 2) }]
+              ? [{ label: t.pemInput.size, value: size(value.bytes.length / 2) }]
               : [
-                  { label: t.pemInput.sha256, value: <Code>{certificate.sha256}</Code> },
+                  {
+                    label: t.pemInput.sha256,
+                    value: <Identifier>{certificate.sha256}</Identifier>,
+                  },
                   {
                     label: t.pemInput.serialNumber,
-                    value: <Code>{certificate.serialNumber}</Code>,
+                    value: <Identifier>{certificate.serialNumber}</Identifier>,
                   },
                 ]),
           ]}

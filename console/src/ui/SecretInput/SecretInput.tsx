@@ -3,12 +3,12 @@ import { useState } from "react";
 import { passwordHash, shortestPassword } from "#lib/password";
 
 import { Button } from "../Button/Button";
-import { Code } from "../Code/Code";
 import type { FieldOptions } from "../Field/Field";
 import { FieldGroup } from "../Field/FieldGroup";
 import { useFocusKept } from "../focus";
 import { Inline } from "../Inline/Inline";
 import { useLatest } from "../latest";
+import { Secret } from "../Secret/Secret";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { readObject } from "../TextArea/json";
 import { TextArea } from "../TextArea/TextArea";
@@ -91,10 +91,7 @@ export function SecretInput(props: SecretInputProps) {
     <FieldGroup {...group} ref={shown} required={required}>
       <Inline>
         {isKept(value) ? (
-          <>
-            <StatusBadge tone="success" label={t.secretInput.set} />
-            <Code>{value.from}</Code>
-          </>
+          <Secret set from={value.from} />
         ) : (
           <StatusBadge tone="info" label={t.secretInput.taken} />
         )}

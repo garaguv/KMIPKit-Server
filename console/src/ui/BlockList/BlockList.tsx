@@ -8,6 +8,7 @@ import { FormContext } from "../Form/findings";
 import { AddItem, type AddOptions } from "../ItemList/AddItem";
 import styles from "../ItemList/ItemList.module.css";
 import { useRows } from "../ItemList/rows";
+import { Nothing } from "../Nothing";
 import { Text } from "../Text/Text";
 import { useTexts } from "../texts";
 
@@ -54,7 +55,9 @@ export function BlockList<Block>({
   return (
     <FieldGroup {...group} onlyHere>
       {rows.length === 0 ? (
-        <Text muted>{t.itemList.none}</Text>
+        <Text muted>
+          <Nothing />
+        </Text>
       ) : (
         <ul ref={list} className={styles.list}>
           {rows.map(({ key, item, at, set }) => {

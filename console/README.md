@@ -74,7 +74,8 @@ The same thing has the same name in every component.
 - **`items`** is what a component has several of, each with a `label` or a `title`; **`rows`** are those of a
   Table, which come as the server gives them.
 - **`at`** is a moment as the server gives it, and **`to`** a path of the console.
-- **`kind`** and **`name`** are those of `useNamed()`: `StatusBadge` takes them instead of a word and a tone.
+- **`kind`** and **`name`** are those of `useNamed()`: `StatusBadge` takes them instead of a word and a tone. In a
+  control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
@@ -106,6 +107,7 @@ for `t.` and the name, and fails if nothing uses a text.
 
 - **Numbers, dates, sizes and lengths of time** are written by the language too: in a component,
   `useFormats()`, and a date is most often a `Moment`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
+  `duration` and `size` round, for what is measured; the value of a setting is `exact`: "90 seconds", "1 MiB".
 - **A sentence is one text**, and is not made of pieces: the next language puts them in another order. With
   a component inside it, make it a name and its value: `Address:` and then the `Code`.
 - **What the server says in English is shown as it comes**, with `<Text fromServer>`: a notice, why
@@ -280,8 +282,8 @@ Besides:
 - **A list that comes in pages** has a `ListFoot` under it: how many are shown, and the way to see more. A page
   may have no items and a `next`, so the list is empty only when it has neither.
 - **What the server gives as `null`** is given as it is to a `Table` or a `KeyValueList`, which say that there is none.
-- **A secret is a `Secret`**, which takes no value. A message of KMIP is a `JsonTree`, which has to be told the
-  tags that are secrets.
+- **A secret is a `Secret`**, which takes no value, and one that can be given is a `SecretInput`, which has it
+  inside. A message of KMIP is a `JsonTree`, which has to be told the tags that are secrets.
 - **What a program calls a thing** is an `Identifier`: it is cut when it does not fit, said whole and copied. The
   screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
   `rowActions`.

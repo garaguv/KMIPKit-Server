@@ -111,7 +111,7 @@ test("what is added is chosen when it is not always the same, and has its name",
     );
   }
   render(<Attributes />);
-  expect(screen.getByText("There is none.")).toBeInTheDocument();
+  expect(screen.getByText("None")).toBeInTheDocument();
   const add = screen.getByRole("button", { name: "Add an attribute" });
   await userEvent.selectOptions(screen.getByRole("combobox"), "Name");
   await userEvent.click(add);

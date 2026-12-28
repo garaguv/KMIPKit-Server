@@ -39,8 +39,8 @@ export function FieldGroup({
       aria-describedby={describedBy}
       {...(choice && { "aria-required": required, "aria-invalid": invalid })}
       data-path={path}
-      // The summary of what is wrong takes the focus here.
-      tabIndex={path === undefined ? undefined : -1}
+      // The summary of what is wrong takes the focus here, and so does what changes what it shows.
+      tabIndex={path === undefined && ref === undefined ? undefined : -1}
       className={classes(styles.field, styles.group)}
     >
       <div className={styles.head}>

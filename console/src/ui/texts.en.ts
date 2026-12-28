@@ -1,6 +1,6 @@
 import { formats } from "#i18n";
 
-const { count, number } = formats.en;
+const { count, exact, number } = formats.en;
 
 /** The few texts that the components have of their own, by component. The rest comes in their properties. */
 export const en = {
@@ -19,7 +19,6 @@ export const en = {
   bytesInput: {
     form: "Written as",
     forms: { base64: "Base64", hexadecimal: "Hexadecimal", text: "Text" },
-    size: (bytes: number) => count(bytes, { one: "byte", other: "bytes" }),
     wrong: {
       base64: "It is not Base64.",
       hexadecimal: "Only hexadecimal digits, two for each byte.",
@@ -79,7 +78,6 @@ export const en = {
   itemList: {
     down: (item: string) => `Move down: ${item}`,
     item: (list: string, at: number) => `${list}, ${number(at)}`,
-    none: "There is none.",
     remove: (item: string) => `Remove: ${item}`,
     up: (item: string) => `Move up: ${item}`,
   },
@@ -111,17 +109,6 @@ export const en = {
   /** In the place of what there is none of. */
   nothing: "None",
   numberInput: {
-    amounts: {
-      byte: (bytes: number) => count(bytes, { one: "byte", other: "bytes" }),
-      day: (days: number) => count(days, { one: "day", other: "days" }),
-      gibibyte: (size: number) => `${number(size)} GiB`,
-      hour: (hours: number) => count(hours, { one: "hour", other: "hours" }),
-      kibibyte: (size: number) => `${number(size)} KiB`,
-      mebibyte: (size: number) => `${number(size)} MiB`,
-      minute: (minutes: number) => count(minutes, { one: "minute", other: "minutes" }),
-      one: (value: number) => number(value),
-      second: (seconds: number) => count(seconds, { one: "second", other: "seconds" }),
-    },
     atLeast: (least: string) => `At least ${least}.`,
     atMost: (most: string) => `At most ${most}.`,
     between: (least: string, most: string) => `From ${least} to ${most}.`,
@@ -167,7 +154,6 @@ export const en = {
     different: "The two are not the same.",
     keep: "Keep the one there was",
     password: "New password",
-    set: "It is set",
     shortest: (characters: number) => `At least ${number(characters)} characters.`,
     take: "Use this one",
     taken: "A new one, not saved yet",
@@ -192,7 +178,7 @@ export const en = {
     sha256: (digits: number) =>
       `It has ${count(digits, { one: "digit", other: "digits" })}, and a SHA-256 has 64.`,
     tooLong: (most: number, bytes: number) =>
-      `It has ${count(bytes, { one: "byte", other: "bytes" })}, and there is room for ${number(most)}.`,
+      `It has ${exact(bytes, "size")}, and there is room for ${exact(most, "size")}.`,
     wholePath: "The path has to begin at the root: /",
   },
   themes: { dark: "Dark", light: "Light", system: "System", theme: "Theme" },
