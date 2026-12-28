@@ -178,7 +178,9 @@ function itemsOf(
       field.required === true && field.values[0]?.type === "Structure" ? {} : undefined;
     const value = values[tag] ?? nothing;
     if (value === undefined) return [];
-    const several = field.repeated === true && Array.isArray(value);
+    // A mask is a list too. A date may be there twice in a *Locate*, and then it is from one to the other.
+    const isMask = field.values.some(({ type, of }) => type === "Integer" && of !== null);
+    const several = Array.isArray(value) && (field.repeated === true || !isMask);
     return (several ? (value as readonly KmipValue[]) : [value]).map((one) =>
       itemOf(kmip, field, tag, one),
     );

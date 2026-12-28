@@ -344,3 +344,16 @@ test("a structure that has to be there is there with nothing in it, and an objec
     { tag: "Attributes", value: [] },
   ]);
 });
+
+test("a date that is there twice is from one to the other, and a mask is one value", () => {
+  const Attributes = {
+    InitialDate: ["2026-12-01T00:00:00Z", "2026-12-28T00:00:00Z"],
+    CryptographicUsageMask: ["Encrypt", "Decrypt"],
+  };
+  const message = kmipRequest(kmip, "Locate", { Attributes });
+  expect(kmipChild(message, "BatchItem", "RequestPayload", "Attributes")?.value).toEqual([
+    { tag: "CryptographicUsageMask", type: "Integer", value: "Encrypt|Decrypt" },
+    { tag: "InitialDate", type: "DateTime", value: "2026-12-01T00:00:00Z" },
+    { tag: "InitialDate", type: "DateTime", value: "2026-12-28T00:00:00Z" },
+  ]);
+});
