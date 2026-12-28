@@ -132,6 +132,9 @@ for `t.` and the name, and fails if nothing uses a text.
   ```ts
   named("state", object.state, object.state);
   named("metric", metric.name, metric.help);
+  named("reason", reason.code, reason.text); // what is wrong with the server
+  named("task", task, task); // what takes long, of `under_way`
+  named("capability", `call.${call}`, call); // what the plugin can do, with its field before
   named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
   named("setting", setting.id, value.summary, { value: value.value });
   ```

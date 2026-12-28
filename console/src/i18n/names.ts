@@ -18,6 +18,11 @@ interface SettingNames {
 export interface Names {
   /** How the backend is, by its `state`. */
   backend: Readonly<Record<string, string>>;
+  /**
+   * What a plugin can do and what it means, by the field of its capabilities and what it says there: `storage.Resident`,
+   * `call.CreateKey`. The class of a key is `class.Private`.
+   */
+  capability: Readonly<Record<string, string>>;
   /** By the `code` of a problem, and the three of the console: `timeout`, `unexpected_answer`, `unreachable`. */
   error: Readonly<Record<string, string>>;
   /** What a metric counts, by its `name`. */
@@ -26,12 +31,16 @@ export interface Names {
   node: Readonly<Record<string, string>>;
   /** How what a line of the audit trail tells ended, by its name in `outcomeOf`. */
   outcome: Readonly<Record<string, string>>;
+  /** What is wrong with the server, by the `code` of a `Reason` of its status. */
+  reason: Readonly<Record<string, string>>;
   /** How something that takes long is, by its `RunState`: a comparison, an adoption. */
   run: Readonly<Record<string, string>>;
   /** By its `id`, and not by its `path`: two settings may have the same path. */
   setting: Readonly<Record<string, SettingNames>>;
   /** The state of an object, by its name in the contract. */
   state: Readonly<Record<string, string>>;
+  /** What takes long and somebody asked for, by its name in the `under_way` of the status. */
+  task: Readonly<Record<string, string>>;
   /** Whether the audit chain holds, by the `state` of its check. */
   verification: Readonly<Record<string, string>>;
 }
