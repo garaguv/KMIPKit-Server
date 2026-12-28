@@ -178,6 +178,9 @@ fn check(schema: &'static Value, value: &Value, at: &str, whole: bool) -> Result
         let fields = value.as_object();
         match word.as_str() {
             "description" | "title" | "default" | "examples" => {}
+            // It says which one of the `oneOf` beside it to read, and that is checked:
+            // alone it would let anything pass.
+            "discriminator" if schema.contains_key("oneOf") => {}
             "$ref" => check(pointed_by(says), value, at, whole)?,
             "type" => {
                 let is = |kind: &Value| match kind.as_str().unwrap() {
