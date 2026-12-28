@@ -3,13 +3,14 @@
 //! be used, what each refusal is called, and that a decryption that fails
 //! does not say why (decision 0079). The hashes are the plugin's.
 
-use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
+use kmipkit::protocol::attributes::{CryptographicParameters, Link, UsageLimits};
+use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::operations::{
     CreateKeyPairRequest, CreateKeyPairResponse, DecryptRequest, DecryptResponse, EncryptRequest,
     EncryptResponse,
 };
 use kmipkit::spec::{
-    BlockCipherMode, HashingAlgorithm as H, MaskGenerator, PaddingMethod, UsageLimitsUnit,
+    BlockCipherMode, HashingAlgorithm as H, LinkType, MaskGenerator, PaddingMethod, UsageLimitsUnit,
 };
 use kmipkit_plugin::Oaep;
 
@@ -420,6 +421,50 @@ fn a_pair_that_was_made_for_one_way_is_used_in_that_one() {
         }
         let asked = encrypt(&public, both(another), CLEAR);
         assert_eq!(lab.encrypt(V, &asked).unwrap_err(), UNSUPPORTED);
+    }
+}
+
+/// A pair that a client brings in two objects, and links: what its backend fixed
+/// is of the private one, and the server does not encrypt with the public one what
+/// that would not decrypt.
+#[test]
+fn a_pair_that_is_brought_is_used_in_the_way_of_its_private_key() {
+    let mut capabilities = FakePlugin::full_capabilities();
+    capabilities.keeps.clear();
+    let plugin = FakePlugin::new().with_capabilities(capabilities);
+    let lab = Lab::with(plugin.with_fixed_ways(vec![]), Settings::default());
+    let rsa = openssl::rsa::Rsa::generate(2048).unwrap();
+    let block = |format, der| {
+        KeyBlock::new(format, der)
+            .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+            .cryptographic_length(2048)
+    };
+    let private = block(KeyFormatType::Pkcs1, rsa.private_key_to_der().unwrap());
+    let public = block(KeyFormatType::Pkcs1, rsa.public_key_to_der_pkcs1().unwrap());
+    let active = |mask, more| {
+        let usage = Attribute::CryptographicUsageMask(mask);
+        vec![Attribute::ActivationDate(now() - 100), usage, more]
+    };
+    let way = Attribute::CryptographicParameters(both(H::Sha256));
+    let more = active(CryptographicUsageMask::DECRYPT, way);
+    let private = lab.register(V, &ManagedObject::PrivateKey(private), more);
+    let private = private.unwrap();
+    let to = |id: &str| Attribute::Link(Link::new(LinkType::PrivateKeyLink, id));
+    let bring = |link| {
+        let more = active(CryptographicUsageMask::ENCRYPT, link);
+        let public = ManagedObject::PublicKey(public.clone());
+        lab.register(V, &public, more).unwrap()
+    };
+    let linked = bring(to(&private));
+    let of_nobody = bring(to("a key of somewhere else"));
+    for version in VERSIONS {
+        let asked = encrypt(&linked, oaep(H::Sha256), CLEAR);
+        assert_eq!(lab.encrypt(version, &asked).unwrap_err(), UNSUPPORTED);
+        let made = lab.encrypt(version, &encrypt(&linked, both(H::Sha256), CLEAR));
+        let asked = decrypt(&private, both(H::Sha256), &made.unwrap());
+        assert_eq!(lab.decrypt(version, &asked).unwrap(), CLEAR);
+        let asked = encrypt(&of_nobody, oaep(H::Sha256), CLEAR);
+        lab.encrypt(version, &asked).unwrap();
     }
 }
 

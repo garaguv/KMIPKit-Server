@@ -647,8 +647,7 @@ impl Core {
             piece,
             |object, kept| {
                 if object.object_type != ObjectType::SymmetricKey {
-                    let backend = self.gate.capabilities();
-                    let work = oaep::Work::of(call, object, kept, &asked, direction, backend)?;
+                    let work = oaep::Work::of(call, object, kept, &asked, direction, self)?;
                     return Ok(Ready::Oaep(work));
                 }
                 let key = key_of(object)?;

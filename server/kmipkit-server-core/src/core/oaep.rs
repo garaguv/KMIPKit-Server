@@ -33,9 +33,9 @@ use super::crypt::{Asked, Part, key_of, no_such_stream};
 use super::operations::{first, refusal, too_large};
 use super::rekey::linked;
 use super::signing::{RSA_PROTECTS, bad, digest_bytes, unsupported};
-use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, material};
+use super::{Core, TENANT, attributes, backend_refusal, catalogue_refusal, journal, material};
 use crate::door::Call;
-use crate::store::Object;
+use crate::store::{Object, StoreError};
 
 /// What a request is done with.
 pub(super) struct Work {
@@ -211,7 +211,7 @@ impl Work {
         kept: &[Given],
         asked: &Asked,
         direction: Direction,
-        backend: &Capabilities,
+        core: &Core,
     ) -> Result<Work, Refusal> {
         match asked.part {
             Part::Whole => {}
@@ -240,7 +240,8 @@ impl Work {
                     let why = format!("an RSA key encrypts from {RSA_PROTECTS} bits");
                     return Err(unsupported(why));
                 }
-                is_undone(backend, kept, &parameters)?;
+                is_undone(core.gate.capabilities(), kept, &parameters)?;
+                core.pair_is_for(kept, &parameters)?;
                 Key::Public(key)
             }
             Direction::Decrypt => {
@@ -253,6 +254,37 @@ impl Work {
 }
 
 impl Core {
+    /// Refuses to use a public key in a way that its private key was not made for,
+    /// when the two are linked and the public one does not say it: whoever
+    /// registered it brought it apart. Of a link to no object of here nothing is
+    /// known, and nothing is refused.
+    pub(super) fn pair_is_for(
+        &self,
+        kept: &[Given],
+        used: &CryptographicParameters,
+    ) -> Result<(), Refusal> {
+        let Some(Identifier::Id(private)) =
+            linked(kept, LinkType::PrivateKeyLink).map(|link| link.linked_object)
+        else {
+            return Ok(());
+        };
+        let private = match self.transact(|tx| tx.object(TENANT, &ObjectId(private.clone()))) {
+            Ok(Some(stored)) => attributes::read_all(&stored.object)?,
+            // A name no object of this server can have, for the second.
+            Ok(None) | Err(StoreError::Invalid(_)) => return Ok(()),
+            Err(error) => {
+                log::error!("the private key of a pair: {error}");
+                return Err(catalogue_refusal("the catalogue is not available"));
+            }
+        };
+        attributes::made_for(&private, used).map_err(|_| {
+            unsupported(
+                "the backend made the private key that this one has a link to for another way \
+                 of use, which its attributes say",
+            )
+        })
+    }
+
     /// The use of the key, and the answer.
     pub(super) fn oaep(
         &self,

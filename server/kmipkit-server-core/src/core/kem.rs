@@ -230,6 +230,7 @@ impl Core {
             let mechanism = Mechanism::of(kept)?;
             let parameters = mechanism.settled(asked.parameters.as_ref(), kept)?;
             attributes::made_for(kept, &parameters)?;
+            self.pair_is_for(kept, &parameters)?;
             // The secret has no algorithm: it is as safe as the key that shares it.
             let of_the_key = kept.iter().filter(|one| one.tag() != Tag::QuantumSafe);
             attributes::quantum_safe(asked.secret.given.iter().chain(of_the_key))?;
