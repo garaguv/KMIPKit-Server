@@ -57,6 +57,9 @@ const INDEX: &str = "/index.html";
 const ASSETS: &str = "/assets/";
 /// The one resource of the API there is yet.
 const SESSION: &str = "/api/v1/session";
+/// What the page asks for by itself, now and then, as the contract says
+/// (`x-prolongs-the-session: false`): that is not somebody who uses it.
+const WATCHED: [&str; 3] = [SESSION, "/api/v1/status", "/api/v1/metrics"];
 
 const COOKIE: &str = "__Host-console";
 
@@ -388,9 +391,7 @@ impl Console {
             ("DELETE", SESSION) => return sign_out(visit, request),
             _ => {}
         }
-        // The page asks for the session by itself, now and then: that is not
-        // somebody who uses it.
-        let watches = path == SESSION && only_looks(request);
+        let watches = only_looks(request) && WATCHED.contains(&path);
         let token = match token(request) {
             Ok(token) => token,
             Err(refused) => return refused,

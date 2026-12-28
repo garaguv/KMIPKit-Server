@@ -1628,6 +1628,10 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     for quarter in 1..=4 {
         sleep_until(began, quarter * second / 4);
         assert_eq!(browser.session().status, 200);
+        for path in WATCHED {
+            let said = browser.asks("GET", path, &LOOKS, "").unwrap();
+            assert_ne!(said.status, 401, "{path}");
+        }
     }
     let left = browser.session().json()["ends_in"]["idle_seconds"].as_u64();
     assert!(left.unwrap() <= 2, "one of the four is gone: {left:?}");
@@ -1657,6 +1661,27 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
     assert_eq!(said.code(), "not_signed_in");
     lab.trail.waits_for("admin ana endSession lasted_too_long");
+}
+
+/// A page left open would never sign out if one of them were missing.
+#[test]
+fn what_the_page_asks_by_itself_is_what_the_contract_says() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../console/api/openapi.yaml"
+    );
+    let contract = std::fs::read_to_string(file).unwrap();
+    let (mut path, mut method, mut found) = ("", "", Vec::new());
+    for line in contract.lines() {
+        if let Some(name) = line.strip_prefix("  /") {
+            path = name.trim_end_matches(':');
+        } else if line.starts_with("    ") && !line.starts_with("     ") {
+            method = line.trim();
+        } else if line.trim() == "x-prolongs-the-session: false" && method == "get:" {
+            found.push(format!("/api/v1/{path}"));
+        }
+    }
+    assert_eq!(found, WATCHED);
 }
 
 /// Its line is written when the catalogue is back. Meanwhile the log is for who
