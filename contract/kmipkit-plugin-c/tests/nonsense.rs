@@ -33,12 +33,12 @@ fn a_table_that_makes_no_sense_is_not_used() {
         ),
         ("table.known.size=0", "0 is not its size"),
         (
-            "table.known.contract_minor=4",
-            "made for the contract 0.4, and this program speaks 0.3",
+            "table.known.contract_minor=5",
+            "made for the contract 0.5, and this program speaks 0.4",
         ),
         (
             "table.known.contract_major=70000",
-            "made for the contract 65535.3",
+            "made for the contract 65535.4",
         ),
         ("table.known.destroy_key=NULL", "has no destroy_key"),
         ("table.known.name=NULL", "name: it is not there"),
@@ -121,6 +121,10 @@ fn a_backend_that_makes_no_sense_is_closed_again() {
         "keeps",
         "understands",
         "loaded",
+        "oaep",
+        "limits",
+        "makes_iv",
+        "identity",
     ] {
         let (kind, why) = open(&library, how).err().unwrap();
         assert_eq!(kind, ErrorKind::Internal, "{how}: {why}");
@@ -197,6 +201,7 @@ fn an_answer_that_makes_no_sense_is_an_error_of_the_plugin() {
         ("an attribute that is not TTLV", "kept: "),
         ("an attribute of no KMIP", "kept: "),
         ("an attribute with no bytes", "kept: "),
+        ("a way of use at null", "the parameters: a null pointer"),
     ] {
         let [read, changed] = both(backend, how).map(Result::unwrap_err);
         assert_eq!(read.0, ErrorKind::Internal, "{how}: {}", read.1);

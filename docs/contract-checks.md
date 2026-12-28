@@ -14,6 +14,10 @@ broken backend says "none" and is counted [at the end](#what-is-not-proved).
 The tests `each_fault_fails_its_check` run the checker with every fault, and
 `the_page_of_the_promises_names_every_fault` holds this page to them.
 
+**A check that needs a key takes one that the backend makes**: a symmetric key or, if
+there is none, the private key of a pair, with which it signs. The report says it. So
+the broken backends of checks 2 to 5, 8, 10, 11 and 16 to 20 are caught with either.
+
 The checks are those of the package
 ([its documentation](../contract/kmipkit-plugin-check/src/lib.rs) lists them).
 The checker speaks no KMIP: it calls the two traits, as the server does.
@@ -68,6 +72,7 @@ Nothing looks at these:
 | The reference `refresh_ref` gives is of the same key | 3 | none |
 | With labels, a repeated creation creates nothing and answers `AlreadyExists` | 4 | `DuplicatesOnRepeat` |
 | `find_key` finds the key by its label, and nothing by a label nobody used | 4 | `FindsNothing` |
+| The backend takes the whole of an identifier, 36 characters: those of the checker are as those of the server | 4, 12 | `LosesLongLabels` |
 | A destroyed key is not in the answer of `find_key` | 5 | `FindsDestroyed` |
 
 Nothing looks at these:
@@ -98,6 +103,9 @@ Nothing looks at these:
 | A digest among the facts is that of the material. Seen for the SHA-256 of a symmetric key that leaves | 2 | `WrongDigest` |
 | `kept` has the usage mask, when the backend keeps it | 1, 2 | `HidesKept` |
 | `kept` has the state, when the backend keeps it | 9 | `HidesKept` |
+| A key is never made for another way of use than the one that was asked | 2, 6, 12 | `MakesAnotherWay` |
+| A key that is good for one way of use alone says it in its facts, whoever chose it. The checker makes one with no *Cryptographic Parameters* too | 6, 12 | `HidesItsWay` |
+| A key that was made for one way is good for it | 6, 12 | `RefusesItsParameters` |
 
 Nothing looks at these:
 
@@ -132,10 +140,12 @@ Nothing looks at these:
 |---|---|---|
 | Destroying twice is not an error | 5 | `SecondDestroyFails` |
 | Only a backend that declares it answers `Destroyed::Scheduled` | 5 | none |
+| A key that waits to be erased answers `Scheduled` again, and never `Now` | 5 | `ForgetsItWaits` |
 | Once it is destroyed, every other call about the key answers `KeyNotFound` | 5 | `UsesDestroyed` |
 | A backend that keeps a record of a destroyed key hides it | 5 | `FindsDestroyed` |
 
-Nothing looks at whether the key **is really erased**, at once or later, nor
+Nothing looks at whether the date is true, nor
+at whether the key **is really erased**, at once or later, nor
 at a backend that keeps the key in the reference: it has nothing to forget,
 and check 5 stops after the second `destroy_key`.
 
@@ -146,6 +156,8 @@ and check 5 stops after the second `destroy_key`.
 | What is encrypted decrypts to the same | 6 | `DecryptsWrong` |
 | With no IV, the backend chooses one and gives it in the answer | 6 | `KeepsItsIv` |
 | It does not choose the same one twice | 6 | `SameIvTwice` |
+| One that takes no IV to encrypt says so in `makes_iv` | 6 | `TakesNoIv` |
+| The most that it encrypts with a tag decrypts, whole or in pieces: the IV and the tag do not count. The checker looks for the most, up to 16 MiB | 6 | `CountsTheTag` |
 | The tag travels apart from the ciphertext | 6 | `TagAtTheEnd` |
 | A tag that does not verify is `CryptoFailure` | 6 | `IgnoresTag` |
 | Additional data that are not the ones that were encrypted are `CryptoFailure` too | 6 | `IgnoresAad` |
@@ -180,16 +192,17 @@ Nothing looks at these:
 | What the private key signs verifies with the public key, outside the backend | 12 | `SignsWithoutDer` |
 | A signature on a curve is the DER of `r` and `s` | 12 | `SignsWithoutDer` |
 | A digest that has not the length of its hash is not signed | 12 | `SignsAnyDigest` |
+| A digest is signed as it is, and not hashed again. A backend that signs only data says `UnsupportedParameters`, which is a note, and nothing else | 12 | `HashesADigest`, `FailsOnADigest` |
 | A parameter that would change a signature and is not applied is refused, and not passed over: a *Context String* | 12 | `SignsWithoutContext` |
 | A wrong signature is an answer, `valid: Some(false)`, not an error | 12 | `AnySignatureIsValid` |
 | A private key decrypts, with OAEP, what was encrypted with its public key outside the backend | 12 | none |
 | Data that does not decrypt with a private key is one failure, whatever was wrong | 12 | `TellsThePadding` |
+| A private key undoes *OAEP* in each way that `oaep` says; or, if it says none, with SHA-256 and a mask of SHA-1 or of SHA-256, and with a label | 12 | `HidesItsOaep` |
 
 Nothing looks at **how long a decryption that fails takes**, as nothing does
 with MACs below. Nothing looks at **the table of parameters** of `contract.md`: the server
 settles them, and the checker sends what the server would. It signs with RSA
-of 2048 bits, on P-256 and with Ed25519, and always with SHA-256. It decrypts
-with SHA-256, and with SHA-1 and SHA-256 for the mask.
+of 2048 bits, on P-256 and with Ed25519, and always with SHA-256.
 
 ## MACs
 
@@ -266,7 +279,7 @@ The kinds of error are in the checks of the calls that answer them:
 | Settings the plugin cannot use answer `BadSettings`: tried with settings that are not JSON | 1 | `SettingsAsInternal` |
 | `open` returns the backend wrapped in `checked` | 1, 7 | `Unwrapped` |
 | A library in `loaded` has the SHA-256 that is said | 1 | A fake that declares another: `a_library_is_declared_with_the_hash_of_its_file` |
-| A plugin that does not speak this version of the contract is not checked | all | A plugin of 0.3: `a_plugin_that_cannot_be_checked_fails_every_check` |
+| A plugin that does not speak this version of the contract is not checked | all | A plugin of 0.5: `a_plugin_that_cannot_be_checked_fails_every_check` |
 
 Nothing looks at these:
 
@@ -282,16 +295,26 @@ Nothing looks at these:
 |---|---|---|
 | A call that is not declared answers `NotSupported` | 1 | `Unwrapped`, with a fake that declares less |
 | A call with a feature the backend does not understand answers `MustUnderstand` | 7 | `Unwrapped` |
-| A request larger than `max_message_bytes` answers `NoSpace` | 1 | `Unwrapped` |
+| A request larger than `max_message_bytes` answers `NoSpace`, and so does one larger than the limit of its call | 1 | `Unwrapped` |
 | The capabilities are the same when the backend is opened again, but for `loaded` | 1, 3 | `CapabilitiesChange` |
 | They do not contradict themselves | 1 | Fakes that do: `capabilities_that_contradict_themselves_fail_the_first_check` |
 | What `supports` declares works: every size of a symmetric key `create_key` is declared for | 1 | `DeclaresWhatItLacks` |
 | `random` gives exactly the bytes that were asked | 1 | `ShortRandom` |
+| The identity of the backend, if it says one, is a line of text of 1 to 1024 bytes, and the same when it is opened again | 1 | `HasNoName`, `CapabilitiesChange` |
 | `list_keys`, page by page, shows every key once | 10 | `ListStopsEarly` |
+| The place where a page ended has 16 KiB at most | 10 | `HugeCursor` |
 
 Nothing looks at these:
 
 - **`protection`** is what the backend says.
+- **That a plugin lists only the keys it made**, unless a setting says otherwise. The
+  checker cannot make a key of somebody else.
+- **That the way of use of a key nobody said one for is what the operator wrote**, and not a
+  choice of the plugin. The checker sees that the facts say it.
+- **That the identity is that of the backend**, and that another backend has another. The
+  checker has one. It says in a note if there is none.
+- **That a busy backend is waited for, and is `NoSpace` then**, and that `health` costs no
+  request.
 - **An answer that is not what its step asks for is `Internal`.** `checked`
   does it, and its own tests look.
 - **What `supports` declares for a private key**, beyond one key of each kind

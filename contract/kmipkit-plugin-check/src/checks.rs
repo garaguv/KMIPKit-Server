@@ -10,20 +10,20 @@ use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit_plugin::kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
-    KemAlgorithm, KeyFormatType, MaskGenerator, PaddingMethod, ProtectionStorageMask,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, HashingAlgorithm,
+    KemAlgorithm, KeyFormatType, Mask, MaskGenerator, PaddingMethod, ProtectionStorageMask,
     RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
     Created, Crypt, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, ErrorKind,
     Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, Mac, Material,
-    ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign, Verify,
-    VerifyMac,
+    Oaep, ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign, Verify,
+    VerifyMac, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::hash::{MessageDigest, hash};
-use openssl::md::Md;
+use openssl::md::{Md, MdRef};
 use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private, Public};
 use openssl::pkey_ctx::PkeyCtx;
@@ -42,6 +42,8 @@ const AT_ONCE: Duration = Duration::from_secs(1);
 const MOST_CALLERS: u32 = 64;
 /// A request larger than this is not made to see it refused.
 const LARGEST_TRIED: u32 = 64 * 1024 * 1024;
+/// More data than this is not encrypted to see that it decrypts.
+const LARGEST_ENCRYPTED: usize = 16 * 1024 * 1024;
 /// The most sizes of a symmetric key that are made to see them declared.
 const MOST_SIZES: usize = 16;
 /// More pages than this is a listing that does not end.
@@ -111,6 +113,83 @@ fn usage() -> CryptographicUsageMask {
     CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT
 }
 
+/// What the checker asks a new key for, and how it uses it then. A backend may
+/// need to know it when it makes the key (`CreateKey::parameters`).
+#[derive(Clone)]
+struct Way {
+    usage: CryptographicUsageMask,
+    parameters: Vec<CryptographicParameters>,
+}
+
+impl Way {
+    fn new(usage: CryptographicUsageMask, parameters: CryptographicParameters) -> Way {
+        Way {
+            usage,
+            parameters: vec![parameters],
+        }
+    }
+}
+
+/// The ways the checker uses a key like this: a backend may have only some, or
+/// keys that are for one.
+fn ways_of(spec: &KeySpec) -> Vec<Way> {
+    if let Some(kind) = KeyKind::of(spec) {
+        let schemes = kind.schemes().into_iter();
+        let mut ways: Vec<Way> = schemes
+            .map(|scheme| Way::new(CryptographicUsageMask::SIGN, scheme.parameters))
+            .collect();
+        if kind == KeyKind::Rsa {
+            let sha256 = Oaep::new(HashingAlgorithm::Sha256, HashingAlgorithm::Sha256);
+            ways.push(Way::new(
+                CryptographicUsageMask::DECRYPT,
+                undone_by(&sha256),
+            ));
+        }
+        return ways;
+    }
+    if spec.algorithm == Some(aes()) {
+        let modes = modes().into_iter();
+        return modes
+            .map(|mode| Way::new(usage(), mode.parameters))
+            .collect();
+    }
+    let known = spec.algorithm.and_then(Enumerated::known);
+    if let Some(mac) = known.filter(|known| known.name().starts_with("HMAC")) {
+        let usage = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+        let parameters = CryptographicParameters::new().cryptographic_algorithm(mac);
+        return vec![Way::new(usage, parameters)];
+    }
+    vec![Way {
+        usage: usage(),
+        parameters: Vec::new(),
+    }]
+}
+
+/// A backend that fixes how a key is used when it makes it makes it for what was
+/// asked, and not for another thing. One that fixes nothing says nothing.
+fn as_asked(way: &Way, facts: &KeyFacts) -> Checked {
+    let made = |asked| facts.parameters.iter().any(|way| is_the_way(way, asked));
+    ensure!(
+        facts.parameters.is_empty() || way.parameters.iter().all(made),
+        "the checker asked for a key to use with {:?}, and its facts say that it was made for \
+         {:?}, which is another way",
+        way.parameters,
+        facts.parameters
+    );
+    Ok(())
+}
+
+/// What a key is, for the report.
+fn named(spec: &KeySpec) -> String {
+    match (KeyKind::of(spec), spec.class, spec.algorithm) {
+        (Some(kind), ..) => format!("a private key, {}", kind.name()),
+        (_, KeyClass::SecretData, _) => "secret data".to_owned(),
+        (_, KeyClass::Opaque, _) => "an opaque object".to_owned(),
+        (.., Some(algorithm)) => format!("a key of {algorithm} of {} bits", spec.length_bits),
+        _ => format!("{spec:?}"),
+    }
+}
+
 /// A reference no backend gave.
 fn no_key() -> KeyRef {
     KeyRef(vec![0])
@@ -158,8 +237,9 @@ struct Made {
     id: ObjectId,
     key: KeyRef,
     facts: KeyFacts,
-    /// What the checker asked for.
+    /// What the checker asked for, and what for.
     asked: KeySpec,
+    way: Way,
 }
 
 /// A run of the checker: the open backend and what the checks share.
@@ -228,13 +308,13 @@ impl<'a> Run<'a> {
         Context::new(RequestId(request), Instant::now() + PATIENCE)
     }
 
-    /// An identifier nobody used.
+    /// An identifier nobody used, in the form of those of the server: a
+    /// backend has to take the whole of it. It begins so that a person can tell
+    /// it, if it is left there.
     fn id(&self) -> ObjectId {
-        ObjectId(format!(
-            "kmipkit-plugin-check-{:x}-{}",
-            self.stamp,
-            self.next()
-        ))
+        let number = format!("c4ec4ec4{:016x}{:08x}", self.stamp, self.next());
+        let parts = [0..8, 8..12, 12..16, 16..20, 20..32].map(|part| &number[part]);
+        ObjectId(parts.join("-"))
     }
 
     fn note(&mut self, note: impl Into<String>) {
@@ -272,48 +352,147 @@ impl<'a> Run<'a> {
         Some(KeySpec::new(class, algorithm, bits))
     }
 
-    /// Asks the backend for a key with this identifier: created if the
-    /// backend creates, imported if it only imports. `None` if it does
-    /// neither for a key the checker can make.
+    /// The call that makes a key for the checks that need one, and which key:
+    /// one that is not private if there is any, and else the private key of a
+    /// pair. Created if the backend creates, imported if it only imports.
+    fn makes_with(&self) -> Option<(Call, KeySpec)> {
+        let one = |call| Some((call, self.spec_for(call)?));
+        let pair = |call| {
+            let mut kinds = KeyKind::ALL.iter().map(|kind| kind.spec());
+            let spec = kinds.find(|spec| self.declares_for(call, spec))?;
+            Some((call, spec))
+        };
+        one(Call::CreateKey)
+            .or_else(|| one(Call::ImportKey))
+            .or_else(|| pair(Call::CreateKeyPair))
+            .or_else(|| pair(Call::ImportKey))
+    }
+
+    /// One creation, with `material` if it is an import.
+    fn ask(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        (call, spec, way): (Call, &KeySpec, &Way),
+        extractable: bool,
+        material: Option<Material>,
+    ) -> Result<Created, BackendError> {
+        if let Some(material) = material {
+            let mut request =
+                ImportKey::new(id.clone(), spec.clone(), way.usage, extractable, material);
+            request.parameters.clone_from(&way.parameters);
+            return self.backend.import_key(ctx, &request);
+        }
+        let mut request = CreateKey::new(id.clone(), spec.clone(), way.usage, extractable);
+        request.parameters.clone_from(&way.parameters);
+        match call {
+            Call::CreateKeyPair => self.backend.create_key_pair(ctx, &request),
+            _ => self.backend.create_key(ctx, &request),
+        }
+    }
+
+    /// The same, for each way there is to use the key, until the backend has
+    /// one.
+    fn ask_each_way(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        (call, spec): (Call, &KeySpec),
+        extractable: bool,
+        material: Option<&Material>,
+    ) -> (Way, Result<Created, BackendError>) {
+        let mut ways = ways_of(spec).into_iter().peekable();
+        loop {
+            // There is one always.
+            let way = ways.next().unwrap_or_else(|| Way {
+                usage: usage(),
+                parameters: Vec::new(),
+            });
+            let answer = self.ask(ctx, id, (call, spec, &way), extractable, material.cloned());
+            let lacks = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
+            if !answer.as_ref().is_err_and(lacks) || ways.peek().is_none() {
+                return (way, answer);
+            }
+        }
+    }
+
+    /// Asks the backend for a key with this identifier. `None` if it makes
+    /// none that the checker knows.
     fn request(
         &self,
         ctx: &Context<'_>,
         id: &ObjectId,
         extractable: bool,
-    ) -> Option<(KeySpec, Result<Created, BackendError>)> {
-        if let Some(spec) = self.spec_for(Call::CreateKey) {
-            let request = CreateKey::new(id.clone(), spec.clone(), usage(), extractable);
-            Some((spec, self.backend.create_key(ctx, &request)))
-        } else if let Some(spec) = self.spec_for(Call::ImportKey) {
-            let material = Material::clear(spec.class, pattern(spec.length_bits / 8));
-            let request = ImportKey::new(id.clone(), spec.clone(), usage(), extractable, material);
-            Some((spec, self.backend.import_key(ctx, &request)))
-        } else {
-            None
-        }
+    ) -> Option<((KeySpec, Way), Result<Created, BackendError>)> {
+        let (call, spec) = self.makes_with()?;
+        let material = match (call, KeyKind::of(&spec)) {
+            (Call::ImportKey, Some(kind)) => kind.generate().and_then(|key| {
+                let pkcs8 = key.private_key_to_pkcs8()?;
+                Ok(Some(Material::clear(KeyClass::Private, pkcs8)))
+            }),
+            (Call::ImportKey, None) => {
+                let bytes = pattern(spec.length_bits / 8);
+                Ok(Some(Material::clear(spec.class, bytes)))
+            }
+            _ => Ok(None),
+        };
+        // OpenSSL makes keys, or nothing here works.
+        let material = material.ok()?;
+        let made = self.ask_each_way(ctx, id, (call, &spec), extractable, material.as_ref());
+        Some(((spec, made.0), made.1))
     }
 
     /// A new key, destroyed when the check ends.
     fn make(&mut self, extractable: bool) -> Result<Made, Stop> {
         let id = self.id();
-        let Some((asked, created)) = self.request(&self.ctx(), &id, extractable) else {
+        let Some(((asked, way), created)) = self.request(&self.ctx(), &id, extractable) else {
             let makes = [Call::CreateKey, Call::ImportKey, Call::CreateKeyPair];
             if makes.into_iter().any(|call| self.declares(call)) {
                 return not_tried(
                     "the backend makes keys, and none that the checker can make for this check: \
-                     a symmetric key, secret data or an opaque object",
+                     a symmetric key, secret data, an opaque object, or a private key of RSA of \
+                     2048 bits, on P-256 or of Ed25519",
                 );
             }
             return skip("the backend declares no call that makes a key");
         };
         let created = ok("making a key", created)?;
+        // Which key it was, if it is not the usual one.
+        let note = format!("tried with {}", named(&asked));
+        if asked.algorithm != Some(aes()) && !self.notes.contains(&note) {
+            self.note(note);
+        }
         self.made.push((id.clone(), created.key.clone()));
         Ok(Made {
             id,
             key: created.key,
             facts: created.facts,
             asked,
+            way,
         })
+    }
+
+    /// Uses a key once, in the way it was made for: encrypting, signing or
+    /// making a MAC. `None`: the backend does nothing with it that the checker
+    /// knows.
+    fn used_as_made(&self, made: &Made) -> Option<Result<(), BackendError>> {
+        let (id, key, spec) = (&made.id, &made.key, &made.asked);
+        let parameters = made.way.parameters.first()?;
+        let data = pattern(64);
+        let can = |call, bit| made.way.usage.contains(bit) && self.declares_for(call, spec);
+        if spec.algorithm == Some(aes()) && can(Call::Crypt, CryptographicUsageMask::ENCRYPT) {
+            let request = Crypt::new(Direction::Encrypt, parameters, &data);
+            return Some(self.backend.crypt(&self.ctx(), id, key, &request).map(drop));
+        }
+        if can(Call::Sign, CryptographicUsageMask::SIGN) {
+            let request = Sign::new(parameters, ToSign::Data(&data));
+            return Some(self.backend.sign(&self.ctx(), id, key, &request).map(drop));
+        }
+        if can(Call::Mac, CryptographicUsageMask::MAC_GENERATE) {
+            let request = Mac::new(parameters, &data);
+            return Some(self.backend.mac(&self.ctx(), id, key, &request).map(drop));
+        }
+        None
     }
 
     fn describe(&self, key: &Made) -> Result<KeyFacts, BackendError> {
@@ -576,6 +755,20 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         capabilities.labels || !run.declares(Call::FindKey),
         "find_key is declared by a backend with no labels"
     );
+    if let Some(identity) = &capabilities.identity {
+        ensure!(
+            (1..=Capabilities::MAX_IDENTITY_BYTES).contains(&identity.len())
+                && !identity.contains(char::is_control),
+            "the identity of the backend has {} bytes: it is one line of text, from 1 to {}",
+            identity.len(),
+            Capabilities::MAX_IDENTITY_BYTES
+        );
+    } else if capabilities.storage == Storage::Resident {
+        run.note(
+            "the backend does not say which one it is: if the settings come to name another, every \
+             key looks lost, and the server cannot tell",
+        );
+    }
     for library in &capabilities.loaded {
         match std::fs::read(&library.path) {
             Ok(file) => {
@@ -737,6 +930,38 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         )?;
     }
 
+    // One byte more than each call that takes less.
+    for (call, bytes) in &capabilities.limits {
+        ensure!(
+            run.declares(*call) && *bytes >= 1,
+            "limits has {bytes} bytes for {call:?}: it is of a call that is declared, and of 1 at \
+             least"
+        );
+        let more = vec![0; *bytes as usize + 1];
+        let (ctx, id, key) = (run.ctx(), run.id(), no_key());
+        let answer = match call {
+            Call::Crypt => {
+                let request = Crypt::new(Direction::Encrypt, &gcm.parameters, &more);
+                run.backend.crypt(&ctx, &id, &key, &request).map(drop)
+            }
+            Call::Mac => {
+                let request = Mac::new(&nothing, &more);
+                run.backend.mac(&ctx, &id, &key, &request).map(drop)
+            }
+            Call::Sign => {
+                let request = Sign::new(&nothing, ToSign::Data(&more));
+                run.backend.sign(&ctx, &id, &key, &request).map(drop)
+            }
+            // The rule is one, of `checked`, for every call.
+            _ => continue,
+        };
+        refused(
+            &format!("{call:?} with one byte more than its limit of {bytes}"),
+            answer,
+            &[ErrorKind::NoSpace],
+        )?;
+    }
+
     // Every size of a symmetric key that create_key is declared for.
     let sizes: Vec<KeySpec> = capabilities
         .supports
@@ -752,10 +977,11 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         .collect();
     for spec in sizes {
         let id = run.id();
-        let request = CreateKey::new(id.clone(), spec.clone(), usage(), false);
+        let asked = (Call::CreateKey, &spec);
+        let (_, answer) = run.ask_each_way(&run.ctx(), &id, asked, false, None);
         let created = ok(
             &format!("create_key of {spec:?}, which is declared,"),
-            run.backend.create_key(&run.ctx(), &request),
+            answer,
         )?;
         run.made.push((id, created.key));
         ensure!(
@@ -783,8 +1009,9 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
             let bytes = pattern(spec.length_bits / 8);
             let id = run.id();
             let material = Material::clear(spec.class, bytes.clone());
-            let request = ImportKey::new(id.clone(), spec.clone(), usage(), true, material);
-            let created = ok("import_key", run.backend.import_key(&run.ctx(), &request))?;
+            let asked = (Call::ImportKey, &spec);
+            let (_, answer) = run.ask_each_way(&run.ctx(), &id, asked, true, Some(&material));
+            let created = ok("import_key", answer)?;
             run.made.push((id.clone(), created.key.clone()));
             ensure!(
                 created.facts.spec.class == spec.class
@@ -897,15 +1124,15 @@ fn facts_agree(run: &mut Run<'_>) -> Checked {
          extractable"
     );
     if run.keeps(Tag::CryptographicUsageMask) {
+        let given = Attribute::CryptographicUsageMask(made.way.usage);
         ensure!(
-            made.facts
-                .kept
-                .contains(&Attribute::CryptographicUsageMask(usage())),
+            made.facts.kept.contains(&given),
             "the backend keeps the usage mask, and the kept attributes of a new key do not show \
              the one it was given: {:?}",
             made.facts.kept
         );
     }
+    as_asked(&made.way, &made.facts)?;
     let described = ok("describe_key", run.describe(&made))?;
     ensure!(
         described == made.facts,
@@ -1053,7 +1280,12 @@ fn destroy_twice(run: &mut Run<'_>) -> Checked {
         first == Destroyed::Now || run.capabilities.destroy == DestroyKind::Scheduled,
         "a backend that destroys at once answered {first:?}"
     );
-    ok("destroy_key of a key that was destroyed already", destroy())?;
+    let second = ok("destroy_key of a key that was destroyed already", destroy())?;
+    ensure!(
+        first == Destroyed::Now || second != Destroyed::Now,
+        "destroy_key answered {first:?}, and for the same key again {second:?}: it is not gone \
+         until then, and the contract asks for the date"
+    );
 
     if run.capabilities.storage == Storage::InReference {
         run.note(
@@ -1091,14 +1323,11 @@ fn destroy_twice(run: &mut Run<'_>) -> Checked {
         let refresh = run.backend.refresh_ref(&run.ctx(), id, key);
         refused("refresh_ref of a destroyed key", refresh, &gone)?;
     }
-    if run.declares(Call::Crypt) && made.asked.algorithm == Some(aes()) {
-        let [gcm, _] = modes();
-        let plaintext = pattern(64);
-        let request = gcm.request(Direction::Encrypt, &plaintext, gcm.iv);
+    if let Some(used) = run.used_as_made(&made) {
         // A backend may look at the parameters before it looks for the key.
         refused(
-            "crypt with a destroyed key",
-            run.backend.crypt(&run.ctx(), id, key, &request),
+            "a use of a destroyed key",
+            used,
             &[ErrorKind::KeyNotFound, ErrorKind::UnsupportedParameters],
         )?;
     }
@@ -1163,29 +1392,75 @@ fn crypt_round_trip(run: &mut Run<'_>) -> Checked {
     if !run.declares(Call::Crypt) {
         return skip("crypt is not declared");
     }
-    let made = run.make(false)?;
-    if made.asked.class != KeyClass::Symmetric || made.asked.algorithm != Some(aes()) {
-        return not_tried("the checker encrypts with AES keys only, and the backend makes none");
-    }
-    // As the server does: a backend with states of its own, a KMIP server
-    // for one, uses a key only while it is Active.
-    if run.keeps(Tag::State) {
-        let activate =
-            run.backend
-                .set_state(&run.ctx(), &made.id, &made.key, &StateChange::Activate);
-        ok("set_state, activating the key to encrypt with,", activate)?;
-    }
+    let whole = match run.makes_with() {
+        Some((call, spec)) if spec.algorithm == Some(aes()) => (call, spec),
+        Some(_) => {
+            return not_tried(
+                "the checker encrypts with AES keys only, and the backend makes none",
+            );
+        }
+        // It says why.
+        None => return run.make(false).map(drop),
+    };
     let plaintext = pattern(64);
-    let crypt = |request: &Crypt<'_>| run.backend.crypt(&run.ctx(), &made.id, &made.key, request);
     let mut worked = 0;
     let mut notes = Vec::new();
+    // The last key that encrypted, or that was made for it.
+    let mut one = None;
+    // All of them, and the modes the backend has.
+    let (mut keys, mut does) = (Vec::new(), Vec::new());
 
     for mode in modes() {
         let name = mode.name;
-        let encrypted = match crypt(&mode.request(Direction::Encrypt, &plaintext, mode.iv)) {
+        // A key for each: a backend may make it for one mode.
+        let id = run.id();
+        let way = Way::new(usage(), mode.parameters.clone());
+        let material = (whole.0 == Call::ImportKey).then(|| {
+            let bytes = pattern(whole.1.length_bits / 8);
+            Material::clear(KeyClass::Symmetric, bytes)
+        });
+        let asked = (whole.0, &whole.1, &way);
+        let created = match run.ask(&run.ctx(), &id, asked, false, material) {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => continue,
+            other => ok("making a key to encrypt with", other)?,
+        };
+        // As the server does: a backend with states of its own, a KMIP server
+        // for one, uses a key only while it is Active.
+        run.made_to_use(&id, &created)?;
+        as_asked(&way, &created.facts)?;
+        let fixed = !created.facts.parameters.is_empty();
+        keys.push((id.clone(), created.clone()));
+        let (id, key) = (&id, &created.key);
+        one = Some((id.clone(), key.clone()));
+        let crypt = |request: &Crypt<'_>| run.backend.crypt(&run.ctx(), id, key, request);
+
+        let makes_iv = run.capabilities.makes_iv_of(&mode.parameters);
+        let with_iv = mode.request(Direction::Encrypt, &plaintext, mode.iv);
+        let mut without = with_iv.clone();
+        without.iv = None;
+        let first = crypt(if makes_iv { &without } else { &with_iv });
+        let encrypted = match first {
+            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+                ensure!(
+                    makes_iv || crypt(&without).is_err(),
+                    "crypt, encrypting with {name}, refuses the IV of the request and chooses one \
+                     if there is none: makes_iv does not say so"
+                );
+                ensure!(
+                    !fixed,
+                    "a key that was made to encrypt with {name} is refused when it does"
+                );
+                continue;
+            }
             other => ok(&format!("crypt, encrypting with {name},"), other)?,
         };
+        if makes_iv {
+            refused(
+                &format!("crypt, encrypting with {name} and an IV, which the backend chooses,"),
+                crypt(&with_iv),
+                &[ErrorKind::UnsupportedParameters],
+            )?;
+        }
         ensure!(
             *encrypted.data != plaintext,
             "encrypting with {name} gave the plaintext back"
@@ -1211,6 +1486,7 @@ fn crypt_round_trip(run: &mut Run<'_>) -> Checked {
             "decrypting with {name} did not give back what was encrypted"
         );
         worked += 1;
+        does.push(name);
 
         // A tag that does not verify gives no data.
         if let Some(tag) = &encrypted.tag {
@@ -1265,8 +1541,16 @@ fn crypt_round_trip(run: &mut Run<'_>) -> Checked {
              gave"
         );
 
+        // What it encrypts it decrypts, the most of it too.
+        if mode.tag.is_some() {
+            at_the_limit(run, &mode, (id, key), &mut notes)?;
+        }
+
         // Long data: encrypted in three pieces, decrypted whole.
         let mut piece = mode.request(Direction::Encrypt, &plaintext[..16], mode.iv);
+        if makes_iv {
+            piece.iv = None;
+        }
         piece.step = Step::Begin;
         let first = match crypt(&piece) {
             Err(error)
@@ -1326,23 +1610,146 @@ fn crypt_round_trip(run: &mut Run<'_>) -> Checked {
         );
     }
 
+    // With nothing said, as most clients ask for a key. A backend that makes it
+    // for one way, and was told none, refuses.
+    let way = Way {
+        usage: usage(),
+        parameters: Vec::new(),
+    };
+    let material = (whole.0 == Call::ImportKey).then(|| {
+        let bytes = pattern(whole.1.length_bits / 8);
+        Material::clear(KeyClass::Symmetric, bytes)
+    });
+    let id = run.id();
+    let asked = (whole.0, &whole.1, &way);
+    match run.ask(&run.ctx(), &id, asked, false, material) {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => {}
+        other => {
+            let created = ok("making a key with no Cryptographic Parameters", other)?;
+            run.made_to_use(&id, &created)?;
+            keys.push((id, created));
+        }
+    }
+    // Each is good for all that the backend does, or for what its facts say.
+    for (id, created) in &keys {
+        let ways = &created.facts.parameters;
+        for mode in modes().iter().filter(|mode| does.contains(&mode.name)) {
+            let says = ways.iter().any(|way| is_the_way(way, &mode.parameters));
+            if !ways.is_empty() && !says {
+                continue;
+            }
+            let mut request = mode.request(Direction::Encrypt, &plaintext, mode.iv);
+            if run.capabilities.makes_iv_of(&mode.parameters) {
+                request.iv = None;
+            }
+            let answer = run.backend.crypt(&run.ctx(), id, &created.key, &request);
+            let refused = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
+            ensure!(
+                !answer.is_err_and(|error| refused(&error)),
+                "a key is refused when it encrypts with {}, another is not, and the facts of the \
+                 key do not say for which way of use the backend made it: {ways:?}",
+                mode.name
+            );
+        }
+    }
+
     // Something no AES can do: an IV of three bytes.
     let [_, cbc] = modes();
     let mut impossible = Crypt::new(Direction::Encrypt, &cbc.parameters, &plaintext);
     impossible.iv = Some(&[0x1C; 3]);
-    let impossible = crypt(&impossible);
     run.notes.extend(notes);
-    if worked == 0 {
+    let Some((id, key)) = one.filter(|_| worked > 0) else {
         return not_tried(
             "crypt is declared, but for none of the parameters the checker knows: AES-GCM with \
              a tag of 16 bytes, and AES-CBC with PKCS5 padding",
         );
-    }
+    };
     refused(
         "crypt with AES-CBC and an IV of 3 bytes",
-        impossible,
+        run.backend.crypt(&run.ctx(), &id, &key, &impossible),
         &[ErrorKind::UnsupportedParameters, ErrorKind::BadParameters],
     )
+}
+
+/// Encrypts as much data as the backend takes, and decrypts it: the IV and the
+/// tag that the request has then do not count. A backend behind a protocol whose
+/// limit is of the whole message may take it in pieces alone, which a note says.
+fn at_the_limit(
+    run: &Run<'_>,
+    mode: &Mode,
+    (id, key): (&ObjectId, &KeyRef),
+    notes: &mut Vec<String>,
+) -> Checked {
+    let crypt = |request: &Crypt<'_>| run.backend.crypt(&run.ctx(), id, key, request);
+    let beside = mode.aad.map_or(0, <[u8]>::len);
+    let most = run.capabilities.most_bytes(Call::Crypt) as usize;
+    let most = most.saturating_sub(beside).min(LARGEST_ENCRYPTED);
+    let clear = pattern(most as u32);
+    let encrypt = |bytes: usize| {
+        let mut request = Crypt::new(Direction::Encrypt, &mode.parameters, &clear[..bytes]);
+        request.aad = mode.aad;
+        match crypt(&request) {
+            // Of this mode or this key it takes less.
+            Err(error) if error.kind == ErrorKind::NoSpace => Ok(None),
+            other => ok(
+                &format!("crypt, encrypting {bytes} bytes with {},", mode.name),
+                other,
+            )
+            .map(Some),
+        }
+    };
+    // The most it takes: `bytes` are encrypted, and `too_many` are not.
+    let (mut bytes, mut taken, mut too_many) = (most, encrypt(most)?, most);
+    if taken.is_none() {
+        bytes = 0;
+        while too_many - bytes > 1 {
+            let middle = bytes + (too_many - bytes) / 2;
+            match encrypt(middle)? {
+                Some(encrypted) => (bytes, taken) = (middle, Some(encrypted)),
+                None => too_many = middle,
+            }
+        }
+    }
+    let Some(encrypted) = taken else {
+        return Ok(());
+    };
+    let iv = encrypted.iv.as_deref().unwrap_or(mode.iv);
+    let mut request = mode.request(Direction::Decrypt, &encrypted.data, iv);
+    request.tag = encrypted.tag.as_deref();
+    let what = format!(
+        "crypt, decrypting the most it encrypts with {}, {bytes} bytes,",
+        mode.name
+    );
+    let decrypted = match crypt(&request) {
+        Err(error) if error.kind == ErrorKind::NoSpace => {
+            let (first, rest) = encrypted.data.split_at(encrypted.data.len() / 2);
+            let mut piece = mode.request(Direction::Decrypt, first, iv);
+            piece.step = Step::Begin;
+            let begun = crypt(&piece)
+                .ok()
+                .and_then(|first| first.stream.clone().zip(Some(first)));
+            let Some((stream, first)) = begun else {
+                return fail(format!(
+                    "{what} failed: {error}. It is lost: max_message_bytes, or limits, is to say \
+                     less, so that it is not encrypted"
+                ));
+            };
+            let mut piece = Crypt::new(Direction::Decrypt, &mode.parameters, rest);
+            (piece.step, piece.tag) = (Step::Finish(stream), encrypted.tag.as_deref());
+            let last = ok(&format!("{what} in two pieces,"), crypt(&piece))?;
+            notes.push(format!(
+                "the most it encrypts with {}, {bytes} bytes, decrypts in pieces and not whole",
+                mode.name
+            ));
+            Secret::new([&first.data[..], &last.data[..]].concat())
+        }
+        whole => ok(&what, whole)?.data,
+    };
+    ensure!(
+        *decrypted == clear[..bytes],
+        "{what} does not give back what was encrypted"
+    );
+    Ok(())
 }
 
 // --- 7 ------------------------------------------------------------------------
@@ -1467,13 +1874,9 @@ fn states(run: &mut Run<'_>) -> Checked {
         state(&made.facts)
     );
     // Such a backend uses a key only while it is Active.
-    if run.declares(Call::Crypt) && made.asked.algorithm == Some(aes()) {
-        let [gcm, _] = modes();
-        let plaintext = pattern(64);
-        let request = gcm.request(Direction::Encrypt, &plaintext, gcm.iv);
-        let early = run.backend.crypt(&run.ctx(), &made.id, &made.key, &request);
+    if let Some(early) = run.used_as_made(&made) {
         refused(
-            "crypt with a key that is Pre-Active",
+            "a use of a key that is Pre-Active",
             early,
             &[ErrorKind::WrongState, ErrorKind::UnsupportedParameters],
         )?;
@@ -1677,6 +2080,11 @@ impl KeyKind {
         spec
     }
 
+    /// The kind of a private key, if the checker knows it.
+    fn of(spec: &KeySpec) -> Option<KeyKind> {
+        KeyKind::ALL.into_iter().find(|kind| kind.spec() == *spec)
+    }
+
     /// A key of this kind that is not of the backend.
     fn generate(self) -> Result<PKey<Private>, openssl::error::ErrorStack> {
         match self {
@@ -1861,82 +2269,33 @@ fn signatures(run: &mut Run<'_>) -> Checked {
     let mut tried = 0;
     for kind in KeyKind::ALL {
         let spec = kind.spec();
+        let schemes = kind.schemes();
         // A pair the backend makes, and one that is brought to it.
-        if run.declares_for(Call::CreateKeyPair, &spec) {
-            let id = run.id();
-            let request = CreateKey::new(
-                id.clone(),
-                spec.clone(),
-                CryptographicUsageMask::SIGN,
-                false,
-            );
-            // `supports` is a coarse filter, and this error has the last word.
-            let created = match run.backend.create_key_pair(&run.ctx(), &request) {
-                Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
-                    run.note(format!("the backend makes no pair of {}", kind.name()));
-                    None
-                }
-                other => Some(ok(&format!("create_key_pair, {},", kind.name()), other)?),
-            };
-            if let Some(created) = created {
-                run.made.push((id.clone(), created.key.clone()));
-                let public = public_half(kind, "create_key_pair", &created)?;
-                ensure!(
-                    !created.facts.extractable,
-                    "the checker asked for a private key that never leaves the backend, and its \
-                 facts say it is extractable"
-                );
-                let described = run.backend.describe_key(&run.ctx(), &id, &created.key);
-                ensure!(
-                    ok("describe_key", described)? == created.facts,
-                    "describe_key does not give the facts create_key_pair gave"
-                );
-                if run.declares(Call::FindKey) {
-                    let found = ok("find_key", run.backend.find_key(&run.ctx(), &id))?;
-                    ensure!(
-                        found.len() == 1 && found[0].key == created.key,
-                        "find_key finds {} keys by the identifier of a pair: a pair is one key, the \
-                     private one",
-                        found.len()
-                    );
-                }
-                run.made.pop();
-                run.made_to_use(&id, &created)?;
-                sign_with(run, kind, &id, &created.key, &public)?;
-                tried += 1;
+        for call in [Call::CreateKeyPair, Call::ImportKey] {
+            if !run.declares_for(call, &spec) {
+                continue;
             }
-        }
-        if run.declares_for(Call::ImportKey, &spec) {
-            let key = own(kind.generate())?;
-            let pkcs8 = own(key.private_key_to_pkcs8())?;
-            let id = run.id();
-            let material = Material::clear(KeyClass::Private, pkcs8.clone());
-            let usage = CryptographicUsageMask::SIGN;
-            let request = ImportKey::new(id.clone(), spec.clone(), usage, true, material);
-            let created = run.backend.import_key(&run.ctx(), &request);
-            // A backend that says "any class" may not have this one.
-            let answer = match created {
-                Err(error) if error.kind == ErrorKind::UnsupportedParameters => None,
-                other => Some(ok(&format!("import_key, {},", kind.name()), other)?),
-            };
-            if let Some(created) = answer {
-                run.made_to_use(&id, &created)?;
-                let public = public_half(kind, "import_key", &created)?;
-                ensure!(
-                    public.public_eq(&key),
-                    "the public key in the facts of an imported private key is not its own"
-                );
-                if run.declares_for(Call::ExportKey, &spec) {
-                    let material = run.backend.export_key(&run.ctx(), &id, &created.key);
-                    let material = ok("export_key of a private key", material)?;
-                    ensure!(
-                        material.class == KeyClass::Private && *material.bytes == pkcs8,
-                        "export_key did not give back the PKCS#8 import_key was given"
-                    );
+            // One key for every way to sign, or one for each if the backend makes
+            // it for one.
+            let mut pairs = Vec::from_iter(pair_that_signs(run, kind, call, &schemes)?);
+            if pairs.is_empty() && schemes.len() > 1 {
+                for scheme in schemes.chunks(1) {
+                    pairs.extend(pair_that_signs(run, kind, call, scheme)?);
                 }
-                sign_with(run, kind, &id, &created.key, &public)?;
-                tried += 1;
             }
+            let does = |scheme| pairs.iter().any(|pair| pair.does.contains(scheme));
+            let mut lacks = pairs.iter().flat_map(|pair| &pair.lacks);
+            if let Some(hidden) = lacks.find(|scheme| does(scheme)) {
+                return fail(format!(
+                    "a private key does not sign with {hidden}, another does, and the facts of \
+                     the first do not say for which way of use the backend made it"
+                ));
+            }
+            // `supports` is a coarse filter, and the refusal has the last word.
+            if pairs.is_empty() && call == Call::CreateKeyPair {
+                run.note(format!("the backend makes no pair of {}", kind.name()));
+            }
+            tried += pairs.len();
         }
         if run.declares_for(Call::Verify, &spec) {
             tried += usize::from(verify_with(run, kind)?);
@@ -1956,69 +2315,241 @@ fn signatures(run: &mut Run<'_>) -> Checked {
     Ok(())
 }
 
-/// Decrypts with a private key what OpenSSL encrypted with its public key,
-/// and data that does not decrypt. The key is another than those that sign: a
-/// key has one use (NIST SP 800-57 Part 1 Rev. 5, section 5.2). `false`: the
-/// backend does not do it.
-fn oaep(run: &mut Run<'_>) -> Result<bool, Stop> {
-    let (kind, usage) = (KeyKind::Rsa, CryptographicUsageMask::DECRYPT);
+/// OAEP undone in one way, as the server settles its parameters.
+fn undone_by(way: &Oaep) -> CryptographicParameters {
+    let mut parameters = CryptographicParameters::new()
+        .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+        .padding_method(PaddingMethod::Oaep);
+    parameters.hashing_algorithm = Some(way.hash);
+    parameters.mask_generator = Some(MaskGenerator::Mgf1.into());
+    parameters.mask_generator_hashing_algorithm = Some(way.mask_hash);
+    parameters
+}
+
+/// The other way round: what a key was made for, if it is OAEP with MGF1.
+fn oaep_of(parameters: &CryptographicParameters) -> Option<Oaep> {
+    let is = parameters.padding_method == Some(PaddingMethod::Oaep.into());
+    let hash = parameters.hashing_algorithm.filter(|_| is)?.known()?;
+    let mask = parameters.mask_generator_hashing_algorithm;
+    // The default of KMIP for the mask.
+    let mask = mask.map_or(Some(HashingAlgorithm::Sha1), |mask| mask.known())?;
+    Some(Oaep::new(hash, mask))
+}
+
+/// Encrypts with OpenSSL and a public key. `None`: with a hash the checker does
+/// not know.
+fn sealed(
+    public: &PKey<Public>,
+    way: &Oaep,
+    label: Option<&[u8]>,
+    data: &[u8],
+) -> Result<Option<Vec<u8>>, Stop> {
+    let md = |named: Enumerated<HashingAlgorithm>| -> Option<&'static MdRef> {
+        Some(match named.known()? {
+            HashingAlgorithm::Sha1 => Md::sha1(),
+            HashingAlgorithm::Sha224 => Md::sha224(),
+            HashingAlgorithm::Sha256 => Md::sha256(),
+            HashingAlgorithm::Sha384 => Md::sha384(),
+            HashingAlgorithm::Sha512 => Md::sha512(),
+            _ => return None,
+        })
+    };
+    let Some((hash, mask)) = md(way.hash).zip(md(way.mask_hash)) else {
+        return Ok(None);
+    };
+    let mut encrypted = Vec::new();
+    own(PkeyCtx::new(public).and_then(|mut ctx| {
+        ctx.encrypt_init()?;
+        ctx.set_rsa_padding(Padding::PKCS1_OAEP)?;
+        ctx.set_rsa_oaep_md(hash)?;
+        ctx.set_rsa_mgf1_md(mask)?;
+        if let Some(label) = label {
+            ctx.set_rsa_oaep_label(label)?;
+        }
+        ctx.encrypt_to_vec(data, &mut encrypted)
+    }))?;
+    Ok(Some(encrypted))
+}
+
+/// What a private key signs with, and what it does not, of what its facts say
+/// or, if they say nothing, of all.
+struct Signs {
+    does: Vec<&'static str>,
+    lacks: Vec<&'static str>,
+}
+
+/// Makes a pair to sign in these ways, and signs with it. `None`: the backend has
+/// no such key.
+fn pair_that_signs(
+    run: &mut Run<'_>,
+    kind: KeyKind,
+    call: Call,
+    schemes: &[Scheme],
+) -> Result<Option<Signs>, Stop> {
     let spec = kind.spec();
-    if !run.declares_for(Call::Crypt, &spec) {
+    let parameters = schemes.iter().map(|scheme| scheme.parameters.clone());
+    let way = Way {
+        usage: CryptographicUsageMask::SIGN,
+        parameters: parameters.collect(),
+    };
+    let brought = match call {
+        Call::ImportKey => {
+            let key = own(kind.generate())?;
+            let pkcs8 = own(key.private_key_to_pkcs8())?;
+            Some((key, pkcs8))
+        }
+        _ => None,
+    };
+    let material = brought
+        .as_ref()
+        .map(|(_, pkcs8)| Material::clear(KeyClass::Private, pkcs8.clone()));
+    let id = run.id();
+    let asked = (call, &spec, &way);
+    let what = match call {
+        Call::ImportKey => "import_key",
+        _ => "create_key_pair",
+    };
+    let created = match run.ask(&run.ctx(), &id, asked, brought.is_some(), material) {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => return Ok(None),
+        other => ok(&format!("{what}, {},", kind.name()), other)?,
+    };
+    run.made.push((id.clone(), created.key.clone()));
+    let public = public_half(kind, what, &created.facts)?;
+    as_asked(&way, &created.facts)?;
+    match &brought {
+        None => {
+            ensure!(
+                !created.facts.extractable,
+                "the checker asked for a private key that never leaves the backend, and its facts \
+                 say it is extractable"
+            );
+            let described = run.backend.describe_key(&run.ctx(), &id, &created.key);
+            ensure!(
+                ok("describe_key", described)? == created.facts,
+                "describe_key does not give the facts create_key_pair gave"
+            );
+            if run.declares(Call::FindKey) {
+                let found = ok("find_key", run.backend.find_key(&run.ctx(), &id))?;
+                ensure!(
+                    found.len() == 1 && found[0].key == created.key,
+                    "find_key finds {} keys by the identifier of a pair: a pair is one key, the \
+                     private one",
+                    found.len()
+                );
+            }
+        }
+        Some((key, pkcs8)) => {
+            ensure!(
+                public.public_eq(key),
+                "the public key in the facts of an imported private key is not its own"
+            );
+            if run.declares_for(Call::ExportKey, &spec) {
+                let material = run.backend.export_key(&run.ctx(), &id, &created.key);
+                let material = ok("export_key of a private key", material)?;
+                ensure!(
+                    material.class == KeyClass::Private && *material.bytes == *pkcs8,
+                    "export_key did not give back the PKCS#8 import_key was given"
+                );
+            }
+        }
+    }
+    run.made.pop();
+    run.made_to_use(&id, &created)?;
+    sign_with(run, kind, (&id, &created), &public).map(Some)
+}
+
+/// Decrypts with a private key what OpenSSL encrypted with its public key,
+/// in each way the backend says it has. The key is another than those that
+/// sign: a key has one use (NIST SP 800-57 Part 1 Rev. 5, section 5.2).
+/// `false`: the backend does not do it.
+fn oaep(run: &mut Run<'_>) -> Result<bool, Stop> {
+    if !run.declares_for(Call::Crypt, &KeyKind::Rsa.spec()) {
         return Ok(false);
     }
+    let sha256 = HashingAlgorithm::Sha256;
+    let ways = match run.capabilities.oaep.is_empty() {
+        // It says that it has them all: the default of KMIP for the mask, and
+        // the hash of the data.
+        true => vec![
+            Oaep::new(sha256, HashingAlgorithm::Sha1),
+            Oaep::new(sha256, sha256),
+        ],
+        false => run.capabilities.oaep.clone(),
+    };
+    let spec = KeyKind::Rsa.spec();
+    let makes = [Call::CreateKeyPair, Call::ImportKey];
+    if !makes.into_iter().any(|call| run.declares_for(call, &spec)) {
+        return Ok(false);
+    }
+    // One key for them all, or one for each if the backend makes it for one. And
+    // one with nothing said, as most clients ask for it.
+    let mut tried = Vec::from_iter(undoes(run, &ways, &ways)?);
+    if tried.is_empty() {
+        for way in ways.chunks(1) {
+            tried.extend(undoes(run, way, &ways)?);
+        }
+    }
+    tried.extend(undoes(run, &[], &ways)?);
+    if tried.is_empty() {
+        run.note("the backend has no RSA key of 2048 bits that decrypts");
+    }
+    Ok(tried.contains(&true))
+}
+
+/// One key, made to be used in the ways that are `asked`, and what is encrypted
+/// for it: in the ways its facts say or, if they say none, in `all`. `None`: the
+/// backend has no such key.
+fn undoes(run: &mut Run<'_>, asked: &[Oaep], all: &[Oaep]) -> Result<Option<bool>, Stop> {
+    let kind = KeyKind::Rsa;
+    let spec = kind.spec();
+    let way = Way {
+        usage: CryptographicUsageMask::DECRYPT,
+        parameters: asked.iter().map(undone_by).collect(),
+    };
     let id = run.id();
-    let created = if run.declares_for(Call::CreateKeyPair, &spec) {
-        let request = CreateKey::new(id.clone(), spec, usage, false);
-        run.backend.create_key_pair(&run.ctx(), &request)
-    } else if run.declares_for(Call::ImportKey, &spec) {
+    let (call, material) = if run.declares_for(Call::CreateKeyPair, &spec) {
+        (Call::CreateKeyPair, None)
+    } else {
         let pkcs8 = own(own(kind.generate())?.private_key_to_pkcs8())?;
         let material = Material::clear(KeyClass::Private, pkcs8);
-        let request = ImportKey::new(id.clone(), spec, usage, false, material);
-        run.backend.import_key(&run.ctx(), &request)
-    } else {
-        return Ok(false);
+        (Call::ImportKey, Some(material))
     };
-    let created = match created {
-        Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
-            run.note("the backend has no RSA key of 2048 bits that decrypts".to_owned());
-            return Ok(false);
-        }
+    let created = match run.ask(&run.ctx(), &id, (call, &spec, &way), false, material) {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => return Ok(None),
         other => ok("a key pair that decrypts", other)?,
     };
     run.made_to_use(&id, &created)?;
-    let public = public_half(kind, "a key pair that decrypts", &created)?;
+    let public = public_half(kind, "a key pair that decrypts", &created.facts)?;
+    as_asked(&way, &created.facts)?;
+    let fixed = &created.facts.parameters;
+    let ways = match fixed.is_empty() {
+        true => all.to_vec(),
+        false => fixed.iter().filter_map(oaep_of).collect(),
+    };
 
-    let mut parameters = CryptographicParameters::new()
-        .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
-        .padding_method(PaddingMethod::Oaep)
-        .hashing_algorithm(HashingAlgorithm::Sha256);
-    parameters.mask_generator = Some(MaskGenerator::Mgf1.into());
+    let data = pattern(28);
     let mut tried = false;
-    // The default of KMIP for the mask, and the hash of the data.
-    for mask in [HashingAlgorithm::Sha1, HashingAlgorithm::Sha256] {
-        parameters.mask_generator_hashing_algorithm = Some(mask.into());
-        let md = match mask {
-            HashingAlgorithm::Sha1 => Md::sha1(),
-            _ => Md::sha256(),
+    for way in &ways {
+        let parameters = undone_by(way);
+        let name = format!("OAEP with {}, and {} for the mask", way.hash, way.mask_hash);
+        let Some(encrypted) = sealed(&public, way, None, &data)? else {
+            run.note(format!("the checker does not know {name}"));
+            continue;
         };
-        let data = pattern(28);
-        let mut encrypted = Vec::new();
-        own(PkeyCtx::new(&public).and_then(|mut ctx| {
-            ctx.encrypt_init()?;
-            ctx.set_rsa_padding(Padding::PKCS1_OAEP)?;
-            ctx.set_rsa_oaep_md(Md::sha256())?;
-            ctx.set_rsa_mgf1_md(md)?;
-            ctx.encrypt_to_vec(&data, &mut encrypted)
-        }))?;
-        let decrypt = |parameters: &CryptographicParameters, data: &[u8]| {
-            let request = Crypt::new(Direction::Decrypt, parameters, data);
+        let decrypt = |label: Option<&[u8]>, data: &[u8]| {
+            let mut parameters = parameters.clone();
+            parameters.p_source = label.map(<[u8]>::to_vec);
+            let request = Crypt::new(Direction::Decrypt, &parameters, data);
             run.backend.crypt(&run.ctx(), &id, &created.key, &request)
         };
-        let name = format!("OAEP with SHA-256, and {mask:?} for the mask");
-        let clear = match decrypt(&parameters, &encrypted) {
+        let clear = match decrypt(None, &encrypted) {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
-                run.note(format!("the backend does not decrypt with {name}"));
-                continue;
+                return fail(format!(
+                    "crypt, {name}, is refused, and neither the capabilities nor the facts of the \
+                     key say that it would be: what the server encrypts so with the public key is \
+                     lost. `oaep` says which ways there are, and `KeyFacts::parameters` the one a \
+                     key was made for"
+                ));
             }
             other => ok(&format!("crypt, {name},"), other)?,
         };
@@ -2027,77 +2558,93 @@ fn oaep(run: &mut Run<'_>) -> Result<bool, Stop> {
             *clear.data == data,
             "crypt, {name}, does not give back what was encrypted"
         );
-        let another = CryptographicParameters {
-            p_source: Some(b"another label".to_vec()),
-            ..parameters.clone()
-        };
         let mut changed = encrypted.clone();
         changed[255] ^= 1;
+        let mut wrong = vec![("a bit changed", decrypt(None, &changed))];
+        // A backend that takes no label has nothing to say of one.
+        if way.p_source || run.capabilities.oaep.is_empty() {
+            let label: Option<&[u8]> = Some(b"a label");
+            if let Some(labelled) = sealed(&public, way, label, &data)? {
+                let what = format!("crypt, {name} and a label,");
+                let clear = ok(&what, decrypt(label, &labelled))?;
+                ensure!(
+                    *clear.data == data,
+                    "{what} does not give back what was encrypted"
+                );
+            }
+            wrong.push(("another label", decrypt(label, &encrypted)));
+        }
         let mut failures = Vec::new();
-        for (what, answer) in [
-            ("a bit changed", decrypt(&parameters, &changed)),
-            ("another label", decrypt(&another, &encrypted)),
-        ] {
-            let failure = answer.as_ref().err().cloned();
+        for (what, answer) in wrong {
+            failures.push(answer.as_ref().err().cloned());
             refused(
                 &format!("crypt, {name}, of data with {what},"),
                 answer,
                 &[ErrorKind::CryptoFailure],
             )?;
-            failures.push(failure);
         }
         ensure!(
-            failures[0] == failures[1],
+            failures.iter().all(|failure| *failure == failures[0]),
             "how a decryption with {name} fails says why, which gives the message away"
         );
     }
-    Ok(tried)
+    Ok(Some(tried))
 }
 
 /// The public key in the facts of a private one, which must be there.
-fn public_half(kind: KeyKind, call: &str, created: &Created) -> Result<PKey<Public>, Stop> {
-    let Some(public) = &created.facts.public_key else {
+fn public_half(kind: KeyKind, call: &str, facts: &KeyFacts) -> Result<PKey<Public>, Stop> {
+    let Some(public) = &facts.public_key else {
         return fail(format!("the facts {call} gave have no public key"));
     };
     match PKey::public_key_from_der(public) {
-        Ok(key) if kind.is(&key) && created.facts.spec == kind.spec() => Ok(key),
+        Ok(key) if kind.is(&key) && facts.spec == kind.spec() => Ok(key),
         _ => fail(format!(
             "{call} was asked for {}, and gave another key, or a public key that is not a DER \
              SubjectPublicKeyInfo: {:?}",
             kind.name(),
-            created.facts.spec
+            facts.spec
         )),
     }
 }
 
-/// Signs in every way the backend has, and looks at each signature without
-/// it.
+/// Signs with a key of the backend in every way it has, and looks at each
+/// signature without it. One that was made for a way has to have it.
 fn sign_with(
     run: &mut Run<'_>,
     kind: KeyKind,
-    id: &ObjectId,
-    key: &KeyRef,
+    (id, created): (&ObjectId, &Created),
     public: &PKey<Public>,
-) -> Checked {
+) -> Result<Signs, Stop> {
+    let mut signs = Signs {
+        does: Vec::new(),
+        lacks: Vec::new(),
+    };
     if !run.declares_for(Call::Sign, &kind.spec()) {
-        return Ok(());
+        return Ok(signs);
     }
+    let (key, fixed) = (&created.key, &created.facts.parameters);
     let data = pattern(100);
     let mut notes = Vec::new();
     for scheme in kind.schemes() {
         let name = scheme.name;
+        let says = fixed.iter().any(|way| is_the_way(way, &scheme.parameters));
+        if !fixed.is_empty() && !says {
+            continue;
+        }
         let sign = |step: Step, input: ToSign<'_>| {
             let mut request = Sign::new(&scheme.parameters, input);
             request.step = step;
             run.backend.sign(&run.ctx(), id, key, &request)
         };
         let whole = match sign(Step::Whole, ToSign::Data(&data)) {
-            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+            Err(error) if fixed.is_empty() && error.kind == ErrorKind::UnsupportedParameters => {
                 notes.push(format!("the backend does not sign with {name}"));
+                signs.lacks.push(name);
                 continue;
             }
             other => ok(&format!("sign, with {name},"), other)?,
         };
+        signs.does.push(name);
         let right = |what: &str, signature: Option<Vec<u8>>| {
             let Some(signature) = signature else {
                 return fail(format!("sign, with {name}, gave no signature of {what}"));
@@ -2113,16 +2660,22 @@ fn sign_with(
 
         if scheme.hashes() {
             let digest = own(openssl::hash::hash(MessageDigest::sha256(), &data))?;
-            let signed = ok(
-                &format!("sign, a digest, with {name},"),
-                sign(Step::Whole, ToSign::Digest(&digest)),
-            )?;
-            right("a digest", signed.signature)?;
-            refused(
-                &format!("sign, with {name}, a digest of 20 bytes that is said to be SHA-256,"),
-                sign(Step::Whole, ToSign::Digest(&digest[..20])),
-                &[ErrorKind::BadParameters],
-            )?;
+            match sign(Step::Whole, ToSign::Digest(&digest)) {
+                // It signs with the hash inside, and only data.
+                Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+                    notes.push(format!("the backend does not sign a digest with {name}"));
+                }
+                other => {
+                    let signed = ok(&format!("sign, a digest, with {name},"), other)?;
+                    right("a digest", signed.signature)?;
+                    let what = "a digest of 20 bytes that is said to be SHA-256";
+                    refused(
+                        &format!("sign, with {name}, {what},"),
+                        sign(Step::Whole, ToSign::Digest(&digest[..20])),
+                        &[ErrorKind::BadParameters],
+                    )?;
+                }
+            }
         }
 
         let mut more = scheme.parameters.clone();
@@ -2154,9 +2707,11 @@ fn sign_with(
         )?;
         right("data in pieces", last.signature)?;
     }
-    // In none of them, perhaps: the notes say so, and the key was made.
+    // In none of them, perhaps: the notes say so, and the key was made. Two keys
+    // say the same once.
+    notes.retain(|note| !run.notes.contains(note));
     run.notes.extend(notes);
-    Ok(())
+    Ok(signs)
 }
 
 /// Gives the backend signatures it did not make: right ones, and wrong
@@ -2316,8 +2871,9 @@ fn macs(run: &mut Run<'_>) -> Checked {
             continue;
         }
         let material = Material::clear(KeyClass::Symmetric, secret.clone());
-        let request = ImportKey::new(id.clone(), spec, usage, false, material);
-        match run.backend.import_key(&run.ctx(), &request) {
+        let parameters = CryptographicParameters::new().cryptographic_algorithm(hmac);
+        let asked = (Call::ImportKey, &spec, &Way::new(usage, parameters));
+        match run.ask(&run.ctx(), &id, asked, false, Some(material)) {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => continue,
             other => {
                 let created = ok("import_key, a key to make a MAC with,", other)?;
@@ -2735,9 +3291,9 @@ fn share_with(run: &mut Run<'_>, kem: &Kem) -> Result<bool, Stop> {
 /// As [`share_with`], with a parameter set of ML-KEM. The keys are bytes, for
 /// an OpenSSL that does not have it, and what is known of them is of NIST.
 fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bool, Stop> {
-    let usage = CryptographicUsageMask::KEY_AGREEMENT;
     let example = |value| ml_kem::example(name, value);
     let parameters = CryptographicParameters::new().kem_algorithm(KemAlgorithm::Mlkem);
+    let way = Way::new(CryptographicUsageMask::KEY_AGREEMENT, parameters.clone());
     let lacks = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
     let decapsulates = run.declares_for(Call::Decapsulate, spec);
     let mut tried = false;
@@ -2746,8 +3302,13 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
         let import = |run: &Run<'_>, id: &ObjectId, seed: &[u8], key: &[u8]| {
             let pkcs8 = ml_kem::pkcs8(name, seed, key);
             let material = Material::clear(KeyClass::Private, pkcs8);
-            let request = ImportKey::new(id.clone(), spec.clone(), usage, false, material);
-            run.backend.import_key(&run.ctx(), &request)
+            run.ask(
+                &run.ctx(),
+                id,
+                (Call::ImportKey, spec, &way),
+                false,
+                Some(material),
+            )
         };
         let (seed, whole) = (example("seed"), example("seed.dk"));
         let mut not_taken = Vec::new();
@@ -2804,9 +3365,9 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
     let mut pair = None;
     if run.declares_for(Call::CreateKeyPair, spec) {
         let id = run.id();
-        let request = CreateKey::new(id.clone(), spec.clone(), usage, false);
         let call = format!("create_key_pair, {name},");
-        let created = match run.backend.create_key_pair(&run.ctx(), &request) {
+        let asked = (Call::CreateKeyPair, spec, &way);
+        let created = match run.ask(&run.ctx(), &id, asked, false, None) {
             Err(error) if lacks(&error) => {
                 run.note(format!("the backend makes no pair of {name}"));
                 return Ok(tried);
@@ -2969,9 +3530,9 @@ fn holder(run: &mut Run<'_>, kem: &Kem, own_key: &PKey<Private>) -> Result<Optio
         let id = run.id();
         let pkcs8 = own(own_key.private_key_to_pkcs8())?;
         let material = Material::clear(KeyClass::Private, pkcs8);
-        let usage = CryptographicUsageMask::KEY_AGREEMENT;
-        let request = ImportKey::new(id.clone(), spec.clone(), usage, false, material);
-        match run.backend.import_key(&run.ctx(), &request) {
+        let way = Way::new(CryptographicUsageMask::KEY_AGREEMENT, kem.parameters());
+        let asked = (Call::ImportKey, &spec, &way);
+        match run.ask(&run.ctx(), &id, asked, false, Some(material)) {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => {}
             answer => {
                 let call = format!("import_key, {name}, to decapsulate with,");
@@ -2991,15 +3552,15 @@ fn holder(run: &mut Run<'_>, kem: &Kem, own_key: &PKey<Private>) -> Result<Optio
         return Ok(None);
     }
     let id = run.id();
-    let usage = CryptographicUsageMask::UNWRAP_KEY;
-    let request = CreateKey::new(id.clone(), spec, usage, false);
-    match run.backend.create_key_pair(&run.ctx(), &request) {
+    let way = Way::new(CryptographicUsageMask::UNWRAP_KEY, kem.parameters());
+    let asked = (Call::CreateKeyPair, &spec, &way);
+    match run.ask(&run.ctx(), &id, asked, false, None) {
         Err(error) if error.kind == ErrorKind::UnsupportedParameters => Ok(None),
         answer => {
             let call = format!("create_key_pair, {name}, to decapsulate with,");
             let created = ok(&call, answer)?;
             run.made_to_use(&id, &created)?;
-            let public = public_half(kem.kind, "create_key_pair", &created)?;
+            let public = public_half(kem.kind, "create_key_pair", &created.facts)?;
             Ok(Some(Holder {
                 id,
                 key: created.key,
@@ -3090,8 +3651,9 @@ fn nothing_shown(run: &mut Run<'_>) -> Checked {
     if let Some(spec) = run.spec_for(Call::ImportKey) {
         let id = run.id();
         let material = Material::clear(spec.class, pattern(spec.length_bits / 8 + 1));
-        let request = ImportKey::new(id.clone(), spec, usage(), true, material);
-        if let Ok(created) = run.backend.import_key(&run.ctx(), &request) {
+        let asked = (Call::ImportKey, &spec);
+        let (_, answer) = run.ask_each_way(&run.ctx(), &id, asked, true, Some(&material));
+        if let Ok(created) = answer {
             run.made.push((id, created.key));
         }
     }

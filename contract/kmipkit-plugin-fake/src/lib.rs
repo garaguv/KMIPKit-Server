@@ -1,7 +1,7 @@
 //! A backend in memory that exercises the whole plugin contract, for tests.
 //!
 //! [`FakePlugin`] is a plugin of KMIPKit-Server whose backend does
-//! everything the contract (`kmipkit-plugin`, version 0.3) lets a
+//! everything the contract (`kmipkit-plugin`, version 0.4) lets a
 //! backend do: it has states of its own and uses a key only while it is
 //! Active, it has labels and a listing, it applies the usage mask of a key,
 //! it changes the format of its references, it encrypts long data in
@@ -72,7 +72,7 @@ use kmipkit_plugin::{
     Encapsulated, ErrorKind, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef,
     KeySpec, Listing, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign,
     Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac,
-    checked,
+    checked, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -140,6 +140,11 @@ pub enum Fault {
     /// A digest of any length is signed, as if it had been filled up to
     /// that of its hash (12).
     SignsAnyDigest,
+    /// A digest to sign is hashed again, as if it were data (12).
+    HashesADigest,
+    /// A digest is not signed, and the error says that the backend is at fault,
+    /// not that it does not have it (12).
+    FailsOnADigest,
     /// A *Context String* it does not apply is passed over: it signs as if the
     /// parameters did not have it (12).
     SignsWithoutContext,
@@ -275,6 +280,33 @@ pub enum Fault {
     /// The facts of the secret of an encapsulation have another size than it
     /// was asked for (14).
     SaysAnotherSecret,
+    /// `find_key` does not find a label of more than 32 characters (4, 12).
+    LosesLongLabels,
+    /// A key that waits to be erased is said to be gone when it is destroyed
+    /// again (5). With this fault the fake declares that it erases later.
+    ForgetsItWaits,
+    /// To decrypt, the IV and the tag count as data: what was encrypted at the
+    /// limit does not decrypt (6). It takes no pieces, in which it would.
+    CountsTheTag,
+    /// The IV of a client is refused to encrypt with, and the capabilities do
+    /// not say that the backend chooses it (6).
+    TakesNoIv,
+    /// A key is refused in the way it was made for (6, 12). With this fault the
+    /// fake declares that it makes each key for one way.
+    RefusesItsParameters,
+    /// A key is made for another way than the one it was asked for (2, 6). With
+    /// this fault the fake makes each key for one way.
+    MakesAnotherWay,
+    /// A key is good for one way alone, and its facts do not say it (6, 12).
+    /// With this fault the fake makes each key for one way.
+    HidesItsWay,
+    /// The backend says which one it is with a text that is empty (1).
+    HasNoName,
+    /// The place where a page ended has more than 16 KiB (10).
+    HugeCursor,
+    /// A private key undoes OAEP with one hash for the data and for the mask,
+    /// and the capabilities do not say that it has no other (12).
+    HidesItsOaep,
     /// `decapsulate` refuses what no encapsulation of ML-KEM gave, and ML-KEM
     /// does not tell (14).
     TellsTheRejection,
@@ -297,7 +329,7 @@ impl Fault {
     /// Every fault the first fifteen checks see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 65] = [
+    pub const ALL: [Fault; 77] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -313,6 +345,8 @@ impl Fault {
         Fault::SignsWithoutDer,
         Fault::TellsThePadding,
         Fault::SignsAnyDigest,
+        Fault::HashesADigest,
+        Fault::FailsOnADigest,
         Fault::SignsWithoutContext,
         Fault::AnySignatureIsValid,
         Fault::AnyMacIsValid,
@@ -358,6 +392,16 @@ impl Fault {
         Fault::TakesAnyEncapsulation,
         Fault::KeepsRefusedSecret,
         Fault::SaysAnotherSecret,
+        Fault::LosesLongLabels,
+        Fault::ForgetsItWaits,
+        Fault::CountsTheTag,
+        Fault::TakesNoIv,
+        Fault::RefusesItsParameters,
+        Fault::MakesAnotherWay,
+        Fault::HidesItsWay,
+        Fault::HasNoName,
+        Fault::HugeCursor,
+        Fault::HidesItsOaep,
         Fault::TellsTheRejection,
         Fault::RejectsWithAnother,
         Fault::OnlySeeds,
@@ -401,6 +445,9 @@ const PLACES: usize = 20;
 pub struct FakePlugin {
     store: Arc<Mutex<Store>>,
     capabilities: Capabilities,
+    fixes: Option<Vec<CryptographicParameters>>,
+    pieces: Option<BlockCipherMode>,
+    cbc: bool,
     fault: Option<Fault>,
 }
 
@@ -411,6 +458,9 @@ impl FakePlugin {
         FakePlugin {
             store: Arc::default(),
             capabilities: FakePlugin::full_capabilities(),
+            fixes: None,
+            pieces: None,
+            cbc: false,
             fault: None,
         }
     }
@@ -418,6 +468,35 @@ impl FakePlugin {
     /// The same fake, wrong in one way.
     pub fn with_fault(mut self, fault: Fault) -> FakePlugin {
         self.fault = Some(fault);
+        match fault {
+            Fault::HasNoName => self.capabilities.identity = Some(String::new()),
+            Fault::ForgetsItWaits => self.capabilities.destroy = DestroyKind::Scheduled,
+            Fault::RefusesItsParameters => self.fixes = Some(Vec::new()),
+            // In pieces it would decrypt.
+            Fault::CountsTheTag => self.pieces = Some(BlockCipherMode::Cbc),
+            Fault::HidesItsWay => {
+                self.fixes = Some(Vec::new());
+                self.cbc = true;
+            }
+            Fault::MakesAnotherWay => {
+                let cbc = CryptographicParameters::new()
+                    .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+                    .block_cipher_mode(BlockCipherMode::Cbc)
+                    .padding_method(PaddingMethod::Pkcs5);
+                self.fixes = Some(vec![cbc]);
+                self.cbc = true;
+            }
+            _ => {}
+        }
+        self
+    }
+
+    /// The same fake, as a backend that fixes how a key is used when it makes it:
+    /// for the way the client says or, if it says none, for the first of these
+    /// that is of its algorithm, which is what an operator would write in the
+    /// settings of a plugin. A key for which there is neither is not made.
+    pub fn with_fixed_ways(mut self, defaults: Vec<CryptographicParameters>) -> FakePlugin {
+        self.fixes = Some(defaults);
         self
     }
 
@@ -425,9 +504,26 @@ impl FakePlugin {
     /// can do less. What is not declared is refused, and the fake stops
     /// doing what goes with it: without `labels` a repeat creates another
     /// key, and without an attribute in `keeps` it is not among the facts
-    /// of a key.
+    /// of a key. What is declared and [`full_capabilities`] leaves out it does:
+    /// it erases later, chooses the IV, and undoes the OAEP of `oaep` alone.
+    ///
+    /// [`full_capabilities`]: FakePlugin::full_capabilities
     pub fn with_capabilities(mut self, capabilities: Capabilities) -> FakePlugin {
         self.capabilities = capabilities;
+        self
+    }
+
+    /// The same fake, which encrypts with AES in CBC too. As with all it does, it
+    /// has the shape of the mode and none of its strength.
+    pub fn with_cbc(mut self) -> FakePlugin {
+        self.cbc = true;
+        self
+    }
+
+    /// The same fake, as a backend that takes long data in pieces in this mode
+    /// alone.
+    pub fn with_pieces_of(mut self, mode: BlockCipherMode) -> FakePlugin {
+        self.pieces = Some(mode);
         self
     }
 
@@ -460,6 +556,7 @@ impl FakePlugin {
             1 << 20,
         );
         capabilities.labels = true;
+        capabilities.identity = Some("the fake backend".to_owned());
         capabilities.listing = Listing::Full;
         capabilities.keeps = vec![Tag::State, Tag::CryptographicUsageMask];
         let mut pairs = |call| {
@@ -577,6 +674,9 @@ impl Plugin for FakePlugin {
         let backend = Box::new(FakeBackend {
             store: Arc::clone(&self.store),
             capabilities,
+            fixes: self.fixes.clone(),
+            pieces: self.pieces,
+            cbc: self.cbc,
             fault: self.fault,
             busy: Mutex::new(()),
             inside: AtomicU32::new(0),
@@ -636,6 +736,8 @@ struct Key {
     material: Secret<Vec<u8>>,
     /// The public key, if this one is private.
     public: Option<Vec<u8>>,
+    /// The way of use it was made for, if the fake fixes it.
+    ways: Vec<CryptographicParameters>,
 }
 
 /// Long data half way.
@@ -1046,6 +1148,9 @@ fn mechanism(
 struct FakeBackend {
     store: Arc<Mutex<Store>>,
     capabilities: Capabilities,
+    fixes: Option<Vec<CryptographicParameters>>,
+    pieces: Option<BlockCipherMode>,
+    cbc: bool,
     fault: Option<Fault>,
     /// Held by the one caller `Fault::OneCallAtATime` lets in.
     busy: Mutex<()>,
@@ -1120,6 +1225,9 @@ impl FakeBackend {
             false => format!("fake-{number}"),
         });
         facts.public_key = key.public.clone();
+        if !self.has(Fault::HidesItsWay) {
+            facts.parameters.clone_from(&key.ways);
+        }
         if self.has(Fault::PairWithoutPublic) {
             facts.public_key = None;
         }
@@ -1147,6 +1255,55 @@ impl FakeBackend {
                 .push(Attribute::CryptographicUsageMask(key.usage));
         }
         facts
+    }
+
+    /// The way of use a new key is made for, if the fake fixes it: the one the
+    /// client said or, if it said none, the first that was written for its
+    /// algorithm.
+    fn fixed(&self, new: &CreateKey) -> Result<Vec<CryptographicParameters>, BackendError> {
+        let Some(written) = &self.fixes else {
+            return Ok(Vec::new());
+        };
+        if !matches!(new.spec.class, KeyClass::Symmetric | KeyClass::Private) {
+            return Ok(Vec::new());
+        }
+        let is_for = |way: &&CryptographicParameters| {
+            let of = way.cryptographic_algorithm;
+            of.is_none() || of == new.spec.algorithm
+        };
+        let default = written.iter().find(is_for).cloned();
+        let lacks = |way: &CryptographicParameters| {
+            way.block_cipher_mode == Some(BlockCipherMode::Cbc.into()) && !self.cbc
+        };
+        match (default, &new.parameters[..]) {
+            (_, [one]) if lacks(one) => Err(no_such_parameters()),
+            (Some(default), said) if said.is_empty() || self.has(Fault::MakesAnotherWay) => {
+                Ok(vec![default])
+            }
+            (_, [one]) => Ok(vec![one.clone()]),
+            (_, []) => Err(error(
+                ErrorKind::UnsupportedParameters,
+                "a key is made for one way of use, and neither the client nor the settings say it",
+            )),
+            _ => Err(error(
+                ErrorKind::UnsupportedParameters,
+                "a key is made for one way of use, and not for several",
+            )),
+        }
+    }
+
+    /// Whether a key may be used with these parameters, by what it was made
+    /// for.
+    fn made_for(&self, key: &Key, used: &CryptographicParameters) -> Result<(), BackendError> {
+        let refused = self.has(Fault::RefusesItsParameters);
+        let is = |way| is_the_way(way, used);
+        if !key.ways.is_empty() && (refused || !key.ways.iter().any(is)) {
+            return Err(error(
+                ErrorKind::UnsupportedParameters,
+                "the key was not made to be used so",
+            ));
+        }
+        Ok(())
     }
 
     fn found(&self, number: u64, key: &Key) -> Found {
@@ -1236,18 +1393,18 @@ impl FakeBackend {
         StreamRef(bytes)
     }
 
-    /// What `create_key` and `import_key` share.
+    /// What the calls that make a key share: `import_key` too, whose request
+    /// says the same and the material.
     fn keep(
         &self,
-        id: &ObjectId,
-        spec: &KeySpec,
-        usage: CryptographicUsageMask,
-        extractable: bool,
+        new: &CreateKey,
         material: Secret<Vec<u8>>,
         public: Option<Vec<u8>>,
     ) -> Result<Created, BackendError> {
+        let ways = self.fixed(new)?;
+        let id = new.id.clone();
         let mut store = self.store();
-        let repeat = self.capabilities.labels && store.keys.values().any(|key| key.id == *id);
+        let repeat = self.capabilities.labels && store.keys.values().any(|key| key.id == id);
         if repeat && !self.has(Fault::DuplicatesOnRepeat) {
             return Err(error(
                 ErrorKind::AlreadyExists,
@@ -1257,13 +1414,14 @@ impl FakeBackend {
         store.last_key += 1;
         let number = store.last_key;
         let key = Key {
-            id: id.clone(),
-            spec: spec.clone(),
-            usage,
-            extractable,
+            id,
+            spec: new.spec.clone(),
+            usage: new.usage,
+            extractable: new.extractable,
             state: State::PreActive,
             material,
             public,
+            ways,
         };
         let created = Created::new(self.reference(number), self.facts(number, &key));
         store.keys.insert(number, key);
@@ -1334,11 +1492,17 @@ impl Backend for FakeBackend {
         }
         let mut store = self.store();
         let number = number_of(key)?;
+        let later = self.capabilities.destroy == DestroyKind::Scheduled;
+        let waits = Destroyed::Scheduled { at: ERASED_AT };
         if !store.keys.contains_key(&number) {
-            return if self.has(Fault::SecondDestroyFails) {
-                Err(not_found())
-            } else {
-                Ok(Destroyed::Now)
+            // A number is not used again: one that was given is of a key that
+            // waits.
+            let waiting = later && (1..=store.last_key).contains(&number);
+            return match self.fault {
+                Some(Fault::SecondDestroyFails) => Err(not_found()),
+                Some(Fault::ForgetsItWaits) => Ok(Destroyed::Now),
+                _ if waiting => Ok(waits),
+                _ => Ok(Destroyed::Now),
             };
         }
         let (number, found) = key_of(&mut store, id, key)?;
@@ -1354,16 +1518,13 @@ impl Backend for FakeBackend {
             store.haunted = self.has(Fault::UsesDestroyed);
             store.graves.extend(destroyed.map(|key| (number, key)));
         }
-        Ok(match self.capabilities.destroy {
-            DestroyKind::Scheduled => Destroyed::Scheduled { at: ERASED_AT },
-            _ => Destroyed::Now,
-        })
+        Ok(if later { waits } else { Destroyed::Now })
     }
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         if self.refuses_and_creates(ctx) {
             let material = random_bytes(req.spec.length_bits as usize / 8);
-            self.keep(&req.id, &req.spec, req.usage, false, material, None)?;
+            self.keep(req, material, None)?;
             return Err(error(
                 ErrorKind::Unavailable,
                 "the fake did it all the same",
@@ -1389,15 +1550,7 @@ impl Backend for FakeBackend {
         if self.has(Fault::DeclaresWhatItLacks) && req.spec.length_bits == 192 {
             return Err(no_such_parameters());
         }
-        let material = random_bytes(req.spec.length_bits as usize / 8);
-        self.keep(
-            &req.id,
-            &req.spec,
-            req.usage,
-            req.extractable,
-            material,
-            None,
-        )
+        self.keep(req, random_bytes(req.spec.length_bits as usize / 8), None)
     }
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
@@ -1422,14 +1575,7 @@ impl Backend for FakeBackend {
                 (material.into(), public)
             }
         };
-        self.keep(
-            &req.id,
-            &req.spec,
-            req.usage,
-            req.extractable,
-            material,
-            Some(public),
-        )
+        self.keep(req, material, Some(public))
     }
 
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
@@ -1481,15 +1627,9 @@ impl Backend for FakeBackend {
             }
             return Err(error(ErrorKind::BadParameters, detail));
         }
-        let material = req.material.bytes.clone();
-        self.keep(
-            &req.id,
-            &req.spec,
-            req.usage,
-            req.extractable,
-            material,
-            public,
-        )
+        let mut new = CreateKey::new(req.id.clone(), req.spec.clone(), req.usage, req.extractable);
+        new.parameters.clone_from(&req.parameters);
+        self.keep(&new, req.material.bytes.clone(), public)
     }
 
     fn export_key(
@@ -1621,17 +1761,39 @@ impl Backend for FakeBackend {
             Direction::Decrypt => CryptographicUsageMask::DECRYPT,
         };
         let (number, found) = self.usable(&mut store, (id, key), needed)?;
+        self.made_for(found, req.parameters)?;
+        if self.has(Fault::CountsTheTag) {
+            let beside = [req.iv, req.aad, req.tag].into_iter().flatten();
+            let bytes = req.data.len() + beside.map(<[u8]>::len).sum::<usize>();
+            if bytes > self.capabilities.max_message_bytes as usize {
+                return Err(error(ErrorKind::NoSpace, "the message is too large"));
+            }
+        }
         if found.spec.class == KeyClass::Private {
+            let one_hash =
+                req.parameters.hashing_algorithm == req.parameters.mask_generator_hashing_algorithm;
+            if !self.capabilities.undoes_oaep(req.parameters)
+                || (self.has(Fault::HidesItsOaep) && !one_hash)
+            {
+                return Err(no_such_parameters());
+            }
             let private = PKey::private_key_from_pkcs8(&found.material).map_err(openssl_failed)?;
             return oaep(&private, req, self.has(Fault::TellsThePadding));
         }
         let aes = Enumerated::Known(CryptographicAlgorithm::Aes);
         let parameters = req.parameters;
+        let cbc = self.cbc && parameters.block_cipher_mode == Some(BlockCipherMode::Cbc.into());
+        let iv_bytes = if cbc { 16 } else { IV_BYTES };
+        if let Some(mode) = self.pieces.filter(|_| req.step != Step::Whole)
+            && parameters.block_cipher_mode != Some(mode.into())
+        {
+            return Err(no_such_parameters());
+        }
         if found.spec.class != KeyClass::Symmetric
             || parameters
                 .cryptographic_algorithm
                 .is_some_and(|algorithm| algorithm != aes)
-            || parameters.block_cipher_mode != Some(Enumerated::Known(BlockCipherMode::Gcm))
+            || !(cbc || parameters.block_cipher_mode == Some(BlockCipherMode::Gcm.into()))
             || parameters.tag_length.is_some_and(|length| length != 16)
         {
             return Err(error(
@@ -1640,20 +1802,24 @@ impl Backend for FakeBackend {
             ));
         }
 
+        if self.has(Fault::TakesNoIv) && req.direction == Direction::Encrypt && req.iv.is_some() {
+            let why = "the fake chooses the IV";
+            return Err(error(ErrorKind::UnsupportedParameters, why));
+        }
         // The IV the fake chose, to give back; and the pad to go on with.
         let mut chosen = None;
         let mut pad = match &req.step {
             Step::Whole | Step::Begin => {
                 let iv = match (req.iv, req.direction) {
-                    (Some(iv), _) if iv.len() == IV_BYTES => iv,
+                    (Some(iv), _) if iv.len() == iv_bytes => iv,
                     (None, Direction::Encrypt) if self.has(Fault::SameIvTwice) => {
-                        chosen.insert(vec![0x5A; IV_BYTES])
+                        chosen.insert(vec![0x5A; iv_bytes])
                     }
-                    (None, Direction::Encrypt) => &**chosen.insert(random_bytes(IV_BYTES).to_vec()),
+                    (None, Direction::Encrypt) => &**chosen.insert(random_bytes(iv_bytes).to_vec()),
                     _ => {
                         return Err(error(
                             ErrorKind::BadParameters,
-                            format!("the IV has {IV_BYTES} bytes"),
+                            format!("the IV has {iv_bytes} bytes"),
                         ));
                     }
                 };
@@ -1733,6 +1899,8 @@ impl Backend for FakeBackend {
                     let whole = [crypted.data.as_slice(), &pad.tag()].concat();
                     crypted.data = whole.into();
                 }
+                // It has no tag.
+                _ if cbc => {}
                 Direction::Encrypt => crypted.tag = Some(pad.tag()),
                 Direction::Decrypt => {
                     let given = req.tag.unwrap_or_default();
@@ -1769,6 +1937,7 @@ impl Backend for FakeBackend {
         if !self.has(Fault::SignsWithoutContext) {
             applied(req.parameters)?;
         }
+        self.made_for(found, req.parameters)?;
         let private = PKey::private_key_from_pkcs8(&found.material).map_err(openssl_failed)?;
         drop(store);
         let mut signer = PkeyCtx::new(&private).map_err(openssl_failed)?;
@@ -1786,6 +1955,10 @@ impl Backend for FakeBackend {
                 let mut filled = given.to_vec();
                 filled.resize(32, 0);
                 filled
+            }
+            ToSign::Digest(given) if self.has(Fault::HashesADigest) => digest(ToSign::Data(given))?,
+            ToSign::Digest(_) if self.has(Fault::FailsOnADigest) => {
+                return Err(error(ErrorKind::Internal, "the fake signs data"));
             }
             ToSign::Data(data) => match self.hold(of, &req.step, data)? {
                 Piece::More(stream) => return Ok(Signed::more(stream)),
@@ -1920,9 +2093,7 @@ impl Backend for FakeBackend {
         {
             *last ^= 1;
         }
-        let (new, secret) = (&req.secret, secret.into());
-        let mut created =
-            self.keep(&new.id, &new.spec, new.usage, new.extractable, secret, None)?;
+        let mut created = self.keep(&req.secret, secret.into(), None)?;
         if self.has(Fault::SaysAnotherSecret) {
             created.facts.spec.length_bits -= 8;
         }
@@ -1975,11 +2146,7 @@ impl Backend for FakeBackend {
             // OpenSSL takes less than the modulus has, and more is an error.
             done.is_ok() && req.data.len() == 256
         };
-        let new = &req.secret;
-        let keep = |secret: Vec<u8>| {
-            let secret = secret.into();
-            self.keep(&new.id, &new.spec, new.usage, new.extractable, secret, None)
-        };
+        let keep = |secret: Vec<u8>| self.keep(&req.secret, secret.into(), None);
         if !done {
             if self.has(Fault::TakesAnyEncapsulation) {
                 return keep(secret);
@@ -2016,7 +2183,7 @@ impl Backend for FakeBackend {
         // The cursor is the number of the last key of the page before.
         let first = match after {
             None => 0,
-            Some(cursor) => <[u8; 8]>::try_from(cursor.0.as_slice())
+            Some(cursor) => <[u8; 8]>::try_from(cursor.0.get(..8).unwrap_or_default())
                 .map(|number| u64::from_be_bytes(number).saturating_add(1))
                 .map_err(|_| error(ErrorKind::BadParameters, "not a cursor of the fake"))?,
         };
@@ -2034,10 +2201,13 @@ impl Backend for FakeBackend {
             .map(|(number, key)| (*number, key))
             .collect();
         let more = rest.next().is_some() && !self.has(Fault::ListStopsEarly);
-        let next = page
-            .last()
-            .filter(|_| more)
-            .map(|(number, _)| Cursor(number.to_be_bytes().to_vec()));
+        let next = page.last().filter(|_| more).map(|(number, _)| {
+            let mut place = number.to_be_bytes().to_vec();
+            if self.has(Fault::HugeCursor) {
+                place.resize(Cursor::MAX_BYTES + 1, 0);
+            }
+            Cursor(place)
+        });
         let keys = page
             .into_iter()
             .map(|(number, key)| self.found(number, key))
@@ -2047,7 +2217,8 @@ impl Backend for FakeBackend {
 
     fn find_key(&self, ctx: &Context<'_>, id: &ObjectId) -> Result<Vec<Found>, BackendError> {
         self.enter(ctx)?;
-        if self.has(Fault::FindsNothing) {
+        let long = self.has(Fault::LosesLongLabels) && id.0.len() > 32;
+        if long || self.has(Fault::FindsNothing) {
             return Ok(Vec::new());
         }
         let store = self.store();

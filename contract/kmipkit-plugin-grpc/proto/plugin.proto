@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Contract 0.3 between KMIPKit-Server and a plugin, as the messages of a
+// Contract 0.4 between KMIPKit-Server and a plugin, as the messages of a
 // plugin that runs in a process of its own.
 //
 // The contract is the Rust package `kmipkit-plugin`: these messages say it
@@ -290,7 +290,7 @@ message Capabilities {
   // How many calls the backend takes at the same time.
   optional uint32 max_concurrent = 4;
   // The largest request or answer the backend takes, counted as the bytes of
-  // its data.
+  // its data and of its additional data, and of nothing else.
   optional uint32 max_message_bytes = 5;
   // Whether the backend writes the identifier of a key as its label.
   optional bool labels = 6;
@@ -304,6 +304,36 @@ message Capabilities {
   repeated Support supports = 10;
   // The libraries of others the plugin has loaded.
   repeated LoadedLibrary loaded = 11;
+  // The ways its private keys undo RSA with OAEP. None: all. Since 0.4, as
+  // those below.
+  repeated Oaep oaep = 12;
+  // The calls that take less than `max_message_bytes`. None: all take the
+  // same.
+  repeated Limit limits = 13;
+  // The modes in which the backend always chooses the IV of what it encrypts:
+  // KMIP Block Cipher Modes.
+  repeated uint32 makes_iv = 14;
+  // Which backend this is: one line of text, with no secret. Not there: it
+  // cannot be said.
+  optional string identity = 15;
+}
+
+// The most data of a call. Since 0.4.
+message Limit {
+  // The call.
+  optional Call call = 1;
+  // The bytes, counted as in `max_message_bytes`.
+  optional uint32 bytes = 2;
+}
+
+// A way to undo RSA with OAEP and MGF1. Since 0.4.
+message Oaep {
+  // The KMIP Hashing Algorithm.
+  optional uint32 hash = 1;
+  // The KMIP Mask Generator Hashing Algorithm.
+  optional uint32 mask_hash = 2;
+  // Whether it takes a P Source that is not empty.
+  optional bool p_source = 3;
 }
 
 // Where the material of the keys lives.
@@ -476,6 +506,9 @@ message KeyFacts {
   optional string backend_id = 5;
   // The KMIP attributes the backend stores for this key.
   repeated Attribute kept = 6;
+  // The only ways this key can be used in, if the backend fixed them. None: it
+  // did not. Since 0.4.
+  repeated CryptographicParameters parameters = 7;
 }
 
 // A KMIP Digest.
@@ -566,6 +599,9 @@ message CreateKey {
   optional uint32 usage = 3;
   // False: the backend must never give the material of this key.
   optional bool extractable = 4;
+  // How the client says it is going to use the key. None: it did not say.
+  // Since 0.4.
+  repeated CryptographicParameters parameters = 5;
 }
 
 // Creates a key. The identifier is in `create`, as in the contract.
@@ -629,6 +665,9 @@ message ImportKey {
   optional bool extractable = 4;
   // The material to keep.
   Material material = 5;
+  // How the client says it is going to use the key, as in `CreateKey`. Since
+  // 0.4.
+  repeated CryptographicParameters parameters = 6;
 }
 
 // Keeps a key made elsewhere. The identifier is in `import`, as in the

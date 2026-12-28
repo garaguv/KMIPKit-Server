@@ -17,8 +17,8 @@ use kmipkit_plugin::{
     AttributeChange, Backend, CONTRACT, Call, Client, Config, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated,
     ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
-    Listing, Mac, Maced, Material, ObjectId, Plugin, Sign, Signed, StateChange, Step, Storage,
-    StreamRef, ToSign, Verified, Verify, VerifyMac,
+    Listing, Mac, Maced, Material, Oaep, ObjectId, Plugin, Sign, Signed, StateChange, Step,
+    Storage, StreamRef, ToSign, Verified, Verify, VerifyMac,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -102,6 +102,7 @@ fn facts_all() -> KeyFacts {
     ];
     facts.backend_id = Some("slot ñ".to_owned());
     facts.kept = vec![Attribute::State(State::Active.into())];
+    facts.parameters = vec![parameters(), CryptographicParameters::new()];
     facts
 }
 
@@ -190,6 +191,20 @@ fn what_the_backend_says_of_itself() {
     assert_ne!(can.loaded[0].sha256, [0; 32]);
     assert_eq!(can.loaded[1].path, "/lib/acme.so");
     assert_eq!(can.loaded[1].sha256, [3; 32]);
+    let of_a_vendor = Oaep {
+        hash: HashingAlgorithm::Sha512.into(),
+        mask_hash: Enumerated::from_value(0x12345),
+        p_source: true,
+    };
+    let known = Oaep::new(HashingAlgorithm::Sha256, HashingAlgorithm::Sha1);
+    assert_eq!(can.oaep, [known, of_a_vendor]);
+    assert_eq!(
+        can.limits,
+        [(Call::Decapsulate, 1024), (Call::Random, 4095)]
+    );
+    let modes = [BlockCipherMode::Ccm.into(), Enumerated::from_value(0x12345)];
+    assert_eq!(can.makes_iv, modes);
+    assert_eq!(can.identity.as_deref(), Some("cluster ñ"));
 
     let soon = Instant::now() + Duration::from_secs(3600);
     let how = || "how it is".to_owned();
@@ -259,13 +274,16 @@ fn the_calls_that_leave_or_find_a_key() {
     let usage = CryptographicUsageMask::SIGN | CryptographicUsageMask::VERIFY;
     let created = |facts| Created::new(KeyRef(b"new".to_vec()), facts);
 
-    let request = CreateKey::new(id("all"), private(), usage, true);
+    let ways = || vec![parameters(), CryptographicParameters::new()];
+    let mut request = CreateKey::new(id("all"), private(), usage, true);
+    request.parameters = ways();
     let done = backend.create_key(all, &request).unwrap();
     assert_eq!(done, created(facts_all()));
     let done = backend.create_key_pair(all, &request).unwrap();
     assert_eq!(done, created(facts_all()));
     let material = Material::clear(KeyClass::Private, b"material");
-    let request = ImportKey::new(id("all"), private(), usage, true, material);
+    let mut request = ImportKey::new(id("all"), private(), usage, true, material);
+    request.parameters = ways();
     let done = backend.import_key(all, &request).unwrap();
     assert_eq!(done, created(facts_all()));
 
@@ -363,7 +381,11 @@ fn the_calls_that_share_a_secret() {
     let (every, no) = (&parameters(), &CryptographicParameters::new());
     let usage = CryptographicUsageMask::SIGN | CryptographicUsageMask::VERIFY;
     let created = |facts| Created::new(KeyRef(b"new".to_vec()), facts);
-    let secret = || CreateKey::new(id("all"), private(), usage, true);
+    let secret = || {
+        let mut secret = CreateKey::new(id("all"), private(), usage, true);
+        secret.parameters = vec![parameters(), CryptographicParameters::new()];
+        secret
+    };
     let opaque = KeySpec::new(KeyClass::Opaque, None, 8);
     let nothing = CryptographicUsageMask::default();
     let other = || CreateKey::new(id("none"), opaque.clone(), nothing, false);

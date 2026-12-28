@@ -74,34 +74,65 @@ pub(super) fn growth(run: &mut Run<'_>) -> Checked {
 
 // --- What they share ----------------------------------------------------------
 
-/// A key, and how it is used: encrypting with this mode, or, if the backend
-/// does not encrypt with it, asking for its facts.
+/// A key, and how it is used.
 struct Used {
     made: Made,
-    mode: Option<Mode>,
+    how: How,
+}
+
+enum How {
+    /// Encrypting, and decrypting what came of it.
+    Encrypts(Mode),
+    /// Signing. OpenSSL looks at the signature, with the public key.
+    Signs(Scheme, PKey<Public>),
+    /// Asking for its facts, if the backend does neither with it.
+    IsDescribed,
+}
+
+impl Used {
+    fn mode(&self) -> Option<&Mode> {
+        match &self.how {
+            How::Encrypts(mode) => Some(mode),
+            _ => None,
+        }
+    }
 }
 
 impl Run<'_> {
     /// A new key, ready to be used.
     fn used(&mut self) -> Result<Used, Stop> {
         let made = self.make(false)?;
-        let mut used = Used { made, mode: None };
-        if !self.declares_for(Call::Crypt, &used.made.asked)
-            || used.made.asked.algorithm != Some(aes())
-        {
-            return Ok(used);
+        let spec = &made.asked;
+        let encrypts = spec.algorithm == Some(aes()) && self.declares_for(Call::Crypt, spec);
+        let signs =
+            made.way.usage == CryptographicUsageMask::SIGN && self.declares_for(Call::Sign, spec);
+        let mut hows = Vec::new();
+        if encrypts {
+            hows.extend(modes().map(How::Encrypts));
         }
-        if self.keeps(Tag::State) {
-            let (id, key) = (&used.made.id, &used.made.key);
-            let activate = self
-                .backend
-                .set_state(&self.ctx(), id, key, &StateChange::Activate);
+        if let Some(kind) = KeyKind::of(spec).filter(|_| signs) {
+            let was_said = |scheme: &Scheme| made.way.parameters.contains(&scheme.parameters);
+            for scheme in kind.schemes().into_iter().filter(was_said) {
+                let public = public_half(kind, "a creation", &made.facts)?;
+                hows.push(How::Signs(scheme, public));
+            }
+        }
+        if !hows.is_empty() && self.keeps(Tag::State) {
+            let activate =
+                self.backend
+                    .set_state(&self.ctx(), &made.id, &made.key, &StateChange::Activate);
             ok("set_state, activating the key to use it,", activate)?;
         }
-        for mode in modes() {
-            used.mode = Some(mode);
+        let mut used = Used {
+            made,
+            how: How::IsDescribed,
+        };
+        for how in hows {
+            used.how = how;
             match self.once(&self.ctx(), &used, 0) {
-                Err(error) if error.kind == ErrorKind::UnsupportedParameters => used.mode = None,
+                Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+                    used.how = How::IsDescribed;
+                }
                 other => {
                     let right = ok("using a key", other)?;
                     ensure!(right, "a key that is used alone gives a wrong answer");
@@ -112,16 +143,63 @@ impl Run<'_> {
         Ok(used)
     }
 
+    /// A new key, ready to encrypt in this mode: a backend may make each for
+    /// one. `None`: it does not encrypt so.
+    fn used_with(&mut self, mode: Mode) -> Result<Option<Used>, Stop> {
+        let makes = self.makes_with();
+        let Some((call, asked)) = makes.filter(|(_, spec)| spec.algorithm == Some(aes())) else {
+            return Ok(None);
+        };
+        let way = Way::new(usage(), mode.parameters.clone());
+        let material = (call == Call::ImportKey).then(|| {
+            let bytes = pattern(asked.length_bits / 8);
+            Material::clear(KeyClass::Symmetric, bytes)
+        });
+        let lacks = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
+        let id = self.id();
+        let created = match self.ask(&self.ctx(), &id, (call, &asked, &way), false, material) {
+            Err(error) if lacks(&error) => return Ok(None),
+            other => ok("making a key to encrypt with", other)?,
+        };
+        self.made_to_use(&id, &created)?;
+        let made = Made {
+            id,
+            key: created.key,
+            facts: created.facts,
+            asked,
+            way,
+        };
+        let how = How::Encrypts(mode);
+        let used = Used { made, how };
+        match self.once(&self.ctx(), &used, 0) {
+            Err(error) if lacks(&error) => Ok(None),
+            other => {
+                let right = ok("using a key", other)?;
+                ensure!(right, "a key that is used alone gives a wrong answer");
+                Ok(Some(used))
+            }
+        }
+    }
+
     /// Uses the key once, and says whether the answer is right. `number`
     /// makes the data of this use different from others.
     fn once(&self, ctx: &Context<'_>, used: &Used, number: u32) -> Result<bool, BackendError> {
         let (id, key) = (&used.made.id, &used.made.key);
-        let Some(mode) = &used.mode else {
-            // A key that is being used does not change.
-            let facts = self.backend.describe_key(ctx, id, key)?;
-            return Ok(facts.spec == used.made.facts.spec);
-        };
         let clear = numbered(number, 64);
+        let mode = match &used.how {
+            How::Encrypts(mode) => mode,
+            How::Signs(scheme, public) => {
+                let request = Sign::new(&scheme.parameters, ToSign::Data(&clear));
+                let signed = self.backend.sign(ctx, id, key, &request)?;
+                let signature = signed.signature.unwrap_or_default();
+                return Ok(scheme.verifies(public, &clear, &signature));
+            }
+            How::IsDescribed => {
+                // A key that is being used does not change.
+                let facts = self.backend.describe_key(ctx, id, key)?;
+                return Ok(facts.spec == used.made.facts.spec);
+            }
+        };
         let mut encrypt = Crypt::new(Direction::Encrypt, &mode.parameters, &clear);
         encrypt.aad = mode.aad;
         let encrypted = self.backend.crypt(ctx, id, key, &encrypt)?;
@@ -406,6 +484,9 @@ impl Run<'_> {
             .zip(number.to_be_bytes())
             .for_each(|(byte, other)| *byte ^= other);
         let mut piece = mode.request(Direction::Encrypt, &data[..PIECE], &iv);
+        if self.capabilities.makes_iv_of(&mode.parameters) {
+            piece.iv = None;
+        }
         piece.step = Step::Begin;
         let (id, key) = (&used.made.id, &used.made.key);
         let first = self.backend.crypt(&self.ctx(), id, key, &piece)?;
@@ -457,27 +538,55 @@ fn streams(run: &mut Run<'_>, until: Instant) -> Checked {
     if !run.declares(Call::Crypt) {
         return skip("crypt is not declared: the checker leaves no signature nor MAC half way");
     }
-    let used = run.used()?;
-    let Some(mode) = &used.mode else {
-        return not_tried("the backend encrypts with none of the parameters the checker knows");
-    };
-    let mut long = match run.begin(&used, mode, 1) {
-        Err(error)
-            if matches!(
-                error.kind,
-                ErrorKind::NotSupported | ErrorKind::UnsupportedParameters
-            ) =>
-        {
-            return skip(format!(
-                "the backend does not take long data in pieces with {}",
-                mode.name
-            ));
+    // The first mode that goes in pieces: a backend may take them in some.
+    let (mut begun, mut whole_only) = (None, Vec::new());
+    for mode in modes() {
+        let name = mode.name;
+        let Some(used) = run.used_with(mode)? else {
+            continue;
+        };
+        let first = used.mode().map(|mode| run.begin(&used, mode, 1));
+        match first {
+            Some(Err(error))
+                if matches!(
+                    error.kind,
+                    ErrorKind::NotSupported | ErrorKind::UnsupportedParameters
+                ) =>
+            {
+                whole_only.push(name);
+            }
+            Some(first) => {
+                begun = Some((ok("the first piece of long data", first)?, used));
+                break;
+            }
+            None => {}
         }
-        other => ok("the first piece of long data", other)?,
+    }
+    let Some((mut long, used)) = begun else {
+        return match whole_only.is_empty() {
+            true => not_tried("the backend encrypts with none of the parameters the checker knows"),
+            false => skip(format!(
+                "the backend does not take long data in pieces with {}",
+                whole_only.join(" nor with ")
+            )),
+        };
+    };
+    for name in whole_only {
+        run.note(format!(
+            "the backend does not take long data in pieces with {name}"
+        ));
+    }
+    // It was begun with one.
+    let How::Encrypts(mode) = &used.how else {
+        return not_tried("the key does not encrypt");
     };
 
     // Crossed between keys: refused, and the long data is still there.
-    let other = run.used()?;
+    let again = modes().into_iter().find(|one| one.name == mode.name);
+    let other = again.map(|mode| run.used_with(mode)).transpose()?.flatten();
+    let Some(other) = other else {
+        return fail("the backend made a key to encrypt with, and then not another");
+    };
     let mut crossed = Crypt::new(Direction::Encrypt, &mode.parameters, &[0; PIECE]);
     crossed.step = Step::Continue(long.stream.clone());
     let (id, key) = (&other.made.id, &other.made.key);
@@ -559,7 +668,7 @@ fn goes_and_comes_back(run: &mut Run<'_>, until: Instant) -> Checked {
         );
     };
     let used = run.used()?;
-    let long = used.mode.as_ref().map(|mode| run.begin(&used, mode, 1));
+    let long = used.mode().map(|mode| run.begin(&used, mode, 1));
     if let Err(why) = switch.turn(false) {
         let _ = switch.turn(true);
         return not_tried(format!("the backend was not taken away: {why}"));
@@ -623,7 +732,7 @@ fn goes_and_comes_back(run: &mut Run<'_>, until: Instant) -> Checked {
         run.look_for(&id, "a creation while the backend was away", &error)?;
     }
     // Long data half way goes on, or is known no more.
-    if let (Some(Ok(mut long)), Some(mode)) = (long, &used.mode) {
+    if let (Some(Ok(mut long)), Some(mode)) = (long, used.mode()) {
         match run
             .go_on(&used, mode, &mut long)
             .and_then(|()| run.end(&used, mode, long))

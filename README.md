@@ -132,7 +132,7 @@ a plugin that passes the checker, and
 [`docs/plugin-author-c.md`](docs/plugin-author-c.md) does it in C.
 [`docs/contract.md`](docs/contract.md) describes the contract for a vendor, and its
 code has the exact text: `cargo doc --no-deps -p kmipkit-plugin --open`.
-It is at version 0.3, and a change to it takes a written decision
+It is at version 0.4, and a change to it takes a written decision
 ([0009](docs/decisions/0009-contract-0-1-is-closed.md),
 [0032](docs/decisions/0032-contract-0-2.md) and
 [0080](docs/decisions/0080-contract-0-3-key-encapsulation.md)).

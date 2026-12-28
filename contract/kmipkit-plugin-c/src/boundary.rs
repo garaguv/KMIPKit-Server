@@ -30,7 +30,7 @@ use ::kmipkit_plugin::{
     ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
     Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
     KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material,
-    MaterialForm, ObjectId, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    MaterialForm, Oaep, ObjectId, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef,
     Support, ToSign, Verified, Verify, VerifyMac,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
@@ -156,6 +156,15 @@ of_the_header! {
         path: Text,
         sha256: [u8; 32],
     }
+    struct kmipkit_oaep {
+        hash: u32,
+        mask_hash: u32,
+        p_source: u8,
+    }
+    struct kmipkit_limit {
+        call: u32,
+        bytes: u32,
+    }
     struct kmipkit_capabilities {
         size: usize,
         understands: *const Text,
@@ -173,6 +182,13 @@ of_the_header! {
         supports_count: usize,
         loaded: *const kmipkit_loaded,
         loaded_count: usize,
+        oaep: *const kmipkit_oaep,
+        oaep_count: usize,
+        limits: *const kmipkit_limit,
+        limits_count: usize,
+        makes_iv: *const u32,
+        makes_iv_count: usize,
+        identity: Text,
     }
     struct kmipkit_material {
         size: usize,
@@ -187,6 +203,8 @@ of_the_header! {
         usage: u32,
         extractable: bool,
         material: *const kmipkit_material,
+        parameters: *const *const kmipkit_parameters,
+        parameters_count: usize,
     }
     struct kmipkit_facts {
         size: usize,
@@ -198,6 +216,8 @@ of_the_header! {
         backend_id: Text,
         kept: *const kmipkit_attribute,
         kept_count: usize,
+        parameters: *const *const kmipkit_parameters,
+        parameters_count: usize,
     }
     struct kmipkit_state_change {
         size: usize,
@@ -654,6 +674,51 @@ unsafe fn read_texts(given: *const Text, count: usize, what: &str) -> Read<Vec<F
 
 /// # Safety
 /// `given` is as the header says.
+unsafe fn read_parameters(given: *const kmipkit_parameters) -> Read<CryptographicParameters> {
+    // SAFETY: what the caller promises; its fields are numbers and pointers.
+    let given = unsafe { sized(given, "the parameters") }?;
+    let number = |from: *const i32| {
+        // SAFETY: what the caller promises, here and in the two below.
+        (!from.is_null()).then(|| unsafe { from.read_unaligned() })
+    };
+    let flag = |from: *const bool, what| match from.is_null() {
+        true => Ok(None),
+        // SAFETY: as above. It is read as a byte, which it may be any of.
+        false => truth(unsafe { from.cast::<u8>().read() }, what).map(Some),
+    };
+    // SAFETY: as above.
+    let bytes = |from, what| unsafe { read_bytes(from, ROOM_BYTES, what) };
+    Ok(CryptographicParameters {
+        block_cipher_mode: enumerated(given.block_cipher_mode),
+        padding_method: enumerated(given.padding_method),
+        hashing_algorithm: enumerated(given.hashing_algorithm),
+        key_role_type: enumerated(given.key_role_type),
+        digital_signature_algorithm: enumerated(given.digital_signature_algorithm),
+        cryptographic_algorithm: enumerated(given.cryptographic_algorithm),
+        random_iv: flag(given.random_iv, "random_iv")?,
+        iv_length: number(given.iv_length),
+        tag_length: number(given.tag_length),
+        fixed_field_length: number(given.fixed_field_length),
+        invocation_field_length: number(given.invocation_field_length),
+        counter_length: number(given.counter_length),
+        initial_counter_value: number(given.initial_counter_value),
+        salt_length: number(given.salt_length),
+        mask_generator: enumerated(given.mask_generator),
+        mask_generator_hashing_algorithm: enumerated(given.mask_generator_hashing_algorithm),
+        p_source: bytes(given.p_source, "p_source")?,
+        trailer_field: number(given.trailer_field),
+        kem_algorithm: enumerated(given.kem_algorithm),
+        deterministic: flag(given.deterministic, "deterministic")?,
+        context_string: bytes(given.context_string, "context_string")?,
+        input_key_material: bytes(given.input_key_material, "input_key_material")?.map(Into::into),
+        internal: flag(given.internal, "internal")?,
+        external_mu: flag(given.external_mu, "external_mu")?,
+        random: bytes(given.random, "random")?.map(Into::into),
+    })
+}
+
+/// # Safety
+/// `given` is as the header says.
 unsafe fn read_facts(given: *const kmipkit_facts) -> Read<KeyFacts> {
     // SAFETY: what the caller promises; its fields are numbers and pointers.
     let given = unsafe { sized(given, "the facts") }?;
@@ -688,6 +753,11 @@ unsafe fn read_facts(given: *const kmipkit_facts) -> Read<KeyFacts> {
         };
         let read = attribute.read().map_err(|error| format!("kept: {error}"));
         facts.kept.push(read?);
+    }
+    // SAFETY: as above.
+    for way in unsafe { list(given.parameters, given.parameters_count, "parameters") }? {
+        // SAFETY: as above.
+        facts.parameters.push(unsafe { read_parameters(way) }?);
     }
     Ok(facts)
 }
@@ -743,6 +813,26 @@ unsafe fn read_capabilities(given: *const kmipkit_capabilities) -> Read<Capabili
             sha256: one.sha256,
         });
     }
+    // SAFETY: as above.
+    for one in unsafe { list(given.oaep, given.oaep_count, "oaep") }? {
+        capabilities.oaep.push(Oaep {
+            hash: needed(enumerated(one.hash), "oaep.hash")?,
+            mask_hash: needed(enumerated(one.mask_hash), "oaep.mask_hash")?,
+            p_source: truth(one.p_source, "oaep.p_source")?,
+        });
+    }
+    // SAFETY: as above.
+    for one in unsafe { list(given.limits, given.limits_count, "limits") }? {
+        let call = one_of(&CALLS, one.call, "limits.call")?;
+        capabilities.limits.push((call, one.bytes));
+    }
+    // SAFETY: as above.
+    for mode in unsafe { list(given.makes_iv, given.makes_iv_count, "makes_iv") }? {
+        let mode = needed(enumerated(mode), "makes_iv")?;
+        capabilities.makes_iv.push(mode);
+    }
+    // SAFETY: as above.
+    capabilities.identity = unsafe { read_text(given.identity, "identity") }?;
     Ok(capabilities)
 }
 
@@ -1292,6 +1382,7 @@ impl Library {
         ctx: &Context<'_>,
         id: &ObjectId,
         given: (&KeySpec, u32, bool),
+        parameters: &[CryptographicParameters],
         material: Option<&Material>,
     ) -> Result<Created, BackendError> {
         let function = function.ok_or_else(|| missing(name))?;
@@ -1308,7 +1399,9 @@ impl Library {
                 bytes: lend(&material.bytes),
             }),
         };
-        let request = new_key_for_c(&id, given, material.as_ref())?;
+        let parameters = all_for_c(parameters)?;
+        let parameters = each(&parameters);
+        let request = new_key_for_c(&id, given, &parameters, material.as_ref())?;
         let perform = |backend, call| {
             // SAFETY: as in `on_key`.
             unsafe { function(backend, call, &raw const request) }
@@ -1384,13 +1477,14 @@ impl Backend for Library {
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         let function = ("create_key", self.opened.table.create_key);
         let given = (&req.spec, req.usage.bits(), req.extractable);
-        self.new_key(function, ctx, &req.id, given, None)
+        self.new_key(function, ctx, &req.id, given, &req.parameters, None)
     }
 
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
         let function = ("import_key", self.opened.table.import_key);
         let given = (&req.spec, req.usage.bits(), req.extractable);
-        self.new_key(function, ctx, &req.id, given, Some(&req.material))
+        let material = Some(&req.material);
+        self.new_key(function, ctx, &req.id, given, &req.parameters, material)
     }
 
     fn export_key(
@@ -1506,7 +1600,7 @@ impl Backend for Library {
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         let function = ("create_key_pair", self.opened.table.create_key_pair);
         let given = (&req.spec, req.usage.bits(), req.extractable);
-        self.new_key(function, ctx, &req.id, given, None)
+        self.new_key(function, ctx, &req.id, given, &req.parameters, None)
     }
 
     fn sign(
@@ -1581,7 +1675,9 @@ impl Backend for Library {
         let function = function.ok_or_else(|| missing("encapsulate"))?;
         let (id, secret) = (text(&req.secret.id.0)?, &req.secret);
         let given = (&secret.spec, secret.usage.bits(), secret.extractable);
-        let secret = new_key_for_c(&id, given, None)?;
+        let ways = all_for_c(&secret.parameters)?;
+        let ways = each(&ways);
+        let secret = new_key_for_c(&id, given, &ways, None)?;
         let parameters = parameters_for_c(req.parameters)?;
         let request = kem_for_c(&secret, &parameters, Some(req.public_key), None);
         let perform = |backend, call| {
@@ -1603,7 +1699,9 @@ impl Backend for Library {
     ) -> Result<Created, BackendError> {
         let (own, secret) = (text(&req.secret.id.0)?, &req.secret);
         let given = (&secret.spec, secret.usage.bits(), secret.extractable);
-        let secret = new_key_for_c(&own, given, None)?;
+        let ways = all_for_c(&secret.parameters)?;
+        let ways = each(&ways);
+        let secret = new_key_for_c(&own, given, &ways, None)?;
         let parameters = parameters_for_c(req.parameters)?;
         let request = kem_for_c(&secret, &parameters, None, Some(req.data));
         let function = ("decapsulate", self.opened.table.decapsulate);
@@ -1666,10 +1764,24 @@ impl Backend for Library {
     }
 }
 
-/// It points at the identifier and the material.
+/// Each points into its own of `parameters`.
+fn all_for_c(
+    parameters: &[CryptographicParameters],
+) -> Result<Vec<kmipkit_parameters>, BackendError> {
+    parameters.iter().map(parameters_for_c).collect()
+}
+
+/// Where each is, and not one after the other: a library with an older header
+/// does not know how far the next one is.
+fn each<T>(values: &[T]) -> Vec<*const T> {
+    values.iter().map(ptr::from_ref).collect()
+}
+
+/// It points at the identifier, the parameters and the material.
 fn new_key_for_c(
     id: &CString,
     (spec, usage, extractable): (&KeySpec, u32, bool),
+    parameters: &[*const kmipkit_parameters],
     material: Option<&kmipkit_material>,
 ) -> Result<kmipkit_new_key, BackendError> {
     Ok(kmipkit_new_key {
@@ -1679,6 +1791,8 @@ fn new_key_for_c(
         usage,
         extractable,
         material: point(material),
+        parameters: parameters.as_ptr(),
+        parameters_count: parameters.len(),
     })
 }
 

@@ -31,7 +31,7 @@ kmipkit-server check-plugin plugin.yaml --json plugin-report.json
 ## The first line
 
 ```text
-kmipkit-plugin-check 0.1.0: the plugin example 0.1.0, by KMIPKit, tried against contract 0.3 of KMIPKit-Server on 2026-12-25 (UTC). No KMIP was spoken: the server speaks KMIP 2.0, 2.1 and 3.0, and the contract knows no version of it. Libraries the plugin says it loaded: none. The core of KMIPKit-Server has had no external audit.
+kmipkit-plugin-check 0.1.0: the plugin example 0.1.0, by KMIPKit, tried against contract 0.4 of KMIPKit-Server on 2026-12-25 (UTC). No KMIP was spoken: the server speaks KMIP 2.0, 2.1 and 3.0, and the contract knows no version of it. Libraries the plugin says it loaded: none. The core of KMIPKit-Server has had no external audit.
 ```
 
 | It says | What that is |
@@ -59,8 +59,9 @@ Each check has one of four ends.
 | `not declared` | The plugin does not say it does this, so the server will not ask for it. The line below says what is not declared |
 | `not tried` | The plugin declares it, and the checker did not try it: it does not know the cipher or the key, or it was not asked to or given what it needs. The line below says why |
 
-A `note` under a check is something it could not look at, or something it
-measured. The last line counts the four.
+A `note` under a check is something it could not look at, something it
+measured, or the key it used if that was not one of AES: a backend that makes only key
+pairs is checked with a private key. The last line counts the four.
 
 `<hidden>` in the reason of a check is where the backend wrote something it
 must not show: a key, the data of a call, or a secret of the settings.
@@ -139,7 +140,7 @@ changes its meaning. New fields may come.
 | `report` | `"kmipkit-plugin-check"` |
 | `format` | `1` |
 | `checker` | The version of the checker |
-| `contract` | The version of the contract, such as `"0.3"` |
+| `contract` | The version of the contract, such as `"0.4"` |
 | `kmip_spoken` | `false` |
 | `date` | The day, in UTC, such as `"2026-12-25"` |
 | `plugin` | `name`, `vendor`, `version`, and `contract`: the versions it speaks |

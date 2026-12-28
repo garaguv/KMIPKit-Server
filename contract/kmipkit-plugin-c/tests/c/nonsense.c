@@ -120,6 +120,11 @@ static uint32_t answer(kmipkit_call *call, const char *id, bool creates)
         newer.known.kept = &attribute;
         newer.known.kept_count = 1;
     }
+    if (is(id, "a way of use at null")) {
+        static const kmipkit_parameters *const ways[] = {NULL};
+        newer.known.parameters = ways;
+        newer.known.parameters_count = 1;
+    }
     give(call, creates, facts);
     return KMIPKIT_OK;
 }
@@ -162,6 +167,9 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         {.call = KMIPKIT_CALL_ENCAPSULATE}, {.call = KMIPKIT_CALL_DECAPSULATE},
     };
     static const kmipkit_loaded loaded = {NULL, {0}};
+    static const kmipkit_oaep oaep = {KMIPKIT_HASHING_ALGORITHM_SHA_256, 0, false};
+    static const kmipkit_limit limit = {99, 1};
+    static const uint32_t no_mode = 0;
     static const uint32_t no_tag = 5;
     static const char *const no_text = NULL;
     const char *wrong = backend;
@@ -198,6 +206,14 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         can.understands = &no_text, can.understands_count = 1;
     if (is(wrong, "loaded"))
         can.loaded = &loaded, can.loaded_count = 1;
+    if (is(wrong, "oaep"))
+        can.oaep = &oaep, can.oaep_count = 1;
+    if (is(wrong, "limits"))
+        can.limits = &limit, can.limits_count = 1;
+    if (is(wrong, "makes_iv"))
+        can.makes_iv = &no_mode, can.makes_iv_count = 1;
+    if (is(wrong, "identity"))
+        can.identity = "\xff\xfe";
     call->capabilities(call, is(wrong, "null") ? NULL : &can);
     return KMIPKIT_OK;
 }

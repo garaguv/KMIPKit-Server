@@ -5,13 +5,16 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use kmipkit_plugin::kmipkit::spec::{CryptographicAlgorithm, ProtectionStorageMask};
+use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit_plugin::kmipkit::spec::{
+    BlockCipherMode, CryptographicAlgorithm, HashingAlgorithm, PaddingMethod, ProtectionStorageMask,
+};
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, Config, Context,
-    ContractVersion, CreateKey, Created, Decapsulate, Destroyed, Encapsulate, Encapsulated,
-    ErrorKind, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, LoadedLibrary,
-    Material, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Storage, Support, Verified,
-    Verify, VerifyMac,
+    ContractVersion, CreateKey, Created, Decapsulate, DestroyKind, Destroyed, Encapsulate,
+    Encapsulated, ErrorKind, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing,
+    LoadedLibrary, Material, Oaep, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange,
+    Storage, Support, ToSign, Verified, Verify, VerifyMac,
 };
 use kmipkit_plugin_check::{FileHash, Options, Outcome, Report, check, check_with};
 use kmipkit_plugin_fake::{FakePlugin, Fault};
@@ -91,7 +94,7 @@ fn the_first_line_says_what_was_tried_and_what_it_is_not() {
     let version = env!("CARGO_PKG_VERSION");
     for said in [
         &format!("kmipkit-plugin-check {version}: the plugin fake 0.1.0, by KMIPKit,"),
-        "tried against contract 0.3 of KMIPKit-Server",
+        "tried against contract 0.4 of KMIPKit-Server",
         &format!("on {} (UTC)", report.date),
         "No KMIP was spoken",
         "Libraries the plugin says it loaded: none.",
@@ -148,11 +151,11 @@ fn the_report_as_json_says_the_same() {
     assert_eq!(json["report"], "kmipkit-plugin-check");
     assert_eq!(json["format"], 1);
     assert_eq!(json["checker"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["contract"], "0.3");
+    assert_eq!(json["contract"], "0.4");
     assert_eq!(json["kmip_spoken"], false);
     assert_eq!(json["date"], report.date.as_str());
     assert_eq!(json["plugin"]["name"], "fake");
-    assert_eq!(json["plugin"]["contract"][0], "0.3");
+    assert_eq!(json["plugin"]["contract"][0], "0.4");
     assert_eq!(json["core_externally_audited"], false);
     assert_eq!(json["signed"], false);
     assert_eq!(json["no_check_failed"], true);
@@ -249,6 +252,76 @@ fn a_backend_that_keeps_the_key_in_the_reference_is_not_asked_to_forget_it() {
     );
 }
 
+/// A backend that fixes how a key is used when it makes it: with what an operator
+/// wrote for a client that says nothing, and with nothing written.
+#[test]
+fn a_backend_whose_keys_are_for_one_way_of_use_passes() {
+    let sha256 = HashingAlgorithm::Sha256;
+    let gcm = CryptographicParameters::new()
+        .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+        .block_cipher_mode(BlockCipherMode::Gcm);
+    let mut oaep = CryptographicParameters::new()
+        .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+        .padding_method(PaddingMethod::Oaep)
+        .hashing_algorithm(sha256);
+    oaep.mask_generator_hashing_algorithm = Some(sha256.into());
+    for written in [vec![gcm, oaep], vec![]] {
+        let report = run(&FakePlugin::new().with_cbc().with_fixed_ways(written));
+        assert!(report.passed(), "{report}");
+        for check in &report.checks[..14] {
+            assert_eq!(check.outcome, Outcome::Passed, "{report}");
+        }
+    }
+}
+
+/// What a service that keeps keys for others is like: the IV is its own, some
+/// calls take less, its OAEP has one hash for both, and a key is erased some
+/// days later.
+#[test]
+fn a_backend_that_can_do_less_and_says_so_passes() {
+    let limited = |change: fn(&mut Capabilities)| {
+        let mut capabilities = FakePlugin::full_capabilities();
+        change(&mut capabilities);
+        let report = run(&FakePlugin::new().with_capabilities(capabilities));
+        assert!(report.passed(), "{report}");
+        for check in &report.checks[..14] {
+            assert_eq!(check.outcome, Outcome::Passed, "{report}");
+        }
+    };
+    limited(|it| it.makes_iv = vec![BlockCipherMode::Gcm.into()]);
+    limited(|it| it.limits = vec![(Call::Crypt, 1000), (Call::Sign, 300)]);
+    limited(|it| it.destroy = DestroyKind::Scheduled);
+    limited(|it| {
+        let sha256 = HashingAlgorithm::Sha256;
+        it.oaep = vec![Oaep::new(sha256, sha256)];
+    });
+}
+
+/// Every check that needs a key takes a pair if there is nothing else, and
+/// says it.
+#[test]
+fn a_backend_of_pairs_alone_is_checked_with_them() {
+    let mut capabilities = FakePlugin::full_capabilities();
+    capabilities.supports.retain(|support| {
+        support.class.is_none_or(|class| class == KeyClass::Private)
+            && support.call != Call::ImportKey
+    });
+    let report = run(&FakePlugin::new().with_capabilities(capabilities));
+    assert!(report.passed(), "{report}");
+    // What is of symmetric keys: encrypting and MACs.
+    for (check, tried) in report.checks[..14].iter().zip(1..) {
+        let expected = match tried {
+            6 => matches!(check.outcome, Outcome::NotTried(_)),
+            13 => matches!(check.outcome, Outcome::Skipped(_)),
+            _ => check.outcome == Outcome::Passed,
+        };
+        assert!(expected, "{tried}: {report}");
+        let of_a_key = [2, 3, 4, 5, 8, 9, 10, 11].contains(&tried);
+        let said = "tried with a private key, RSA of 2048 bits".to_owned();
+        assert_eq!(check.notes.contains(&said), of_a_key, "{tried}: {report}");
+    }
+}
+
 /// The ways of being wrong, each with the check that catches it and what
 /// that check says. `docs/contract-checks.md` names them by the promise they
 /// break.
@@ -260,6 +333,11 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     (Fault::HidesKept, 1, "do not show the new usage"),
     (Fault::SettingsAsInternal, 1, "BadSettings"),
     (Fault::CapabilitiesChange, 1, "closed and opened again"),
+    (
+        Fault::HasNoName,
+        1,
+        "the identity of the backend has 0 bytes",
+    ),
     (Fault::DeclaresWhatItLacks, 1, "which is declared"),
     // Nothing refuses a request that is too large, either.
     (Fault::Unwrapped, 1, "one more than max_message_bytes"),
@@ -274,9 +352,11 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     (Fault::RefreshKillsOld, 3, "with the old reference"),
     (Fault::FindsNothing, 4, "finds 0 keys"),
     (Fault::DuplicatesOnRepeat, 4, "created a second key"),
+    (Fault::LosesLongLabels, 4, "finds 0 keys"),
     (Fault::SecondDestroyFails, 5, "destroyed already"),
     (Fault::FindsDestroyed, 5, "find_key finds, by its label,"),
     (Fault::UsesDestroyed, 5, "export_key of a destroyed key"),
+    (Fault::ForgetsItWaits, 5, "it is not gone until then"),
     (
         Fault::DecryptsWrong,
         6,
@@ -300,6 +380,13 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "has not what the step of its request asks for",
     ),
     (Fault::BreaksPieces, 6, "what was encrypted in pieces"),
+    (Fault::CountsTheTag, 6, "decrypting the most it encrypts"),
+    (Fault::TakesNoIv, 6, "makes_iv does not say so"),
+    (
+        Fault::RefusesItsParameters,
+        6,
+        "a key that was made to encrypt with AES-GCM is refused",
+    ),
     (Fault::Unwrapped, 7, "MustUnderstand"),
     (Fault::IgnoresDeadline, 8, "after its deadline"),
     (Fault::DestroysLate, 8, "destroy_key, after its deadline,"),
@@ -316,6 +403,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     ),
     (Fault::UsesAnyState, 9, "Pre-Active"),
     (Fault::ListStopsEarly, 10, "0 times"),
+    (Fault::HugeCursor, 10, "a cursor of 16385 bytes"),
     (Fault::OneCallAtATime, 11, "at the same time"),
     (
         Fault::SignsWithoutDer,
@@ -323,7 +411,31 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "does not verify with the public key",
     ),
     (Fault::TellsThePadding, 12, "gives the message away"),
+    (
+        Fault::HidesItsOaep,
+        12,
+        "what the server encrypts so with the public key is lost",
+    ),
+    (
+        Fault::RefusesItsParameters,
+        12,
+        "sign, with RSA PKCS#1 v1.5",
+    ),
+    (Fault::MakesAnotherWay, 2, "which is another way"),
+    (Fault::MakesAnotherWay, 6, "which is another way"),
+    (
+        Fault::HidesItsWay,
+        6,
+        "do not say for which way of use the backend made it",
+    ),
+    (
+        Fault::HidesItsWay,
+        12,
+        "do not say for which way of use the backend made it",
+    ),
     (Fault::SignsAnyDigest, 12, "a digest of 20 bytes"),
+    (Fault::HashesADigest, 12, "the signature of a digest"),
+    (Fault::FailsOnADigest, 12, "sign, a digest, with"),
     (Fault::SignsWithoutContext, 12, "and a Context String"),
     (Fault::AnySignatureIsValid, 12, "a bit changed is not valid"),
     (Fault::PairWithoutPublic, 12, "have no public key"),
@@ -333,6 +445,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "its facts say it is extractable",
     ),
     (Fault::FindsNothing, 12, "finds 0 keys"),
+    (Fault::LosesLongLabels, 12, "finds 0 keys"),
     (Fault::ExportsOtherBytes, 12, "did not give back the PKCS#8"),
     (Fault::ExportsOtherClass, 12, "did not give back the PKCS#8"),
     (
@@ -559,8 +672,8 @@ fn a_library_is_declared_with_the_hash_of_its_file() {
 
 /// A backend of key pairs whose declarations are coarse, as the contract
 /// lets them be: it names calls and no algorithm. What it does not have it
-/// refuses with `UnsupportedParameters`: Ed25519, ML-KEM, and every MAC to
-/// verify.
+/// refuses with `UnsupportedParameters`: Ed25519, ML-KEM, every MAC to verify,
+/// and a digest to sign, as a device that has the hash inside does.
 struct Coarse {
     fake: Box<dyn Backend>,
     imports: bool,
@@ -674,6 +787,10 @@ impl Backend for Coarse {
         key: &KeyRef,
         req: &Sign<'_>,
     ) -> Result<Signed, BackendError> {
+        if matches!(req.input, ToSign::Digest(_)) {
+            let why = "it signs data";
+            return Err(BackendError::new(ErrorKind::UnsupportedParameters, why));
+        }
         self.fake.sign(ctx, id, key, req)
     }
     fn verify(&self, ctx: &Context<'_>, req: &Verify<'_>) -> Result<Verified, BackendError> {
@@ -726,6 +843,11 @@ fn a_backend_of_coarse_declarations_fails_nothing_for_what_it_does_not_have() {
     let notes = report.checks[11].notes.join("\n");
     assert!(
         notes.contains("the backend makes no pair of Ed25519"),
+        "{report}"
+    );
+    // Data it signs, whole and in pieces.
+    assert!(
+        notes.contains("the backend does not sign a digest with RSA PSS and SHA-256"),
         "{report}"
     );
     assert_eq!(report.checks[13].outcome, Outcome::Passed, "{report}");
@@ -1039,13 +1161,13 @@ fn opens_a_backend_that_panics() -> Result<Box<dyn Backend>, BackendError> {
 
 #[test]
 fn a_plugin_that_cannot_be_checked_fails_every_check() {
-    let later = ContractVersion { major: 0, minor: 4 };
+    let later = ContractVersion { major: 0, minor: 5 };
     all_fail_with(
         &Broken {
             contract: later,
             open: opens_the_fake,
         },
-        "does not speak contract 0.3",
+        "does not speak contract 0.4",
     );
     all_fail_with(
         &Broken {

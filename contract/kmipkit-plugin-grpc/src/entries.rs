@@ -5,13 +5,13 @@ use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_f
 use crate::{WireError, proto};
 
 /// The most entries of all the lists of one answer. An entry is a key of a
-/// page, a digest, a kept attribute, a name of a feature, a supported call,
-/// a loaded library or a version: anything there may be many of that is not
-/// a number.
+/// page, a digest, a kept attribute, a way of use, a name of a feature, a
+/// supported call, a loaded library, a way of OAEP, a limit or a version:
+/// anything there may be many of that is not a number.
 ///
-/// An empty entry is 2 bytes in a message and up to some 200 in memory. So
+/// An empty entry is 2 bytes in a message and up to some 400 in memory. So
 /// the size of a message does not bound what reading it takes, and this
-/// does: some 12 MB.
+/// does: some 25 MB.
 pub const MOST_ENTRIES: usize = 65_536;
 
 /// A field that is a list, or that has one inside.
@@ -62,7 +62,7 @@ macro_rules! replies {
     };
 }
 
-const FACTS: &[Lists] = &[many(4, &[]), many(6, &[])];
+const FACTS: &[Lists] = &[many(4, &[]), many(6, &[]), many(7, &[])];
 const CREATED: &[Lists] = &[one(2, &[one(2, FACTS)])];
 const FOUND: &[Lists] = &[one(2, &[many(1, &[one(3, FACTS)])])];
 
@@ -70,7 +70,7 @@ replies! {
     GreetReply: &[one(1, &[many(1, &[])])];
     OpenReply: &[];
     CloseReply: &[];
-    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[])])];
+    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[])])];
     HealthReply: &[];
     DescribeKeyReply: &[one(2, FACTS)];
     DestroyKeyReply: &[];

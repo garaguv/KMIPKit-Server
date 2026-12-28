@@ -11,9 +11,9 @@ use kmipkit_plugin::{
     AttributeChange, BackendError, Call, Capabilities, Client, Config, Context, ContractVersion,
     CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction,
     Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts,
-    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, ObjectId,
-    PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign,
-    Verified, Verify, VerifyMac, kmipkit,
+    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep,
+    ObjectId, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support,
+    ToSign, Verified, Verify, VerifyMac, kmipkit,
 };
 
 use crate::{
@@ -367,6 +367,10 @@ impl Carried for Capabilities {
             destroy: Some(self.destroy.number()?),
             supports: write_all(self.supports)?,
             loaded: write_all(self.loaded)?,
+            oaep: write_all(self.oaep)?,
+            limits: write_all(self.limits)?,
+            makes_iv: self.makes_iv.iter().map(|mode| mode.value()).collect(),
+            identity: self.identity,
         })
     }
     fn read(message: proto::Capabilities) -> Result<Self> {
@@ -383,7 +387,47 @@ impl Carried for Capabilities {
         capabilities.destroy = read_number(message.destroy, "Capabilities.destroy")?;
         capabilities.supports = read_all(message.supports)?;
         capabilities.loaded = read_all(message.loaded)?;
+        capabilities.oaep = read_all(message.oaep)?;
+        capabilities.limits = read_all(message.limits)?;
+        let modes = message.makes_iv.into_iter();
+        capabilities.makes_iv = modes.map(Enumerated::from_value).collect();
+        capabilities.identity = message.identity;
         Ok(capabilities)
+    }
+}
+
+/// The most data of a call.
+impl Carried for (Call, u32) {
+    type Message = proto::Limit;
+    fn write(self) -> Result<proto::Limit> {
+        Ok(proto::Limit {
+            call: Some(self.0.number()?),
+            bytes: Some(self.1),
+        })
+    }
+    fn read(message: proto::Limit) -> Result<Self> {
+        Ok((
+            read_number(message.call, "Limit.call")?,
+            need(message.bytes, "Limit.bytes")?,
+        ))
+    }
+}
+
+impl Carried for Oaep {
+    type Message = proto::Oaep;
+    fn write(self) -> Result<proto::Oaep> {
+        Ok(proto::Oaep {
+            hash: Some(self.hash.value()),
+            mask_hash: Some(self.mask_hash.value()),
+            p_source: Some(self.p_source),
+        })
+    }
+    fn read(message: proto::Oaep) -> Result<Self> {
+        Ok(Oaep {
+            hash: Enumerated::from_value(need(message.hash, "Oaep.hash")?),
+            mask_hash: Enumerated::from_value(need(message.mask_hash, "Oaep.mask_hash")?),
+            p_source: need(message.p_source, "Oaep.p_source")?,
+        })
     }
 }
 
@@ -496,6 +540,7 @@ impl Carried for KeyFacts {
             digests: write_all(self.digests)?,
             backend_id: self.backend_id,
             kept: write_all(self.kept)?,
+            parameters: write_all(self.parameters)?,
         })
     }
     fn read(message: proto::KeyFacts) -> Result<Self> {
@@ -507,6 +552,7 @@ impl Carried for KeyFacts {
         facts.digests = read_all(message.digests)?;
         facts.backend_id = message.backend_id;
         facts.kept = read_all(message.kept)?;
+        facts.parameters = read_all(message.parameters)?;
         Ok(facts)
     }
 }
@@ -620,15 +666,18 @@ impl Carried for CreateKey {
             spec: Some(self.spec.write()?),
             usage: Some(self.usage.bits()),
             extractable: Some(self.extractable),
+            parameters: write_all(self.parameters)?,
         })
     }
     fn read(message: proto::CreateKey) -> Result<Self> {
-        Ok(CreateKey::new(
+        let mut create = CreateKey::new(
             ObjectId(need(message.id, "CreateKey.id")?),
             read(message.spec, "CreateKey.spec")?,
             Mask::from_bits(need(message.usage, "CreateKey.usage")?),
             need(message.extractable, "CreateKey.extractable")?,
-        ))
+        );
+        create.parameters = read_all(message.parameters)?;
+        Ok(create)
     }
 }
 
@@ -641,16 +690,19 @@ impl Carried for ImportKey {
             usage: Some(self.usage.bits()),
             extractable: Some(self.extractable),
             material: Some(self.material.write()?),
+            parameters: write_all(self.parameters)?,
         })
     }
     fn read(message: proto::ImportKey) -> Result<Self> {
-        Ok(ImportKey::new(
+        let mut import = ImportKey::new(
             ObjectId(need(message.id, "ImportKey.id")?),
             read(message.spec, "ImportKey.spec")?,
             Mask::from_bits(need(message.usage, "ImportKey.usage")?),
             need(message.extractable, "ImportKey.extractable")?,
             read(message.material, "ImportKey.material")?,
-        ))
+        );
+        import.parameters = read_all(message.parameters)?;
+        Ok(import)
     }
 }
 
