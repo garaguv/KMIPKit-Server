@@ -6,6 +6,7 @@ import { useFormats } from "#i18n";
 import type { KmipAnswer } from "#api";
 import {
   Alert,
+  Arrival,
   type BytesForm,
   Code,
   CopyButton,
@@ -69,22 +70,22 @@ export function Answer({
   const tree = (
     <JsonTree label={t.answer.whole} value={answer.payload} secrets={kmipSecrets(description)} />
   );
+  // An operation that verifies is done also when what it looks at is wrong.
+  const { tone, said } =
+    validity === undefined || validity === "Valid"
+      ? ({ tone: "success", said: title } as const)
+      : validity === "Invalid"
+        ? ({ tone: "danger", said: t.answer.invalid } as const)
+        : ({ tone: "warning", said: t.answer.unknown } as const);
   return (
-    <Stack>
-      {/* An operation that verifies is done also when what it looks at is wrong. */}
-      {validity === undefined || validity === "Valid" ? (
-        <Alert tone="success" title={title} announce />
-      ) : (
-        <Alert
-          tone={validity === "Invalid" ? "danger" : "warning"}
-          title={validity === "Invalid" ? t.answer.invalid : t.answer.unknown}
-          announce
-        />
-      )}
-      {read.length > 0 && <KeyValueList items={read} />}
-      {waits && <Waits answer={answer} words={words} />}
-      {whole ? tree : <Disclosure title={t.answer.whole}>{tree}</Disclosure>}
-    </Stack>
+    <Arrival label={said}>
+      <Stack>
+        <Alert tone={tone} title={said} announce />
+        {read.length > 0 && <KeyValueList items={read} />}
+        {waits && <Waits answer={answer} words={words} />}
+        {whole ? tree : <Disclosure title={t.answer.whole}>{tree}</Disclosure>}
+      </Stack>
+    </Arrival>
   );
 }
 

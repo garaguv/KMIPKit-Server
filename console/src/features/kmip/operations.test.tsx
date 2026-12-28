@@ -173,6 +173,7 @@ describe("one operation", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send Get" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Get was not done");
+    expect(screen.getByRole("group", { name: "Get was not done" })).toHaveFocus();
     for (const text of ["OperationFailed", "PermissionDenied"])
       expect(within(alert).getByText(text)).toBeInTheDocument();
     expect(alert).toHaveTextContent("the console gives no secret that is not wrapped");
@@ -216,6 +217,8 @@ describe("one operation", () => {
     await userEvent.click(send);
     expect(await screen.findByText("Destroy: Success")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The question gives the focus back to what opened it, and the answer takes it after that.
+    expect(screen.getByRole("group", { name: "Destroy: Success" })).toHaveFocus();
   });
 });
 

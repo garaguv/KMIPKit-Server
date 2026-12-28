@@ -4,6 +4,7 @@ import "./tokens.css";
 import "./base.css";
 
 export { Alert } from "./Alert/Alert";
+export { Arrival } from "./Arrival/Arrival";
 export { AppShell, type NavItem } from "./AppShell/AppShell";
 export { Badge } from "./Badge/Badge";
 export { type Bar, BarList } from "./BarList/BarList";

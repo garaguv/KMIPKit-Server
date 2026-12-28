@@ -60,6 +60,15 @@ test("why it failed is announced, and it is gone when it is sent again", async (
   });
 });
 
+test("why it failed comes into view, and the focus stays in the button", async () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<Form submitLabel="Save" onSubmit={() => Promise.reject(new Error("It has no port."))} />);
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const why = await screen.findByRole("alert");
+  expect(seen.mock.contexts).toEqual([why.parentElement]);
+  expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+});
+
 test("a long one has its buttons first, and takes whoever sent it to why it failed", async () => {
   render(
     <Form long submitLabel="Save" onSubmit={() => Promise.reject(new Error("It has no port."))}>

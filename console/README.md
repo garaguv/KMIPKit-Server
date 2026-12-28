@@ -323,6 +323,7 @@ Besides:
   with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
   meanwhile and says why it failed, and what the file has is never in a state.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
+- **What comes under a form because it was sent** goes in an `Arrival`, which brings it into view and gives it the focus.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,
   `` `/objects/${encodeURIComponent(id)}` ``, and shows as a text what is not one.
 - The name of the product is what the server says (`useSession().product.name`), never one written here.
