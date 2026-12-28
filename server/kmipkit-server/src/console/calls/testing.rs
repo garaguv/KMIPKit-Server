@@ -212,7 +212,10 @@ fn known(
         let count = || i64::try_from(value.as_array().map_or(0, Vec::len)).unwrap();
         let fields = value.as_object();
         match word.as_str() {
-            "description" | "title" | "default" | "examples" | "discriminator" => {}
+            "description" | "title" | "default" | "examples" => {}
+            // It says which one of the `oneOf` beside it to read, and that is checked:
+            // alone it would let anything pass.
+            "discriminator" if schema.contains_key("oneOf") => {}
             "$ref" => knows(known(pointed_by(says), value, at)?),
             "type" => {
                 let is = |kind: &Value| match kind.as_str().unwrap() {
