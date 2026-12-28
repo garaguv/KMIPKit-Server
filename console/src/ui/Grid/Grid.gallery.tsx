@@ -1,3 +1,4 @@
+import { BarList } from "../BarList/BarList";
 import { Card } from "../Card/Card";
 import type { GalleryEntry } from "../gallery";
 import { Text } from "../Text/Text";
@@ -14,6 +15,24 @@ export const gallery: GalleryEntry = {
           {["One", "Two", "Three", "Four", "Five"].map((title) => (
             <Card key={title} title={title} level={4}>
               <Text>As wide as the others.</Text>
+            </Card>
+          ))}
+        </Grid>
+      ),
+    },
+    {
+      title: "Large columns, for what has long labels",
+      show: () => (
+        <Grid size="large">
+          {["One", "Two", "Three"].map((title) => (
+            <Card key={title} title={title} level={4}>
+              <BarList
+                label={title}
+                items={[
+                  { label: "Get", value: 12 },
+                  { label: "Get · AuthenticationNotSuccessful", value: 3 },
+                ]}
+              />
             </Card>
           ))}
         </Grid>

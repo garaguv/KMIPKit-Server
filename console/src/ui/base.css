@@ -16,6 +16,10 @@ html {
   line-height: var(--leading-text);
   /* What the keyboard goes to is not left under the bar. */
   scroll-padding-block-start: calc(var(--size-bar) + var(--space-large));
+  /* Nor against the end of the window. */
+  scroll-padding-block-end: var(--space-large);
+  /* The place of the scrollbar is kept in a page that has none, so that the bar does not move from one to another. */
+  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
