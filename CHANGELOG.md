@@ -916,6 +916,13 @@ released yet.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- **Every setting of the configuration file is described in the server**, for the web
+  console to draw its forms from (decision 0101): the kind, the limits, the default, what
+  it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
+  for whoever runs a server.
+  - For [the program of a vendor](docs/vendor-program.md): `BuiltIn` has two fields more,
+    `about` and `settings`, which describe the plugin and its settings. `settings` may be
+    `None`: then the console says that they are set, and never what they are.
 - **Behind a balancer the server can know the address of each client** (decision 0085):
   `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
   Without the setting nothing changes. A connection from one that is named and does not say it is closed.

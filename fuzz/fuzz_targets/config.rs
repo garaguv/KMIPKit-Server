@@ -15,6 +15,8 @@ mod lab;
 mod plugin;
 #[path = "../../server/kmipkit-server/src/program.rs"]
 mod program;
+#[path = "../../server/kmipkit-server/src/settings.rs"]
+mod settings;
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -37,12 +39,16 @@ const PLUGINS: &[BuiltIn] = &[
         check: |settings| kmipkit_plugin_software::Settings::from_json(settings).map(drop),
         files: &["master_keys.file"],
         secret_files: &[],
+        about: "",
+        settings: None,
     },
     BuiltIn {
         plugin: || Box::new(BridgePlugin),
         check: |settings| kmipkit_plugin_kmip::Settings::from_json(settings).map(drop),
         files: &["server_ca_file", "certificate_file", "key_file"],
         secret_files: &[],
+        about: "",
+        settings: None,
     },
 ];
 

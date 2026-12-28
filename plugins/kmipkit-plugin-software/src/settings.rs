@@ -54,16 +54,6 @@ pub struct MasterKeyFile {
     pub file: PathBuf,
 }
 
-/// The names of the settings, as the JSON text writes them.
-const NAMES: [&str; 6] = [
-    "master_keys",
-    "seal_with",
-    "max_concurrent",
-    "max_message_bytes",
-    "max_streams",
-    "stream_idle_seconds",
-];
-
 /// The largest `max_message_bytes`: OpenSSL counts the bytes of one call in
 /// a C `int`.
 const MOST_MESSAGE_BYTES: u32 = 1 << 30;
@@ -76,6 +66,16 @@ pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
 }
 
 impl Settings {
+    /// The names of the settings, as the JSON text writes them.
+    pub const NAMES: [&str; 6] = [
+        "master_keys",
+        "seal_with",
+        "max_concurrent",
+        "max_message_bytes",
+        "max_streams",
+        "stream_idle_seconds",
+    ];
+
     /// Settings with these master keys and the default limits.
     pub fn new(master_keys: Vec<MasterKeyFile>, seal_with: u32) -> Settings {
         Settings {
@@ -98,7 +98,10 @@ impl Settings {
         let json: serde_json::Value = serde_json::from_str(text)
             .map_err(|error| wrong(format!("not JSON, at column {}", error.column())))?;
         let json = json.as_object().ok_or_else(|| wrong("not a JSON object"))?;
-        if let Some(name) = json.keys().find(|name| !NAMES.contains(&name.as_str())) {
+        if let Some(name) = json
+            .keys()
+            .find(|name| !Self::NAMES.contains(&name.as_str()))
+        {
             return Err(wrong(format!("{name:?} is not a setting")));
         }
         let number = |value: &serde_json::Value, name: &str| {
