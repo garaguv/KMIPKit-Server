@@ -41,11 +41,14 @@ pub mod users;
 
 use console::Console;
 
-pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
+pub use clients::{
+    Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex, subject_text,
+};
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step, Way};
 pub use tickets::TicketKeeper;
+pub(crate) use tickets::verifier;
 pub use users::{MAKE_USERS, MadeUser, Manager, SERVER_OWNER, Who};
 
 /// Where the server listens, and as whom.

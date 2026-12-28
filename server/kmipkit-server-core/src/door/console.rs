@@ -19,9 +19,9 @@ use openssl::memcmp;
 use openssl::rand::rand_bytes;
 use openssl::sha::sha256;
 
-use super::clients::{Clients, UNKNOWN_USER, hex};
+use super::clients::{Clients, Permissions, UNKNOWN_USER, hex};
 use super::passwords::{Proven, User};
-use super::{Answering, Door, Known, Limits, Places, Shared, listen, locked, machine};
+use super::{Answering, Door, Known, Limits, Open, Places, Shared, listen, locked, machine};
 use crate::counts::SUCCESS;
 
 /// Where the console listens, and its sessions.
@@ -85,6 +85,19 @@ pub struct Line<'a> {
     pub object: Option<&'a str>,
     /// How it went: a word of ours.
     pub outcome: &'a str,
+}
+
+/// A connection of a client that is open in this node, by any of its doors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connected {
+    /// The client.
+    pub client: String,
+    /// The other end, as the log says it: with a balancer, through which.
+    pub address: String,
+    /// The SHA-256 of its certificate.
+    pub certificate: [u8; 32],
+    /// Whether that certificate is the credential of a user made by KMIP.
+    pub of_a_made_user: bool,
 }
 
 /// Why somebody is not let in.
@@ -315,6 +328,33 @@ impl Visit<'_> {
     /// The clients, their users and what each may do, as the file was last read.
     pub fn clients(&self) -> &Clients {
         &self.known.clients
+    }
+
+    /// What each client may ask of KMIP, as the file was last read.
+    pub fn permissions(&self) -> &dyn Permissions {
+        &*self.known.permissions
+    }
+
+    /// The connections that are open now, the oldest first.
+    pub fn connections(&self) -> Vec<Connected> {
+        // Every request of KMIP waits for this lock: they are copied, and looked
+        // at after it.
+        let mut open: Vec<_> = {
+            let inside = locked(&self.shared.inside);
+            let of = |(number, one): (&u64, &Open)| {
+                let whose = (one.client.clone(), one.peer.clone(), one.made.is_some());
+                (*number, whose, one.certificate.clone())
+            };
+            inside.open.iter().map(of).collect()
+        };
+        open.sort_unstable_by_key(|(number, ..)| *number);
+        let seen = open.into_iter().map(|(_, whose, certificate)| Connected {
+            client: whose.0,
+            address: whose.1,
+            certificate: sha256(&certificate),
+            of_a_made_user: whose.2,
+        });
+        seen.collect()
     }
 
     /// Whether the client is written as one that may change things: `console:

@@ -55,7 +55,7 @@ pub(super) struct Holder {
 /// What a ticket keeps of the password of its user, to know that it is the
 /// same still: the SHA-256 of what the server keeps to check it, which has a
 /// salt of its own. Never of the password.
-pub(super) fn verifier(password: &PasswordHash) -> [u8; 32] {
+pub(crate) fn verifier(password: &PasswordHash) -> [u8; 32] {
     sha256(password.text().as_bytes())
 }
 
