@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Stdio};
@@ -219,8 +219,8 @@ fn listening(mut server: Command) -> (Running, BufReader<ChildStderr>, String, u
         let mut line = String::new();
         assert_ne!(said.read_line(&mut line).unwrap(), 0, "it ended: {log}");
         log.push_str(&line);
-        if let Some((_, address)) = line.split_once("listening on 127.0.0.1:") {
-            break address.trim().parse::<u16>().unwrap();
+        if let Some((_, address)) = line.split_once("listening on ") {
+            break address.trim().parse::<SocketAddr>().unwrap().port();
         }
     };
     (server, said, log, port)
@@ -389,6 +389,17 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         ),
     ] {
         folder.refused(&https(wrong), why);
+    }
+    // The balancers, by their addresses alone.
+    let balancers = |list: &str| {
+        let first = "  address: 127.0.0.1:0\n";
+        valid.replace(first, &format!("{first}  proxy_protocol_from: {list}\n"))
+    };
+    for good in ["[]", "[10.0.0.5, 10.0.1.0/24, \"2001:db8::5\"]"] {
+        assert_eq!(folder.validate(&balancers(good)), None, "{good}");
+    }
+    for wrong in ["10.0.0.5", "[balancer]", "[0.0.0.0/0]", "[10.0.1.5/24]"] {
+        folder.refused(&balancers(wrong), "listen.proxy_protocol_from: ");
     }
     // The metrics: of this machine, or said twice.
     let metrics = |lines: &str| format!("{valid}metrics:\n{lines}");
@@ -943,6 +954,90 @@ fn two_nodes_are_one_server_and_one_is_enough() {
     assert_eq!(ended, Some(0), "{said}");
 }
 
+/// The balancer of `docs/nodes.md`, HAProxy, with the file that is written
+/// there, in front of two nodes at the addresses it says. The job `balancer`
+/// of `.github/workflows/ci.yml` makes the network with those addresses.
+#[test]
+#[ignore = "needs the image of HAProxy and the network of the job `balancer`"]
+fn the_balancer_of_the_guide_is_right() {
+    let image = std::env::var("KMIPKIT_SERVER_TEST_HAPROXY").unwrap();
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let node = |address: &str| {
+        let own = format!("  address: {address}:5696\n  proxy_protocol_from: [10.0.0.10]\n");
+        let configuration = folder.served(&catalogue);
+        folder.start(&configuration.replace("  address: 127.0.0.1:0\n", &own))
+    };
+    let (one, said_by_one, mut log_of_one, _) = node("10.0.0.11");
+    let (two, said_by_two, mut log_of_two, _) = node("10.0.0.12");
+
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/nodes.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    let (_, rest) = page.split_once("```haproxy\n").unwrap();
+    folder.write("haproxy.cfg", rest.split_once("```").unwrap().0, 0o644);
+    let file = folder.path.join("haproxy.cfg");
+    let file = format!("{}:/usr/local/etc/haproxy/haproxy.cfg:ro", file.display());
+    let mut balancer = Command::new("docker");
+    balancer.args(["run", "--rm", "--network", "nodes", "--ip", "10.0.0.10"]);
+    balancer.args([
+        "--publish",
+        "127.0.0.1:5696:5696",
+        "--volume",
+        &file,
+        &image,
+    ]);
+    let balancer = balancer.stderr(Stdio::piped()).spawn().unwrap();
+    let mut balancer = Running(balancer);
+    let mut said = BufReader::new(balancer.0.stderr.take().unwrap()).lines();
+    let mut says = |what: &str| {
+        let mut before = Vec::new();
+        for line in &mut said {
+            before.push(line.unwrap());
+            if before.last().unwrap().contains(what) {
+                return;
+            }
+        }
+        panic!("it ended before it said {what:?}: {before:?}");
+    };
+
+    let until = Instant::now() + Duration::from_secs(60);
+    while let Err(error) = builder(&folder, 5696).connect() {
+        assert!(Instant::now() < until, "{error}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // Some of these are of each node.
+    let mut clients: Vec<_> = (0..6).map(|_| connect(&folder, 5696)).collect();
+    for client in &mut clients {
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.usage(CryptographicUsageMask::ENCRYPT).send().unwrap();
+        client.destroy(key.unique_identifier).send().unwrap();
+    }
+    drop(clients);
+    // One that hangs still opens connections, and is left all the same.
+    signal(&one, "-STOP");
+    says("Server nodes/one is DOWN");
+    for _ in 0..6 {
+        let mut client = connect(&folder, 5696);
+        let query = client.query([QueryFunction::QueryOperations]);
+        query.send().unwrap();
+    }
+    signal(&one, "-CONT");
+    says("Server nodes/one is UP");
+    tell_to_stop(&balancer);
+    balancer.wait().unwrap();
+    stop(one, said_by_one, &mut log_of_one);
+    stop(two, said_by_two, &mut log_of_two);
+    for log in [&log_of_one, &log_of_two] {
+        let connected = |line: &str| line.contains("\"lab\" connected");
+        let of_clients: Vec<_> = log.lines().filter(|line| connected(line)).collect();
+        assert!(!of_clients.is_empty(), "{log}");
+        for line in of_clients {
+            assert!(line.contains(" 10.0.0.1:") && line.contains(" through 10.0.0.10:"));
+        }
+        // Its looks at the nodes are not failures.
+        assert!(!log.contains("a balancer, and"), "{log}");
+    }
+}
+
 #[test]
 fn the_tls_is_the_one_the_file_says() {
     let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
@@ -1045,18 +1140,23 @@ fn listens(client: ClientBuilder, version: Version) -> Receiver<Heard> {
     heard
 }
 
+/// With time for the transactions of the other tests: to make or drop a
+/// database is one, and delays who listens (`docs/nodes.md`).
 fn next(heard: &Receiver<Heard>) -> Heard {
-    heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    heard.recv_timeout(Duration::from_secs(90)).unwrap()
 }
 
-fn notified(heard: &Receiver<Heard>) -> (Identifier, Vec<Attribute>, Vec<AttributeReference>) {
-    match next(heard) {
-        Heard::Notify(told) => (
-            told.unique_identifier,
-            told.attributes.unwrap_or_default(),
-            told.deleted_attributes,
-        ),
-        other => panic!("{other:?}"),
+/// What it is told of this object. What it was told before, of others, may be
+/// of just before it listened.
+fn notified(heard: &Receiver<Heard>, id: &Identifier) -> (Vec<Attribute>, Vec<AttributeReference>) {
+    loop {
+        match next(heard) {
+            Heard::Notify(told) if told.unique_identifier == *id => {
+                return (told.attributes.unwrap_or_default(), told.deleted_attributes);
+            }
+            Heard::Listens => unreachable!(),
+            _ => {}
+        }
     }
 }
 
@@ -1094,8 +1194,8 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
         // Of a new key there is nothing to tell: its client has the answer.
         let old = create(&mut client);
         client.activate(old.clone()).send().unwrap();
-        let (id, told, gone) = notified(&heard);
-        assert_eq!((&id, gone.len()), (&old, 0));
+        let (told, gone) = notified(&heard, &old);
+        assert_eq!(gone, []);
         assert!(told.contains(&Attribute::State(State::Active.into())));
         let tags: Vec<_> = told.iter().filter_map(|one| one.tag().known()).collect();
         assert!(tags.contains(&Tag::LastChangeDate), "{tags:?}");
@@ -1107,12 +1207,12 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
             .add_attribute(old.clone(), comment.clone())
             .send()
             .unwrap();
-        assert!(notified(&heard).1.contains(&comment));
+        assert!(notified(&heard, &old).0.contains(&comment));
         client
             .delete_attribute(old.clone(), Tag::Comment)
             .send()
             .unwrap();
-        let (_, told, gone) = notified(&heard);
+        let (told, gone) = notified(&heard, &old);
         assert_eq!(gone, [AttributeReference::from(Tag::Comment)]);
         assert_eq!(told.len(), 1, "{told:?}");
 
@@ -1139,9 +1239,9 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
         let mut client = of_app().version(version).connect().unwrap();
         let its = create(&mut client);
         client.activate(its.clone()).send().unwrap();
-        assert_eq!(notified(&heard_by_app).0, its);
+        notified(&heard_by_app, &its);
         client.re_key(its.clone()).send().unwrap();
-        assert_eq!(notified(&heard_by_app).0, its);
+        notified(&heard_by_app, &its);
         assert!(heard_by_app.try_recv().is_err());
         assert!(heard.try_recv().is_err());
     }
@@ -1158,6 +1258,47 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
     let puts = of("Put");
     assert!(puts.len() >= 3, "{sent}");
     assert!(puts.iter().all(|line| line.contains(r#""client":"lab""#)));
+}
+
+/// Two nodes, and a client that listens to one: what is changed through the
+/// other is told the same, a key that replaces another too.
+#[test]
+fn a_client_that_listens_to_a_node_is_told_what_another_changes() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue);
+    let (one, said_by_one, mut log_of_one, port) = folder.start(&configuration);
+    let (two, said_by_two, mut log_of_two, other) = folder.start(&configuration);
+    for version in Version::ALL {
+        let heard = listens(builder(&folder, port), version);
+        let mut client = builder(&folder, other).version(version).connect().unwrap();
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.usage(CryptographicUsageMask::ENCRYPT).send().unwrap();
+        let old = key.unique_identifier;
+        client.activate(old.clone()).send().unwrap();
+        let (told, _) = notified(&heard, &old);
+        assert!(told.contains(&Attribute::State(State::Active.into())));
+        let new = client.re_key(old.clone()).send().unwrap().unique_identifier;
+        let put = loop {
+            match next(&heard) {
+                Heard::Put(put) => break put,
+                Heard::Notify(told) => {
+                    // Named as its version does.
+                    let names = told.attributes.unwrap_or_default();
+                    let link = match version {
+                        Version::V3_0 => Tag::ReplacementObjectLink,
+                        _ => Tag::Link,
+                    };
+                    assert!(names.iter().any(|one| one.tag() == link), "{names:?}");
+                }
+                Heard::Listens => unreachable!(),
+            }
+        };
+        assert_eq!(put.unique_identifier, new);
+        assert_eq!(put.replaced_unique_identifier, Some(old));
+        assert_eq!(put.object, client.get(new).send().unwrap().object);
+    }
+    stop(one, said_by_one, &mut log_of_one);
+    stop(two, said_by_two, &mut log_of_two);
 }
 
 /// What it is told before the *Notify* of this object.

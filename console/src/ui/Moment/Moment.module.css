@@ -1,0 +1,14 @@
+.moment {
+  align-items: baseline;
+  display: inline-flex;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  gap: 0 var(--space-small);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
+.ago {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}

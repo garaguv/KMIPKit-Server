@@ -738,20 +738,19 @@ expires.
 The connection does not get its role back but in the first case: a client that
 wants to ask opens another. **Nothing is kept for a client that is not
 listening**: one that connects again reads what it wants to know. The server
-closes the connection when a change may have been missed: more than a thousand
-wait for that client, or the catalogue did not say whether one was saved.
+closes the connection when a change may have been missed: a thousand messages
+wait for that client, the catalogue does not answer, or it was not read for nine
+minutes.
+
+With [several nodes](nodes.md) it hears of what is changed through any of them
+([decision 0084](decisions/0084-the-listeners-of-several-nodes.md)). A node asks PostgreSQL for it
+once a second, however many listen to it, and not at all when nobody does.
 
 What is not told:
 
 - That an object was made, but for one that replaces another, and that one was
   removed by *Obliterate*.
 - A state that changes because a date came: nothing is written then.
-- What another node of the server changed.
-
-> [!WARNING]
-> **With [several nodes](nodes.md), a client that listens hears of the one it is
-> connected to.** What was changed through another is not told, and nothing says that
-> something is missing. Do not rely on *Notify* nor *Put* there: ask.
 
 The two values of the *Endpoint Role* are the same to this server: either
 exchanges the roles.

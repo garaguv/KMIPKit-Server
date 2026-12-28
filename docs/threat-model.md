@@ -44,7 +44,12 @@ They want to get in, to learn something, or to keep the clients out.
 **What is not stopped:**
 
 - **Several machines at once, or one behind a proxy that hides addresses.** They
-  can keep new clients out for as long as they go on. That is for a firewall.
+  can keep new clients out for as long as they go on. That is for a firewall. A
+  balancer that says the address of each client does not hide it
+  ([`nodes.md`](nodes.md#the-address-of-the-client)).
+- **A balancer that lies.** Whoever holds a machine named in `listen.proxy_protocol_from`
+  can say any address, and so guess passwords without a wait and make another address
+  wait. It does not get in: that takes the certificate of a client.
 - **Knowing that the server is there**, and reading its certificate.
 - **Reading the metrics, if their port is open to the network**: how much the server is
   used, for what, and when it fails. Names are not in them

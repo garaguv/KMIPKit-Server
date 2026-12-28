@@ -782,8 +782,11 @@ released yet.
   one configuration, one PostgreSQL and one backend, so that one can stop and the
   clients go on. [`docs/nodes.md`](docs/nodes.md) says what it needs, what each thing
   does with several nodes, how to update them and **what does not work yet**: data in
-  several requests goes on only in its node, and a client that listens hears of one.
+  several requests goes on only in its node.
   With one node nothing has to change, and no setting is new.
+  - A client that listens to a node is told what is changed through any, about a second
+    later (decision 0084). It is told too what the server finishes after a failure, and
+    what a batch undoes.
   - What a node left half done when it fell is ended by another, once.
   - Creations at once through two nodes are no longer refused on a small catalogue.
   - A key that is used through several nodes at once is counted without any use being
@@ -885,6 +888,10 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
   gives it yet**, and its screens are empty: they come next.
+- **Behind a balancer the server can know the address of each client** (decision 0085):
+  `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
+  Without the setting nothing changes. A connection from one that is named and does not say it is closed.
+  [`docs/nodes.md`](docs/nodes.md#the-balancer) says what a balancer has to do, with an example for HAProxy.
 - **The PKCS#11 plugin starts the library of its token again by itself** (decision 0091,
   [`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#when-the-library-is-lost)). No library
   that needs it was tried: one that does it on purpose was.

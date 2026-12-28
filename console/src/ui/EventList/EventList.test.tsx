@@ -1,0 +1,38 @@
+import { expect, test } from "vitest";
+
+import { expectAccessible, render, screen, userEvent, within } from "#test";
+
+import { StatusBadge } from "../StatusBadge/StatusBadge";
+import { EventList } from "./EventList";
+
+const items = [
+  {
+    key: "2",
+    at: "2026-12-27T18:20:30.118302Z",
+    title: "Sign",
+    who: "app",
+    about: "91b2e7d4",
+    status: <StatusBadge tone="success" label="Done" />,
+    details: <p>The hash of the line</p>,
+  },
+  { key: "1", at: "2026-12-27T18:18:41Z", title: "Query", who: "app", details: <p>Another</p> },
+];
+
+test("each line says when, what, to what, who and how it ended", () => {
+  render(<EventList label="The audit trail" items={items} />);
+  const list = screen.getByRole("list", { name: "The audit trail" });
+  const [first] = within(list).getAllByRole("listitem");
+  for (const said of [/2026/, "Sign", "91b2e7d4", "app", "Done"]) {
+    expect(within(first ?? list).getByText(said)).toBeInTheDocument();
+  }
+});
+
+test("a line is pressed whole and opens, and what it has is not drawn until then", async () => {
+  const { container } = render(<EventList label="The audit trail" items={items} />);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByText("The hash of the line")).toBeNull();
+  await userEvent.click(screen.getByText("Sign"));
+  expect(await screen.findByText("The hash of the line")).toBeVisible();
+  expect(screen.queryByText("Another")).toBeNull();
+  await expectAccessible(container);
+});

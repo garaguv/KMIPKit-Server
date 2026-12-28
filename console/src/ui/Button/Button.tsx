@@ -15,6 +15,8 @@ export interface ButtonProps {
   disabled?: boolean | undefined;
   /** It sends the form it is in. Form has its own: this is for the components of ui/. */
   submit?: boolean | undefined;
+  /** The id of the menu that it shows and hides. Menu has its own: this is for the components of ui/. */
+  opens?: string | undefined;
 }
 
 /** Does something here. What goes to another screen is a Link. */
@@ -27,6 +29,7 @@ export function Button({
   busy = false,
   disabled = false,
   submit = false,
+  opens,
 }: ButtonProps) {
   const drawn = busy ? "busy" : icon;
   return (
@@ -35,6 +38,8 @@ export function Button({
       className={classes(styles.button, styles[tone], styles[size])}
       disabled={disabled}
       aria-disabled={busy || undefined}
+      aria-haspopup={opens === undefined ? undefined : "menu"}
+      popoverTarget={opens}
       onClick={(event) => {
         if (busy) event.preventDefault();
         else onPress?.();
