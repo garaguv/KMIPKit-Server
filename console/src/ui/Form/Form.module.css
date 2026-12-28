@@ -10,6 +10,23 @@
   gap: var(--space-small);
 }
 
+/* Under the bar of the shell, while there is room for it: in a narrow window the buttons may take two lines. */
+@media (width >= 600px) {
+  .long > .actions {
+    background: var(--color-page);
+    border-block-end: var(--line) solid var(--color-line);
+    inset-block-start: var(--size-bar);
+    padding: var(--space-small) 0;
+    position: sticky;
+    z-index: var(--layer-bar);
+  }
+
+  /* What the keyboard goes to is not left under them. */
+  .long * {
+    scroll-margin-block-start: calc(var(--size-control) + 2 * var(--space-small));
+  }
+}
+
 .findings {
   display: grid;
   gap: var(--space-tiny);

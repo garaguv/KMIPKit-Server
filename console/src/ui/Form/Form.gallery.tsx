@@ -55,13 +55,38 @@ function Refused() {
   );
 }
 
+const places = Array.from({ length: 30 }, (_, at) => `Name of the client ${at + 1}`);
+
+function Long() {
+  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  return (
+    <Form
+      long
+      submitLabel="Save"
+      onSubmit={() => Promise.reject(new Error("There is a client with that name."))}
+    >
+      {places.map((place) => (
+        <TextInput
+          key={place}
+          label={place}
+          value={names[place] ?? ""}
+          onChange={(name) => {
+            setNames({ ...names, [place]: name });
+          }}
+        />
+      ))}
+    </Form>
+  );
+}
+
 export const gallery: GalleryEntry = {
   component: "Form",
   about:
-    "Controls that are sent together, with its button or with Enter. The button is busy while it is being sent, and what the server says when it refuses is under the form. What it says of one place is at the control that has that `path`, and at the top. With `changed`, it is asked before going to another page.",
+    "Controls that are sent together, with its button or with Enter. The button is busy while it is being sent, and what the server says when it refuses is under the form. What it says of one place is at the control that has that `path`, and at the top. With `changed`, it is asked before going to another page. With `long`, its buttons go first.",
   samples: [
     { title: "It takes a second and a half", show: () => <Sample /> },
     { title: "It fails", show: () => <Sample failure="There is a client with that name." /> },
     { title: "It fails, and the server says where", show: () => <Refused /> },
+    { title: "Long: its buttons stay in sight, and it fails from its end", show: () => <Long /> },
   ],
 };

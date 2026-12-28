@@ -60,12 +60,23 @@ export function openAround(element: Element) {
   }
 }
 
-/** Takes the focus to what has a place, or to the nearest thing around it that has one. */
-export function goTo(form: Element, path: string) {
-  const [place] = Array.from(form.querySelectorAll<HTMLElement>("[data-path]"))
+/**
+ * Takes the focus to what has a place, or to the nearest thing around it that has one, and opens what is closed on
+ * the way. The one way of going to a place: that of Form and of GoTo.
+ */
+export function goTo(around: ParentNode, path: string) {
+  const [place] = Array.from(around.querySelectorAll<HTMLElement>("[data-path]"))
     .filter((it) => isIn(path, it.dataset.path ?? ""))
     .sort((one, other) => (other.dataset.path ?? "").length - (one.dataset.path ?? "").length);
   if (place === undefined) return;
+  const part = place.parentElement;
+  if (part instanceof HTMLDetailsElement && !part.open && part.childElementCount === 1) {
+    // It was never opened: its inside, where the place may be, is drawn after the browser says that it is open.
+    new MutationObserver((_, drawn) => {
+      drawn.disconnect();
+      goTo(around, path);
+    }).observe(part, { childList: true });
+  }
   openAround(place);
   place.focus();
 }

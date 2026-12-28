@@ -929,6 +929,12 @@ released yet.
   - For [the program of a vendor](docs/vendor-program.md): `BuiltIn` has two fields more,
     `about` and `settings`, which describe the plugin and its settings. `settings` may be
     `None`: then the console says that they are set, and never what they are.
+- **The console has every setting of the server**, drawn from what the server says of each: what it does, its value, its
+  default, its limits, what it needs and when a change takes effect. One that a server gains later appears by itself.
+  - Who may change them does it in three steps: the change is checked, then the page says what it does to the file, and
+    then it is written. What can shut somebody out says so and asks to type the name of the file.
+  - If the server may not write its file, the page gives the difference to make it by hand. If the file changed meanwhile,
+    it begins again from what the file says and keeps what was written where it still fits.
 - **Behind a balancer the server can know the address of each client** (decision 0085):
   `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
   Without the setting nothing changes. A connection from one that is named and does not say it is closed.

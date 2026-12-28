@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 
-import { render, screen } from "#test";
+import { render, screen, userEvent, waitFor } from "#test";
 
+import { GoTo } from "../GoTo/GoTo";
 import { KeyValueList } from "./KeyValueList";
 
 test("each value goes with its name", () => {
@@ -32,4 +33,24 @@ test("what there is none of is said, and two may have one name", () => {
   );
   expect(screen.getAllByText("Name")).toHaveLength(2);
   expect(screen.getAllByRole("definition").at(-1)).toHaveTextContent("None");
+});
+
+test("one that has a place can be gone to, and the Tab key does not stop at it", async () => {
+  const items = [
+    { label: "Deepest nesting", path: "limits.max_depth", value: "32" },
+    { label: "State", value: "Active" },
+  ];
+  const { rerender } = render(<KeyValueList items={items} />);
+  await userEvent.tab();
+  expect(document.body).toHaveFocus();
+  rerender(
+    <>
+      <KeyValueList items={items} />
+      <GoTo path="limits.max_depth" />
+    </>,
+  );
+  await waitFor(() => {
+    expect(screen.getByText("32").parentElement).toHaveFocus();
+  });
+  expect(screen.getByText("Active").parentElement).not.toHaveAttribute("tabindex");
 });

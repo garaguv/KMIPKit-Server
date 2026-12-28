@@ -20,7 +20,7 @@ npm run dev        # http://127.0.0.1:5173, with a server that is only examples
 There is no real server behind it. It answers every call with its example in the contract (`api/examples/`),
 and remembers in memory whether you signed in, and for 20 seconds what you asked for and takes long. Any user
 and password get in, and three users do not, so that those screens can be seen: `wrong` (401), `slow` (429)
-and `down` (503).
+and `down` (503). The user `look` may only look: it sees each screen as who can change nothing.
 
 **A screen has four states, and each is seen by writing it in its address.** The page knows nothing of it: the
 browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
@@ -34,6 +34,9 @@ when you go to another screen.
 | `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
 | `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
 | `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
+
+The example of a configuration has something to mend. With `/configuration?mock=validateConfiguration:none` nothing is
+wrong, and what the change would do is seen. The metrics move at each answer, for their lines to be seen.
 
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
@@ -93,7 +96,7 @@ The same thing has the same name in every component.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
-  of that place is shown there by itself.
+  of that place is shown there by itself, and `GoTo` takes the page there, with a `Form` or without one.
 - **`value`** is what the contract takes: a number of seconds, an instant in UTC, bytes in hexadecimal. A screen
   reads no text. `undefined` is that nothing is written, and what is wrong is not given.
 - **`children`** of a choice (a `Switch`, an option of `RadioGroup`) are the controls that it needs, which are there
@@ -206,7 +209,8 @@ its own controls.
   out one that is written, `actions` puts a small button beside its label.
 - **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
   `errors` and `warnings`. Each is put at its `path`, and together at the top.
-- **`changed`** on a `Form` asks before going to another page with something that is not saved.
+- **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
+  buttons first, and keeps them in sight: for one that is more than a screen.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
   audit trail.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
@@ -276,7 +280,8 @@ Look in the gallery first. A variant more in a component that exists is better t
 
    `PageHeader` goes first and outside of `DataView`: the focus goes to its title when the route changes.
    `DataView` draws the four states of what the server gives (it is coming, it failed, there is none, it is
-   here), and is the only way of doing it.
+   here), and is the only way of doing it. What changes the question (filters, a search, a form) goes outside of the
+   `DataView` that it changes: while the answer comes, or when there is none, what is inside is not there.
 
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
    made. Its name in the navigation is a text of
@@ -303,6 +308,9 @@ Besides:
   screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
   `rowActions`.
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
+- **To send somebody to a setting**, its place in the file is the address: `/configuration?setting=clients[2].operations`,
+  percent-encoded. Who knows a client by its name and not by its number gives the `id` of the setting and a `name=` for
+  each block it is inside of: `/configuration?setting=clients[].users[].name&name=reports&name=ana`.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
 - **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
