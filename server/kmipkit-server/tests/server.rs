@@ -2092,9 +2092,31 @@ fn metrics_at(port: u16) -> String {
 }
 
 /// The name and the type of each metric of the text.
-fn metric_types(text: &str) -> BTreeSet<(&str, &str)> {
+fn metric_types(text: &str) -> BTreeSet<(String, String)> {
     let types = text.lines().filter_map(|line| line.strip_prefix("# TYPE "));
-    types.map(|line| line.split_once(' ').unwrap()).collect()
+    let types = types.map(|line| line.split_once(' ').unwrap());
+    let owned = |(name, of): (&str, &str)| (name.to_owned(), of.to_owned());
+    types.map(owned).collect()
+}
+
+/// The same, of those in the tables of `docs/metrics.md`.
+fn documented_metrics() -> BTreeSet<(String, String)> {
+    let page = metrics_page();
+    let rows = page
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `kmipkit_"));
+    let of_a_row = |row: &str| {
+        let mut cells = row.split('|');
+        let name = cells.next().unwrap().trim().trim_end_matches('`');
+        let of = cells.next().unwrap().trim();
+        (format!("kmipkit_{name}"), of.to_owned())
+    };
+    rows.map(of_a_row).collect()
+}
+
+fn metrics_page() -> String {
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/metrics.md");
+    std::fs::read_to_string(page).unwrap()
 }
 
 #[test]
@@ -2245,32 +2267,19 @@ fn the_metrics_say_what_was_done_and_name_nobody() {
         );
     }
 
-    // And the page has every metric, and no other.
-    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/metrics.md");
-    let page = std::fs::read_to_string(page).unwrap();
-    let rows = page
-        .lines()
-        .filter_map(|line| line.strip_prefix("| `kmipkit_"));
-    let rows: BTreeSet<_> = rows
-        .map(|row| {
-            let mut cells = row.split('|');
-            let name = cells.next().unwrap().trim().trim_end_matches('`');
-            (format!("kmipkit_{name}"), cells.next().unwrap().trim())
-        })
-        .collect();
-    let types = metric_types(&text);
-    let types: BTreeSet<_> = types
-        .into_iter()
-        .map(|(n, of)| (n.to_owned(), of))
-        .collect();
-    assert_eq!(rows, types);
+    // And the page has every metric, and no other. Those of the console are
+    // there while it is open, and it is not here.
+    let documented = documented_metrics();
+    let mut here = documented.clone();
+    here.retain(|(name, _)| !name.starts_with("kmipkit_console_"));
+    assert_eq!(here, metric_types(&text));
     // The rules too.
-    for part in page.split("kmipkit_").skip(1) {
+    for part in metrics_page().split("kmipkit_").skip(1) {
         let end = part.find(|c: char| !c.is_ascii_lowercase() && c != '_');
         let name = format!("kmipkit_{}", &part[..end.unwrap()]);
         let of_a_histogram = ["_bucket", "_sum", "_count"];
         let family = of_a_histogram.iter().find_map(|end| name.strip_suffix(end));
-        let is_one = |name: &str| rows.iter().any(|(row, _)| row == name);
+        let is_one = |name: &str| documented.iter().any(|(row, _)| row == name);
         assert!(is_one(&name) || family.is_some_and(is_one), "{name}");
     }
     stop(server, said, &mut log);
@@ -3285,7 +3294,9 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
                 continue;
             }
             assert!(name.starts_with("test-"), "{name}");
-            if name.ends_with(".key") {
+            // What a browser needs for the console has a key and a password.
+            let of_a_browser = ["test-administrator.p12", "test-console-password"];
+            if name.ends_with(".key") || of_a_browser.contains(&&*name) {
                 let mode = file.metadata().unwrap().permissions().mode();
                 assert_eq!(mode & 0o777, 0o600, "{name}");
             } else {
@@ -3299,7 +3310,8 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
             names.push(name);
         }
     }
-    assert_eq!(names.len(), 14, "{names:?}");
+    let files = if cfg!(feature = "console") { 16 } else { 14 };
+    assert_eq!(names.len(), files, "{names:?}");
     assert!(!names.contains(&"test-ca.key".to_owned()));
 
     // Started again, it is the same lab: the certificates its clients have
@@ -4384,6 +4396,8 @@ mod console {
                 "{line}: {numbers}"
             );
         }
+        // With it open the page of the metrics has every one, and no other.
+        assert_eq!(documented_metrics(), metric_types(&numbers));
 
         // Read again: first no changes, and then no console.
         let less = file.replace("  allow_changes: true\n", "");

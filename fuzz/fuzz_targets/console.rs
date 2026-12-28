@@ -15,12 +15,8 @@
 mod console;
 #[path = "../../server/kmipkit-server-core/tests/http/mod.rs"]
 mod http;
-#[path = "../../server/kmipkit-server/src/plugin.rs"]
-mod plugin;
 #[path = "../../server/kmipkit-server/src/product.rs"]
 mod product;
-#[path = "../../server/kmipkit-server/src/program.rs"]
-mod program;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -38,8 +34,10 @@ use kmipkit_server_core::door::{
 };
 use libfuzzer_sys::fuzz_target;
 use openssl::ssl::SslStream;
-use plugin::BuiltIn;
 use product::Product;
+
+/// What a [`Product`] lists: this one has no plugin.
+pub struct BuiltIn;
 
 const WAYS: u8 = 3;
 
@@ -169,8 +167,15 @@ fn answers(mut said: &[u8]) {
         ] {
             assert_eq!(lower.matches(&format!("\r\n{header}")).count(), 1, "{head}");
         }
-        for none in ["access-control-", "set-cookie:"] {
-            assert!(!lower.contains(&format!("\r\n{none}")), "{head}");
+        assert!(!lower.contains("\r\naccess-control-"), "{head}");
+        // Nobody signs in, so the one cookie there may be is the one that takes
+        // away what the browser had.
+        for cookie in head
+            .lines()
+            .filter_map(|line| line.strip_prefix("Set-Cookie: "))
+        {
+            let none = "__Host-console=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0";
+            assert_eq!(cookie, none);
         }
         assert!(
             !lower.contains("\r\ncontent-type: application/json"),

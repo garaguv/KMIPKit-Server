@@ -61,7 +61,7 @@ jobs:
           KMIPKIT_SERVER_CONSOLE_DIST: ${{ github.workspace }}/server/kmipkit-server/tests/console
         run: |
           cargo clippy --package kmipkit-server --features console --all-targets --locked -- -D warnings
-          cargo test --package kmipkit-server --features console --test server --locked console::
+          cargo test --package kmipkit-server --features console --test server --locked
       - name: The log of PostgreSQL
         if: failure()
         run: docker logs kmipkit-server-test-postgres 2>&1 | tail -200
