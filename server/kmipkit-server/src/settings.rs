@@ -367,6 +367,7 @@ impl Setting {
     }
 
     /// Where it is, with `[]` for each item of a list.
+    #[cfg(test)]
     pub(crate) fn path(&self) -> &str {
         self.said["path"].as_str().unwrap_or_default()
     }

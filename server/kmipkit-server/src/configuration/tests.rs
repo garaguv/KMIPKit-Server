@@ -42,8 +42,8 @@ impl Server {
     /// Somebody writes the file, and the server reads it again.
     fn reads(&self, file: &Value) -> Value {
         self.files.write("server.yaml", &file.to_string(), 0o600);
-        self.configuration.is_read();
-        self.configuration.is_taken(said(&self.files, file));
+        self.configuration.reads_again();
+        self.configuration.takes(said(&self.files, file));
         self.configuration.running(None)
     }
 
@@ -421,7 +421,7 @@ fn a_file_that_changes_is_seen_and_a_version_is_of_one_reading() {
         .write("server.yaml", &longer.to_string(), 0o600);
     assert_eq!(running(None)["changed_since"], true);
     // It was told, and the file was refused: the server has seen it.
-    server.configuration.is_read();
+    server.configuration.reads_again();
     let failed = format!("{path}: clients[1].name: is missing");
     let said = running(Some(&failed));
     let why = json!({"path": "clients[1].name", "why": "is missing"});

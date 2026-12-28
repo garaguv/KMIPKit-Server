@@ -108,13 +108,13 @@ impl Configuration {
     }
 
     /// The server was told to read the file again, and is about to.
-    pub fn is_read(&self) {
+    pub fn reads_again(&self) {
         let now = self.now();
         self.last().tried = now;
     }
 
     /// The file was good, and what it says of the clients is taken.
-    pub fn is_taken(&self, said: Said) {
+    pub fn takes(&self, said: Said) {
         let mut last = self.last();
         *last = Reading {
             number: last.number + 1,

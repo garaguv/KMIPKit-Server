@@ -47,9 +47,9 @@ impl Reload {
         while !stop.load(Ordering::SeqCst) {
             let asked = asked.swap(false, Ordering::SeqCst);
             let said = self.look(asked, Instant::now(), || {
-                configuration.is_read();
+                configuration.reads_again();
                 let said = take(file, plugins, &mut written, core, door)?;
-                configuration.is_taken(said);
+                configuration.takes(said);
                 Ok(())
             });
             if let Some(error) = said {

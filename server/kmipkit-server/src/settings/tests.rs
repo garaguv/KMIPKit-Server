@@ -319,7 +319,18 @@ fn the_reader_takes_what_is_described_and_nothing_else() {
     };
     let described = all(&files.table).into_iter().filter(in_the_file);
     let described: BTreeSet<String> = described.map(|one| one.path().to_owned()).collect();
-    assert_eq!(asked, described);
+    let only = |these: &BTreeSet<String>, those: &BTreeSet<String>| {
+        these.difference(those).cloned().collect::<Vec<String>>()
+    };
+    let (new, gone) = (only(&asked, &described), only(&described, &asked));
+    assert!(
+        new.is_empty(),
+        "the reader takes these, and settings/table.rs has not them, or NOT_READ_YET still has: {new:?}"
+    );
+    assert!(
+        gone.is_empty(),
+        "settings/table.rs has these, and no reader takes them: {gone:?}"
+    );
 
     // Those of a plugin, the plugin takes.
     let of = |plugin: &str| -> BTreeSet<&str> {
@@ -447,7 +458,9 @@ fn what_is_at_the_edge_is_taken_and_what_is_beyond_is_refused() {
             }
         }
         for value in bad {
-            let (at, error) = files.wrong(&with(file, place, Some(value.clone())));
+            let file = with(file, place, Some(value.clone()));
+            assert!(files.read(&file).is_err(), "{place}: {value} is taken");
+            let (at, error) = files.wrong(&file);
             // Of the setting, or of the block that has it.
             assert!(place.starts_with(&at), "{place}, {value}: {error}");
             if at != place && place.starts_with("plugin.settings.") {
