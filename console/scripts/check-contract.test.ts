@@ -142,6 +142,14 @@ test.each<[string, string, string | RegExp, string, string]>([
     "PKCS1 is not of KeyFormatType",
   ],
   [
+    "an object with what may be a secret in its attributes",
+    "v1/objects/_id.GET.json",
+    /"attributes": \[/,
+    `"attributes": [{ "tag": "CryptographicParameters", "value": [
+      { "tag": "InputKeyMaterial", "type": "ByteString", "value": "00" }] },`,
+    "objects/_id: InputKeyMaterial may be a secret",
+  ],
+  [
     "an answer that lacks what it must have",
     "v1/kmip.POST.json",
     '"tag": "UniqueIdentifier"',

@@ -68,8 +68,8 @@ How each state of a screen is seen is in [the page of the console](../README.md#
 - A configuration of the examples that its description does not take: the kind of each value, its limits, what is required,
   and a secret in sight.
 - A description of KMIP that names what it lacks, or that lacks an operation that `getKmip` offers; an operation with no
-  answer among the examples; an answer, or the attributes of the object of the example, that cannot be read with it; and a
-  refusal that does not say why.
+  answer among the examples; an answer, or the attributes of the object of the example, that cannot be read with it; a
+  refusal that does not say why; and what may be a secret inside of an attribute of the object.
 
 [`check-contract.test.ts`](../scripts/check-contract.test.ts) breaks the contract in each of these ways, and fails if one is
 not found. **When you add a rule, add how it is broken.**
