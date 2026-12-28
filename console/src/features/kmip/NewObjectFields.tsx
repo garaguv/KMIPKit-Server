@@ -181,8 +181,8 @@ export function WhenInput({ value, onChange }: ControlProps<When>) {
       label={t.when.label}
       actions={<Tag name="ActivationDate" />}
       options={[
-        { value: "now", ...t.when.now },
         { value: "later", ...t.when.later },
+        { value: "now", ...t.when.now },
         {
           value: "date",
           ...t.when.date,

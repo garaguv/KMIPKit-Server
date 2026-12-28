@@ -20,6 +20,11 @@ export const en = {
     /** What a person calls it, and its name in KMIP. */
     named: (word: string, tag: string) => `${word} (${tag})`,
     unknown: "The server cannot say whether it is valid",
+    waits: {
+      go: "Go to its page",
+      title: "It waits for somebody to activate it",
+      why: "It cannot be used until then. It is activated in its page.",
+    },
     whole: "The whole answer, as KMIP gives it",
   },
   bytes: {

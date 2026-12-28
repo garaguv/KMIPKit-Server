@@ -15,6 +15,7 @@ import {
   Inline,
   JsonTree,
   KeyValueList,
+  Link,
   Select,
   Stack,
   Text,
@@ -31,6 +32,8 @@ export interface AnswerProps {
   title: string;
   /** What a person calls each thing that it has, by its tag. */
   words?: Readonly<Record<string, string>> | undefined;
+  /** What was made cannot be used until somebody activates it. */
+  waits?: boolean | undefined;
   /** The whole of it is seen at once: when nobody said in words what it has. */
   whole?: boolean | undefined;
 }
@@ -45,6 +48,7 @@ export function Answer({
   answer,
   title,
   words,
+  waits = false,
   whole = false,
 }: AnswerProps) {
   const t = useTexts();
@@ -78,8 +82,32 @@ export function Answer({
         />
       )}
       {read.length > 0 && <KeyValueList items={read} />}
+      {waits && <Waits answer={answer} words={words} />}
       {whole ? tree : <Disclosure title={t.answer.whole}>{tree}</Disclosure>}
     </Stack>
+  );
+}
+
+/** What was made is Pre-Active, as KMIP makes it: where it is activated. */
+function Waits({ answer, words }: Pick<AnswerProps, "answer" | "words">) {
+  const t = useTexts();
+  const made = Object.entries(answer.values).filter(([tag]) => tag.endsWith("UniqueIdentifier"));
+  return (
+    <Alert
+      tone="info"
+      title={t.answer.waits.title}
+      actions={
+        <Inline gap="medium">
+          {made.map(([tag, id]) => (
+            <Link key={tag} to={`/objects/${encodeURIComponent(kmipText(id))}`}>
+              {made.length === 1 ? t.answer.waits.go : (words?.[tag] ?? tag)}
+            </Link>
+          ))}
+        </Inline>
+      }
+    >
+      <Text>{t.answer.waits.why}</Text>
+    </Alert>
   );
 }
 

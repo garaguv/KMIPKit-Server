@@ -86,9 +86,10 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
       optional ? undefined : (algorithms.find(({ name }) => name === "AES") ?? algorithms[0]),
     ),
     leaves: true,
-    when: { kind: "now" },
+    when: { kind: "later" },
   }));
   const [key, setKey] = useState(start);
+  const [waits, setWaits] = useState(false);
   const change = (part: Partial<NewKey>) => {
     setKey({ ...key, ...part });
   };
@@ -113,6 +114,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
               ActivationDate: activationOf(key.when),
             },
           });
+          setWaits(key.when.kind === "later");
           setKey(start);
         }}
       >
@@ -179,7 +181,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
       </Form>
       {answer !== undefined && (
         <Answer
-          {...{ description, answer }}
+          {...{ description, answer, waits }}
           operation="Create"
           title={t.create.done}
           words={t.create.answer}

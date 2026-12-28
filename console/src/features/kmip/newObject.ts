@@ -85,7 +85,8 @@ export const bitsOf = (algorithm: string, hexadecimal: string) =>
 
 /** When an object may begin to be used. */
 export interface When {
-  kind: "now" | "later" | "date";
+  /** `later`, when somebody activates it, is how KMIP makes it if nothing is said, and what a form begins with. */
+  kind: "later" | "now" | "date";
   /** The one that was chosen. */
   date?: string | undefined;
 }

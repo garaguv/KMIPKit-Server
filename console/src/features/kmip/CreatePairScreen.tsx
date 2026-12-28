@@ -90,9 +90,10 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
     ...withAlgorithm(optional ? undefined : algorithms[0]),
     written: true,
     leaves: false,
-    when: { kind: "now" },
+    when: { kind: "later" },
   }));
   const [pair, setPair] = useState(start);
+  const [waits, setWaits] = useState(false);
   const change = (part: Partial<NewPair>) => {
     setPair({ ...pair, ...part });
   };
@@ -123,6 +124,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
               CryptographicUsageMask: uses.public,
             },
           });
+          setWaits(pair.when.kind === "later");
           setPair(start);
         }}
       >
@@ -194,7 +196,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
       </Form>
       {answer !== undefined && (
         <Answer
-          {...{ description, answer }}
+          {...{ description, answer, waits }}
           operation="CreateKeyPair"
           title={t.pair.done}
           words={t.pair.answer}

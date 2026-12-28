@@ -161,11 +161,16 @@ describe("a symmetric key", () => {
           CryptographicLength: 256,
           CryptographicUsageMask: "Encrypt|Decrypt",
           CryptographicParameters: { BlockCipherMode: "GCM" },
-          ActivationDate: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) as string,
         },
       },
     });
     expect(link("6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960")).toHaveAttribute(
+      "href",
+      "/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
+    );
+    // It is Pre-Active, as KMIP makes it, and it says where it is activated.
+    expect(screen.getByText("It waits for somebody to activate it")).toBeInTheDocument();
+    expect(link("Go to its page")).toHaveAttribute(
       "href",
       "/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
     );
@@ -174,7 +179,7 @@ describe("a symmetric key", () => {
     await expectAccessible(container);
   });
 
-  test("of another algorithm has its own length and uses, and may wait and stay", async () => {
+  test("of another algorithm has its own length and uses, and may be used from now and stay", async () => {
     const { sent } = draw(<CreateKeyScreen />, {
       "POST /api/v1/kmip": { json: exampleKmip("Create") },
     });
@@ -187,10 +192,19 @@ describe("a symmetric key", () => {
     await userEvent.click(
       screen.getByRole("checkbox", { name: "A program may take it out of the server" }),
     );
-    await userEvent.click(screen.getByRole("radio", { name: "When somebody activates it" }));
+    const when = screen.getByRole("radiogroup", { name: /^When it may be used/ });
+    expect(
+      within(when)
+        .getAllByRole("radio")
+        .map((it) => (it as HTMLInputElement).labels?.[0]?.textContent),
+    ).toEqual(["When somebody activates it", "From now", "From a date"]);
+    expect(within(when).getByRole("radio", { name: "When somebody activates it" })).toBeChecked();
+    await userEvent.click(within(when).getByRole("radio", { name: "From now" }));
     await press("Make the key");
     await screen.findByRole("alert");
+    expect(screen.queryByText("It waits for somebody to activate it")).toBeNull();
     expect(sent().payload.Attributes).toEqual({
+      ActivationDate: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) as string,
       CryptographicAlgorithm: "HMAC_SHA256",
       CryptographicLength: 256,
       CryptographicUsageMask: "MACGenerate|MACVerify",
@@ -258,7 +272,6 @@ test("a pair is made for what it is for, with how it is used written on both key
     operation: "CreateKeyPair",
     payload: {
       CommonAttributes: {
-        ActivationDate: expect.any(String) as string,
         CryptographicAlgorithm: "RSA",
         CryptographicLength: 3072,
         CryptographicParameters: {
@@ -277,6 +290,9 @@ test("a pair is made for what it is for, with how it is used written on both key
     },
   });
   expect(screen.getAllByRole("link", { name: /^[0-9a-f-]{36}$/ })).toHaveLength(2);
+  expect(screen.getByText("It waits for somebody to activate it")).toBeInTheDocument();
+  expect(link("The private key").getAttribute("href")).toMatch(/^\/objects\/[0-9a-f-]{36}$/);
+  expect(link("The public key").getAttribute("href")).toMatch(/^\/objects\/[0-9a-f-]{36}$/);
 
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Algorithm" }), "EC");
   expect(screen.queryByRole("radio", { name: "To encrypt and decrypt" })).toBeNull();
@@ -628,4 +644,13 @@ test("in Spanish, what the page says is in Spanish and the names of KMIP are tho
   expect(alert).toHaveTextContent("Permission Denied");
   // The server says it in English, and it is not translated by guess.
   expect(alert).toHaveTextContent("the console gives no secret that is not wrapped");
+});
+
+test("in Spanish, what was made says that it waits, and where it is activated", async () => {
+  language.choose("es");
+  draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: exampleKmip("Create") } });
+  await screen.findByRole("textbox", { name: "Nombre" });
+  await press("Crear la clave");
+  expect(await screen.findByText("Está a la espera de que alguien lo active")).toBeInTheDocument();
+  expect(link("Ir a su página")).toHaveAttribute("href", expect.stringMatching(/^\/objects\//));
 });

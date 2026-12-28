@@ -79,7 +79,7 @@ const start: NewObject = {
   uses: types.Certificate.usual,
   gcm: false,
   leaves: true,
-  when: { kind: "now" },
+  when: { kind: "later" },
 };
 
 /** What a PEM says of its key. */
@@ -120,6 +120,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
   const t = useTexts();
   const { ask, answer } = useOperation();
   const [object, setObject] = useState(start);
+  const [waits, setWaits] = useState(false);
   // The controls that had a secret are drawn again, with nothing of it.
   const [round, setRound] = useState(0);
   const change = (part: Partial<NewObject>) => {
@@ -219,6 +220,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
             },
             ...objectOf(object),
           });
+          setWaits(object.when.kind === "later");
           setObject(start);
           setRound(round + 1);
         }}
@@ -284,7 +286,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
       </Form>
       {answer !== undefined && (
         <Answer
-          {...{ description, answer }}
+          {...{ description, answer, waits }}
           operation="Register"
           title={t.register.done}
           words={t.register.answer}

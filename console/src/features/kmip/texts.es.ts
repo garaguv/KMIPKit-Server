@@ -21,6 +21,11 @@ export const es: typeof en = {
     /** What a person calls it, and its name in KMIP. */
     named: (word, tag) => `${word} (${tag})`,
     unknown: "El servidor no puede decir si es válido",
+    waits: {
+      go: "Ir a su página",
+      title: "Está a la espera de que alguien lo active",
+      why: "Hasta entonces no se puede usar. Se activa en su página.",
+    },
     whole: "La respuesta entera, como la da KMIP",
   },
   bytes: {
