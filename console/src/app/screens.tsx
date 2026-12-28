@@ -8,7 +8,7 @@ import { ConfigurationScreen } from "#features/configuration";
 import { JournalScreen } from "#features/journal";
 import { MetricsScreen } from "#features/metrics";
 import { NodesScreen } from "#features/nodes";
-import { ObjectsScreen } from "#features/objects";
+import { ObjectScreen, ObjectsScreen } from "#features/objects";
 import { OverviewScreen } from "#features/overview";
 import type { NavItem } from "#ui";
 
@@ -25,7 +25,13 @@ export interface ScreenEntry extends Omit<NavItem, "label"> {
 /** Every screen, in the order of the navigation, which is made from this list. So are the routes. */
 export const screens: ScreenEntry[] = [
   { name: "overview", icon: "overview", to: "/", screen: OverviewScreen },
-  { name: "objects", icon: "objects", to: "/objects", screen: ObjectsScreen },
+  {
+    name: "objects",
+    icon: "objects",
+    to: "/objects",
+    screen: ObjectsScreen,
+    inner: [{ path: "/objects/:id", screen: ObjectScreen }],
+  },
   { name: "clients", icon: "clients", to: "/clients", screen: ClientsScreen },
   { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
   { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
