@@ -173,7 +173,7 @@
                 {
                   "tag": "ShortUniqueIdentifier",
                   "type": "ByteString",
-                  "value": "d3d5ccd56cd04c9ad3f5e192bccdfa97487c1206a0362f7b43502757f28ae183"
+                  "value": "D3D5CCD56CD04C9AD3F5E192BCCDFA97487C1206A0362F7B43502757F28AE183"
                 },
                 {
                   "tag": "Attribute",

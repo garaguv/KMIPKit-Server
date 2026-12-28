@@ -55,17 +55,17 @@
             {
               "tag": "Data",
               "type": "ByteString",
-              "value": "88fda558c925f0a9da27d07fe1aa"
+              "value": "88FDA558C925F0A9DA27D07FE1AA"
             },
             {
               "tag": "IVCounterNonce",
               "type": "ByteString",
-              "value": "78377b525757b494427f8901"
+              "value": "78377B525757B494427F8901"
             },
             {
               "tag": "AuthenticatedEncryptionTag",
               "type": "ByteString",
-              "value": "2a1073a6e67f0e5f09a5957c659503c6"
+              "value": "2A1073A6E67F0E5F09A5957C659503C6"
             }
           ]
         }

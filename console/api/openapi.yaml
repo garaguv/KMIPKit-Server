@@ -107,8 +107,9 @@ info:
     ## How things are written
 
     - **A time** is RFC 3339 in UTC: `2026-12-27T18:20:33Z`, with as many decimals as are known. How
-      long something takes is a whole number of seconds, and its name ends in `_seconds`. The dates
-      inside `attributes` are as KMIP writes them.
+      long something takes is a whole number of seconds, and its name ends in `_seconds`. What is of KMIP,
+      `attributes` and its messages, is as KMIP writes it: a date is `2026-12-27T18:20:33+00:00`, and bytes are
+      hexadecimal digits in upper case.
     - **The names of KMIP** are those of its JSON, which the configuration file has too:
       `SymmetricKey`, `PreActive`, `DiscoverVersions`. The one exception is the audit trail, which is
       given letter by letter as it was written, because its hashes are of that text: there the
