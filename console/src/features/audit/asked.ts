@@ -1,0 +1,46 @@
+import type { Filters } from "#api";
+
+/** The filters of the trail, by the names of the contract, in the order in which they are drawn. */
+export const filterNames = [
+  "object",
+  "client",
+  "user",
+  "operation",
+  "result",
+  "request",
+  "from",
+  "to",
+] as const satisfies (keyof Filters<"listAuditLines">)[];
+
+export type FilterName = (typeof filterNames)[number];
+
+/** How a line may have ended, as the contract names it. */
+export const results = ["success", "failed", "unknown", "intention"] as const;
+
+/** What an address asks for: `/audit?object=…`. Another screen comes here with it. */
+export function askedIn(address: URLSearchParams) {
+  const of = (name: FilterName) => address.get(name) ?? undefined;
+  return {
+    object: of("object"),
+    client: of("client"),
+    user: of("user"),
+    operation: of("operation"),
+    result: results.find((it) => it === of("result")),
+    request: of("request"),
+    from: of("from"),
+    to: of("to"),
+  } satisfies Filters<"listAuditLines">;
+}
+
+export type Asked = ReturnType<typeof askedIn>;
+
+/** The same address with other filters. What it says besides stays. */
+export function addressWith(address: URLSearchParams, asked: Partial<Asked>): URLSearchParams {
+  const next = new URLSearchParams(address);
+  for (const name of filterNames) {
+    const value = asked[name] ?? "";
+    if (value === "") next.delete(name);
+    else next.set(name, value);
+  }
+  return next;
+}

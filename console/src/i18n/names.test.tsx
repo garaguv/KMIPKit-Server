@@ -11,7 +11,9 @@ import { es } from "./names.es";
 
 const id = "clients[](certificate)";
 const named = namedIn({
-  ...{ backend: {}, error: {}, node: {}, outcome: {}, run: {}, verification: {} },
+  ...{ backend: {}, capability: {}, error: {}, node: {}, outcome: {}, reason: {}, run: {} },
+  ...{ task: {}, verification: {} },
+  journal: { Replace: "Destrucción de una clave que otra ha sustituido" },
   metric: { kmip_requests: "Peticiones atendidas" },
   setting: { [id]: { title: "El certificado", values: { look: "Mirar" } } },
   state: { Destroyed: "Destruido" },
@@ -20,6 +22,7 @@ const named = namedIn({
 test("what has a name is said by its kind and its name", () => {
   expect(named("state", "Destroyed", "Destroyed")).toBe("Destruido");
   expect(named("metric", "kmip_requests", "Requests answered")).toBe("Peticiones atendidas");
+  expect(named("journal", "Replace", "Replace")).toMatch(/^Destrucción/);
   expect(named("setting", id, "The certificate", "title")).toBe("El certificado");
   expect(named("setting", id, "To look", { value: "look" })).toBe("Mirar");
 });

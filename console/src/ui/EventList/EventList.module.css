@@ -8,19 +8,18 @@
   border-block-start: var(--line) solid var(--color-line);
 }
 
-/* Each line has the same columns, so that what is of one kind is one under another. */
+/* Each line of a list has the same columns, so that what is of one kind is one under another: when, and one more for
+   each thing that is said. */
 .line {
   align-items: center;
   cursor: pointer;
   display: grid;
   gap: var(--space-tiny) var(--space-medium);
-  grid-template-columns: var(--size-icon) minmax(0, 5fr) repeat(3, minmax(0, 3fr));
+  grid-auto-columns: minmax(0, 3fr);
+  grid-auto-flow: column;
+  grid-template-columns: var(--size-icon) minmax(0, 5fr);
   min-block-size: var(--size-row);
   padding: var(--space-tiny) var(--space-medium);
-}
-
-.ofMany .line {
-  grid-template-columns: var(--size-icon) minmax(0, 5fr) repeat(4, minmax(0, 3fr));
 }
 
 .line:hover {
@@ -57,8 +56,8 @@
 
 /* A narrow window: two columns, and what was done is beside when. */
 @media (width < 960px) {
-  .line,
-  .ofMany .line {
+  .line {
+    grid-auto-flow: row;
     grid-template-columns: var(--size-icon) minmax(0, 1fr) minmax(0, 1fr);
     padding-block: var(--space-small);
   }
@@ -69,7 +68,8 @@
     grid-column: 2 / -1;
   }
 
-  .about:empty {
+  .about:empty,
+  .who:empty {
     display: none;
   }
 }

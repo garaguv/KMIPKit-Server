@@ -926,6 +926,10 @@ released yet.
   objects are found; and a key is used on a small text, to see that it works. **Every other operation has its form
   too**, made from what the server describes, in each version of KMIP that it describes. What is asked is asked as the
   client that is signed in, and nothing of it is kept. What may be a secret in an answer goes to a file, and is never shown.
+- The screens of the web console that say what happened and what is left half done: the audit trail, with its
+  filters and the check of its chain; the journal, with what there is to do about each operation; and the
+  comparison of the catalogue with the backend, from which the keys that a backend had are adopted and a
+  catalogue that was restored is accepted.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
