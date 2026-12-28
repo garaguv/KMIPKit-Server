@@ -79,6 +79,8 @@ pub struct Plugin {
     pub settings: kmipkit::Secret<String>,
     /// How long a call to it may take, if the file says it.
     pub timeout: Option<Duration>,
+    /// Whether it may erase a key some time after a *Destroy*.
+    pub may_destroy_later: bool,
 }
 
 /// Reads the file, of a program with these plugins. An error says the file,
@@ -274,6 +276,7 @@ fn plugin(
     let mut section = file.section("plugin")?.ok_or("plugin: is missing")?;
     let name = section.required("name")?;
     let timeout = section.number("timeout_seconds", DAY)?;
+    let may_destroy_later = section.flag("may_destroy_later")?.unwrap_or(false);
     let mut process = match section.section("process")? {
         None => None,
         Some(mut process) => {
@@ -324,6 +327,7 @@ fn plugin(
         program,
         settings,
         timeout: timeout.map(Duration::from_secs),
+        may_destroy_later,
     })
 }
 
@@ -731,6 +735,7 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
     if let Some(timeout) = plugin.timeout {
         core.call_timeout = timeout;
     }
+    core.may_destroy_later = plugin.may_destroy_later;
 
     if let Some(mut journal) = file.section("journal")? {
         if let Some(seconds) = journal.number("interval_seconds", DAY)? {

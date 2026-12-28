@@ -1,0 +1,6 @@
+.stack {
+  align-items: stretch;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}

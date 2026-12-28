@@ -1,5 +1,7 @@
 //! Ciphers, and the parameters a token is given.
 
+use cryptoki::context::Function;
+use cryptoki::error::{Error, RvError};
 use cryptoki::mechanism::aead::GcmParams;
 use cryptoki::mechanism::rsa::{PkcsMgfType, PkcsOaepParams, PkcsOaepSource, PkcsPssParams};
 use cryptoki::mechanism::{Mechanism, MechanismType};
@@ -19,7 +21,7 @@ use openssl::ecdsa::EcdsaSig;
 use zeroize::Zeroizing;
 
 use crate::able::Able;
-use crate::failure::{bad, crypting, error, read, unsupported};
+use crate::failure::{bad, crypting, decrypting_rsa, error, read, unsupported};
 use crate::keys::{Kind, Reference, field_bytes};
 
 /// The bytes of the tag of GCM that are taken: those NIST SP 800-38D allows
@@ -170,50 +172,78 @@ impl Plan {
         none.then_some(self.iv_bytes() as u32)
     }
 
-    /// Gives the token the mechanism, with its IV, and answers the IV if the
-    /// request had none.
+    /// Gives `work` the mechanism, with this IV. A token may write another
+    /// over it: at once, or in any call until the data ends.
+    fn mechanism<T>(
+        &self,
+        iv: &mut [u8],
+        aad: &[u8],
+        work: impl FnOnce(&mut Mechanism<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let short = |_| Error::InvalidValue;
+        work(&mut match (self.mode, self.des3) {
+            (Mode::Gcm { tag }, _) => {
+                let bits = Ulong::try_from(tag * 8)?;
+                Mechanism::AesGcm(GcmParams::new(iv, aad, bits)?)
+            }
+            (Mode::Ecb, false) => Mechanism::AesEcb,
+            (Mode::Ecb, true) => Mechanism::Des3Ecb,
+            (Mode::Cbc { padded: true }, false) => {
+                Mechanism::AesCbcPad((&*iv).try_into().map_err(short)?)
+            }
+            (Mode::Cbc { padded: false }, false) => {
+                Mechanism::AesCbc((&*iv).try_into().map_err(short)?)
+            }
+            (Mode::Cbc { padded: true }, true) => {
+                Mechanism::Des3CbcPad((&*iv).try_into().map_err(short)?)
+            }
+            (Mode::Cbc { padded: false }, true) => {
+                Mechanism::Des3Cbc((&*iv).try_into().map_err(short)?)
+            }
+        })
+    }
+
+    /// Does whole data, and answers the IV if the request had none.
     ///
     /// PKCS#11 2.40 has no way to ask for the IV of an encryption, and the
     /// tokens that choose one write it over the one they are given. So the
     /// plugin asks the token for random bytes, uses them, and reads them
     /// again when the token has answered.
-    fn with_mechanism<T>(
+    ///
+    /// Some of those tokens refuse an IV that is not zeros, which says that
+    /// they are to choose it. They are asked again so, and never first. What
+    /// comes with the zeros still there goes nowhere: it may be encrypted with
+    /// them, and two messages with one IV break GCM.
+    fn with_iv<T>(
         &self,
         aad: &[u8],
         random: Option<Vec<u8>>,
-        work: impl FnOnce(&mut Mechanism<'_>) -> Result<T, BackendError>,
+        work: impl Fn(&mut Mechanism<'_>) -> Result<T, Error>,
     ) -> Result<(T, Option<Vec<u8>>), BackendError> {
+        use RvError as R;
         let chosen = random.is_some();
         let given = random.or_else(|| self.iv.clone()).unwrap_or_default();
         let mut iv = given.clone();
-        let short = |_| error(ErrorKind::Internal, "an IV that is not of its length");
-        let done = match (self.mode, self.des3) {
-            (Mode::Gcm { tag }, _) => {
-                let bits = Ulong::try_from(tag * 8).map_err(read)?;
-                let gcm = GcmParams::new(&mut iv, aad, bits).map_err(read)?;
-                work(&mut Mechanism::AesGcm(gcm))?
+        let mut done = self.mechanism(&mut iv, aad, &work);
+        let refused = matches!(
+            done,
+            Err(Error::Pkcs11(
+                R::MechanismParamInvalid | R::ArgumentsBad,
+                Function::EncryptInit
+            ))
+        );
+        if refused && chosen && self.tag().is_some() {
+            iv.fill(0);
+            done = self.mechanism(&mut iv, aad, &work);
+            if done.is_ok() && iv.iter().all(|byte| *byte == 0) {
+                return Err(unsupported(
+                    "the token wants to choose the IV, and does not say which it used",
+                ));
             }
-            (Mode::Ecb, false) => work(&mut Mechanism::AesEcb)?,
-            (Mode::Ecb, true) => work(&mut Mechanism::Des3Ecb)?,
-            (Mode::Cbc { padded }, false) => {
-                let iv = given.as_slice().try_into().map_err(short)?;
-                work(&mut match padded {
-                    true => Mechanism::AesCbcPad(iv),
-                    false => Mechanism::AesCbc(iv),
-                })?
-            }
-            (Mode::Cbc { padded }, true) => {
-                let iv = given.as_slice().try_into().map_err(short)?;
-                work(&mut match padded {
-                    true => Mechanism::Des3CbcPad(iv),
-                    false => Mechanism::Des3Cbc(iv),
-                })?
-            }
-        };
+        }
+        let done = done.map_err(crypting)?;
         if !chosen && iv != given {
-            return Err(unsupported(
-                "the token encrypts with an IV of its own, and the request gives one",
-            ));
+            return Err(own_iv());
         }
         Ok((done, chosen.then_some(iv)))
     }
@@ -227,19 +257,17 @@ impl Plan {
         random: Option<Vec<u8>>,
     ) -> Result<Crypted, BackendError> {
         // What is decrypted is erased if it goes no further.
-        let (mut output, iv) =
-            self.with_mechanism(req.aad.unwrap_or_default(), random, |mechanism| {
-                match (req.direction, req.tag) {
-                    (Direction::Encrypt, _) => session.encrypt(mechanism, key, req.data),
-                    (Direction::Decrypt, None) => session.decrypt(mechanism, key, req.data),
-                    // The tag comes after the ciphertext.
-                    (Direction::Decrypt, Some(tag)) => {
-                        session.decrypt(mechanism, key, &[req.data, tag].concat())
-                    }
+        let (mut output, iv) = self.with_iv(req.aad.unwrap_or_default(), random, |mechanism| {
+            match (req.direction, req.tag) {
+                (Direction::Encrypt, _) => session.encrypt(mechanism, key, req.data),
+                (Direction::Decrypt, None) => session.decrypt(mechanism, key, req.data),
+                // The tag comes after the ciphertext.
+                (Direction::Decrypt, Some(tag)) => {
+                    session.decrypt(mechanism, key, &[req.data, tag].concat())
                 }
-                .map(Zeroizing::new)
-                .map_err(crypting)
-            })?;
+            }
+            .map(Zeroizing::new)
+        })?;
         let mut crypted = ended(std::mem::take(&mut *output), req.direction, self.tag())?;
         crypted.iv = iv;
         Ok(crypted)
@@ -253,23 +281,35 @@ impl Plan {
         req: &Crypt<'_>,
         random: Option<Vec<u8>>,
     ) -> Result<(Work, Crypted), BackendError> {
-        let begin = |mechanism: &mut Mechanism<'_>| {
-            match req.direction {
-                Direction::Encrypt => session.encrypt_init(mechanism, key),
-                Direction::Decrypt => session.decrypt_init(mechanism, key),
-            }
-            .map_err(crypting)
-        };
-        let ((), iv) = self.with_mechanism(req.aad.unwrap_or_default(), random, begin)?;
+        let chosen = random.is_some();
+        let given = random.or_else(|| self.iv.clone()).unwrap_or_default();
+        let mut iv = given.clone();
+        let aad = req.aad.unwrap_or_default().to_vec();
+        self.mechanism(&mut iv, &aad, |mechanism| match req.direction {
+            Direction::Encrypt => session.encrypt_init(mechanism, key),
+            Direction::Decrypt => session.decrypt_init(mechanism, key),
+        })
+        .map_err(crypting)?;
+        // From here on the token has the two buffers, also if this fails.
         let work = Work {
             session,
             direction: req.direction,
             tag: self.tag(),
+            told: iv.clone(),
+            iv,
+            _aad: aad,
         };
+        if !chosen && work.told != given {
+            return Err(own_iv());
+        }
         let mut crypted = work.piece(req)?;
-        crypted.iv = iv;
+        crypted.iv = chosen.then(|| work.told.clone());
         Ok((work, crypted))
     }
+}
+
+fn own_iv() -> BackendError {
+    unsupported("the token encrypts with an IV of its own, and the request gives one")
 }
 
 /// The tag of a request is there when it must be, and only then: with the
@@ -313,10 +353,19 @@ fn ended(
 
 /// Long data half way. The token has it, in a session that does nothing
 /// else until the data ends.
+///
+/// The token was given where the IV and the additional data are, and not a
+/// copy: it may read them, and write the IV, until the data ends. So they live
+/// here, and after the session, which goes first.
 pub(crate) struct Work {
     pub(crate) session: Session,
     direction: Direction,
     tag: Option<usize>,
+    /// What the token may write.
+    iv: Vec<u8>,
+    /// What it had when the client was told.
+    told: Vec<u8>,
+    _aad: Vec<u8>,
 }
 
 impl Work {
@@ -343,10 +392,24 @@ impl Work {
         }
     }
 
+    /// The client was told the IV with the first piece, and cannot be told
+    /// another. A token that writes its own later does no long data.
+    fn same_iv(&self) -> Result<(), BackendError> {
+        match self.iv == self.told {
+            true => Ok(()),
+            false => Err(unsupported(
+                "the token chose another IV when the data had begun: this one encrypts whole data \
+                 only",
+            )),
+        }
+    }
+
     /// A piece that is not the last.
     pub(crate) fn piece(&self, req: &Crypt<'_>) -> Result<Crypted, BackendError> {
         check_tag(self.direction, self.tag, false, req.tag)?;
-        self.feed(req.data).map(Crypted::new)
+        let crypted = Crypted::new(self.feed(req.data)?);
+        self.same_iv()?;
+        Ok(crypted)
     }
 
     /// The last piece.
@@ -364,6 +427,7 @@ impl Work {
             }
             .map_err(crypting)?,
         ));
+        self.same_iv()?;
         let parts: Vec<&[u8]> = parts.iter().map(|part| part.as_slice()).collect();
         ended(parts.concat(), self.direction, self.tag)
     }
@@ -401,7 +465,7 @@ pub(crate) fn oaep(
     let (hash, mask) = (hash(oaep.hash.name)?.0, hash(oaep.mask.name)?.1);
     let mechanism = Mechanism::RsaPkcsOaep(PkcsOaepParams::new(hash, mask, label));
     let data = session.decrypt(&mechanism, key, req.data);
-    data.map(Crypted::new).map_err(crypting)
+    data.map(Crypted::new).map_err(decrypting_rsa)
 }
 
 /// The DER before a digest in a signature of PKCS#1 v1.5 (RFC 8017, section
@@ -608,7 +672,7 @@ mod tests {
         let run = |req: &Crypt<'_>, writes: bool| {
             let plan = Plan::of(Kind::Aes, &able(), req).unwrap();
             let random = plan.chooses().map(|bytes| vec![1; bytes as usize]);
-            plan.with_mechanism(&[], random, |mechanism| {
+            plan.with_iv(&[], random, |mechanism| {
                 let Mechanism::AesGcm(gcm) = mechanism else {
                     panic!("another mechanism");
                 };
@@ -626,6 +690,45 @@ mod tests {
         assert_eq!(run(&req, false).unwrap().1, None);
         let kind = run(&req, true).unwrap_err().kind;
         assert_eq!(kind, ErrorKind::UnsupportedParameters);
+    }
+
+    #[test]
+    fn a_token_that_wants_zeros_to_choose_the_iv_is_asked_again() {
+        use std::cell::RefCell;
+
+        let parameters = mode(BlockCipherMode::Gcm);
+        let mut req = Crypt::new(Direction::Encrypt, &parameters, b"data");
+        // What the token saw, and what it writes over zeros.
+        let run = |req: &Crypt<'_>, writes: u8| {
+            let plan = Plan::of(Kind::Aes, &able(), req).unwrap();
+            let random = plan.chooses().map(|bytes| vec![1; bytes as usize]);
+            let saw = RefCell::new(Vec::new());
+            let answer = plan.with_iv(&[], random, |mechanism| {
+                let Mechanism::AesGcm(gcm) = mechanism else {
+                    panic!("another mechanism");
+                };
+                saw.borrow_mut().push(gcm.iv().to_vec());
+                if gcm.iv().iter().any(|byte| *byte != 0) {
+                    let no = RvError::MechanismParamInvalid;
+                    return Err(Error::Pkcs11(no, Function::EncryptInit));
+                }
+                gcm.iv().fill(writes);
+                Ok(())
+            });
+            (answer, saw.into_inner())
+        };
+        let (answer, saw) = run(&req, 9);
+        assert_eq!(answer.unwrap().1, Some(vec![9; 12]));
+        assert_eq!(saw, [vec![1; 12], vec![0; 12]], "zeros are never the first");
+        // One that leaves them may have used them.
+        let refused = run(&req, 0).0.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::UnsupportedParameters);
+        // With an IV of the request nothing else is tried.
+        req.iv = Some(&[3; 12]);
+        let (answer, saw) = run(&req, 9);
+        let kind = answer.unwrap_err().kind;
+        assert_eq!(kind, ErrorKind::UnsupportedParameters);
+        assert_eq!(saw, [vec![3; 12]]);
     }
 
     /// OpenSSL reads what the plugin writes before a digest and around the

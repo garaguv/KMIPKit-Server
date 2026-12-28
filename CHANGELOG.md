@@ -805,7 +805,7 @@ released yet.
     itself.
   - *Login* and *Logout*: a ticket in the place of the user name and the password, on the
     same certificate, for an hour at most (`limits.ticket_longest_seconds`). It ends with
-    its user, with its password and with the server.
+    its user and with its password. It is good in every node, and after a restart (decision 0083).
   - *Ping*, since KMIP 2.1.
   - *Set Defaults*: the algorithm, the length and the uses of the keys that a client asks for
     without saying them. **It is for every client, so it is off** unless
@@ -859,6 +859,32 @@ released yet.
   object that has it already is as it was, but a *Re-key* of an AES-128 key that has it is refused
   until the attribute is taken away.
 - *Application Specific Information* is kept, and *Group Link* on any object in KMIP 3.0.
+- **`plugin.may_destroy_later`** (decision 0087): with a backend that erases a key some
+  time after it is asked, *Destroy* is offered if this is `true`. It is `false` unless
+  it is written: the material still exists until the date that the audit trail says.
+- **The PKCS#11 plugin works with tokens that do less than SoftHSM**, or that choose the
+  IV (decision 0088, [`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md)). No such token
+  was tried: a library that does each thing on purpose was.
+  - **Fixed: with long data, a token that wrote its IV after the first call wrote it in
+    memory that was free**, and the client was given an IV that was not used. The buffer
+    lives as long as the data now, and an IV that changes is refused.
+  - A template that is refused for an attribute is asked once more without what only says
+    no. Every new key is read, and one that does more or less than was asked is destroyed.
+  - An HMAC key works in a token with no `CKA_ALLOWED_MECHANISMS`: the plugin holds it to
+    its MAC.
+  - With no IV of the client, GCM works with a token that takes only zeros and writes its
+    own. A token that leaves the zeros is refused.
+  - A busy token (`CKR_FUNCTION_FAILED`) is not told as damaged data any more. With a
+    private key every failure is still told in one way.
+  - A token that does not say that it has a PIN (`CKF_USER_PIN_INITIALIZED`) is logged in.
+  - A new setting, `known_by`: with `label`, the catalogue knows the token by its label
+    and not by its serial number, for several devices that are one token.
+  - A new setting, `change_uses`: with `false`, for a library with no
+    `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
+  - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
+- **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
+  sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens
+  are empty: they come next.
 - **The door of a web console**, for whoever operates the server
   ([`docs/console.md`](docs/console.md), decision 0100). It is in a program that is built
   with the feature `console`, and closed unless the file has the block `console`. To get in

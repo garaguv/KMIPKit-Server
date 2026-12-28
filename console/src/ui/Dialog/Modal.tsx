@@ -1,0 +1,43 @@
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+
+import { classes } from "../classes";
+import styles from "./Modal.module.css";
+
+export type ModalProps = {
+  open: boolean;
+  /** The browser closed it, with Escape. */
+  onClose: () => void;
+  /** In the middle of the page, or at its left from top to bottom. */
+  place: "middle" | "side";
+  children: ReactNode;
+} & ({ "aria-label": string } | { "aria-labelledby": string });
+
+/**
+ * A <dialog> of the browser over the page: it keeps the focus inside, gives it back to what had it, and
+ * Escape closes it. Only for ui/: Dialog, and the navigation of a phone.
+ */
+export function Modal({ open, onClose, place, children, ...name }: ModalProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  // Before the page is drawn, so that a dialog that goes away still gives the focus back.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!open || element === null) return undefined;
+    element.showModal();
+    return () => {
+      element.close();
+    };
+  }, [open]);
+  return (
+    <dialog
+      ref={dialog}
+      {...name}
+      className={classes(styles.modal, styles[place])}
+      onClose={() => {
+        // When the page closed it, `open` is false already; and this comes late, when it may be open again.
+        if (open && dialog.current?.open === false) onClose();
+      }}
+    >
+      {open && children}
+    </dialog>
+  );
+}

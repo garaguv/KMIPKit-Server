@@ -1,0 +1,62 @@
+name: Console
+
+# The web console (console/README.md): its rules, its tests and its build. Only when something of it
+# changes: nothing else of the repository can break it.
+
+on:
+  push:
+    branches: [main]
+    paths: ['console/**', '.github/workflows/console.yml']
+  pull_request:
+    paths: ['console/**', '.github/workflows/console.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  console:
+    name: rules, tests and build of the console
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      # From the lock file, and with no script of any package (.npmrc).
+      - name: Install
+        run: npm ci
+      # Each package is the one its registry signed, and none that goes in the page has a known fault.
+      - name: The signatures of the packages
+        run: npm audit signatures
+      - name: The known faults of what goes in the page
+        run: npm audit --omit=dev
+      - name: Format
+        run: npm run format:check
+      - name: Types
+        run: npm run typecheck
+      - name: The rules of the folders
+        run: npm run lint
+      - name: The rules refuse what they say
+        run: npm run lint:selftest
+      - name: The look is made of tokens
+        run: npm run check:tokens
+      - name: Every component has its test and its entry in the gallery
+        run: npm run check:ui
+      - name: The types are those of the contract
+        run: npm run check:api
+      - name: Tests
+        run: npm run test
+      - name: Build
+        run: npm run build
+      - name: What was built works under the policy of the console
+        run: npm run check:dist

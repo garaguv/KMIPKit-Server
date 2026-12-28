@@ -1,0 +1,13 @@
+{
+  "state": "running",
+  "by": {
+    "client": "operators",
+    "user": "vera"
+  },
+  "started_at": "2026-12-27T18:20:33Z",
+  "ended_at": null,
+  "found": null,
+  "why": null,
+  "differences": [],
+  "differences_left_out": 0
+}

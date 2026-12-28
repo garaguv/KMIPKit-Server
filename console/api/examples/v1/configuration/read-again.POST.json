@@ -1,0 +1,233 @@
+{
+  "file": "/etc/kmipkit-server/server.yaml",
+  "version": "r8-19ad77e0b3",
+  "read_at": "2026-12-27T18:20:33Z",
+  "changed_since": false,
+  "not_read_again": null,
+  "configuration": {
+    "listen": {
+      "address": "0.0.0.0:5696",
+      "certificate_file": "server.pem",
+      "key_file": "server.key",
+      "client_ca_file": "clients-ca.pem",
+      "minimum_tls_version": "1.2",
+      "tls13_cipher_suites": [
+        "TLS_AES_256_GCM_SHA384",
+        "TLS_CHACHA20_POLY1305_SHA256",
+        "TLS_AES_128_GCM_SHA256"
+      ],
+      "https": {
+        "address": "0.0.0.0:8443",
+        "path": "/kmip",
+        "accept_other_forms": false
+      }
+    },
+    "limits": {
+      "max_connections": 256,
+      "max_connections_per_client": 16,
+      "max_request_bytes": 1048576,
+      "max_batch_items": 64,
+      "max_response_bytes": 16777216,
+      "max_depth": 32,
+      "handshake_timeout_seconds": 10,
+      "idle_timeout_seconds": 60,
+      "shutdown_timeout_seconds": 10,
+      "password_failures": 5,
+      "password_longest_wait_seconds": 900,
+      "ticket_longest_seconds": 3600,
+      "tickets_per_user": 16
+    },
+    "clients": [
+      {
+        "name": "backup",
+        "certificate_sha256": "5F:2A:91:0C:7E:44:B8:D3:19:6A:E0:57:C2:8B:3D:F1:04:9E:63:AA:71:0B:CD:25:86:F4:1E:D9:38:57:C0:6B",
+        "operations": [
+          "DiscoverVersions",
+          "Query"
+        ]
+      },
+      {
+        "name": "app",
+        "issuer_and_subject_of": "clients/app.pem",
+        "operations": [
+          "DiscoverVersions",
+          "Query",
+          "Interop",
+          "Log"
+        ],
+        "process_with_keys": [
+          "Deactivated"
+        ]
+      },
+      {
+        "name": "reports",
+        "issuer_and_serial_number": {
+          "issuer_file": "clients-ca.pem",
+          "serial_number": "4C:01:9A:77:E2"
+        },
+        "operations": [
+          "DiscoverVersions",
+          "Query",
+          "Get",
+          "GetAttributes",
+          "Locate",
+          "Destroy",
+          "CreateCredential",
+          "CreateGroup",
+          "CreateUser"
+        ],
+        "users": [
+          {
+            "name": "ana",
+            "password_hash": {
+              "secret": "set",
+              "from": "clients[2].users[0].password_hash"
+            }
+          }
+        ],
+        "kmip_users": {
+          "groups": [
+            {
+              "name": "readers",
+              "operations": [
+                "Get"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "operators",
+        "certificate_sha256": "b2db06dc38aa0314f6b426c1ea79f7d2763985d231bfb84ed22a90a5977a6e1a",
+        "operations": [
+          "Create",
+          "CreateKeyPair",
+          "Register",
+          "Locate",
+          "GetAttributes",
+          "Activate",
+          "Revoke",
+          "Destroy",
+          "Encrypt",
+          "Decrypt",
+          "Sign",
+          "SignatureVerify"
+        ],
+        "console": "change",
+        "users": [
+          {
+            "name": "vera",
+            "password_hash": {
+              "secret": "set",
+              "from": "clients[3].users[0].password_hash"
+            }
+          },
+          {
+            "name": "tomas",
+            "password_hash": {
+              "secret": "set",
+              "from": "clients[3].users[1].password_hash"
+            }
+          }
+        ]
+      }
+    ],
+    "denied_certificates": [
+      {
+        "issuer_and_serial_number": {
+          "issuer_file": "clients-ca.pem",
+          "serial_number": "4C:01:9A:77:D0"
+        }
+      }
+    ],
+    "catalogue": {
+      "host": "db.example.com",
+      "port": 5432,
+      "database": "kmipkit",
+      "user": "kmipkit_server",
+      "password_file": "catalogue-password",
+      "schema": "kmipkit",
+      "ca_file": "catalogue-ca.pem",
+      "connect_timeout_seconds": 10,
+      "statement_timeout_seconds": 30,
+      "idle_connections": 4,
+      "new_timeline_is_a_restore": true
+    },
+    "plugin": {
+      "name": "software",
+      "timeout_seconds": 30,
+      "settings": {
+        "master_keys": [
+          {
+            "number": 1,
+            "file": "master-1.key"
+          }
+        ],
+        "seal_with": 1
+      }
+    },
+    "journal": {
+      "interval_seconds": 5,
+      "look_for_seconds": 300
+    },
+    "compare": {
+      "interval_seconds": 86400,
+      "confirm_after_seconds": 60
+    },
+    "locate": {
+      "maximum_items": 1000,
+      "count_up_to": 10000,
+      "maximum_attributes": 64
+    },
+    "audit": {
+      "send_to": "audit.jsonl",
+      "refuse_after_seconds": 300
+    },
+    "objects": {
+      "lease_time_seconds": 3600,
+      "max_attributes": 1000,
+      "max_attribute_bytes": 1048576,
+      "set_defaults": false
+    },
+    "streams": {
+      "max_bytes": 16777216,
+      "idle_timeout_seconds": 60,
+      "max_per_client": 16
+    },
+    "key_pairs": {
+      "rsa_max_bits": 4096
+    },
+    "signatures": {
+      "verify_sha1": true
+    },
+    "hash": {
+      "sha1": true,
+      "md5": false
+    },
+    "random": {
+      "max_bytes": 65536
+    },
+    "status_socket": "/run/kmipkit-server/status.sock",
+    "metrics": {
+      "address": "127.0.0.1:9464",
+      "beyond_this_machine": false
+    },
+    "console": {
+      "address": "0.0.0.0:9443",
+      "session_idle_seconds": 900,
+      "session_longest_seconds": 28800,
+      "sessions_per_user": 4,
+      "max_sessions": 64,
+      "allow_changes": true,
+      "kmip": true,
+      "kmip_secret_material": false
+    },
+    "log_level": "info"
+  },
+  "waits_for_a_restart": [
+    {
+      "path": "limits.max_connections",
+      "value": 512
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+.divider {
+  border: 0;
+  border-block-start: var(--line) solid var(--color-line);
+  inline-size: 100%;
+}

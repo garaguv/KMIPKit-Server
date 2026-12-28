@@ -1,7 +1,7 @@
 //! Keys as PKCS#11 has them and as the contract does: references, templates,
 //! and what is read of an object.
 
-use cryptoki::error::Error;
+use cryptoki::error::{Error, RvError};
 use cryptoki::mechanism::MechanismType;
 use cryptoki::object::{Attribute, AttributeType, KeyType, ObjectClass, ObjectHandle};
 use cryptoki::session::Session;
@@ -9,7 +9,7 @@ use cryptoki::types::Ulong;
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::Attribute as Kmip;
 use kmipkit_plugin::kmipkit::spec::{
-    CryptographicAlgorithm as A, CryptographicUsageMask, Mask, RecommendedCurve,
+    CryptographicAlgorithm as A, CryptographicUsageMask, Enumeration, Mask, RecommendedCurve,
 };
 use kmipkit_plugin::{BackendError, ErrorKind, KeyClass, KeyFacts, KeyRef, KeySpec, ObjectId};
 use kmipkit_plugin_common::signature::{CURVES, spec_of};
@@ -22,10 +22,20 @@ use openssl::rsa::Rsa;
 use zeroize::Zeroize;
 
 use crate::able::{MACS, RSA_TAKEN, mac_key_bytes};
-use crate::failure::{bad, error, read, unsupported};
+use crate::failure::{bad, change, error, read, unsupported};
+use crate::settings::KnownBy;
 
-/// The version of the format of a reference: its first byte.
-const REFERENCE: u8 = 1;
+/// The format of a reference, which is its first byte, and says too by what
+/// its token is known.
+const BY_SERIAL: u8 = 1;
+const BY_LABEL: u8 = 2;
+
+/// What tells the token from another in a reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Known {
+    pub(crate) by: KnownBy,
+    pub(crate) name: String,
+}
 
 /// What an object of the token is. The number is in its references, for
 /// ever.
@@ -93,28 +103,47 @@ pub(crate) struct Reference {
 }
 
 impl Reference {
-    pub(crate) fn write(&self, serial: &str) -> KeyRef {
-        let mut bytes = vec![REFERENCE, self.kind as u8];
+    pub(crate) fn write(&self, token: &Known) -> KeyRef {
+        let format = match token.by {
+            KnownBy::Serial => BY_SERIAL,
+            KnownBy::Label => BY_LABEL,
+        };
+        let mut bytes = vec![format, self.kind as u8];
         bytes.extend(self.bits.to_be_bytes());
-        // The serial number of a token has at most 16 bytes.
-        bytes.push(serial.len() as u8);
-        bytes.extend(serial.as_bytes());
+        // A serial number has at most 16 bytes, and a label 32.
+        bytes.push(token.name.len() as u8);
+        bytes.extend(token.name.as_bytes());
         bytes.extend(&self.id);
         KeyRef(bytes)
     }
 
-    pub(crate) fn read(key: &KeyRef, serial: &str) -> Result<Reference, BackendError> {
+    pub(crate) fn read(key: &KeyRef, token: &Known) -> Result<Reference, BackendError> {
         let not_found = |why: &str| error(ErrorKind::KeyNotFound, why);
-        let [REFERENCE, kind, high, low, length, rest @ ..] = key.0.as_slice() else {
+        let [
+            format @ (BY_SERIAL | BY_LABEL),
+            kind,
+            high,
+            low,
+            length,
+            rest @ ..,
+        ] = key.0.as_slice()
+        else {
             return Err(not_found("the reference is not one of this plugin"));
         };
+        if (*format == BY_LABEL) != (token.by == KnownBy::Label) {
+            // The key may be there: nobody is told that it is gone.
+            return Err(error(
+                ErrorKind::Internal,
+                "the setting \"known_by\" was another when this key was made: put it back",
+            ));
+        }
         let kind = Kind::ALL.into_iter().find(|known| *known as u8 == *kind);
         let kind = kind.ok_or_else(|| not_found("the reference is not one of this plugin"))?;
-        let (token, id) = rest
+        let (name, id) = rest
             .split_at_checked(usize::from(*length))
             .filter(|(_, id)| !id.is_empty())
             .ok_or_else(|| not_found("the reference is cut short"))?;
-        if token != serial.as_bytes() {
+        if name != token.name.as_bytes() {
             return Err(not_found("the reference is of a key in another token"));
         }
         Ok(Reference {
@@ -169,6 +198,37 @@ impl Reference {
         search[0] = Attribute::Class(ObjectClass::PUBLIC_KEY);
         search
     }
+}
+
+// --- The `CKA_ID` --------------------------------------------------------------
+
+/// What every `CKA_ID` the plugin makes begins with: a key it made is told
+/// from one that another program put in the token.
+const OURS: &[u8] = b"KMIPKit";
+/// Its random bytes, which are the last.
+pub(crate) const RANDOM: usize = 16;
+
+/// The `CKA_ID` of a new key. Between the two it has the MAC the key is for,
+/// as KMIP numbers it, or 0: there are tokens with no
+/// `CKA_ALLOWED_MECHANISMS`, and nothing else in them would say it.
+pub(crate) fn new_id(spec: &KeySpec, random: &[u8]) -> Vec<u8> {
+    let mac = MACS
+        .iter()
+        .find(|(mac, ..)| spec.algorithm == Some((*mac).into()));
+    let mac = mac.map_or(0, |(mac, ..)| mac.value() as u8);
+    [OURS, &[mac], random].concat()
+}
+
+/// Whether the plugin made a key with this `CKA_ID`.
+pub(crate) fn is_ours(id: &[u8]) -> bool {
+    id.len() == OURS.len() + 1 + RANDOM && id.starts_with(OURS)
+}
+
+/// The MAC a key the plugin made is for.
+pub(crate) fn mac_in(id: &[u8]) -> Option<A> {
+    let number = id.get(OURS.len()).filter(|_| is_ours(id))?;
+    let known = |(mac, ..): &&(A, _, _)| mac.value() as u8 == *number;
+    MACS.iter().find(known).map(|(mac, ..)| *mac)
 }
 
 // --- What a key may be used for -----------------------------------------------
@@ -279,6 +339,58 @@ pub(crate) fn staying(
         template.push(Attribute::SignRecover(false));
     }
     Ok(template)
+}
+
+/// Whether a token may be asked for the key without this. It is what the
+/// keys of this kind never do, said not to be done, and what a token may not
+/// have at all:
+///
+/// - `CKA_PRIVATE` of a public object: its token may hide every object.
+/// - `CKA_ALLOWED_MECHANISMS`: the plugin holds the key to its MAC then.
+fn may_go(kind: Kind, attribute: &Attribute) -> bool {
+    match attribute {
+        Attribute::SignRecover(false)
+        | Attribute::VerifyRecover(false)
+        | Attribute::Private(false)
+        | Attribute::AllowedMechanisms(_) => true,
+        Attribute::Encrypt(false)
+        | Attribute::Decrypt(false)
+        | Attribute::Wrap(false)
+        | Attribute::Unwrap(false) => matches!(kind, Kind::Secret | Kind::Ec),
+        Attribute::Derive(false) => kind == Kind::Rsa,
+        _ => false,
+    }
+}
+
+/// Makes an object of one template, or a pair of two.
+///
+/// A token may refuse a whole template for one attribute that the keys of
+/// its kind do not have in it, and PKCS#11 does not say which it was. So it
+/// is asked once more without what `may_go`. Who calls reads what the key
+/// may do ([`does`], [`stays`]): what was left out is not taken for granted.
+pub(crate) fn make<T>(
+    kind: Kind,
+    templates: [&mut Vec<Attribute>; 2],
+    ask: impl Fn(&[Attribute], &[Attribute]) -> Result<T, Error>,
+) -> Result<T, BackendError> {
+    use RvError as R;
+    let [one, two] = templates;
+    let refused = match ask(one, two) {
+        Err(
+            refused @ Error::Pkcs11(
+                R::TemplateInconsistent | R::AttributeTypeInvalid | R::AttributeValueInvalid,
+                _,
+            ),
+        ) => refused,
+        other => return other.map_err(change),
+    };
+    let all = one.len() + two.len();
+    one.retain(|attribute| !may_go(kind, attribute));
+    two.retain(|attribute| !may_go(kind, attribute));
+    if one.len() + two.len() == all {
+        return Err(change(refused));
+    }
+    ask(one, two).map_err(change)
 }
 
 /// The public object of a pair: a token needs it to say the point of a
@@ -513,7 +625,7 @@ fn known(read_: Result<Vec<Attribute>, Error>) -> Result<Option<Vec<Attribute>>,
 
 fn seen(attributes: &[Attribute]) -> Option<Seen> {
     let (mut id, mut label, mut class, mut key_type) = (None, None, None, None);
-    let (mut bytes, mut mac) = (None, None);
+    let (mut bytes, mut mac, mut allows) = (None, None, false);
     let (mut sensitive, mut extractable) = (false, true);
     let (mut modulus, mut exponent, mut params, mut point) = (None, None, None, None);
     for attribute in attributes {
@@ -526,7 +638,9 @@ fn seen(attributes: &[Attribute]) -> Option<Seen> {
             Attribute::Class(value) => class = Some(*value),
             Attribute::KeyType(value) => key_type = Some(*value),
             Attribute::ValueLen(value) => bytes = u32::try_from(usize::from(*value)).ok(),
-            Attribute::AllowedMechanisms(allowed) => mac = mac_of(allowed),
+            Attribute::AllowedMechanisms(allowed) => {
+                (mac, allows) = (mac_of(allowed), !allowed.is_empty());
+            }
             Attribute::Sensitive(value) => sensitive = *value,
             Attribute::Extractable(value) => extractable = *value,
             Attribute::Modulus(value) if !value.is_empty() => modulus = Some(value),
@@ -535,6 +649,10 @@ fn seen(attributes: &[Attribute]) -> Option<Seen> {
             Attribute::EcPoint(value) => point = Some(value),
             _ => {}
         }
+    }
+    let id = id?;
+    if !allows {
+        mac = mac_in(&id);
     }
     let kind = Kind::ALL
         .into_iter()
@@ -559,7 +677,6 @@ fn seen(attributes: &[Attribute]) -> Option<Seen> {
             (spec, point.and_then(|point| ec_public(*nid, *bits, point)))
         }
     };
-    let id = id?;
     let bits = u16::try_from(spec.length_bits).ok()?;
     // Its material is given to who asks PKCS#11 for it unless both say no.
     // The plugin has no call that asks.
@@ -615,8 +732,15 @@ fn ec_public(curve: Nid, bits: u32, point: &[u8]) -> Option<Vec<u8>> {
     read().ok()
 }
 
-/// Whether the token made what it was asked: a key that stays there. It is
-/// read, and not assumed.
+/// Whether the token says that a key does what this usage mask says, and
+/// nothing else.
+pub(crate) fn does(facts: &KeyFacts, usage: CryptographicUsageMask) -> bool {
+    facts.kept == [Kmip::CryptographicUsageMask(usage)]
+}
+
+/// Whether the token made what it was asked: a key that stays there, and
+/// that signs nothing which gives back what was signed (`CKA_SIGN_RECOVER`,
+/// a use KMIP does not have). It is read, and not assumed.
 ///
 /// `made`: the token made the key, so it never was anywhere else, and the
 /// token says so.
@@ -640,12 +764,17 @@ pub(crate) fn stays(
         ]);
         asked.extend([T::AlwaysSensitive, T::NeverExtractable]);
     }
+    // Only a private key may have it.
+    asked.push(T::SignRecover);
     let said = session.get_attributes(handle, &asked).map_err(read)?;
-    Ok(wanted.iter().all(|attribute| said.contains(attribute)))
+    Ok(wanted.iter().all(|attribute| said.contains(attribute))
+        && !said.contains(&Attribute::SignRecover(true)))
 }
 
 #[cfg(test)]
 mod tests {
+    use cryptoki::context::Function;
+
     use super::*;
 
     #[test]
@@ -655,21 +784,38 @@ mod tests {
             bits: 521,
             id: vec![1, 2, 3],
         };
-        let key = reference.write("0042");
+        let of = |by, name: &str| Known {
+            by,
+            name: name.to_owned(),
+        };
+        let serial = |name| of(KnownBy::Serial, name);
+        let key = reference.write(&serial("0042"));
         assert_eq!(key.0, b"\x01\x05\x02\x09\x040042\x01\x02\x03");
-        assert_eq!(Reference::read(&key, "0042").unwrap(), reference);
+        assert_eq!(Reference::read(&key, &serial("0042")).unwrap(), reference);
         assert_eq!(reference.curve(), Some(RecommendedCurve::P521));
         for (bytes, token) in [
             (&key.0[..], "0043"),
             (&key.0[..9], "0042"),
             (&key.0[..4], "0042"),
             (&[], "0042"),
-            (b"\x02\x05\x02\x09\x040042\x01", "0042"),
+            (b"\x03\x05\x02\x09\x040042\x01", "0042"),
             (b"\x01\x09\x02\x09\x040042\x01", "0042"),
         ] {
-            let refused = Reference::read(&KeyRef(bytes.to_vec()), token).unwrap_err();
+            let refused = Reference::read(&KeyRef(bytes.to_vec()), &serial(token)).unwrap_err();
             assert_eq!(refused.kind, ErrorKind::KeyNotFound, "{bytes:?}");
         }
+
+        // Of a token that is known by its label. The two are not mixed, even
+        // with one name, and no key is said to be gone for it.
+        let label = of(KnownBy::Label, "0042");
+        let by_label = reference.write(&label);
+        assert_eq!(Reference::read(&by_label, &label).unwrap(), reference);
+        for (key, token) in [(&key, &label), (&by_label, &serial("0042"))] {
+            let refused = Reference::read(key, token).unwrap_err();
+            assert_eq!(refused.kind, ErrorKind::Internal);
+        }
+        let another = Reference::read(&by_label, &of(KnownBy::Label, "0043"));
+        assert_eq!(another.unwrap_err().kind, ErrorKind::KeyNotFound);
     }
 
     #[test]
@@ -693,6 +839,91 @@ mod tests {
             let refused = usage_template(class, mask | other).unwrap_err();
             assert_eq!(refused.kind, ErrorKind::UnsupportedParameters);
         }
+    }
+
+    #[test]
+    fn a_template_a_token_refuses_is_asked_again_without_what_only_says_no() {
+        use std::cell::RefCell;
+        let spec = KeySpec::new(KeyClass::Private, Some(A::Ec.into()), 256);
+        let id = ObjectId("an-object".to_owned());
+        let sign = CryptographicUsageMask::SIGN;
+        let refused = |reason| Error::Pkcs11(reason, Function::GenerateKeyPair);
+        // The answers of the token, and what it was asked each time.
+        let run = |kind, answers: &[Result<u8, RvError>]| {
+            let mut private = staying(kind, &spec, &id, &[1], sign).unwrap();
+            let mut public = public(&id, &[1]);
+            let asked = RefCell::new(Vec::new());
+            let made = make(kind, [&mut public, &mut private], |public, private| {
+                asked.borrow_mut().push([public.to_vec(), private.to_vec()]);
+                answers[asked.borrow().len() - 1].map_err(refused)
+            });
+            (made, asked.into_inner())
+        };
+        let (made, asked) = run(Kind::Ec, &[Err(RvError::TemplateInconsistent), Ok(7)]);
+        assert_eq!(made.unwrap(), 7);
+        let [public, private] = &asked[1];
+        for gone in [
+            Attribute::Private(false),
+            Attribute::VerifyRecover(false),
+            Attribute::Encrypt(false),
+            Attribute::Wrap(false),
+        ] {
+            assert!(asked[0][0].contains(&gone) && !public.contains(&gone));
+        }
+        for gone in [
+            Attribute::SignRecover(false),
+            Attribute::Decrypt(false),
+            Attribute::Unwrap(false),
+        ] {
+            assert!(asked[0][1].contains(&gone) && !private.contains(&gone));
+        }
+        // What holds the key is always asked for, and so is a use it may have.
+        for stays in [
+            Attribute::Private(true),
+            Attribute::Sensitive(true),
+            Attribute::Extractable(false),
+            Attribute::Sign(true),
+            Attribute::Derive(false),
+        ] {
+            assert!(private.contains(&stays), "{stays:?}");
+        }
+        let (_, asked) = run(Kind::Rsa, &[Err(RvError::AttributeTypeInvalid), Ok(7)]);
+        assert!(asked[1][1].contains(&Attribute::Decrypt(false)));
+
+        // Twice, and no more; and never after an answer that may hide a key.
+        let no = Err(RvError::TemplateInconsistent);
+        let (made, asked) = run(Kind::Ec, &[no, no]);
+        assert_eq!(made.unwrap_err().kind, ErrorKind::UnsupportedParameters);
+        assert_eq!(asked.len(), 2);
+        let (made, asked) = run(Kind::Ec, &[Err(RvError::FunctionFailed)]);
+        assert_eq!(made.unwrap_err().kind, ErrorKind::OutcomeUnknown);
+        assert_eq!(asked.len(), 1);
+    }
+
+    #[test]
+    fn an_identifier_of_the_token_says_who_made_the_key_and_its_mac() {
+        let of = |algorithm: A| KeySpec::new(KeyClass::Symmetric, Some(algorithm.into()), 512);
+        for (mac, ..) in MACS {
+            let id = new_id(&of(mac), &[7; RANDOM]);
+            assert!(is_ours(&id));
+            assert_eq!(mac_in(&id), Some(mac));
+        }
+        let aes = new_id(&of(A::Aes), &[7; RANDOM]);
+        assert!(is_ours(&aes));
+        assert_eq!(mac_in(&aes), None);
+        assert!(!is_ours(&aes[1..]) && !is_ours(&[7; RANDOM]));
+        assert_eq!(mac_in(&[9; RANDOM]), None);
+    }
+
+    #[test]
+    fn a_key_that_does_more_than_was_asked_is_not_the_one() {
+        let facts = seen(&aes(true, false)).unwrap().facts;
+        let encrypt = CryptographicUsageMask::ENCRYPT;
+        assert!(does(&facts, encrypt));
+        assert!(!does(&facts, encrypt | CryptographicUsageMask::DECRYPT));
+        let mut more = aes(true, false);
+        more.push(Attribute::Sign(true));
+        assert!(!does(&seen(&more).unwrap().facts, encrypt));
     }
 
     fn aes(sensitive: bool, extractable: bool) -> Vec<Attribute> {
@@ -747,8 +978,13 @@ mod tests {
         secret.push(Attribute::AllowedMechanisms(two));
         assert!(seen(&secret).is_none());
         secret.push(Attribute::AllowedMechanisms(vec![sha256]));
-        let algorithm = seen(&secret).unwrap().facts.spec.algorithm;
-        assert_eq!(algorithm, Some(A::HmacSha256.into()));
+        let algorithm = |secret: &[Attribute]| seen(secret).unwrap().facts.spec.algorithm;
+        assert_eq!(algorithm(&secret), Some(A::HmacSha256.into()));
+        // In a token that does not have the attribute, the `CKA_ID` says it.
+        secret.truncate(secret.len() - 2);
+        let spec = KeySpec::new(KeyClass::Symmetric, Some(A::HmacSha384.into()), 384);
+        secret[1] = Attribute::Id(new_id(&spec, &[1; RANDOM]));
+        assert_eq!(algorithm(&secret), Some(A::HmacSha384.into()));
 
         // A label that is not text: the key is there, with no identifier.
         let mut not_text = aes(true, false);

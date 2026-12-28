@@ -1,0 +1,2551 @@
+{
+  "settings": [
+    {
+      "kind": "block",
+      "id": "listen",
+      "key": "listen",
+      "path": "listen",
+      "title": "Where, and as whom",
+      "summary": "Where the server listens, and as whom.",
+      "required": true,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#listen-where-and-as-whom",
+      "settings": [
+        {
+          "kind": "address",
+          "id": "listen.address",
+          "key": "address",
+          "path": "listen.address",
+          "summary": "The address and the port of KMIP over TLS.",
+          "description": "5696 is the port of KMIP. A name is looked up when the server starts.",
+          "required": true,
+          "names": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listen-where-and-as-whom"
+        },
+        {
+          "kind": "file",
+          "id": "listen.certificate_file",
+          "key": "certificate_file",
+          "path": "listen.certificate_file",
+          "summary": "The certificate of the server, in PEM, followed by its chain.",
+          "required": true,
+          "private": false,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listen-where-and-as-whom"
+        },
+        {
+          "kind": "file",
+          "id": "listen.key_file",
+          "key": "key_file",
+          "path": "listen.key_file",
+          "summary": "The private key of the server, in PEM, not encrypted.",
+          "description": "It is the key of `listen.certificate_file`.",
+          "required": true,
+          "private": true,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listen-where-and-as-whom"
+        },
+        {
+          "kind": "file",
+          "id": "listen.client_ca_file",
+          "key": "client_ca_file",
+          "path": "listen.client_ca_file",
+          "summary": "The authorities that may have signed the certificate of a client, in PEM.",
+          "description": "Every client must show a certificate. A new authority waits for a restart, so a client of one is enrolled and does not get in until then.",
+          "required": true,
+          "private": false,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listen-where-and-as-whom"
+        },
+        {
+          "kind": "choice",
+          "id": "listen.minimum_tls_version",
+          "key": "minimum_tls_version",
+          "path": "listen.minimum_tls_version",
+          "summary": "The oldest TLS that is spoken.",
+          "description": "The profiles of OASIS ask for 1.3 and for its first two cipher suites, and no other: with the defaults the server announces none.",
+          "required": false,
+          "default": "1.2",
+          "choices": [
+            {
+              "value": "1.2",
+              "summary": "TLS 1.2 and TLS 1.3."
+            },
+            {
+              "value": "1.3",
+              "summary": "TLS 1.3 alone. A client that speaks no other than 1.2 cannot come in."
+            }
+          ],
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listen-where-and-as-whom"
+        },
+        {
+          "kind": "list",
+          "id": "listen.tls13_cipher_suites",
+          "key": "tls13_cipher_suites",
+          "path": "listen.tls13_cipher_suites",
+          "summary": "The cipher suites of TLS 1.3, the preferred first.",
+          "description": "Those of TLS 1.2 are not a setting.",
+          "required": false,
+          "default": [
+            "TLS_AES_256_GCM_SHA384",
+            "TLS_CHACHA20_POLY1305_SHA256",
+            "TLS_AES_128_GCM_SHA256"
+          ],
+          "minimum_items": 0,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listen-where-and-as-whom",
+          "items": {
+            "kind": "choice",
+            "id": "listen.tls13_cipher_suites[]",
+            "key": null,
+            "path": "listen.tls13_cipher_suites[]",
+            "summary": "A cipher suite of TLS 1.3.",
+            "required": false,
+            "choices": [
+              {
+                "value": "TLS_AES_256_GCM_SHA384",
+                "summary": "AES-256 in GCM."
+              },
+              {
+                "value": "TLS_CHACHA20_POLY1305_SHA256",
+                "summary": "ChaCha20 with Poly1305."
+              },
+              {
+                "value": "TLS_AES_128_GCM_SHA256",
+                "summary": "AES-128 in GCM. The profiles of OASIS ask for a server without it."
+              }
+            ],
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#listen-where-and-as-whom"
+          }
+        },
+        {
+          "kind": "block",
+          "id": "listen.https",
+          "key": "https",
+          "path": "listen.https",
+          "summary": "A second door: the messages of KMIP in HTTP requests, in TTLV, JSON or XML.",
+          "description": "It is another way in to the same server: the certificates, the TLS, the clients, their users, what each may do and the limits are the same.",
+          "warning": "A text takes more memory than its size while it is read: up to 8 times in JSON and 35 in XML. If not all who hold a certificate are trusted, lower `limits.max_request_bytes` and `limits.max_connections_per_client`.",
+          "required": false,
+          "without": "There is no door over HTTPS.",
+          "turns_on": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#listenhttps-a-second-door-over-https",
+          "settings": [
+            {
+              "kind": "address",
+              "id": "listen.https.address",
+              "key": "address",
+              "path": "listen.https.address",
+              "summary": "The address and the port, another than `listen.address`.",
+              "required": true,
+              "names": true,
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#listenhttps-a-second-door-over-https"
+            },
+            {
+              "kind": "text",
+              "id": "listen.https.path",
+              "key": "path",
+              "path": "listen.https.path",
+              "summary": "The path of the requests.",
+              "description": "The one the Profiles recommend is `/kmip`. It starts with `/`, and has no spaces and nothing beyond ASCII.",
+              "required": false,
+              "default": "/kmip",
+              "pattern": "^/[!-~]*$",
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#listenhttps-a-second-door-over-https"
+            },
+            {
+              "kind": "boolean",
+              "id": "listen.https.accept_other_forms",
+              "key": "accept_other_forms",
+              "path": "listen.https.accept_other_forms",
+              "summary": "Whether two forms of JSON and XML that KMIP does not define are read too.",
+              "description": "A name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`), which other programs write. What the server writes does not change.",
+              "required": false,
+              "default": false,
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#listenhttps-a-second-door-over-https"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "limits",
+      "key": "limits",
+      "path": "limits",
+      "title": "How much a client may take",
+      "summary": "How much a client may take. With several nodes they are of each one.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#limits-how-much-a-client-may-take",
+      "settings": [
+        {
+          "kind": "integer",
+          "id": "limits.max_connections",
+          "key": "max_connections",
+          "path": "limits.max_connections",
+          "summary": "Connections open at once, those in their TLS handshake too.",
+          "description": "Each is a thread. One more is closed before TLS. The handshakes under way of one address are half of them at most.",
+          "required": false,
+          "default": 256,
+          "minimum": 1,
+          "maximum": null,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "integer",
+          "id": "limits.max_connections_per_client",
+          "key": "max_connections_per_client",
+          "path": "limits.max_connections_per_client",
+          "summary": "Connections open at once of one client.",
+          "description": "One more is closed after the handshake.",
+          "required": false,
+          "default": 16,
+          "minimum": 1,
+          "maximum": null,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "size",
+          "id": "limits.max_request_bytes",
+          "key": "max_request_bytes",
+          "path": "limits.max_request_bytes",
+          "summary": "The largest request.",
+          "description": "A larger one is Server Limit Exceeded, and the connection is closed.",
+          "required": false,
+          "default": 1048576,
+          "minimum": 1,
+          "maximum": 4294967295,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "integer",
+          "id": "limits.max_batch_items",
+          "key": "max_batch_items",
+          "path": "limits.max_batch_items",
+          "summary": "The most items in one request.",
+          "description": "More is Server Limit Exceeded.",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": null,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "size",
+          "id": "limits.max_response_bytes",
+          "key": "max_response_bytes",
+          "path": "limits.max_response_bytes",
+          "summary": "The largest response.",
+          "description": "Also for a client that gives a larger Maximum Response Size, or none. What does not fit is Response Too Large, in its item.",
+          "required": false,
+          "default": 16777216,
+          "minimum": 1,
+          "maximum": 4294967295,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "integer",
+          "id": "limits.max_depth",
+          "key": "max_depth",
+          "path": "limits.max_depth",
+          "summary": "The deepest nesting of structures in a request.",
+          "description": "Deeper is Server Limit Exceeded.",
+          "required": false,
+          "default": 32,
+          "minimum": 1,
+          "maximum": 128,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "duration",
+          "id": "limits.handshake_timeout_seconds",
+          "key": "handshake_timeout_seconds",
+          "path": "limits.handshake_timeout_seconds",
+          "summary": "How long the whole TLS handshake may take.",
+          "required": false,
+          "default": 10,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "duration",
+          "id": "limits.idle_timeout_seconds",
+          "key": "idle_timeout_seconds",
+          "path": "limits.idle_timeout_seconds",
+          "summary": "How long a connection may say nothing.",
+          "description": "Between two requests, and between two parts of one. Then it is closed, and the client connects again.",
+          "required": false,
+          "default": 60,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "duration",
+          "id": "limits.shutdown_timeout_seconds",
+          "key": "shutdown_timeout_seconds",
+          "path": "limits.shutdown_timeout_seconds",
+          "summary": "How long the requests being answered have to end when the server is told to stop.",
+          "required": false,
+          "default": 10,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "integer",
+          "id": "limits.password_failures",
+          "key": "password_failures",
+          "path": "limits.password_failures",
+          "summary": "Wrong passwords in a row, of one user from one address, that bring no wait.",
+          "description": "The next one brings a wait of a second, and each one after it doubles it. With several nodes each counts its own.",
+          "required": false,
+          "default": 5,
+          "minimum": 1,
+          "maximum": 100,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "duration",
+          "id": "limits.password_longest_wait_seconds",
+          "key": "password_longest_wait_seconds",
+          "path": "limits.password_longest_wait_seconds",
+          "summary": "The longest of those waits.",
+          "required": false,
+          "default": 900,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "duration",
+          "id": "limits.ticket_longest_seconds",
+          "key": "ticket_longest_seconds",
+          "path": "limits.ticket_longest_seconds",
+          "summary": "The longest a ticket of Login lasts, and how long one lasts that asks for nothing.",
+          "description": "A Login that asks for more is Invalid Field.",
+          "required": false,
+          "default": 3600,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        },
+        {
+          "kind": "integer",
+          "id": "limits.tickets_per_user",
+          "key": "tickets_per_user",
+          "path": "limits.tickets_per_user",
+          "summary": "Tickets of one user of one client that are good at once.",
+          "description": "The next Login is Server Limit Exceeded.",
+          "required": false,
+          "default": 16,
+          "minimum": 1,
+          "maximum": 1000,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#limits-how-much-a-client-may-take"
+        }
+      ]
+    },
+    {
+      "kind": "list",
+      "id": "clients",
+      "key": "clients",
+      "path": "clients",
+      "title": "Who gets in, and what each may do",
+      "summary": "Who gets in, and what each may do.",
+      "description": "A certificate that is of none of them gets nothing: the connection is closed with nothing read.",
+      "required": false,
+      "without": "Nobody gets in.",
+      "named_by": "name",
+      "minimum_items": 0,
+      "takes_effect": "read_again",
+      "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
+      "items": {
+        "kind": "block",
+        "id": "clients[]",
+        "key": null,
+        "path": "clients[]",
+        "summary": "A client: a certificate that was enrolled, and what it may do.",
+        "required": false,
+        "turns_on": false,
+        "takes_effect": "read_again",
+        "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
+        "settings": [
+          {
+            "kind": "text",
+            "id": "clients[].name",
+            "key": "name",
+            "path": "clients[].name",
+            "summary": "Its name, of your choice.",
+            "description": "It is what the log and the audit trail say, and who owns what the client creates: another name is another client, which does not see the objects of this one. It is not `(server)`, and does not start with `(users) `, which the server keeps for itself.",
+            "required": true,
+            "pattern": "^[^\\u0000]+$",
+            "max_bytes": 1024,
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+          },
+          {
+            "kind": "one_of",
+            "id": "clients[](certificate)",
+            "key": null,
+            "path": "clients[]",
+            "title": "Certificate",
+            "summary": "Which certificate it is.",
+            "description": "By its fingerprint unless you have a reason not to: it trusts nobody. The serial number, when you have the list of the authority and not the certificates. The subject, when certificates are renewed often by an authority that gives that subject to that client alone.",
+            "required": true,
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
+            "options": [
+              {
+                "kind": "fingerprint",
+                "id": "clients[].certificate_sha256",
+                "key": "certificate_sha256",
+                "path": "clients[].certificate_sha256",
+                "summary": "That certificate and no other, by its SHA-256.",
+                "description": "One that renews it has another and has to be written: `openssl x509 -in client.pem -noout -fingerprint -sha256`.",
+                "required": false,
+                "takes_effect": "read_again",
+                "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+              },
+              {
+                "kind": "block",
+                "id": "clients[].issuer_and_serial_number",
+                "key": "issuer_and_serial_number",
+                "path": "clients[].issuer_and_serial_number",
+                "summary": "The certificate with that number that an authority signed.",
+                "description": "The authority must not give a number twice. One that renews it has to be written.",
+                "required": false,
+                "turns_on": true,
+                "takes_effect": "read_again",
+                "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
+                "settings": [
+                  {
+                    "kind": "file",
+                    "id": "clients[].issuer_and_serial_number.issuer_file",
+                    "key": "issuer_file",
+                    "path": "clients[].issuer_and_serial_number.issuer_file",
+                    "summary": "The certificate of the authority that signed it, in PEM, and nothing else.",
+                    "description": "It must be one of `listen.client_ca_file`.",
+                    "required": true,
+                    "private": false,
+                    "whole_path": false,
+                    "takes_effect": "read_again",
+                    "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+                  },
+                  {
+                    "kind": "text",
+                    "id": "clients[].issuer_and_serial_number.serial_number",
+                    "key": "serial_number",
+                    "path": "clients[].issuer_and_serial_number.serial_number",
+                    "summary": "The serial number of the certificate, in hexadecimal, with or without `:`.",
+                    "description": "64 digits at most: `openssl x509 -in client.pem -noout -serial` says it.",
+                    "required": true,
+                    "pattern": "^:*([0-9A-Fa-f]:*){1,64}$",
+                    "takes_effect": "read_again",
+                    "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+                  }
+                ]
+              },
+              {
+                "kind": "file",
+                "id": "clients[].issuer_and_subject_of",
+                "key": "issuer_and_subject_of",
+                "path": "clients[].issuer_and_subject_of",
+                "summary": "Every certificate with the subject and the authority of the one in this file, in PEM.",
+                "description": "Those that renew it need nothing. A stolen one is still good after it is renewed: deny it. Two clients cannot have the same subject from the same authority.",
+                "required": false,
+                "private": false,
+                "whole_path": false,
+                "takes_effect": "read_again",
+                "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "id": "clients[].operations",
+            "key": "operations",
+            "path": "clients[].operations",
+            "summary": "The operations it may ask for.",
+            "description": "What is not written is denied, and each is given by its own name: `Encrypt` does not bring `Decrypt`.",
+            "required": false,
+            "without": "It may ask for nothing.",
+            "minimum_items": 0,
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
+            "items": {
+              "kind": "choice",
+              "id": "clients[].operations[]",
+              "key": null,
+              "path": "clients[].operations[]",
+              "summary": "An operation, by its name in the JSON of KMIP.",
+              "required": false,
+              "choices": [
+                {
+                  "value": "Create"
+                },
+                {
+                  "value": "CreateKeyPair"
+                },
+                {
+                  "value": "Register"
+                },
+                {
+                  "value": "ReKey"
+                },
+                {
+                  "value": "DeriveKey"
+                },
+                {
+                  "value": "Certify"
+                },
+                {
+                  "value": "ReCertify"
+                },
+                {
+                  "value": "Locate"
+                },
+                {
+                  "value": "Check"
+                },
+                {
+                  "value": "Get"
+                },
+                {
+                  "value": "GetAttributes"
+                },
+                {
+                  "value": "GetAttributeList"
+                },
+                {
+                  "value": "AddAttribute"
+                },
+                {
+                  "value": "ModifyAttribute"
+                },
+                {
+                  "value": "DeleteAttribute"
+                },
+                {
+                  "value": "ObtainLease"
+                },
+                {
+                  "value": "GetUsageAllocation"
+                },
+                {
+                  "value": "Activate"
+                },
+                {
+                  "value": "Revoke"
+                },
+                {
+                  "value": "Destroy"
+                },
+                {
+                  "value": "Archive"
+                },
+                {
+                  "value": "Recover"
+                },
+                {
+                  "value": "Validate"
+                },
+                {
+                  "value": "Query"
+                },
+                {
+                  "value": "Cancel"
+                },
+                {
+                  "value": "Poll"
+                },
+                {
+                  "value": "Notify"
+                },
+                {
+                  "value": "Put"
+                },
+                {
+                  "value": "ReKeyKeyPair"
+                },
+                {
+                  "value": "DiscoverVersions"
+                },
+                {
+                  "value": "Encrypt"
+                },
+                {
+                  "value": "Decrypt"
+                },
+                {
+                  "value": "Sign"
+                },
+                {
+                  "value": "SignatureVerify"
+                },
+                {
+                  "value": "MAC"
+                },
+                {
+                  "value": "MACVerify"
+                },
+                {
+                  "value": "RNGRetrieve"
+                },
+                {
+                  "value": "RNGSeed"
+                },
+                {
+                  "value": "Hash"
+                },
+                {
+                  "value": "CreateSplitKey"
+                },
+                {
+                  "value": "JoinSplitKey"
+                },
+                {
+                  "value": "Import"
+                },
+                {
+                  "value": "Export"
+                },
+                {
+                  "value": "Log"
+                },
+                {
+                  "value": "Login"
+                },
+                {
+                  "value": "Logout"
+                },
+                {
+                  "value": "DelegatedLogin"
+                },
+                {
+                  "value": "AdjustAttribute"
+                },
+                {
+                  "value": "SetAttribute"
+                },
+                {
+                  "value": "SetEndpointRole"
+                },
+                {
+                  "value": "PKCS_11"
+                },
+                {
+                  "value": "Interop"
+                },
+                {
+                  "value": "ReProvision"
+                },
+                {
+                  "value": "SetDefaults"
+                },
+                {
+                  "value": "SetConstraints"
+                },
+                {
+                  "value": "GetConstraints"
+                },
+                {
+                  "value": "QueryAsynchronousRequests"
+                },
+                {
+                  "value": "Process"
+                },
+                {
+                  "value": "Ping"
+                },
+                {
+                  "value": "CreateGroup"
+                },
+                {
+                  "value": "Obliterate"
+                },
+                {
+                  "value": "CreateUser"
+                },
+                {
+                  "value": "CreateCredential"
+                },
+                {
+                  "value": "Deactivate"
+                },
+                {
+                  "value": "Encapsulate"
+                },
+                {
+                  "value": "Decapsulate"
+                }
+              ],
+              "names_of_kmip": "operation",
+              "takes_effect": "read_again",
+              "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+            }
+          },
+          {
+            "kind": "choice",
+            "id": "clients[].console",
+            "key": "console",
+            "path": "clients[].console",
+            "summary": "What it may do in this console.",
+            "description": "Somebody gets in with the certificate of the client and the password of one of its `users`. What it may do to its own objects from there is in its `operations`, if `console.kmip` is `true`.",
+            "warning": "Whoever has the console sees the objects and the audit trail of every client, and the configuration.",
+            "required": false,
+            "without": "It has not the console.",
+            "choices": [
+              {
+                "value": "look",
+                "summary": "To see everything the console shows. It changes nothing of the server."
+              },
+              {
+                "value": "change",
+                "summary": "To change the server too, if `console.allow_changes` is `true`."
+              }
+            ],
+            "needs": [
+              "clients[].users",
+              "console"
+            ],
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+          },
+          {
+            "kind": "list",
+            "id": "clients[].process_with_keys",
+            "key": "process_with_keys",
+            "path": "clients[].process_with_keys",
+            "summary": "The states other than Active in which it may still decrypt with its keys.",
+            "description": "Never to encrypt nor to sign. It is for the extraordinary case: leave it out.",
+            "required": false,
+            "without": "It uses only keys that are Active.",
+            "minimum_items": 0,
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do",
+            "items": {
+              "kind": "choice",
+              "id": "clients[].process_with_keys[]",
+              "key": null,
+              "path": "clients[].process_with_keys[]",
+              "summary": "A state of a key.",
+              "required": false,
+              "choices": [
+                {
+                  "value": "Deactivated",
+                  "summary": "Its time of use is over."
+                },
+                {
+                  "value": "Compromised",
+                  "summary": "Somebody else may have it."
+                }
+              ],
+              "takes_effect": "read_again",
+              "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
+            }
+          },
+          {
+            "kind": "list",
+            "id": "clients[].users",
+            "key": "users",
+            "path": "clients[].users",
+            "summary": "The users of the client.",
+            "description": "With one or more, each request has to give the name and the password of one of them, besides the certificate. A user has no permissions of its own: they are those of the client.",
+            "required": false,
+            "without": "The client is asked for no password.",
+            "named_by": "name",
+            "minimum_items": 0,
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#users-and-passwords",
+            "items": {
+              "kind": "block",
+              "id": "clients[].users[]",
+              "key": null,
+              "path": "clients[].users[]",
+              "summary": "A user of the client.",
+              "required": false,
+              "turns_on": false,
+              "takes_effect": "read_again",
+              "page": "docs/configuration.md#users-and-passwords",
+              "settings": [
+                {
+                  "kind": "text",
+                  "id": "clients[].users[].name",
+                  "key": "name",
+                  "path": "clients[].users[].name",
+                  "summary": "What the client sends as Username.",
+                  "description": "It is not `(unknown)`.",
+                  "required": true,
+                  "pattern": "^[^\\u0000]+$",
+                  "max_bytes": 1024,
+                  "takes_effect": "read_again",
+                  "page": "docs/configuration.md#users-and-passwords"
+                },
+                {
+                  "kind": "secret",
+                  "id": "clients[].users[].password_hash",
+                  "key": "password_hash",
+                  "path": "clients[].users[].password_hash",
+                  "summary": "The hash of its password. Never the password.",
+                  "description": "It is PBKDF2 with HMAC-SHA-256, a random salt and 600000 iterations. `kmipkit-server hash-password` makes one too.",
+                  "required": true,
+                  "format": "password_hash",
+                  "takes_effect": "read_again",
+                  "page": "docs/configuration.md#users-and-passwords"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "block",
+            "id": "clients[].kmip_users",
+            "key": "kmip_users",
+            "path": "clients[].kmip_users",
+            "summary": "Users of the client can be made with KMIP 3.0.",
+            "description": "Only a user of the file makes them, so the client must have one. They are in the catalogue, and what their groups may do is here.",
+            "warning": "Whoever has the password of a user of the file can make others, which stay after it is changed.",
+            "required": false,
+            "without": "No user can be made.",
+            "turns_on": true,
+            "needs": [
+              "clients[].users"
+            ],
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#users-made-by-kmip",
+            "settings": [
+              {
+                "kind": "list",
+                "id": "clients[].kmip_users.groups",
+                "key": "groups",
+                "path": "clients[].kmip_users.groups",
+                "summary": "What the users that are made may do, by their group.",
+                "description": "One in no group, or in groups that are not written here, may do nothing.",
+                "required": false,
+                "without": "They may do nothing.",
+                "named_by": "name",
+                "minimum_items": 0,
+                "takes_effect": "read_again",
+                "page": "docs/configuration.md#users-made-by-kmip",
+                "items": {
+                  "kind": "block",
+                  "id": "clients[].kmip_users.groups[]",
+                  "key": null,
+                  "path": "clients[].kmip_users.groups[]",
+                  "summary": "What the users in one group may ask for.",
+                  "required": false,
+                  "turns_on": false,
+                  "takes_effect": "read_again",
+                  "page": "docs/configuration.md#users-made-by-kmip",
+                  "settings": [
+                    {
+                      "kind": "text",
+                      "id": "clients[].kmip_users.groups[].name",
+                      "key": "name",
+                      "path": "clients[].kmip_users.groups[].name",
+                      "summary": "The Name of a group of KMIP.",
+                      "required": true,
+                      "pattern": "^[^\\u0000]+$",
+                      "max_bytes": 1024,
+                      "takes_effect": "read_again",
+                      "page": "docs/configuration.md#users-made-by-kmip"
+                    },
+                    {
+                      "kind": "list",
+                      "id": "clients[].kmip_users.groups[].operations",
+                      "key": "operations",
+                      "path": "clients[].kmip_users.groups[].operations",
+                      "summary": "What a user in that group may ask for.",
+                      "description": "Of what the client may, and none of `CreateUser`, `CreateGroup` and `CreateCredential`.",
+                      "required": false,
+                      "without": "It may ask for nothing.",
+                      "minimum_items": 0,
+                      "takes_effect": "read_again",
+                      "page": "docs/configuration.md#users-made-by-kmip",
+                      "items": {
+                        "kind": "choice",
+                        "id": "clients[].kmip_users.groups[].operations[]",
+                        "key": null,
+                        "path": "clients[].kmip_users.groups[].operations[]",
+                        "summary": "An operation, by its name in the JSON of KMIP.",
+                        "required": false,
+                        "choices": [
+                          {
+                            "value": "Create"
+                          },
+                          {
+                            "value": "CreateKeyPair"
+                          },
+                          {
+                            "value": "Register"
+                          },
+                          {
+                            "value": "ReKey"
+                          },
+                          {
+                            "value": "DeriveKey"
+                          },
+                          {
+                            "value": "Certify"
+                          },
+                          {
+                            "value": "ReCertify"
+                          },
+                          {
+                            "value": "Locate"
+                          },
+                          {
+                            "value": "Check"
+                          },
+                          {
+                            "value": "Get"
+                          },
+                          {
+                            "value": "GetAttributes"
+                          },
+                          {
+                            "value": "GetAttributeList"
+                          },
+                          {
+                            "value": "AddAttribute"
+                          },
+                          {
+                            "value": "ModifyAttribute"
+                          },
+                          {
+                            "value": "DeleteAttribute"
+                          },
+                          {
+                            "value": "ObtainLease"
+                          },
+                          {
+                            "value": "GetUsageAllocation"
+                          },
+                          {
+                            "value": "Activate"
+                          },
+                          {
+                            "value": "Revoke"
+                          },
+                          {
+                            "value": "Destroy"
+                          },
+                          {
+                            "value": "Archive"
+                          },
+                          {
+                            "value": "Recover"
+                          },
+                          {
+                            "value": "Validate"
+                          },
+                          {
+                            "value": "Query"
+                          },
+                          {
+                            "value": "Cancel"
+                          },
+                          {
+                            "value": "Poll"
+                          },
+                          {
+                            "value": "Notify"
+                          },
+                          {
+                            "value": "Put"
+                          },
+                          {
+                            "value": "ReKeyKeyPair"
+                          },
+                          {
+                            "value": "DiscoverVersions"
+                          },
+                          {
+                            "value": "Encrypt"
+                          },
+                          {
+                            "value": "Decrypt"
+                          },
+                          {
+                            "value": "Sign"
+                          },
+                          {
+                            "value": "SignatureVerify"
+                          },
+                          {
+                            "value": "MAC"
+                          },
+                          {
+                            "value": "MACVerify"
+                          },
+                          {
+                            "value": "RNGRetrieve"
+                          },
+                          {
+                            "value": "RNGSeed"
+                          },
+                          {
+                            "value": "Hash"
+                          },
+                          {
+                            "value": "CreateSplitKey"
+                          },
+                          {
+                            "value": "JoinSplitKey"
+                          },
+                          {
+                            "value": "Import"
+                          },
+                          {
+                            "value": "Export"
+                          },
+                          {
+                            "value": "Log"
+                          },
+                          {
+                            "value": "Login"
+                          },
+                          {
+                            "value": "Logout"
+                          },
+                          {
+                            "value": "DelegatedLogin"
+                          },
+                          {
+                            "value": "AdjustAttribute"
+                          },
+                          {
+                            "value": "SetAttribute"
+                          },
+                          {
+                            "value": "SetEndpointRole"
+                          },
+                          {
+                            "value": "PKCS_11"
+                          },
+                          {
+                            "value": "Interop"
+                          },
+                          {
+                            "value": "ReProvision"
+                          },
+                          {
+                            "value": "SetDefaults"
+                          },
+                          {
+                            "value": "SetConstraints"
+                          },
+                          {
+                            "value": "GetConstraints"
+                          },
+                          {
+                            "value": "QueryAsynchronousRequests"
+                          },
+                          {
+                            "value": "Process"
+                          },
+                          {
+                            "value": "Ping"
+                          },
+                          {
+                            "value": "CreateGroup"
+                          },
+                          {
+                            "value": "Obliterate"
+                          },
+                          {
+                            "value": "CreateUser"
+                          },
+                          {
+                            "value": "CreateCredential"
+                          },
+                          {
+                            "value": "Deactivate"
+                          },
+                          {
+                            "value": "Encapsulate"
+                          },
+                          {
+                            "value": "Decapsulate"
+                          }
+                        ],
+                        "names_of_kmip": "operation",
+                        "takes_effect": "read_again",
+                        "page": "docs/configuration.md#users-made-by-kmip"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "list",
+      "id": "denied_certificates",
+      "key": "denied_certificates",
+      "path": "denied_certificates",
+      "title": "A stolen certificate",
+      "summary": "Certificates that get nothing, whatever client they are of.",
+      "description": "It wins over everything in `clients`. When the file is read again, the connections that such a certificate has open are closed.",
+      "warning": "With several nodes each reads its own file: it still gets in through every node that has not read it again.",
+      "required": false,
+      "without": "None is denied.",
+      "minimum_items": 0,
+      "takes_effect": "read_again",
+      "page": "docs/configuration.md#denied_certificates-a-stolen-certificate",
+      "items": {
+        "kind": "block",
+        "id": "denied_certificates[]",
+        "key": null,
+        "path": "denied_certificates[]",
+        "summary": "A certificate that is denied.",
+        "required": false,
+        "turns_on": false,
+        "takes_effect": "read_again",
+        "page": "docs/configuration.md#denied_certificates-a-stolen-certificate",
+        "settings": [
+          {
+            "kind": "one_of",
+            "id": "denied_certificates[](certificate)",
+            "key": null,
+            "path": "denied_certificates[]",
+            "title": "Certificate",
+            "summary": "Which certificate it is.",
+            "required": true,
+            "takes_effect": "read_again",
+            "page": "docs/configuration.md#denied_certificates-a-stolen-certificate",
+            "options": [
+              {
+                "kind": "block",
+                "id": "denied_certificates[].issuer_and_serial_number",
+                "key": "issuer_and_serial_number",
+                "path": "denied_certificates[].issuer_and_serial_number",
+                "summary": "The certificate with that number that an authority signed.",
+                "description": "It is in what the authority signed, and cannot be changed: deny by it.",
+                "required": false,
+                "turns_on": true,
+                "takes_effect": "read_again",
+                "page": "docs/configuration.md#denied_certificates-a-stolen-certificate",
+                "settings": [
+                  {
+                    "kind": "file",
+                    "id": "denied_certificates[].issuer_and_serial_number.issuer_file",
+                    "key": "issuer_file",
+                    "path": "denied_certificates[].issuer_and_serial_number.issuer_file",
+                    "summary": "The certificate of the authority that signed it, in PEM, and nothing else.",
+                    "description": "It must be one of `listen.client_ca_file`.",
+                    "required": true,
+                    "private": false,
+                    "whole_path": false,
+                    "takes_effect": "read_again",
+                    "page": "docs/configuration.md#denied_certificates-a-stolen-certificate"
+                  },
+                  {
+                    "kind": "text",
+                    "id": "denied_certificates[].issuer_and_serial_number.serial_number",
+                    "key": "serial_number",
+                    "path": "denied_certificates[].issuer_and_serial_number.serial_number",
+                    "summary": "The serial number of the certificate, in hexadecimal, with or without `:`.",
+                    "description": "64 digits at most: `openssl x509 -in client.pem -noout -serial` says it.",
+                    "required": true,
+                    "pattern": "^:*([0-9A-Fa-f]:*){1,64}$",
+                    "takes_effect": "read_again",
+                    "page": "docs/configuration.md#denied_certificates-a-stolen-certificate"
+                  }
+                ]
+              },
+              {
+                "kind": "fingerprint",
+                "id": "denied_certificates[].certificate_sha256",
+                "key": "certificate_sha256",
+                "path": "denied_certificates[].certificate_sha256",
+                "summary": "The certificate with that SHA-256.",
+                "description": "Somebody who has a certificate signed with ECDSA can give it another fingerprint, and it gets in if its client is enrolled by `issuer_and_subject_of`.",
+                "required": false,
+                "takes_effect": "read_again",
+                "page": "docs/configuration.md#denied_certificates-a-stolen-certificate"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "block",
+      "id": "catalogue",
+      "key": "catalogue",
+      "path": "catalogue",
+      "title": "PostgreSQL",
+      "summary": "The PostgreSQL where the server keeps everything but the keys.",
+      "required": true,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#catalogue-postgresql",
+      "settings": [
+        {
+          "kind": "text",
+          "id": "catalogue.host",
+          "key": "host",
+          "path": "catalogue.host",
+          "summary": "The name or the address of PostgreSQL, or the folder of its Unix socket.",
+          "description": "The connection is over TLS unless PostgreSQL is local, and no setting turns that off.",
+          "required": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "integer",
+          "id": "catalogue.port",
+          "key": "port",
+          "path": "catalogue.port",
+          "summary": "Its port.",
+          "required": false,
+          "default": 5432,
+          "minimum": 1,
+          "maximum": 65535,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "text",
+          "id": "catalogue.database",
+          "key": "database",
+          "path": "catalogue.database",
+          "summary": "The database.",
+          "required": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "text",
+          "id": "catalogue.user",
+          "key": "user",
+          "path": "catalogue.user",
+          "summary": "The role the server connects as.",
+          "description": "It must be able to create the schema, or own it.",
+          "required": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "file",
+          "id": "catalogue.password_file",
+          "key": "password_file",
+          "path": "catalogue.password_file",
+          "summary": "A file with the password of the role and nothing else, in one line.",
+          "required": true,
+          "private": true,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "text",
+          "id": "catalogue.schema",
+          "key": "schema",
+          "path": "catalogue.schema",
+          "summary": "The schema of the catalogue, made if it is not there.",
+          "description": "One catalogue in each. Lower-case letters, digits and `_`, 63 at most, not starting with a digit.",
+          "required": false,
+          "default": "kmipkit",
+          "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "file",
+          "id": "catalogue.ca_file",
+          "key": "ca_file",
+          "path": "catalogue.ca_file",
+          "summary": "The authorities that may have signed the certificate of PostgreSQL, in PEM.",
+          "description": "They are added to those of the system. Giving it asks for TLS with a local PostgreSQL too.",
+          "required": false,
+          "without": "Only those of the system.",
+          "private": false,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "duration",
+          "id": "catalogue.connect_timeout_seconds",
+          "key": "connect_timeout_seconds",
+          "path": "catalogue.connect_timeout_seconds",
+          "summary": "How long connecting may take.",
+          "required": false,
+          "default": 10,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "duration",
+          "id": "catalogue.statement_timeout_seconds",
+          "key": "statement_timeout_seconds",
+          "path": "catalogue.statement_timeout_seconds",
+          "summary": "How long PostgreSQL may take for one statement.",
+          "description": "Then nothing of the change is saved, and the client is answered General Failure.",
+          "required": false,
+          "default": 30,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "integer",
+          "id": "catalogue.idle_connections",
+          "key": "idle_connections",
+          "path": "catalogue.idle_connections",
+          "summary": "How many connections stay open when nobody uses them.",
+          "description": "Set it to how many requests you expect at once, and see that `max_connections` of PostgreSQL leaves room for them.",
+          "required": false,
+          "default": 4,
+          "minimum": 1,
+          "maximum": 1024,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#catalogue-postgresql"
+        },
+        {
+          "kind": "boolean",
+          "id": "catalogue.new_timeline_is_a_restore",
+          "key": "new_timeline_is_a_restore",
+          "path": "catalogue.new_timeline_is_a_restore",
+          "summary": "Whether a PostgreSQL that began a new timeline is taken as one that went back to a copy.",
+          "description": "Then the server performs nothing until somebody accepts it. A standby that takes over begins one too.",
+          "warning": "With `false`, a PostgreSQL that goes back to a point in time is not seen, and keys that were destroyed or revoked since may be used. Only if the standby lacks nothing, because its replication is synchronous.",
+          "required": false,
+          "default": true,
+          "takes_effect": "restart",
+          "page": "docs/backup.md#a-standby-that-takes-over"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "plugin",
+      "key": "plugin",
+      "path": "plugin",
+      "title": "Where the keys are",
+      "summary": "What keeps the keys. A server has exactly one.",
+      "required": true,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#plugin-where-the-keys-are",
+      "settings": [
+        {
+          "kind": "text",
+          "id": "plugin.name",
+          "key": "name",
+          "path": "plugin.name",
+          "summary": "The plugin, by the name it gives itself.",
+          "description": "With `process`, the name that plugin says; otherwise one of those this program has.",
+          "warning": "A catalogue belongs to one plugin, and does not open with another. To use another, start with an empty schema.",
+          "required": true,
+          "known": [
+            {
+              "value": "software",
+              "summary": "Keeps the keys itself, sealed inside the catalogue."
+            },
+            {
+              "value": "kmip",
+              "summary": "Keeps them in another KMIP server."
+            }
+          ],
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#plugin-where-the-keys-are"
+        },
+        {
+          "kind": "block",
+          "id": "plugin.process",
+          "key": "process",
+          "path": "plugin.process",
+          "summary": "Where the plugin is, if it runs in a process of its own.",
+          "description": "The system starts it, and not the server. Without it the server does not start.",
+          "required": false,
+          "without": "The plugin is inside the server.",
+          "turns_on": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#a-plugin-in-another-process",
+          "settings": [
+            {
+              "kind": "file",
+              "id": "plugin.process.socket",
+              "key": "socket",
+              "path": "plugin.process.socket",
+              "summary": "The path of the socket of the plugin, in a folder of its own.",
+              "description": "With no `..` and no symbolic link in it.",
+              "required": true,
+              "private": false,
+              "whole_path": true,
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#a-plugin-in-another-process"
+            },
+            {
+              "kind": "integer",
+              "id": "plugin.process.user_id",
+              "key": "user_id",
+              "path": "plugin.process.user_id",
+              "summary": "The number of the user the plugin runs as.",
+              "description": "Not root: `id -u` says it.",
+              "required": true,
+              "minimum": 1,
+              "maximum": 4294967295,
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#a-plugin-in-another-process"
+            }
+          ]
+        },
+        {
+          "kind": "list",
+          "id": "plugin.libraries_sha256",
+          "key": "libraries_sha256",
+          "path": "plugin.libraries_sha256",
+          "summary": "The libraries of others the plugin may load, by the SHA-256 of each.",
+          "description": "It stops an update that nobody approved, and not a plugin that lies. The log of the server has each file it loads with its SHA-256.",
+          "required": false,
+          "without": "Nobody checks them.",
+          "minimum_items": 1,
+          "needs": [
+            "plugin.process"
+          ],
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#how-far-the-server-goes-with-it",
+          "items": {
+            "kind": "fingerprint",
+            "id": "plugin.libraries_sha256[]",
+            "key": null,
+            "path": "plugin.libraries_sha256[]",
+            "summary": "The SHA-256 of a library.",
+            "required": false,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#how-far-the-server-goes-with-it"
+          }
+        },
+        {
+          "kind": "size",
+          "id": "plugin.max_message_bytes",
+          "key": "max_message_bytes",
+          "path": "plugin.max_message_bytes",
+          "summary": "The most data of one call, though the plugin says it takes more.",
+          "required": false,
+          "default": 16777216,
+          "minimum": 1,
+          "maximum": 1073741824,
+          "needs": [
+            "plugin.process"
+          ],
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#how-far-the-server-goes-with-it"
+        },
+        {
+          "kind": "integer",
+          "id": "plugin.max_concurrent",
+          "key": "max_concurrent",
+          "path": "plugin.max_concurrent",
+          "summary": "The most calls at once, though the plugin says it takes more.",
+          "description": "This times `max_message_bytes` bounds the memory that its answers take: 1.3 GiB with the defaults.",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": 1024,
+          "needs": [
+            "plugin.process"
+          ],
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#how-far-the-server-goes-with-it"
+        },
+        {
+          "kind": "duration",
+          "id": "plugin.timeout_seconds",
+          "key": "timeout_seconds",
+          "path": "plugin.timeout_seconds",
+          "summary": "How long one call to the plugin may take, its wait for a place included.",
+          "required": false,
+          "default": 30,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#plugin-where-the-keys-are"
+        },
+        {
+          "kind": "boolean",
+          "id": "plugin.may_destroy_later",
+          "key": "may_destroy_later",
+          "path": "plugin.may_destroy_later",
+          "summary": "Whether Destroy is offered with a backend that erases a key some time after it is asked.",
+          "description": "It changes nothing with a backend that erases at once. When a key will be erased is in the audit trail, in the line of its Destroy.",
+          "warning": "With `true`, a client is told that a key was destroyed while its material still exists. Until the backend erases it, somebody with access to the backend may bring it back, and use it there.",
+          "required": false,
+          "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#a-backend-that-erases-later"
+        },
+        {
+          "kind": "cases",
+          "id": "plugin.settings",
+          "key": "settings",
+          "path": "plugin.settings",
+          "summary": "The settings of the plugin.",
+          "required": false,
+          "without": "The plugin is given none.",
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#plugin-where-the-keys-are",
+          "cases": [
+            {
+              "name": "process",
+              "when": [
+                {
+                  "path": "plugin.process",
+                  "written": true
+                }
+              ],
+              "setting": {
+                "kind": "free",
+                "id": "plugin.settings(process)",
+                "key": "settings",
+                "path": "plugin.settings",
+                "summary": "The settings of the plugin, which are its own.",
+                "description": "The server passes them on as they are written, and does not know what is right in them. They may have a secret, so they are never shown. A path in them is for the other process: write it whole.",
+                "required": false,
+                "without": "The plugin is given none.",
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#plugin-where-the-keys-are"
+              }
+            },
+            {
+              "name": "software",
+              "when": [
+                {
+                  "path": "plugin.name",
+                  "is": "software"
+                }
+              ],
+              "setting": {
+                "kind": "block",
+                "id": "plugin.settings(software)",
+                "key": "settings",
+                "path": "plugin.settings",
+                "summary": "The settings of the software plugin, which keeps the keys itself, sealed inside the catalogue.",
+                "required": true,
+                "turns_on": false,
+                "takes_effect": "restart",
+                "page": "docs/plugin-software.md#settings",
+                "settings": [
+                  {
+                    "kind": "list",
+                    "id": "plugin.settings(software).master_keys",
+                    "key": "master_keys",
+                    "path": "plugin.settings.master_keys",
+                    "summary": "The master keys it opens the keys with.",
+                    "description": "Keep a copy of each, and never beside the copies of the catalogue: without it no key is opened.",
+                    "required": true,
+                    "named_by": "number",
+                    "minimum_items": 1,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-software.md#settings",
+                    "items": {
+                      "kind": "block",
+                      "id": "plugin.settings(software).master_keys[]",
+                      "key": null,
+                      "path": "plugin.settings.master_keys[]",
+                      "summary": "A master key.",
+                      "required": false,
+                      "turns_on": false,
+                      "takes_effect": "restart",
+                      "page": "docs/plugin-software.md#settings",
+                      "settings": [
+                        {
+                          "kind": "integer",
+                          "id": "plugin.settings(software).master_keys[].number",
+                          "key": "number",
+                          "path": "plugin.settings.master_keys[].number",
+                          "summary": "Its number.",
+                          "description": "A number is of one key for ever: give a new key one that was never used.",
+                          "required": true,
+                          "minimum": 1,
+                          "maximum": 4294967295,
+                          "takes_effect": "restart",
+                          "page": "docs/plugin-software.md#settings"
+                        },
+                        {
+                          "kind": "file",
+                          "id": "plugin.settings(software).master_keys[].file",
+                          "key": "file",
+                          "path": "plugin.settings.master_keys[].file",
+                          "summary": "The file that has it, which `kmipkit-server create-master-key` makes.",
+                          "description": "Whether it is there is found when the server starts.",
+                          "required": true,
+                          "private": true,
+                          "whole_path": false,
+                          "takes_effect": "restart",
+                          "page": "docs/plugin-software.md#settings"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "kind": "integer",
+                    "id": "plugin.settings(software).seal_with",
+                    "key": "seal_with",
+                    "path": "plugin.settings.seal_with",
+                    "summary": "The number of the master key that seals the new keys.",
+                    "description": "One of `master_keys`.",
+                    "required": true,
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-software.md#settings"
+                  },
+                  {
+                    "kind": "integer",
+                    "id": "plugin.settings(software).max_concurrent",
+                    "key": "max_concurrent",
+                    "path": "plugin.settings.max_concurrent",
+                    "summary": "How many calls it takes at the same time.",
+                    "required": false,
+                    "default": 64,
+                    "minimum": 1,
+                    "maximum": 1024,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-software.md#settings"
+                  },
+                  {
+                    "kind": "size",
+                    "id": "plugin.settings(software).max_message_bytes",
+                    "key": "max_message_bytes",
+                    "path": "plugin.settings.max_message_bytes",
+                    "summary": "The largest data of one call.",
+                    "description": "More is Server Limit Exceeded.",
+                    "required": false,
+                    "default": 16777216,
+                    "minimum": 1,
+                    "maximum": 1073741824,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-software.md#settings"
+                  },
+                  {
+                    "kind": "integer",
+                    "id": "plugin.settings(software).max_streams",
+                    "key": "max_streams",
+                    "path": "plugin.settings.max_streams",
+                    "summary": "How many long data in pieces may be half way at the same time.",
+                    "required": false,
+                    "default": 256,
+                    "minimum": 1,
+                    "maximum": 65536,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-software.md#settings"
+                  },
+                  {
+                    "kind": "duration",
+                    "id": "plugin.settings(software).stream_idle_seconds",
+                    "key": "stream_idle_seconds",
+                    "path": "plugin.settings.stream_idle_seconds",
+                    "summary": "How long a long data in pieces waits for its next piece.",
+                    "required": false,
+                    "default": 60,
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-software.md#settings"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "kmip",
+              "when": [
+                {
+                  "path": "plugin.name",
+                  "is": "kmip"
+                }
+              ],
+              "setting": {
+                "kind": "block",
+                "id": "plugin.settings(kmip)",
+                "key": "settings",
+                "path": "plugin.settings",
+                "summary": "The settings of the KMIP bridge, which keeps the keys in another KMIP server.",
+                "required": true,
+                "turns_on": false,
+                "takes_effect": "restart",
+                "page": "docs/plugin-kmip.md#settings",
+                "settings": [
+                  {
+                    "kind": "text",
+                    "id": "plugin.settings(kmip).host",
+                    "key": "host",
+                    "path": "plugin.settings.host",
+                    "summary": "The name or the address of the other server.",
+                    "required": true,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "integer",
+                    "id": "plugin.settings(kmip).port",
+                    "key": "port",
+                    "path": "plugin.settings.port",
+                    "summary": "Its port, of KMIP in TTLV over TLS.",
+                    "required": false,
+                    "default": 5696,
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "text",
+                    "id": "plugin.settings(kmip).server_name",
+                    "key": "server_name",
+                    "path": "plugin.settings.server_name",
+                    "summary": "The name its certificate must have, if it is not `host`.",
+                    "required": false,
+                    "without": "It is `host`.",
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "file",
+                    "id": "plugin.settings(kmip).server_ca_file",
+                    "key": "server_ca_file",
+                    "path": "plugin.settings.server_ca_file",
+                    "summary": "The authorities that may have signed its certificate, in PEM.",
+                    "required": true,
+                    "private": false,
+                    "whole_path": false,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "file",
+                    "id": "plugin.settings(kmip).certificate_file",
+                    "key": "certificate_file",
+                    "path": "plugin.settings.certificate_file",
+                    "summary": "The certificate of this server for the other one, in PEM, with its chain.",
+                    "required": true,
+                    "private": false,
+                    "whole_path": false,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "file",
+                    "id": "plugin.settings(kmip).key_file",
+                    "key": "key_file",
+                    "path": "plugin.settings.key_file",
+                    "summary": "Its private key, in PEM.",
+                    "required": true,
+                    "private": true,
+                    "whole_path": false,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "text",
+                    "id": "plugin.settings(kmip).profile",
+                    "key": "profile",
+                    "path": "plugin.settings.profile",
+                    "summary": "What is known of the other server, as `product/version`.",
+                    "description": "`docs/plugin-kmip.md` lists them. Give it if yours is there.",
+                    "required": false,
+                    "without": "It is taken to follow the standard.",
+                    "pattern": "^.+/[^/]+$",
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "integer",
+                    "id": "plugin.settings(kmip).connections",
+                    "key": "connections",
+                    "path": "plugin.settings.connections",
+                    "summary": "How many calls it takes at the same time, each with a connection.",
+                    "required": false,
+                    "default": 8,
+                    "minimum": 1,
+                    "maximum": 256,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "duration",
+                    "id": "plugin.settings(kmip).connect_seconds",
+                    "key": "connect_seconds",
+                    "path": "plugin.settings.connect_seconds",
+                    "summary": "How long opening a connection may take.",
+                    "description": "Less than `plugin.timeout_seconds`.",
+                    "required": false,
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 600,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "size",
+                    "id": "plugin.settings(kmip).max_message_bytes",
+                    "key": "max_message_bytes",
+                    "path": "plugin.settings.max_message_bytes",
+                    "summary": "The largest data of one call.",
+                    "description": "More is Server Limit Exceeded: long data goes in pieces.",
+                    "required": false,
+                    "default": 1048576,
+                    "minimum": 1,
+                    "maximum": 16777216,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "integer",
+                    "id": "plugin.settings(kmip).max_streams",
+                    "key": "max_streams",
+                    "path": "plugin.settings.max_streams",
+                    "summary": "How many long data may be half way at the same time, of all the clients.",
+                    "description": "Keep it above `streams.max_per_client`, or one client can take them all.",
+                    "required": false,
+                    "default": 64,
+                    "minimum": 1,
+                    "maximum": 512,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "duration",
+                    "id": "plugin.settings(kmip).stream_idle_seconds",
+                    "key": "stream_idle_seconds",
+                    "path": "plugin.settings.stream_idle_seconds",
+                    "summary": "How long a long data waits for its next piece.",
+                    "required": false,
+                    "default": 60,
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "other",
+              "when": [],
+              "setting": {
+                "kind": "free",
+                "id": "plugin.settings(other)",
+                "key": "settings",
+                "path": "plugin.settings",
+                "summary": "The settings of the plugin, which are its own.",
+                "description": "The plugin does not describe them, so they are never shown.",
+                "required": false,
+                "without": "The plugin is given none.",
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#plugin-where-the-keys-are"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "journal",
+      "key": "journal",
+      "path": "journal",
+      "title": "What was left half done",
+      "summary": "What settles the operations that were left half done.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#journal-what-was-left-half-done",
+      "settings": [
+        {
+          "kind": "duration",
+          "id": "journal.interval_seconds",
+          "key": "interval_seconds",
+          "path": "journal.interval_seconds",
+          "summary": "How often its task runs.",
+          "description": "It asks the backend how it is, and settles what no request answers for any more.",
+          "required": false,
+          "default": 5,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#journal-what-was-left-half-done"
+        },
+        {
+          "kind": "duration",
+          "id": "journal.look_for_seconds",
+          "key": "look_for_seconds",
+          "path": "journal.look_for_seconds",
+          "summary": "How long it looks for a key after a creation whose outcome nobody knows.",
+          "description": "Shorter, and a key that arrives late stays in the backend with nobody knowing.",
+          "required": false,
+          "default": 300,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#journal-what-was-left-half-done"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "compare",
+      "key": "compare",
+      "path": "compare",
+      "title": "Looking for keys that are gone",
+      "summary": "The comparison of the catalogue with what the backend has.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#compare-looking-for-keys-that-are-gone",
+      "settings": [
+        {
+          "kind": "duration",
+          "id": "compare.interval_seconds",
+          "key": "interval_seconds",
+          "path": "compare.interval_seconds",
+          "summary": "How often, from the end of one to the start of the next.",
+          "description": "It asks the backend about each key, one at a time. It cannot be turned off.",
+          "required": false,
+          "default": 86400,
+          "minimum": 1,
+          "maximum": 2678400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#compare-looking-for-keys-that-are-gone"
+        },
+        {
+          "kind": "duration",
+          "id": "compare.confirm_after_seconds",
+          "key": "confirm_after_seconds",
+          "path": "compare.confirm_after_seconds",
+          "summary": "How long after a backend said that it does not have a key it is asked again.",
+          "description": "Shorter, and a fault of a moment is taken for a lost key until the next comparison.",
+          "required": false,
+          "default": 60,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#compare-looking-for-keys-that-are-gone"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "locate",
+      "key": "locate",
+      "path": "locate",
+      "title": "How much a search answers",
+      "summary": "How much a search answers.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#locate-how-much-a-search-answers",
+      "settings": [
+        {
+          "kind": "integer",
+          "id": "locate.maximum_items",
+          "key": "maximum_items",
+          "path": "locate.maximum_items",
+          "summary": "The most identifiers one Locate answers.",
+          "description": "A client reads the rest in pages.",
+          "required": false,
+          "default": 1000,
+          "minimum": 1,
+          "maximum": 100000,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#locate-how-much-a-search-answers"
+        },
+        {
+          "kind": "integer",
+          "id": "locate.count_up_to",
+          "key": "count_up_to",
+          "path": "locate.count_up_to",
+          "summary": "Up to how many objects a search counts to say how many there are.",
+          "description": "Higher, and a search that finds many costs more each time.",
+          "required": false,
+          "default": 10000,
+          "minimum": 1,
+          "maximum": 10000000,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#locate-how-much-a-search-answers"
+        },
+        {
+          "kind": "integer",
+          "id": "locate.maximum_attributes",
+          "key": "maximum_attributes",
+          "path": "locate.maximum_attributes",
+          "summary": "The most attributes a Locate names.",
+          "description": "More is Server Limit Exceeded. The time PostgreSQL takes grows much faster than their number.",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": 200,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#locate-how-much-a-search-answers"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "audit",
+      "key": "audit",
+      "path": "audit",
+      "title": "The key of the audit trail, and where it is sent",
+      "summary": "The key of the audit trail, and where it is sent.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#audit-the-key-of-the-audit-trail-and-where-it-is-sent",
+      "settings": [
+        {
+          "kind": "file",
+          "id": "audit.key_file",
+          "key": "key_file",
+          "path": "audit.key_file",
+          "summary": "A file with the key of the chain, 64 hexadecimal digits.",
+          "description": "`openssl rand -hex 32` makes one. Without it, whoever can write in the database can make a chain that fits.",
+          "warning": "A catalogue keeps for good the key it was first opened with, or none: with another it does not open. Keep a copy, and not beside those of the catalogue.",
+          "required": false,
+          "without": "The chain has no key.",
+          "private": true,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#audit-the-key-of-the-audit-trail-and-where-it-is-sent"
+        },
+        {
+          "kind": "file",
+          "id": "audit.send_to",
+          "key": "send_to",
+          "path": "audit.send_to",
+          "summary": "Where each line is sent too: a file, or `stdout`.",
+          "description": "Have it taken to where who administers this server cannot write.",
+          "required": false,
+          "without": "The lines are only in the catalogue.",
+          "known": [
+            {
+              "value": "stdout",
+              "summary": "The standard output, which has nothing else."
+            }
+          ],
+          "private": false,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#audit-the-key-of-the-audit-trail-and-where-it-is-sent"
+        },
+        {
+          "kind": "duration",
+          "id": "audit.refuse_after_seconds",
+          "key": "refuse_after_seconds",
+          "path": "audit.refuse_after_seconds",
+          "summary": "For how long the lines may fail to be sent before the server performs nothing more.",
+          "warning": "After that time every operation of a client is General Failure, until the lines are sent again.",
+          "required": false,
+          "without": "The server goes on, and says so in its log and its status.",
+          "minimum": 1,
+          "maximum": 86400,
+          "needs": [
+            "audit.send_to"
+          ],
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#audit-the-key-of-the-audit-trail-and-where-it-is-sent"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "objects",
+      "key": "objects",
+      "path": "objects",
+      "title": "What every object is given, and how much it may have",
+      "summary": "What every object is given, and how much it may have.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have",
+      "settings": [
+        {
+          "kind": "duration",
+          "id": "objects.lease_time_seconds",
+          "key": "lease_time_seconds",
+          "path": "objects.lease_time_seconds",
+          "summary": "The Lease Time of every object made from then on.",
+          "required": false,
+          "default": 3600,
+          "minimum": 1,
+          "maximum": 4294967295,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have"
+        },
+        {
+          "kind": "integer",
+          "id": "objects.max_attributes",
+          "key": "max_attributes",
+          "path": "objects.max_attributes",
+          "summary": "The most attributes an object may have.",
+          "description": "More is Server Limit Exceeded. An object that has more already keeps them.",
+          "required": false,
+          "default": 1000,
+          "minimum": 1,
+          "maximum": 10000,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have"
+        },
+        {
+          "kind": "size",
+          "id": "objects.max_attribute_bytes",
+          "key": "max_attribute_bytes",
+          "path": "objects.max_attribute_bytes",
+          "summary": "The most bytes the attributes of an object may have together.",
+          "required": false,
+          "default": 1048576,
+          "minimum": 1,
+          "maximum": 4294967295,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have"
+        },
+        {
+          "kind": "boolean",
+          "id": "objects.set_defaults",
+          "key": "set_defaults",
+          "path": "objects.set_defaults",
+          "summary": "Whether the operation Set Defaults is performed, and what it left is used.",
+          "description": "For the clients that have `SetDefaults` in their `operations`.",
+          "warning": "With `true`, a client changes the keys of every other client: the algorithm, the length and the uses it leaves are those of each key that anybody asks for without saying them, also after a restart.",
+          "required": false,
+          "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "streams",
+      "key": "streams",
+      "path": "streams",
+      "title": "Data in several requests",
+      "summary": "Data that comes in several requests, kept in memory between them.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#streams-data-in-several-requests",
+      "settings": [
+        {
+          "kind": "size",
+          "id": "streams.max_bytes",
+          "key": "max_bytes",
+          "path": "streams.max_bytes",
+          "summary": "The most data of one of them, in all its requests.",
+          "description": "More is Server Limit Exceeded, and ends it.",
+          "required": false,
+          "default": 16777216,
+          "minimum": 1,
+          "maximum": 4294967295,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#streams-data-in-several-requests"
+        },
+        {
+          "kind": "duration",
+          "id": "streams.idle_timeout_seconds",
+          "key": "idle_timeout_seconds",
+          "path": "streams.idle_timeout_seconds",
+          "summary": "How long it waits for its next request.",
+          "description": "The plugin forgets by itself too: with a longer time here, give it a longer one.",
+          "required": false,
+          "default": 60,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#streams-data-in-several-requests"
+        },
+        {
+          "kind": "integer",
+          "id": "streams.max_per_client",
+          "key": "max_per_client",
+          "path": "streams.max_per_client",
+          "summary": "How many of them one client may have half way.",
+          "description": "This times `max_bytes` is the most memory a client makes the server keep: 256 MiB with the defaults.",
+          "required": false,
+          "default": 16,
+          "minimum": 1,
+          "maximum": 65536,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#streams-data-in-several-requests"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "key_pairs",
+      "key": "key_pairs",
+      "path": "key_pairs",
+      "title": "What Create Key Pair may ask",
+      "summary": "What Create Key Pair may ask.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#key_pairs-what-create-key-pair-may-ask",
+      "settings": [
+        {
+          "kind": "integer",
+          "id": "key_pairs.rsa_max_bits",
+          "key": "rsa_max_bits",
+          "path": "key_pairs.rsa_max_bits",
+          "summary": "The largest RSA key a client may have made.",
+          "description": "Making one takes a processor for longer the larger it is. With less than 2048 no RSA key is made. One that is registered is not held to it.",
+          "required": false,
+          "default": 4096,
+          "minimum": 1,
+          "maximum": 8192,
+          "unit": "bits",
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#key_pairs-what-create-key-pair-may-ask"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "signatures",
+      "key": "signatures",
+      "path": "signatures",
+      "title": "What is verified",
+      "summary": "What is verified.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#signatures-what-is-verified",
+      "settings": [
+        {
+          "kind": "boolean",
+          "id": "signatures.verify_sha1",
+          "key": "verify_sha1",
+          "path": "signatures.verify_sha1",
+          "summary": "Whether a signature made with SHA-1 is verified. None is made, whatever this says.",
+          "description": "NIST SP 800-131A Rev. 2 allows it for signatures that are old and known to be. Who can make two texts with one SHA-1 can have one signed and show the other.",
+          "required": false,
+          "default": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#signatures-what-is-verified"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "hash",
+      "key": "hash",
+      "path": "hash",
+      "title": "What Hash hashes with",
+      "summary": "What the operation Hash hashes with, besides SHA-2 and SHA-3.",
+      "description": "Neither changes what signs, verifies or makes a MAC.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#hash-what-hash-hashes-with",
+      "settings": [
+        {
+          "kind": "boolean",
+          "id": "hash.sha1",
+          "key": "sha1",
+          "path": "hash.sha1",
+          "summary": "Whether it hashes with SHA-1.",
+          "description": "It does not say that two texts are the same if somebody could choose them.",
+          "required": false,
+          "default": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#hash-what-hash-hashes-with"
+        },
+        {
+          "kind": "boolean",
+          "id": "hash.md5",
+          "key": "md5",
+          "path": "hash.md5",
+          "summary": "Whether it hashes with MD5.",
+          "description": "No standard of NIST has it. For a client that has sums of old files to compare, and nothing else.",
+          "required": false,
+          "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#hash-what-hash-hashes-with"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "random",
+      "key": "random",
+      "path": "random",
+      "title": "What RNG Retrieve gives",
+      "summary": "What RNG Retrieve gives.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#random-what-rng-retrieve-gives",
+      "settings": [
+        {
+          "kind": "size",
+          "id": "random.max_bytes",
+          "key": "max_bytes",
+          "path": "random.max_bytes",
+          "summary": "The most bytes one RNG Retrieve is given.",
+          "description": "More is Server Limit Exceeded.",
+          "required": false,
+          "default": 65536,
+          "minimum": 1,
+          "maximum": 1048576,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#random-what-rng-retrieve-gives"
+        }
+      ]
+    },
+    {
+      "kind": "file",
+      "id": "status_socket",
+      "key": "status_socket",
+      "path": "status_socket",
+      "title": "Whether it can serve",
+      "summary": "The path of a Unix socket the server makes, which says whether it can serve.",
+      "description": "`kmipkit-server status`, `metrics`, `compare`, `key adopt` and `restored accept` ask there.",
+      "warning": "Who can write in the socket can also give the keys of the backend to a client: do not open it to others.",
+      "required": false,
+      "without": "There is no socket, and a catalogue that is restored from a copy cannot be accepted.",
+      "private": false,
+      "whole_path": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#status_socket-whether-it-can-serve"
+    },
+    {
+      "kind": "block",
+      "id": "metrics",
+      "key": "metrics",
+      "path": "metrics",
+      "title": "Numbers for Prometheus",
+      "summary": "Numbers for Prometheus, over plain HTTP.",
+      "required": false,
+      "without": "They are given to nobody over HTTP.",
+      "turns_on": true,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#metrics-numbers-for-prometheus",
+      "settings": [
+        {
+          "kind": "address",
+          "id": "metrics.address",
+          "key": "address",
+          "path": "metrics.address",
+          "summary": "The IP address and the port where they are given, at `/metrics`.",
+          "description": "Another port than that of `listen`.",
+          "required": true,
+          "names": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#metrics-numbers-for-prometheus"
+        },
+        {
+          "kind": "boolean",
+          "id": "metrics.beyond_this_machine",
+          "key": "beyond_this_machine",
+          "path": "metrics.beyond_this_machine",
+          "summary": "Whether the address may be one that other machines reach.",
+          "description": "With `false`, an address that is not of the loopback is an error.",
+          "warning": "Who asks for the metrics proves nothing: say `true` only if the address is in a network of its own.",
+          "required": false,
+          "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#metrics-numbers-for-prometheus"
+        }
+      ]
+    },
+    {
+      "kind": "block",
+      "id": "console",
+      "key": "console",
+      "path": "console",
+      "title": "This console",
+      "summary": "This console, on an address of its own.",
+      "description": "A client gets in if its block has `console`, with its certificate and the password of one of its users.",
+      "required": false,
+      "without": "There is no console.",
+      "turns_on": true,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#console-the-web-console",
+      "settings": [
+        {
+          "kind": "address",
+          "id": "console.address",
+          "key": "address",
+          "path": "console.address",
+          "summary": "The address and the port of the console, over TLS.",
+          "description": "Another than those of `listen` and `metrics`. It has the certificate, the TLS and the authorities of `listen`.",
+          "required": true,
+          "names": true,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "duration",
+          "id": "console.session_idle_seconds",
+          "key": "session_idle_seconds",
+          "path": "console.session_idle_seconds",
+          "summary": "How long a session lasts with nothing asked.",
+          "description": "No more than `console.session_longest_seconds`. What the page asks by itself does not count.",
+          "required": false,
+          "default": 900,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "duration",
+          "id": "console.session_longest_seconds",
+          "key": "session_longest_seconds",
+          "path": "console.session_longest_seconds",
+          "summary": "How long a session lasts at most.",
+          "required": false,
+          "default": 28800,
+          "minimum": 1,
+          "maximum": 86400,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "integer",
+          "id": "console.sessions_per_user",
+          "key": "sessions_per_user",
+          "path": "console.sessions_per_user",
+          "summary": "Sessions of one user that are open at once.",
+          "description": "One more ends the one that has been idle for longest.",
+          "required": false,
+          "default": 4,
+          "minimum": 1,
+          "maximum": 100,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "integer",
+          "id": "console.max_sessions",
+          "key": "max_sessions",
+          "path": "console.max_sessions",
+          "summary": "Sessions that are open at once, of everybody.",
+          "description": "One more ends the one that has been idle for longest.",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": 10000,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "boolean",
+          "id": "console.allow_changes",
+          "key": "allow_changes",
+          "path": "console.allow_changes",
+          "summary": "Whether the console may change things, and not only look.",
+          "description": "Only for the clients whose `console` is `change`.",
+          "warning": "Who can change the configuration can give itself any permission.",
+          "required": false,
+          "default": false,
+          "takes_effect": "read_again",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "boolean",
+          "id": "console.kmip",
+          "key": "kmip",
+          "path": "console.kmip",
+          "summary": "Whether the console may ask for operations of KMIP.",
+          "description": "As the client that is signed in: what it may ask is in its `operations`, and it reaches its own objects.",
+          "warning": "Whoever is signed in can destroy from a browser the keys their client may destroy.",
+          "required": false,
+          "default": false,
+          "takes_effect": "read_again",
+          "page": "docs/configuration.md#console-the-web-console"
+        },
+        {
+          "kind": "boolean",
+          "id": "console.kmip_secret_material",
+          "key": "kmip_secret_material",
+          "path": "console.kmip_secret_material",
+          "summary": "Whether a key that is secret may reach the browser, not wrapped.",
+          "description": "With `false` a Get or an Export of one is Permission Denied in the console, and nothing changes at the door of KMIP.",
+          "warning": "With `true`, keys go to a browser in the clear: to its memory, to the file somebody downloads, and to whatever else runs there. Nothing calls them back.",
+          "required": false,
+          "default": false,
+          "needs": [
+            "console.kmip"
+          ],
+          "takes_effect": "read_again",
+          "page": "docs/configuration.md#console-the-web-console"
+        }
+      ]
+    },
+    {
+      "kind": "choice",
+      "id": "log_level",
+      "key": "log_level",
+      "path": "log_level",
+      "title": "How much is logged",
+      "summary": "How much the server logs.",
+      "description": "The log goes to the standard error, one line each.",
+      "required": false,
+      "default": "info",
+      "choices": [
+        {
+          "value": "off",
+          "summary": "Nothing."
+        },
+        {
+          "value": "error",
+          "summary": "What fails and somebody has to look at."
+        },
+        {
+          "value": "warn",
+          "summary": "Also who was refused at the door, and what the catalogue and the backend do not say alike."
+        },
+        {
+          "value": "info",
+          "summary": "Also what was refused and why, and each operation the journal settles."
+        },
+        {
+          "value": "debug",
+          "summary": "Also each connection, each request and each call to the plugin."
+        },
+        {
+          "value": "trace",
+          "summary": "Everything."
+        }
+      ],
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#log_level"
+    }
+  ]
+}

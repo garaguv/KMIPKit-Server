@@ -204,7 +204,8 @@ take a key to Deactivated. A backend may do the same for both.
 already. A backend that erases later, as some clouds do, answers
 `Destroyed::Scheduled` and declares `DestroyKind::Scheduled`. Either way,
 once the call succeeds the key is gone for the contract: every other call
-about it answers `KeyNotFound`.
+about it answers `KeyNotFound`. With the second, the server offers *Destroy* only if
+[its operator allows it](configuration.md#a-backend-that-erases-later).
 
 A backend that keeps a record of a destroyed key, as a KMIP server does,
 hides it.

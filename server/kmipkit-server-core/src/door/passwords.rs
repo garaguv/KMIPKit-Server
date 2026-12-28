@@ -240,20 +240,20 @@ impl Guard {
         &self,
         client: &str,
         from: Option<IpAddr>,
-        look: impl FnOnce(Instant) -> Result<T, Not>,
+        look: impl FnOnce() -> Result<T, Not>,
     ) -> Result<T, Not> {
         let key = tickets_key(client, from);
         if self.waits(&key) {
             log::debug!("{client:?}: a ticket was not looked at: its client has to wait");
             return Err(Not::Unknown);
         }
-        let found = look((self.clock)());
+        let found = look();
         match &found {
             Err(Not::Unknown) => {
                 log::warn!("{client:?}: a ticket that was not given to it");
                 self.failed(key);
             }
-            // One that is over is no guess.
+            // One that is over is no guess, nor is a catalogue that is away.
             Err(_) => {}
             Ok(_) => _ = locked(&self.failures).remove(&key),
         }
@@ -263,9 +263,8 @@ impl Guard {
     /// Somebody logged in, with what a login asks for: the tickets that
     /// failed before were those of a server that stopped, and the new one
     /// does not wait for them.
-    pub(super) fn logged_in(&self, client: &str, from: Option<IpAddr>) -> Instant {
+    pub(super) fn logged_in(&self, client: &str, from: Option<IpAddr>) {
         locked(&self.failures).remove(&tickets_key(client, from));
-        (self.clock)()
     }
 
     /// How long this user has to wait at this address before a password is

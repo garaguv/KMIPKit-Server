@@ -12,6 +12,7 @@ use kmipkit::spec::EndpointRole;
 use super::*;
 use crate::door::clients::{Clients, WrittenPermissions};
 use crate::door::passwords::PasswordHash;
+use crate::door::tickets::InMemory;
 
 /// Operations that are not the door's, to try the batch with: `Create`
 /// leaves an identifier in the placeholder, `Get` says which one it finds
@@ -20,11 +21,16 @@ use crate::door::passwords::PasswordHash;
 struct Stub {
     made: AtomicU64,
     found: Mutex<Vec<Option<String>>>,
+    tickets: InMemory,
 }
 
 impl Operations for &'static Stub {
     fn list(&self) -> &[Operation] {
         &[Operation::Create, Operation::Get, Operation::Destroy]
+    }
+
+    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+        Some(&self.tickets)
     }
 
     fn profiles(&self) -> &[ProfileName] {
@@ -105,8 +111,23 @@ fn who(name: &str) -> Client {
     Client::new(name, [0; 32], "", "")
 }
 
+/// Nothing but somewhere to keep the tickets.
+impl Operations for InMemory {
+    fn list(&self) -> &[Operation] {
+        &[]
+    }
+
+    fn perform(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        Err(not_supported(call.item.operation))
+    }
+
+    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+        Some(self)
+    }
+}
+
 fn door() -> Front {
-    responder(Box::new(NoOperations))
+    responder(Box::new(InMemory::default()))
 }
 
 fn stubbed() -> (Front, &'static Stub) {
@@ -847,7 +868,7 @@ fn requests_damaged_at_random_are_always_answered() {
 
 /// Keeps who each line of the audit trail is of.
 #[derive(Default)]
-struct Audited(Mutex<Vec<(Option<String>, bool)>>);
+struct Audited(Mutex<Vec<(Option<String>, bool)>>, InMemory);
 
 impl Operations for &'static Audited {
     fn list(&self) -> &[Operation] {
@@ -862,6 +883,10 @@ impl Operations for &'static Audited {
         let line = (call.user.map(str::to_owned), refused.is_none());
         self.0.lock().unwrap().push(line);
         Ok(())
+    }
+
+    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+        Some(&self.1)
     }
 }
 
@@ -1145,7 +1170,7 @@ fn whoever_guesses_a_ticket_waits() {
         assert_eq!(ask(&over), bad);
     }
     assert_eq!(ask(&ticket), [None]);
-    // After a restart every ticket is one the server never gave.
+    // Those of a catalogue that was restored are ones the server never gave.
     for _ in 0..4 {
         assert_eq!(ask(&guess), bad);
     }

@@ -1,0 +1,21 @@
+{
+  "state": "stopped",
+  "by": {
+    "client": "operators",
+    "user": "vera"
+  },
+  "started_at": "2026-12-27T18:12:00Z",
+  "ended_at": "2026-12-27T18:12:09Z",
+  "asked": {
+    "owner": "app",
+    "state": "Active",
+    "keys": [],
+    "apply": false
+  },
+  "done": null,
+  "why": "it was stopped before its end",
+  "lines": [
+    "would be adopted: salaries 2024: the key \"CKA_ID 0a1b\" with the label \"salaries 2024\": Active"
+  ],
+  "lines_left_out": 0
+}

@@ -1,0 +1,51 @@
+{
+  "state": "done",
+  "by": {
+    "client": "operators",
+    "user": "vera"
+  },
+  "started_at": "2026-12-27T18:10:00Z",
+  "ended_at": "2026-12-27T18:10:41Z",
+  "found": {
+    "objects": 1200,
+    "listed": 1200,
+    "gone": 1,
+    "back": 0,
+    "different": 1,
+    "unknown": 1,
+    "changing": 0
+  },
+  "why": null,
+  "differences": [
+    {
+      "kind": "gone",
+      "object": "2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
+      "noted": true
+    },
+    {
+      "kind": "different",
+      "object": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
+      "what": [
+        {
+          "name": "State",
+          "here": "Active",
+          "there": "Deactivated",
+          "text": "its State is Active here and Deactivated in the backend"
+        }
+      ]
+    },
+    {
+      "kind": "unknown",
+      "backend_id": "CKA_ID 0a1b",
+      "label": "salaries 2024",
+      "label_is_of": null,
+      "class": "Symmetric",
+      "algorithm": "AES",
+      "length": 256,
+      "curve": null,
+      "extractable": false,
+      "state": null
+    }
+  ],
+  "differences_left_out": 0
+}

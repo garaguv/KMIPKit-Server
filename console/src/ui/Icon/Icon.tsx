@@ -1,0 +1,67 @@
+import { classes } from "../classes";
+import styles from "./Icon.module.css";
+
+/*
+ * Each icon is one line drawn in a square of 16, with the pen of the module. To add one, draw it here:
+ * no package and no file of icons. In alphabetical order.
+ */
+const drawings = {
+  audit: "M6.5 4H14M6.5 8H14M6.5 12H14M2 4l.8.8L4.3 3.2M2 8l.8.8L4.3 7.2M2 12l.8.8L4.3 11.2",
+  backend:
+    "M4.5 4.5h7v7h-7zM6.5 4.5v-3M9.5 4.5v-3M6.5 14.5v-3M9.5 14.5v-3M4.5 6.5h-3M4.5 9.5h-3M14.5 6.5h-3M14.5 9.5h-3",
+  busy: "M8 2a6 6 0 1 1-6 6",
+  check: "M3 8.5L6.5 12L13 4.5",
+  "chevron-down": "M3.5 6L8 10.5L12.5 6",
+  "chevron-right": "M6 3.5L10.5 8L6 12.5",
+  circle: "M14 8a6 6 0 1 1-12 0a6 6 0 0 1 12 0M5.5 8h5",
+  clients:
+    "M1.5 3.5h13v9h-13zM6.75 7a1.25 1.25 0 1 1-2.5 0a1.25 1.25 0 0 1 2.5 0M3.5 10.5c.4-1.2 3.6-1.2 4 0M10 6.5h2.5M10 9.5h2.5",
+  close: "M3.5 3.5l9 9M12.5 3.5l-9 9",
+  comparison: "M2 5.5h11M10.5 3L13 5.5L10.5 8M14 10.5H3M5.5 8L3 10.5L5.5 13",
+  components:
+    "M8 1.5l2.75 2.75L8 7L5.25 4.25zM8 9l2.75 2.75L8 14.5l-2.75-2.75zM1.5 8l2.75-2.75L7 8l-2.75 2.75zM9 8l2.75-2.75L14.5 8l-2.75 2.75z",
+  configuration:
+    "M2 4.5h6M11.5 4.5H14M2 11.5h2.5M8 11.5h6M11.5 4.5a1.75 1.75 0 1 1-3.5 0a1.75 1.75 0 0 1 3.5 0M8 11.5a1.75 1.75 0 1 1-3.5 0a1.75 1.75 0 0 1 3.5 0",
+  copy: "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3",
+  danger: "M5.5 2h5L14 5.5v5L10.5 14h-5L2 10.5v-5zM6 6l4 4M10 6l-4 4",
+  info: "M14 8a6 6 0 1 1-12 0a6 6 0 0 1 12 0M8 7.25v3.5M8 5h.01",
+  journal:
+    "M3 12V4a1.5 1.5 0 0 1 1.5-1.5H13v11H4.5A1.5 1.5 0 0 1 3 12a1.5 1.5 0 0 1 1.5-1.5H13M6 5.5h4",
+  menu: "M2 4h12M2 8h12M2 12h12",
+  metrics: "M2 2v12h12M4.5 10.5L7.5 7l2 2l4-4.5",
+  nodes: "M2.5 2.5h11v4.5h-11zM2.5 9h11v4.5h-11zM5 4.75h.01M5 11.25h.01M8 4.75h3M8 11.25h3",
+  objects: "M8.5 10.5a3 3 0 1 1-6 0a3 3 0 0 1 6 0M7.6 8.4l5.9-5.9M11 5l2 2",
+  overview: "M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z",
+  refresh: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9l1.6 1.4M13.5 2v3.5H10",
+  search: "M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 0 1 9 0M10.3 10.3L14 14",
+  "sign-out": "M6.5 2.5h-4v11h4M6 8h8M11 5l3 3l-3 3",
+  success: "M14 8a6 6 0 1 1-12 0a6 6 0 0 1 12 0M5.25 8.25l2 2l3.5-4",
+  warning: "M8 2l6.5 11.5h-13zM8 6.5v3.25M8 11.6h.01",
+} as const;
+
+export type IconName = keyof typeof drawings;
+
+/** Every icon there is, for the gallery. */
+export const iconNames = Object.keys(drawings) as IconName[];
+
+export interface IconProps {
+  name: IconName;
+  /** What a screen reader says of it. Without it the icon is decoration: the text beside it says it. */
+  label?: string | undefined;
+  size?: "medium" | "large" | undefined;
+  /** It turns, while something is being done. */
+  turning?: boolean | undefined;
+}
+
+/** A small drawing, of the colour of the text beside it. */
+export function Icon({ name, label, size = "medium", turning = false }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={classes(styles.icon, styles[size], turning && styles.turning)}
+      {...(label === undefined ? { "aria-hidden": true } : { role: "img", "aria-label": label })}
+    >
+      <path d={drawings[name]} />
+    </svg>
+  );
+}

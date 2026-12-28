@@ -109,7 +109,8 @@ fn kind(path: &str) -> Result<&'static str, String> {
             Some("ico") => "image/x-icon",
             Some("woff2") => "font/woff2",
             Some("json" | "map") => "application/json",
-            Some("txt") => "text/plain; charset=utf-8",
+            // The licences of what the page is made of: to be read, not downloaded.
+            Some("txt" | "md") => "text/plain; charset=utf-8",
             _ => {
                 return Err(format!(
                     "{path}: build.rs has no Content-Type for this file"

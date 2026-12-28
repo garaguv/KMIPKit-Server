@@ -40,7 +40,7 @@ record supersedes the old one and both stay.
 | [0032](0032-contract-0-2.md) | Contract 0.2: key pairs, signatures and MACs | Accepted |
 | [0033](0033-key-pairs-and-signatures.md) | Key pairs and signatures | Accepted |
 | [0034](0034-macs.md) | MACs | Accepted |
-| [0035](0035-the-pkcs11-plugin.md) | The PKCS#11 plugin | Accepted; point 9 goes on in 0050 |
+| [0035](0035-the-pkcs11-plugin.md) | The PKCS#11 plugin | Accepted; point 9 goes on in 0050, and 7, 13 and 14 in 0088 |
 | [0036](0036-the-kmip-bridge.md) | The KMIP bridge | Accepted |
 | [0037](0037-a-key-that-is-born-active.md) | A key that is born Active in a backend with states of its own | Accepted |
 | [0040](0040-every-promise-has-a-check-or-a-reason.md) | Every promise has a check, or a reason | Accepted |
@@ -63,9 +63,15 @@ record supersedes the old one and both stay.
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
 | [0076](0076-a-plugin-as-a-c-library.md) | A plugin as a C library | Accepted |
 | [0077](0077-kmip-over-https.md) | KMIP over HTTPS, in TTLV, JSON and XML | Accepted |
-| [0078](0078-the-rest-of-the-baseline-server.md) | The rest of the Baseline Server of KMIP 3.0 | Accepted |
+| [0078](0078-the-rest-of-the-baseline-server.md) | The rest of the Baseline Server of KMIP 3.0 | Accepted; where the tickets are, replaced by 0083 |
 | [0079](0079-hash-random-and-rsa-that-encrypts.md) | Hash, random bytes, and RSA that encrypts | Accepted |
 | [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
+| [0083](0083-the-tickets-of-login-in-the-catalogue.md) | The tickets of Login in the catalogue | Accepted |
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
+| [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
+| [0088](0088-tokens-that-do-less-or-choose-more.md) | Tokens that do less than PKCS#11 has, or choose more | Accepted |
 | [0100](0100-the-console-and-who-may-use-it.md) | The console, and who may use it | Accepted |
+| [0101](0101-the-api-of-the-console.md) | The API of the console | Accepted; the operations of KMIP are in 0103 |
+| [0102](0102-how-the-console-is-built.md) | How the console is built | Accepted |
+| [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted |

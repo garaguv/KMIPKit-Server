@@ -38,22 +38,28 @@ impl Drop for Folder {
 fn the_page_is_a_table_of_its_files() {
     let folder = Folder::new("good")
         .with("icon.svg")
+        .with("licenses.md")
         .with("assets/index-B1x-Yz_9.js");
     let table = build::table(&folder.0).unwrap();
     let paths: Vec<_> = table
         .lines()
         .filter_map(|line| line.split('"').nth(1))
         .collect();
-    assert_eq!(
-        paths,
-        ["/assets/index-B1x-Yz_9.js", "/icon.svg", "/index.html"]
-    );
+    let all = [
+        "/assets/index-B1x-Yz_9.js",
+        "/icon.svg",
+        "/index.html",
+        "/licenses.md",
+    ];
+    assert_eq!(paths, all);
     let hashed = table.lines().filter(|line| line.contains("hashed: true"));
     assert_eq!(hashed.count(), 1);
-    assert!(
-        table.contains(r#"path: "/icon.svg", kind: "image/svg+xml", hashed: false"#),
-        "{table}"
-    );
+    for row in [
+        r#"path: "/icon.svg", kind: "image/svg+xml", hashed: false"#,
+        r#"path: "/licenses.md", kind: "text/plain; charset=utf-8", hashed: false"#,
+    ] {
+        assert!(table.contains(row), "{table}");
+    }
 }
 
 #[test]

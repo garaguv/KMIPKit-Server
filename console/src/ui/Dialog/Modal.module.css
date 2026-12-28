@@ -1,0 +1,25 @@
+.modal {
+  background: var(--color-raised);
+  color: var(--color-text);
+  padding: 0;
+}
+
+.modal::backdrop {
+  background: var(--color-backdrop);
+}
+
+.middle {
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-raised);
+  inline-size: min(var(--size-dialog), calc(100% - 2 * var(--space-large)));
+  margin: auto;
+}
+
+.side {
+  block-size: 100dvh;
+  border: 0;
+  inline-size: var(--size-column);
+  margin: 0;
+  max-block-size: none;
+}
