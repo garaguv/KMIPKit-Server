@@ -20,7 +20,7 @@ export type ConfirmDialogProps = {
   /** What the button does, with a verb: "Destroy". */
   confirmLabel: string;
   /** Does it. The dialog closes when it ends well; if it fails, it says why and stays. Closed before the end, a toast says it. */
-  onConfirm: () => void | Promise<void>;
+  onConfirm: (() => void) | (() => Promise<unknown>);
 } & (
   | { tone?: "accent" | undefined; name?: undefined }
   /** What destroys or opens something asks to type its name. */

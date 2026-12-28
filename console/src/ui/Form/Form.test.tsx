@@ -32,6 +32,22 @@ test("Enter in a control sends it, once while it is pending", async () => {
   });
 });
 
+test("what a call answers may be given as it comes: it is waited for, and its failure is said", async () => {
+  let fail: (why: Error) => void = nothing;
+  const change = (name: string) =>
+    new Promise<{ name: string }>((_, reject) => {
+      fail = reject;
+      expect(name).toBe("app");
+    });
+  render(<Form submitLabel="Save" onSubmit={() => change("app")} />);
+  const button = screen.getByRole("button", { name: "Save" });
+  await userEvent.click(button);
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  fail(new Error("There is a client with that name."));
+  expect(await screen.findByRole("alert")).toHaveTextContent("There is a client with that name.");
+  expect(button).not.toHaveAttribute("aria-disabled");
+});
+
 test("why it failed is announced, and it is gone when it is sent again", async () => {
   const onSubmit = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("It has no port."));
   render(<Form submitLabel="Save" onSubmit={onSubmit} />);

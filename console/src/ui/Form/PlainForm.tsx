@@ -14,7 +14,7 @@ export interface PlainFormProps {
   submitTone?: "accent" | "danger" | undefined;
   submitDisabled?: boolean | undefined;
   /** While the promise it gives is pending the button is busy. If it fails, why is under the form. */
-  onSubmit: () => void | Promise<void>;
+  onSubmit: (() => void) | (() => Promise<unknown>);
   /** Other buttons, before the one that sends it: "Cancel". */
   actions?: ReactNode;
   children?: ReactNode;
