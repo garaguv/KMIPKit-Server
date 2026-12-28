@@ -85,9 +85,10 @@ What the server asks of [a client that listens](objects.md) is not counted.
 |---|---|
 | `limit` | `limits.max_connections` were open |
 | `handshake_limit` | Half of them were handshakes of its machine |
+| `balancer_header` | It came from an address of `listen.proxy_protocol_from`, and not with the header of a balancer |
 | `client_limit` | Its client had `limits.max_connections_per_client` |
 | `tls` | The handshake failed: no certificate, one that has expired or one of another authority, among others |
-| `silent` | It ended before it said anything. `kmipkit-server health` does it each time, and so do most balancers |
+| `silent` | It ended before it said anything. `kmipkit-server health` does it each time, and so do most balancers. The look of a balancer that says it is its own counts here however it ends |
 | `not_enrolled` | Its certificate is good and is not of a client of the file |
 | `denied` | Its certificate is in `denied_certificates` |
 | `system` | The system had no file or no thread for it. Each try to accept one counts |

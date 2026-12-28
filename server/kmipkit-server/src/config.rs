@@ -452,12 +452,21 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         _ => Err(listen.wrong("tls13_cipher_suites", "must be a list of names")),
     });
     let tls13_suites = suites.collect::<Result<_, _>>()?;
+    let balancers = listen.list("proxy_protocol_from")?.into_iter();
+    let balancers = balancers.map(|network| match network {
+        Node::Text(network, _) => network
+            .parse()
+            .map_err(|why: String| listen.wrong("proxy_protocol_from", &why)),
+        _ => Err(listen.wrong("proxy_protocol_from", "must be a list of addresses")),
+    });
+    let balancers = balancers.collect::<Result<_, _>>()?;
     let mut door = Settings {
         address: listen.required("address")?,
         certificate_file: listen.file("certificate_file", folder)?,
         key_file,
         client_ca_file: listen.file("client_ca_file", folder)?,
         https: None,
+        balancers,
         minimum_tls,
         tls13_suites,
         limits: Limits::default(),

@@ -90,6 +90,16 @@ impl Lab {
     }
 
     fn start_at(address: &str, limits: Limits, operations: Box<dyn Operations>) -> Lab {
+        Lab::start_behind(&[], address, limits, operations)
+    }
+
+    /// The same, with these balancers.
+    fn start_behind(
+        balancers: &[&str],
+        address: &str,
+        limits: Limits,
+        operations: Box<dyn Operations>,
+    ) -> Lab {
         static NUMBER: AtomicUsize = AtomicUsize::new(0);
         let number = NUMBER.fetch_add(1, Ordering::SeqCst);
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -129,6 +139,7 @@ impl Lab {
                 accept_other_forms: false,
             }),
             minimum_tls: TlsVersion::Tls12,
+            balancers: balancers.iter().map(|one| one.parse().unwrap()).collect(),
             tls13_suites: Vec::new(),
             limits,
         };
@@ -668,6 +679,14 @@ fn a_certificate_that_is_denied_loses_its_connections() {
 fn whoever_guesses_a_password_waits_at_its_address() {
     let limits = short(|limits| limits.password_failures = 1);
     let lab = Lab::start_at("[::]:0", limits, Box::new(NoOperations));
+    one_guesses(&lab, |other| {
+        let from = if other { "::1" } else { "127.0.0.1" };
+        lab.connect_to((from, lab.port), &lab.lab).unwrap()
+    });
+}
+
+/// `connect` opens a connection from an address, or from the other one.
+fn one_guesses(lab: &Lab, connect: impl Fn(bool) -> SslStream<TcpStream>) {
     let mut clients = Clients::default();
     let fingerprint = Enrolment::fingerprint(&lab.lab.fingerprint());
     clients.enrol("lab", fingerprint.unwrap());
@@ -688,17 +707,126 @@ fn whoever_guesses_a_password_waits_at_its_address() {
         reason(&exchange(connection, &request).unwrap())
     };
     let refused = Some(ResultReason::AuthenticationNotSuccessful);
-    let mut proven = lab.connect(&lab.lab).unwrap();
+    let mut proven = connect(false);
     assert_eq!(ask(&mut proven, "that of ana"), None);
-    let mut guesses = lab.connect(&lab.lab).unwrap();
+    let mut guesses = connect(false);
     // The second brings a wait of a second: the right one is not looked at.
     for password in ["wrong", "wrong", "that of ana"] {
         assert_eq!(ask(&mut guesses, password), refused);
     }
     // Not from another address, nor on the connection that had proved it.
-    let mut elsewhere = lab.connect_to(("::1", lab.port), &lab.lab).unwrap();
+    let mut elsewhere = connect(true);
     assert_eq!(ask(&mut elsewhere, "that of ana"), None);
     assert_eq!(ask(&mut proven, "that of ana"), None);
+}
+
+/// What a balancer sends first for a client of this address, as the
+/// document of the PROXY protocol writes it.
+fn header(client: [u8; 4]) -> Vec<u8> {
+    let first = b"\r\n\r\n\0\r\nQUIT\n\x21\x11\0\x0c";
+    let rest = [10, 0, 0, 5, 0xC0, 1, 0x16, 0x40];
+    [&first[..], &client, &rest].concat()
+}
+
+/// The balancer is 127.0.0.1, which the door of IPv6 sees as an address of
+/// its own, and who connects by itself is ::1.
+#[test]
+fn a_connection_of_a_balancer_begins_with_its_header() {
+    let limits = short(|_| {});
+    let lab = Lab::start_behind(&["127.0.0.1"], "[::]:0", limits, Box::new(NoOperations));
+    let asks = |before: &[u8], from: &str| {
+        let to = (from, lab.port);
+        let connection = http::connect_after(before, to, &lab.authority, &lab.lab);
+        connection.is_ok_and(|mut one| exchange(&mut one, &request(Operation::Query)).is_some())
+    };
+    let good = header([203, 0, 113, 7]);
+    let itself = b"\r\n\r\n\0\r\nQUIT\n\x20\0\0\0";
+    assert!(asks(&good, "127.0.0.1") && asks(itself, "127.0.0.1"));
+    let count = |count: &std::sync::atomic::AtomicU64| count.load(Ordering::Relaxed);
+    let counts = lab.door.counts();
+    assert_eq!(count(&counts.no_header), 0);
+    // It is not guessed whether there is one, nor is the first version read.
+    let first = b"PROXY TCP4 203.0.113.7 10.0.0.5 49153 5696\r\n";
+    assert!(!asks(&[], "127.0.0.1") && !asks(first, "127.0.0.1"));
+    assert_eq!(count(&counts.no_header), 2);
+    // Whoever is no balancer cannot say an address.
+    assert!(asks(&[], "::1") && !asks(&good, "::1"));
+    assert_eq!((count(&counts.no_header), count(&counts.tls)), (2, 1));
+    // One that looks whether the server is there is no failure.
+    let mut looks = TcpStream::connect(("127.0.0.1", lab.port)).unwrap();
+    looks.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(looks.read(&mut [0]).unwrap(), 0);
+    assert_eq!((count(&counts.no_header), count(&counts.silent)), (2, 1));
+    // The door over HTTPS has the same balancers.
+    let https = |before: &[u8]| {
+        http::connect_after(before, ("127.0.0.1", lab.https), &lab.authority, &lab.lab)
+    };
+    let mut connection = https(&good).unwrap();
+    let query = post("application/octet-stream", &request(Operation::Query));
+    assert_eq!(exchange_http(&mut connection, &query).unwrap().0, 200);
+    https(&[]).unwrap_err();
+}
+
+/// Two clients of one balancer are two addresses.
+#[test]
+fn behind_a_balancer_each_client_has_its_address() {
+    let limits = short(|limits| {
+        limits.password_failures = 1;
+        limits.max_connections = 8;
+        limits.handshake_timeout = Duration::from_secs(60);
+    });
+    let lab = Lab::start_behind(
+        &["127.0.0.0/8"],
+        "127.0.0.1:0",
+        limits,
+        Box::new(NoOperations),
+    );
+    let to = ("127.0.0.1", lab.port);
+    // One opens many and says nothing: it has half of the places, and not
+    // those of the other.
+    let mut strangers = Vec::new();
+    for number in 0..6 {
+        let mut stranger = TcpStream::connect(to).unwrap();
+        stranger.write_all(&header([203, 0, 113, 7])).unwrap();
+        if number >= 4 {
+            assert!(!matches!(stranger.read(&mut [0]), Ok(1)));
+        }
+        lab.has_connections(strangers.len().min(3) + 1);
+        strangers.push(stranger);
+    }
+    let counts = lab.door.counts();
+    assert_eq!(counts.too_many_handshakes.load(Ordering::Relaxed), 2);
+    one_guesses(&lab, |other| {
+        let client = [203, 0, 113, if other { 9 } else { 8 }];
+        http::connect_after(&header(client), to, &lab.authority, &lab.lab).unwrap()
+    });
+}
+
+/// However its bytes are spread, a header has the time of a handshake.
+#[test]
+fn a_header_that_takes_too_long_is_cut() {
+    let limits = short(|limits| limits.handshake_timeout = Duration::from_millis(300));
+    let lab = Lab::start_behind(
+        &["127.0.0.1"],
+        "127.0.0.1:0",
+        limits,
+        Box::new(NoOperations),
+    );
+    let mut slow = TcpStream::connect(("127.0.0.1", lab.port)).unwrap();
+    let mut long = header([203, 0, 113, 7]);
+    long[14] = 0x0F;
+    long.resize(3000, 0);
+    lab.has_connections(1);
+    let started = Instant::now();
+    for byte in long {
+        if lab.door.connections() == 0 || slow.write_all(&[byte]).is_err() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(started.elapsed() < Duration::from_secs(20));
+    lab.has_connections(0);
+    assert_eq!(lab.door.counts().no_header.load(Ordering::Relaxed), 1);
 }
 
 /// The request the server sends on a connection whose roles were exchanged.
@@ -884,6 +1012,7 @@ fn the_door_of_the_profiles_is_one() {
         key_file: PathBuf::new(),
         client_ca_file: PathBuf::new(),
         https: None,
+        balancers: Vec::new(),
         minimum_tls: TlsVersion::Tls13,
         tls13_suites: suites.iter().map(|suite| (*suite).to_owned()).collect(),
         limits: Limits::default(),

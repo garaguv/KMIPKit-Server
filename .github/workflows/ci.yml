@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: bedb5b5390b539512d8edec03e519bf4257da1a5
+          ref: 3c9f068b7129f6b7ef89f8769a17b157effb05a9
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -285,6 +285,36 @@ jobs:
           sudo journalctl --no-pager --unit kmipkit-server --unit kmipkit-plugin-example | tail -200
           sudo dmesg | tail -20
 
+  # The balancer of docs/nodes.md, with the file and the addresses that are
+  # written there, in front of two nodes.
+  balancer:
+    name: two nodes behind HAProxy
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The network of the guide
+        run: |
+          docker network create --subnet 10.0.0.0/24 --opt com.docker.network.bridge.name=nodes nodes
+          sudo ip address add 10.0.0.11/24 dev nodes
+          sudo ip address add 10.0.0.12/24 dev nodes
+      - name: Start PostgreSQL
+        run: |
+          eval "$(scripts/test-postgres.sh start)"
+          echo "::add-mask::$KMIPKIT_SERVER_TEST_POSTGRES"
+          echo "KMIPKIT_SERVER_TEST_POSTGRES=$KMIPKIT_SERVER_TEST_POSTGRES" >> "$GITHUB_ENV"
+      - name: A client gets to both, and a node that hangs is left
+        env:
+          KMIPKIT_SERVER_TEST_HAPROXY: haproxy:3.4.10@sha256:4eff623ebda98d7e7a456f2e6c416f29cb61db872cb726a2374aa34a03e0b8b6
+        run: |
+          cargo test --locked -p kmipkit-server --test server -- --ignored --exact the_balancer_of_the_guide_is_right
+
   # The guide for authors, docs/plugin-author.md, followed from an empty
   # folder outside the repository: what is written and run is taken from the
   # page, and the plugin passes the checker, in a test and through its
@@ -399,7 +429,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: bedb5b5390b539512d8edec03e519bf4257da1a5
+          ref: 3c9f068b7129f6b7ef89f8769a17b157effb05a9
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -533,7 +563,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: bedb5b5390b539512d8edec03e519bf4257da1a5
+          ref: 3c9f068b7129f6b7ef89f8769a17b157effb05a9
           path: kmipkit
           persist-credentials: false
       - name: The OASIS cases and the battery
@@ -644,7 +674,7 @@ jobs:
   # job skipped (the sign-off outside a pull request) counts as passed.
   passed:
     name: CI passed
-    needs: [checks, old-openssl, conformance, units, author, sign-off, deny, msrv, cosmian, softhsm]
+    needs: [checks, old-openssl, conformance, units, balancer, author, sign-off, deny, msrv, cosmian, softhsm]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

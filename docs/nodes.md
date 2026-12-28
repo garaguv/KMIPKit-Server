@@ -37,7 +37,7 @@ in PostgreSQL.
 | **The same backend**, and what the plugin needs to open it: with the software plugin, the same master key file in each | A node that opens another backend does not find the keys. The server cannot tell |
 | **A connection to PostgreSQL of its own, not through a pooler** in transaction or statement mode, such as PgBouncer | The nodes know of each other by locks that last as long as a connection. Such a pooler gives them to somebody else. The server cannot tell |
 | **Clocks that agree**, with NTP | A date of a key comes when the clock of the node that is asked says. See the warning below |
-| **A balancer of TCP**, which passes the bytes and does not open the TLS | Each node checks the certificate of the client itself |
+| **A [balancer](#the-balancer) of TCP**, which passes the bytes and does not open the TLS | Each node checks the certificate of the client itself |
 | The name of the balancer in the certificate of every node | The clients connect to that name |
 | Room in PostgreSQL: `max_connections` for all of them together | Each node opens its own, up to one for each request at once |
 
@@ -47,8 +47,71 @@ in PostgreSQL.
 > `journal.interval_seconds`. If they are more than 5 seconds apart its log has a
 > `WARN`, and it goes on serving.
 
+## The balancer
+
+Any that does this will do:
+
+| What | Why |
+|---|---|
+| **Passes TCP as it is**, also for the door over HTTPS | The certificate of the client is in the TLS, and has to get to the node |
+| **Keeps the address of the client**, or says it with the PROXY protocol, **version 2** | See [below](#the-address-of-the-client) |
+| Leaves a connection that says nothing open for longer than `limits.idle_timeout_seconds` (60) | Else it cuts clients that the node still attends |
+| Looks now and then whether each node attends, best by a TLS handshake | A node that hangs still opens connections: only the handshake shows it |
+| Sends new connections to any node: a client need not come back to the same one | But for [data in several requests](#what-does-not-work-yet), which a client sends on one connection |
+
+`kmipkit-server health <address>` asks a node whether it attends, without a
+certificate, for a balancer that can run a command.
+
+### An example: HAProxy
+
+The balancer is at 10.0.0.10, and the nodes at 10.0.0.11 and 10.0.0.12. In each node:
+
+```yaml
+listen:
+  address: 10.0.0.11:5696            # 10.0.0.12:5696 in the other
+  proxy_protocol_from: [10.0.0.10]
+```
+
+And in HAProxy:
+
+```haproxy
+global
+    maxconn 1000
+
+defaults
+    mode tcp
+    timeout connect 5s
+    # Longer than limits.idle_timeout_seconds of the nodes.
+    timeout client 75s
+    timeout server 75s
+
+frontend kmip
+    bind :5696
+    default_backend nodes
+
+backend nodes
+    balance leastconn
+    # Each look is a handshake of TLS. "verify none" is of the looks alone:
+    # the clients check the certificate of the node themselves.
+    default-server check check-ssl verify none send-proxy-v2
+    server one 10.0.0.11:5696
+    server two 10.0.0.12:5696
+```
+
+- **The setting of the node and `send-proxy-v2` go together.** With one and not the other,
+  no client gets in. Change both at once, with the nodes stopped.
+- `maxconn` is for all the clients: no more than `limits.max_connections` of all the nodes together.
+- **The balancer is one machine.** If it stops, nobody gets to the nodes. That is of the
+  balancer to solve, and this page does not say how.
+
+It is tried in each change, as it is written here, with HAProxy 3.4.10 in front of two nodes in one
+machine: clients get to both with their own address, and a node that hangs gets no more
+of them until it goes on. **No other balancer was tried.**
+
+### The address of the client
+
 > [!WARNING]
-> **The balancer has to keep the address of the client.** If the nodes see that of
+> **The nodes have to know the address of the client.** If they see that of
 > the balancer, all the clients are one address for them, and one client that fails
 > makes the others wait:
 >
@@ -61,11 +124,9 @@ in PostgreSQL.
 >   takes the places of all. Raise `max_connections`, and lower
 >   `handshake_timeout_seconds`.
 >
-> The PROXY protocol, by which a balancer tells the address, is not supported yet.
-
-`kmipkit-server health <address>` asks a node whether it attends, without a
-certificate, and is what a balancer that can run a command should use. One that
-only opens a connection does not see a node that hangs.
+> Name the balancer in
+> [`listen.proxy_protocol_from`](configuration.md#listenproxy_protocol_from-behind-a-balancer),
+> as in the example, and it says the address of each client.
 
 ## What each thing does with several nodes
 
@@ -140,7 +201,6 @@ you say them to one:
   began.
 - **A TLS session is not resumed in another node.** The client makes a whole
   handshake, which is slower. Nothing fails.
-- There is no guide yet for a given balancer.
 
 ## When a node falls
 
@@ -199,9 +259,11 @@ nobody has measured it.
 Two or three cores, or two whole servers, on one PostgreSQL and one backend, in one machine:
 `server/kmipkit-server-core/tests/nodes.rs` and `journal.rs`,
 `server/kmipkit-server-postgres/tests/postgres.rs`, and
-`two_nodes_are_one_server_and_one_is_enough` in `server/kmipkit-server/tests/server.rs`,
-where one of the two is killed. **What was not tried**: machines apart, a balancer, a
+`two_nodes_are_one_server_and_one_is_enough` and `the_balancer_of_the_guide_is_right` in
+`server/kmipkit-server/tests/server.rs`: in the first one of the two is killed, and in the second one
+hangs behind HAProxy. **What was not tried**: machines apart, another balancer, a
 network that is cut in the middle, and two versions that were released, because there is none yet.
 
 The reasons are in
-[decision 0081](decisions/0081-several-nodes-of-one-server.md).
+[decision 0081](decisions/0081-several-nodes-of-one-server.md), and those of the balancer in
+[decision 0085](decisions/0085-behind-a-balancer.md).
