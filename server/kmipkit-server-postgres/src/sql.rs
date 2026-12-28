@@ -378,12 +378,11 @@ pub(crate) const HOME_ALL_TENANTS: &str = here!("SELECT home, ", " FROM meta");
 
 pub(crate) const HOME_LEFT_ALL_TENANTS: &str = "UPDATE meta SET home = ''";
 
-/// The backend is this one from now on: if no other was, or if `$2`. In one
-/// statement, for the servers that start at once.
-pub(crate) const BACKEND_IS_ALL_TENANTS: &str =
-    "UPDATE meta SET backend = $1 WHERE backend IS NULL OR $2";
+/// The backend the keys are in. Whoever reads it to change it is alone until it
+/// ends: a node that starts meanwhile waits, and reads what was written.
+pub(crate) const BACKEND_ALL_TENANTS: &str = "SELECT backend FROM meta FOR UPDATE";
 
-pub(crate) const BACKEND_ALL_TENANTS: &str = "SELECT backend FROM meta";
+pub(crate) const BACKEND_IS_ALL_TENANTS: &str = "UPDATE meta SET backend = $1";
 
 // What changed, for who listens.
 

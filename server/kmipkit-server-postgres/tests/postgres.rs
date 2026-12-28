@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{ObjectType, State};
 use kmipkit_server_core::store::{
-    Attribute, JournalKind, KeyRef, Object, ObjectId, Search, SearchKey, Store, StoreError,
-    UNIQUE_NAME,
+    Attribute, AuditLine, JournalKind, KeyRef, Object, ObjectId, Search, SearchKey, Store,
+    StoreError, UNIQUE_NAME,
 };
 use kmipkit_server_postgres::testing::{TestCatalogue, client};
 use kmipkit_server_postgres::{PgStore, PostgresConfig};
@@ -913,25 +913,91 @@ fn a_long_transaction_of_another_database_delays_who_listens() {
     }
 }
 
+/// The line that says that another backend was accepted.
+fn accepted(was: &str) -> AuditLine {
+    kmipkit_server_core::core::backend_accepted(was, "south")
+}
+
+fn lines_of_the_configuration(catalogue: &TestCatalogue) -> Vec<String> {
+    let lines = "SELECT outcome FROM audit WHERE operation = 'Configuration' ORDER BY seq";
+    let lines = catalogue.client().query(lines, &[]).unwrap();
+    lines.iter().map(|line| line.get(0)).collect()
+}
+
 /// A catalogue is of the first backend that says which one it is, and of
-/// another only when whoever runs the server accepts it.
+/// another only when whoever runs the server accepts it, which the audit trail
+/// says.
 #[test]
 fn a_catalogue_knows_which_backend_its_keys_are_in() {
     let catalogue = TestCatalogue::new();
     let store = PgStore::open(catalogue.config(), "software").unwrap();
-    assert_eq!(store.in_backend("north", false).unwrap(), None);
-    assert_eq!(store.in_backend("north", false).unwrap(), None);
-    let Err(StoreError::WrongBackend { catalogue: of, now }) = store.in_backend("south", false)
+    assert_eq!(store.backend().unwrap(), None);
+    assert_eq!(store.in_backend("default", "north", None).unwrap(), None);
+    assert_eq!(store.in_backend("default", "north", None).unwrap(), None);
+    let Err(StoreError::WrongBackend { catalogue: of, now }) =
+        store.in_backend("default", "south", None)
     else {
         panic!("another backend was taken");
     };
     assert_eq!((&*of, &*now), ("north", "south"));
     // The refusal changed nothing, and another server sees the same.
+    drop(store);
     let another = PgStore::open(catalogue.config(), "software").unwrap();
-    assert_eq!(another.in_backend("north", false).unwrap(), None);
-    let was = another.in_backend("south", true).unwrap();
-    assert_eq!(was.as_deref(), Some("north"));
-    assert_eq!(another.in_backend("south", true).unwrap(), None);
-    assert!(store.in_backend("north", false).is_err());
-    assert!(store.in_backend("", true).is_err());
+    assert_eq!(another.backend().unwrap().as_deref(), Some("north"));
+    assert_eq!(lines_of_the_configuration(&catalogue), [""; 0]);
+    let was = another.in_backend("default", "south", Some(&accepted));
+    assert_eq!(was.unwrap().as_deref(), Some("north"));
+    let again = another.in_backend("default", "south", Some(&accepted));
+    assert_eq!(again.unwrap(), None);
+    assert_eq!(
+        lines_of_the_configuration(&catalogue),
+        [r#"the keys are in the backend "south" now, and were in "north""#]
+    );
+    assert!(another.in_backend("default", "north", None).is_err());
+    assert!(another.in_backend("default", "", Some(&accepted)).is_err());
+}
+
+/// A node with an old file does not take the catalogue from one that is running.
+/// While it goes the new one waits, and then the other backend is accepted.
+#[test]
+fn another_backend_is_not_accepted_under_a_node_that_runs() {
+    let catalogue = TestCatalogue::new();
+    let open = || PgStore::open(catalogue.config(), "software").unwrap();
+    let running = open();
+    running.in_backend("default", "north", None).unwrap();
+    let other = open();
+    let refused = other.in_backend("default", "south", Some(&accepted));
+    let refused = refused.unwrap_err();
+    assert!(
+        matches!(&refused, StoreError::BackendInUse { nodes: 1, .. }),
+        "{refused}"
+    );
+    let said = refused.to_string();
+    assert!(said.contains("1 other nodes") && said.contains("stop all of them"));
+    // Nothing was changed, and the same backend is no change.
+    assert_eq!(running.backend().unwrap().as_deref(), Some("north"));
+    assert_eq!(lines_of_the_configuration(&catalogue), [""; 0]);
+    other
+        .in_backend("default", "north", Some(&accepted))
+        .unwrap();
+
+    std::thread::scope(|scope| {
+        let accepts = scope.spawn(|| other.in_backend("default", "south", Some(&accepted)));
+        std::thread::sleep(Duration::from_millis(700));
+        drop(running);
+        let was = accepts.join().unwrap().unwrap();
+        assert_eq!(was.as_deref(), Some("north"), "nobody is left");
+    });
+    drop(other);
+
+    // Two that start at once with two backends: never both.
+    let (one, two) = (open(), open());
+    let north = |was: &str| kmipkit_server_core::core::backend_accepted(was, "north");
+    let (moved, stayed) = std::thread::scope(|scope| {
+        let moves = scope.spawn(|| one.in_backend("default", "north", Some(&north)));
+        let stays = scope.spawn(|| two.in_backend("default", "south", None));
+        (moves.join().unwrap(), stays.join().unwrap())
+    });
+    assert!(matches!(moved, Err(StoreError::BackendInUse { .. })));
+    assert_eq!(stayed.unwrap(), None);
 }

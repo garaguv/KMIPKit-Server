@@ -4024,12 +4024,19 @@ fn a_server_does_not_start_with_another_backend() {
     assert!(said.contains(both), "{said}");
     let log = runs(&written("fake south"));
     assert!(log.contains("were in the backend \"fake north\""), "{log}");
+    let line = "SELECT outcome FROM audit WHERE operation = 'Configuration'";
+    let line: String = catalogue.client().query_one(line, &[]).unwrap().get(0);
+    assert!(
+        line.contains("\"fake south\" now, and were in \"fake north\""),
+        "{line}"
+    );
     runs(&configuration);
     drop(plugin);
 
     // One that does not say it is not another.
     let _plugin = place.plugin("fake nobody");
-    runs(&configuration);
+    let log = runs(&configuration);
+    assert!(log.contains("nobody looks whether it is that one"), "{log}");
     let said = does_not_start(&folder, &written("fake south"));
     assert!(said.contains("does not say which one it is"), "{said}");
 }

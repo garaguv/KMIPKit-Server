@@ -18,11 +18,25 @@ use zeroize::Zeroizing;
 use crate::error;
 use crate::signature::{Hash, hash_of};
 
-/// The ways of a backend that undoes OAEP with one hash, for the data and for the
-/// mask, and with no label: those of a setting `oaep_hashes`, by the names KMIP
-/// gives to the hashes. `None` if one is not a hash of these plugins, or if there
-/// is none: that would be a backend that undoes it in every way.
-pub fn of_one_hash<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Vec<Way>> {
+/// The setting `oaep_hashes`: the ways of a backend that undoes OAEP with one
+/// hash, for the data and for the mask, and with no label. None if it is not
+/// written. The error says what is wrong, and does not quote it.
+pub fn setting(written: Option<&serde_json::Value>) -> Result<Vec<Way>, &'static str> {
+    let Some(written) = written else {
+        return Ok(Vec::new());
+    };
+    let names = written.as_array().into_iter().flatten();
+    let names: Option<Vec<&str>> = names.map(|name| name.as_str()).collect();
+    names.and_then(of_one_hash).ok_or(
+        "\"oaep_hashes\" is a list of SHA-1, SHA-224, SHA-256, SHA-384 and SHA-512, with one at \
+         least",
+    )
+}
+
+/// Its hashes, by the names KMIP gives them. `None` if one is not a hash of these
+/// plugins, or if there is none: that would be a backend that undoes OAEP in every
+/// way.
+fn of_one_hash<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Vec<Way>> {
     let known = [
         HashingAlgorithm::Sha1,
         HashingAlgorithm::Sha224,

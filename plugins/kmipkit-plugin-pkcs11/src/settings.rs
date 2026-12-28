@@ -215,19 +215,6 @@ impl Settings {
                 .as_bool()
                 .ok_or_else(|| wrong(format!("{name:?} is not true nor false"))),
         };
-        let oaep = match json.get("oaep_hashes") {
-            None => Vec::new(),
-            Some(value) => {
-                let names = value.as_array().into_iter().flatten();
-                let names: Option<Vec<&str>> = names.map(|name| name.as_str()).collect();
-                names.and_then(oaep::of_one_hash).ok_or_else(|| {
-                    wrong(
-                        "\"oaep_hashes\" is a list of SHA-1, SHA-224, SHA-256, SHA-384 and \
-                         SHA-512, with one at least",
-                    )
-                })?
-            }
-        };
         Ok(Settings {
             library: path("library", required("library")?)?,
             token: required("token")?,
@@ -246,7 +233,7 @@ impl Settings {
             stream_idle: seconds("stream_idle_seconds", 60, 86_400)?,
             restart_after: seconds("restart_after_seconds", 30, 3600)?,
             restart_limit: seconds("restart_limit_seconds", 60, 3600)?,
-            oaep,
+            oaep: oaep::setting(json.get("oaep_hashes")).map_err(wrong)?,
             identity: text("identity")?,
         })
     }

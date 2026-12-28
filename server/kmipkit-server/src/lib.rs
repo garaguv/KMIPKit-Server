@@ -47,11 +47,12 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use kmipkit_plugin::Health;
+use kmipkit_plugin::{Context, Health};
 use kmipkit_plugin_check::{Options, Process, check_with};
-use kmipkit_server_core::core::Core;
+use kmipkit_server_core::core::{Core, backend_accepted};
 use kmipkit_server_core::door::Door;
 use kmipkit_server_core::gate::Gate;
+use kmipkit_server_core::store::AuditLine;
 use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
@@ -318,23 +319,32 @@ fn the_backend(
     identity: Option<String>,
     written: Option<&str>,
 ) -> Result<(), String> {
+    let of_the_catalogue = |error| format!("the catalogue: {error}");
     let Some(identity) = identity else {
-        return match written {
-            None => Ok(()),
-            Some(written) => Err(format!(
+        if let Some(written) = written {
+            return Err(format!(
                 "plugin.backend is {written:?}, and the backend does not say which one it is: \
                  take the setting out"
-            )),
-        };
+            ));
+        }
+        if let Some(kept) = catalogue.backend().map_err(of_the_catalogue)? {
+            log::warn!(
+                "the keys of the catalogue are in the backend {kept:?}, and the plugin does not \
+                 say which one it has: nobody looks whether it is that one"
+            );
+        }
+        return Ok(());
     };
     if let Some(written) = written.filter(|written| *written != identity) {
         return Err(format!(
             "plugin.backend is {written:?}, and the backend is {identity:?}"
         ));
     }
+    let line = |was: &str| backend_accepted(was, &identity);
+    let accepted = written.map(|_| &line as &dyn Fn(&str) -> AuditLine);
     let was = catalogue
-        .in_backend(&identity, written.is_some())
-        .map_err(|error| format!("the catalogue: {error}"))?;
+        .in_backend(Context::DEFAULT_TENANT, &identity, accepted)
+        .map_err(of_the_catalogue)?;
     match was {
         None => log::info!("the backend is {identity:?}"),
         Some(was) => log::warn!(

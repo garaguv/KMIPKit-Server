@@ -87,13 +87,18 @@ backends asked for, each by itself, weighs more than one that one did.
    - The server writes it in the catalogue the first time, and does not start with another.
      The message says both, and how to accept the new one: the setting `plugin.backend`
      with its name. A setting that names it, and not a switch: it accepts one backend and no
-     other, and it can be written before the server starts, in a file that is reviewed.
+     other, and it can be written before the server starts, in a file that is reviewed. It
+     changes nothing while another node runs, because an old file in one node would take the
+     catalogue from the others. The audit trail has a line with the two names.
    - It is among the capabilities because a plugin process that comes back must have the same
      ones, so one that comes back with another backend is refused already.
-   - The PKCS#11 plugin says the serial number of its token or its label, and has a setting
-     for tokens that share a label. The KMIP bridge says the address of the other server,
-     which is all there is to say. The software plugin has its keys in the catalogue.
-   - A plugin that stops saying it, because an older one was installed, is not refused.
+   - The PKCS#11 plugin says the serial number of its token or its label, and the KMIP bridge
+     the address of the other server, which is all there is to say. Both have a setting,
+     `identity`, for tokens that share a label and for a server that has several addresses. The
+     software plugin has its keys in the catalogue. **What a plugin says unless told is in
+     catalogues, and is not to change.**
+   - A plugin that stops saying it, because an older one was installed, is not refused. The log
+     says that nobody looks.
 10. **A `Cursor` has 16 KiB**, and had 4. The place to go on from that one service gives has
    up to 8.
 11. **The identifier of a new key is promised to be a UUID as text**: 36 characters of
@@ -123,8 +128,9 @@ backends asked for, each by itself, weighs more than one that one did.
 ## Decision: the server and the checker
 
 19. **The server refuses to *Encrypt* with the public key of a pair in a way its private
-    key does not undo**, by points 5 and 6. A public key with no *Private Key Link* is of
-    nobody known, and nothing is refused.
+    key does not undo**, by points 5 and 6. If a client brought the two halves apart, what the
+    backend fixed is of the private one, and the server reads it there by the *Private Key Link*
+    of the other. A public key with no such link is of nobody known, and nothing is refused.
 20. **The PKCS#11 plugin and the KMIP bridge have a setting, `oaep_hashes`.** Neither a
     token nor another KMIP server says which hashes it has for *OAEP*.
 21. **The checker uses the key the backend has.** Where there is no symmetric key, a check

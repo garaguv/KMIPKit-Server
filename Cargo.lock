@@ -576,6 +576,7 @@ dependencies = [
  "kmipkit-plugin",
  "openssl",
  "rustix",
+ "serde_json",
  "zeroize",
 ]
 

@@ -766,19 +766,23 @@ plugin:
   backend: the token with the serial number 0077
 ```
 
-The server starts, and the catalogue is of that backend. Then compare the two with
-`kmipkit-server compare` ([`compare.md`](compare.md)). The setting may stay: the server does
-not start if the backend is not the one it says.
+The server starts, and the catalogue is of that backend. The audit trail has a line for it, with
+the two names. Then compare the two with `kmipkit-server compare` ([`compare.md`](compare.md)),
+**and take the setting out**: a node that starts first with an old file would take the catalogue
+back. While it is there the server does not start if the backend is not the one it says.
+
+With [several nodes](nodes.md), stop them all first. A server does not change the backend while
+another node runs: it waits 5 seconds for them to go, and then it does not start.
 
 > [!WARNING]
 > **Do not write it to make the message go away.** With a backend that does not have the keys,
 > none can be used. A *Destroy* answers "success", the object says that its key is destroyed,
-> and the key is still in the first backend, with nobody to destroy it. Stop the other nodes
-> first ([`nodes.md`](nodes.md)): one that runs goes on with the backend it had.
+> and the key is still in the first backend, with nobody to destroy it.
 
 Of the plugins of this project, `kmip` says the address of the other server, and the PKCS#11
 plugin the serial number or the label of the token. `software` says nothing: its keys are in the
-catalogue. If a plugin that said it no longer does, the server goes on, and compares nothing.
+catalogue. If a plugin that said it no longer does, the server goes on and compares nothing, and
+its log has a `WARN`.
 
 ### A backend that erases later
 

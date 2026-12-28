@@ -68,9 +68,12 @@ pub struct Settings {
     /// for the mask and takes no label. Empty, the default: nobody said it, and
     /// the server encrypts in any way.
     pub oaep: Vec<Oaep>,
+    /// Which server the other one is, for this one to know it from another.
+    /// Default: `host` and `port`. For a server that has several addresses.
+    pub identity: Option<String>,
 }
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "host",
     "port",
     "server_name",
@@ -84,6 +87,7 @@ const NAMES: [&str; 13] = [
     "max_streams",
     "stream_idle_seconds",
     "oaep_hashes",
+    "identity",
 ];
 
 pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
@@ -136,19 +140,6 @@ impl Settings {
                 wrong("\"profile\" is not one the library kmipkit has: docs/plugin-kmip.md")
             })
         });
-        let oaep = match json.get("oaep_hashes") {
-            None => Vec::new(),
-            Some(value) => {
-                let names = value.as_array().into_iter().flatten();
-                let names: Option<Vec<&str>> = names.map(|name| name.as_str()).collect();
-                names.and_then(oaep::of_one_hash).ok_or_else(|| {
-                    wrong(
-                        "\"oaep_hashes\" is a list of SHA-1, SHA-224, SHA-256, SHA-384 and \
-                         SHA-512, with one at least",
-                    )
-                })?
-            }
-        };
         Ok(Settings {
             host: required("host")?,
             port: number("port", 5696, 65_535)? as u16,
@@ -164,7 +155,8 @@ impl Settings {
             max_message_bytes: number("max_message_bytes", (1 << 20) - 1024, 16 << 20)?,
             max_streams: number("max_streams", 64, 512)?,
             stream_idle: seconds("stream_idle_seconds", 60, 86_400)?,
-            oaep,
+            oaep: oaep::setting(json.get("oaep_hashes")).map_err(wrong)?,
+            identity: text("identity")?,
         })
     }
 
@@ -230,7 +222,7 @@ mod tests {
                 "port": 1, "server_name": "n", "profile": "utimaco_eskm/8.54.9",
                 "connections": 2, "connect_seconds": 3, "max_message_bytes": 4,
                 "max_streams": 5, "stream_idle_seconds": 6,
-                "oaep_hashes": ["SHA-1", "SHA-256"]}"#,
+                "oaep_hashes": ["SHA-1", "SHA-256"], "identity": "the north"}"#,
         )
         .unwrap();
         assert_eq!(all.profile.unwrap().name(), "utimaco_eskm");
@@ -240,6 +232,7 @@ mod tests {
         assert_eq!(all.max_message_bytes, 4);
         assert_eq!(all.stream_idle, Duration::from_secs(6));
         assert_eq!(all.oaep.len(), 2);
+        assert_eq!(all.identity.as_deref(), Some("the north"));
         assert!(Settings::from_json(ONE).unwrap().oaep.is_empty());
     }
 

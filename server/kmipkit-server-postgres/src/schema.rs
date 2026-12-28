@@ -72,9 +72,9 @@ const OLDEST_SERVER: i32 = 18;
 /// ASCII.
 const LOCK: i64 = 0x004b_4d49_504b_6974;
 
-/// How long a server that is to change the schema waits for the nodes that are
-/// alive to go: one that was just stopped is alive a moment more.
-const LEAVING: Duration = Duration::from_secs(5);
+/// How long a server that is to change the schema, or the backend, waits for the
+/// nodes that are alive to go: one that was just stopped is alive a moment more.
+pub(crate) const LEAVING: Duration = Duration::from_secs(5);
 
 /// Checks the server, brings the schema up to date and checks the plugin.
 /// On a connection that has the schema of the catalogue as its search

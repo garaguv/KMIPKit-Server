@@ -865,6 +865,16 @@ pub enum StoreError {
         /// The one the plugin has now.
         now: String,
     },
+    /// Another backend was accepted, and other nodes that are running use the
+    /// one the keys are in. Nothing was changed.
+    BackendInUse {
+        /// The backend the keys are in.
+        catalogue: String,
+        /// The one that was accepted.
+        now: String,
+        /// How many other nodes there are.
+        nodes: u64,
+    },
     /// The catalogue was changed by a newer version of the server.
     NewerSchema {
         /// The last schema change the catalogue has.
@@ -912,6 +922,18 @@ impl fmt::Display for StoreError {
                  they would all look lost. Correct the settings of the plugin. If the keys are \
                  there too, because they were moved or the backend has another name, write it in \
                  plugin.backend (docs/configuration.md)"
+            ),
+            StoreError::BackendInUse {
+                catalogue,
+                now,
+                nodes,
+            } => write!(
+                f,
+                "its keys are in the backend {catalogue:?}, plugin.backend says that they are in \
+                 {now:?}, and {nodes} other nodes that are running use the first. Nothing was \
+                 changed. If the keys were moved, stop all of them, start this one, and then \
+                 start the others with the same backend. If not, take plugin.backend out of this \
+                 file and correct the settings of the plugin (docs/nodes.md)"
             ),
             StoreError::NewerSchema { catalogue, program } => write!(
                 f,

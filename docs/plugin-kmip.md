@@ -127,14 +127,20 @@ an error, and so is a value out of its range.
 | `max_streams` | 64 | 1 to 512 | How many long data may be half way at the same time, of all the clients. Keep it above `streams.max_per_client` of the server (16 unless told), or one client can take them all. The other server has a limit of its own, and this server is one client there |
 | `stream_idle_seconds` | 60 | 1 to 86400 | How long a long data waits for its next piece before the bridge forgets it |
 | `oaep_hashes` | none: the other server does not say, and the server encrypts in any way | a list of `SHA-1`, `SHA-224`, `SHA-256`, `SHA-384` and `SHA-512` | The hashes with which the other server undoes RSA-*OAEP*, if it has **the same one for the data and for the mask, and no label**. The server then refuses to encrypt with the public key of a pair in another way. Without it, what it encrypts so is lost |
+| `identity` | `host`:`port` | a text | Which server the other one is, for this one to refuse to start with another ([`plugin.backend`](configuration.md#the-backend-of-a-catalogue)). **The same in every node** |
 
 A file is taken from the folder of the configuration unless it starts at the
 root.
 
-**The catalogue is of the server at `host` and `port`.** KMIP gives a server no name that all
-its nodes share. If the same server comes to have another address, write the new one in
-[`plugin.backend`](configuration.md#the-backend-of-a-catalogue) too. Another server at the same
-address is not noticed.
+**The catalogue is of the server at `host` and `port`**, or of the one that `identity` names.
+KMIP gives a server no name that all its nodes share, so this one takes its address, and another
+server at the same address is not noticed.
+
+**If you have [several nodes](nodes.md), write the same `identity` in every one**, a name of
+yours for the other server. Without it, two nodes that reach it by two addresses are taken for
+two backends, and the second does not start. A server that has run already has the address in its
+catalogue: to give it a name later, write that name in
+[`plugin.backend`](configuration.md#the-backend-of-a-catalogue) too, once.
 
 ```yaml
 plugin:

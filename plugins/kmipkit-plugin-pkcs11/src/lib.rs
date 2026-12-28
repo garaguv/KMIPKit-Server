@@ -127,6 +127,8 @@ impl Plugin for Pkcs11Plugin {
         capabilities.supports = able.supports(settings.import);
         capabilities.loaded = vec![loaded];
         capabilities.oaep.clone_from(&settings.oaep);
+        // **The two texts are not to change**: catalogues have them, and with
+        // others their servers do not start.
         capabilities.identity = settings.identity.or_else(|| {
             Some(match settings.known_by {
                 KnownBy::Serial => {

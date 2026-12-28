@@ -942,6 +942,13 @@ released yet.
 - **Contract 0.4** (decision 0090): what a plugin for a service that keeps keys for others
   needs. A plugin process of 0.3, 0.2 or 0.1, and a library in C built with their headers,
   work as they were.
+
+  > [!WARNING]
+  > **The schema of the catalogue changes twice (13 and 14), and there is no way back but a
+  > copy**: an earlier version does not open it afterwards. Make a copy, stop every node, start
+  > one with this version, and then the others
+  > ([`docs/nodes.md`](docs/nodes.md#updating-the-nodes)).
+
   - **What was encrypted near the largest message of the backend can be decrypted.** The IV
     and the tag counted in `max_message_bytes`, so what a client encrypted within 28 bytes
     of the limit was refused when it came back. Now the data and the additional data count,
@@ -949,13 +956,17 @@ released yet.
     is *Server Limit Exceeded*, and was *General Failure*.
   - The KMIP bridge takes 1 KiB less by default in `max_message_bytes`. With 1 MiB, and
     another server that limits its message to that, what a client encrypted just under it
-    was refused when it came back.
+    was refused when it came back. To read data that was encrypted at the old limit, with a
+    server that takes larger messages, write `max_message_bytes: 1048576`.
   - **The server does not start with another backend than the one its keys are in**, if the
     plugin says which it has (schema change 13). In another, every key looks lost, and a
     *Destroy* seems done while the key stays in the first one. The PKCS#11 plugin says the
-    serial number of its token, or its label, and has a new setting, `identity`; the KMIP
-    bridge says the address of the other server. To accept another on purpose there is a new
-    setting, [`plugin.backend`](docs/configuration.md#the-backend-of-a-catalogue).
+    serial number of its token, or its label, and the KMIP bridge the address of the other
+    server. Both have a new setting, `identity`, to give it a name. **With several nodes and the
+    bridge, write the same one in all of them** if they reach the other server by different
+    addresses. To accept another backend on purpose there is a new setting,
+    [`plugin.backend`](docs/configuration.md#the-backend-of-a-catalogue): not while another node
+    runs, and with a line in the audit trail.
   - **The server refuses to encrypt with the public key of a pair in a way that its backend
     does not decrypt**, if the plugin says which it has. The PKCS#11 plugin and the KMIP
     bridge have a new setting for it, `oaep_hashes`: **write it if your token or the other
@@ -982,4 +993,7 @@ released yet.
   (schema change 14). It could be adopted from a backend that has keys with no name. If the
   first try to destroy it failed, the journal looked for it by its label, found nothing, and
   wrote that it was destroyed, with the key still in the backend. Now the row has its
-  reference.
+  reference. **If an *Import* replaced an adopted key before this version, run
+  `kmipkit-server compare` once after the update**: a key that was left is `unknown` there.
+- The line of the audit trail for a key that was replaced or undone says when the backend erases
+  it, if it does it later, as that of a *Destroy* did.

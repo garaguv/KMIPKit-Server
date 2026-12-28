@@ -120,8 +120,11 @@ impl Plugin for BridgePlugin {
         capabilities.keeps = vec![Tag::State];
         capabilities.supports = able.supports();
         capabilities.oaep.clone_from(&settings.oaep);
-        // KMIP has no name of a server that all its nodes share.
-        capabilities.identity = Some(format!("{}:{}", settings.host, settings.port));
+        // KMIP has no name of a server that all its nodes share. **The text is not
+        // to change**: catalogues have it, and with another their servers do not
+        // start.
+        let address = || format!("{}:{}", settings.host, settings.port);
+        capabilities.identity = Some(settings.identity.clone().unwrap_or_else(address));
         Ok(checked(Box::new(Bridge {
             pool,
             newer,
