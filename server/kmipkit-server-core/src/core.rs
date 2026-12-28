@@ -24,7 +24,7 @@ use crate::door::console::Line;
 use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, TicketKeeper, Way, Who};
 use crate::gate::Gate;
 use crate::store::{
-    AuditLine, Change, Changes, ObjectId, Store, StoreError, Transaction, WatchedStore,
+    AuditLine, Changes, ObjectId, Store, StoreError, Told, Transaction, WatchedStore,
 };
 use kmipkit_plugin::RequestId;
 
@@ -335,7 +335,7 @@ impl Core {
             false => Health::Ok,
         };
         let core = Core {
-            store: WatchedStore::new(store),
+            store: WatchedStore::new(store, TENANT, tell::describe),
             gate,
             settings,
             operations,
@@ -398,6 +398,9 @@ impl Core {
                         log::warn!("nobody knows whether the catalogue was restored: {error}");
                     }
                     apart = self.look_at_the_clock(apart);
+                    if let Err(error) = self.store.forget_the_old() {
+                        log::warn!("the changes nobody needs were not forgotten: {error}");
+                    }
                     self.wait_for_the_next(stop);
                 }
             });
@@ -842,20 +845,23 @@ impl Operations for Core {
     }
 
     fn listen(&self) -> Receiver<Changes> {
-        self.store.listen()
+        self.store.listen().unwrap_or_else(|error| {
+            log::error!("nobody can listen: the changes cannot be read: {error}");
+            // One that ended already: the client has to come back.
+            std::sync::mpsc::channel().1
+        })
     }
 
-    fn tell(
-        &self,
-        call: &mut Call<'_>,
-        changes: &[Change],
-        change: &Change,
-    ) -> Result<Option<Vec<Ttlv>>, Refusal> {
+    fn hear(&self) {
+        self.store.hear();
+    }
+
+    fn tell(&self, call: &mut Call<'_>, told: &Told) -> Result<Option<Vec<Ttlv>>, Refusal> {
         // As what a client asks for: nothing is performed then.
         if self.audit_is_stuck() || self.held().is_some() {
             return Err(catalogue_refusal("nothing is performed now"));
         }
-        self.told(call, changes, change)
+        self.told(call, told)
     }
 
     fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {

@@ -21,7 +21,7 @@ use super::*;
 /// As in `tests/journal.rs`: the writes of the result of a creation, and of
 /// the result of a destruction.
 const RESULT: std::ops::RangeInclusive<u64> = 4..=7;
-const DESTROYED: std::ops::RangeInclusive<u64> = 5..=8;
+const DESTROYED: std::ops::RangeInclusive<u64> = 5..=9;
 
 const V: Version = Version::V2_1;
 
@@ -456,7 +456,7 @@ pub fn an_import_that_is_cut_leaves_what_there_was_or_the_new_object(lab: &Lab) 
     for replaces in [false, true] {
         // Each write of the catalogue in turn, the commits too, and some
         // more than there are.
-        let writes = 1..=12_u64;
+        let writes = 1..=15_u64;
         let done = writes.map(|write| tried(replaces, Box::new(move || lab.store.fail_at(write))));
         let done: Vec<bool> = done.collect();
         let first = done.iter().position(|done| *done).unwrap();

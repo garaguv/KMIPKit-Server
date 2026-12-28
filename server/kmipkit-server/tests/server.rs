@@ -1049,18 +1049,23 @@ fn listens(client: ClientBuilder, version: Version) -> Receiver<Heard> {
     heard
 }
 
+/// With time for the transactions of the other tests: to make or drop a
+/// database is one, and delays who listens (`docs/nodes.md`).
 fn next(heard: &Receiver<Heard>) -> Heard {
-    heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    heard.recv_timeout(Duration::from_secs(90)).unwrap()
 }
 
-fn notified(heard: &Receiver<Heard>) -> (Identifier, Vec<Attribute>, Vec<AttributeReference>) {
-    match next(heard) {
-        Heard::Notify(told) => (
-            told.unique_identifier,
-            told.attributes.unwrap_or_default(),
-            told.deleted_attributes,
-        ),
-        other => panic!("{other:?}"),
+/// What it is told of this object. What it was told before, of others, may be
+/// of just before it listened.
+fn notified(heard: &Receiver<Heard>, id: &Identifier) -> (Vec<Attribute>, Vec<AttributeReference>) {
+    loop {
+        match next(heard) {
+            Heard::Notify(told) if told.unique_identifier == *id => {
+                return (told.attributes.unwrap_or_default(), told.deleted_attributes);
+            }
+            Heard::Listens => unreachable!(),
+            _ => {}
+        }
     }
 }
 
@@ -1098,8 +1103,8 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
         // Of a new key there is nothing to tell: its client has the answer.
         let old = create(&mut client);
         client.activate(old.clone()).send().unwrap();
-        let (id, told, gone) = notified(&heard);
-        assert_eq!((&id, gone.len()), (&old, 0));
+        let (told, gone) = notified(&heard, &old);
+        assert_eq!(gone, []);
         assert!(told.contains(&Attribute::State(State::Active.into())));
         let tags: Vec<_> = told.iter().filter_map(|one| one.tag().known()).collect();
         assert!(tags.contains(&Tag::LastChangeDate), "{tags:?}");
@@ -1111,12 +1116,12 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
             .add_attribute(old.clone(), comment.clone())
             .send()
             .unwrap();
-        assert!(notified(&heard).1.contains(&comment));
+        assert!(notified(&heard, &old).0.contains(&comment));
         client
             .delete_attribute(old.clone(), Tag::Comment)
             .send()
             .unwrap();
-        let (_, told, gone) = notified(&heard);
+        let (told, gone) = notified(&heard, &old);
         assert_eq!(gone, [AttributeReference::from(Tag::Comment)]);
         assert_eq!(told.len(), 1, "{told:?}");
 
@@ -1143,9 +1148,9 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
         let mut client = of_app().version(version).connect().unwrap();
         let its = create(&mut client);
         client.activate(its.clone()).send().unwrap();
-        assert_eq!(notified(&heard_by_app).0, its);
+        notified(&heard_by_app, &its);
         client.re_key(its.clone()).send().unwrap();
-        assert_eq!(notified(&heard_by_app).0, its);
+        notified(&heard_by_app, &its);
         assert!(heard_by_app.try_recv().is_err());
         assert!(heard.try_recv().is_err());
     }
@@ -1162,6 +1167,47 @@ fn a_client_that_listens_is_told_what_changes_in_its_objects() {
     let puts = of("Put");
     assert!(puts.len() >= 3, "{sent}");
     assert!(puts.iter().all(|line| line.contains(r#""client":"lab""#)));
+}
+
+/// Two nodes, and a client that listens to one: what is changed through the
+/// other is told the same, a key that replaces another too.
+#[test]
+fn a_client_that_listens_to_a_node_is_told_what_another_changes() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue);
+    let (one, said_by_one, mut log_of_one, port) = folder.start(&configuration);
+    let (two, said_by_two, mut log_of_two, other) = folder.start(&configuration);
+    for version in Version::ALL {
+        let heard = listens(builder(&folder, port), version);
+        let mut client = builder(&folder, other).version(version).connect().unwrap();
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.usage(CryptographicUsageMask::ENCRYPT).send().unwrap();
+        let old = key.unique_identifier;
+        client.activate(old.clone()).send().unwrap();
+        let (told, _) = notified(&heard, &old);
+        assert!(told.contains(&Attribute::State(State::Active.into())));
+        let new = client.re_key(old.clone()).send().unwrap().unique_identifier;
+        let put = loop {
+            match next(&heard) {
+                Heard::Put(put) => break put,
+                Heard::Notify(told) => {
+                    // Named as its version does.
+                    let names = told.attributes.unwrap_or_default();
+                    let link = match version {
+                        Version::V3_0 => Tag::ReplacementObjectLink,
+                        _ => Tag::Link,
+                    };
+                    assert!(names.iter().any(|one| one.tag() == link), "{names:?}");
+                }
+                Heard::Listens => unreachable!(),
+            }
+        };
+        assert_eq!(put.unique_identifier, new);
+        assert_eq!(put.replaced_unique_identifier, Some(old));
+        assert_eq!(put.object, client.get(new).send().unwrap().object);
+    }
+    stop(one, said_by_one, &mut log_of_one);
+    stop(two, said_by_two, &mut log_of_two);
 }
 
 /// What it is told before the *Notify* of this object.

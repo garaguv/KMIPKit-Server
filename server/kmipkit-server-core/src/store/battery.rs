@@ -7,6 +7,7 @@
 //! test of each, and gives each a catalogue of its own.
 
 use std::sync::Barrier;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
@@ -16,7 +17,7 @@ use super::chain::{AuditKey, START, verify};
 use super::{
     Attribute, AuditLine, Change, Condition, FailingStore, JournalEnd, JournalKind, KeptTicket,
     KeyClass, KeyRef, Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store,
-    StoreError, Stored, Transaction, UNIQUE_NAME, Waiting, WatchedStore,
+    StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting, WatchedStore, watched::Changes,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -2172,44 +2173,115 @@ pub fn a_catalogue_that_stayed_in_its_place_was_not_restored(open: &Opener<'_>) 
     assert_eq!(due.len(), 1);
 }
 
-/// What a [`WatchedStore`] tells: every change that is saved after somebody
-/// listens, those of a transaction that had begun before among them.
-pub fn a_listener_hears_what_is_saved_from_then_on(opener: &Opener<'_>) {
-    let store = WatchedStore::new(open(opener));
-    let old = key("heard");
-    let mut held = store.begin().expect("begin");
-    held.insert_object(TENANT, &old).expect("insert");
-    let first = store.listen();
-    held.commit().expect("commit");
-    let made = Change {
-        before: None,
-        after: old.clone(),
-    };
-    assert_eq!(first.try_recv().expect("it is told")[..], [made]);
+/// Tells each object that was replaced, with nothing of what changed.
+fn replaced_ones(changes: &[Change]) -> Vec<Told> {
+    let changes = changes.iter().filter(|change| change.before.is_some());
+    let told = changes.map(|change| Told {
+        object: change.after.id.clone(),
+        owner: change.after.owner.clone(),
+        changed: vec!["State".to_owned()],
+        gone: vec!["Name".to_owned(), "x:y".to_owned()],
+        replaced: Some(ObjectId("another".to_owned())),
+    });
+    told.collect()
+}
 
-    // What it was is known too, though it was read before.
-    let mut held = store.begin().expect("begin");
-    let stored = held.object(TENANT, &old.id).expect("read").expect("there");
-    let second = store.listen();
-    let mut new = old.clone();
-    new.state = Enumerated::Known(State::Active);
-    held.replace_object(TENANT, stored.version, &new)
-        .expect("replace");
-    held.commit().expect("commit");
-    let changed = Change {
-        before: Some(old),
-        after: new,
+/// Who listens to a server hears what is saved in any, once, in the order it
+/// was, and what began before and is saved late too. What is not saved is not
+/// told.
+pub fn a_listener_hears_what_is_saved_from_then_on(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    let [here, there] = servers.map(|store| WatchedStore::new(store, TENANT, replaced_ones));
+    let ids = ["heard", "late", "second"];
+    for id in ids {
+        change(&here, |t| t.insert_object(TENANT, &key(id))).expect("insert");
+    }
+    let replace = |t: &mut dyn Transaction, id: &str| {
+        let stored = t.object(TENANT, &key(id).id)?.expect("there");
+        t.replace_object(TENANT, stored.version, &stored.object)
     };
+    let after = |place| there.changes(TENANT, place, 1000).expect("the changes");
+    let until_told = |count: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while after((0, 0)).told.len() < count {
+            assert!(Instant::now() < until, "a transaction goes on");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    change(&there, |t| replace(t, "heard")).expect("saved before anybody listens");
+    until_told(1);
+    let mut late = there.begin().expect("begin");
+    replace(&mut *late, "late").expect("replace");
+    let first = here.listen().expect("listen");
+    // As many as are waited for, or none in a second. Any transaction of the
+    // whole PostgreSQL, those of another test too, may delay them.
+    let heard = |told: &Receiver<Changes>, count: usize| -> Vec<String> {
+        let mut all = Vec::new();
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(1050));
+            here.hear();
+            all.extend(told.try_iter().flat_map(|one| one.to_vec()));
+            if all.len() >= count {
+                break;
+            }
+        }
+        let all = all.into_iter().map(|told| {
+            let change = Change {
+                before: Some(key(&told.object.0)),
+                after: key(&told.object.0),
+            };
+            assert_eq!(told, replaced_ones(&[change])[0]);
+            told.object.0
+        });
+        all.collect()
+    };
+    assert_eq!(heard(&first, 0), [""; 0]);
+
+    late.commit().expect("commit");
+    change(&there, |t| replace(t, "second")).expect("saved");
+    let mut dropped = there.begin().expect("begin");
+    replace(&mut *dropped, "heard").expect("replace");
+    drop(dropped);
+    assert_eq!(heard(&first, 2), ["late", "second"]);
+    assert_eq!(heard(&first, 0), [""; 0]);
+
+    // More than what is read at once, for two that listen.
+    let second = here.listen().expect("listen");
+    for _ in 0..250 {
+        change(&there, |t| replace(t, "heard")).expect("saved");
+    }
     for told in [&first, &second] {
-        let told = told.try_recv().expect("it is told");
-        assert_eq!(told.as_slice(), std::slice::from_ref(&changed));
+        assert_eq!(heard(told, 250), ["heard"; 250]);
     }
 
-    // What is not saved is not told.
-    let mut dropped = store.begin().expect("begin");
-    dropped
-        .insert_object(TENANT, &key("dropped"))
-        .expect("insert");
-    drop(dropped);
-    assert!(first.try_recv().is_err());
+    // What changed here is read at once: whoever listens is woken.
+    change(&here, |t| replace(t, "second")).expect("saved");
+    let woken = first
+        .recv_timeout(Duration::from_millis(900))
+        .expect("woken");
+    assert!(woken.is_empty());
+    assert_eq!(heard(&first, 1), ["second"]);
+
+    // An object that is not there any more is not told, nor what is forgotten.
+    change(&there, |t| replace(t, "late")).expect("saved");
+    change(&there, |t| {
+        let stored = t.object(TENANT, &key("late").id)?.expect("there");
+        t.delete_object(TENANT, stored.version, &key("late").id)
+    })
+    .expect("deleted");
+    assert_eq!(heard(&first, 0), [""; 0]);
+    let all = after((0, 0));
+    assert!(all.told.len() > 250 && !all.more);
+    change(&there, |t| replace(t, "second")).expect("saved");
+    there.forget_the_old().expect("noted");
+    assert!(
+        after((0, 0)).told.len() > 250,
+        "nobody had the time to read them"
+    );
+    let long_ago = all.at - Duration::from_secs(601);
+    *there.old.lock().expect("the place") = Some((long_ago, all.until));
+    there.forget_the_old().expect("forgotten");
+    until_told(1);
+    assert_eq!(after((0, 0)).told.len(), 1);
+    assert_eq!(after(all.until).told, after((0, 0)).told);
 }

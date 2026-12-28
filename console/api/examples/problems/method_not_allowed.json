@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Method Not Allowed",
+  "status": 405,
+  "code": "method_not_allowed",
+  "detail": "this is not asked for by this method"
+}

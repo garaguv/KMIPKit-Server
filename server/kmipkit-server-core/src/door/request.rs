@@ -44,7 +44,7 @@ use super::turned::{Of, Turned};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
 use crate::core::attributes::unknown_generator;
 use crate::counts::{Done, SUCCESS};
-use crate::store::{Change, Changes, Object};
+use crate::store::{Changes, Object, Told};
 
 /// The operations the door answers itself.
 pub const OPERATIONS: [Operation; 9] = [
@@ -92,24 +92,24 @@ pub trait Operations: Send + Sync {
         &[]
     }
 
-    /// What changes in the catalogue from now on, for a client that listens
-    /// (decision 0069).
+    /// What changes in the catalogue from now on, in any node, for a client
+    /// that listens (decisions 0069 and 0084). It ends if the client may have
+    /// missed something.
     fn listen(&self) -> Receiver<Changes> {
         channel().1
     }
 
+    /// Looks for what changed. Whoever listens calls it each second, and when
+    /// it is sent nothing: what there is comes by what
+    /// [`listen`](Operations::listen) gave.
+    fn hear(&self) {}
+
     /// The payload of the request the server sends a client that listens
-    /// about `change`, one of the `changes` of a transaction, with its line
-    /// of the audit trail; `None` if there is nothing to tell it. The item
+    /// about what changed, with its line of the audit trail; `None` if there is nothing to tell it. The item
     /// of `call` is that request, *Notify* or *Put*, with the payload of a
     /// *Get* of the object.
-    fn tell(
-        &self,
-        call: &mut Call<'_>,
-        changes: &[Change],
-        change: &Change,
-    ) -> Result<Option<Vec<Ttlv>>, Refusal> {
-        let _ = (call, changes, change);
+    fn tell(&self, call: &mut Call<'_>, told: &Told) -> Result<Option<Vec<Ttlv>>, Refusal> {
+        let _ = (call, told);
         Ok(None)
     }
 
@@ -236,13 +236,12 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         (**self).listen()
     }
 
-    fn tell(
-        &self,
-        call: &mut Call<'_>,
-        changes: &[Change],
-        change: &Change,
-    ) -> Result<Option<Vec<Ttlv>>, Refusal> {
-        (**self).tell(call, changes, change)
+    fn hear(&self) {
+        (**self).hear();
+    }
+
+    fn tell(&self, call: &mut Call<'_>, told: &Told) -> Result<Option<Vec<Ttlv>>, Refusal> {
+        (**self).tell(call, told)
     }
 
     fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {

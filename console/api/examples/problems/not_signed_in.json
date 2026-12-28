@@ -3,7 +3,7 @@
   "title": "Unauthorized",
   "status": 401,
   "code": "not_signed_in",
-  "detail": "nobody has signed in, or the session ended",
+  "detail": "sign in first",
   "product": {
     "name": "KMIPKit-Server"
   }

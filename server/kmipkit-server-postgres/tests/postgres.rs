@@ -3,7 +3,7 @@
 
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{ObjectType, State};
@@ -63,6 +63,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
         "attributes",
         "audit",
         "audit_chain",
+        "changes",
         "counters",
         "journal",
         "meta",
@@ -102,6 +103,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (9, "0009_counters"),
             (10, "0010_audit_door"),
             (11, "0011_tickets"),
+            (12, "0012_changes"),
         ]
     );
 
@@ -210,7 +212,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  ALTER TABLE journal DROP COLUMN key_label; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
-                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; DROP TABLE tickets; \
+                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
                  DELETE FROM schema_migrations WHERE version > 1; \
                  INSERT INTO audit (tenant, request, operation, object_id, outcome) \
                  SELECT 'default', decode(repeat('0a', 16), 'hex'), done.* FROM (VALUES \
@@ -225,7 +227,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 11);
+    assert_eq!(changes, 12);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -270,15 +272,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (12, '0012_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (13, '0013_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 12,
-            program: 11
+            catalogue: 13,
+            program: 12
         }
     );
     // And it was not touched.
@@ -286,7 +288,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 12);
+    assert_eq!(changes, 13);
 }
 
 #[test]
@@ -526,8 +528,8 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
 
 /// The last schema change is not there, as in the catalogue of the version
 /// before this one.
-const THE_VERSION_BEFORE: &str = "DROP TABLE tickets; \
-                                  DELETE FROM schema_migrations WHERE version = 11";
+const THE_VERSION_BEFORE: &str = "DROP TABLE changes; \
+                                  DELETE FROM schema_migrations WHERE version = 12";
 
 fn changes(catalogue: &TestCatalogue) -> i64 {
     let count = "SELECT count(*) FROM schema_migrations";
@@ -554,7 +556,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
     assert_eq!(alive, StoreError::NodesAlive(2));
     let said = alive.to_string();
     assert!(said.contains("2 other nodes") && said.contains("Stop all of them"));
-    assert_eq!(changes(&catalogue), 10);
+    assert_eq!(changes(&catalogue), 11);
     drop(_two);
 
     // The last of them is stopping when the new one starts.
@@ -566,7 +568,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 11);
+    assert_eq!(changes(&catalogue), 12);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
@@ -599,14 +601,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (12, '0012_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (13, '0013_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 12,
-        program: 11,
+        catalogue: 13,
+        program: 12,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));
@@ -875,4 +877,36 @@ fn a_restore_that_is_cut_leaves_nothing_or_what_does_not_open() {
     let mut transaction = store.begin().expect("a transaction");
     let found = transaction.object("default", &object.id).expect("read");
     assert_eq!(found.expect("it is there").object, object);
+}
+
+/// The number of a transaction is of the whole PostgreSQL: one that goes on in
+/// another database of it delays what a listener is told, and loses nothing.
+#[test]
+fn a_long_transaction_of_another_database_delays_who_listens() {
+    let catalogue = TestCatalogue::new();
+    let store = catalogue.open("software").expect("the catalogue");
+    let place = || {
+        store
+            .changes("default", (0, 0), 0)
+            .expect("the place")
+            .until
+    };
+    let mut config = catalogue.config().clone();
+    assert_ne!(config.database, "postgres");
+    config.database = "postgres".to_owned();
+    let mut elsewhere = client(&config).expect("another database");
+    let mut long = elsewhere.transaction().expect("begin");
+    let number = long.query_one("SELECT pg_current_xact_id()::text", &[]);
+    let number: String = number.expect("a number").get(0);
+    let number: u64 = number.parse().expect("a number");
+    // Others go on meanwhile.
+    drop(catalogue.open("software").expect("again"));
+    assert!(place().0 <= number);
+    long.rollback().expect("over");
+    // Once those of the other tests that began before it end too.
+    let until = Instant::now() + Duration::from_secs(60);
+    while place().0 <= number {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

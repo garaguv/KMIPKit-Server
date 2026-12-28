@@ -373,8 +373,8 @@ fn what_changes_meanwhile_is_no_difference() {
 #[test]
 fn a_note_that_is_cut_is_whole_or_not_there_and_is_made_later() {
     for lost in [false, true] {
-        for write in 1..=3 {
-            if lost && write < 3 {
+        for write in 1..=4 {
+            if lost && write < 4 {
                 continue;
             }
             let lab = at_once();

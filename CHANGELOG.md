@@ -782,8 +782,11 @@ released yet.
   one configuration, one PostgreSQL and one backend, so that one can stop and the
   clients go on. [`docs/nodes.md`](docs/nodes.md) says what it needs, what each thing
   does with several nodes, how to update them and **what does not work yet**: data in
-  several requests goes on only in its node, and a client that listens hears of one.
+  several requests goes on only in its node.
   With one node nothing has to change, and no setting is new.
+  - A client that listens to a node is told what is changed through any, about a second
+    later (decision 0084). It is told too what the server finishes after a failure, and
+    what a batch undoes.
   - What a node left half done when it fell is ended by another, once.
   - Creations at once through two nodes are no longer refused on a small catalogue.
   - A key that is used through several nodes at once is counted without any use being

@@ -56,7 +56,7 @@ record supersedes the old one and both stay.
 | [0066](0066-fuzzing-and-a-cut-at-every-step.md) | Fuzzing, and a cut at every step | Accepted |
 | [0067](0067-the-keys-a-backend-had.md) | The keys a backend had | Accepted |
 | [0068](0068-a-catalogue-that-was-restored.md) | A catalogue that was restored | Accepted |
-| [0069](0069-the-baseline-server.md) | What the Baseline Server still asked for | Accepted |
+| [0069](0069-the-baseline-server.md) | What the Baseline Server still asked for | Accepted; how the changes reach who listens (points 7 and 8), replaced by 0084 |
 | [0070](0070-users-made-by-kmip.md) | Users made by KMIP | Accepted |
 | [0072](0072-the-metrics.md) | The metrics | Accepted |
 | [0073](0073-how-far-the-server-goes-with-a-plugin.md) | How far the server goes with a plugin | Accepted |
@@ -68,6 +68,7 @@ record supersedes the old one and both stay.
 | [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
 | [0083](0083-the-tickets-of-login-in-the-catalogue.md) | The tickets of Login in the catalogue | Accepted |
+| [0084](0084-the-listeners-of-several-nodes.md) | The listeners of several nodes | Accepted |
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
 | [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
 | [0088](0088-tokens-that-do-less-or-choose-more.md) | Tokens that do less than PKCS#11 has, or choose more | Accepted |
