@@ -25,7 +25,10 @@ export interface Names {
   capability: Readonly<Record<string, string>>;
   /** By the `code` of a problem, and the three of the console: `timeout`, `unexpected_answer`, `unreachable`. */
   error: Readonly<Record<string, string>>;
-  /** What a metric counts, by its `name`. */
+  /**
+   * What a metric counts, by its `name`; and what each value of a label of it means, if it does not say it itself:
+   * `kmipkit_connections_refused_total{reason=tls}`.
+   */
   metric: Readonly<Record<string, string>>;
   /** How a node is. The contract gives it in two fields of the status: README.md says which name each has. */
   node: Readonly<Record<string, string>>;

@@ -916,6 +916,13 @@ released yet.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- Four screens of the web console say how the server is, with what the contract gives. They were tried with its
+  examples, and not with a server.
+  - The overview: whether it can serve and, if something is wrong, why and in which screen it is mended.
+  - The backend: the plugin, what it can do and what each thing means, its calls, and the profiles of KMIP.
+  - The nodes that PostgreSQL sees, and which one is this.
+  - The metrics: the numbers that [`docs/metrics.md`](docs/metrics.md#alarms-worth-having) has an alarm for, with it,
+    and a line of each number while the screen is open. Nothing else keeps them.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
