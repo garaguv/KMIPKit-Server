@@ -32,6 +32,7 @@ export { Filters } from "./Filters/Filters";
 export { FingerprintInput } from "./FingerprintInput/FingerprintInput";
 export type { Finding } from "./Form/findings";
 export { Form } from "./Form/Form";
+export { GoTo } from "./GoTo/GoTo";
 export { Grid } from "./Grid/Grid";
 export { Heading } from "./Heading/Heading";
 export { Icon, type IconName } from "./Icon/Icon";

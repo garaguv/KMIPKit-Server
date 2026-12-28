@@ -93,7 +93,7 @@ The same thing has the same name in every component.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
-  of that place is shown there by itself.
+  of that place is shown there by itself, and `GoTo` takes the page there, with a `Form` or without one.
 - **`value`** is what the contract takes: a number of seconds, an instant in UTC, bytes in hexadecimal. A screen
   reads no text. `undefined` is that nothing is written, and what is wrong is not given.
 - **`children`** of a choice (a `Switch`, an option of `RadioGroup`) are the controls that it needs, which are there
