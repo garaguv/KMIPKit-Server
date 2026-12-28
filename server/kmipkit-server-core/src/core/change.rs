@@ -165,9 +165,14 @@ impl Core {
     /// Every attribute of an object that has a value, as `version` says them:
     /// what is kept with it ([`attributes::all`]), and since KMIP 3.0 its
     /// counters, "SHALL be present for Certificates, Certificate Requests,
-    /// Private keys, Public keys and Symmetric keys" (section 4.13).
-    pub(super) fn said_of(&self, object: &Object, version: Version) -> Result<Vec<Given>, Refusal> {
+    /// Private keys, Public keys and Symmetric keys" (section 4.13). Without what
+    /// tells of a secret, where none may leave ([`attributes::untold`]).
+    pub(super) fn said_of(&self, call: &Call<'_>, object: &Object) -> Result<Vec<Given>, Refusal> {
+        let version = call.version;
         let mut said = attributes::all(object, version, attributes::now())?;
+        if !call.gives_secrets {
+            attributes::untold(object.object_type, &mut said);
+        }
         let counts = matches!(
             object.object_type.known(),
             Some(
@@ -201,7 +206,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
-            let said = self.said_of(&stored.object, call.version)?;
+            let said = self.said_of(call, &stored.object)?;
             let response = GetAttributeListResponse {
                 unique_identifier: Identifier::Id(id.0.clone()),
                 attribute_references: attributes::listed(&said, call.version),

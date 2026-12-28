@@ -18,11 +18,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kmipkit::Version;
-use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
     Attribute as Given, Link, RngParameters, UsageLimits, VendorAttribute,
 };
 use kmipkit::protocol::operations::AttributeReference;
+use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, Enumeration, KeyFormatType, LinkType, ObjectClass, ObjectType,
@@ -771,6 +771,34 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
         }
     }
     Ok(all)
+}
+
+/// Whether the material of an object of this type is no secret: what may leave
+/// where no secret does, not wrapped (decision 0103, point 8). A type that is not
+/// here does not.
+pub(super) fn is_public(object_type: Enumerated<ObjectType>) -> bool {
+    matches!(
+        object_type.known(),
+        Some(ObjectType::Certificate | ObjectType::CertificateRequest | ObjectType::PublicKey)
+    )
+}
+
+/// Takes out of the attributes of an object what tells of a secret, for where none
+/// may leave: the *Digest* of one, against which it can be guessed, and what
+/// [`without_secrets`] does (decision 0101, points 22 and 23).
+pub(super) fn untold(object_type: Enumerated<ObjectType>, said: &mut Vec<Given>) {
+    said.retain(|one| !matches!(one, Given::Digest(_)) || is_public(object_type));
+    without_secrets(said);
+}
+
+/// Takes out of *Cryptographic Parameters* the two fields that may hold a secret,
+/// which a client may have left written.
+pub(crate) fn without_secrets(said: &mut [Given]) {
+    for one in said {
+        if let Given::CryptographicParameters(parameters) = one {
+            (parameters.input_key_material, parameters.random) = (None, None);
+        }
+    }
 }
 
 /// Adds the five counters of KMIP 3.0 to what is said of an object: those it

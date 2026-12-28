@@ -201,6 +201,7 @@ impl Turned {
                         placeholder: &mut None,
                         undo: None,
                         has_users: false,
+                        gives_secrets: true,
                         login: None,
                         from: None,
                         makes_users: false,
