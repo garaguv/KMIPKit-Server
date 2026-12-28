@@ -183,13 +183,28 @@ impl From<StoreError> for Unverified {
 /// chain meanwhile are read too. It answers where the chain ended when it
 /// started, with the last line it read.
 pub fn verify(store: &dyn Store, key: &AuditKey) -> Result<AuditHead, Unverified> {
+    verify_to(store, key, store.audit_head()?, &mut |_| true)
+}
+
+/// The same, of a chain that ended there. `goes_on` is told how many lines have been
+/// read each time that some are, and says whether to go on.
+pub fn verify_to(
+    store: &dyn Store,
+    key: &AuditKey,
+    head: AuditHead,
+    goes_on: &mut dyn FnMut(u64) -> bool,
+) -> Result<AuditHead, Unverified> {
     let broken = |place: u64, why: &str| Err(Unverified::Broken(format!("line {place} {why}")));
-    let head = store.audit_head()?;
     let (mut place, mut number, mut before) = (0, i64::MIN, START);
+    let mut read = 0;
     loop {
         let lines = store.audit_chained((place, number), PIECE)?;
         if lines.is_empty() {
             break;
+        }
+        read += lines.len() as u64;
+        if !goes_on(read) {
+            return Err(Unverified::Unread("it was told to stop".to_owned()));
         }
         for line in lines {
             if line.place <= place {

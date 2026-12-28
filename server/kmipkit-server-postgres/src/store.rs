@@ -9,9 +9,9 @@ use kmipkit::spec::{Enumeration, State, Tag};
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyClass, KeyRef, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store,
-    StoreError, Stored, Told, Transaction, Waiting,
+    Attribute, AuditLine, AuditSearch, Audited, JournalEnd, JournalEntry, JournalId, JournalKind,
+    KeptTicket, KeyClass, KeyRef, LookedBack, Match, News, Node, Object, ObjectId, Place, Search,
+    SearchKey, Store, StoreError, Stored, Told, Transaction, Waiting,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -261,6 +261,34 @@ impl Store for PgStore {
 
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError> {
         self.chain(|client| chain::chained(client, after, most))
+    }
+
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        let of_the_object = match &search.object {
+            Some(object) => self.chain(|client| chain::has_few(client, object, look_at))?,
+            None => false,
+        };
+        // Each piece apart: none is long.
+        let mut found = LookedBack::default();
+        let mut from = before.unwrap_or(i64::MAX);
+        while self.chain(|client| {
+            chain::back(
+                client,
+                search,
+                of_the_object,
+                &mut found,
+                &mut from,
+                most,
+                look_at,
+            )
+        })? {}
+        Ok(found)
     }
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {

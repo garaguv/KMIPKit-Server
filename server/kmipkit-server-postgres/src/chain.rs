@@ -1,10 +1,12 @@
 //! The chain of the audit trail on PostgreSQL. What is hashed is of the
 //! core (`kmipkit_server_core::store::chain`).
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
-use kmipkit_server_core::store::{AuditLine, Audited, ObjectId, RequestId, StoreError};
+use kmipkit_server_core::store::{
+    AuditLine, AuditSearch, Audited, LookedBack, Numbered, ObjectId, RequestId, StoreError,
+};
 use postgres::types::Type;
 use postgres::{Client, GenericClient, Row};
 
@@ -14,6 +16,17 @@ use crate::store::{error, get, shape, unsigned};
 
 /// How many of the lines a catalogue already has are read at once.
 const PIECE: i64 = 1000;
+
+/// How many are gone through at once, going back.
+pub(crate) const PIECE_BACK: u32 = 10_000;
+
+/// Two lines that were written at once may have their numbers in one order and their
+/// times in the other. One that is older than what is asked for by more than this has
+/// none after it that is not.
+///
+/// shortcut: but if the clock of PostgreSQL was put back by more. An index by time is
+/// for the day that has to be found.
+const CROSSED: Duration = Duration::from_secs(60);
 
 /// Adds lines, each with its hash: checked already.
 pub(crate) fn add(
@@ -151,6 +164,84 @@ pub(crate) fn chained(
         })
     };
     rows.map_err(error)?.iter().map(line).collect()
+}
+
+/// Whether an object has so few lines that they can be gone through by themselves.
+pub(crate) fn has_few(client: &mut Client, object: &str, few: u32) -> Result<bool, StoreError> {
+    let count = client.query_one(
+        sql::CHAIN_OF_OBJECT_ALL_TENANTS,
+        &[&object, &(i64::from(few) + 1)],
+    );
+    Ok(get::<i64>(&count.map_err(error)?, 0)? <= i64::from(few))
+}
+
+/// Goes back through one piece more: whether there is another that may have something.
+pub(crate) fn back(
+    client: &mut Client,
+    search: &AuditSearch,
+    of_the_object: bool,
+    found: &mut LookedBack,
+    before: &mut i64,
+    most: u32,
+    look_at: u32,
+) -> Result<bool, StoreError> {
+    let piece = u64::from(look_at) - found.looked_at;
+    let piece = piece.min(u64::from(PIECE_BACK));
+    let left = most as usize - found.lines.len();
+    let request = search.request.map(|request| request.0.to_vec());
+    let statement = match of_the_object {
+        true => sql::CHAIN_BACK_OF_OBJECT_ALL_TENANTS,
+        false => sql::CHAIN_BACK_ALL_TENANTS,
+    };
+    let rows = client.query(
+        statement,
+        &[
+            &*before,
+            &(piece as i64),
+            &(left as i64),
+            &search.object,
+            &search.client,
+            &search.user,
+            &search.operation,
+            &search.result,
+            &request,
+            &search.from,
+            &search.to,
+        ],
+    );
+    let rows = rows.map_err(error)?;
+    let Some(last) = rows.last() else {
+        // The one before was the end.
+        found.more = false;
+        return Ok(false);
+    };
+    for row in &rows {
+        if get(row, 14)? {
+            found.lines.push(numbered(row)?);
+        }
+    }
+    let (at, gone_through) = (get(last, 0)?, unsigned(get(last, 13)?)?);
+    found.looked_at += gone_through;
+    *before = get(last, 6)?;
+    found.back_to = Some((*before, at));
+    let is_full = found.lines.len() >= most as usize;
+    let is_older = search.from.is_some_and(|from| at + CROSSED < from);
+    found.more = is_full || !is_older;
+    Ok(found.more && !is_full && found.looked_at < u64::from(look_at))
+}
+
+fn numbered(row: &Row) -> Result<Numbered, StoreError> {
+    let place: Option<i64> = get(row, 10)?;
+    Ok(Numbered {
+        number: get(row, 6)?,
+        tenant: get(row, 7)?,
+        audited: audited(row)?,
+        line_hash: hash(row, 11)?,
+        chained: match place {
+            Some(place) => Some((unsigned(place)?, hash(row, 12)?)),
+            None => None,
+        },
+    })
 }
 
 pub(crate) fn sent(client: &mut Client, place: u64) -> Result<(), StoreError> {

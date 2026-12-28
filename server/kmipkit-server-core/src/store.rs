@@ -182,6 +182,18 @@ pub trait Store: Send + Sync {
     /// place, and a catalogue somebody wrote in may have them.
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError>;
 
+    /// Goes back through the audit trail, those that wait for their place too, from
+    /// the line before this number (`None`: from the last one). It stops once it has
+    /// found `most` lines, or gone through `look_at`, or come to those that are older
+    /// than [`AuditSearch::from`].
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError>;
+
     /// Notes that the lines up to this place were sent out of the
     /// catalogue. It never goes back.
     fn audit_sent(&self, place: u64) -> Result<(), StoreError>;
@@ -286,6 +298,16 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError> {
         (**self).audit_chained(after, most)
+    }
+
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        (**self).audit_back(search, before, most, look_at)
     }
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
@@ -833,6 +855,57 @@ pub struct Audited {
     pub at: SystemTime,
     /// The line.
     pub line: AuditLine,
+}
+
+/// What is looked for in the audit trail: the lines that have all that is said, each
+/// text whole and letter by letter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AuditSearch {
+    /// The object it is about.
+    pub object: Option<String>,
+    /// The name of the client.
+    pub client: Option<String>,
+    /// The name of the user.
+    pub user: Option<String>,
+    /// The operation, as the trail writes it.
+    pub operation: Option<String>,
+    /// How it went: what the outcome has before its `: ` (`success`, `failed`,
+    /// `unknown`), or `intention` for a line that has none.
+    pub result: Option<String>,
+    /// The number of the request.
+    pub request: Option<RequestId>,
+    /// Not before this time.
+    pub from: Option<SystemTime>,
+    /// Before this time.
+    pub to: Option<SystemTime>,
+}
+
+/// What [`Store::audit_back`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LookedBack {
+    /// The lines, the newest first.
+    pub lines: Vec<Numbered>,
+    /// How many were gone through.
+    pub looked_at: u64,
+    /// The number of the last of them, and when it was written.
+    pub back_to: Option<(i64, SystemTime)>,
+    /// Whether there may be more before it.
+    pub more: bool,
+}
+
+/// A line of the audit trail by its number, with a place in the chain or not yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Numbered {
+    /// The number the catalogue gave it when it was written.
+    pub number: i64,
+    /// Its tenant.
+    pub tenant: String,
+    /// The line, and when.
+    pub audited: Audited,
+    /// The hash of the line.
+    pub line_hash: [u8; 32],
+    /// Its place, and the hash of the chain there.
+    pub chained: Option<(u64, [u8; 32])>,
 }
 
 /// Why the catalogue did not do what it was asked.
