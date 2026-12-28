@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef,
-    Object, ObjectId, Search, Store, StoreError, Stored, Transaction, Waiting,
+    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
+    Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -115,6 +115,14 @@ impl Store for FailingStore {
             store: self,
             inner: Some(self.there()?.begin_adding()?),
         }))
+    }
+
+    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
+        self.there()?.changes(tenant, after, most)
+    }
+
+    fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
+        self.there()?.forget_changes(before)
     }
 
     fn clock(&self) -> Result<SystemTime, StoreError> {
@@ -311,6 +319,10 @@ impl Transaction for FailingTransaction<'_> {
 
     fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError> {
         self.write()?.count(tenant, uses)
+    }
+
+    fn tell(&mut self, tenant: &str, changes: &[Told]) -> Result<(), StoreError> {
+        self.write()?.tell(tenant, changes)
     }
 
     fn keep_ticket(

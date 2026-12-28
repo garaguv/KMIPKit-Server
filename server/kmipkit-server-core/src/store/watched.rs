@@ -1,17 +1,19 @@
-//! A catalogue that tells what changed in its objects, once it is saved.
+//! A catalogue that tells what changed in its objects, once it is saved, by
+//! whatever node.
 //!
 //! It is for the connections whose client listens (*Notify* and *Put*,
-//! decision 0069). Whoever changes an object does it through a transaction,
+//! decisions 0069 and 0084). Whoever changes an object does it through a transaction,
 //! so nobody has to remember to tell.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef,
-    Object, ObjectId, Search, Store, StoreError, Stored, Transaction, Waiting,
+    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
+    Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -23,40 +25,178 @@ pub struct Change {
     pub after: Object,
 }
 
-/// What one transaction wrote, whole.
-pub type Changes = Arc<Vec<Change>>;
+/// Changes that were read together. None: somebody has to look again.
+pub type Changes = Arc<Vec<Told>>;
 
-/// How many transactions wait for one that listens.
+/// How many of them wait for one that listens.
 const MOST_WAITING: usize = 1000;
 
-/// A [`Store`] around another one, that tells whoever listens.
+/// How many changes are read at once.
+const MOST_READ: u32 = 100;
+
+/// How often the catalogue is asked for what the other nodes changed.
+const EACH: Duration = Duration::from_secs(1);
+
+/// How long a change is kept at least, for who listens to read it.
+const KEPT: Duration = Duration::from_secs(600);
+
+/// Who did not read for so long may have missed something: some time less
+/// than [`KEPT`].
+const TOO_LONG: Duration = Duration::from_secs(540);
+
+/// Up to where the changes were read, for all that listen to this node.
+struct Read {
+    until: Place,
+    /// When there was no more, by the clock of the catalogue.
+    at: SystemTime,
+    /// The same, by that of this machine.
+    here: Instant,
+}
+
+impl Read {
+    /// Whether a change may have been forgotten before it was read; or the
+    /// catalogue is one of before, with numbers that did not come yet.
+    fn missed(&self, news: &News) -> bool {
+        news.until < self.until || news.at.duration_since(self.at).unwrap_or_default() > TOO_LONG
+    }
+}
+
+/// A [`Store`] around another one, that tells whoever listens what changed,
+/// here or in another node.
+///
+/// What a transaction changed is a row it writes with the rest, so all the
+/// nodes read the same, and what was not saved is not told.
 pub struct WatchedStore {
     inner: Box<dyn Store>,
+    describe: fn(&[Change]) -> Vec<Told>,
+    tenant: &'static str,
     listeners: Mutex<Vec<SyncSender<Changes>>>,
+    /// `None` until somebody listens. Whoever has it reads, for all.
+    read: Mutex<Option<Read>>,
+    /// Something was saved here since the last time.
+    new: AtomicBool,
+    /// A place that was the last one at this time: ten minutes later, what is
+    /// before it is forgotten.
+    pub(super) old: Mutex<Option<(SystemTime, Place)>>,
 }
 
 impl WatchedStore {
-    /// Around `inner`, with nobody listening.
-    pub fn new(inner: Box<dyn Store>) -> WatchedStore {
+    /// Around `inner`, with nobody listening. `describe` says what there is to
+    /// tell of what a transaction wrote. Of the changes of `tenant`.
+    pub fn new(
+        inner: Box<dyn Store>,
+        tenant: &'static str,
+        describe: fn(&[Change]) -> Vec<Told>,
+    ) -> WatchedStore {
         WatchedStore {
             inner,
+            describe,
+            tenant,
             listeners: Mutex::default(),
+            read: Mutex::default(),
+            new: AtomicBool::new(false),
+            old: Mutex::default(),
         }
     }
 
-    /// What is saved from now on. It ends when something may have been
-    /// missed: too much waited, or nobody knows if a change was saved.
-    pub fn listen(&self) -> Receiver<Changes> {
+    /// What is saved from now on, in any node, once [`hear`](Self::hear) reads
+    /// it. It ends when something may have been missed.
+    pub fn listen(&self) -> Result<Receiver<Changes>, StoreError> {
+        let mut read = self.read();
+        // Those that went away are known by sending.
+        self.send(&Arc::default());
+        if let Some(read) = read.as_mut() {
+            // The others are told first what this one has not to hear.
+            self.read_on(read);
+        }
+        if read.is_none() || self.listeners().is_empty() {
+            let news = self.inner.changes(self.tenant, (0, 0), 0)?;
+            *read = Some(Read {
+                until: news.until,
+                at: news.at,
+                here: Instant::now(),
+            });
+        }
         let (tell, told) = sync_channel(MOST_WAITING);
         self.listeners().push(tell);
-        told
+        Ok(told)
     }
 
-    /// Also while nobody listens: somebody may before this is saved.
+    /// Reads what changed, for all that listen, if it is time to or something
+    /// was saved here. Whoever listens calls it each second, and when it is
+    /// sent nothing: the one that comes first reads and the others are told, so
+    /// a hundred that listen ask the catalogue as much as one.
+    pub fn hear(&self) {
+        let mut read = match self.read.try_lock() {
+            Ok(read) => read,
+            Err(TryLockError::Poisoned(read)) => read.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
+        };
+        let Some(read) = read.as_mut() else { return };
+        if !self.new.swap(false, Ordering::SeqCst) && read.here.elapsed() < EACH {
+            return;
+        }
+        self.read_on(read);
+    }
+
+    /// Reads up to where it can, and tells all that listen; or lets them go.
+    fn read_on(&self, read: &mut Read) {
+        if self.listeners().is_empty() {
+            return;
+        }
+        loop {
+            let news = match self.inner.changes(self.tenant, read.until, MOST_READ) {
+                Ok(news) if !read.missed(&news) => news,
+                Ok(_) => {
+                    log::warn!("nobody read the changes for too long: whoever listens is let go");
+                    return self.listeners().clear();
+                }
+                Err(error) => {
+                    log::warn!("the changes cannot be read, whoever listens is let go: {error}");
+                    return self.listeners().clear();
+                }
+            };
+            read.until = news.until;
+            if !news.told.is_empty() {
+                self.send(&Arc::new(news.told));
+            }
+            if !news.more {
+                (read.at, read.here) = (news.at, Instant::now());
+                return;
+            }
+        }
+    }
+
+    /// Forgets the changes that everybody had the time to read. Every node does
+    /// it, now and then.
+    pub fn forget_the_old(&self) -> Result<(), StoreError> {
+        let news = self.inner.changes(self.tenant, (0, 0), 0)?;
+        let mut old = self.old.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((at, until)) = *old {
+            // Not those of a catalogue that is another one now.
+            if until <= news.until && news.at.duration_since(at).unwrap_or_default() < KEPT {
+                return Ok(());
+            }
+            if until <= news.until {
+                self.inner.forget_changes(until)?;
+            }
+        }
+        *old = Some((news.at, news.until));
+        Ok(())
+    }
+
+    /// To all that listen, but for those that went away or do not read.
+    fn send(&self, changes: &Changes) {
+        let mut listeners = self.listeners();
+        listeners.retain(|tell| tell.try_send(Arc::clone(changes)).is_ok());
+    }
+
+    /// Also while nobody listens here: somebody may in another node.
     fn watched<'a>(&'a self, inner: Box<dyn Transaction + 'a>) -> Box<dyn Transaction + 'a> {
         Box::new(WatchedTransaction {
             store: self,
             inner,
+            tenant: String::new(),
             read: Vec::new(),
             written: Vec::new(),
         })
@@ -65,6 +205,10 @@ impl WatchedStore {
     fn listeners(&self) -> MutexGuard<'_, Vec<SyncSender<Changes>>> {
         let listeners = self.listeners.lock();
         listeners.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read(&self) -> MutexGuard<'_, Option<Read>> {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -79,6 +223,14 @@ impl Store for WatchedStore {
 
     fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError> {
         Ok(self.watched(self.inner.begin_adding()?))
+    }
+
+    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
+        self.inner.changes(tenant, after, most)
+    }
+
+    fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
+        self.inner.forget_changes(before)
     }
 
     fn clock(&self) -> Result<SystemTime, StoreError> {
@@ -126,7 +278,9 @@ impl Store for WatchedStore {
 struct WatchedTransaction<'a> {
     store: &'a WatchedStore,
     inner: Box<dyn Transaction + 'a>,
-    /// The objects it read: one is read before it is replaced.
+    /// Of what it wrote.
+    tenant: String,
+    /// The objects it read, to know what is another when one is replaced.
     read: Vec<Object>,
     written: Vec<Change>,
 }
@@ -134,6 +288,7 @@ struct WatchedTransaction<'a> {
 impl Transaction for WatchedTransaction<'_> {
     fn insert_object(&mut self, tenant: &str, object: &Object) -> Result<(), StoreError> {
         self.inner.insert_object(tenant, object)?;
+        tenant.clone_into(&mut self.tenant);
         let after = object.clone();
         self.written.push(Change {
             before: None,
@@ -155,7 +310,13 @@ impl Transaction for WatchedTransaction<'_> {
         version: u64,
         object: &Object,
     ) -> Result<(), StoreError> {
+        // The task of the journal reads it in a transaction and replaces it in
+        // another.
+        if !self.read.iter().any(|read| read.id == object.id) {
+            self.object(tenant, &object.id)?;
+        }
         self.inner.replace_object(tenant, version, object)?;
+        tenant.clone_into(&mut self.tenant);
         let before = self.read.iter().find(|read| read.id == object.id).cloned();
         let after = object.clone();
         self.written.push(Change { before, after });
@@ -266,6 +427,10 @@ impl Transaction for WatchedTransaction<'_> {
         self.inner.count(tenant, uses)
     }
 
+    fn tell(&mut self, tenant: &str, changes: &[Told]) -> Result<(), StoreError> {
+        self.inner.tell(tenant, changes)
+    }
+
     fn keep_ticket(
         &mut self,
         tenant: &str,
@@ -314,21 +479,49 @@ impl Transaction for WatchedTransaction<'_> {
         self.inner.audit_of_object(tenant, object)
     }
 
-    fn commit(self: Box<Self>) -> Result<(), StoreError> {
-        let saved = self.inner.commit();
-        if self.written.is_empty() {
-            return saved;
+    fn commit(mut self: Box<Self>) -> Result<(), StoreError> {
+        let told = (self.store.describe)(&self.written);
+        if told.is_empty() {
+            return self.inner.commit();
         }
-        let mut listeners = self.store.listeners();
-        match &saved {
-            Ok(()) => {
-                let changes = Arc::new(self.written);
-                listeners.retain(|tell| tell.try_send(Arc::clone(&changes)).is_ok());
-            }
-            // It may be saved, and nobody is told: they have to look again.
-            Err(StoreError::Unavailable(_)) => listeners.clear(),
-            Err(_) => {}
+        self.inner.tell(&self.tenant, &told)?;
+        let saved = self.inner.commit();
+        // Also if it failed: it may be saved. One that listens reads it now, and
+        // not the client that made the change.
+        if !self.store.new.swap(true, Ordering::SeqCst) {
+            let listeners = self.store.listeners();
+            _ = listeners
+                .iter()
+                .any(|tell| tell.try_send(Arc::default()).is_ok());
         }
         saved
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_did_not_read_for_too_long_is_told_that_it_missed() {
+        let at = SystemTime::UNIX_EPOCH;
+        let read = Read {
+            until: (70, -1),
+            at,
+            here: Instant::now(),
+        };
+        let news = |until, later| News {
+            told: Vec::new(),
+            until,
+            at: at + later,
+            more: false,
+        };
+        assert!(!read.missed(&news((70, -1), TOO_LONG)));
+        assert!(!read.missed(&news((90, 3), Duration::ZERO)));
+        assert!(read.missed(&news((90, 3), TOO_LONG + EACH)));
+        // A copy of before: that transaction is still to come.
+        assert!(read.missed(&news((69, 5), Duration::ZERO)));
+        // What a node forgets, every other had the time to read.
+        assert!(TOO_LONG + 10 * EACH < KEPT);
     }
 }

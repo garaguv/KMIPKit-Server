@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use kmipkit::protocol::operations::{
@@ -59,6 +59,9 @@ pub(super) struct Turned {
     pub of: Of,
     pub changes: Receiver<Changes>,
 }
+
+/// How often a connection that listens looks for what changed in other nodes.
+const LOOKS: Duration = Duration::from_secs(1);
 
 /// Why the loop ends when `known` is `None`.
 const OVER: &str = "closed here, or its certificate has expired";
@@ -136,26 +139,31 @@ impl Turned {
             let back = ask(connection, version, Operation::SetEndpointRole, role)?;
             return back.map(drop).ok_or_else(|| "it does nothing".to_owned());
         }
+        let mut said = Instant::now();
         loop {
-            let changes = match self.changes.recv_timeout(beat) {
-                Ok(changes) => Some(changes),
-                Err(RecvTimeoutError::Timeout) => None,
+            let left = beat.saturating_sub(said.elapsed());
+            let changes = match self.changes.recv_timeout(left.min(LOOKS)) {
+                Ok(changes) => changes,
+                Err(RecvTimeoutError::Timeout) => Changes::default(),
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err("a change it had to be told was missed".to_owned());
                 }
             };
-            let Some(changes) = changes else {
+            if changes.is_empty() {
+                responder.operations.hear();
+            }
+            if said.elapsed() >= beat {
                 let known = known().ok_or(OVER)?;
                 responder.still(&known, client, &self.of)?;
                 let any = written(DiscoverVersionsRequest::default().encode(version))?;
                 ask(connection, version, Operation::DiscoverVersions, any)?;
-                continue;
-            };
-            for change in changes.iter() {
+                said = Instant::now();
+            }
+            for told in changes.iter() {
                 for (tell, asks) in &tells {
                     let known = known().ok_or(OVER)?;
                     // Of the others there is nothing to ask the catalogue.
-                    let owner = Some((change.after.owner.as_str(), ()));
+                    let owner = Some((told.owner.as_str(), ()));
                     if seen(&*known.permissions, client, owner).is_err() {
                         continue;
                     }
@@ -174,7 +182,7 @@ impl Turned {
                         continue;
                     }
                     let get = GetRequest {
-                        unique_identifier: Some(Identifier::Id(change.after.id.0.clone())),
+                        unique_identifier: Some(Identifier::Id(told.object.0.clone())),
                         ..GetRequest::default()
                     };
                     let item = RequestBatchItem::new(*tell, written(get.encode(version))?);
@@ -199,9 +207,10 @@ impl Turned {
                         header: &response_header(version, &correlation),
                         left: responder.max_response_bytes,
                     };
-                    match responder.operations.tell(&mut call, &changes, change) {
+                    match responder.operations.tell(&mut call, told) {
                         Ok(Some(payload)) => {
                             ask(connection, version, *tell, payload)?;
+                            said = Instant::now();
                         }
                         Ok(None) => {}
                         Err(refusal) => {
