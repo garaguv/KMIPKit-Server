@@ -80,6 +80,9 @@ export async function request<Result>(
       cache: "no-store",
       credentials: "same-origin",
       mode: "same-origin",
+      // The page is given with `no-referrer`, and with it a browser says `Origin: null` in what is not a look (the Fetch
+      // standard, "append a request Origin header"): the server would refuse even who signs in.
+      referrerPolicy: "same-origin",
       redirect: "error",
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     });

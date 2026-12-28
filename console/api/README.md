@@ -29,6 +29,11 @@ that of the specification.
 `examples/problems/` has an error for each `code` of the table in the head of `openapi.yaml`, with a `detail` as the server
 writes it.
 
+`headers.json` has what the page writes. A browser adds `Origin` and `Sec-Fetch-Site`, and what it says of the first depends
+on how it is asked: with `mode: "same-origin"` and the `Referrer-Policy: no-referrer` of the page it would be `null` in all
+that is not a look. So a request has a policy of its own, `same-origin`, and the server is told in `Referer` the address of the
+screen. The test that joins the page and the contract adds the two headers as the Fetch standard says.
+
 **For the page in other languages**: what is translated is found by a name (the `code`, the `id` of a setting, a value of
 an `enum`), and what is a `Sentence` is not translated. The head of `openapi.yaml` says which is which.
 

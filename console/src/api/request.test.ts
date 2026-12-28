@@ -49,6 +49,7 @@ test("it asks only this server, with the cookie that the browser has and the pag
     expect.objectContaining({
       credentials: "same-origin",
       mode: "same-origin",
+      referrerPolicy: "same-origin",
       redirect: "error",
       cache: "no-store",
     }),

@@ -41,13 +41,17 @@ test.each(Object.keys(calls) as Call[])(
   "what the page sends for %s is what the contract asks",
   async (id) => {
     const sent: Sent[] = [];
-    vi.stubGlobal("fetch", (target: string, { method = "GET", headers, body }: RequestInit) => {
+    vi.stubGlobal("fetch", (target: string, init: RequestInit) => {
+      const { method = "GET", headers, body, mode = "cors" } = init;
       const own = Object.fromEntries(new Headers(headers));
-      // What a browser adds, and no page can write.
+      // What a browser adds, and no page can write: of the origin, as the Fetch standard says. The policy of the page is
+      // that of the server (vite.config.ts), unless the request has its own.
+      const { referrerPolicy: policy = "no-referrer" } = init;
+      const isHidden = mode !== "cors" && policy === "no-referrer";
       const added = {
         host: "127.0.0.1:5173",
         "sec-fetch-site": "same-origin",
-        ...(method !== "GET" && { origin: "http://127.0.0.1:5173" }),
+        ...(method !== "GET" && { origin: isHidden ? "null" : "http://127.0.0.1:5173" }),
       };
       sent.push({
         method,
