@@ -66,6 +66,20 @@ pub struct Wrong {
     pub backend: (&'static str, Option<String>),
 }
 
+/// How the backend is, in a word, and why if it is not well. `used`: whether
+/// requests reach it.
+pub fn backend(health: Health, used: bool) -> (&'static str, Option<String>) {
+    match health {
+        Health::Ok if !used => {
+            let why = "not used yet: what it left half done is settled first";
+            ("settling", Some(why.to_owned()))
+        }
+        Health::Ok => ("ok", None),
+        Health::Degraded(why) => ("degraded", Some(why)),
+        Health::Down(why) => ("down", Some(why)),
+    }
+}
+
 impl Now {
     /// Asks each part. The catalogue is asked now: one that is away takes what it
     /// takes to connect.
@@ -97,23 +111,14 @@ impl Now {
             );
             cannot.push(is("restored", text));
         }
-        let backend = match self.backend {
-            Health::Ok if !self.backend_used => {
-                let why = "not used yet: what it left half done is settled first";
-                degraded.push(is("backend", format!("the backend: {why}")));
-                ("settling", Some(why.to_owned()))
-            }
-            Health::Ok => ("ok", None),
-            Health::Degraded(why) => {
-                degraded.push(is("backend", format!("the backend: {why}")));
-                ("degraded", Some(why))
-            }
-            Health::Down(why) => {
-                let text = format!("the backend is down, and what needs a key fails: {why}");
-                degraded.push(is("backend", text));
-                ("down", Some(why))
-            }
-        };
+        let backend = backend(self.backend, self.backend_used);
+        if let (state, Some(why)) = &backend {
+            let text = match *state {
+                "down" => format!("the backend is down, and what needs a key fails: {why}"),
+                _ => format!("the backend: {why}"),
+            };
+            degraded.push(is("backend", text));
+        }
         if let Some(why) = self.configuration {
             let text = format!("the configuration was not read again: {why}");
             degraded.push(is("configuration", text));

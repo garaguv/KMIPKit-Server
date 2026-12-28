@@ -21,7 +21,7 @@ use openssl::sha::sha256;
 
 use super::clients::{Clients, UNKNOWN_USER, hex};
 use super::passwords::{Proven, User};
-use super::{Answering, Door, Known, Limits, Places, Shared, listen, locked, machine};
+use super::{Answering, Door, Known, Limits, Numbers, Places, Shared, listen, locked, machine};
 use crate::counts::SUCCESS;
 
 /// Where the console listens, and its sessions.
@@ -162,11 +162,16 @@ impl Door {
     /// sessions.
     pub fn console(&self) -> Option<(&Places, usize)> {
         let (_, console) = self.console.as_ref()?;
-        Some((&console.places, locked(&console.sessions.all).len()))
+        Some(console.numbers())
     }
 }
 
 impl Console {
+    /// Its connections, and how many sessions there are.
+    pub(super) fn numbers(&self) -> (&Places, usize) {
+        (&self.places, locked(&self.sessions.all).len())
+    }
+
     /// Until the server stops, and once more then, ends the sessions that are over
     /// and says so in the audit trail.
     pub(super) fn tend(&self, shared: &Shared) {
@@ -315,6 +320,11 @@ impl Visit<'_> {
     /// The clients, their users and what each may do, as the file was last read.
     pub fn clients(&self) -> &Clients {
         &self.known.clients
+    }
+
+    /// What the doors have counted and have now.
+    pub fn numbers(&self) -> Numbers<'_> {
+        Numbers::of(self.shared, Some(self.console))
     }
 
     /// Whether the client is written as one that may change things: `console:

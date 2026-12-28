@@ -44,7 +44,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use kmipkit_plugin::Health;
@@ -374,18 +374,14 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     // backend is touched, and none is made with a name nobody has.
     let name = &config.plugin.name;
     let timeout = config.core.call_timeout;
+    let process = config.plugin.process.as_ref();
     // Ended when everything below it is closed.
     let program = config.plugin.program.as_ref();
     let _started = program
         .map(|program| program.start(config.log_level, true))
         .transpose()?;
-    let plugin = plugin::find(
-        product.plugins,
-        name,
-        config.plugin.process.as_ref(),
-        timeout,
-    )
-    .map_err(|error| format!("the plugin {name}: {error}"))?;
+    let plugin = plugin::find(product.plugins, name, process, timeout)
+        .map_err(|error| format!("the plugin {name}: {error}"))?;
     // The catalogue of a lab is of a lab: neither does a server open it
     // with `run`, nor a lab that of a server.
     let owner = match in_lab {
@@ -439,22 +435,29 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     )?;
     let address = door.address()?;
     let https = door.https_address()?;
-    let mut requests = None;
+    let version = plugin.info().version;
+    let metrics = Metrics::new(Arc::clone(&core), [name.clone(), version], sent_out);
+    let metrics = Arc::new(metrics);
+    let mut looked_at = None;
+    let says = notices(product, in_lab);
     let console = match &config.console {
         None => None,
         Some(settings) => {
-            let looked_at = Arc::new(calls::Server {
+            let server = Arc::new(calls::Server {
                 core: Arc::clone(&core),
                 store,
                 configuration: Arc::clone(&configuration),
                 reload: Arc::clone(&reload),
                 trail: Arc::clone(&trail),
+                metrics: Arc::clone(&metrics),
+                plugin: (plugin.info(), process.map(|process| process.socket.clone())),
+                what: OnceLock::new(),
                 node: (catalogue.node(), started_at),
                 under_way: Mutex::default(),
             });
-            let notices = notices(product, in_lab);
-            let console = Console::new(product, notices, FILES, calls::TABLE, looked_at);
-            requests = Some(console.requests());
+            looked_at = Some(Arc::clone(&server));
+            let console = Console::new(product, says.clone(), FILES, calls::TABLE, server);
+            metrics.console.get_or_init(|| console.requests());
             let opened = door.open_console(&config.door, settings, Box::new(console));
             Some(opened.map_err(|error| format!("console.address: {error}"))?)
         }
@@ -467,6 +470,13 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let status = config.status_socket.as_deref().map(Status::open);
     let status = status.transpose()?;
     let endpoint = config.metrics.map(Endpoint::open).transpose()?;
+    if let Some(server) = &looked_at {
+        let of_the_metrics = endpoint.as_ref().map(Endpoint::address).transpose()?;
+        let listens = [Some(address), https, console, of_the_metrics];
+        let program = (product, &*says, in_lab);
+        let what = calls::server::described(server, program, &config.door, listens);
+        server.what.get_or_init(|| what);
+    }
     // First the other: `listening on` alone says that the server attends.
     if let Some(https) = https {
         log::info!("HTTPS on {https}");
@@ -475,10 +485,10 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         log::info!("the console is at https://{console}/");
     }
     log::info!("listening on {address}");
-    let version = plugin.info().version;
-    let mut metrics = Metrics::new(&core, &door, (name, version), sent_out);
-    metrics.console = requests;
-    let measured = || metrics.text(trail.failed().is_some(), reload.failed().is_some());
+    let measured = || {
+        let fails = (trail.failed().is_some(), reload.failed().is_some());
+        metrics.text(&door.numbers(), fails)
+    };
     std::thread::scope(|scope| {
         if let Some(file) = file {
             let (reload, core, door) = (&reload, &*core, &door);
@@ -486,7 +496,7 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
             let file = (file, product.plugins, written);
             scope.spawn(move || reload.run(file, configuration, (core, door), flags));
         }
-        if status.is_some() || endpoint.is_some() {
+        if status.is_some() || endpoint.is_some() || console.is_some() {
             scope.spawn(|| metrics.look(&*catalogue, &stop));
         }
         if let Some(endpoint) = &endpoint {

@@ -9,6 +9,9 @@ answer, a screen says that the server does not have it. It answers:
 | What | Its calls | A line in the audit trail |
 |---|---|---|
 | Whether the server can serve and what is wrong, as [`status`](configuration.md#status_socket-whether-it-can-serve) says it | `getStatus` | No: it answers with PostgreSQL down too |
+| What the server is, where it listens, the operations and the profiles of KMIP it has | `getServer` | No |
+| The plugin, what it can do and how its backend is | `getPlugin` | No |
+| The [metrics](metrics.md), the same as `/metrics` gives, whether the file has the block `metrics` or not | `getMetrics` | No |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to

@@ -308,10 +308,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Product` has the first part. The operations, the types and the profiles are in the
-        `Operations` of the core, which only *Query* reads, and the last two profiles are added inside
-        *Query* (`door/request.rs`): both have to read them from one place.
       responses:
         "200":
           description: It does not change while the server runs.
@@ -329,7 +325,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: A small thing. `Plugin::info`, `Gate::capabilities` and `Gate::counts` have all of it.
       responses:
         "200":
           description: The one plugin of the server.
@@ -371,10 +366,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: false
-      x-needs: >-
-        A small thing. `Metrics::text` writes the text as it goes: it has to make the samples first, for the
-        two to write. `Metrics::look` has to run with the console too, and not only with `metrics` or
-        `status_socket`.
       responses:
         "200":
           description: What has been counted since the server started.

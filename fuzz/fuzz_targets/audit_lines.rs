@@ -46,7 +46,7 @@ struct Sent {
 impl Sent {
     fn new() -> Sent {
         let catalogue = TestCatalogue::new();
-        let store = catalogue.open("fuzz").unwrap();
+        let store = Arc::new(catalogue.open("fuzz").unwrap());
         let file = std::env::temp_dir().join(&catalogue.config().schema);
         let line = |number| AuditLine {
             request: RequestId([number; 16]),
