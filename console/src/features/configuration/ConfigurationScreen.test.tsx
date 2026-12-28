@@ -750,3 +750,17 @@ test("the settings of another plugin are seen, and can be taken out to write the
   await userEvent.click(screen.getByRole("button", { name: "Take out settings" }));
   expect(await screen.findByRole("textbox", { name: "seal_with" })).toHaveValue("");
 });
+
+test("what was written stays when the configuration is asked for again and does not come", async () => {
+  let said: Said = { json: configuration };
+  serveWith({ "GET /api/v1/configuration": () => said });
+  draw(change, "limits.max_depth");
+  const depth = await at("limits.max_depth");
+  await userEvent.clear(depth);
+  await userEvent.type(depth, "8");
+  said = { status: 503, code: "catalogue_unavailable", detail: "the catalogue is not there" };
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The catalogue of the server");
+  expect(placed("limits.max_depth")).toHaveValue("8");
+  expect(screen.getByRole("button", { name: "Check the change" })).toBeEnabled();
+});

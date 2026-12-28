@@ -5,7 +5,6 @@ import {
   Button,
   Checkbox,
   CheckboxGroup,
-  Code,
   Disclosure,
   FingerprintInput,
   type FreeBlock,
@@ -237,10 +236,12 @@ function Stray({
   );
 }
 
+/** That it is there, and why there is no more of it: what nobody describes may be a secret, though it does not say so. */
 export function StrayValue({ value, why }: { value: Value; why: string }) {
+  const t = useTexts();
   return (
     <Stack gap="tiny">
-      {isSecret(value) ? <Secret set from={value.from} /> : <Code>{JSON.stringify(value)}</Code>}
+      {isSecret(value) ? <Secret set from={value.from} /> : <Text>{t.values.written}</Text>}
       <Text size="small" muted>
         {why}
       </Text>

@@ -129,6 +129,7 @@ function Changed({
   const { missing, goTo, goAgain, onOpen, addressOf } = usePlace(whole);
   const validate = useValidateConfiguration();
   const change = useChangeConfiguration();
+  /** What was wrong when it was checked. */
   const [found, setFound] = useState<Schemas["Validation"]>();
   const [checked, setChecked] = useState<Checked>();
   const [discarding, setDiscarding] = useState(false);
@@ -149,8 +150,11 @@ function Changed({
     const { asked } = edit;
     try {
       const validation = await validate.mutateAsync(asked);
-      setFound(validation);
-      if (!validation.valid) return;
+      // What is valid is said with what it would do, where it is decided.
+      if (!validation.valid) {
+        setFound(validation);
+        return;
+      }
       const would = await change.mutateAsync({ ...asked, apply: false });
       const dangers = dangersOf(settings, edit.file, asked.configuration, client.name);
       setChecked({ asked, validation, would, dangers });
@@ -159,8 +163,6 @@ function Changed({
     }
   }
 
-  // What is valid is said with what it would do, where it is decided.
-  const wrong = found?.valid === false && checked === undefined ? found : undefined;
   return (
     <AroundContext value={{ whole, file: edit.file, running, version, editable: true }}>
       <Stack>
@@ -175,8 +177,8 @@ function Changed({
           submitDisabled={!edit.changed}
           onSubmit={check}
           changed={edit.changed}
-          errors={wrong?.errors}
-          warnings={wrong?.warnings}
+          errors={found?.errors}
+          warnings={found?.warnings}
           actions={
             edit.changed ? (
               <Button
