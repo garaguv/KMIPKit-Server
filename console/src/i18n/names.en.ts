@@ -2,7 +2,8 @@ import type { Names } from "./names";
 
 /**
  * In English, what the server does not say, or says for a program. The rest is not here: the text of the
- * server is that of the settings and of the metrics.
+ * server is that of the settings. A metric has its title here, because what the server says of it is a sentence that
+ * is read under its name.
  */
 export const en = {
   backend: {
@@ -186,7 +187,53 @@ export const en = {
     Replace: "Destroying a key that another replaced",
     State: "Changing a state",
   },
-  metric: {},
+  metric: {
+    kmipkit_audit_failing: "The last try to chain and send the audit trail failed",
+    kmipkit_audit_oldest_seconds: "How long the oldest audit line has waited",
+    kmipkit_audit_waiting_lines: "Audit lines that wait",
+    kmipkit_backend_state: "State of the backend",
+    kmipkit_build_info: "The versions of the server and of its plugin",
+    kmipkit_can_serve: "The server can serve",
+    kmipkit_catalogue_up: "The catalogue answers",
+    kmipkit_comparison_age_seconds: "Time since the last comparison",
+    kmipkit_comparison_differences: "Differences in the last comparison",
+    "kmipkit_comparison_differences{kind=back}": "The key was gone and is there again",
+    "kmipkit_comparison_differences{kind=different}": "The key is not what the catalogue says",
+    "kmipkit_comparison_differences{kind=gone}": "The backend does not have the key",
+    "kmipkit_comparison_differences{kind=unknown}": "No object has the key",
+    kmipkit_comparison_failing: "The last comparison did not get to its end",
+    kmipkit_comparison_objects: "Objects with a key, in the last comparison",
+    kmipkit_configuration_failing: "The configuration file could not be read again",
+    kmipkit_connections_accepted_total: "Connections let in",
+    kmipkit_connections_limit: "The most connections at once",
+    kmipkit_connections_open: "Connections open",
+    kmipkit_connections_refused_total: "Connections refused",
+    "kmipkit_connections_refused_total{reason=balancer_header}":
+      "It came from a balancer, without its header",
+    "kmipkit_connections_refused_total{reason=client_limit}":
+      "Its client had as many open as it may",
+    "kmipkit_connections_refused_total{reason=denied}": "Its certificate is denied",
+    "kmipkit_connections_refused_total{reason=handshake_limit}":
+      "Too many TLS handshakes of its machine at once",
+    "kmipkit_connections_refused_total{reason=limit}": "As many were open as there may be",
+    "kmipkit_connections_refused_total{reason=not_enrolled}": "Its certificate is of no client",
+    "kmipkit_connections_refused_total{reason=silent}": "It ended before it said anything",
+    "kmipkit_connections_refused_total{reason=system}":
+      "The system had no file or no thread for it",
+    "kmipkit_connections_refused_total{reason=tls}": "The TLS handshake failed",
+    kmipkit_journal_oldest_seconds: "How long the oldest operation has been open in the journal",
+    kmipkit_journal_open: "Operations open in the journal",
+    kmipkit_plugin_call_duration_seconds: "How long the calls to the plugin take",
+    kmipkit_plugin_calls_limit: "The most calls to the plugin at once",
+    kmipkit_plugin_calls_not_made_total: "Calls that did not reach the plugin",
+    "kmipkit_plugin_calls_not_made_total{reason=down}": "The backend was down",
+    "kmipkit_plugin_calls_not_made_total{reason=no_turn}": "No turn came in time",
+    kmipkit_plugin_calls_running: "Calls in the plugin",
+    kmipkit_plugin_calls_total: "Calls to the plugin",
+    kmipkit_plugin_calls_waiting: "Calls that wait for their turn",
+    kmipkit_request_duration_seconds: "How long the requests take",
+    kmipkit_requests_total: "Requests answered",
+  },
   node: {
     degraded: "Serving, and something is wrong",
     not_serving: "Not serving",

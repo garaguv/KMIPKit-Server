@@ -135,6 +135,7 @@ for `t.` and the name, and fails if nothing uses a text.
   ```ts
   named("state", object.state, object.state);
   named("metric", metric.name, metric.help);
+  named("metric", `${metric.name}{reason=${reason}}`, reason); // a value of a label of it
   named("reason", reason.code, reason.text); // what is wrong with the server
   named("task", task, task); // what takes long, of `under_way`
   named("journal", entry.kind, entry.kind); // what is half done
@@ -153,7 +154,7 @@ for `t.` and the name, and fails if nothing uses a text.
   ```
 
   Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
-  and a metric are not, because the server says them in English already. The types refuse a `Sentence` of the
+  is not, because the server says it in English already. The types refuse a `Sentence` of the
   contract as a name.
 
 - **A failure** is said with `useFailureText()`, by its `code`. `DataView`, `Form`, `ConfirmDialog` and
