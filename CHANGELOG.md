@@ -962,3 +962,5 @@ released yet.
   browser imports. What the console shows comes next.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
+- The check of a password is the same work for a user that is not there as for one that is, also
+  while it has to wait.
