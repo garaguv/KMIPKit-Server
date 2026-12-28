@@ -33,7 +33,7 @@ when you go to another screen.
 | `/objects?mock=slow`                  | It is coming, for 5 seconds                                                                                                             |
 | `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
 | `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
-| `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call                                                                            |
+| `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
 
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
@@ -337,6 +337,7 @@ navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
   be several times is a list. A value that is not of the usual type says its own:
   `{ type: "NameReference", value: "payroll" }`.
 - It is in KMIP 3.0 unless a third argument says another version.
+- In a test, `exampleKmip("Encrypt")` and `refusedKmip()` of `#test` are what the server answers.
 - Of `#lib/kmip` too: `kmipAttributes(description, object.attributes)` reads the attributes that `useObject` gives, and
   `kmipText` writes any value in a line.
 - **What comes back may be a secret.** No cache has it: do not put it in one, and do not draw what is in

@@ -9,8 +9,8 @@ here**: a change of the API begins in this folder. The reasons are in
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | The contract, in OpenAPI 3.1. Its head has what holds for every call: errors, pages, times, secrets |
 | `examples/v1/` | The answer of each call that goes well, at the path of the call |
-| `examples/problems/` | Some errors, each by its `code` |
-| `examples/kmip/` | Other answers of `sendKmip`: a *Get* that is refused, and one for each operation that needs its own, by its name |
+| `examples/problems/` | An error for each `code` |
+| `examples/kmip/` | The other answers of `sendKmip`: one for each operation, by its name, and three that refuse one |
 
 The examples were made once by a script that is not here, and are edited by hand from now on.
 `v1/configuration/description.GET.json` is more than an example: it is the text of
@@ -36,9 +36,9 @@ them from here too.
 
 - `GET /api/v1/objects/6f0c…` is `v1/objects/_id.GET.json`: `_id` stands for the `{id}` of the path. The query is
   not looked at, so every list has one page.
-- The status is that of the contract. A problem that has no file is made of the table of the codes.
-- `POST /api/v1/kmip` is answered `kmip/<Operation>.json` if there is one, and if not `v1/kmip.POST.json`, the answer of a
-  *Create*, whatever the message says.
+- The status is that of the contract.
+- `POST /api/v1/kmip` is answered `kmip/<Operation>.json`, by the operation of the message. That of a *Create* is
+  `v1/kmip.POST.json`.
 - What takes long is under way for 20 seconds since it is asked for, and the status says so.
 - **It keeps in memory whether somebody has signed in, and starts with nobody.** Until then every call is
   `problems/not_signed_in.json`. `POST /api/v1/session` with any user and password signs in, but for three
@@ -53,13 +53,14 @@ How each state of a screen is seen is in [the page of the console](../README.md#
 - A document that is not valid OpenAPI 3.1, or that names a schema it has not.
 - A call with no example, an example of no call, or one that does not fit. Every object is closed for it, because a field
   with a misspelt name fits an open one.
-- A code of an error that is in the table of the head and not in `Problem`, or the other way round; a schema that nothing
-  uses; a text for a person that does not say it is a `Sentence`.
+- A code of an error that is in the table of the head and not in `Problem`, or the other way round; one with no example, or
+  with another status in it; a schema that nothing uses; a text for a person that does not say it is a `Sentence`.
 - Two settings with one `id`; one that needs what is no setting, or whose `page` is not in `docs/`; a default out of its limits.
 - A configuration of the examples that its description does not take: the kind of each value, its limits, what is required,
   and a secret in sight.
-- A description of KMIP that names what it lacks; the attributes of the object of the example and the answer of the *Create*,
-  if they cannot be read with it.
+- A description of KMIP that names what it lacks, or that lacks an operation that `getKmip` offers; an operation with no
+  answer among the examples; an answer, or the attributes of the object of the example, that cannot be read with it; and a
+  refusal that does not say why.
 
 [`check-contract.test.ts`](../scripts/check-contract.test.ts) breaks the contract in each of these ways, and fails if one is
 not found. **When you add a rule, add how it is broken.**

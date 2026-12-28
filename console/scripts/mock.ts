@@ -7,9 +7,9 @@
 // The other states of a screen are seen by writing them in its address, and the page knows nothing of it: the
 // browser says in each request where it was made from. `/objects?mock=none`, `?mock=slow`, `?mock=not_found` or
 // any other code of the contract, for all that the screen asks for; `?mock=runComparison:busy`, for one call.
-// What KMIP refuses is no error of the call: `?mock=sendKmip:refused`.
-import { existsSync, readFileSync } from "node:fs";
-import { type IncomingMessage, type ServerResponse, STATUS_CODES } from "node:http";
+// What KMIP refuses is no error of the call: `?mock=sendKmip:refused`, or any other of api/examples/kmip/.
+import { readdirSync, readFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
@@ -56,6 +56,9 @@ const refusedUsers: Readonly<Record<string, string>> = {
   wrong: "wrong_user_or_password",
 };
 
+/** What the mock says of itself, in the place of what the example of a problem says. */
+const said = (detail: string) => ({ detail: detail as Schemas["Sentence"], errors: [] });
+
 const read = (name: string): unknown =>
   JSON.parse(readFileSync(join(api, "examples", name), "utf8"));
 
@@ -79,16 +82,6 @@ export function least(contract: Contract, schema: Schema, value: unknown): unkno
   );
 }
 
-/** What KMIP answers to a message: the example of its operation, if `kmip/` has one, or that of a *Create*. */
-function kmipAnswer(message: unknown, refused: boolean): unknown {
-  const operation = kmipChild(message as KmipItem | undefined, "BatchItem", "Operation")?.value;
-  const name = refused ? "refused" : typeof operation === "string" ? operation : "";
-  const file = `kmip/${name}.json`;
-  return read(
-    /^\w+$/.test(name) && existsSync(join(api, "examples", file)) ? file : "v1/kmip.POST.json",
-  );
-}
-
 /** A server with nobody signed in. */
 export function mockServer(contract = readContract()) {
   const calls = callsOf(contract).map((it) => ({
@@ -97,34 +90,38 @@ export function mockServer(contract = readContract()) {
     example: `v1${it.path.replaceAll(/\{(\w+)\}/g, "_$1")}`,
   }));
   const codes = codesOf(contract);
+  /** The answers of KMIP by their name: that of each operation, and those that refuse it (`refused…`). */
+  const kmipAnswers = new Map([
+    ["Create", "v1/kmip.POST.json"],
+    ...readdirSync(join(api, "examples", "kmip")).map(
+      (file) => [file.replace(/\.json$/, ""), `kmip/${file}`] as const,
+    ),
+  ]);
   let user: string | undefined;
   /** What is under way, and when it ends. */
   const ends = new Map<Task, number>();
   const isUnderWay = (task: Task) => (ends.get(task) ?? 0) > Date.now();
 
-  function problem(code: string, detail = "This is an example of the mock."): Answer {
-    const status = codes.get(code) ?? 500;
-    const file = `problems/${code}.json`;
+  function problem(code: string, mine: Partial<Schemas["Problem"]> = {}): Answer {
+    const body = read(`problems/${code}.json`) as Schemas["Problem"];
     return {
-      status,
-      body: existsSync(join(api, "examples", file))
-        ? read(file)
-        : { type: "about:blank", title: STATUS_CODES[status], status, code, detail },
+      status: body.status,
+      body: { ...body, ...mine },
       ...(code === "too_many_attempts" && { retryAfter: 30 }),
     };
   }
 
   /** What the address of the screen says of a call: of that one first, and of all if not. */
   function stateOf(id: string, screen: string | undefined) {
-    const said = new URL(screen ?? "http://localhost").searchParams
+    const states = new URL(screen ?? "http://localhost").searchParams
       .getAll("mock")
       .map((it) => it.split(":"));
-    const wrong = said.find(
+    const wrong = states.find(
       ([first = "", second]) => second !== undefined && !calls.some((it) => it.id === first),
     );
     if (wrong !== undefined) return wrong.join(":");
-    const own = said.find(([first, second]) => second !== undefined && first === id);
-    return own?.[1] ?? said.find(([, second]) => second === undefined)?.[0];
+    const own = states.find(([first, second]) => second !== undefined && first === id);
+    return own?.[1] ?? states.find(([, second]) => second === undefined)?.[0];
   }
 
   function session(method: string, body: unknown): Answer {
@@ -148,15 +145,18 @@ export function mockServer(contract = readContract()) {
     if (user === undefined) return problem("not_signed_in");
     const call = calls.find((it) => it.method === method && it.fits.test(path));
     if (call === undefined)
-      return problem("not_found", `The contract has no call ${method} ${path}.`);
+      return problem("not_found", said(`The contract has no call ${method} ${path}.`));
 
-    const state = stateOf(call.id, screen);
-    if (state !== undefined && codes.has(state)) return problem(state);
-    const refused = state === "refused" && call.id === "sendKmip";
-    if (state !== undefined && state !== "none" && state !== "slow" && !refused)
+    const state = stateOf(call.id, screen) ?? "";
+    if (codes.has(state)) return problem(state);
+    const refusal =
+      call.id === "sendKmip" && state.startsWith("refused") ? kmipAnswers.get(state) : undefined;
+    if (!["", "none", "slow"].includes(state) && refusal === undefined)
       return problem(
         "bad_request",
-        `The mock has no state ${state}: none, slow, a code of the contract, or one of them for a call, as listObjects:none.`,
+        said(
+          `The mock has no state ${state}: none, slow, a code of the contract, or one of them for a call, as listObjects:none.`,
+        ),
       );
 
     const task = tasks[call.path];
@@ -164,8 +164,16 @@ export function mockServer(contract = readContract()) {
     if (task !== undefined && method === "DELETE") ends.delete(task);
     // While it is under way, it is as when it began.
     const as = task !== undefined && method === "GET" && isUnderWay(task) ? "POST" : method;
-    const example =
-      call.id === "sendKmip" ? kmipAnswer(body, refused) : read(`${call.example}.${as}.json`);
+    let file = `${call.example}.${as}.json`;
+    if (call.id === "sendKmip") {
+      const operation = kmipChild(body as KmipItem | undefined, "BatchItem", "Operation")?.value;
+      const name = typeof operation === "string" ? operation : "";
+      const own = refusal ?? kmipAnswers.get(name);
+      if (own === undefined)
+        return problem("bad_request", said(`The mock has no answer of KMIP to ${name}.`));
+      file = own;
+    }
+    const example = read(file);
     const answer =
       call.id === "getStatus"
         ? { ...(example as Schemas["Status"]), under_way: Object.values(tasks).filter(isUnderWay) }
@@ -195,7 +203,7 @@ async function answer(
           text === "" ? undefined : JSON.parse(text),
           request.headers.referer,
         )
-      : { status: 403, body: { code: "not_from_the_console", detail: "It lacks its header." } };
+      : { status: 403, body: read("problems/not_from_the_console.json") };
   if (said.after !== undefined) await setTimeout(said.after * 1000);
   response.statusCode = said.status;
   response.setHeader("Cache-Control", "no-store");

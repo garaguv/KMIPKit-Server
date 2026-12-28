@@ -38,9 +38,7 @@ export function problemsOf(files: ReadonlyMap<string, string>): string[] {
     }
     if (name.endsWith(".css") && /@import|url\(/i.test(text)) refuse("it brings something else");
     // The path of the gallery, a key that every entry of it has, and words of the mock.
-    if (
-      /["'`]\/components["'`]|\bsamples:\s*\[|mock-of-the-server|an example of the mock/.test(text)
-    ) {
+    if (/["'`]\/components["'`]|\bsamples:\s*\[|mock-of-the-server|The mock has no/.test(text)) {
       refuse("it has something of the gallery or of the mock");
     }
   }

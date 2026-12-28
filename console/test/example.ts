@@ -1,8 +1,7 @@
-import refused from "../api/examples/kmip/refused.json";
 import type { Call, Result } from "../src/api/calls";
 import { calls } from "../src/api/schema";
 
-const files = import.meta.glob<unknown>("../api/examples/v1/**/*.json", {
+const files = import.meta.glob<unknown>("../api/examples/{v1,kmip}/**/*.json", {
   eager: true,
   import: "default",
 });
@@ -14,5 +13,14 @@ export function example<Id extends Exclude<Call, "signOut">>(id: Id): Result<Id>
   return structuredClone(file) as Result<Id>;
 }
 
-/** What `sendKmip` answers when KMIP refuses it: a *Get* that would have carried a secret out. */
-export const refusedKmip = (): Result<"sendKmip"> => structuredClone(refused);
+const ofKmip = (name: string) =>
+  structuredClone(files[`../api/examples/kmip/${name}.json`]) as Result<"sendKmip">;
+
+/** What `sendKmip` answers to an operation: `exampleKmip("Encrypt")`. */
+export const exampleKmip = (operation: string) =>
+  operation === "Create" ? example("sendKmip") : ofKmip(operation);
+
+/** What `sendKmip` answers when KMIP refuses it: a *Get* that would have carried a secret out, or another. */
+export const refusedKmip = (
+  why: "refused" | "refused_not_allowed" | "refused_not_found" = "refused",
+) => ofKmip(why);

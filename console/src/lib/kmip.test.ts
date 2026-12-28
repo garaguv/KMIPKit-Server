@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { example, oasis, refusedKmip } from "#test";
+import { example, exampleKmip, oasis, refusedKmip } from "#test";
 
 import {
   kmipAttributes,
@@ -184,6 +184,19 @@ test("the examples of the contract: a Create, a Get that is refused, and the att
     Attribute: [{ AttributeName: "department", AttributeValue: "billing" }],
     SignCounter: 5120,
   });
+});
+
+test("every answer of the examples is read, and written again it is the same", () => {
+  expect(kmip.operations.length).toBeGreaterThan(40);
+  for (const { name, response } of kmip.operations) {
+    const payload = kmipReply(exampleKmip(name))?.payload ?? [];
+    // The answer, written as if it were a request.
+    const both = { ...kmip, operations: [{ name, request: response, response }] };
+    const written = kmipRequest(both, name, kmipPayload(kmip, name, payload));
+    expect(
+      sorted({ ...kmipChild(written, "BatchItem", "RequestPayload"), tag: name } as KmipItem),
+    ).toEqual(sorted({ tag: name, value: payload }));
+  }
 });
 
 test("each value goes with its type", () => {

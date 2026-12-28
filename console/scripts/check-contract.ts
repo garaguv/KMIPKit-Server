@@ -8,7 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
 import type { components } from "../src/api/schema.ts";
-import { kmipChild } from "../src/lib/kmip.ts";
+import { kmipChild, kmipReply } from "../src/lib/kmip.ts";
 import {
   api,
   callsOf,
@@ -73,7 +73,7 @@ function meaning(answers: ReadonlyMap<string, unknown>, pages: Texts, refuse: Re
   kmipHolds(kmip, refuse);
   for (const item of (answer("objects/_id.GET") as Schemas["ObjectDetail"]).attributes)
     attributeFits(item, kmip, "objects/_id", refuse);
-  answerFits(answer("kmip.POST") as Item, kmip, refuse);
+  kmipAnswers(answers, kmip, refuse);
 }
 
 /** What the head of the document says of every call and of every text, and OpenAPI does not know. */
@@ -214,6 +214,13 @@ function examplesFit(
     if (name.startsWith("kmip/")) look(name, schema("KmipItem"));
   }
   for (const name of left) refuse(`${name}: it is of no call`);
+  for (const [code, status] of codesOf(contract)) {
+    const name = `problems/${code}.json`;
+    const problem = answers.get(name) as Schemas["Problem"] | undefined;
+    if (problem === undefined) refuse(`${code}: there is no ${name}`);
+    else if (problem.status !== status)
+      refuse(`${name}: its status is ${problem.status}, and that of the table is ${status}`);
+  }
 }
 
 /** The settings inside of one. */
@@ -441,10 +448,15 @@ function fieldsFit(
   for (const { tag, required } of fields)
     if (required && tag !== null && !items.some((it) => it.tag === tag))
       refuse(`${at}: it lacks ${tag}`);
+  const anyObject = fields.some(({ tag }) => tag === null);
   for (const item of items) {
-    const field = fields.find(({ tag }) => tag === item.tag);
-    if (field === undefined) refuse(`${at}: ${item.tag} is not one of its fields`);
-    else itemFits(item, field.values, kmip, `${at}.${item.tag}`, refuse);
+    const object = anyObject ? kmip.objects.find(({ tag }) => tag === item.tag) : undefined;
+    const values =
+      object === undefined
+        ? fields.find(({ tag }) => tag === item.tag)?.values
+        : [{ type: "Structure" as const, of: object.structure }];
+    if (values === undefined) refuse(`${at}: ${item.tag} is not one of its fields`);
+    else itemFits(item, values, kmip, `${at}.${item.tag}`, refuse);
   }
 }
 
@@ -454,13 +466,36 @@ function attributeFits(item: Item, kmip: Kmip, at: string, refuse: Refuse) {
   else itemFits(item, attribute.values, kmip, `${at}.${item.tag}`, refuse);
 }
 
-function answerFits(message: Item, kmip: Kmip, refuse: Refuse) {
-  const batchItem = kmipChild(message, "BatchItem");
-  const name = kmipChild(batchItem, "Operation")?.value;
-  const payload = kmipChild(batchItem, "ResponsePayload")?.value;
-  const operation = kmip.operations.find((it) => it.name === name);
-  if (operation === undefined || !Array.isArray(payload)) refuse("kmip.POST: nothing can read it");
-  else fieldsFit(payload, operation.response, kmip, "kmip.POST", refuse);
+/** What is offered is described, and has an answer; and every answer can be read, or says why it is a refusal. */
+function kmipAnswers(answers: ReadonlyMap<string, unknown>, kmip: Kmip, refuse: Refuse) {
+  const operations = new Map(kmip.operations.map((it) => [it.name, it]));
+  for (const name of (answers.get("v1/kmip.GET.json") as Schemas["Kmip"]).operations)
+    if (!operations.has(name)) refuse(`${name}: it is offered, and nothing describes it`);
+
+  /** The one of a *Create* is the example of the call. */
+  const fileOf = (name: string) => (name === "Create" ? "v1/kmip.POST.json" : `kmip/${name}.json`);
+  for (const name of operations.keys())
+    if (!answers.has(fileOf(name)))
+      refuse(`${name}: it is described, and there is no ${fileOf(name)}`);
+
+  for (const [file, answer] of answers) {
+    if (!file.startsWith("kmip/") && file !== "v1/kmip.POST.json") continue;
+    const message = answer as Item;
+    const name = kmipChild(message, "BatchItem", "Operation")?.value;
+    const operation = operations.get(name as string);
+    const reply = kmipReply(message);
+    if (operation === undefined || reply === undefined) {
+      refuse(`${file}: nothing can read it`);
+      continue;
+    }
+    const refused = file.startsWith("kmip/refused");
+    if ((reply.status !== "Success") !== refused) refuse(`${file}: it says ${reply.status}`);
+    else if (!refused) {
+      if (file !== fileOf(operation.name)) refuse(`${file}: it is the answer of ${operation.name}`);
+      fieldsFit(reply.payload, operation.response, kmip, file, refuse);
+    } else if (reply.reason === undefined || reply.message === undefined)
+      refuse(`${file}: it does not say why`);
+  }
 }
 
 /** The files as they are now. */

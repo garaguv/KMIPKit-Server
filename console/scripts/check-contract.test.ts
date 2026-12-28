@@ -146,7 +146,56 @@ test.each<[string, string, string | RegExp, string, string]>([
     "v1/kmip.POST.json",
     '"tag": "UniqueIdentifier"',
     '"tag": "PrivateKeyUniqueIdentifier"',
-    "kmip.POST: it lacks UniqueIdentifier",
+    "v1/kmip.POST.json: it lacks UniqueIdentifier",
+  ],
+  [
+    "an operation that is offered and nobody describes",
+    "v1/kmip.GET.json",
+    '"Decrypt"',
+    '"Archive"',
+    "Archive: it is offered, and nothing describes it",
+  ],
+  [
+    "an answer that its description cannot read",
+    "kmip/Get.json",
+    '"KeyMaterial"',
+    '"KeyMaterials"',
+    "KeyMaterials is not one of its fields",
+  ],
+  [
+    "an answer in the place of another",
+    "kmip/Sign.json",
+    '"value": "Sign"',
+    '"value": "MAC"',
+    "kmip/Sign.json: it is the answer of MAC",
+  ],
+  [
+    "a refusal that says it went well",
+    "kmip/refused.json",
+    '"OperationFailed"',
+    '"Success"',
+    "kmip/refused.json: it says Success",
+  ],
+  [
+    "a refusal that does not say why",
+    "kmip/refused_not_found.json",
+    '"ResultReason"',
+    '"ResultReasons"',
+    "kmip/refused_not_found.json: it does not say why",
+  ],
+  [
+    "a code with no example",
+    "openapi.yaml",
+    /^ {4}\| 409 \| `busy` .*$/m,
+    "    | 409 | `busy` | Busy |\n    | 409 | `occupied` | Somebody has it |",
+    "occupied: there is no problems/occupied.json",
+  ],
+  [
+    "a problem with a status that is not that of the table",
+    "problems/busy.json",
+    '"status": 409',
+    '"status": 423',
+    "problems/busy.json: its status is 423, and that of the table is 409",
   ],
   [
     "a code that the table lacks",
@@ -201,5 +250,13 @@ test("a call has its example, and an example its call", () => {
   expect(check(others, pages)).toEqual([
     "listNodes: there is no v1/nodes.GET.json",
     "v1/node.GET.json: it is of no call",
+  ]);
+});
+
+test("an operation that is described has an answer", () => {
+  const others = new Map(examples);
+  others.delete("kmip/Decrypt.json");
+  expect(check(others, pages)).toEqual([
+    "Decrypt: it is described, and there is no kmip/Decrypt.json",
   ]);
 });
