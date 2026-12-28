@@ -916,6 +916,10 @@ released yet.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- The console has the objects of the whole server: a list with the filters of the server, and each object with its
+  attributes, its links and its lines of the audit trail. If the server lets it, from there an object is activated,
+  deactivated, revoked, destroyed, replaced with a new key or downloaded, and its attributes are changed. What cannot
+  be undone and stops or destroys something asks for the name of the object. What KMIP refuses is said by its reason.
 - **KMIP from the console** (decision 0103), if the server lets it: a form for what is done every day, in the words of
   whoever operates the server and with the name of KMIP beside each thing. A symmetric key or a pair is made with what
   is recommended; a certificate, a key or a secret that there is already is registered, from its PEM or its bytes;

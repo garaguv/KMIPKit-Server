@@ -1,0 +1,117 @@
+import { expect, test } from "vitest";
+
+import { example } from "#test";
+
+import {
+  addable,
+  isChangeable,
+  isDangerous,
+  type ObjectDetail,
+  offered,
+  usable,
+} from "./operations";
+
+const kmip = example("getKmip");
+const description = example("describeKmip");
+/** An object that is as the example but for what is said: a private key, which is Sensitive. */
+const object = (more: Partial<ObjectDetail> = {}): ObjectDetail => ({
+  ...example("getObject"),
+  ...more,
+});
+const symmetric = { object_type: "SymmetricKey", links: [], attributes: [] } as const;
+const link = (type: string) => ({ type, id: "1", exists: true });
+
+test.each([
+  ["PreActive", ["Activate", "ReKey", "Revoke", "Destroy"]],
+  ["Active", ["ReKey", "Deactivate", "Revoke"]],
+  ["Deactivated", ["ReKey", "Revoke", "Destroy"]],
+  ["Compromised", ["ReKey", "Destroy"]],
+  ["Destroyed", ["Revoke"]],
+  ["DestroyedCompromised", []],
+] as const)("what the table of states of KMIP allows of a key that is %s", (state, can) => {
+  expect(offered(object({ ...symmetric, links: [], attributes: [], state }), kmip)).toEqual(can);
+});
+
+test("what the client may not ask for is not offered", () => {
+  expect(offered(object(), { ...kmip, operations: ["Revoke", "Get"] })).toEqual(["Revoke"]);
+  expect(offered(object(), { ...kmip, operations: [] })).toEqual([]);
+});
+
+test("a pair is replaced from its private key, once, and if its public key is known", () => {
+  const pair = (...links: string[]) => offered(object({ links: links.map(link) }), kmip);
+  expect(pair("PublicKeyLink")).toContain("ReKeyKeyPair");
+  expect(pair("PublicKeyLink")).not.toContain("ReKey");
+  expect(pair("PublicKeyLink", "ReplacementObjectLink")).not.toContain("ReKeyKeyPair");
+  expect(pair()).not.toContain("ReKeyKeyPair");
+});
+
+test("a secret leaves only if the server says it may, and never one that is Sensitive or not Extractable", () => {
+  const leaves = (more: Partial<ObjectDetail>, secret_material: boolean) =>
+    offered(object(more), { ...kmip, secret_material }).includes("Get");
+  const has = (tag: string, value: boolean) => ({
+    attributes: [{ tag, type: "Boolean", value }],
+  });
+  for (const object_type of ["Certificate", "PublicKey"] as const) {
+    expect(leaves({ ...symmetric, links: [], attributes: [], object_type }, false)).toBe(true);
+    expect(leaves({ object_type, ...has("Extractable", false) }, true)).toBe(false);
+  }
+  for (const object_type of ["SymmetricKey", "PrivateKey", "SecretData", "OpaqueObject"] as const) {
+    expect(leaves({ object_type, attributes: [] }, false)).toBe(false);
+    expect(leaves({ object_type, attributes: [] }, true)).toBe(true);
+    expect(leaves({ object_type, ...has("Sensitive", true) }, true)).toBe(false);
+    expect(leaves({ object_type, attributes: [], state: "Destroyed" }, true)).toBe(false);
+    expect(leaves({ object_type, attributes: [], key_gone: true }, true)).toBe(false);
+    expect(isDangerous("Get", object({ object_type }))).toBe(true);
+  }
+  expect(isDangerous("Get", object({ object_type: "PublicKey" }))).toBe(false);
+});
+
+test.each([
+  ["PreActive", []],
+  ["Active", ["Encrypt", "Decrypt", "MACVerify"]],
+  ["Deactivated", ["Decrypt", "MACVerify"]],
+  ["Compromised", ["Decrypt", "MACVerify"]],
+  ["Destroyed", []],
+] as const)(
+  "a key that is %s protects only if it is active, and is used as its mask says",
+  (state, can) => {
+    const attributes = [
+      { tag: "CryptographicUsageMask", type: "Integer", value: "Encrypt|Decrypt|MACVerify" },
+    ];
+    expect(usable(object({ state, attributes }), kmip)).toEqual(can);
+    expect(usable(object({ state, attributes: [] }), kmip)).toEqual([]);
+    expect(usable(object({ state, attributes }), { ...kmip, operations: [] })).toEqual([]);
+  },
+);
+
+test("an attribute is added if the client gives it, the object lacks it or may have several, and it is in time", () => {
+  const tags = (more: Partial<ObjectDetail>) =>
+    addable(object(more), description).map(({ tag }) => tag);
+  // The example has a Name, which may be several, and an Activation Date, which may not.
+  expect(tags({})).toEqual(expect.arrayContaining(["Name", "Comment", "DeactivationDate"]));
+  for (const not of ["ActivationDate", "State", "CryptographicAlgorithm", "Sensitive"])
+    expect(tags({})).not.toContain(not);
+  expect(tags({ attributes: [] })).not.toContain("ActivationDate");
+  expect(tags({ attributes: [], state: "PreActive" })).toContain("ActivationDate");
+  expect(tags({ state: "Destroyed" })).not.toContain("DeactivationDate");
+});
+
+test("an attribute is changed while its rules and its state let it", () => {
+  const can = (tag: string, value: string | boolean, more: Partial<ObjectDetail> = {}) => {
+    const described = description.attributes.find((it) => it.tag === tag);
+    if (described === undefined) throw new Error(`The description has no ${tag}.`);
+    return isChangeable(object(more), described, { tag, value });
+  };
+  expect(can("Name", "invoices")).toBe(true);
+  expect(can("State", "Active")).toBe(false);
+  expect(can("ActivationDate", "2099-01-01T00:00:00+00:00")).toBe(false);
+  expect(can("ActivationDate", "2099-01-01T00:00:00+00:00", { state: "PreActive" })).toBe(true);
+  expect(can("ProtectStopDate", "2099-01-01T00:00:00+00:00")).toBe(true);
+  expect(can("ProtectStopDate", "2020-01-01T00:00:00+00:00")).toBe(false);
+  expect(can("ProtectStopDate", "2099-01-01T00:00:00+00:00", { state: "Deactivated" })).toBe(false);
+  // One way only.
+  expect(can("Sensitive", true)).toBe(false);
+  expect(can("Sensitive", false)).toBe(true);
+  expect(can("Extractable", false)).toBe(false);
+  expect(can("Extractable", true)).toBe(true);
+});
