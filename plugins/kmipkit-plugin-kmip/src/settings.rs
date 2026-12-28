@@ -9,7 +9,8 @@ use kmipkit_plugin::kmipkit::client::{ClientBuilder, Retry, UnreadableAttributes
 use kmipkit_plugin::kmipkit::profiles::{self, Profile};
 use kmipkit_plugin::kmipkit::transport::tls::TlsConfig;
 use kmipkit_plugin::kmipkit::{Client, Version};
-use kmipkit_plugin::{BackendError, ErrorKind};
+use kmipkit_plugin::{BackendError, ErrorKind, Oaep};
+use kmipkit_plugin_common::oaep;
 
 /// The settings of the KMIP bridge.
 ///
@@ -55,7 +56,7 @@ pub struct Settings {
     /// How long opening a connection may take, and the first question on it.
     /// Default: 5 seconds.
     pub connect: Duration,
-    /// The largest data of one call, in bytes. Default: 1 MiB.
+    /// The largest data of one call, in bytes. Default: 1 MiB less 1 KiB.
     pub max_message_bytes: u32,
     /// How many long data in pieces may be half way at the same time.
     /// Default: 64, four times what the server lets one client have.
@@ -63,6 +64,13 @@ pub struct Settings {
     /// How long a long data in pieces waits for its next piece before the
     /// bridge forgets it. Default: 60 seconds.
     pub stream_idle: Duration,
+    /// The ways the other server undoes RSA with OAEP, if it has one hash for the data and
+    /// for the mask and takes no label. Empty, the default: nobody said it, and
+    /// the server encrypts in any way.
+    pub oaep: Vec<Oaep>,
+    /// Which server the other one is, for this one to know it from another.
+    /// Default: `host` and `port`. For a server that has several addresses.
+    pub identity: Option<String>,
 }
 
 pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
@@ -74,7 +82,7 @@ pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
 
 impl Settings {
     /// The names of the settings, as the JSON text writes them.
-    pub const NAMES: [&str; 12] = [
+    pub const NAMES: [&str; 14] = [
         "host",
         "port",
         "server_name",
@@ -87,6 +95,8 @@ impl Settings {
         "max_message_bytes",
         "max_streams",
         "stream_idle_seconds",
+        "oaep_hashes",
+        "identity",
     ];
 
     /// Reads the settings from JSON text, and checks them. It opens no file
@@ -144,9 +154,13 @@ impl Settings {
             profile: profile.transpose()?,
             connections: number("connections", 8, 256)?,
             connect: seconds("connect_seconds", 5, 600)?,
-            max_message_bytes: number("max_message_bytes", 1 << 20, 16 << 20)?,
+            // A server that limits its whole message to 1 MiB, as this one does unless
+            // told, takes these to encrypt and then to decrypt, with a tag more.
+            max_message_bytes: number("max_message_bytes", (1 << 20) - 1024, 16 << 20)?,
             max_streams: number("max_streams", 64, 512)?,
             stream_idle: seconds("stream_idle_seconds", 60, 86_400)?,
+            oaep: oaep::setting(json.get("oaep_hashes")).map_err(wrong)?,
+            identity: text("identity")?,
         })
     }
 
@@ -211,7 +225,8 @@ mod tests {
             r#"{"host": "h", "server_ca_file": "/ca", "certificate_file": "/c", "key_file": "/k",
                 "port": 1, "server_name": "n", "profile": "utimaco_eskm/8.54.9",
                 "connections": 2, "connect_seconds": 3, "max_message_bytes": 4,
-                "max_streams": 5, "stream_idle_seconds": 6}"#,
+                "max_streams": 5, "stream_idle_seconds": 6,
+                "oaep_hashes": ["SHA-1", "SHA-256"], "identity": "the north"}"#,
         )
         .unwrap();
         assert_eq!(all.profile.unwrap().name(), "utimaco_eskm");
@@ -220,12 +235,19 @@ mod tests {
         assert_eq!(all.connect, Duration::from_secs(3));
         assert_eq!(all.max_message_bytes, 4);
         assert_eq!(all.stream_idle, Duration::from_secs(6));
+        assert_eq!(all.oaep.len(), 2);
+        assert_eq!(all.identity.as_deref(), Some("the north"));
+        assert!(Settings::from_json(ONE).unwrap().oaep.is_empty());
     }
 
     #[test]
     fn settings_that_cannot_be_are_refused_and_not_quoted() {
         let with = |more: &str| ONE.replace('}', &format!(", {more}}}"));
         for text in [
+            with(r#""oaep_hashes": ["SHA-256", "hunter2"]"#),
+            with(r#""oaep_hashes": "SHA-256""#),
+            with(r#""oaep_hashes": [256]"#),
+            with(r#""oaep_hashes": []"#),
             "hunter2, and not JSON".to_owned(),
             r#"["hunter2"]"#.to_owned(),
             ONE.replace(r#""host": "h", "#, ""),

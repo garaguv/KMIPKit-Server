@@ -170,7 +170,7 @@ pub struct Capabilities {
     #[prost(uint32, optional, tag = "4")]
     pub max_concurrent: ::core::option::Option<u32>,
     /// The largest request or answer the backend takes, counted as the bytes of
-    /// its data.
+    /// its data and of its additional data, and of nothing else.
     #[prost(uint32, optional, tag = "5")]
     pub max_message_bytes: ::core::option::Option<u32>,
     /// Whether the backend writes the identifier of a key as its label.
@@ -191,6 +191,45 @@ pub struct Capabilities {
     /// The libraries of others the plugin has loaded.
     #[prost(message, repeated, tag = "11")]
     pub loaded: ::prost::alloc::vec::Vec<LoadedLibrary>,
+    /// The ways its private keys undo RSA with OAEP. None: all. Since 0.4, as
+    /// those below.
+    #[prost(message, repeated, tag = "12")]
+    pub oaep: ::prost::alloc::vec::Vec<Oaep>,
+    /// The calls that take less than `max_message_bytes`. None: all take the
+    /// same.
+    #[prost(message, repeated, tag = "13")]
+    pub limits: ::prost::alloc::vec::Vec<Limit>,
+    /// The modes in which the backend always chooses the IV of what it encrypts:
+    /// KMIP Block Cipher Modes.
+    #[prost(uint32, repeated, tag = "14")]
+    pub makes_iv: ::prost::alloc::vec::Vec<u32>,
+    /// Which backend this is: one line of text, with no secret. Not there: it
+    /// cannot be said.
+    #[prost(string, optional, tag = "15")]
+    pub identity: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// The most data of a call. Since 0.4.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Limit {
+    /// The call.
+    #[prost(enumeration = "Call", optional, tag = "1")]
+    pub call: ::core::option::Option<i32>,
+    /// The bytes, counted as in `max_message_bytes`.
+    #[prost(uint32, optional, tag = "2")]
+    pub bytes: ::core::option::Option<u32>,
+}
+/// A way to undo RSA with OAEP and MGF1. Since 0.4.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Oaep {
+    /// The KMIP Hashing Algorithm.
+    #[prost(uint32, optional, tag = "1")]
+    pub hash: ::core::option::Option<u32>,
+    /// The KMIP Mask Generator Hashing Algorithm.
+    #[prost(uint32, optional, tag = "2")]
+    pub mask_hash: ::core::option::Option<u32>,
+    /// Whether it takes a P Source that is not empty.
+    #[prost(bool, optional, tag = "3")]
+    pub p_source: ::core::option::Option<bool>,
 }
 /// An optional call the backend answers, and for which keys.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -300,6 +339,10 @@ pub struct KeyFacts {
     /// The KMIP attributes the backend stores for this key.
     #[prost(message, repeated, tag = "6")]
     pub kept: ::prost::alloc::vec::Vec<Attribute>,
+    /// The only ways this key can be used in, if the backend fixed them. None: it
+    /// did not. Since 0.4.
+    #[prost(message, repeated, tag = "7")]
+    pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
 }
 /// A KMIP Digest.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -419,7 +462,7 @@ pub mod destroyed {
     }
 }
 /// What key to create.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateKey {
     /// The identifier of the new object.
     #[prost(string, optional, tag = "1")]
@@ -433,9 +476,13 @@ pub struct CreateKey {
     /// False: the backend must never give the material of this key.
     #[prost(bool, optional, tag = "4")]
     pub extractable: ::core::option::Option<bool>,
+    /// How the client says it is going to use the key. None: it did not say.
+    /// Since 0.4.
+    #[prost(message, repeated, tag = "5")]
+    pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
 }
 /// Creates a key. The identifier is in `create`, as in the contract.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateKeyRequest {
     /// Who asks.
     #[prost(message, optional, tag = "1")]
@@ -476,7 +523,7 @@ pub mod create_key_reply {
 }
 /// Creates a key pair. Since 0.2. The identifier and the rest are of the
 /// private key, which is the one key of the backend there is for the server.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateKeyPairRequest {
     /// Who asks.
     #[prost(message, optional, tag = "1")]
@@ -506,7 +553,7 @@ pub mod create_key_pair_reply {
     }
 }
 /// What key to keep.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ImportKey {
     /// The identifier of the new object.
     #[prost(string, optional, tag = "1")]
@@ -523,10 +570,14 @@ pub struct ImportKey {
     /// The material to keep.
     #[prost(message, optional, tag = "5")]
     pub material: ::core::option::Option<Material>,
+    /// How the client says it is going to use the key, as in `CreateKey`. Since
+    /// 0.4.
+    #[prost(message, repeated, tag = "6")]
+    pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
 }
 /// Keeps a key made elsewhere. The identifier is in `import`, as in the
 /// contract.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ImportKeyRequest {
     /// Who asks.
     #[prost(message, optional, tag = "1")]
@@ -1184,7 +1235,7 @@ pub mod verify_mac_reply {
 }
 /// Makes a secret to share with the owner of a public key. Since 0.3. It is
 /// about no key of the backend, and the one it makes is in `encapsulate`.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EncapsulateRequest {
     /// Who asks.
     #[prost(message, optional, tag = "1")]
@@ -1194,7 +1245,7 @@ pub struct EncapsulateRequest {
     pub encapsulate: ::core::option::Option<Encapsulate>,
 }
 /// What to make, and for whom. Since 0.3.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Encapsulate {
     /// The new key that the secret is.
     #[prost(message, optional, tag = "1")]
@@ -1237,7 +1288,7 @@ pub struct Encapsulated {
     pub data: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
 /// Recovers a secret with a private key. Since 0.3.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DecapsulateRequest {
     /// Who asks.
     #[prost(message, optional, tag = "1")]
@@ -1253,7 +1304,7 @@ pub struct DecapsulateRequest {
     pub decapsulate: ::core::option::Option<Decapsulate>,
 }
 /// What to recover. Since 0.3.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Decapsulate {
     /// The new key that the secret is.
     #[prost(message, optional, tag = "1")]

@@ -92,6 +92,9 @@ pub struct Plugin {
     pub timeout: Option<Duration>,
     /// Whether it may erase a key some time after a *Destroy*.
     pub may_destroy_later: bool,
+    /// The backend it must have, as the backend calls itself. The catalogue
+    /// takes it for its own, whichever it was of.
+    pub backend: Option<String>,
 }
 
 /// Reads the file, of a program with these plugins. An error says the file,
@@ -302,6 +305,7 @@ fn plugin(
     let name = section.required("name")?;
     let timeout = section.number("timeout_seconds", DAY)?;
     let may_destroy_later = section.flag("may_destroy_later")?.unwrap_or(false);
+    let backend = section.text("backend")?;
     let mut process = match section.section("process")? {
         None => None,
         Some(mut process) => {
@@ -353,6 +357,7 @@ fn plugin(
         settings,
         timeout: timeout.map(Duration::from_secs),
         may_destroy_later,
+        backend,
     })
 }
 

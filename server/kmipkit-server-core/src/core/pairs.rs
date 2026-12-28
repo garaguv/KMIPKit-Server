@@ -24,7 +24,7 @@ use super::journal::{self, Making};
 use super::material::ml_kem::{Set, here};
 use super::operations::{
     Body, Wanted, activated, bits, defined, few, first, invalid, made_here, made_now, missing,
-    new_id, no_dates, no_masks, refusal, too_large, wanted,
+    new_id, no_dates, no_masks, refusal, too_large, wanted, ways,
 };
 use super::{Core, attributes, catalogue_refusal, material};
 use crate::door::Call;
@@ -325,12 +325,17 @@ impl Core {
         beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
     ) -> Result<(), Refusal> {
         let pair = &asked.pair;
-        let request = CreateKey::new(
+        let mut request = CreateKey::new(
             id.clone(),
             pair.spec.clone(),
             pair.usage,
             asked.private.extractable,
         );
+        // Of one key alone, they are of both (`same_parameters`).
+        let halves = [&asked.private, &asked.public];
+        let said = halves.map(|half| ways(&half.given, &pair.spec, call.version));
+        let said = said.into_iter().find(|ways| !ways.is_empty());
+        request.parameters = said.unwrap_or_default();
         self.journal_create(
             &journal::Asked::of(call),
             &Making {
@@ -340,7 +345,10 @@ impl Core {
                 told: activated(asked.private.active),
             },
             |backend, context| backend.create_key_pair(context, &request),
-            |created| self.pair_made(call, asked, (id, public_id), created),
+            |created| {
+                let fixed = attributes::fixed(&request.parameters, &created.facts)?;
+                self.pair_made(call, asked, (id, public_id), created, fixed)
+            },
             beside,
         )
         .map_err(|mut refused| {
@@ -361,6 +369,7 @@ impl Core {
         asked: &Asked,
         (id, public_id): (&ObjectId, &ObjectId),
         created: &Created,
+        fixed: Option<Given>,
     ) -> Result<Vec<Object>, &'static str> {
         let facts = &created.facts;
         let pair = &asked.pair;
@@ -404,6 +413,8 @@ impl Core {
         ] {
             made.extend(made_now(now));
             made.push(other);
+            // Of both: the server encrypts and verifies with the public key.
+            made.extend(fixed.clone());
         }
         let private = Body {
             object_type: ObjectType::PrivateKey,

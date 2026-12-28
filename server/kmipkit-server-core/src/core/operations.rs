@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use kmipkit::Version;
-use kmipkit::protocol::attributes::Attribute as Given;
+use kmipkit::protocol::attributes::{Attribute as Given, CryptographicParameters};
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{
     CreateRequest, DestroyRequest, GetAttributesRequest, GetRequest, GetResponse,
@@ -15,7 +15,8 @@ use kmipkit::protocol::{Enumerated, Error as Unreadable, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, Enumeration, KeyCompressionType, KeyFormatType,
-    KeyWrapType, ObjectType, ProtectionStorageMask, ResultReason, State, Tag, UniqueIdentifier,
+    KeyWrapType, ObjectType, PaddingMethod, ProtectionStorageMask, ResultReason, State, Tag,
+    UniqueIdentifier,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit_plugin::{
@@ -25,7 +26,8 @@ use kmipkit_plugin::{
 use super::journal::{self, Making};
 use super::material;
 use super::{
-    Core, Settings, TENANT, attributes, backend_refusal, catalogue_refusal, outcome, users,
+    Core, Settings, TENANT, attributes, backend_refusal, catalogue_refusal, oaep, outcome, signing,
+    users,
 };
 use crate::door::{Call, Step, seen};
 use crate::store::{Attribute, AuditLine, JournalKind, Object, StoreError, Stored, Transaction};
@@ -246,6 +248,40 @@ pub(super) fn key_wanted(
     Ok((algorithm, bits(length)?, usage))
 }
 
+/// How the client says it is going to use a new key, for a backend that has to
+/// know it when it makes the key (the contract, `CreateKey::parameters`). Those of
+/// a private key are settled, as they are in each call that uses it: a plugin
+/// reads one form. What does not say enough to be settled is as the client
+/// wrote it.
+pub(super) fn ways(
+    given: &[Given],
+    spec: &KeySpec,
+    version: Version,
+) -> Vec<CryptographicParameters> {
+    let length = i32::try_from(spec.length_bits).unwrap_or(i32::MAX);
+    let mut key = vec![Given::CryptographicLength(length)];
+    key.extend(spec.algorithm.map(Given::CryptographicAlgorithm));
+    let way = |said: &CryptographicParameters| {
+        let settled = match said.padding_method {
+            _ if spec.class != KeyClass::Private => return said.clone(),
+            Some(padding) if padding == PaddingMethod::Oaep => oaep::settled(said, &key, version),
+            _ => signing::settled(said, &key, true, false),
+        };
+        settled.map_or_else(
+            |_| said.clone(),
+            |settled| CryptographicParameters {
+                key_role_type: said.key_role_type,
+                ..settled
+            },
+        )
+    };
+    let said = given.iter().filter_map(|given| match given {
+        Given::CryptographicParameters(said) => Some(said),
+        _ => None,
+    });
+    said.map(way).collect()
+}
+
 /// The answer to a date that will move the state by itself, when the
 /// backend has states of its own.
 // shortcut: a backend with states of its own is told of a change when an
@@ -424,7 +460,9 @@ impl Core {
         beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
     ) -> Result<(), Refusal> {
         let spec = KeySpec::new(KeyClass::Symmetric, Some(algorithm.into()), bits);
-        let request = CreateKey::new(id.clone(), spec, usage, wanted.extractable);
+        let parameters = ways(&wanted.given, &spec, call.version);
+        let mut request = CreateKey::new(id.clone(), spec, usage, wanted.extractable);
+        request.parameters = parameters;
         let object = |created: &Created| {
             // What the backend says it made, which the contract lets
             // differ from what it was asked for.
@@ -441,6 +479,7 @@ impl Core {
             // Section 4.21: the server has a Digest if the backend gives
             // it one (the contract, `KeyFacts::digests`).
             made.extend(facts.digests.iter().cloned().map(Given::Digest));
+            made.extend(attributes::fixed(&request.parameters, facts)?);
             // What a Register of the same key would keep, for Get.
             let shell = material::shell_of_a_new_key(KeyClass::Symmetric, algorithm, length);
             let body = Body {
@@ -834,7 +873,7 @@ impl Core {
         let secret = brought.secret.take().zip(spec);
         let class = secret.as_ref().map(|(secret, _)| secret.class);
         let now = attributes::now();
-        let object = |key: Option<KeyRef>, leaves: bool| {
+        let object = |key: Option<KeyRef>, leaves: bool, fixed: Option<Given>| {
             let body = Body {
                 object_type: brought.object_type,
                 key,
@@ -842,11 +881,15 @@ impl Core {
                 format: brought.format,
                 shell: Some(brought.shell.clone()),
             };
-            self.new_object(call, &id, now, &wanted, leaves, made.clone(), body)
+            let made = made.iter().cloned().chain(fixed).collect();
+            self.new_object(call, &id, now, &wanted, leaves, made, body)
         };
         match secret {
             Some((secret, (spec, usage))) => {
-                let request = ImportKey::new(id.clone(), spec, usage, wanted.extractable, secret);
+                let parameters = ways(&wanted.given, &spec, call.version);
+                let mut request =
+                    ImportKey::new(id.clone(), spec, usage, wanted.extractable, secret);
+                request.parameters = parameters;
                 self.journal_create(
                     &journal::Asked::of(call),
                     &Making {
@@ -858,12 +901,13 @@ impl Core {
                     |backend, context| backend.import_key(context, &request),
                     |created: &Created| {
                         let key = Some(created.key.clone());
-                        Ok(vec![object(key, created.facts.extractable)])
+                        let fixed = attributes::fixed(&request.parameters, &created.facts)?;
+                        Ok(vec![object(key, created.facts.extractable, fixed)])
                     },
                     |_| Ok(()),
                 )?;
             }
-            None => self.keep(call, &object(None, true))?,
+            None => self.keep(call, &object(None, true, None))?,
         }
         *call.placeholder = Some(id.0);
         Ok(payload)

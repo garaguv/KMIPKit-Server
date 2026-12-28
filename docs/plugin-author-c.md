@@ -339,9 +339,13 @@ the sanitizers are for.
   `if (KMIPKIT_HAS(request, field))`.
 - A library made for a newer contract than that of the program is not loaded: use the
   program that came with the header.
-- The contract is version 0.3, and while it begins with 0 a new version may ask for
-  changes. 0.3 has two functions more at the end of the table, `encapsulate` and
-  `decapsulate`: a library built with the header of 0.2 is loaded as it is, and has
-  none of the two.
+- The contract is version 0.4, and while it begins with 0 a new version may ask for
+  changes. 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
+  `kmipkit_capabilities`: how a new key is going to be used, the way it was made for, and
+  what a backend can say of itself, `identity` among it ([`contract.md`](contract.md#what-04-brought)). 0.3 has two functions more at the
+  end of the table, `encapsulate` and `decapsulate`. A library built with the header of
+  either, or of 0.2, is loaded as it is, and has nothing of what is newer.
+- **The `parameters` of a new key and of its facts are a list of pointers**, as many as
+  `parameters_count` says, so that the structure they lead to can grow.
 
 [Decision 0076](decisions/0076-a-plugin-as-a-c-library.md) has the reasons.

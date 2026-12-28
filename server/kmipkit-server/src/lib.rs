@@ -47,11 +47,12 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use kmipkit_plugin::Health;
+use kmipkit_plugin::{Context, Health};
 use kmipkit_plugin_check::{Options, Process, check_with};
-use kmipkit_server_core::core::Core;
+use kmipkit_server_core::core::{Core, backend_accepted};
 use kmipkit_server_core::door::Door;
 use kmipkit_server_core::gate::Gate;
+use kmipkit_server_core::store::AuditLine;
 use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
@@ -346,6 +347,51 @@ fn log_from(level: log::LevelFilter) -> Result<(), String> {
     Ok(())
 }
 
+/// Looks at which backend the plugin has, before anything is asked of it: in
+/// another than that of the catalogue every key would look lost, and a *Destroy*
+/// would seem done while the key stays in the first one (decision 0090).
+/// `written` is the one the file says.
+fn the_backend(
+    catalogue: &PgStore,
+    identity: Option<String>,
+    written: Option<&str>,
+) -> Result<(), String> {
+    let of_the_catalogue = |error| format!("the catalogue: {error}");
+    let Some(identity) = identity else {
+        if let Some(written) = written {
+            return Err(format!(
+                "plugin.backend is {written:?}, and the backend does not say which one it is: \
+                 take the setting out"
+            ));
+        }
+        if let Some(kept) = catalogue.backend().map_err(of_the_catalogue)? {
+            log::warn!(
+                "the keys of the catalogue are in the backend {kept:?}, and the plugin does not \
+                 say which one it has: nobody looks whether it is that one"
+            );
+        }
+        return Ok(());
+    };
+    if let Some(written) = written.filter(|written| *written != identity) {
+        return Err(format!(
+            "plugin.backend is {written:?}, and the backend is {identity:?}"
+        ));
+    }
+    let line = |was: &str| backend_accepted(was, &identity);
+    let accepted = written.map(|_| &line as &dyn Fn(&str) -> AuditLine);
+    let was = catalogue
+        .in_backend(Context::DEFAULT_TENANT, &identity, accepted)
+        .map_err(of_the_catalogue)?;
+    match was {
+        None => log::info!("the backend is {identity:?}"),
+        Some(was) => log::warn!(
+            "the keys of the catalogue were in the backend {was:?}, and plugin.backend says that \
+             they are in {identity:?} now. Compare the two: kmipkit-server compare"
+        ),
+    }
+    Ok(())
+}
+
 /// Serves until it is told to stop. `file` is what it reads again when it is
 /// told to; a lab has none, and ends with its terminal.
 fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), String> {
@@ -391,6 +437,8 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let catalogue = Arc::new(catalogue);
     let backend = plugin::open(&*plugin, &config.plugin.settings)
         .map_err(|error| format!("the plugin {name}: {error}"))?;
+    let identity = backend.capabilities().identity;
+    the_backend(&catalogue, identity, config.plugin.backend.as_deref())?;
     let gate = Gate::new(backend);
     match gate.ask_health(timeout) {
         Health::Ok => log::info!("the plugin {name} is open, and its backend is well"),

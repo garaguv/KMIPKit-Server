@@ -4,11 +4,13 @@
 //! Every test here needs a PKCS#11 library with a token, and is ignored
 //! without one: the continuous integration has SoftHSM, and nothing here
 //! was tried with an HSM. The settings of the plugin come in the variable
-//! `KMIPKIT_PKCS11_SETTINGS`, with `import` on:
+//! `KMIPKIT_PKCS11_SETTINGS`, with `import` on, and with the `oaep_hashes` of
+//! the token, which are these for SoftHSM:
 //!
 //! ```bash
 //! KMIPKIT_PKCS11_SETTINGS='{"library": "/usr/lib/softhsm/libsofthsm2.so",
-//!     "token": "kmipkit", "pin_file": "/a/file/with/the/pin", "import": true}' \
+//!     "token": "kmipkit", "pin_file": "/a/file/with/the/pin", "import": true,
+//!     "oaep_hashes": ["SHA-1"]}' \
 //!     cargo test -p kmipkit-plugin-pkcs11 --test token -- --ignored --test-threads=1
 //! ```
 //!

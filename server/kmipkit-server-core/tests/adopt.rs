@@ -9,7 +9,7 @@ use kmipkit_plugin_fake::Fault;
 use kmipkit_server_core::core::adopt::{Adopted, Adoption};
 
 mod lab;
-use lab::makings::{aes, importing};
+use lab::makings::{self, aes, importing};
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -383,4 +383,21 @@ fn thousands_of_keys_are_adopted() {
     assert_eq!(counts(adopted(&lab, &asked(true)).0), (3000, 0, 0));
     println!("and seen again in {:?}", start.elapsed());
     each_has_one(&lab);
+}
+
+/// The suite for a real plugin asks for the pair that the backend says it makes:
+/// here, of RSA that decrypts, and of RSA that only signs.
+#[test]
+fn the_suite_takes_the_pair_that_the_backend_makes() {
+    let rsa = Some(CryptographicAlgorithm::Rsa.into());
+    for decrypts in [true, false] {
+        let lab = Lab::declaring(|can| {
+            can.supports.retain(|it| {
+                let private = it.class == Some(KeyClass::Private);
+                !private || (it.algorithm == rsa && (decrypts || it.call != Call::Crypt))
+            });
+        });
+        makings::a_key_the_backend_had_is_adopted_once(&lab);
+        assert!(lab.keys().is_empty());
+    }
 }

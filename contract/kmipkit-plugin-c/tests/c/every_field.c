@@ -117,6 +117,43 @@ static uint32_t parameters_are_right(kmipkit_call *call, const kmipkit_parameter
 
 /* --- What it gives --------------------------------------------------------- */
 
+static const kmipkit_parameters no_parameter = {.size = sizeof(kmipkit_parameters)};
+
+/* The same that `parameters_are_right` looks for. */
+static const kmipkit_parameters *every_parameter(void)
+{
+    static const bool yes = true, no = false;
+    static const int32_t numbers[] = {1, 2, 3, 4, 5, -6, 0, 8};
+    static kmipkit_parameters it;
+    KMIPKIT_INIT(it);
+    it.block_cipher_mode = KMIPKIT_BLOCK_CIPHER_MODE_GCM;
+    it.padding_method = KMIPKIT_PADDING_METHOD_OAEP;
+    it.hashing_algorithm = KMIPKIT_HASHING_ALGORITHM_SHA_256;
+    it.key_role_type = KMIPKIT_KEY_ROLE_TYPE_CVK;
+    it.digital_signature_algorithm = 0x12345;
+    it.cryptographic_algorithm = KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES;
+    it.random_iv = &yes;
+    it.iv_length = &numbers[0];
+    it.tag_length = &numbers[1];
+    it.fixed_field_length = &numbers[2];
+    it.invocation_field_length = &numbers[3];
+    it.counter_length = &numbers[4];
+    it.initial_counter_value = &numbers[5];
+    it.salt_length = &numbers[6];
+    it.mask_generator = KMIPKIT_MASK_GENERATOR_MGF1;
+    it.mask_generator_hashing_algorithm = KMIPKIT_HASHING_ALGORITHM_SHA_512;
+    it.p_source = give("p source");
+    it.trailer_field = &numbers[7];
+    it.kem_algorithm = 0x54321;
+    it.deterministic = &no;
+    it.context_string = give("context");
+    it.input_key_material = give("ikm");
+    it.internal = &yes;
+    it.external_mu = &no;
+    it.random = give("random");
+    return &it;
+}
+
 static const uint8_t ACTIVE[16] = {0x42, 0x00, 0x8D, 0x05, 0, 0, 0, 4, 0, 0, 0, 2};
 
 /* `then` with the facts of the example: with everything, or with nothing. */
@@ -128,6 +165,7 @@ static const uint8_t ACTIVE[16] = {0x42, 0x00, 0x8D, 0x05, 0, 0, 0, 4, 0, 0, 0, 
             {KMIPKIT_HASHING_ALGORITHM_SHA_1, 0, {NULL, 0}},                                       \
         };                                                                                         \
         const kmipkit_attribute kept[] = {{2, 1, {ACTIVE, sizeof(ACTIVE)}}};                       \
+        const kmipkit_parameters *const ways[] = {every_parameter(), &no_parameter};               \
         KMIPKIT_INIT(facts);                                                                       \
         facts.spec.key_class = KMIPKIT_CLASS_SYMMETRIC;                                            \
         facts.spec.length_bits = 8;                                                                \
@@ -143,6 +181,8 @@ static const uint8_t ACTIVE[16] = {0x42, 0x00, 0x8D, 0x05, 0, 0, 0, 4, 0, 0, 0, 
             facts.backend_id = "slot \xc3\xb1";                                                    \
             facts.kept = kept;                                                                     \
             facts.kept_count = 1;                                                                  \
+            facts.parameters = ways;                                                               \
+            facts.parameters_count = 2;                                                            \
         }                                                                                          \
         then;                                                                                      \
     } while (0)
@@ -171,6 +211,13 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const uint32_t keeps[] = {KMIPKIT_TAG_STATE, KMIPKIT_TAG_CRYPTOGRAPHIC_USAGE_MASK,
                                      KMIPKIT_TAG_CONTACT_INFORMATION};
     static const uint32_t lengths[] = {128, 256};
+    static const kmipkit_oaep oaep[] = {
+        {KMIPKIT_HASHING_ALGORITHM_SHA_256, KMIPKIT_HASHING_ALGORITHM_SHA_1, false},
+        {KMIPKIT_HASHING_ALGORITHM_SHA_512, 0x12345, true},
+    };
+    static const kmipkit_limit limits[] = {{KMIPKIT_CALL_DECAPSULATE, 1024},
+                                           {KMIPKIT_CALL_RANDOM, 4095}};
+    static const uint32_t makes_iv[] = {KMIPKIT_BLOCK_CIPHER_MODE_CCM, 0x12345};
     kmipkit_support supports[15];
     kmipkit_loaded loaded = {"/lib/acme.so", {0}};
     kmipkit_capabilities can;
@@ -199,6 +246,13 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.supports_count = 15;
     can.loaded = &loaded;
     can.loaded_count = 1;
+    can.oaep = oaep;
+    can.oaep_count = 2;
+    can.limits = limits;
+    can.limits_count = 2;
+    can.makes_iv = makes_iv;
+    can.makes_iv_count = 2;
+    can.identity = "cluster \xc3\xb1";
     call->capabilities(call, &can);
     return KMIPKIT_OK;
 }
@@ -242,7 +296,12 @@ static uint32_t new_key(kmipkit_call *call, const kmipkit_new_key *request, bool
         CHECK(request->usage == (KMIPKIT_CRYPTOGRAPHIC_USAGE_MASK_SIGN |
                                  KMIPKIT_CRYPTOGRAPHIC_USAGE_MASK_VERIFY));
         CHECK(request->extractable);
+        CHECK(request->parameters_count == 2);
+        for (int at = 0; at < 2; at++)
+            if (parameters_are_right(call, request->parameters[at], at == 0) != KMIPKIT_OK)
+                return KMIPKIT_ERROR_INTERNAL;
     } else {
+        CHECK(request->parameters_count == 0);
         CHECK(request->spec.key_class == KMIPKIT_CLASS_OPAQUE);
         CHECK(request->spec.algorithm == 0 && request->spec.curve == 0);
         CHECK(request->spec.length_bits == 8 && request->usage == 0 && !request->extractable);

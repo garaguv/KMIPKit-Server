@@ -558,6 +558,11 @@ export const es: Names & typeof en = {
       summary:
         "Si se ofrece Destroy con un backend que borra una clave algún tiempo después de pedírselo.",
     },
+    "plugin.backend": {
+      summary:
+        "El backend en el que están las claves del catálogo, por el nombre que se da a sí mismo.",
+      without: "El servidor no arranca con otro backend que el que ha tenido.",
+    },
     "plugin.settings": {
       summary: "Los ajustes del plugin.",
       without: "Al plugin no se le da ninguno.",
@@ -637,6 +642,26 @@ export const es: Names & typeof en = {
     },
     "plugin.settings(kmip).stream_idle_seconds": {
       summary: "Cuánto espera la parte siguiente de unos datos largos.",
+    },
+    "plugin.settings(kmip).oaep_hashes": {
+      summary:
+        "Los hashes con los que el otro servidor deshace RSA-OAEP, si usa el mismo para los datos y para la máscara, y no admite etiqueta.",
+      without:
+        "El servidor cifra de cualquier manera, y lo que el otro no sabe deshacer se pierde.",
+    },
+    "plugin.settings(kmip).oaep_hashes[]": {
+      summary: "Un hash.",
+      values: {
+        "SHA-1": "El que KMIP toma para la máscara cuando nadie lo dice.",
+        "SHA-224": "SHA-2 de 224 bits.",
+        "SHA-256": "SHA-2 de 256 bits.",
+        "SHA-384": "SHA-2 de 384 bits.",
+        "SHA-512": "SHA-2 de 512 bits.",
+      },
+    },
+    "plugin.settings(kmip).identity": {
+      summary: "El nombre del otro servidor, el mismo en todos los nodos.",
+      without: "Es `host` y `port`.",
     },
     "plugin.settings(other)": {
       summary: "Los ajustes del plugin, que son cosa suya.",

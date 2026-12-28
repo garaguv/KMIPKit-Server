@@ -7,7 +7,7 @@
 //! it says so and the checker does not know how to try it. The report says
 //! which, and why.
 //!
-//! It checks contract 0.3 of `kmipkit-plugin`. It speaks no KMIP.
+//! It checks contract 0.4 of `kmipkit-plugin`. It speaks no KMIP.
 //!
 //! # The report
 //!
@@ -33,7 +33,9 @@
 //! # What it does to the backend
 //!
 //! It creates keys, uses them and destroys them: a few dozen, never a key
-//! it did not create. Their identifiers start with `kmipkit-plugin-check-`.
+//! it did not create. Their identifiers have the form of those of the server, and
+//! start with `c4ec4ec4-`. Where it needs a key it takes a symmetric one or, if
+//! the backend makes none, the private key of a pair, and a note says it.
 //! It opens the backend more than once, one after the other. A key it could
 //! not destroy is named in a note of the report.
 //!
@@ -48,23 +50,28 @@
 //!    the same when the backend is opened again. `open` answers
 //!    `BadSettings` to settings that are not JSON, unless the plugin reads
 //!    none. A library the backend says it loaded has the SHA-256 it says. A
-//!    request larger than `max_message_bytes` answers `NoSpace`. Every size
+//!    request larger than `max_message_bytes`, or than the limit of its call,
+//!    answers `NoSpace`. Every size
 //!    of a symmetric key that `create_key` is declared for is made.
 //! 2. The facts `create_key` gives are what was asked, and `describe_key`
-//!    gives the same, with the usage mask if the backend keeps it. A digest
+//!    gives the same, with the usage mask if the backend keeps it, and how the
+//!    key is used if the backend fixes it. A digest
 //!    among them is that of the key.
 //! 3. A reference is good after the backend is closed and opened again; and
 //!    after `refresh_ref`, the old one and the new one both are.
 //! 4. With labels, a repeated creation answers `AlreadyExists` and creates
 //!    no second key, and `find_key` finds that key and no other.
 //! 5. Destroying twice is not an error, and afterwards every call about
-//!    the key answers `KeyNotFound`, and `find_key` does not find it.
+//!    the key answers `KeyNotFound`, and `find_key` does not find it. A key
+//!    that waits to be erased says its date both times.
 //! 6. What is encrypted decrypts to the same, whole and in pieces, and
 //!    impossible parameters answer `UnsupportedParameters` or
 //!    `BadParameters`. The tag travels apart, and one that does not verify
 //!    is `CryptoFailure`, as are additional data that are not the ones that
 //!    were encrypted. With no IV the backend chooses one, gives it, and not
-//!    the same one twice. Long data that ended is known no more. A backend
+//!    the same one twice; one that takes none says so in `makes_iv`. The most
+//!    that it encrypts, up to 16 MiB, decrypts. Long data that ended is known no
+//!    more. A backend
 //!    with states is asked to activate the key first, as the server does.
 //! 7. A call with a feature the backend does not understand answers
 //!    `MustUnderstand` and creates nothing. A plugin passes it by returning
@@ -82,7 +89,8 @@
 //!     pieces, verifies with OpenSSL and that public key. The backend
 //!     says a right signature is valid, and a wrong one is not: never an
 //!     error. A private key that is exported is the one that was imported.
-//!     An RSA one that decrypts does it with OAEP, and data that does not
+//!     An RSA one that decrypts does it with OAEP, in each way that `oaep`
+//!     says, or in two if it says none, and data that does not
 //!     decrypt is one failure, whatever was wrong with it.
 //! 13. An HMAC-SHA256 is the one OpenSSL makes with the same key, whole and
 //!     in pieces. The backend says a right one is valid, and a wrong one is

@@ -78,7 +78,12 @@ fn not_supported<T>(call: &str) -> Result<T, BackendError> {
 ///   [`Denied`](ErrorKind::Denied) when they do not match.
 /// - **Memory.** A plugin remembers nothing about an operation between
 ///   calls, except long data ([`Step`](crate::Step)). What must survive a
-///   restart is in the backend or in the reference.
+///   restart is in the backend or in the reference. It may keep what it has read,
+///   to ask the backend less, if losing it costs time and nothing more.
+/// - **A backend that is asked too much**, or that is busy, is waited for: the
+///   plugin asks again while the deadline lets it, and then answers
+///   [`NoSpace`](ErrorKind::NoSpace). The server does not ask again for a
+///   client.
 pub trait Backend: Send + Sync {
     // --- Required --------------------------------------------------------------
 
@@ -87,6 +92,10 @@ pub trait Backend: Send + Sync {
     fn capabilities(&self) -> Capabilities;
 
     /// How the backend is. It answers by `deadline`.
+    ///
+    /// The server asks it every few seconds. A plugin whose backend charges for
+    /// each request, or counts them, need not make one: while the calls are
+    /// answered the backend works, and it is asked when the last one was not.
     fn health(&self, deadline: Instant) -> Health;
 
     /// What is really behind a reference.
@@ -107,7 +116,9 @@ pub trait Backend: Send + Sync {
     /// is [`Destroyed::Now`]. Once this call succeeds the key is gone for
     /// the contract, even in a backend that erases it later
     /// ([`Destroyed::Scheduled`]): every other call about it answers
-    /// [`KeyNotFound`](ErrorKind::KeyNotFound).
+    /// [`KeyNotFound`](ErrorKind::KeyNotFound). Until it is erased, a repeat
+    /// answers `Scheduled` too, with the date: the server may have lost the first
+    /// answer, and its audit trail is not to say that the key is gone.
     ///
     /// A backend that keeps the material inside the reference
     /// ([`Storage::InReference`](crate::Storage::InReference)) has nothing
@@ -380,6 +391,11 @@ pub trait Backend: Send + Sync {
     ///
     /// `after` is the [`KeyPage::next`] of the page before, or `None` to
     /// start. A page has at most `limit` keys, and `limit` is at least 1.
+    ///
+    /// **Which keys:** those the plugin made, all of them. Where others keep
+    /// theirs in the same backend, those are here only if the operator asked for
+    /// it in the settings of the plugin. Whoever runs the server can take what is
+    /// listed for its own, and a client can destroy it then.
     fn list_keys(
         &self,
         ctx: &Context<'_>,
@@ -405,6 +421,16 @@ pub trait Backend: Send + Sync {
     ///
     /// Empty is what the backend has now. A creation whose answer was lost
     /// may still be going on there: the key can appear later.
+    ///
+    /// A search that does not end before the deadline, because the backend has
+    /// many keys and does not look by label, is
+    /// [`Unavailable`](crate::ErrorKind::Unavailable) and never empty. The server
+    /// asks again, for as long as it takes: the plugin goes on from what it had
+    /// read, which it may keep.
+    ///
+    /// The label of a key that the server made has the form of an [`ObjectId`] of
+    /// its own. That of another may be any text that
+    /// [`list_keys`](Backend::list_keys) gave.
     fn find_key(&self, ctx: &Context<'_>, id: &ObjectId) -> Result<Vec<Found>, BackendError> {
         let _ = (ctx, id);
         not_supported("find_key")

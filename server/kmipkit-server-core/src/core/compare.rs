@@ -487,6 +487,19 @@ impl Core {
     /// after that, is of no operation.
     pub(super) fn whose(&self, found: &Found, stop: &dyn Fn() -> bool) -> Result<Whose, String> {
         let mut note = "";
+        // By its reference first: a key with no label, which an *Import* replaced
+        // and the journal is to destroy, is known by nothing else.
+        let by_reference = self.transact(|tx| {
+            let Some(id) = tx.object_of_key(TENANT, &found.key)? else {
+                return Ok(None);
+            };
+            Ok(Some(tx.journal_open_on(TENANT, &id)?.is_some()))
+        });
+        match by_reference.map_err(catalogue)? {
+            Some(true) if self.held().is_none() => return Ok(Whose::Changing),
+            Some(false) => return Ok(Whose::Known),
+            _ => {}
+        }
         // shortcut: a backend that lists its keys and has no labels may show
         // here one that is being made at this moment; remember it and look
         // again later when there is such a backend.

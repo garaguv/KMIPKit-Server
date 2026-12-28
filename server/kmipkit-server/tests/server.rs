@@ -3853,6 +3853,13 @@ fn plugin_process() {
     let place = kmipkit_plugin_process::Place::new(socket, me).unwrap();
     match std::env::var(PLUGIN).as_deref() {
         Ok("fake") => kmipkit_plugin_process::serve(kmipkit_plugin_fake::FakePlugin::new(), &place),
+        // The fake, which says that it is this one of several.
+        Ok(name) if name.starts_with("fake ") => {
+            let mut capabilities = kmipkit_plugin_fake::FakePlugin::full_capabilities();
+            capabilities.identity = Some(name.to_owned()).filter(|name| name != "fake nobody");
+            let plugin = kmipkit_plugin_fake::FakePlugin::new();
+            kmipkit_plugin_process::serve(plugin.with_capabilities(capabilities), &place)
+        }
         _ => kmipkit_plugin_process::serve(kmipkit_plugin_software::SoftwarePlugin, &place),
     }
     .unwrap();
@@ -3916,6 +3923,17 @@ impl Place {
         configuration
             .replace("  name: software\n", &process)
             .replace("file: master-1.key", &format!("file: {}", key.display()))
+    }
+
+    /// The same, with the fake plugin, which takes `{}`: nothing of the
+    /// software one.
+    fn fake(&self, folder: &Folder, configuration: &str) -> String {
+        let served = self.process(folder, configuration);
+        let (before, settings) = served.split_once("  settings:\n").unwrap();
+        let rest = settings.lines().skip_while(|line| line.starts_with("    "));
+        let rest: String = rest.map(|line| format!("{line}\n")).collect();
+        let configuration = format!("{before}  settings: {{}}\n{rest}");
+        configuration.replace("name: software", "name: fake")
     }
 }
 
@@ -3984,6 +4002,61 @@ fn a_plugin_in_another_process_is_killed_and_comes_back() {
     assert!(!log.contains(master.trim()), "{log}");
 }
 
+/// The settings of a plugin that name another backend, where every key would
+/// look lost: the server does not start until its operator accepts that one, by
+/// its name.
+#[test]
+fn a_server_does_not_start_with_another_backend() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let place = Place::new("which");
+    let configuration = place.fake(&folder, &folder.served(&catalogue));
+    let written = |name: &str| {
+        let line = format!("  name: fake\n  backend: {name}\n");
+        configuration.replace("  name: fake\n", &line)
+    };
+    let runs = |configuration: &str| {
+        let (server, said, mut log, _) = folder.start(configuration);
+        stop(server, said, &mut log);
+        log
+    };
+    let plugin = place.plugin("fake north");
+    let log = runs(&configuration);
+    assert!(log.contains("the backend is \"fake north\""), "{log}");
+    runs(&configuration);
+    drop(plugin);
+
+    let plugin = place.plugin("fake south");
+    let said = does_not_start(&folder, &configuration);
+    assert!(
+        said.contains(
+            "its keys are in the backend \"fake north\", and the plugin now has \"fake south\""
+        ),
+        "{said}"
+    );
+    assert!(said.contains("plugin.backend"), "{said}");
+    // The name of another is no yes.
+    let said = does_not_start(&folder, &written("fake west"));
+    let both = "plugin.backend is \"fake west\", and the backend is \"fake south\"";
+    assert!(said.contains(both), "{said}");
+    let log = runs(&written("fake south"));
+    assert!(log.contains("were in the backend \"fake north\""), "{log}");
+    let line = "SELECT outcome FROM audit WHERE operation = 'Configuration'";
+    let line: String = catalogue.client().query_one(line, &[]).unwrap().get(0);
+    assert!(
+        line.contains("\"fake south\" now, and were in \"fake north\""),
+        "{line}"
+    );
+    runs(&configuration);
+    drop(plugin);
+
+    // One that does not say it is not another.
+    let _plugin = place.plugin("fake nobody");
+    let log = runs(&configuration);
+    assert!(log.contains("nobody looks whether it is that one"), "{log}");
+    let said = does_not_start(&folder, &written("fake south"));
+    assert!(said.contains("does not say which one it is"), "{said}");
+}
+
 /// The keys a backend had, given to a client by whoever runs the server.
 #[test]
 fn the_keys_the_backend_had_are_adopted_when_asked() {
@@ -3991,13 +4064,7 @@ fn the_keys_the_backend_had_are_adopted_when_asked() {
     let place = Place::new("adopt");
     let _plugin = place.plugin("fake");
     let served = folder.served(&catalogue) + "status_socket: s\n";
-    let served = place.process(&folder, &served);
-    // The fake plugin takes `{}`: nothing of the software one.
-    let (before, settings) = served.split_once("  settings:\n").unwrap();
-    let rest = settings.lines().skip_while(|line| line.starts_with("    "));
-    let rest: String = rest.map(|line| format!("{line}\n")).collect();
-    let configuration = format!("{before}  settings: {{}}\n{rest}");
-    let configuration = configuration.replace("name: software", "name: fake");
+    let configuration = place.fake(&folder, &served);
     let (server, said, mut log, port) = folder.start(&configuration);
     let adopt = |arguments: &[&str]| {
         let mut program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));

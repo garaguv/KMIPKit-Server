@@ -3,12 +3,16 @@
 //! be used, what each refusal is called, and that a decryption that fails
 //! does not say why (decision 0079). The hashes are the plugin's.
 
-use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
+use kmipkit::protocol::attributes::{CryptographicParameters, Link, UsageLimits};
+use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::operations::{
     CreateKeyPairRequest, CreateKeyPairResponse, DecryptRequest, DecryptResponse, EncryptRequest,
     EncryptResponse,
 };
-use kmipkit::spec::{HashingAlgorithm as H, MaskGenerator, PaddingMethod, UsageLimitsUnit};
+use kmipkit::spec::{
+    BlockCipherMode, HashingAlgorithm as H, LinkType, MaskGenerator, PaddingMethod, UsageLimitsUnit,
+};
+use kmipkit_plugin::Oaep;
 
 mod lab;
 use lab::*;
@@ -312,4 +316,171 @@ fn an_encryption_takes_from_the_usage_limits_and_is_audited() {
     let outcomes: Vec<&str> = uses.map(|line| line.3.as_str()).collect();
     // The first line is of the limits it took.
     assert_eq!(outcomes, ["-", "success", "failed: PermissionDenied"]);
+}
+
+/// With this hash for the data and for the mask.
+fn both(hash: H) -> CryptographicParameters {
+    CryptographicParameters {
+        mask_generator_hashing_algorithm: Some(hash.into()),
+        ..oaep(hash)
+    }
+}
+
+const UNSUPPORTED: ResultReason = ResultReason::UnsupportedCryptographicParameters;
+
+/// The server encrypts alone, so it is the one that has to refuse: what the
+/// backend refuses to decrypt is lost already.
+#[test]
+fn what_the_backend_would_not_decrypt_is_not_encrypted() {
+    let lab = Lab::declaring(|it| {
+        it.keeps.clear();
+        it.oaep = vec![Oaep::new(H::Sha256, H::Sha256)];
+    });
+    let (private, public) = lab.rsa(vec![]);
+    // The same key, registered by somebody who does not say whose it is: its
+    // private key may be anywhere.
+    let object = lab.get(V, &public, None).unwrap();
+    let usage = Attribute::CryptographicUsageMask(CryptographicUsageMask::ENCRYPT);
+    let more = vec![Attribute::ActivationDate(now() - 100), usage];
+    let of_nobody = lab.register(V, &object, more).unwrap();
+    let label = CryptographicParameters {
+        p_source: Some(b"a label".to_vec()),
+        ..both(H::Sha256)
+    };
+    for version in VERSIONS {
+        // The mask that KMIP gives when nobody says it is made with SHA-1.
+        for other in [oaep(H::Sha256), both(H::Sha1), label.clone()] {
+            let asked = encrypt(&public, other.clone(), CLEAR);
+            assert_eq!(lab.encrypt(version, &asked).unwrap_err(), UNSUPPORTED);
+            lab.encrypt(version, &encrypt(&of_nobody, other, CLEAR))
+                .unwrap();
+        }
+        let asked = encrypt(&public, both(H::Sha256), CLEAR);
+        let made = lab.encrypt(version, &asked).unwrap();
+        let clear = lab.decrypt(version, &decrypt(&private, both(H::Sha256), &made));
+        assert_eq!(clear.unwrap(), CLEAR);
+    }
+}
+
+/// The attribute of this server that says which way of use a key has.
+fn fixed_of(lab: &Lab, id: &str) -> Vec<Attribute> {
+    let all = lab.attributes(V, id);
+    let is = |given: &Attribute| match given {
+        Attribute::Vendor(vendor) => vendor.vendor_identification == "y",
+        _ => false,
+    };
+    all.into_iter().filter(is).collect()
+}
+
+/// A backend that fixes how a key is used when it makes it, with what its operator
+/// wrote for a client that says nothing: the client is never given another way than
+/// it asked, and nothing is encrypted that the key would not decrypt.
+#[test]
+fn a_pair_that_was_made_for_one_way_is_used_in_that_one() {
+    let written = CryptographicParameters {
+        mask_generator: Some(MaskGenerator::Mgf1.into()),
+        ..both(H::Sha256).cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+    };
+    let of = |parameters| Attribute::CryptographicParameters(parameters);
+    let mut capabilities = FakePlugin::full_capabilities();
+    capabilities.keeps.clear();
+    let plugin = FakePlugin::new().with_capabilities(capabilities);
+    let lab = Lab::with(plugin.with_fixed_ways(vec![written]), Settings::default());
+    // Said by the client, and not said: SHA-1 is not what the operator wrote.
+    let said = lab.rsa(vec![of(both(H::Sha1))]);
+    let unsaid = lab.rsa(vec![]);
+    for ((private, public), hash, another) in
+        [(said, H::Sha1, H::Sha256), (unsaid, H::Sha256, H::Sha1)]
+    {
+        for version in VERSIONS {
+            let one_of_them = CryptographicParameters {
+                mask_generator_hashing_algorithm: Some(another.into()),
+                ..oaep(hash)
+            };
+            for other in [one_of_them, both(another)] {
+                let asked = encrypt(&public, other.clone(), CLEAR);
+                assert_eq!(lab.encrypt(version, &asked).unwrap_err(), UNSUPPORTED);
+                let asked = decrypt(&private, other, &[7; 256]);
+                assert_eq!(lab.decrypt(version, &asked).unwrap_err(), UNSUPPORTED);
+            }
+            let made = lab.encrypt(version, &encrypt(&public, both(hash), CLEAR));
+            let asked = decrypt(&private, both(hash), &made.unwrap());
+            assert_eq!(lab.decrypt(version, &asked).unwrap(), CLEAR);
+        }
+        // The client reads it in both halves, and cannot change it.
+        for id in [&private, &public] {
+            let fixed = fixed_of(&lab, id);
+            assert_eq!(fixed.len(), 1, "{fixed:?}");
+            let delete = Change::Delete(Some(fixed[0].clone()), None);
+            let refused = lab.change(id, delete).unwrap_err();
+            assert_eq!(refused, ResultReason::AttributeReadOnly);
+            // The attribute of KMIP is the client's: to change it changes
+            // nothing of the key.
+            lab.change(id, Change::Add(of(both(another)))).unwrap();
+            assert_eq!(fixed_of(&lab, id), fixed);
+        }
+        let asked = encrypt(&public, both(another), CLEAR);
+        assert_eq!(lab.encrypt(V, &asked).unwrap_err(), UNSUPPORTED);
+    }
+}
+
+/// A pair that a client brings in two objects, and links: what its backend fixed
+/// is of the private one, and the server does not encrypt with the public one what
+/// that would not decrypt.
+#[test]
+fn a_pair_that_is_brought_is_used_in_the_way_of_its_private_key() {
+    let mut capabilities = FakePlugin::full_capabilities();
+    capabilities.keeps.clear();
+    let plugin = FakePlugin::new().with_capabilities(capabilities);
+    let lab = Lab::with(plugin.with_fixed_ways(vec![]), Settings::default());
+    let rsa = openssl::rsa::Rsa::generate(2048).unwrap();
+    let block = |format, der| {
+        KeyBlock::new(format, der)
+            .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+            .cryptographic_length(2048)
+    };
+    let private = block(KeyFormatType::Pkcs1, rsa.private_key_to_der().unwrap());
+    let public = block(KeyFormatType::Pkcs1, rsa.public_key_to_der_pkcs1().unwrap());
+    let active = |mask, more| {
+        let usage = Attribute::CryptographicUsageMask(mask);
+        vec![Attribute::ActivationDate(now() - 100), usage, more]
+    };
+    let way = Attribute::CryptographicParameters(both(H::Sha256));
+    let more = active(CryptographicUsageMask::DECRYPT, way);
+    let private = lab.register(V, &ManagedObject::PrivateKey(private), more);
+    let private = private.unwrap();
+    let to = |id: &str| Attribute::Link(Link::new(LinkType::PrivateKeyLink, id));
+    let bring = |link| {
+        let more = active(CryptographicUsageMask::ENCRYPT, link);
+        let public = ManagedObject::PublicKey(public.clone());
+        lab.register(V, &public, more).unwrap()
+    };
+    let linked = bring(to(&private));
+    let of_nobody = bring(to("a key of somewhere else"));
+    for version in VERSIONS {
+        let asked = encrypt(&linked, oaep(H::Sha256), CLEAR);
+        assert_eq!(lab.encrypt(version, &asked).unwrap_err(), UNSUPPORTED);
+        let made = lab.encrypt(version, &encrypt(&linked, both(H::Sha256), CLEAR));
+        let asked = decrypt(&private, both(H::Sha256), &made.unwrap());
+        assert_eq!(lab.decrypt(version, &asked).unwrap(), CLEAR);
+        let asked = encrypt(&of_nobody, oaep(H::Sha256), CLEAR);
+        lab.encrypt(version, &asked).unwrap();
+    }
+}
+
+/// With nothing written, a pair nobody says the use of is not made. One that the
+/// backend makes for another way than it was asked is not kept.
+#[test]
+fn a_key_is_never_made_against_what_the_client_said() {
+    let nothing = FakePlugin::new().with_fixed_ways(vec![]);
+    let lab = Lab::with(nothing, Settings::default());
+    let active = || Attribute::ActivationDate(now() - 100);
+    assert_eq!(lab.create_with(V, vec![active()]).unwrap_err(), UNSUPPORTED);
+
+    let another = FakePlugin::new().with_fault(kmipkit_plugin_fake::Fault::MakesAnotherWay);
+    let lab = Lab::with(another, Settings::default());
+    let gcm = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Gcm);
+    let gcm = Attribute::CryptographicParameters(gcm);
+    assert!(lab.create_with(V, vec![active(), gcm]).is_err());
+    assert!(lab.keys().is_empty(), "{:?}", lab.keys());
 }

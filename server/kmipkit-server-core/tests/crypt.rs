@@ -1289,3 +1289,49 @@ fn how_many_times_a_second_one_key_encrypts() {
         );
     }
 }
+
+/// A backend that always chooses the IV is not asked to take another, and the
+/// client is told before anything is encrypted.
+#[test]
+fn an_iv_that_the_backend_would_not_take_is_refused() {
+    let lab = Lab::declaring(|it| {
+        it.keeps.clear();
+        it.makes_iv = vec![BlockCipherMode::Gcm.into()];
+    });
+    let id = lab.create_with(V, vec![Attribute::ActivationDate(now() - 100)]);
+    let id = id.unwrap();
+    for version in VERSIONS {
+        let mut asked = encrypt(&id, CLEAR);
+        asked.iv_counter_nonce = Some(vec![7; 12]);
+        let refused = lab.encrypt_as("lab", version, &asked).unwrap_err();
+        assert_eq!(refused, ResultReason::UnsupportedCryptographicParameters);
+        asked.iv_counter_nonce = None;
+        let made = lab.encrypt_as("lab", version, &asked).unwrap();
+        assert_eq!(made.iv_counter_nonce.as_ref().map(Vec::len), Some(12));
+        let clear = lab.decrypt_as("lab", version, &decrypt(&id, &made));
+        assert_eq!(clear.unwrap().data.unwrap().to_vec(), CLEAR);
+    }
+}
+
+/// What is encrypted at the limit of the backend decrypts, though the request
+/// has an IV and a tag more; and a call may have a limit of its own.
+#[test]
+fn what_is_encrypted_at_the_limit_of_the_backend_decrypts() {
+    let lab = Lab::declaring(|it| {
+        it.keeps.clear();
+        it.max_message_bytes = 4096;
+        it.limits = vec![(Call::Crypt, 1000)];
+    });
+    let id = lab.create_with(V, vec![Attribute::ActivationDate(now() - 100)]);
+    let id = id.unwrap();
+    let mut asked = encrypt(&id, &[5; 990]);
+    asked.authenticated_encryption_additional_data = Some(vec![1; 10]);
+    let made = lab.encrypt(&asked).unwrap();
+    let mut back = decrypt(&id, &made);
+    back.authenticated_encryption_additional_data = Some(vec![1; 10]);
+    let clear = lab.decrypt(&back).unwrap();
+    assert_eq!(clear.data.unwrap().to_vec(), [5; 990]);
+    asked.data = Some(vec![5; 991].into());
+    let refused = lab.encrypt(&asked).unwrap_err();
+    assert_eq!(refused, ResultReason::ServerLimitExceeded);
+}

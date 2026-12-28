@@ -82,8 +82,10 @@ impl Drop for Program {
     }
 }
 
-/// A core with the plugin. The program outlives the core that uses it.
-fn real(settings: Settings) -> (Lab, Program) {
+/// A core with the plugin. The program outlives the core that uses it. What the
+/// tests ask of a destruction is the same if the backend erases the key later.
+fn real(mut settings: Settings) -> (Lab, Program) {
+    settings.may_destroy_later = true;
     let program = Program::start();
     let plugin = program.plugin();
     let text = std::env::var("KMIPKIT_TEST_PLUGIN_SETTINGS")

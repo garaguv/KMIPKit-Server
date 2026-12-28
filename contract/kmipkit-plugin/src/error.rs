@@ -57,19 +57,25 @@ pub enum ErrorKind {
     /// The parameters contradict each other or the key: an IV of the wrong
     /// length, material that is not what its class says.
     BadParameters,
-    /// A rule of the backend itself forbids it.
+    /// A rule of the backend itself forbids it. It is also the answer of a
+    /// backend that has one error for a key that is not there and for one that
+    /// may not be seen: it does not say that the key is gone.
     Denied,
-    /// The state the key has in the backend does not allow it.
+    /// The state the key has in the backend does not allow it: it is not
+    /// active, or somebody stopped it there.
     WrongState,
     /// The backend never gives the material of this key.
     NotExtractable,
-    /// The backend has no key for this reference.
+    /// The backend has no key for this reference: **a promise that the key is
+    /// gone**, and the server writes it down. A backend that cannot be reached, or
+    /// that does not say, answers another kind.
     KeyNotFound,
     /// The backend already has a key with this label: the creation was a
     /// repeat, and created nothing.
     AlreadyExists,
-    /// The backend has no room: for one more key, or for a message this
-    /// large.
+    /// The backend has no room: for one more key, for a message this large, or
+    /// for this call now, because it is busy or is asked more often than it
+    /// takes. The client is told that a limit was reached, and may try again.
     NoSpace,
     /// The backend cannot be reached, **and did nothing**.
     Unavailable,

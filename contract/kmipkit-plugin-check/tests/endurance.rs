@@ -5,7 +5,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kmipkit_plugin::Config;
+use kmipkit_plugin::kmipkit::spec::BlockCipherMode;
+use kmipkit_plugin::{Call, Config, KeyClass};
 use kmipkit_plugin_check::{Options, Outcome, Process, Report, Switch, check_with};
 use kmipkit_plugin_fake::{FakePlugin, Fault};
 
@@ -89,6 +90,45 @@ fn the_fake_passes_the_endurance_part_and_the_report_says_what_was_measured() {
         let notes = &report.checks[check - 1].notes;
         assert!(notes.iter().any(|note| note.contains(said)), "{text}");
     }
+}
+
+/// With no symmetric key it signs, and OpenSSL says whether each signature is
+/// right.
+#[test]
+fn a_backend_of_pairs_alone_passes_it_too() {
+    let _alone = alone();
+    let mut capabilities = FakePlugin::full_capabilities();
+    capabilities.supports.retain(|support| {
+        support.class.is_none_or(|class| class == KeyClass::Private)
+            && support.call != Call::ImportKey
+    });
+    let plugin = FakePlugin::new().with_capabilities(capabilities);
+    let report = run(&plugin, &options(&plugin));
+    let outcome = |number: usize| &report.checks[number - 1].outcome;
+    for number in [16, 17, 19, 20] {
+        assert_eq!(*outcome(number), Outcome::Passed, "{report}");
+        let notes = report.checks[number - 1].notes.join("; ");
+        assert!(notes.contains("tried with a private key"), "{report}");
+    }
+    assert!(matches!(outcome(18), Outcome::NotTried(_)), "{report}");
+}
+
+/// A backend may take long data in pieces in one mode and not in another: the
+/// first the checker knows is not the last word.
+#[test]
+fn long_data_is_tried_in_the_mode_that_takes_it() {
+    let _alone = alone();
+    let plugin = FakePlugin::new().with_cbc();
+    let plugin = plugin.with_pieces_of(BlockCipherMode::Cbc);
+    let report = run(&plugin, &options(&plugin));
+    assert!(report.passed(), "{report}");
+    let check = &report.checks[17];
+    assert_eq!(check.outcome, Outcome::Passed, "{report}");
+    let whole_only = "the backend does not take long data in pieces with AES-GCM";
+    assert!(
+        check.notes.iter().any(|note| note == whole_only),
+        "{report}"
+    );
 }
 
 /// Each way of being wrong is caught by its check, and by no other.

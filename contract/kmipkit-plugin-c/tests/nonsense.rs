@@ -33,12 +33,12 @@ fn a_table_that_makes_no_sense_is_not_used() {
         ),
         ("table.known.size=0", "0 is not its size"),
         (
-            "table.known.contract_minor=4",
-            "made for the contract 0.4, and this program speaks 0.3",
+            "table.known.contract_minor=5",
+            "made for the contract 0.5, and this program speaks 0.4",
         ),
         (
             "table.known.contract_major=70000",
-            "made for the contract 65535.3",
+            "made for the contract 65535.4",
         ),
         ("table.known.destroy_key=NULL", "has no destroy_key"),
         ("table.known.name=NULL", "name: it is not there"),
@@ -98,6 +98,31 @@ fn a_library_of_the_contract_0_2_works_and_has_nothing_of_0_3() {
     assert_eq!(made.detail, "the library does not have decapsulate");
 }
 
+/// One built with the header of the contract 0.3: its capabilities and its facts
+/// end before what 0.4 added, and what is in that place is not read.
+#[test]
+fn a_library_of_the_contract_0_3_works_and_has_nothing_of_0_4() {
+    let old = ["-DOF_0_3", "-DWRONG_TABLE=table.known.contract_minor=3"];
+    let library = load("of-0-3", SOURCE, &old).unwrap();
+    let version = ContractVersion { major: 0, minor: 3 };
+    assert_eq!(library.info().contract, [version]);
+    let backend = open(&library, "right").unwrap();
+    let can = backend.capabilities();
+    assert_eq!((can.max_message_bytes, can.supports.len()), (16, 5));
+    assert!(can.oaep.is_empty() && can.limits.is_empty() && can.makes_iv.is_empty());
+    assert_eq!(can.identity, None);
+
+    let id = ObjectId("right".to_owned());
+    let spec = KeySpec::new(KeyClass::Symmetric, None, 8);
+    let mut request = CreateKey::new(id.clone(), spec.clone(), Default::default(), true);
+    request.parameters = vec![CryptographicParameters::new()];
+    let created = backend.create_key(&context(), &request).unwrap();
+    assert_eq!(created.facts.spec, spec);
+    assert!(created.facts.extractable && created.facts.parameters.is_empty());
+    let described = backend.describe_key(&context(), &id, &created.key);
+    assert_eq!(described.unwrap(), created.facts);
+}
+
 fn open(library: &Library, how: &str) -> Result<Box<dyn Backend>, (ErrorKind, String)> {
     let opened = library.open(&Config::new(how));
     opened.map_err(|error| (error.kind, error.detail))
@@ -121,6 +146,10 @@ fn a_backend_that_makes_no_sense_is_closed_again() {
         "keeps",
         "understands",
         "loaded",
+        "oaep",
+        "limits",
+        "makes_iv",
+        "identity",
     ] {
         let (kind, why) = open(&library, how).err().unwrap();
         assert_eq!(kind, ErrorKind::Internal, "{how}: {why}");
@@ -197,6 +226,7 @@ fn an_answer_that_makes_no_sense_is_an_error_of_the_plugin() {
         ("an attribute that is not TTLV", "kept: "),
         ("an attribute of no KMIP", "kept: "),
         ("an attribute with no bytes", "kept: "),
+        ("a way of use at null", "the parameters: a null pointer"),
     ] {
         let [read, changed] = both(backend, how).map(Result::unwrap_err);
         assert_eq!(read.0, ErrorKind::Internal, "{how}: {}", read.1);

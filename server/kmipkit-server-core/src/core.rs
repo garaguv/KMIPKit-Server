@@ -710,15 +710,7 @@ impl Core {
     /// a line for each thing, all of them or none (decision 0062, point 14).
     pub fn audit_configuration(&self, changes: &[String]) -> Result<(), String> {
         let request = journal::own_request();
-        let line = |change: &String| AuditLine {
-            request,
-            client: None,
-            user: None,
-            door: None,
-            operation: "Configuration".to_owned(),
-            object: None,
-            outcome: Some(change.clone()),
-        };
+        let line = |change: &String| configured(request, change.clone());
         let lines: Vec<_> = changes.iter().map(line).collect();
         self.transact(|tx| tx.audit(TENANT, &lines))
             .map_err(|error| error.to_string())
@@ -735,6 +727,26 @@ impl Core {
         self.audit(call, Some(&refused))?;
         Err(refused)
     }
+}
+
+/// A line of the audit trail for what the configuration file changed.
+fn configured(request: RequestId, change: String) -> AuditLine {
+    AuditLine {
+        request,
+        client: None,
+        user: None,
+        door: None,
+        operation: "Configuration".to_owned(),
+        object: None,
+        outcome: Some(change),
+    }
+}
+
+/// The line of the audit trail that says that whoever runs the server accepted
+/// another backend for the keys of the catalogue (decision 0090).
+pub fn backend_accepted(was: &str, now: &str) -> AuditLine {
+    let change = format!("the keys are in the backend {now:?} now, and were in {was:?}");
+    configured(journal::own_request(), change)
 }
 
 /// What became of a transaction that was sent to be saved.
@@ -932,7 +944,10 @@ fn backend_refusal(error: &BackendError, creating: bool) -> Refusal {
              finds out"
                 .to_owned()
         }
-        ErrorKind::NoSpace => "the backend has no room for it".to_owned(),
+        ErrorKind::NoSpace => {
+            "the backend has no room for it, or takes no more requests now: nothing was done"
+                .to_owned()
+        }
         kind => format!("the backend refused: {kind:?}"),
     };
     Refusal::new(reason.unwrap_or(ResultReason::GeneralFailure), message)

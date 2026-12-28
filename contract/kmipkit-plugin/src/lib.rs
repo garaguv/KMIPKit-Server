@@ -6,14 +6,17 @@
 //! keeps the keys and does the cryptography with them, in its *backend*: an
 //! HSM, another key manager, an encrypted file.
 //!
-//! **This is contract 0.3.** Contract 0.1 was closed when two plugins
+//! **This is contract 0.4.** Contract 0.1 was closed when two plugins
 //! written against real backends had met it, a KMIP server and a PKCS#11
 //! token. 0.2 adds five calls to it, [`create_key_pair`], [`sign`],
 //! [`verify`], [`mac`] and [`verify_mac`], and 0.3 two, [`encapsulate`] and
-//! [`decapsulate`]. Neither changes what was there. A server of 0.3 works
-//! with a plugin process of 0.1 or 0.2, and offers its clients nothing of
-//! what is new. A change to the contract takes a written decision of the
-//! project.
+//! [`decapsulate`]. 0.4 adds no call. It is what services that keep keys for
+//! others asked for: how a new key is going to be used
+//! ([`CreateKey::parameters`]), the ways a backend undoes RSA with OAEP
+//! ([`Capabilities::oaep`]), and what counts in
+//! [`Capabilities::max_message_bytes`]. A server of 0.4 works with a plugin
+//! process of an older one, and offers its clients nothing of what is new. A
+//! change to the contract takes a written decision of the project.
 //!
 //! [`create_key_pair`]: Backend::create_key_pair
 //! [`sign`]: Backend::sign
@@ -367,8 +370,8 @@ mod tests {
     }
 
     #[test]
-    fn this_package_is_contract_0_2() {
-        assert_eq!(CONTRACT.to_string(), "0.3");
+    fn this_package_is_contract_0_4() {
+        assert_eq!(CONTRACT.to_string(), "0.4");
         assert_eq!(PluginInfo::new("p", "v", "1").contract, [CONTRACT]);
         assert_eq!(Config::new("{}").core, CONTRACT);
     }

@@ -2,7 +2,10 @@
  *
  * A library that gives what makes no sense, for tests/nonsense.rs. What it does
  * wrong is said by -DWRONG_TABLE when it is built, by the settings when it is
- * opened, and by the identifier of the key in a call. */
+ * opened, and by the identifier of the key in a call.
+ *
+ * With -DOF_0_3 it is as one built with the header of the contract 0.3: its
+ * structures end where those did, and what is after is no pointer. */
 #include "kmipkit_plugin.h"
 
 #include <stddef.h>
@@ -41,6 +44,10 @@ static uint32_t answer(kmipkit_call *call, const char *id, bool creates)
     facts->spec.key_class = KMIPKIT_CLASS_SYMMETRIC;
     facts->spec.length_bits = 8;
     facts->extractable = true;
+#ifdef OF_0_3
+    facts->size = offsetof(kmipkit_facts, parameters);
+    memset(&facts->parameters, 0x5a, sizeof(*facts) - facts->size);
+#endif
 
     if (is(id, "ok, and no answer"))
         return KMIPKIT_OK;
@@ -120,6 +127,11 @@ static uint32_t answer(kmipkit_call *call, const char *id, bool creates)
         newer.known.kept = &attribute;
         newer.known.kept_count = 1;
     }
+    if (is(id, "a way of use at null")) {
+        static const kmipkit_parameters *const ways[] = {NULL};
+        newer.known.parameters = ways;
+        newer.known.parameters_count = 1;
+    }
     give(call, creates, facts);
     return KMIPKIT_OK;
 }
@@ -162,6 +174,9 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         {.call = KMIPKIT_CALL_ENCAPSULATE}, {.call = KMIPKIT_CALL_DECAPSULATE},
     };
     static const kmipkit_loaded loaded = {NULL, {0}};
+    static const kmipkit_oaep oaep = {KMIPKIT_HASHING_ALGORITHM_SHA_256, 0, false};
+    static const kmipkit_limit limit = {99, 1};
+    static const uint32_t no_mode = 0;
     static const uint32_t no_tag = 5;
     static const char *const no_text = NULL;
     const char *wrong = backend;
@@ -172,6 +187,10 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.max_message_bytes = 16;
     can.supports = supports;
     can.supports_count = 5;
+#ifdef OF_0_3
+    can.size = offsetof(kmipkit_capabilities, oaep);
+    memset(&can.oaep, 0x5a, sizeof(can) - can.size);
+#endif
     if (is(wrong, "no answer"))
         return KMIPKIT_OK;
     if (is(wrong, "an error"))
@@ -198,6 +217,14 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         can.understands = &no_text, can.understands_count = 1;
     if (is(wrong, "loaded"))
         can.loaded = &loaded, can.loaded_count = 1;
+    if (is(wrong, "oaep"))
+        can.oaep = &oaep, can.oaep_count = 1;
+    if (is(wrong, "limits"))
+        can.limits = &limit, can.limits_count = 1;
+    if (is(wrong, "makes_iv"))
+        can.makes_iv = &no_mode, can.makes_iv_count = 1;
+    if (is(wrong, "identity"))
+        can.identity = "\xff\xfe";
     call->capabilities(call, is(wrong, "null") ? NULL : &can);
     return KMIPKIT_OK;
 }
@@ -223,6 +250,13 @@ static uint32_t describe_key(void *backend, kmipkit_call *call, const char *id, 
 static uint32_t create_key(void *backend, kmipkit_call *call, const kmipkit_new_key *request)
 {
     kmipkit_facts facts;
+#ifdef OF_0_3
+    /* All that it knows of the request. */
+    kmipkit_new_key known;
+    memset(&known, 0, sizeof(known));
+    memcpy(&known, request, offsetof(kmipkit_new_key, parameters));
+    request = &known;
+#endif
     (void)backend;
     KMIPKIT_INIT(facts);
     facts.spec = request->spec;

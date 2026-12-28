@@ -983,6 +983,64 @@ released yet.
   ([`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#a-token-that-does-not-say-what-a-key-was-before)).
   - In such a token a key that is brought is refused now, and a key that another program
     made is not in the list of keys, so it cannot be adopted.
+- **Contract 0.4** (decision 0090): what a plugin for a service that keeps keys for others
+  needs. A plugin process of 0.3, 0.2 or 0.1, and a library in C built with their headers,
+  work as they were.
+
+  > [!WARNING]
+  > **The schema of the catalogue changes twice (13 and 14), and there is no way back but a
+  > copy**: an earlier version does not open it afterwards. Make a copy, stop every node, start
+  > one with this version, and then the others
+  > ([`docs/nodes.md`](docs/nodes.md#updating-the-nodes)).
+
+  - **What was encrypted near the largest message of the backend can be decrypted.** The IV
+    and the tag counted in `max_message_bytes`, so what a client encrypted within 28 bytes
+    of the limit was refused when it came back. Now the data and the additional data count,
+    and nothing else. The same held for a signature and a MAC. Padded data that does not fit
+    is *Server Limit Exceeded*, and was *General Failure*.
+  - The KMIP bridge takes 1 KiB less by default in `max_message_bytes`. With 1 MiB, and
+    another server that limits its message to that, what a client encrypted just under it
+    was refused when it came back. To read data that was encrypted at the old limit, with a
+    server that takes larger messages, write `max_message_bytes: 1048576`.
+  - **The server does not start with another backend than the one its keys are in**, if the
+    plugin says which it has (schema change 13). In another, every key looks lost, and a
+    *Destroy* seems done while the key stays in the first one. The PKCS#11 plugin says the
+    serial number of its token, or its label, and the KMIP bridge the address of the other
+    server. Both have a new setting, `identity`, to give it a name. **With several nodes and the
+    bridge, write the same one in all of them** if they reach the other server by different
+    addresses. To accept another backend on purpose there is a new setting,
+    [`plugin.backend`](docs/configuration.md#the-backend-of-a-catalogue): not while another node
+    runs, and with a line in the audit trail.
+  - **The server refuses to encrypt with the public key of a pair in a way that its backend
+    does not decrypt**, if the plugin says which it has. The PKCS#11 plugin and the KMIP
+    bridge have a new setting for it, `oaep_hashes`: **write it if your token or the other
+    server has one hash for the data and for the mask**.
+  - A backend that always chooses the IV says so, and a client that gives one is told to
+    leave it out.
+  - **A backend that fixes how a key is used when it makes it** is told the *Cryptographic
+    Parameters* the client gave the new key, and makes it so or refuses. If the client gave
+    none, it is what the operator wrote in the settings of the plugin. The object has the way
+    in an attribute of the server, `y` *Fixed Cryptographic Parameters*, and a request for
+    another is *Unsupported Cryptographic Parameters* ([`docs/crypt.md`](docs/crypt.md#a-key-that-is-for-one-way-of-use)).
+    No plugin of this repository has such a backend.
+  - For whoever writes a plugin: `CreateKey::parameters`, `ImportKey::parameters`,
+    `KeyFacts::parameters`, and `oaep`, `limits`, `makes_iv` and `identity` in the
+    capabilities, in the messages and in the header in C too; a
+    `Cursor` of 16 KiB; a key that waits to be erased is `Scheduled` each time it is
+    destroyed. [`docs/contract.md`](docs/contract.md#what-04-brought) has them.
+  - The checker uses a private key where the backend makes no symmetric one, asks for a key
+    to make a MAC with that use, tries long data in each mode, takes a backend that signs data
+    and no digest, and looks at all of the above. **A plugin that does not say
+    which ways of *OAEP* it lacks fails check 12.** The identifiers of its keys begin with
+    `c4ec4ec4-`.
+- **A key with no label that an *Import* replaces is destroyed, and not only said to be**
+  (schema change 14). It could be adopted from a backend that has keys with no name. If the
+  first try to destroy it failed, the journal looked for it by its label, found nothing, and
+  wrote that it was destroyed, with the key still in the backend. Now the row has its
+  reference. **If an *Import* replaced an adopted key before this version, run
+  `kmipkit-server compare` once after the update**: a key that was left is `unknown` there.
+- The line of the audit trail for a key that was replaced or undone says when the backend erases
+  it, if it does it later, as that of a *Destroy* did.
 - **The door of a web console**, for whoever operates the server
   ([`docs/console.md`](docs/console.md), decision 0100). It is in a program that is built
   with the feature `console`, and closed unless the file has the block `console`. To get in

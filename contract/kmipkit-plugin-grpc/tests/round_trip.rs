@@ -22,8 +22,8 @@ use kmipkit_plugin::{
     ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
     Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
     KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material,
-    ObjectId, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support,
-    ToSign, Verified, Verify, VerifyMac,
+    Oaep, ObjectId, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    Support, ToSign, Verified, Verify, VerifyMac,
 };
 use kmipkit_plugin_grpc::{
     LARGEST, OwnedContext, ROOM, SPOKEN, WireError, agree, largest_message, proto,
@@ -124,6 +124,7 @@ fn facts() -> KeyFacts {
     ];
     facts.backend_id = Some("slot key".to_owned());
     facts.kept = attributes();
+    facts.parameters = vec![parameters(), CryptographicParameters::new()];
     facts
 }
 
@@ -185,6 +186,19 @@ fn capabilities() -> Capabilities {
         path: "/usr/lib/vendor.so".to_owned(),
         sha256: [3; 32],
     }];
+    let mut of_a_vendor = Oaep::new(HashingAlgorithm::Sha1, HashingAlgorithm::Sha256);
+    of_a_vendor.mask_hash = Enumerated::from_value(0x8000_0004);
+    of_a_vendor.p_source = true;
+    capabilities.oaep = vec![
+        Oaep::new(HashingAlgorithm::Sha256, HashingAlgorithm::Sha512),
+        of_a_vendor,
+    ];
+    capabilities.limits = vec![(Call::Decapsulate, 0), (Call::Crypt, 8192)];
+    capabilities.makes_iv = vec![
+        BlockCipherMode::Gcm.into(),
+        Enumerated::from_value(0x8000_0005),
+    ];
+    capabilities.identity = Some("cluster ñ, in the north".to_owned());
     capabilities
 }
 
@@ -370,7 +384,8 @@ fn every_field_of_every_request_travels() {
             (owned.clone(), id(), key(), change.clone()),
         );
 
-        let create = CreateKey::new(id(), spec(), CryptographicUsageMask::ENCRYPT, true);
+        let mut create = CreateKey::new(id(), spec(), CryptographicUsageMask::ENCRYPT, true);
+        create.parameters = vec![parameters(), CryptographicParameters::new()];
         whole(
             "CreateKeyRequest",
             proto::CreateKeyRequest::new(ctx, &create),
@@ -384,7 +399,8 @@ fn every_field_of_every_request_travels() {
             (owned.clone(), create.clone()),
         );
         let material = Material::clear(KeyClass::Private, HIDDEN[..].to_vec());
-        let import = ImportKey::new(id(), spec(), CryptographicUsageMask::SIGN, true, material);
+        let mut import = ImportKey::new(id(), spec(), CryptographicUsageMask::SIGN, true, material);
+        import.parameters = vec![parameters(), CryptographicParameters::new()];
         whole(
             "ImportKeyRequest",
             proto::ImportKeyRequest::new(ctx, &import),
@@ -482,7 +498,8 @@ fn every_field_of_every_request_travels() {
         let message = proto::VerifyMacRequest::new(ctx, &id(), &key(), &verify);
         with_data!(VerifyMacRequest, message, verify, as_verify_mac);
 
-        let secret = CreateKey::new(id(), spec(), CryptographicUsageMask::DERIVE_KEY, true);
+        let mut secret = CreateKey::new(id(), spec(), CryptographicUsageMask::DERIVE_KEY, true);
+        secret.parameters = vec![parameters.clone()];
         let request = Encapsulate::new(secret.clone(), &parameters, b"public");
         let message = proto::EncapsulateRequest::new(ctx, &request);
         let (_, there) = sent(message.as_ref().unwrap()).read().unwrap();
@@ -956,7 +973,7 @@ fn a_secret_that_is_cut_or_repeated() {
 #[test]
 fn two_versions_meet_in_the_greeting_and_nowhere_else() {
     let version = |major, minor| ContractVersion { major, minor };
-    let (now, next, one) = (version(0, 3), version(0, 4), version(1, 0));
+    let (now, next, one) = (version(0, 4), version(0, 5), version(1, 0));
     assert_eq!(now, CONTRACT);
     // The newest of both, whatever the order.
     assert_eq!(agree(&[now, next], &[one, next, now]), Ok(next));
@@ -984,11 +1001,13 @@ fn two_versions_meet_in_the_greeting_and_nowhere_else() {
     // speak with that server.
     assert_eq!(agree(&SPOKEN, &theirs), Ok(before));
     assert_eq!(agree(&SPOKEN, &info().contract), Ok(CONTRACT));
-    assert_eq!(agree(&SPOKEN, &[version(0, 2)]), Ok(version(0, 2)));
+    for before in [version(0, 2), version(0, 3)] {
+        assert_eq!(agree(&SPOKEN, &[before]), Ok(before));
+    }
     let ours = PluginInfo::new("vault", "Example Corp", "1").contract;
     let error = agree(&theirs, &ours).unwrap_err().to_string();
     assert!(
-        error.ends_with("this side speaks 0.1 and the other 0.3"),
+        error.ends_with("this side speaks 0.1 and the other 0.4"),
         "{error}"
     );
 
@@ -1008,8 +1027,8 @@ fn two_versions_meet_in_the_greeting_and_nowhere_else() {
 /// The messages were written from this version. Another one has other types:
 /// it changes `proto/plugin.proto`, the conversion, and then this.
 #[test]
-fn the_messages_are_those_of_contract_0_3() {
-    assert_eq!(CONTRACT.to_string(), "0.3");
+fn the_messages_are_those_of_contract_0_4() {
+    assert_eq!(CONTRACT.to_string(), "0.4");
 }
 
 // --- Sizes ------------------------------------------------------------------------
@@ -1031,26 +1050,25 @@ fn the_largest_of_each_message_fits_in_the_largest_message() {
         let message = proto::ImportKeyRequest::new(ctx, &import).unwrap();
         fits("ImportKeyRequest", message.encoded_len());
 
-        // The data, the IV, the additional data and the tag count together.
+        // The data and the additional data count together, and the IV and the
+        // tag are of the room.
         let parameters = parameters();
-        let (iv, rest) = data.split_at(16);
-        let (tag, rest) = rest.split_at(16);
-        let (aad, rest) = rest.split_at(1000);
+        let (iv, tag) = ([1; 16], [1; 16]);
+        let (aad, rest) = data.split_at(1000);
         let mut crypt = Crypt::new(Direction::Decrypt, &parameters, rest);
-        (crypt.iv, crypt.tag, crypt.aad) = (Some(iv), Some(tag), Some(aad));
+        (crypt.iv, crypt.tag, crypt.aad) = (Some(&iv[..]), Some(&tag[..]), Some(aad));
         crypt.step = Step::Continue(StreamRef(vec![1; KeyRef::MAX_BYTES]));
         let message = proto::CryptRequest::new(ctx, &id(), &largest_ref(), &crypt).unwrap();
         fits("CryptRequest", message.encoded_len());
 
-        // So do the public key, the data and the signature, and the data
-        // and the MAC.
+        // So are a public key, a signature and a MAC.
         let stream = || Step::Finish(StreamRef(vec![1; StreamRef::MAX_BYTES]));
-        let input = ToSign::Data(rest);
+        let input = ToSign::Data(&data);
         let mut sign = Sign::new(&parameters, ToSign::Data(&data));
         sign.step = stream();
         let message = proto::SignRequest::new(ctx, &id(), &largest_ref(), &sign).unwrap();
         fits("SignRequest", message.encoded_len());
-        let mut verify = Verify::new(aad, &parameters, input, iv);
+        let mut verify = Verify::new(aad, &parameters, input, aad);
         verify.step = stream();
         let message = proto::VerifyRequest::new(ctx, &verify).unwrap();
         fits("VerifyRequest", message.encoded_len());
@@ -1058,7 +1076,7 @@ fn the_largest_of_each_message_fits_in_the_largest_message() {
         mac.step = stream();
         let message = proto::MacRequest::new(ctx, &id(), &largest_ref(), &mac).unwrap();
         fits("MacRequest", message.encoded_len());
-        let mut verify = VerifyMac::new(&parameters, rest, tag);
+        let mut verify = VerifyMac::new(&parameters, &data, &tag);
         verify.step = stream();
         let message = proto::VerifyMacRequest::new(ctx, &id(), &largest_ref(), &verify).unwrap();
         fits("VerifyMacRequest", message.encoded_len());

@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kmipkit::Version;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
-    Attribute as Given, Link, RngParameters, UsageLimits, VendorAttribute,
+    Attribute as Given, CryptographicParameters, Link, RngParameters, UsageLimits, VendorAttribute,
 };
 use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::s2c::Refusal;
@@ -28,7 +28,8 @@ use kmipkit::spec::{
     CryptographicAlgorithm, Enumeration, KeyFormatType, LinkType, ObjectClass, ObjectType,
     ProtectionStorageMask, ResultReason, RngAlgorithm, State, Tag,
 };
-use kmipkit::ttlv::{self, Value};
+use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit_plugin::{KeyFacts, is_the_way};
 
 use super::catalogue_refusal;
 use crate::store::{Attribute, Condition, Match, Object, ObjectId, SearchKey, Told};
@@ -357,6 +358,13 @@ pub(super) fn merged(common: &[Given], own: &[Given]) -> Vec<Given> {
 /// 6.1.47; decision 0061).
 pub(super) fn copied(kept: &[Given]) -> Vec<Given> {
     let taken = |attribute: &&Given| match as_kept(attribute).1 {
+        // Of the server, which says it again of the new key.
+        _ if fixed_ways(std::slice::from_ref(*attribute))
+            .next()
+            .is_some() =>
+        {
+            false
+        }
         _ if matches!(attribute, Given::Vendor(_)) => true,
         // Section 4.24: a new object is Fresh. 4.38: its Original Creation
         // Date is its own. 4.46: the generator "SHALL NOT be copied".
@@ -556,6 +564,78 @@ fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
         return Err(refusal(ResultReason::InvalidAttributeValue, why));
     }
     Ok(())
+}
+
+/// The attribute with the only ways a key can be used in, when its backend fixed
+/// them (the contract, `KeyFacts::parameters`): the *Cryptographic Parameters*,
+/// one after the other, in an attribute of this server. In the attribute of that
+/// name the server writes nothing: it is "initially set by client" and not
+/// "modifiable by server" (KMIP 2.1, table 60). The *Vendor Identification* `y` is
+/// that of the attributes a server makes and no client changes (section 4.60).
+const FIXED: (&str, &str) = ("y", "Fixed Cryptographic Parameters");
+
+/// The attribute of a new key for which the backend says `facts`, if it fixed how
+/// it is used. Refused if it is not how the client asked: a key is never made
+/// against what the client said (decision 0090).
+pub(super) fn fixed(
+    asked: &[CryptographicParameters],
+    facts: &KeyFacts,
+) -> Result<Option<Given>, &'static str> {
+    let ways = &facts.parameters;
+    if ways.is_empty() {
+        return Ok(None);
+    }
+    let made = |asked| ways.iter().any(|way| is_the_way(way, asked));
+    if !asked.iter().all(made) {
+        return Err("it made the key to be used in another way than the client said");
+    }
+    let written = |way: &CryptographicParameters| {
+        let way = Given::CryptographicParameters(way.clone());
+        way.encode(KEPT_AS).or_else(|_| way.encode(Version::V3_0))
+    };
+    let ways: Result<Vec<Ttlv>, _> = ways.iter().map(written).collect();
+    let ways = ways.map_err(|_| "it made a key for a way of use that KMIP cannot write")?;
+    Ok(Some(Given::Vendor(VendorAttribute {
+        vendor_identification: FIXED.0.to_owned(),
+        attribute_name: FIXED.1.to_owned(),
+        attribute_value: Some(Value::Structure(ways)),
+    })))
+}
+
+/// The ways of [`fixed`], read from the attributes of an object.
+fn fixed_ways(kept: &[Given]) -> impl Iterator<Item = CryptographicParameters> {
+    let ways = kept.iter().filter_map(|given| match given {
+        Given::Vendor(VendorAttribute {
+            vendor_identification,
+            attribute_name,
+            attribute_value: Some(Value::Structure(ways)),
+        }) if (&vendor_identification[..], &attribute_name[..]) == FIXED => Some(ways),
+        _ => None,
+    });
+    ways.flatten().filter_map(|way| {
+        let way = Given::decode(way, KEPT_AS).or_else(|_| Given::decode(way, Version::V3_0));
+        match way {
+            Ok(Given::CryptographicParameters(way)) => Some(way),
+            _ => None,
+        }
+    })
+}
+
+/// Refuses to use a key, or the other half of its pair, in a way that its backend
+/// did not make it for: before anything is sent, and before the server encrypts by
+/// itself what nobody would decrypt.
+pub(super) fn made_for(kept: &[Given], used: &CryptographicParameters) -> Result<(), Refusal> {
+    let mut ways = fixed_ways(kept).peekable();
+    if ways.peek().is_none() || ways.any(|way| is_the_way(&way, used)) {
+        return Ok(());
+    }
+    let why = format!(
+        "the backend made this key for one way of use, and not for this one: its attribute {:?}, \
+         of the Vendor Identification {:?}, says which",
+        FIXED.1, FIXED.0
+    );
+    let reason = ResultReason::UnsupportedCryptographicParameters;
+    Err(refusal(reason, why))
 }
 
 /// What the server knows of an object it is about to keep.
