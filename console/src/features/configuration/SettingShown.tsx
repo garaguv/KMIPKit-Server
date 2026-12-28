@@ -130,6 +130,8 @@ function Worth({
   };
 
   if (isSecret(worth)) return <Secret set from={worth.from} />;
+  if (setting.kind === "secret" || setting.kind === "free")
+    return <Secret set={worth !== undefined} />;
   if (setting.kind === "block")
     return isBlock(worth) ? (
       <BlockShown settings={setting.settings} from={path} value={worth} page={setting.page} />

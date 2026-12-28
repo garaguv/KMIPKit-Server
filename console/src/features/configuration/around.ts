@@ -39,7 +39,8 @@ export function useSay() {
 
   function value(setting: Setting, worth: Value | undefined): string {
     if (worth === undefined) return t.values.unwritten;
-    if (isSecret(worth)) return t.secret;
+    // The hash of a password that was given here is a text, and is no less a secret.
+    if (isSecret(worth) || setting.kind === "secret" || setting.kind === "free") return t.secret;
     if (typeof worth === "boolean") return worth ? t.values.yes : t.values.no;
     if (typeof worth === "number") {
       if (setting.kind !== "duration" && setting.kind !== "size" && setting.kind !== "integer")

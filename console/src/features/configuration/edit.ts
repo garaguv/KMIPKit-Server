@@ -26,26 +26,33 @@ export function useEdit(settings: readonly Setting[], configuration: Schemas["Co
   const file = useMemo(() => fileOf(configuration), [configuration]);
   const [kept, setKept] = useState<Edit>({ version, file, tree: file });
   let edit = kept;
+  const isChanged = ({ file: before, tree }: Edit) =>
+    !same(writtenOf({ settings, tree }), writtenOf({ settings, tree: before }));
   if (kept.version !== version) {
-    const untouched = same(kept.tree, kept.file);
-    const { tree, lost } = untouched
-      ? { tree: file, lost: undefined }
-      : rebase(settings, kept.file, kept.tree, file);
+    const { tree, lost } = isChanged(kept)
+      ? rebase(settings, kept.file, kept.tree, file)
+      : { tree: file, lost: undefined };
     // Each reading has its version, though the file says the same.
     edit = { version, file, tree, lost: same(kept.file, file) ? kept.lost : lost };
     setKept(edit);
   }
 
-  const asked = writtenOf({ settings, tree: edit.tree });
   return {
     ...edit,
     /** What is sent to the server. */
-    asked: { version, configuration: asked as Schemas["ConfigurationTree"] },
-    changed: !same(asked, writtenOf({ settings, tree: edit.file })),
+    asked: {
+      version,
+      configuration: writtenOf({ settings, tree: edit.tree }) as Schemas["ConfigurationTree"],
+    },
+    changed: isChanged(edit),
     change: (tree: Block) => {
       setKept({ ...edit, tree });
     },
-    /** Back to what the file says: it was written, or nobody wants it. */
+    /** It is in the file now. What was written here after it was checked is not, and goes on being a change. */
+    wrote: ({ configuration: written }: Schemas["ProposedConfiguration"]) => {
+      setKept((now) => ({ ...now, file: written, lost: undefined }));
+    },
+    /** Back to what the file says. */
     leave: () => {
       setKept({ version, file: edit.file, tree: edit.file });
     },

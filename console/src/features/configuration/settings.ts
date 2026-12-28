@@ -138,7 +138,9 @@ export function pathOf(whole: Whole, asked: string, names: readonly string[]): s
     if (setting.kind !== "one_of") return path;
     // What it has is at the one that is chosen.
     const block = valueAt(whole.tree, path);
-    const chosen = setting.options.find(({ key }) => isBlock(block) && block[key ?? ""]);
+    const chosen = setting.options.find(
+      ({ key }) => isBlock(block) && block[key ?? ""] !== undefined,
+    );
     return chosen === undefined ? path : join(path, chosen.key ?? "");
   }
   if (asked === "") return undefined;

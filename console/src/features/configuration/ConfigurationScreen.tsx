@@ -222,10 +222,7 @@ function Changed({
         onClose={() => {
           setChecked(undefined);
         }}
-        onDone={() => {
-          edit.leave();
-          setFound(undefined);
-        }}
+        onDone={edit.wrote}
         onFailed={fail}
       />
     </AroundContext>

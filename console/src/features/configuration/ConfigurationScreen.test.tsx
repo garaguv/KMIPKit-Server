@@ -318,6 +318,20 @@ test("a setting that nobody has seen is drawn by its kind, and can be changed", 
   });
 });
 
+test("a secret is not drawn, though it is a text", async () => {
+  const hash = "$pbkdf2-sha256$i=600000$salt$hash";
+  const answers = { "GET /api/v1/configuration/description": { json: { settings: [newGroup] } } };
+  const written = { configuration: { new: { new_secret: hash } }, waits_for_a_restart: [] };
+  for (const as of [look, change]) {
+    serveWith(answers, written);
+    const { container, unmount } = draw(as, "new");
+    await at("new");
+    expect(await screen.findByText("new_secret")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("salt");
+    unmount();
+  }
+});
+
 test("one of an unseen kind, and one that is not described, are seen by who may only look too", async () => {
   const running = { new: { new_colour: { secret: "set", from: "new.new_colour" } } };
   serveWith(
@@ -519,6 +533,7 @@ test("a change is checked, then said what it does, and then done, in that order"
   await userEvent.click(within(dialog).getByRole("button", { name: "Write it in the file" }));
   expect(await screen.findByText("The change is in the file")).toBeInTheDocument();
   expect(screen.getByText("1 setting of it waiting for a restart.")).toBeInTheDocument();
+  expect(screen.getByText("Nothing is changed.")).toBeInTheDocument();
   const posts = asked.filter((it) => it.method === "POST");
   expect(posts.map((it) => it.path.split("/").at(-1))).toEqual(["validate", "change", "change"]);
   // From what the file says, with what waits for a restart, and each secret as it came.
@@ -762,5 +777,37 @@ test("what was written stays when the configuration is asked for again and does 
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("The catalogue of the server");
   expect(placed("limits.max_depth")).toHaveValue("8");
+  expect(screen.getByRole("button", { name: "Check the change" })).toBeEnabled();
+});
+
+test("what is written while a change is being checked is not lost when that change is done", async () => {
+  let answer: (said: Said) => void = () => undefined;
+  let now = configuration;
+  const limits = configuration.configuration.limits as Block;
+  serveWith({
+    ...good(),
+    "GET /api/v1/configuration": () => ({ json: now }),
+    "POST /api/v1/configuration/validate": () => new Promise<Said>((resolve) => (answer = resolve)),
+  });
+  draw(change, "limits.max_depth");
+  await changeDepth();
+  const items = screen.getByRole("textbox", { name: "max_batch_items" });
+  await userEvent.clear(items);
+  await userEvent.type(items, "7");
+  answer({ json: { valid: true, errors: [], warnings: [], not_checked: [] } });
+  const dialog = await screen.findByRole("dialog", { name: "Write this change in the file?" });
+  now = {
+    ...configuration,
+    version: "r8",
+    configuration: {
+      ...configuration.configuration,
+      limits: { ...limits, max_depth: 8 },
+    },
+  };
+  await userEvent.click(within(dialog).getByRole("button", { name: "Write it in the file" }));
+  await screen.findByText("The change is in the file");
+  expect(placed("limits.max_depth")).toHaveValue("8");
+  expect(placed("limits.max_batch_items")).toHaveValue("7");
+  expect(screen.getByText(/1 setting changed here, not saved/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Check the change" })).toBeEnabled();
 });

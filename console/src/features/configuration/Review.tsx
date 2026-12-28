@@ -32,8 +32,8 @@ export interface ReviewProps {
   file: string;
   checked: Checked | undefined;
   onClose: () => void;
-  /** It is in the file. */
-  onDone: () => void;
+  /** It is in the file: what was asked for. */
+  onDone: (asked: Checked["asked"]) => void;
   /** It was not done: the file is another than the one it was made from, or something else. It gives the failure to say. */
   onFailed: (error: unknown) => Promise<void>;
 }
@@ -77,7 +77,7 @@ export function Review({ file, checked, onClose, onDone, onFailed }: ReviewProps
           const { applied, changes } = await change.mutateAsync({ ...checked.asked, apply: true });
           if (!applied) throw new Error(t.confirm.notApplied);
           const waiting = changes.filter((it) => it.takes_effect === "restart").length;
-          onDone();
+          onDone(checked.asked);
           toast({
             tone: "success",
             title: t.written.done,
