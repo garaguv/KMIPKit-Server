@@ -13,17 +13,22 @@ export interface KmipItem {
   value: string | number | boolean | KmipItem[];
 }
 
-interface Form {
+/** A form that a value may have: its type, and the name of the enumeration, the mask or the structure that it is. */
+export interface KmipForm {
   type: string;
   of: string | null;
 }
 
-interface Field {
+/** A field of a payload or of a structure, as the description of KMIP has it. */
+export interface KmipField {
   /** `null` for an object, whose tag is that of what it is. */
   tag: string | null;
-  values: readonly Form[];
+  values: readonly KmipForm[];
+  required?: boolean;
   repeated?: boolean;
   secret?: boolean;
+  /** What it is, in a line. */
+  summary?: Sentence | null;
 }
 
 /** Of the description of KMIP, what is needed to write a message and to read one. */
@@ -31,12 +36,12 @@ export interface KmipTables {
   version: string;
   operations: readonly {
     name: string;
-    request: readonly Field[];
-    response: readonly Field[];
+    request: readonly KmipField[];
+    response: readonly KmipField[];
   }[];
-  attributes: readonly (Field & { many: boolean })[];
+  attributes: readonly (KmipField & { many: boolean })[];
   objects: readonly { tag: string; structure: string }[];
-  structures: Readonly<Record<string, readonly Field[]>>;
+  structures: Readonly<Record<string, readonly KmipField[]>>;
 }
 
 /** The fields of a payload, of a structure or of `Attributes`, by their tag. Their order is of no importance. */
@@ -64,33 +69,38 @@ export interface KmipTyped {
 }
 
 // A tag begins with a capital letter, so no structure has a field `type`.
-const isTyped = (value: KmipValue): value is KmipTyped =>
+export const isKmipTyped = (value: KmipValue): value is KmipTyped =>
   typeof value === "object" && "type" in value && "value" in value;
 
 const isFields = (value: KmipValue): value is KmipValues =>
-  typeof value === "object" && !Array.isArray(value) && !(value instanceof Date) && !isTyped(value);
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  !(value instanceof Date) &&
+  !isKmipTyped(value);
 
 /** What may be inside of a structure: the fields of its description, any attribute, or any object. */
-function fieldsOf(kmip: KmipTables, { of }: Form): readonly Field[] {
+function fieldsOf(kmip: KmipTables, { of }: KmipForm): readonly KmipField[] {
   if (of === "@attributes" || of === "@attribute")
     return kmip.attributes.map(({ many, ...field }) => ({ ...field, repeated: many }));
   return of === null ? [] : withObjects(kmip, kmip.structures[of] ?? []);
 }
 
 /** The fields, with one for each object in the place of the one that may be any. */
-const withObjects = (kmip: KmipTables, fields: readonly Field[]): readonly Field[] =>
+const withObjects = (kmip: KmipTables, fields: readonly KmipField[]): readonly KmipField[] =>
   fields.flatMap((field) =>
     field.tag === null
       ? kmip.objects.map(({ tag, structure }) => ({
           ...field,
           tag,
+          // One of them is, and which one nobody can say here.
+          required: false,
           values: [{ type: "Structure", of: structure }],
         }))
       : [field],
   );
 
 /** Whether a structure can be this one: it has every field that is there. */
-const holds = (kmip: KmipTables, form: Form, tags: readonly string[]) => {
+const holds = (kmip: KmipTables, form: KmipForm, tags: readonly string[]) => {
   const fields = fieldsOf(kmip, form);
   return tags.every((tag) => fields.some((field) => field.tag === tag));
 };
@@ -98,10 +108,14 @@ const holds = (kmip: KmipTables, form: Form, tags: readonly string[]) => {
 const numbers = ["Integer", "LongInteger", "BigInteger", "Interval", "DateTimeExtended"];
 
 /** The form that a value takes, of those that a field may have: the first that can hold it. */
-function formOf(kmip: KmipTables, values: readonly Form[], value: KmipValue): Form | undefined {
-  if (isTyped(value)) {
+export function kmipForm(
+  kmip: KmipTables,
+  values: readonly KmipForm[],
+  value: KmipValue,
+): KmipForm | undefined {
+  if (isKmipTyped(value)) {
     const same = values.filter(({ type }) => type === value.type);
-    return formOf(kmip, same, value.value) ?? same[0];
+    return kmipForm(kmip, same, value.value) ?? same[0];
   }
   if (isFields(value)) {
     const structures = values.filter(({ type }) => type === "Structure");
@@ -132,10 +146,10 @@ function numberOf(value: number | bigint): number | string {
     .padStart(bits / 4, "0")}`;
 }
 
-function itemOf(kmip: KmipTables, field: Field, tag: string, value: KmipValue): KmipItem {
-  const form = formOf(kmip, field.values, value);
+function itemOf(kmip: KmipTables, field: KmipField, tag: string, value: KmipValue): KmipItem {
+  const form = kmipForm(kmip, field.values, value);
   if (form === undefined) throw new Error(`${tag} cannot have this value.`);
-  const plain = isTyped(value) ? value.value : value;
+  const plain = isKmipTyped(value) ? value.value : value;
   const { type } = form;
   if (isFields(plain)) return { tag, value: itemsOf(kmip, fieldsOf(kmip, form), plain, tag) };
   if (Array.isArray(plain)) return { tag, type, value: plain.length === 0 ? 0 : plain.join("|") };
@@ -149,7 +163,7 @@ function itemOf(kmip: KmipTables, field: Field, tag: string, value: KmipValue): 
 /** The items of some values, in the order of the fields, which KMIP asks for. */
 function itemsOf(
   kmip: KmipTables,
-  fields: readonly Field[],
+  fields: readonly KmipField[],
   values: KmipValues,
   where: string,
 ): KmipItem[] {
@@ -158,8 +172,12 @@ function itemsOf(
       throw new Error(`${where} has no ${tag} in KMIP ${kmip.version}.`);
   return fields.flatMap((field) => {
     const { tag } = field;
-    const value = tag === null ? undefined : values[tag];
-    if (tag === null || value === undefined) return [];
+    if (tag === null) return [];
+    // A structure that has to be there is there with nothing in it: the *Attributes* of a *Locate* that asks for all.
+    const nothing =
+      field.required === true && field.values[0]?.type === "Structure" ? {} : undefined;
+    const value = values[tag] ?? nothing;
+    if (value === undefined) return [];
     const several = field.repeated === true && Array.isArray(value);
     return (several ? (value as readonly KmipValue[]) : [value]).map((one) =>
       itemOf(kmip, field, tag, one),
@@ -245,17 +263,21 @@ export function kmipReply(message: KmipItem): KmipReply | undefined {
   };
 }
 
-function valueOf(kmip: KmipTables, field: Field | undefined, item: KmipItem): KmipValue {
+function valueOf(kmip: KmipTables, field: KmipField | undefined, item: KmipItem): KmipValue {
   const type = item.type ?? "Structure";
   const same = field?.values.filter((form) => form.type === type) ?? [];
   const plain = plainOf(kmip, same, item.value);
   // If the value alone would be taken for one of another type, it says its own.
-  return field === undefined || formOf(kmip, field.values, plain)?.type === type
+  return field === undefined || kmipForm(kmip, field.values, plain)?.type === type
     ? plain
     : { type, value: plain };
 }
 
-function plainOf(kmip: KmipTables, forms: readonly Form[], value: KmipItem["value"]): KmipValue {
+function plainOf(
+  kmip: KmipTables,
+  forms: readonly KmipForm[],
+  value: KmipItem["value"],
+): KmipValue {
   if (Array.isArray(value)) {
     const tags = value.map(({ tag }) => tag);
     const form = forms.find((it) => holds(kmip, it, tags)) ?? forms[0];
@@ -268,7 +290,7 @@ function plainOf(kmip: KmipTables, forms: readonly Form[], value: KmipItem["valu
 
 function kmipValues(
   kmip: KmipTables,
-  fields: readonly Field[],
+  fields: readonly KmipField[],
   items: readonly KmipItem[],
 ): KmipValues {
   const values: Record<string, KmipValue> = {};
@@ -296,7 +318,7 @@ export function kmipText(value: KmipValue | undefined): string {
   if (value === undefined) return "";
   if (value instanceof Date) return value.toISOString();
   if (typeof value !== "object") return String(value);
-  if (isTyped(value)) return kmipText(value.value);
+  if (isKmipTyped(value)) return kmipText(value.value);
   if (isFields(value))
     return Object.entries(value)
       .map(([tag, inside]) => `${tag}: ${kmipText(inside)}`)

@@ -334,3 +334,13 @@ test("a value is written in a line", () => {
   expect(kmipText(["Sign", { type: "NameReference", value: "a" }])).toBe("Sign, a");
   expect(kmipText(new Date(0))).toBe("1970-01-01T00:00:00.000Z");
 });
+
+test("a structure that has to be there is there with nothing in it, and an object nobody gave is not", () => {
+  const payload = (operation: string, values: KmipValues) =>
+    kmipChild(kmipRequest(kmip, operation, values), "BatchItem", "RequestPayload")?.value;
+  expect(payload("Locate", {})).toEqual([{ tag: "Attributes", value: [] }]);
+  expect(payload("Register", { ObjectType: "OpaqueObject" })).toEqual([
+    { tag: "ObjectType", type: "Enumeration", value: "OpaqueObject" },
+    { tag: "Attributes", value: [] },
+  ]);
+});

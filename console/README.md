@@ -186,14 +186,21 @@ A form is made from what the server describes, and each kind of thing has its co
 | `Integer` of a mask                           | `MaskInput`                                                                                    |
 | `Integer`, `LongInteger`                      | `NumberInput`                                                                                  |
 | `Interval`                                    | `NumberInput` with the kind `duration`                                                         |
-| `Boolean`                                     | `Checkbox`, or `Select` when it may be left out                                                |
+| `Boolean`                                     | `Select`, because nobody said "no" by leaving it alone                                         |
 | `TextString`, `Identifier` and the references | `TextInput`, or `TextArea` for a long text; with the type `password` if it is `secret`         |
 | `ByteString`                                  | `BytesInput`, with `secret` if it is                                                           |
 | `BigInteger`                                  | `BytesInput` with the form `hexadecimal`: in the JSON it has `0x` before                       |
 | `DateTime`                                    | `DateTimeInput`                                                                                |
-| `Structure`                                   | `Section` or `Disclosure` with its fields, and `BlockList` if it is repeated                   |
+| `Structure`                                   | `Disclosure` with its fields, and `BlockList` if it is repeated                                |
+| Any other that is repeated                    | `CheckboxGroup` for an `Enumeration`, and `ItemList` for the rest                              |
+| One that may be of several types              | A `Select` for the type, and the control of that one                                           |
 | `@attributes`                                 | `ItemList`, whose `choices` are the attributes that are left and whose `title` is that of each |
-| `@object`                                     | `PemInput` for a certificate or a key in PEM, and `BytesInput` for the rest                    |
+| `@attribute`                                  | `Select` for which one, and the control of that one                                            |
+| `@object`                                     | Its fields, and over them a `PemInput` for a certificate or a key of a pair, which fills them  |
+
+**`KmipFields` is that second table**: it is given the description, some fields of it (those of a request, or of one
+structure) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
+its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
   out one that is written, `actions` puts a small button beside its label.

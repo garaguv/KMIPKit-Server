@@ -1,4 +1,5 @@
 import { fromBase64 } from "./bytes";
+import type { KmipValues } from "./kmip";
 
 /** One of the things that a PEM has. */
 export interface PemBlock {
@@ -50,4 +51,38 @@ export function serialNumberOf(der: Uint8Array): Uint8Array | undefined {
   // A zero before it says that it is not negative. It is of the encoding, and nobody writes it.
   const sign = der[number.from] === 0 && number.to - number.from > 1 ? 1 : 0;
   return der.subarray(number.from + sign, number.to);
+}
+
+/** What each PEM is for KMIP: the object, and how its bytes are written (the *Key Format Type* of a key). */
+const objects: Readonly<Record<string, { tag: string; format: string }>> = {
+  CERTIFICATE: { tag: "Certificate", format: "X_509" },
+  "EC PRIVATE KEY": { tag: "PrivateKey", format: "ECPrivateKey" },
+  "PRIVATE KEY": { tag: "PrivateKey", format: "PKCS_8" },
+  "PUBLIC KEY": { tag: "PublicKey", format: "X_509" },
+  "RSA PRIVATE KEY": { tag: "PrivateKey", format: "PKCS_1" },
+  "RSA PUBLIC KEY": { tag: "PublicKey", format: "PKCS_1" },
+};
+
+/** The kinds of PEM that an object of KMIP may come in, by its tag. None if it is not a certificate nor a key of a pair. */
+export const pemsOf = (tag: string) =>
+  Object.keys(objects).filter((kind) => objects[kind]?.tag === tag);
+
+/** What a PEM has, as an object of KMIP under its tag. `bytes` is its hexadecimal. `undefined` if it is of no object. */
+export function kmipObject({
+  kind,
+  bytes,
+}: {
+  kind: string;
+  bytes: string;
+}): { tag: string; object: KmipValues } | undefined {
+  const known = objects[kind];
+  if (known === undefined) return undefined;
+  const { tag, format } = known;
+  return {
+    tag,
+    object:
+      tag === "Certificate"
+        ? { CertificateType: format, CertificateValue: bytes }
+        : { KeyBlock: { KeyFormatType: format, KeyValue: { KeyMaterial: bytes } } },
+  };
 }
