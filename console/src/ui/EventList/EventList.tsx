@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from "react";
 
-import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
 import { Identifier } from "../Identifier/Identifier";
 import { InsideLinkContext } from "../insideLink";
@@ -13,8 +12,8 @@ export interface EventItem {
   at: string;
   /** What was done, by its name: "Signature Verify". */
   title: string;
-  /** Who did it: the client and its user, or the server by itself. */
-  who: string;
+  /** Who did it: the client and its user, or the server by itself. In a list where nobody is known, as what is open in the journal, no room is kept for it. */
+  who?: string | null | undefined;
   /** The identifier of what it was done to, if it was to something. In a list of one thing nobody has it, and there is no room kept for it. */
   about?: string | null | undefined;
   /** How it ended: a StatusBadge. */
@@ -33,11 +32,12 @@ export interface EventListProps {
 /** Things that happened, a line for each with who, what, to what and how it ended. Each one opens. */
 export function EventList({ label, items }: EventListProps) {
   const ofMany = items.some(({ about }) => typeof about === "string");
+  const bySomebody = items.some(({ who }) => typeof who === "string");
   return (
-    <ol aria-label={label} className={classes(styles.list, ofMany && styles.ofMany)}>
+    <ol aria-label={label} className={styles.list}>
       {items.map(({ key, ...item }) => (
         <li key={key} className={styles.item}>
-          <Event {...item} ofMany={ofMany} />
+          <Event {...item} ofMany={ofMany} bySomebody={bySomebody} />
         </li>
       ))}
     </ol>
@@ -52,7 +52,8 @@ function Event({
   status,
   details,
   ofMany,
-}: Omit<EventItem, "key"> & { ofMany: boolean }) {
+  bySomebody,
+}: Omit<EventItem, "key"> & { ofMany: boolean; bySomebody: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -71,7 +72,7 @@ function Event({
               {typeof about === "string" && <Identifier>{about}</Identifier>}
             </span>
           )}
-          <span className={styles.who}>{who}</span>
+          {bySomebody && <span className={styles.who}>{who}</span>}
           <span>{status}</span>
         </InsideLinkContext>
       </summary>
