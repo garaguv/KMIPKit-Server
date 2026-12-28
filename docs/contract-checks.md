@@ -217,7 +217,7 @@ long a call takes on a machine that does other things is no evidence.
 | One that may leave is given as it is | 14 | `ExportsOtherBytes`, `ExportsOtherClass` |
 | A key of ML-KEM comes as its seed, as itself or as both, and gives the public key of NIST's example | 14 | `OnlySeeds` |
 | A seed that is not of the key beside it is `BadParameters` | 14 | `SeedOfAnother` |
-| What nobody encapsulated with ML-KEM is no error | 14 | `TellsTheRejection` |
+| What nobody encapsulated with ML-KEM is no error, with NIST's key or, if the backend takes none, with its own | 14 | `TellsTheRejection` |
 | And gives the secret of the implicit rejection, that of NIST's example | 14 | `RejectsWithAnother` |
 | A public key of ML-KEM that fails the checks of FIPS 203, section 7.2, is `BadParameters` | 14 | `TakesAnyPublicKey` |
 
@@ -225,8 +225,10 @@ The checker knows RSASVE with RSA of 2048 bits, DHKEM on P-256 and the three
 parameter sets of ML-KEM. It needs no OpenSSL that has ML-KEM: what it knows of it
 are [examples of NIST](../contract/kmipkit-plugin-check/src/ml_kem.txt). A backend
 that has others is not tried with them. Its report says what the checker could
-not see: a backend that does not give its secrets, or that encapsulates on P-256
-or with ML-KEM and does not decapsulate.
+not see: a backend that does not give its secrets, that encapsulates on P-256
+or with ML-KEM and does not decapsulate, or that decapsulates with ML-KEM and has
+no key to try. One that declares ML-KEM and answers `UnsupportedParameters` to every
+form of a key, or to a pair, does not fail: the report says it.
 
 Nothing looks at **the detail of the error**, which may say what is wrong with
 the data: it goes to the log of the server, and the client is told one thing.

@@ -2738,13 +2738,7 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
     let usage = CryptographicUsageMask::KEY_AGREEMENT;
     let example = |value| ml_kem::example(name, value);
     let parameters = CryptographicParameters::new().kem_algorithm(KemAlgorithm::Mlkem);
-    // The backend's answer to data, as a key that may leave.
-    let open = |run: &Run<'_>, (id, key): &(ObjectId, KeyRef), data: &[u8]| {
-        let new = shared_key(&run.id(), 256, true);
-        let request = Decapsulate::new(new.clone(), &parameters, data);
-        let answer = run.backend.decapsulate(&run.ctx(), id, key, &request);
-        (new, answer)
-    };
+    let lacks = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
     let decapsulates = run.declares_for(Call::Decapsulate, spec);
     let mut tried = false;
 
@@ -2756,6 +2750,7 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
             run.backend.import_key(&run.ctx(), &request)
         };
         let (seed, whole) = (example("seed"), example("seed.dk"));
+        let mut not_taken = Vec::new();
         for (what, seed, key) in [
             ("its seed", &seed[..], &[][..]),
             ("the key", &[], &whole),
@@ -2763,7 +2758,14 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
         ] {
             let id = run.id();
             let call = format!("import_key, {name} as {what},");
-            let created = ok(&call, import(run, &id, seed, key))?;
+            let created = match import(run, &id, seed, key) {
+                Err(error) if lacks(&error) => {
+                    not_taken.push(format!("{call} failed: {error}"));
+                    continue;
+                }
+                answer => ok(&call, answer)?,
+            };
+            tried = true;
             run.made.push((id, created.key));
             let public = created.facts.public_key;
             ensure!(
@@ -2774,51 +2776,29 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
                 "{call} gave another public key than the one of its seed"
             );
         }
-        let id = run.id();
-        let answer = import(run, &id, &seed, &example("dk"));
-        if let Ok(created) = &answer {
-            run.made.push((id, created.key.clone()));
-        }
-        let call = format!("import_key, {name} with the seed of another key,");
-        refused(&call, answer, &[ErrorKind::BadParameters])?;
-
-        if decapsulates {
+        // None of the three: it has no such keys. Some of them is a promise broken.
+        ensure!(!tried || not_taken.is_empty(), "{}", not_taken.join("; "));
+        if tried {
             let id = run.id();
-            let call = format!("import_key, {name}, to decapsulate with,");
-            let created = ok(&call, import(run, &id, &[], &example("dk")))?;
-            run.made_to_use(&id, &created)?;
-            let holder = (id, created.key);
-            for (what, data, secret) in [
-                ("what was encapsulated", "c", "k"),
-                ("data that nobody encapsulated", "c.bad", "k.bad"),
-            ] {
-                let (new, answer) = open(run, &holder, &example(data));
-                let call = format!("decapsulate, {what}, with {name},");
-                let given = shared(run, name, "decapsulate", &new, &ok(&call, answer)?)?;
-                ensure!(
-                    given.is_none_or(|given| *given == example(secret)),
-                    "{call} does not give the secret that FIPS 203 says"
-                );
+            let answer = import(run, &id, &seed, &example("dk"));
+            if let Ok(created) = &answer {
+                run.made.push((id, created.key.clone()));
             }
-            let data = example("c");
-            for (what, wrong) in [
-                ("data with a byte less", &data[1..]),
-                ("data with a byte more", &[&data[..], &[0]].concat()),
-                ("no data", &[]),
-            ] {
-                let (new, answer) = open(run, &holder, wrong);
-                if let Ok(created) = &answer {
-                    run.made.push((new.id.clone(), created.key.clone()));
-                }
-                let call = format!("decapsulate, {what}, with {name},");
-                refused(&call, answer, &[ErrorKind::CryptoFailure])?;
-                if run.declares(Call::FindKey) {
-                    run.left_nothing(&new.id, &call)?;
-                }
+            let call = format!("import_key, {name} with the seed of another key,");
+            refused(&call, answer, &[ErrorKind::BadParameters])?;
+
+            if decapsulates {
+                let id = run.id();
+                let call = format!("import_key, {name}, to decapsulate with,");
+                let created = ok(&call, import(run, &id, &[], &example("dk")))?;
+                run.made_to_use(&id, &created)?;
+                opens(run, name, &(id, created.key), true)?;
             }
+        } else {
+            run.note(format!("the backend imports no key of {name}"));
         }
-        tried = true;
     }
+    let brought = tried;
 
     // A pair of the backend, and what its public key encapsulates.
     let mut pair = None;
@@ -2826,7 +2806,13 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
         let id = run.id();
         let request = CreateKey::new(id.clone(), spec.clone(), usage, false);
         let call = format!("create_key_pair, {name},");
-        let created = ok(&call, run.backend.create_key_pair(&run.ctx(), &request))?;
+        let created = match run.backend.create_key_pair(&run.ctx(), &request) {
+            Err(error) if lacks(&error) => {
+                run.note(format!("the backend makes no pair of {name}"));
+                return Ok(tried);
+            }
+            answer => ok(&call, answer)?,
+        };
         run.made_to_use(&id, &created)?;
         ensure!(
             created.facts.spec == *spec,
@@ -2839,8 +2825,19 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
             public.starts_with(&ml_kem::spki(name, &[])) && public.len() == bytes,
             "{call} did not give its public key as a SubjectPublicKeyInfo of {bytes} bytes"
         );
-        pair = Some(((id, created.key), public));
+        let holder = (id, created.key);
+        // With the key of the example all of it was tried already.
+        if decapsulates && !brought {
+            opens(run, name, &holder, false)?;
+        }
+        pair = Some((holder, public));
         tried = true;
+    }
+    if decapsulates && !brought && pair.is_none() {
+        run.note(format!(
+            "with {name} the backend decapsulates, and neither takes a key nor makes a pair: the \
+             checker gave it no data"
+        ));
     }
     if !run.declares_for(Call::Encapsulate, spec) {
         return Ok(tried);
@@ -2857,7 +2854,13 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
     let mut before = None;
     for _ in 0..2 {
         let new = shared_key(&run.id(), 256, true);
-        let made = ok(&call, encapsulate(run, &new, &public))?;
+        let made = match encapsulate(run, &new, &public) {
+            Err(error) if lacks(&error) => {
+                run.note(format!("the backend does not encapsulate with {name}"));
+                return Ok(tried);
+            }
+            answer => ok(&call, answer)?,
+        };
         let secret = shared(run, name, "encapsulate", &new, &made.secret)?;
         let (bytes, gave) = (example("c").len(), made.data.len());
         ensure!(
@@ -2902,6 +2905,61 @@ fn share_with_ml_kem(run: &mut Run<'_>, name: &str, spec: &KeySpec) -> Result<bo
         refused(&call, answer, &[ErrorKind::BadParameters])?;
     }
     Ok(true)
+}
+
+/// The answer of the backend to data of ML-KEM, as a key that may leave.
+fn open(
+    run: &Run<'_>,
+    (id, key): &(ObjectId, KeyRef),
+    data: &[u8],
+) -> (CreateKey, Result<Created, BackendError>) {
+    let new = shared_key(&run.id(), 256, true);
+    let parameters = CryptographicParameters::new().kem_algorithm(KemAlgorithm::Mlkem);
+    let request = Decapsulate::new(new.clone(), &parameters, data);
+    let answer = run.backend.decapsulate(&run.ctx(), id, key, &request);
+    (new, answer)
+}
+
+/// What a key of ML-KEM makes of data that nobody encapsulated for it, which is
+/// another secret and no error, and of data that has not its length. `brought`:
+/// it is the key of the example, whose secrets are known.
+fn opens(run: &mut Run<'_>, name: &str, holder: &(ObjectId, KeyRef), brought: bool) -> Checked {
+    let example = |value| ml_kem::example(name, value);
+    let known: &[_] = match brought {
+        true => &[
+            ("what was encapsulated", "c", Some("k")),
+            ("data that nobody encapsulated", "c.bad", Some("k.bad")),
+        ],
+        false => &[("data that nobody encapsulated", "c", None)],
+    };
+    for (what, data, secret) in known {
+        let (new, answer) = open(run, holder, &example(data));
+        let call = format!("decapsulate, {what}, with {name},");
+        let given = shared(run, name, "decapsulate", &new, &ok(&call, answer)?)?;
+        ensure!(
+            given
+                .zip(*secret)
+                .is_none_or(|(given, secret)| *given == example(secret)),
+            "{call} does not give the secret that FIPS 203 says"
+        );
+    }
+    let data = example("c");
+    for (what, wrong) in [
+        ("data with a byte less", &data[1..]),
+        ("data with a byte more", &[&data[..], &[0]].concat()),
+        ("no data", &[]),
+    ] {
+        let (new, answer) = open(run, holder, wrong);
+        if let Ok(created) = &answer {
+            run.made.push((new.id.clone(), created.key.clone()));
+        }
+        let call = format!("decapsulate, {what}, with {name},");
+        refused(&call, answer, &[ErrorKind::CryptoFailure])?;
+        if run.declares(Call::FindKey) {
+            run.left_nothing(&new.id, &call)?;
+        }
+    }
+    Ok(())
 }
 
 /// The key that decapsulates: brought to the backend, or else made by it.
