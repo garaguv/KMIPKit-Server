@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Unsupported Media Type",
+  "status": 415,
+  "code": "not_json",
+  "detail": "the Content-Type has to be application/json"
+}

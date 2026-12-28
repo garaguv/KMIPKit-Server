@@ -1,0 +1,31 @@
+.list {
+  display: grid;
+  gap: var(--space-tiny) var(--space-medium);
+  grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
+}
+
+/* The columns of the list are those of each item, so that every bar begins in the same place. */
+.item {
+  align-items: center;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.label {
+  overflow-wrap: anywhere;
+}
+
+.bar {
+  block-size: var(--space-medium);
+  inline-size: 100%;
+}
+
+.value {
+  fill: var(--color-accent);
+}
+
+.number {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}

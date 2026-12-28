@@ -15,6 +15,7 @@ export const es: typeof en = {
     noName: (at) => `Sin nombre (${number(at)})`,
     remove: (what, name) => (name === "" ? `¿${what}?` : `¿${what} ${name}?`),
   },
+  breadcrumbs: "Dónde está esta página",
   bytesInput: {
     form: "Escrito como",
     forms: { base64: "Base64", hexadecimal: "Hexadecimal", text: "Texto" },
@@ -36,12 +37,21 @@ export const es: typeof en = {
     failed: (title, why) => `${title} No se ha hecho: ${why}`,
     type: (name) => `Escribir ${name} para continuar`,
   },
+  copyButton: {
+    copied: "Copiado",
+    refused: "No se ha copiado: el navegador no lo permite. Se puede seleccionar y copiar a mano.",
+  },
   dataView: {
     failed: (what) => `Error al cargar ${what}`,
     loading: (what) => `Cargando ${what}`,
     old: (what) => `Error al volver a cargar ${what}: esto es lo que había antes`,
   },
   dateTimeInput: { is: (when) => `Es el ${when}.` },
+  diff: {
+    added: (line) => `La línea ${number(line)} se añade: `,
+    copy: "Copiar el cambio",
+    removed: (line) => `La línea ${number(line)} se quita: `,
+  },
   disclosure: {
     wrong: (things) =>
       count(things, { one: "cosa por corregir dentro", other: "cosas por corregir dentro" }),
@@ -63,6 +73,7 @@ export const es: typeof en = {
     },
     warnings: (things) => count(things, { one: "aviso", other: "avisos" }),
   },
+  identifier: { copy: (text) => `Copiar ${text}` },
   itemList: {
     down: (item) => `Bajar: ${item}`,
     item: (list, at) => `${list}, ${number(at)}`,
@@ -70,8 +81,32 @@ export const es: typeof en = {
     remove: (item) => `Quitar: ${item}`,
     up: (item) => `Subir: ${item}`,
   },
+  jsonTree: {
+    copy: (label) => `Copiar: ${label}`,
+    cut: (letters) =>
+      `… cortado: tiene ${count(letters, { one: "letra", many: "de letras", other: "letras" })}`,
+    empty: "vacío",
+    inside: (parts) => `${number(parts)} dentro`,
+    secret: "un secreto, que no se muestra",
+  },
   language: "Idioma",
+  lineChart: {
+    value: "Valor",
+    values: "Los valores",
+    waiting: "La línea empieza con el segundo valor.",
+    when: "Cuándo",
+  },
+  listFoot: {
+    all: (shown) => `${number(shown)} en total.`,
+    failed: "No han llegado los siguientes",
+    more: "Mostrar más",
+    shown: (shown, found) =>
+      found === undefined
+        ? `Se muestran ${number(shown)}.`
+        : `Se muestran ${number(shown)} de ${number(found.count)}${found.or_more ? " o más" : ""}.`,
+  },
   messages: "Mensajes",
+  nothing: "No hay",
   numberInput: {
     amounts: {
       byte: (bytes) => count(bytes, { one: "byte", other: "bytes" }),
@@ -119,6 +154,7 @@ export const es: typeof en = {
   },
   refresh: "Actualizar",
   searchInput: { clear: (label) => `Vaciar: ${label}` },
+  secret: { notSet: "Sin definir", set: "Definido, y no se muestra" },
   secretInput: {
     again: "La misma contraseña otra vez",
     another: "Dar otro valor",
@@ -139,6 +175,7 @@ export const es: typeof en = {
     success: "Correcto",
     warning: "Aviso",
   },
+  table: { actions: "Acciones" },
   textArea: { json: "No es un objeto JSON: { … }." },
   textInput: {
     address: "Tiene que ser una dirección y un puerto: 192.0.2.7:5696, [2001:db8::7]:5696.",

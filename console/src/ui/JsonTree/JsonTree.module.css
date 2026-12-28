@@ -1,0 +1,82 @@
+.tree {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  min-inline-size: 0;
+}
+
+.head {
+  align-items: center;
+  background: var(--color-sunken);
+  display: flex;
+  gap: var(--space-medium);
+  justify-content: space-between;
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-medium);
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+}
+
+.root {
+  padding: var(--space-small) var(--space-medium);
+}
+
+.inside {
+  border-inline-start: var(--line) solid var(--color-line);
+  margin-inline-start: var(--space-small);
+  padding-inline-start: var(--space-small);
+}
+
+.leaf,
+.opens {
+  align-items: baseline;
+  border-radius: var(--radius-small);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-small);
+  padding: var(--space-tiny);
+}
+
+/* Its name is where that of what opens is, after the icon. */
+.leaf {
+  padding-inline-start: calc(var(--size-icon) + var(--space-small) + var(--space-tiny));
+}
+
+.opens {
+  cursor: pointer;
+}
+
+.opens:hover {
+  background: var(--color-page);
+}
+
+.opens > svg {
+  align-self: center;
+  color: var(--color-text-muted);
+  transition: transform var(--time-fast);
+}
+
+[open] > .opens > svg {
+  transform: rotate(90deg);
+}
+
+.name {
+  font-weight: var(--weight-strong);
+}
+
+.value {
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.aside {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}

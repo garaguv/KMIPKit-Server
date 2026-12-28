@@ -107,8 +107,9 @@ info:
     ## How things are written
 
     - **A time** is RFC 3339 in UTC: `2026-12-27T18:20:33Z`, with as many decimals as are known. How
-      long something takes is a whole number of seconds, and its name ends in `_seconds`. The dates
-      inside `attributes` are as KMIP writes them.
+      long something takes is a whole number of seconds, and its name ends in `_seconds`. What is of KMIP,
+      `attributes` and its messages, is as KMIP writes it: a date is `2026-12-27T18:20:33+00:00`, and bytes are
+      hexadecimal digits in upper case.
     - **The names of KMIP** are those of its JSON, which the configuration file has too:
       `SymmetricKey`, `PreActive`, `DiscoverVersions`. The one exception is the audit trail, which is
       given letter by letter as it was written, because its hashes are of that text: there the
@@ -117,6 +118,9 @@ info:
     - **What there is none of is `null`**, and the field is there. A field that may be left out says so.
     - A name of a client or an identifier of an object may be any text. In a path it is one
       segment, percent-encoded, which the server splits before it decodes.
+    - **A query is percent-encoded as RFC 3986 says**, the name and the value of each parameter apart: a space is `%20`
+      and a plus is `%2B`. A `+` is a plus and never a space, which is how a form of HTML would write it:
+      `operation=Get%20Attributes`. One that is not known, that comes twice or that cannot be decoded is `bad_request`.
     - What a client, a backend or a file wrote is text, and never a link nor markup.
     - **Fields may be added.** The page passes over those it does not know. The server refuses in a
       request those it does not know.
@@ -595,13 +599,15 @@ paths:
     get:
       operationId: listTickets
       summary: The tickets of the client that are good now
-      description: Those that *Login* gave. Never a ticket, nor its hash. They are of this node alone.
+      description: >-
+        Those that *Login* gave. Never a ticket, nor its hash. They are in the catalogue, and good in every node.
       tags: [clients]
       x-stage: 1
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: A small thing. `Tickets` has them in memory and lists them to nobody.
+      x-needs: >-
+        A small thing. The catalogue has them, and `Store` gives one by its hash. It needs a statement that lists them.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -811,8 +817,9 @@ paths:
       operationId: describeKmip
       summary: The operations of KMIP, field by field
       description: |
-        For a page to draw a form for any operation, and to read any answer, knowing none. It has the operations
-        that this server performs through the console, in one version, and everything they are made of.
+        For a page to draw a form for any operation, and to read any answer, knowing none. It has every operation
+        that this server performs through the console, in one version, and everything they are made of: none that
+        `getKmip` offers is missing.
 
         It says what the standard has, and not what the server takes of it: a field that the server does not
         do is refused when it comes, with its reason.

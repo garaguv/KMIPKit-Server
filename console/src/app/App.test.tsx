@@ -276,13 +276,12 @@ test("a screen that breaks leaves the navigation standing", async () => {
 test("the gallery opens in the development build", async () => {
   serve({ "GET /api/v1/session": { json: session } });
   open("/components");
-  // It is brought when it is asked for, and it is every component.
-  expect(
-    await screen.findByRole("heading", { level: 1, name: "Components" }, { timeout: 20_000 }),
-  ).toBeInTheDocument();
+  // Every component is brought here, and only here: it takes longer than what a screen has to appear.
+  const title = { level: 1, name: "Components" };
+  expect(await screen.findByRole("heading", title, { timeout: 20_000 })).toBeInTheDocument();
   // Some of the examples are whole pages, and the window still has the name of this one.
   expect(screen.getByRole("heading", { level: 2, name: "PlainPage" })).toBeInTheDocument();
-  expect(Array.from(document.querySelectorAll("title"), (it) => it.textContent)).toEqual([
+  expect(Array.from(document.head.querySelectorAll("title"), (it) => it.textContent)).toEqual([
     "Components · Example KMS",
   ]);
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Component" }), "Button");

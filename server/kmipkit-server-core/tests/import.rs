@@ -505,7 +505,7 @@ fn a_certificate_that_replaces_a_key_is_there_or_the_key_is() {
     let lab = Lab::new();
     let (certificate, _) = certificate();
     let mut done = 0;
-    for write in 1..=10 {
+    for write in 1..=12 {
         let id = format!("a {write}");
         let key = importing(&id, &aes(1), key_attributes(), None);
         lab.import(V, &key).unwrap();
@@ -523,7 +523,7 @@ fn a_certificate_that_replaces_a_key_is_there_or_the_key_is() {
         assert_eq!(lab.keys().len(), keys - usize::from(there), "write {write}");
         done += usize::from(there);
     }
-    assert!((1..10).contains(&done), "{done}");
+    assert!((1..12).contains(&done), "{done}");
     lab.settled();
 }
 

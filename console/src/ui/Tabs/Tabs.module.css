@@ -1,0 +1,37 @@
+.tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-large);
+  min-inline-size: 0;
+}
+
+/* In more lines when they do not fit: none is out of sight. */
+.list {
+  border-block-end: var(--line) solid var(--color-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-tiny);
+}
+
+.tab {
+  background: transparent;
+  border: 0;
+  border-block-end: var(--line-strong) solid transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  inline-size: fit-content;
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-medium);
+  white-space: nowrap;
+}
+
+.tab:hover {
+  background: var(--color-sunken);
+  color: var(--color-text);
+}
+
+.chosen {
+  border-block-end-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: var(--weight-strong);
+}

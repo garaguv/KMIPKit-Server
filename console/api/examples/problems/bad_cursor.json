@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "bad_cursor",
+  "detail": "this cursor is of another question, or of before the server started: ask from the first page"
+}

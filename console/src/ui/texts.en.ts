@@ -15,6 +15,7 @@ export const en = {
     /** `what` is the button that was pressed: "Remove the client". */
     remove: (what: string, name: string) => (name === "" ? `${what}?` : `${what} ${name}?`),
   },
+  breadcrumbs: "Where this page is",
   bytesInput: {
     form: "Written as",
     forms: { base64: "Base64", hexadecimal: "Hexadecimal", text: "Text" },
@@ -37,6 +38,10 @@ export const en = {
     failed: (title: string, why: string) => `${title} It was not done: ${why}`,
     type: (name: string) => `Type ${name} to go on`,
   },
+  copyButton: {
+    copied: "Copied",
+    refused: "It was not copied: the browser does not let the page. Select it and copy it by hand.",
+  },
   /** `what` has its article: "the objects". */
   dataView: {
     failed: (what: string) => `Could not load ${what}`,
@@ -44,6 +49,11 @@ export const en = {
     old: (what: string) => `Could not load ${what} again: this is what there was before`,
   },
   dateTimeInput: { is: (when: string) => `It is ${when}.` },
+  diff: {
+    added: (line: number) => `Line ${number(line)} is put in: `,
+    copy: "Copy the change",
+    removed: (line: number) => `Line ${number(line)} is taken out: `,
+  },
   disclosure: {
     wrong: (things: number) =>
       count(things, { one: "thing to mend inside", other: "things to mend inside" }),
@@ -65,6 +75,7 @@ export const en = {
     },
     warnings: (things: number) => count(things, { one: "warning", other: "warnings" }),
   },
+  identifier: { copy: (text: string) => `Copy ${text}` },
   itemList: {
     down: (item: string) => `Move down: ${item}`,
     item: (list: string, at: number) => `${list}, ${number(at)}`,
@@ -72,8 +83,33 @@ export const en = {
     remove: (item: string) => `Remove: ${item}`,
     up: (item: string) => `Move up: ${item}`,
   },
+  jsonTree: {
+    copy: (label: string) => `Copy: ${label}`,
+    cut: (letters: number) =>
+      `… cut: it has ${count(letters, { one: "letter", other: "letters" })}`,
+    empty: "empty",
+    inside: (parts: number) => `${number(parts)} inside`,
+    secret: "a secret, not shown",
+  },
   language: "Language",
+  lineChart: {
+    value: "Value",
+    values: "The values",
+    waiting: "The line begins with the second value.",
+    when: "When",
+  },
+  listFoot: {
+    all: (shown: number) => `${number(shown)} in all.`,
+    failed: "The next ones did not come",
+    more: "Show more",
+    shown: (shown: number, found?: { count: number; or_more: boolean }) =>
+      found === undefined
+        ? `${number(shown)} shown.`
+        : `${number(shown)} shown, of ${number(found.count)}${found.or_more ? " or more" : ""}.`,
+  },
   messages: "Messages",
+  /** In the place of what there is none of. */
+  nothing: "None",
   numberInput: {
     amounts: {
       byte: (bytes: number) => count(bytes, { one: "byte", other: "bytes" }),
@@ -123,6 +159,7 @@ export const en = {
   },
   refresh: "Refresh",
   searchInput: { clear: (label: string) => `Empty: ${label}` },
+  secret: { notSet: "Not set", set: "Set, and not shown" },
   secretInput: {
     again: "The same password again",
     another: "Give another",
@@ -144,6 +181,7 @@ export const en = {
     success: "Success",
     warning: "Warning",
   },
+  table: { actions: "Actions" },
   textArea: { json: "It is not a JSON object: { … }." },
   textInput: {
     address: "It has to be an address and a port: 192.0.2.7:5696, [2001:db8::7]:5696.",

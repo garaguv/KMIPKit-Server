@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "not_compared",
+  "detail": "it was not compared with the backend to the end since this server knows that it was restored: the command compare does"
+}

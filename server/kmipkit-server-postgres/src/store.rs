@@ -10,8 +10,8 @@ use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
     Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyClass, KeyRef, Match, Object, ObjectId, Search, SearchKey, Store, StoreError, Stored,
-    Transaction, Waiting,
+    KeyClass, KeyRef, Match, News, Object, ObjectId, Place, Search, SearchKey, Store, StoreError,
+    Stored, Told, Transaction, Waiting,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -198,6 +198,50 @@ impl Store for PgStore {
                 .query_one(sql::CLOCK_ALL_TENANTS, &[])
                 .map_err(error)?;
             get(&row, 0)
+        })
+    }
+
+    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
+        let number = |text: String| text.parse::<u64>().map_err(|_| shape());
+        self.chain(|client| {
+            let (xid, place) = (after.0.to_string(), after.1);
+            let rows = client.query(sql::CHANGES, &[&tenant, &xid, &place, &i64::from(most)]);
+            let rows = rows.map_err(error)?;
+            let first = rows.first().ok_or_else(shape)?;
+            let mut news = News {
+                told: Vec::new(),
+                until: (number(get(first, 0)?)?, -1),
+                at: get(first, 1)?,
+                more: false,
+            };
+            let mut last = after;
+            for row in &rows {
+                let Some(xid) = get::<Option<String>>(row, 2)? else {
+                    continue;
+                };
+                last = (number(xid)?, get(row, 3)?);
+                news.told.push(Told {
+                    object: ObjectId(get(row, 4)?),
+                    owner: get(row, 5)?,
+                    changed: get(row, 6)?,
+                    gone: get(row, 7)?,
+                    replaced: get::<Option<_>>(row, 8)?.map(ObjectId),
+                });
+            }
+            // A page that is full: there may be more. With none asked for, how far
+            // it is.
+            if most > 0 && u32::try_from(news.told.len()) == Ok(most) {
+                (news.until, news.more) = (last, true);
+            }
+            Ok(news)
+        })
+    }
+
+    fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
+        self.chain(|client| {
+            let before = before.0.to_string();
+            let forgotten = client.execute(sql::FORGET_CHANGES_ALL_TENANTS, &[&before]);
+            forgotten.map(drop).map_err(error)
         })
     }
 
@@ -641,8 +685,30 @@ impl Transaction for PgTransaction<'_> {
             }
             let ended = client.execute(sql::END_TICKETS_ALL_TENANTS, &[]);
             ended.map_err(error)?;
+            let ended = client.execute(sql::END_CHANGES_ALL_TENANTS, &[]);
+            ended.map_err(error)?;
             let left = client.query(sql::JOURNAL_LEAVE_ALL_TENANTS, &[&note]);
             left.map_err(error)?.iter().map(journal_entry).collect()
+        })
+    }
+
+    fn tell(&mut self, tenant: &str, changes: &[Told]) -> Result<(), StoreError> {
+        self.step(|client| {
+            for (place, told) in (0_i32..).zip(changes) {
+                let replaced = told.replaced.as_ref().map(|id| &id.0);
+                // With the types, it is one round trip and not two.
+                let row: [(&(dyn ToSql + Sync), Type); 6] = [
+                    (&tenant, Type::TEXT),
+                    (&place, Type::INT4),
+                    (&told.object.0, Type::TEXT),
+                    (&told.changed, Type::TEXT_ARRAY),
+                    (&told.gone, Type::TEXT_ARRAY),
+                    (&replaced, Type::TEXT),
+                ];
+                let added = client.query_typed(sql::INSERT_CHANGE, &row);
+                added.map_err(error)?;
+            }
+            Ok(())
         })
     }
 
