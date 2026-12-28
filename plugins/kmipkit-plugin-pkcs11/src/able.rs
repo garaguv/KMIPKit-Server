@@ -6,7 +6,7 @@ use cryptoki::context::Pkcs11;
 use cryptoki::error::{Error, RvError};
 use cryptoki::mechanism::{MechanismInfo, MechanismType as M};
 use cryptoki::slot::Slot;
-use kmipkit_plugin::kmipkit::spec::CryptographicAlgorithm as A;
+use kmipkit_plugin::kmipkit::spec::{CryptographicAlgorithm as A, HashingAlgorithm as H};
 use kmipkit_plugin::{BackendError, Call, KeyClass, KeySpec, Support};
 use kmipkit_plugin_common::signature::CURVES;
 
@@ -25,10 +25,17 @@ pub(crate) const MACS: [(A, M, u32); 4] = [
     (A::HmacSha384, M::SHA384_HMAC, 48),
     (A::HmacSha512, M::SHA512_HMAC, 64),
 ];
+/// PSS joined to the hash of the data, for a token that has it no other way.
+/// The crate has no name for that of SHA-224.
+const PSS_OF_DATA: [(H, M); 3] = [
+    (H::Sha256, M::SHA256_RSA_PKCS_PSS),
+    (H::Sha384, M::SHA384_RSA_PKCS_PSS),
+    (H::Sha512, M::SHA512_RSA_PKCS_PSS),
+];
 /// Every mechanism the plugin uses. The token is asked for each: the list
 /// it gives comes through `cryptoki`, whose release 0.12.1 leaves out of it
 /// the ones it cannot name, 3DES in CBC among them.
-const USED: [M; 20] = [
+const USED: [M; 23] = [
     M::AES_KEY_GEN,
     M::AES_ECB,
     M::AES_CBC,
@@ -46,6 +53,9 @@ const USED: [M; 20] = [
     M::RSA_PKCS_KEY_PAIR_GEN,
     M::RSA_PKCS,
     M::RSA_PKCS_PSS,
+    M::SHA256_RSA_PKCS_PSS,
+    M::SHA384_RSA_PKCS_PSS,
+    M::SHA512_RSA_PKCS_PSS,
     M::RSA_PKCS_OAEP,
     M::ECC_KEY_PAIR_GEN,
     M::ECDSA,
@@ -85,6 +95,8 @@ pub(crate) struct Able {
     rsa_made: Vec<u32>,
     pub(crate) rsa_pkcs1: bool,
     pub(crate) rsa_pss: bool,
+    /// The hashes it signs data with in PSS, if it has no PSS of a digest.
+    pub(crate) rsa_pss_of_data: Vec<H>,
     pub(crate) rsa_oaep: bool,
     /// The sizes of the curves it makes pairs on, and signs with.
     curves_made: Vec<u32>,
@@ -164,10 +176,16 @@ impl Able {
         let macs = MACS.into_iter().filter(|(_, mac, _)| of(*mac).signs);
         let rsa_pkcs1 = of(M::RSA_PKCS).signs;
         let rsa_pss = of(M::RSA_PKCS_PSS).signs;
+        let joined = PSS_OF_DATA.iter().filter(|(_, pss)| of(*pss).signs);
+        let rsa_pss_of_data: Vec<H> = match rsa_pss {
+            true => Vec::new(),
+            false => joined.map(|(hash, _)| *hash).collect(),
+        };
+        let rsa_signs = rsa_pkcs1 || rsa_pss || !rsa_pss_of_data.is_empty();
         let rsa = of(M::RSA_PKCS_KEY_PAIR_GEN);
         let rsa_made = RSA_MADE
             .into_iter()
-            .filter(|bits| rsa.makes_pairs && (rsa_pkcs1 || rsa_pss) && within(rsa, *bits))
+            .filter(|bits| rsa.makes_pairs && rsa_signs && within(rsa, *bits))
             .collect();
         let on_curves = |says: Says, does: bool| -> Vec<u32> {
             let curves = CURVES.iter().map(|(_, _, bits)| *bits);
@@ -191,6 +209,7 @@ impl Able {
             rsa_made,
             rsa_pkcs1,
             rsa_pss,
+            rsa_pss_of_data,
             rsa_oaep: of(M::RSA_PKCS_OAEP).decrypts,
             curves_made,
             curves,
@@ -233,8 +252,9 @@ impl Able {
         }
         let private = KeyClass::Private;
         let every_curve: Vec<u32> = CURVES.iter().map(|(_, _, bits)| *bits).collect();
+        let rsa_signs = self.rsa_pkcs1 || self.rsa_pss || !self.rsa_pss_of_data.is_empty();
         for (algorithm, made, signs) in [
-            (A::Rsa, &self.rsa_made, self.rsa_pkcs1 || self.rsa_pss),
+            (A::Rsa, &self.rsa_made, rsa_signs),
             (A::Ec, &self.curves_made, !self.curves.is_empty()),
         ] {
             let sizes: &[u32] = match algorithm {
@@ -391,6 +411,27 @@ mod tests {
         ] {
             assert_eq!(declared(&supports, call, &spec), is, "{call:?} {spec:?}");
         }
+    }
+
+    #[test]
+    fn pss_joined_to_its_hash_counts_only_if_there_is_no_other() {
+        let rsa = says((2048, 4096), "s");
+        let pairs = (M::RSA_PKCS_KEY_PAIR_GEN, says((2048, 4096), "p"));
+        let joined = (M::SHA384_RSA_PKCS_PSS, rsa);
+        // One that it verifies with and does not sign with is not of ours.
+        let verifies = (M::SHA256_RSA_PKCS_PSS, says((2048, 4096), "v"));
+        let able = Able::of(&[pairs, joined, verifies], false);
+        assert!(!able.rsa_pss);
+        assert_eq!(able.rsa_pss_of_data, [H::Sha384]);
+        let calls = calls(&able, false);
+        for (call, sizes) in [
+            (Call::CreateKeyPair, vec![2048, 3072, 4096]),
+            (Call::Sign, vec![]),
+        ] {
+            assert!(calls.contains(&(call, Some(A::Rsa), sizes)), "{call:?}");
+        }
+        let able = Able::of(&[pairs, joined, (M::RSA_PKCS_PSS, rsa)], false);
+        assert!(able.rsa_pss && able.rsa_pss_of_data.is_empty());
     }
 
     #[test]

@@ -31,6 +31,9 @@ openssl = "0.10"
 rustix = { version = "1.1", features = ["process"] }
 # Reads the settings, which the contract gives as JSON text.
 serde_json = "1"
+# Ends the process at once when the library hangs, with nothing of the library
+# run (decision 0091). In the build already, through the server.
+signal-hook = { version = "0.4", default-features = false }
 # Erases the PIN and the material of a key that is imported.
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 

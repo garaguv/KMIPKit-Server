@@ -2,6 +2,12 @@
 #![allow(dead_code)] // Each file of tests uses a part.
 
 use std::env;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cryptoki::context::{CInitializeArgs, CInitializeFlags, Pkcs11};
@@ -15,12 +21,12 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Config, Context, CreateKey, Created, Crypt, Crypted,
-    Direction, ErrorKind, ImportKey, KeyClass, KeyRef, KeySpec, Material, ObjectId, Plugin,
+    Direction, ErrorKind, Health, ImportKey, KeyClass, KeyRef, KeySpec, Material, ObjectId, Plugin,
     RequestId,
 };
 use kmipkit_plugin_pkcs11::Pkcs11Plugin;
 use openssl::pkey::{PKey, Private};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The settings of the plugin, in `KMIPKIT_PKCS11_SETTINGS`.
 pub fn settings() -> Value {
@@ -139,6 +145,155 @@ pub fn said<T>(answer: &Result<T, BackendError>) -> String {
     }
 }
 
+/// Whether the backend says that it is down.
+pub fn down(backend: &dyn Backend) -> bool {
+    let health = backend.health(deadline());
+    println!("pkcs11: {health:?}");
+    matches!(health, Health::Down(_))
+}
+
+/// Waits until the backend is well: what is lost comes back by itself.
+pub fn well(backend: &dyn Backend) {
+    let start = Instant::now();
+    while backend.health(deadline()) != Health::Ok {
+        assert!(start.elapsed() < Duration::from_secs(40), "it is not back");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+// --- A library that fails on purpose -------------------------------------------
+
+/// The order that loses the library in this function, `before` or `after` it
+/// does its work, once.
+pub fn fall(when: &str, function: &str) -> String {
+    static NUMBER: AtomicU64 = AtomicU64::new(1);
+    let number = NUMBER.fetch_add(1, Ordering::SeqCst);
+    format!("fall-{when} {function} {number}\n")
+}
+
+/// What the shim is told, until this is dropped.
+pub struct Orders(String);
+
+impl Orders {
+    /// Nothing yet, and nothing counted.
+    pub fn new() -> Orders {
+        let path = env::var("KMIPKIT_SHIM_CONTROL").expect("KMIPKIT_SHIM_CONTROL names a file");
+        Orders::at(path)
+    }
+
+    /// The same, in this file.
+    pub fn at(path: String) -> Orders {
+        let orders = Orders(path);
+        orders.are("");
+        let _ = fs::remove_file(orders.log());
+        orders
+    }
+
+    pub fn are(&self, lines: &str) {
+        // Whole at once: a library with threads may be reading it.
+        let new = format!("{}.new", self.0);
+        fs::write(&new, lines).unwrap();
+        fs::rename(&new, &self.0).unwrap();
+    }
+
+    pub fn log(&self) -> String {
+        format!("{}.log", self.0)
+    }
+
+    /// What the shim wrote in its log.
+    pub fn said(&self) -> Vec<String> {
+        let log = fs::read_to_string(self.log()).unwrap_or_default();
+        log.lines().map(str::to_owned).collect()
+    }
+
+    /// How many lines of the log say this.
+    pub fn count(&self, what: &str) -> usize {
+        let said = self.said();
+        said.iter().filter(|line| line.contains(what)).count()
+    }
+}
+
+impl Drop for Orders {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.0, "");
+    }
+}
+
+// --- A token in memory ---------------------------------------------------------
+
+fn mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+}
+
+/// The folder of `pkcs11.h`, in the package the plugin calls the library with.
+fn header() -> PathBuf {
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let asked = Command::new(cargo)
+        .args(["metadata", "--format-version=1", "--offline", "--locked"])
+        // Without it cargo wants the packages of every other system too, which
+        // are not there where only this one was ever built.
+        .args(["--filter-platform", "host-tuple"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    let why = String::from_utf8_lossy(&asked.stderr);
+    assert!(
+        asked.status.success(),
+        "cargo does not say where it is: {why}"
+    );
+    let packages: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    let packages = packages["packages"].as_array().unwrap();
+    let is = |package: &&Value| package["name"] == "cryptoki-sys";
+    let found = packages.iter().find(is).unwrap()["manifest_path"].as_str();
+    Path::new(found.unwrap()).with_file_name("vendor")
+}
+
+/// The two libraries, built once.
+fn built() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let folder = folder.join(format!("token-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let header = header();
+        for name in ["shim", "token"] {
+            let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/shim");
+            let built = Command::new("cc")
+                .args(["-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", "-I"])
+                .arg(&header)
+                .arg(source.join(name).with_extension("c"))
+                .arg("-o")
+                .arg(folder.join(name).with_extension("so"))
+                .status()
+                .unwrap();
+            assert!(built.success(), "{name}.c does not compile");
+        }
+        folder
+    })
+}
+
+/// A library of the test alone, with the token in memory behind the one that
+/// fails on purpose, and the settings of its token. They are built here, with
+/// `cc`, and `name` is of one test of the file.
+pub fn library(name: &str) -> (Orders, Value) {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let folder = folder.join(format!("token-{name}-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    // Whatever the umask is: what others can write is not loaded.
+    mode(&folder, 0o755);
+    for file in ["shim.so", "token.so"] {
+        fs::copy(built().join(file), folder.join(file)).unwrap();
+        mode(&folder.join(file), 0o755);
+    }
+    let settings = json!({
+        "library": folder.join("shim.so"),
+        "token": "kmipkit",
+        "pin_file": pin_file(&format!("token-{name}"), "1234"),
+    });
+    let orders = folder.join("orders").to_str().unwrap().to_owned();
+    (Orders::at(orders), settings)
+}
+
 // --- The library without the plugin -------------------------------------------
 
 /// The library, used directly. A process initializes it once: no backend is
@@ -185,7 +340,7 @@ impl Drop for Direct {
 
 pub fn pin(settings: &Value) -> AuthPin {
     let file = settings["pin_file"].as_str().unwrap();
-    AuthPin::from(std::fs::read_to_string(file).unwrap().trim_end())
+    AuthPin::from(fs::read_to_string(file).unwrap().trim_end())
 }
 
 /// Every object of the token with this label: its class, and the handle.
@@ -244,8 +399,8 @@ pub fn pin_file(name: &str, pin: &str) -> String {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let path = env::temp_dir().join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    let mut options = std::fs::OpenOptions::new();
+    let _ = fs::remove_file(&path);
+    let mut options = fs::OpenOptions::new();
     let mut file = options
         .write(true)
         .create_new(true)

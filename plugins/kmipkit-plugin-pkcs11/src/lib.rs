@@ -16,9 +16,10 @@
 //! | A pair | A private object and a public one, with one label and one `CKA_ID`. The contract sees one key |
 //! | The uses | `CKA_ENCRYPT` and the others. One with no attribute is refused |
 //! | States | None: PKCS#11 has none, and the server keeps them |
-//! | A signature | The plugin hashes, and the token signs the digest. To verify needs no secret: OpenSSL does it |
+//! | A signature | The plugin hashes, and the token signs the digest; or the data, if it has PSS only with the hash. To verify needs no secret: OpenSSL does it |
 //! | Long data | In the token, with a session that does nothing else until it ends |
 //! | A session or a login that is lost | Found again by the next call, once. A PIN that was refused is not given again |
+//! | A library that is lost | Finalized and initialized, with no call in it, by a thread of the plugin (decision 0091) |
 
 mod able;
 mod crypt;
@@ -28,6 +29,7 @@ mod settings;
 mod token;
 
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use cryptoki::error::{Error, RvError};
@@ -41,8 +43,8 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
     Created, Crypt, Crypted, Cursor, Destroyed, ErrorKind, Found, Health, ImportKey, KeyClass,
     KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, MaterialForm, ObjectId,
-    Plugin, PluginInfo, RequestId, Sign, Signed, Step, Storage, StreamRef, Verified, Verify,
-    VerifyMac, checked,
+    Plugin, PluginInfo, RequestId, Sign, Signed, Step, Storage, StreamRef, ToSign, Verified,
+    Verify, VerifyMac, checked,
 };
 use kmipkit_plugin_common::signature::{self as signatures, Hashed, Hashing, Input, Plan};
 use kmipkit_plugin_common::streams::{Streams, other_use};
@@ -50,7 +52,7 @@ use kmipkit_plugin_common::streams::{Streams, other_use};
 use able::{Able, MACS};
 use failure::{bad, change, error, read, unsupported};
 use keys::{Kind, Reference, Seen, Template};
-use token::{Refused, Token, Turn, fingerprint, in_time, logged_in};
+use token::{Refused, Token, Turn, fingerprint, in_time, logged_in, watch};
 
 pub use settings::{KnownBy, Pin, Settings};
 
@@ -91,11 +93,16 @@ impl Plugin for Pkcs11Plugin {
                 streams.clear();
             }
         };
+        // Until the library has said all that is asked of it here. Of what is
+        // dropped if this fails, it is the last.
+        let watched = watch(settings.restart_limit)?;
         let token = Token::open(&settings, Arc::clone(&self.refused), Box::new(lost))?;
+        let token = Arc::new(token);
         let slot = token.slot();
         let about = token.library().get_token_info(slot).map_err(read)?;
         let able = Able::ask(token.library(), slot, about.rng())?;
         let hardware = token.library().get_slot_info(slot).map_err(read)?;
+        drop(watched);
         let protection = match hardware.hardware_slot() {
             true => ProtectionStorageMask::HARDWARE,
             false => ProtectionStorageMask::SOFTWARE,
@@ -123,7 +130,9 @@ impl Plugin for Pkcs11Plugin {
             able,
             import: settings.import,
             other_keys: settings.other_keys,
+            unknown_history: settings.accept_unknown_key_history,
             capabilities,
+            closing: None,
         })))
     }
 }
@@ -133,6 +142,8 @@ enum Work {
     Crypt(crypt::Work),
     /// Signed, or its signature verified: hashed here, with no session.
     Hash(Hashing),
+    /// Signed by a token that hashes it too.
+    Sign(Session),
     /// With the bytes the MAC has.
     Mac(Session, usize),
     VerifyMac(Session, usize),
@@ -159,23 +170,40 @@ struct Pkcs11Backend {
     // Before the token: its sessions are closed first. The token forgets
     // them all when it loses its own.
     streams: Arc<Streams<Work>>,
-    token: Token,
+    token: Arc<Token>,
     able: Able,
     import: bool,
     other_keys: bool,
+    unknown_history: bool,
     capabilities: Capabilities,
+    /// While it closes. The last: what is above has ended the library.
+    closing: Option<Sender<()>>,
+}
+
+impl Drop for Pkcs11Backend {
+    fn drop(&mut self) {
+        self.closing = self.token.close();
+    }
 }
 
 /// The objects a search finds.
 ///
 /// To a session that is not logged in a token hides its private objects, and
 /// says nothing of it. So who finds nothing asks if it still is.
+///
+/// A search asks nothing that a token could refuse. So whatever it answers, it
+/// may answer another thing later: `Internal` would be the last word of the
+/// token for the journal, which gives up the key it was looking for.
 fn search(session: &Session, template: &[Attribute]) -> Result<Vec<ObjectHandle>, BackendError> {
-    let found = session.find_objects(template).map_err(read)?;
-    if found.is_empty() {
-        logged_in(session)?;
-    }
-    Ok(found)
+    let found = session.find_objects(template).map_err(read);
+    let found = found.and_then(|found| match found.is_empty() {
+        true => logged_in(session).map(|()| found),
+        false => Ok(found),
+    });
+    found.map_err(|failed| match failed.kind {
+        ErrorKind::Internal => error(ErrorKind::Unavailable, failed.detail),
+        _ => failed,
+    })
 }
 
 /// The handle a key has in this session, where it is looked for in every
@@ -265,15 +293,19 @@ fn undo(session: &Session, objects: &[ObjectHandle], failed: BackendError) -> Ba
 /// than a cursor. `None`: destroyed since the search, which a token with
 /// many keys cannot be asked again for; but not if the login ended, when
 /// every key looks so. Or not one the plugin made, if `others` are not
-/// wanted.
+/// wanted, or if the token does not say whether it ever could leave: those are
+/// counted in `untold`.
 fn place(
     session: &Session,
     class: usize,
     handle: ObjectHandle,
     others: bool,
+    untold: &mut u32,
 ) -> Result<Option<[u8; 32]>, BackendError> {
     use cryptoki::object::AttributeType as T;
-    let said = match session.get_attributes(handle, &[T::KeyType, T::Id, T::Label]) {
+    let history = [T::AlwaysSensitive, T::NeverExtractable];
+    let asked = [&[T::KeyType, T::Id, T::Label], &history[..]].concat();
+    let said = match session.get_attributes(handle, &asked) {
         Ok(said) => said,
         Err(Error::Pkcs11(RvError::ObjectHandleInvalid, _)) => {
             return logged_in(session).map(|()| None);
@@ -281,8 +313,15 @@ fn place(
         Err(failed) => return Err(read(failed)),
     };
     let ours = |it: &Attribute| matches!(it, Attribute::Id(id) if keys::is_ours(id));
-    let wanted = others || said.iter().any(ours);
-    Ok(wanted.then(|| placed(class, &said)))
+    if !said.iter().any(ours) {
+        let told = |kind| said.iter().any(|it| it.attribute_type() == kind);
+        let told = history.into_iter().all(told);
+        *untold += u32::from(others && !told);
+        if !others || !told {
+            return Ok(None);
+        }
+    }
+    Ok(Some(placed(class, &said)))
 }
 
 /// The hash of what was read of a key for its place. Each part says what it
@@ -311,7 +350,7 @@ fn placed(class: usize, said: &[Attribute]) -> [u8; 32] {
 impl Pkcs11Backend {
     /// Every call starts here.
     fn enter(&self, ctx: &Context<'_>) -> Result<Turn<'_>, BackendError> {
-        let turn = self.token.turn();
+        let turn = self.token.turn()?;
         in_time(ctx)?;
         Ok(turn)
     }
@@ -373,11 +412,7 @@ impl Pkcs11Backend {
             // The key is there: a failure from here on is not "nothing
             // changed" unless it is undone.
             let look = || {
-                if !keys::stays(session, objects[0], made)? {
-                    return Err(unsupported(
-                        "the token made a key that can leave it, or does not say that it cannot",
-                    ));
-                }
+                keys::stays(session, objects[0], made, self.unknown_history)?;
                 keys::see(session, objects[0])?
                     .filter(|key| key.facts.spec == *spec)
                     // Of a pair the contract promises the public key.
@@ -501,7 +536,10 @@ impl Backend for Pkcs11Backend {
     /// call into the library cannot be cut: the deadline is looked at
     /// before, and not during.
     fn health(&self, deadline: Instant) -> Health {
-        let _turn = self.token.turn();
+        let _turn = match self.token.turn() {
+            Ok(turn) => turn,
+            Err(lost) => return Health::Down(lost.detail),
+        };
         // A session that waits for a piece that does not come is not kept
         // until another piece does.
         self.streams.expire();
@@ -774,14 +812,54 @@ impl Backend for Pkcs11Backend {
         let spec = reference
             .signs()
             .ok_or_else(|| unsupported("the plugin signs with a private key"))?;
+        let of = id.0.as_bytes();
+        let plan = Plan::of(&spec, req.parameters, true)?;
+        // The data goes to the token, if it signs no digest. Long data goes on
+        // as it began.
+        let begun = match &req.step {
+            Step::Whole | Step::Begin => match crypt::signs_data(&reference, &self.able, &plan)? {
+                Some(_) if matches!(req.input, ToSign::Digest(_)) => {
+                    return Err(unsupported(
+                        "the token signs so only what it hashes itself: the data, and not a digest",
+                    ));
+                }
+                Some(mechanism) => {
+                    let session = self.token.session(ctx)?;
+                    let handle = handle(&session, &reference, id)?;
+                    session.sign_init(&mechanism, handle).map_err(read)?;
+                    Some((None, session))
+                }
+                None => None,
+            },
+            Step::Continue(stream) | Step::Finish(stream) => match self.streams.take(stream, of)? {
+                (name, Work::Sign(session)) => Some((Some(name), session)),
+                (name, work) => {
+                    self.streams.put(Some(name), of, work)?;
+                    None
+                }
+            },
+        };
+        if let Some((name, session)) = begun {
+            let data = req.input.bytes();
+            if !data.is_empty() {
+                session.sign_update(data).map_err(read)?;
+            }
+            if matches!(req.step, Step::Whole | Step::Finish(_)) {
+                let signature = session.sign_final().map_err(read)?;
+                self.token.give_back(session);
+                return Ok(Signed::new(signature));
+            }
+            let work = Work::Sign(session);
+            return self.streams.put(name, of, work).map(Signed::more);
+        }
         let hashed = signatures::hashed(
             &self.streams,
             &Input {
-                of: id.0.as_bytes(),
+                of,
                 signs: true,
                 step: &req.step,
                 input: req.input,
-                plan: Plan::of(&spec, req.parameters, true)?,
+                plan,
             },
         )?;
         let (plan, digest) = match hashed {
@@ -861,15 +939,24 @@ impl Backend for Pkcs11Backend {
             // shortcut: every page asks the place of every key of the token;
             // one with many thousands needs the places kept between pages.
             let mut places = Vec::new();
+            let mut untold = 0;
             let classes = [ObjectClass::SECRET_KEY, ObjectClass::PRIVATE_KEY];
             for (number, class) in classes.into_iter().enumerate() {
                 let template = [Attribute::Class(class), Attribute::Token(true)];
                 for handle in search(session, &template)? {
                     in_time(ctx)?;
-                    if let Some(place) = place(session, number, handle, self.other_keys)? {
+                    if let Some(place) =
+                        place(session, number, handle, self.other_keys, &mut untold)?
+                    {
                         places.push((place, handle));
                     }
                 }
+            }
+            if untold > 0 {
+                log::warn!(
+                    "{untold} keys of the token are not in the list: the plugin did not make \
+                     them, and the token does not say whether they ever could leave it"
+                );
             }
             places.sort_by_key(|(place, _)| *place);
             places.retain(|(place, _)| after.is_none_or(|after| place[..] > after.0[..]));

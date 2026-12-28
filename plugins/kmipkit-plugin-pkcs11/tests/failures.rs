@@ -8,7 +8,6 @@
 
 mod common;
 
-use std::env;
 use std::fs;
 use std::time::Duration;
 
@@ -17,9 +16,12 @@ use cryptoki::object::ObjectClass;
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::kmipkit::spec::{
     BlockCipherMode as B, CryptographicAlgorithm as A, CryptographicUsageMask as Mask,
-    RecommendedCurve,
+    HashingAlgorithm as H, MaskGenerator, PaddingMethod as P, RecommendedCurve,
 };
-use kmipkit_plugin::{Backend, Crypt, Direction, ErrorKind, Health, Mac, Plugin, Step, VerifyMac};
+use kmipkit_plugin::{
+    Backend, Crypt, Direction, ErrorKind, Health, Mac, Plugin, Sign, Step, ToSign, Verify,
+    VerifyMac,
+};
 use kmipkit_plugin_check::{Options, Switch, check, check_with};
 use kmipkit_plugin_pkcs11::Pkcs11Plugin;
 
@@ -27,62 +29,16 @@ const DEVICE_ERROR: &str = "0x30";
 /// The session was closed "during the execution of the function" (PKCS#11
 /// 2.40, section 5.1.2): what it did, it did.
 const SESSION_CLOSED: &str = "0xb0";
-/// It was not valid "at the time that the function was invoked".
+/// It was not valid "at the time that the function was invoked", which a
+/// library may not be able to tell from the one above (section 5.1.8).
 const SESSION_HANDLE_INVALID: &str = "0xb3";
+const TOKEN_NOT_PRESENT: &str = "0xe0";
+const USER_NOT_LOGGED_IN: &str = "0x101";
 const KEY_HANDLE_INVALID: &str = "0x60";
 const OBJECT_HANDLE_INVALID: &str = "0x82";
 
-/// What the shim is told, until this is dropped.
-struct Orders(String);
-
-impl Orders {
-    /// Nothing yet, and nothing counted.
-    fn new() -> Orders {
-        let path = env::var("KMIPKIT_SHIM_CONTROL").expect("KMIPKIT_SHIM_CONTROL names a file");
-        let orders = Orders(path);
-        orders.are("");
-        let _ = fs::remove_file(orders.log());
-        orders
-    }
-
-    fn are(&self, lines: &str) {
-        // Whole at once: a library with threads may be reading it.
-        let new = format!("{}.new", self.0);
-        fs::write(&new, lines).unwrap();
-        fs::rename(&new, &self.0).unwrap();
-    }
-
-    fn log(&self) -> String {
-        format!("{}.log", self.0)
-    }
-
-    /// What the shim wrote in its log.
-    fn said(&self) -> Vec<String> {
-        let log = fs::read_to_string(self.log()).unwrap_or_default();
-        log.lines().map(str::to_owned).collect()
-    }
-
-    /// How many lines of the log say this.
-    fn count(&self, what: &str) -> usize {
-        let said = self.said();
-        said.iter().filter(|line| line.contains(what)).count()
-    }
-}
-
-impl Drop for Orders {
-    fn drop(&mut self) {
-        let _ = fs::write(&self.0, "");
-    }
-}
-
 fn gcm() -> CryptographicParameters {
     CryptographicParameters::new().block_cipher_mode(B::Gcm)
-}
-
-fn down(backend: &dyn Backend) -> bool {
-    let health = backend.health(deadline());
-    println!("pkcs11: {health:?}");
-    matches!(health, Health::Down(_))
 }
 
 /// The token is taken out, and put in again. Nothing is started again by
@@ -135,6 +91,78 @@ fn the_plugin_passes_the_endurance_part() {
     let report = check_with(&Pkcs11Plugin::default(), &config(&settings()), &options);
     println!("{report}");
     assert!(report.passed(), "{report}");
+}
+
+/// The same, and what is lost is the library: it says to every call that it is
+/// not initialized, and does not start until the backend is brought back.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn the_plugin_passes_the_endurance_part_when_its_library_is_lost() {
+    let orders = Orders::new();
+    let mut options = Options::default();
+    options.endurance = Some(Duration::from_secs(15));
+    options.switch = Some(Switch::new(move |there| {
+        orders.are(&match there {
+            true => String::new(),
+            false => format!(
+                "{}before C_Initialize 0x6",
+                fall("before", "C_GetSessionInfo")
+            ),
+        });
+        Ok(())
+    }));
+    let report = check_with(&Pkcs11Plugin::default(), &config(&settings()), &options);
+    println!("{report}");
+    assert!(report.passed(), "{report}");
+}
+
+/// The library is lost in each function that changes the token, before and
+/// after its work. Nobody knows what it did, the plugin starts it again by
+/// itself, and what is left is found by its label: each object of a pair too.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_library_that_is_lost_under_a_change() {
+    let orders = Orders::new();
+    let backend = open(&settings());
+    let p256 = || curve(RecommendedCurve::P256, 256);
+    let unknown = Some(ErrorKind::OutcomeUnknown);
+    for function in ["C_GenerateKey", "C_GenerateKeyPair", "C_CreateObject"] {
+        let name = id("lost-library");
+        let make = || match function {
+            "C_GenerateKey" => backend.create_key(&ctx(), &aes(&name)),
+            "C_GenerateKeyPair" => backend.create_key_pair(&ctx(), &pair(&name, p256())),
+            _ => import(&*backend, &name, symmetric(A::Aes, 128), both(), &[1; 16]),
+        };
+        for (when, left) in [("before", 0), ("after", 1)] {
+            orders.are(&fall(when, function));
+            assert_eq!(kind(make()), unknown, "{when} {function}");
+            well(&*backend);
+            let found = backend.find_key(&ctx(), &name).unwrap();
+            assert_eq!(found.len(), left, "{when} {function}");
+            for key in found {
+                backend.destroy_key(&ctx(), &name, &key.key).unwrap();
+            }
+            // Of a pair the private object goes first, and the public stays.
+            let created = make().unwrap();
+            orders.are(&fall(when, "C_DestroyObject"));
+            let destroyed = backend.destroy_key(&ctx(), &name, &created.key);
+            assert_eq!(kind(destroyed), unknown, "{when} C_DestroyObject");
+            well(&*backend);
+            backend.destroy_key(&ctx(), &name, &created.key).unwrap();
+            drop_and_look(&*backend, &name);
+        }
+    }
+    let name = id("lost-library-uses");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    for when in ["before", "after"] {
+        set_uses(&*backend, &name, &key, both()).unwrap();
+        orders.are(&fall(when, "C_SetAttributeValue"));
+        let changed = set_uses(&*backend, &name, &key, Mask::ENCRYPT);
+        assert_eq!(kind(changed), unknown, "{when} C_SetAttributeValue");
+        well(&*backend);
+        set_uses(&*backend, &name, &key, Mask::ENCRYPT).unwrap();
+    }
+    backend.destroy_key(&ctx(), &name, &key).unwrap();
 }
 
 /// The token goes between the pieces of long data: the data is lost, and
@@ -407,6 +435,9 @@ fn a_change_whose_answer_is_lost_is_an_outcome_nobody_knows() {
             ("after", DEVICE_ERROR, 1),
             ("before", SESSION_CLOSED, 0),
             ("after", SESSION_CLOSED, 1),
+            ("before", SESSION_HANDLE_INVALID, 0),
+            ("after", SESSION_HANDLE_INVALID, 1),
+            ("after", TOKEN_NOT_PRESENT, 1),
         ] {
             let order = format!("{when} {function} {code}");
             orders.are(&order);
@@ -418,8 +449,8 @@ fn a_change_whose_answer_is_lost_is_an_outcome_nobody_knows() {
                 backend.destroy_key(&ctx(), &name, &key.key).unwrap();
             }
         }
-        // And one that did not begin is one the server can repeat.
-        orders.are(&format!("before {function} {SESSION_HANDLE_INVALID}"));
+        // And one that the token refuses is one the server can repeat.
+        orders.are(&format!("before {function} {USER_NOT_LOGGED_IN}"));
         assert_eq!(kind(make()), Some(ErrorKind::Unavailable));
         orders.are("");
 
@@ -865,6 +896,106 @@ fn a_token_with_less() {
     let refused = Pkcs11Plugin::default().open(&config(&settings())).err();
     assert_eq!(refused.unwrap().kind, ErrorKind::BadSettings);
     drop(open(&few));
+}
+
+/// A token that has PSS only together with the hash signs data, whole and in
+/// pieces, and no digest that comes made. What it signs otherwise is as ever.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_that_signs_with_pss_only_what_it_hashes() {
+    let orders = Orders::new();
+    // CKM_RSA_PKCS_PSS.
+    orders.are("no-mechanism 0xd");
+    let mut settings = settings();
+    settings["sessions"] = 1.into();
+    settings["max_streams"] = 1.into();
+    let backend = open(&settings);
+    let name = id("pss-of-data");
+    let created = backend.create_key_pair(&ctx(), &pair(&name, rsa(2048)));
+    let created = created.unwrap();
+    let public = created.facts.public_key.as_ref().unwrap();
+    let (data, digest) = (b"what is signed", [1; 64]);
+    let sign = |parameters: &CryptographicParameters, input, step| {
+        let mut request = Sign::new(parameters, input);
+        request.step = step;
+        backend.sign(&ctx(), &name, &created.key, &request)
+    };
+    for (hash, bytes) in [(H::Sha256, 32), (H::Sha384, 48), (H::Sha512, 64)] {
+        let named = CryptographicParameters::new()
+            .cryptographic_algorithm(A::Rsa)
+            .hashing_algorithm(hash);
+        let mut pss = named.clone().padding_method(P::Pss);
+        pss.mask_generator = Some(MaskGenerator::Mgf1.into());
+        pss.mask_generator_hashing_algorithm = Some(hash.into());
+        pss.salt_length = Some(bytes);
+        let pkcs1 = named.padding_method(P::Pkcs1V1_5);
+        for parameters in [&pss, &pkcs1] {
+            let whole = sign(parameters, ToSign::Data(data), Step::Whole).unwrap();
+            let begun = sign(parameters, ToSign::Data(&data[..5]), Step::Begin).unwrap();
+            let next = Step::Continue(begun.stream.unwrap());
+            let more = sign(parameters, ToSign::Data(&data[5..9]), next).unwrap();
+            let last = Step::Finish(more.stream.unwrap());
+            let ended = sign(parameters, ToSign::Data(&data[9..]), last).unwrap();
+            for signed in [whole, ended] {
+                let signature = signed.signature.unwrap();
+                let request = Verify::new(public, parameters, ToSign::Data(data), &signature);
+                let verified = backend.verify(&ctx(), &request).unwrap();
+                assert_eq!(verified.valid, Some(true), "{parameters:?}");
+            }
+        }
+        let digest = ToSign::Digest(&digest[..bytes as usize]);
+        let refused = sign(&pss, digest, Step::Whole);
+        println!("pkcs11: PSS of a digest: {}", said(&refused));
+        assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
+        sign(&pkcs1, digest, Step::Whole).unwrap();
+        // One it does not have together with PSS, before the data begins.
+        pss.hashing_algorithm = Some(H::Sha224.into());
+        let refused = sign(&pss, ToSign::Data(data), Step::Begin);
+        assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
+    }
+    backend.destroy_key(&ctx(), &name, &created.key).unwrap();
+}
+
+/// A token that does not have what says that a key never could leave it. By
+/// default it makes no key; with the setting it makes keys and pairs, and takes
+/// none that is brought. Nothing that was refused is left.
+#[test]
+#[ignore = "needs the library that fails on purpose: see the head of the file"]
+fn a_token_that_does_not_have_the_history_of_a_key() {
+    let orders = Orders::new();
+    let mut settings = settings();
+    let p256 = || curve(RecommendedCurve::P256, 256);
+    for takes in [false, true] {
+        settings["accept_unknown_key_history"] = takes.into();
+        let backend = open(&settings);
+        for lacks in ["no-always-sensitive", "no-never-extractable"] {
+            orders.are(lacks);
+            for spec in [None, Some(p256()), Some(rsa(2048))] {
+                let name = id("history");
+                let made = match spec {
+                    None => backend.create_key(&ctx(), &aes(&name)),
+                    Some(spec) => backend.create_key_pair(&ctx(), &pair(&name, spec)),
+                };
+                println!("pkcs11: {lacks}, {takes}: {}", said(&made));
+                match made {
+                    Ok(made) if takes => {
+                        backend.destroy_key(&ctx(), &name, &made.key).unwrap();
+                    }
+                    made => {
+                        assert!(!takes);
+                        assert_eq!(kind(made), Some(ErrorKind::UnsupportedParameters));
+                    }
+                }
+                drop_and_look(&*backend, &name);
+            }
+            let name = id("history-brought");
+            let spec = symmetric(A::Aes, 128);
+            let brought = import(&*backend, &name, spec, both(), &[1; 16]);
+            assert_eq!(kind(brought), Some(ErrorKind::UnsupportedParameters));
+            drop_and_look(&*backend, &name);
+        }
+        orders.are("");
+    }
 }
 
 /// A library that cannot change a key passes the checker if the settings say

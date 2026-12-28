@@ -15,7 +15,7 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{BackendError, Crypt, Crypted, Direction, ErrorKind, Step};
 use kmipkit_plugin_common::oaep::Oaep;
-use kmipkit_plugin_common::signature::{Plan as Signature, Scheme};
+use kmipkit_plugin_common::signature::{Hash, Plan as Signature, Scheme};
 use openssl::bn::BigNum;
 use openssl::ecdsa::EcdsaSig;
 use zeroize::Zeroizing;
@@ -491,6 +491,61 @@ fn digest_info(name: H, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
     Ok(info)
 }
 
+/// The parameters of PSS, checked against the key.
+fn pss(
+    reference: &Reference,
+    plan: &Signature,
+    mask: Option<Hash>,
+    salt: Option<i32>,
+) -> Result<PkcsPssParams, BackendError> {
+    // To sign, `Plan` has seen that both are said.
+    let mask = mask.unwrap_or(plan.hash);
+    let salt = usize::try_from(salt.unwrap_or_default()).unwrap_or_default();
+    // Not asked for, though PKCS#11 allows it: the same data would
+    // always have the same signature.
+    if salt == 0 {
+        return Err(unsupported(
+            "the plugin does not ask a token for a PSS with no salt",
+        ));
+    }
+    // RFC 8017, section 9.1.1, step 3.
+    let room = (usize::from(reference.bits) - 1).div_ceil(8);
+    if plan.hash.bytes + salt + 2 > room {
+        return Err(bad("the salt is too long for the key"));
+    }
+    Ok(PkcsPssParams {
+        hash_alg: hash(plan.hash.name)?.0,
+        mgf: hash(mask.name)?.1,
+        s_len: Ulong::try_from(salt).map_err(read)?,
+    })
+}
+
+/// How the token signs data, and not its digest: with PSS, if it has it only
+/// joined to this hash. `None`: it signs a digest ([`sign`]). PSS with a hash
+/// it does not have is refused here, and not when long data has ended.
+pub(crate) fn signs_data(
+    reference: &Reference,
+    able: &Able,
+    plan: &Signature,
+) -> Result<Option<Mechanism<'static>>, BackendError> {
+    let Scheme::Pss { mask, salt } = plan.scheme else {
+        return Ok(None);
+    };
+    if able.rsa_pss {
+        return Ok(None);
+    }
+    if !able.rsa_pss_of_data.contains(&plan.hash.name) {
+        return Err(unsupported("the token does not sign so"));
+    }
+    let pss = pss(reference, plan, mask, salt)?;
+    Ok(match plan.hash.name {
+        H::Sha256 => Some(Mechanism::Sha256RsaPkcsPss(pss)),
+        H::Sha384 => Some(Mechanism::Sha384RsaPkcsPss(pss)),
+        H::Sha512 => Some(Mechanism::Sha512RsaPkcsPss(pss)),
+        _ => None,
+    })
+}
+
 /// Signs a digest the plugin made: one way for data, for a digest and for
 /// long data, whatever hashes the token has.
 pub(crate) fn sign(
@@ -513,26 +568,7 @@ pub(crate) fn sign(
         }
         Scheme::Pss { mask, salt } => {
             has(able.rsa_pss)?;
-            // To sign, `Plan` has seen that both are said.
-            let mask = mask.unwrap_or(plan.hash);
-            let salt = usize::try_from(salt.unwrap_or_default()).unwrap_or_default();
-            // Not asked for, though PKCS#11 allows it: the same data would
-            // always have the same signature.
-            if salt == 0 {
-                return Err(unsupported(
-                    "the plugin does not ask a token for a PSS with no salt",
-                ));
-            }
-            // RFC 8017, section 9.1.1, step 3.
-            let room = (usize::from(reference.bits) - 1).div_ceil(8);
-            if digest.len() + salt + 2 > room {
-                return Err(bad("the salt is too long for the key"));
-            }
-            let pss = PkcsPssParams {
-                hash_alg: hash(plan.hash.name)?.0,
-                mgf: hash(mask.name)?.1,
-                s_len: Ulong::try_from(salt).map_err(read)?,
-            };
+            let pss = pss(reference, plan, mask, salt)?;
             let signature = session.sign(&Mechanism::RsaPkcsPss(pss), key, digest);
             signature.map_err(read)
         }
@@ -592,6 +628,41 @@ mod tests {
     fn refused(kind: Kind, req: &Crypt<'_>) -> Option<ErrorKind> {
         let refused = Plan::of(kind, &able(), req).err();
         refused.map(|refused| refused.kind)
+    }
+
+    /// With PSS only of data, a hash it does not have is refused before long
+    /// data begins. With PSS of a digest the plugin hashes, whichever it is.
+    #[test]
+    fn a_hash_the_token_does_not_have_for_pss_is_refused_at_once() {
+        use kmipkit_plugin::kmipkit::spec::MaskGenerator;
+        let bits = 2048;
+        let reference = Reference {
+            kind: Kind::Rsa,
+            bits,
+            id: Vec::new(),
+        };
+        let spec = reference.signs().unwrap();
+        let signs = |able: &Able, hash: H| {
+            let mut pss = CryptographicParameters::new()
+                .cryptographic_algorithm(A::Rsa)
+                .hashing_algorithm(hash)
+                .padding_method(PaddingMethod::Pss);
+            pss.mask_generator = Some(MaskGenerator::Mgf1.into());
+            pss.mask_generator_hashing_algorithm = Some(hash.into());
+            pss.salt_length = Some(20);
+            let plan = Signature::of(&spec, &pss, true).unwrap();
+            let how = signs_data(&reference, able, &plan);
+            how.map(|how| how.is_some()).map_err(|refused| refused.kind)
+        };
+        let mut able = able();
+        able.rsa_pss_of_data = vec![H::Sha256];
+        assert_eq!(signs(&able, H::Sha256), Ok(true));
+        let not = Err(ErrorKind::UnsupportedParameters);
+        assert_eq!(signs(&able, H::Sha224), not);
+        able.rsa_pss_of_data.clear();
+        assert_eq!(signs(&able, H::Sha256), not, "it has no PSS at all");
+        able.rsa_pss = true;
+        assert_eq!(signs(&able, H::Sha224), Ok(false));
     }
 
     #[test]
