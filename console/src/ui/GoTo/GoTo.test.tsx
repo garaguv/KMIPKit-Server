@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { render, screen, userEvent, waitFor } from "#test";
 
@@ -58,4 +58,20 @@ test("with no place, or one that nothing has, the focus stays where it was", asy
   rerender(page("limits", "second"));
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(document.body).toHaveFocus();
+});
+
+test("the place is left in the middle of the window, or from its beginning if it is higher", async () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  const { rerender } = render(page("clients"));
+  await waitFor(() => {
+    expect(seen).toHaveBeenLastCalledWith({ block: "center" });
+  });
+  expect(seen.mock.contexts.at(-1)).toBe(head("Clients"));
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 100, window.innerHeight + 1),
+  );
+  rerender(page("clients", "second"));
+  await waitFor(() => {
+    expect(seen).toHaveBeenLastCalledWith({ block: "start" });
+  });
 });

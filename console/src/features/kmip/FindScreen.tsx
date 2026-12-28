@@ -4,6 +4,7 @@ import { kmipText, type KmipValue, type KmipValues } from "#lib/kmip";
 import { type Failure, useNamed } from "#i18n";
 import { useSendKmip } from "#api";
 import {
+  Arrival,
   Checkbox,
   DateTimeInput,
   Disclosure,
@@ -226,44 +227,46 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
         </Disclosure>
       </Form>
       {found !== undefined && (
-        <Section
-          title={t.find.found}
-          description={t.find.ofTheClient(kmip.client)}
-          actions={
-            <Link to={`/objects?owner=${encodeURIComponent(kmip.client)}`}>{t.find.all}</Link>
-          }
-        >
-          {found.ids.length === 0 ? (
-            <EmptyState {...t.find.none} />
-          ) : (
-            <>
-              <Table
-                caption={t.find.ofTheClient(kmip.client)}
-                captionHidden
-                columns={[
-                  {
-                    key: "id",
-                    label: t.find.id,
-                    cell: (id: string) => <Identifier>{id}</Identifier>,
-                  },
-                ]}
-                rows={found.ids}
-                rowKey={(id) => id}
-                rowTo={(id) => `/objects/${encodeURIComponent(id)}`}
-              />
-              <ListFoot
-                shown={found.ids.length}
-                found={found.count === undefined ? null : { count: found.count, or_more: false }}
-                more={found.more}
-                busy={next.busy}
-                error={next.error}
-                onMore={() => {
-                  void goOn(found);
-                }}
-              />
-            </>
-          )}
-        </Section>
+        <Arrival label={t.find.found}>
+          <Section
+            title={t.find.found}
+            description={t.find.ofTheClient(kmip.client)}
+            actions={
+              <Link to={`/objects?owner=${encodeURIComponent(kmip.client)}`}>{t.find.all}</Link>
+            }
+          >
+            {found.ids.length === 0 ? (
+              <EmptyState {...t.find.none} />
+            ) : (
+              <>
+                <Table
+                  caption={t.find.ofTheClient(kmip.client)}
+                  captionHidden
+                  columns={[
+                    {
+                      key: "id",
+                      label: t.find.id,
+                      cell: (id: string) => <Identifier>{id}</Identifier>,
+                    },
+                  ]}
+                  rows={found.ids}
+                  rowKey={(id) => id}
+                  rowTo={(id) => `/objects/${encodeURIComponent(id)}`}
+                />
+                <ListFoot
+                  shown={found.ids.length}
+                  found={found.count === undefined ? null : { count: found.count, or_more: false }}
+                  more={found.more}
+                  busy={next.busy}
+                  error={next.error}
+                  onMore={() => {
+                    void goOn(found);
+                  }}
+                />
+              </>
+            )}
+          </Section>
+        </Arrival>
       )}
     </Stack>
   );

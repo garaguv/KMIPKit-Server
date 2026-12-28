@@ -42,9 +42,11 @@ export function PlainForm({
   const failure = failed && say(failed.error);
   const why = useRef<HTMLDivElement>(null);
 
-  // Whoever sent it may be far below what says why.
+  // Whoever sent it may be far below what says why, or see only as far as the button.
   useEffect(() => {
-    if (long && failed !== undefined) why.current?.focus();
+    if (failed === undefined) return;
+    if (long) why.current?.focus();
+    why.current?.scrollIntoView({ block: "nearest" });
   }, [long, failed]);
 
   async function send() {
