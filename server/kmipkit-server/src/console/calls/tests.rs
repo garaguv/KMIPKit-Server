@@ -14,10 +14,6 @@ const NOT_BUILT: &[&str] = &[
     "getServer",
     "getPlugin",
     "getMetrics",
-    // configuration
-    "getConfiguration",
-    "describeConfiguration",
-    "validateConfiguration",
     // clients
     "listClients",
     "getClient",
@@ -112,9 +108,24 @@ fn the_table_is_what_the_contract_says() {
 #[test]
 fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
-    let asked: [(&str, &str, &str, Value); 2] = [
+    let version = &lab.looks("/configuration")["version"];
+    let proposal = serde_json::json!({ "version": version, "configuration": {} });
+    let asked: [(&str, &str, &str, Value); 5] = [
         ("getStatus", "GET", "/status", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
+        ("getConfiguration", "GET", "/configuration", Value::Null),
+        (
+            "describeConfiguration",
+            "GET",
+            "/configuration/description",
+            Value::Null,
+        ),
+        (
+            "validateConfiguration",
+            "POST",
+            "/configuration/validate",
+            proposal,
+        ),
     ];
     let mut seen = BTreeSet::new();
     for (id, method, path, body) in asked {

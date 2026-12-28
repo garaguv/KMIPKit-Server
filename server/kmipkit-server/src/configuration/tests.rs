@@ -560,6 +560,17 @@ fn a_proposal_is_of_the_last_reading_and_has_nothing_else() {
     assert_eq!(places(json!([])), json!([null]));
 }
 
+#[test]
+fn one_proposal_is_looked_at_at_a_time() {
+    let (server, file) = Server::whole("busy", 1);
+    let proposal = json!({"version": server.version(), "configuration": file});
+    let one = server.configuration.checking.lock().unwrap();
+    let said = server.configuration.validate(&proposal, false);
+    assert_eq!(said, Err(Refusal::Busy));
+    drop(one);
+    assert_eq!(server.validate(&file, false)["valid"], true);
+}
+
 /// Of each file that the server opens to say if a configuration is valid, and of
 /// each name that it looks up: who may only look is told that it was not looked at,
 /// and nothing of what is there.

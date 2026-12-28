@@ -995,6 +995,10 @@ released yet.
 - **The web console is told how the server is**, also with PostgreSQL down, and which nodes have the catalogue open. Each
   call but those that say how the server is has its line in the audit trail before it is answered. A new setting, `console.kmip`
   (false), lets the console ask for operations of KMIP: nothing asks for one yet.
+- **The web console is told the configuration**: what the server runs with, what of the file waits for a restart, why the file
+  was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
+  nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only
+  look, no file is opened and no name is looked up that the configuration of the server does not have in the same setting.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

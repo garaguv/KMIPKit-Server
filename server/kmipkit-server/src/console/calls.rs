@@ -38,6 +38,8 @@ use crate::console::frame::{self, Call, Line, May};
 use crate::reload::Reload;
 
 // By their path, as this file is.
+#[path = "calls/configuration.rs"]
+mod configuration;
 #[path = "calls/server.rs"]
 mod server;
 #[cfg(test)]
@@ -59,7 +61,6 @@ pub struct Server {
     pub store: Arc<dyn Store>,
     /// The configuration it runs with. What it says of the clients is
     /// [`Ask::clients`].
-    #[expect(dead_code, reason = "the family `configuration` is what asks it")]
     pub configuration: Arc<Configuration>,
     pub reload: Arc<Reload>,
     pub trail: Arc<Trail>,
@@ -81,6 +82,9 @@ pub static TABLE: &[Call<Server>] = &[
     call("getStatus", "GET", "/status", &[], LOOK, Line::None, false, server::get_status),
     call("listNodes", "GET", "/nodes", &[], LOOK, Line::First, true, server::list_nodes),
     // configuration
+    call("getConfiguration", "GET", "/configuration", &[], LOOK, Line::First, true, configuration::get_configuration),
+    call("describeConfiguration", "GET", "/configuration/description", &[], LOOK, Line::None, true, configuration::describe_configuration),
+    call("validateConfiguration", "POST", "/configuration/validate", &[], LOOK, Line::First, true, configuration::validate_configuration),
     // clients
     // objects
     // audit

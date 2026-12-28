@@ -10,6 +10,9 @@ answer, a screen says that the server does not have it. It answers:
 |---|---|---|
 | Whether the server can serve and what is wrong, as [`status`](configuration.md#status_socket-whether-it-can-serve) says it | `getStatus` | No: it answers with PostgreSQL down too |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
+| The [configuration](configuration.md) that the server runs with, what of the file waits for a restart, and why the file was refused if it was read again and it was | `getConfiguration` | Yes |
+| Every setting there is, described | `describeConfiguration` | No |
+| Whether another configuration would be valid. It changes nothing. For a client that may only look, a file or a name that the configuration of the server does not have in the same setting is not looked at, and the answer says which. One is looked at at a time: another meanwhile is told that the server is busy | `validateConfiguration` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.
