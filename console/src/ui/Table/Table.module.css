@@ -2,9 +2,14 @@
   background: var(--color-surface);
   border: var(--line) solid var(--color-line);
   border-radius: var(--radius-medium);
-  overflow-x: auto;
+  /* What is over what in here is of here: its titles do not go over the bar of the page. */
+  isolation: isolate;
+  /* Never higher than what is seen of the page, for the titles of the columns to stay while it scrolls. */
+  max-block-size: calc(100dvh - 2 * var(--size-bar));
+  overflow: auto;
   /* What is only for a screen reader stays inside. */
   position: relative;
+  scroll-padding-block-start: var(--size-control);
 }
 
 .table {
@@ -26,8 +31,11 @@
   color: var(--color-text-muted);
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
+  inset-block-start: 0;
   padding: 0 var(--space-medium);
+  position: sticky;
   white-space: nowrap;
+  z-index: var(--layer-bar);
 }
 
 .cell {
@@ -47,4 +55,31 @@
 
 .end {
   text-align: end;
+}
+
+/* The link is the cell: it is as large as it, and not only as its text. */
+.goes {
+  padding: 0;
+}
+
+.goes > * {
+  align-items: center;
+  display: flex;
+  inline-size: 100%;
+  min-block-size: var(--size-row);
+  padding: var(--space-tiny) var(--space-medium);
+}
+
+.actions {
+  align-items: center;
+  display: flex;
+  gap: var(--space-tiny);
+  justify-content: flex-end;
+}
+
+/* A narrow window has no room for the columns that matter less. */
+@media (width < 960px) {
+  .wide {
+    display: none;
+  }
 }

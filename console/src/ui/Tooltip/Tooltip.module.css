@@ -1,0 +1,31 @@
+.around {
+  display: inline-block;
+  inline-size: fit-content;
+}
+
+.word {
+  background: transparent;
+  border: 0;
+  cursor: help;
+  inline-size: fit-content;
+  padding: 0;
+  text-align: start;
+  text-decoration: underline dotted;
+}
+
+/* The code puts it beside its word: the place that the browser gives it is the middle of the window. */
+.tip {
+  background: var(--color-raised);
+  border: var(--line) solid var(--color-line-control);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  inset: auto;
+  margin: 0;
+  max-inline-size: min(var(--size-field), 100%);
+  overflow-wrap: anywhere;
+  padding: var(--space-small) var(--space-medium);
+  white-space: normal;
+}

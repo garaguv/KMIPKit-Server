@@ -83,6 +83,10 @@ sees that two nodes do not write over each other:
   **A standby of PostgreSQL that takes over
   without the last changes may bring back a ticket whose *Logout* it did not receive**, until its time
   comes, if `catalogue.new_timeline_is_a_restore` is `false`.
+- **What a [client that listens](objects.md#a-client-that-listens) is told.** It hears of what is changed through any node: in the
+  one it is connected to at once, and in another about a second later. **A transaction that goes on for
+  long delays it**, also one of another program in another database of the same PostgreSQL. It comes when that one ends,
+  and nothing is lost.
 - The users and the groups made by KMIP. One that is destroyed does not come in
   through another node.
 - One operation at a time on one object. A request waits for another, whatever
@@ -126,12 +130,6 @@ you say them to one:
 > stop performing in a few seconds.
 
 ## What does not work yet
-
-> [!WARNING]
-> **A client that listens hears of one node.** After a *Set Endpoint Role*, it is
-> told what changes through the node it is connected to. **What another node changed
-> is not told, and nothing says that something is missing.** With several nodes, do
-> not rely on *Notify* or *Put*: ask for what you need to know.
 
 - **Data in several requests** (a *Correlation Value*, in *Encrypt*, *Decrypt*,
   *Sign*, *Signature Verify* and *MAC*) goes on only in the node where it began. In another the client is

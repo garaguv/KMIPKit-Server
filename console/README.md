@@ -85,6 +85,10 @@ The same thing has the same name in every component.
   **`onClose`** asks to be closed. **`onSubmit`** and **`onConfirm`** may give a promise: while it is pending
   the button is busy, and if it fails its message is shown there. So what they call lets its error go out.
 - **`actions`** are the buttons and links of a part, already made: `actions={<Button … />}`.
+- **`items`** is what a component has several of, each with a `label` or a `title`; **`rows`** are those of a
+  Table, which come as the server gives them.
+- **`at`** is a moment as the server gives it, and **`to`** a path of the console.
+- **`kind`** and **`name`** are those of `useNamed()`: `StatusBadge` takes them instead of a word and a tone.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
 - **`hint`** and **`error`** are the texts under a control.
 - **Ids** are made with `useId`, inside of the component. A screen never writes one.
@@ -109,7 +113,7 @@ A component reads them as `const t = useTexts()`, always with that name, and the
 for `t.` and the name, and fails if nothing uses a text.
 
 - **Numbers, dates, sizes and lengths of time** are written by the language too: in a component,
-  `useFormats()`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
+  `useFormats()`, and a date is most often a `Moment`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
 - **A sentence is one text**, and is not made of pieces: the next language puts them in another order. With
   a component inside it, make it a name and its value: `Address:` and then the `Code`.
 - **What the server says in English is shown as it comes**, with `<Text fromServer>`: a notice, why
@@ -122,6 +126,15 @@ for `t.` and the name, and fails if nothing uses a text.
   named("metric", metric.name, metric.help);
   named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
   named("setting", setting.id, value.summary, { value: value.value });
+  ```
+
+  A state is most often shown with its badge, which has the tone too. Its `kind` is `state` for that of an object,
+  `backend`, `run` (what takes long), `verification` (the audit chain), `outcome` (a line of the audit trail,
+  taken apart by `outcomeOf` of `#lib/outcome`) and `node`. The last has no name in the contract: it is `not_serving`
+  without `can_serve`, `degraded` if the list of that name has something, and `serving`.
+
+  ```tsx
+  <StatusBadge kind="state" name={object.state} />
   ```
 
   Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
@@ -207,7 +220,7 @@ Look in the gallery first. A variant more in a component that exists is better t
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
    made. Its name in the navigation is a text of
    `src/app/`. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
-   screen.
+   screen, and has its `Breadcrumbs` over its `PageHeader`.
 4. Its test, with `render`, `serve` and `example` of `#test`: `serve` says what the server answers to each call,
    and fails if something else is asked; `example` is what the contract gives as the answer of one.
 
@@ -218,6 +231,14 @@ Look in the gallery first. A variant more in a component that exists is better t
 
 Besides:
 
+- **A list that comes in pages** has a `ListFoot` under it: how many are shown, and the way to see more. A page
+  may have no items and a `next`, so the list is empty only when it has neither.
+- **What the server gives as `null`** is given as it is to a `Table` or a `KeyValueList`, which say that there is none.
+- **A secret is a `Secret`**, which takes no value. A message of KMIP is a `JsonTree`, which has to be told the
+  tags that are secrets.
+- **What a program calls a thing** is an `Identifier`: it is cut when it does not fit, said whole and copied. The
+  screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
+  `rowActions`.
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
@@ -249,9 +270,10 @@ const object = useObject(id);
 ```
 
 **A list with pages**: the objects, the audit trail, the journal, and the users and the tickets of a client. `items`
-has those of all the pages that came, and `foot` is what goes under them: how many are shown, whether there are
-more, how to ask for them, and why they did not come. What each page says besides is in `pages`. `whole` is that there
-is no other: a page may have nothing, and more behind it.
+has those of all the pages that came, and `foot` is what `ListFoot` draws under them: how many are shown, whether there
+are more, how to ask for them, and why they did not come. What each page says besides is in `pages`, such as how many
+objects there are: `found={pages[0]?.found}`. `whole` is that there is no other: a page may have nothing, and more behind
+it.
 
 ```tsx
 const lines = useAuditLines({ client, operation });
@@ -266,7 +288,12 @@ const lines = useAuditLines({ client, operation });
     description: t.none.description,
   }}
 >
-  {({ items, pages }) => …}
+  {({ items }) => (
+    <>
+      <Table … rows={items} />
+      <ListFoot {...lines.foot} />
+    </>
+  )}
 </DataView>;
 ```
 
@@ -340,8 +367,8 @@ navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
 - In a test, `exampleKmip("Encrypt")` and `refusedKmip()` of `#test` are what the server answers.
 - Of `#lib/kmip` too: `kmipAttributes(description, object.attributes)` reads the attributes that `useObject` gives, and
   `kmipText` writes any value in a line.
-- **What comes back may be a secret.** No cache has it: do not put it in one, and do not draw what is in
-  `kmipSecrets(description)`.
+- **What comes back may be a secret.** No cache has it: do not put it in one. `payload` is the answer as it came, for
+  `JsonTree` to show it whole, with `secrets={kmipSecrets(description)}`: what is in those tags is not drawn.
 
 ## What is checked
 
@@ -358,7 +385,7 @@ navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
 | `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                                                   |
 
 **What no check sees**, and somebody has to look at in a browser: how it looks, in both themes and down to
-360 px wide; what a `<dialog>` does with the focus, because the tests stand for it; and a real screen reader.
+360 px wide; what a `<dialog>` and a popover do with the focus and where a popover is, because the tests stand for them; and a real screen reader.
 
 It is made for the browsers that have `light-dark()`: Chrome and Edge 125, Firefox 128, Safari 18, or later.
 

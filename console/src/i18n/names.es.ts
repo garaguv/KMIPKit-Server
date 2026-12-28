@@ -3,6 +3,12 @@ import type { en } from "./names.en";
 
 /** What is in English has to be here too. A setting or a metric that is not here is said by the server. */
 export const es: Names & typeof en = {
+  backend: {
+    degraded: "Degradado",
+    down: "Caído",
+    ok: "Funciona",
+    settling: "Ha vuelto, y se termina lo que quedó a medias",
+  },
   error: {
     adoption_refused: "Las claves no se pueden incorporar así.",
     bad_cursor: "Esta página de la lista ya no existe: hay que volver a la primera.",
@@ -34,6 +40,24 @@ export const es: Names & typeof en = {
     wrong_user_or_password: "El usuario o la contraseña no son correctos.",
   },
   metric: {},
+  node: {
+    degraded: "Da servicio, pero algo va mal",
+    not_serving: "No da servicio",
+    serving: "Da servicio",
+  },
+  outcome: {
+    failed: "Ha fallado",
+    intention: "A punto de intentarse",
+    success: "Hecho",
+    unknown: "No se sabe",
+  },
+  run: {
+    done: "Terminado",
+    failed: "Ha fallado",
+    never: "Nunca se ha pedido",
+    running: "En curso",
+    stopped: "Detenido",
+  },
   setting: {},
   state: {
     Active: "Activo",
@@ -42,5 +66,12 @@ export const es: Names & typeof en = {
     Destroyed: "Destruido",
     DestroyedCompromised: "Destruido y comprometido",
     PreActive: "Todavía no activo",
+  },
+  verification: {
+    broken: "Rota",
+    fits: "Es correcta",
+    never: "Nunca se ha comprobado",
+    running: "Comprobándose",
+    unread: "No se ha leído hasta el final",
   },
 };

@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 
-import { render, screen, userEvent, within } from "#test";
+import { expectAccessible, render, screen, userEvent, where, within } from "#test";
 
+import { Button } from "../Button/Button";
+import { Identifier } from "../Identifier/Identifier";
 import { Table, type TableColumn } from "./Table";
 
 const columns: TableColumn<{ id: string; bits: number }>[] = [
@@ -38,4 +40,48 @@ test("the keyboard reaches it, to scroll", async () => {
   );
   await userEvent.tab();
   expect(screen.getByRole("region", { name: "The keys" })).toHaveFocus();
+});
+
+test("the keyboard goes to the screen of a row by its first cell, and to its actions", async () => {
+  const { container } = render(
+    <Table
+      caption="The keys"
+      columns={[{ key: "id", label: "Object", cell: ({ id }) => <Identifier>{id}</Identifier> }]}
+      rows={rows}
+      rowKey={({ id }) => id}
+      rowTo={({ id }) => `/objects/${id}`}
+      rowActions={({ id }) => <Button label={`Copy ${id}`} />}
+    />,
+  );
+  expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+  const row = screen.getByRole("row", { name: /^two/ });
+  expect(within(row).getByRole("rowheader")).toContainElement(
+    within(row).getByRole("link", { name: "two" }),
+  );
+  await expectAccessible(container);
+  await userEvent.tab();
+  await userEvent.tab();
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Copy one" })).toHaveFocus();
+  await userEvent.tab();
+  await userEvent.keyboard("{Enter}");
+  expect(where()).toBe("/objects/two");
+});
+
+test("what there is none of is said, and a 0 is a number", () => {
+  render(
+    <Table
+      caption="The keys"
+      columns={[
+        ...columns.slice(0, 1),
+        { key: "none", label: "Algorithm", cell: () => null },
+        { key: "zero", label: "Uses", cell: () => 0 },
+      ]}
+      rows={rows.slice(0, 1)}
+      rowKey={({ id }) => id}
+    />,
+  );
+  const [none, zero] = screen.getAllByRole("cell");
+  expect(within(none ?? document.body).getByText("None")).toBeInTheDocument();
+  expect(zero?.textContent).toBe("0");
 });
