@@ -19,6 +19,21 @@ test("what the build makes passes", () => {
   expect(withFile("licenses.md", "https://example.com")).toEqual([]);
 });
 
+test("an address in a text of react-router passes, and the same one that is asked for does not", () => {
+  const address = "https://github.com/ungap/url-search-params.";
+  expect(script(`warning(ok,"we recommend you load a polyfill such as ${address}")`)).toEqual([]);
+  for (const bad of [
+    `fetch("${address}")`,
+    `fetch("${address.slice(0, -1)}")`,
+    `x="${address.slice(0, -1)}"`,
+    `x="${address}git"`,
+    `x="${address}/index.js"`,
+    `x="${address}?q=1"`,
+  ]) {
+    expect(script(bad), bad).toHaveLength(1);
+  }
+});
+
 test("what the policy would stop, or is of development, is refused", () => {
   for (const bad of [
     'fetch("https://example.com/x")',

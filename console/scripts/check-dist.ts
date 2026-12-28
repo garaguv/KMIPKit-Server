@@ -8,6 +8,8 @@ const names = [
   /^http:\/\/www\.w3\.org\/(?:1998\/Math\/MathML|1999\/xlink|1999\/xhtml|2000\/svg|XML\/1998\/namespace)$/,
   /^https:\/\/react\.dev\/errors\/$/,
   /^https:\/\/reactrouter\.com\/en\/main\/routers\/picking-a-router\.$/,
+  // In a warning of `useSearchParams` of react-router, for a browser without URLSearchParams: a text, never asked for.
+  /^https:\/\/github\.com\/ungap\/url-search-params\.$/,
   /^https?:\/\/localhost$/,
   /^http:\/\/console\.invalid$/,
 ];
@@ -25,8 +27,12 @@ export function problemsOf(files: ReadonlyMap<string, string>): string[] {
       );
       continue;
     }
-    for (const [address] of text.matchAll(/\b(?:https?|wss?):\/\/[^\s"'`\\)<>]*/g)) {
-      if (!names.some((it) => it.test(address))) refuse(`it names another place: ${address}`);
+    // One that is a name is not asked for: inside of a fetch() it is refused too.
+    for (const [, asked, address = ""] of text.matchAll(
+      /(\bfetch\(\s*["'`])?(\b(?:https?|wss?):\/\/[^\s"'`\\)<>]*)/g,
+    )) {
+      if (asked !== undefined || !names.some((it) => it.test(address)))
+        refuse(`it names another place: ${address}`);
     }
     if (/["'`(=\s]data:[\w+.-]+\/[\w+.-]+[;,]/.test(text)) refuse("it has a data: address");
     if (/\beval\(|\bnew Function\(/.test(text)) refuse("it makes code from a text");
