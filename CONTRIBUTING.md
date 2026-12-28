@@ -68,7 +68,11 @@ is built on, uses OpenSSL).
 - Code written for one server or one device has a note that starts with
   `INTEROP` and says which, and why.
 - What the operator decides is a setting, with a default and its row in
-  `docs/configuration.md`.
+  `docs/configuration.md`. It is described in
+  `server/kmipkit-server/src/settings/table.rs`, from which the web console draws it, and
+  in the example of the contract,
+  `console/api/examples/v1/configuration/description.GET.json`: a test fails without
+  either.
 - A new dependency is a decision, written in
   [`docs/decisions/`](docs/decisions/README.md). So is a package more in the web
   console ([decision 0102](docs/decisions/0102-how-the-console-is-built.md)).

@@ -583,7 +583,11 @@ impl<'a> Both<'a> {
                 continue;
             }
             let waited = self.waits.len();
-            let both = setting.and_then(|one| {
+            let are_blocks = [was, is]
+                .into_iter()
+                .flatten()
+                .all(|node| matches!(node, Node::Map(_)));
+            let both = setting.filter(|_| are_blocks).and_then(|one| {
                 let (had, has) = (case(one, self.start.whole)?, case(one, self.last.whole)?);
                 let is_block = matches!(had.within(), Within::Settings(_));
                 (is_block && had.id() == has.id()).then_some(had)

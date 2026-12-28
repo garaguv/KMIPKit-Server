@@ -72,7 +72,7 @@ impl Drop for Files {
 
 impl Files {
     pub(crate) fn new(test: &str) -> Files {
-        let name = format!("kmipkit-{test}-{}", std::process::id());
+        let name = format!("kmipkit-file-{test}-{}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         Lab::make(&folder).unwrap();
         let files = Files {
@@ -451,8 +451,8 @@ fn what_is_at_the_edge_is_taken_and_what_is_beyond_is_refused() {
             // Of the setting, or of the block that has it.
             assert!(place.starts_with(&at), "{place}, {value}: {error}");
             if at != place && place.starts_with("plugin.settings.") {
-                let key = setting.key().unwrap();
-                let says_it = error.contains(key) || error.contains("master key");
+                let names = [setting.key(), Some("master key")];
+                let says_it = names.into_iter().flatten().any(|name| error.contains(name));
                 assert!(says_it, "{place}, {value}: {error}");
             }
             looked += 1;
