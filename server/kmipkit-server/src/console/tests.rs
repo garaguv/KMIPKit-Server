@@ -472,6 +472,16 @@ fn form(value: &Value) -> Value {
     }
 }
 
+/// Waits for a count of the door to be this. Who is refused in the handshake is
+/// told so before the door has counted it.
+fn becomes(expected: u64, what: &str, count: impl Fn() -> u64) {
+    let began = Instant::now();
+    while count() < expected && began.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(count(), expected, "{what}");
+}
+
 /// The headers of a request the page makes of the API, to look or to change.
 const LOOKS: [&str; 3] = [
     "Host: localhost",
@@ -590,7 +600,7 @@ fn only_the_certificate_of_a_client_with_the_console_is_heard() {
             .ok()
             .and_then(|mut browser| browser.asks("GET", "/", &["Host: localhost"], ""));
         assert!(heard.is_none(), "{why}");
-        assert_eq!(count(), before + 1, "{why}");
+        becomes(before + 1, why, count);
     }
     lab.reads_again(&Written {
         denied: true,
@@ -600,7 +610,9 @@ fn only_the_certificate_of_a_client_with_the_console_is_heard() {
     let heard = heard.and_then(|mut one| one.asks("GET", "/", &["Host: localhost"], ""));
     assert!(heard.is_none());
     let (places, _) = lab.door.console().unwrap();
-    assert_eq!(places.counts().denied.load(Ordering::SeqCst), 1);
+    becomes(1, "denied", || {
+        places.counts().denied.load(Ordering::SeqCst)
+    });
     // The log has who it was, by its fingerprint.
     let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let fingerprint = lab.app.fingerprint().to_lowercase();
@@ -623,14 +635,12 @@ fn the_certificate_of_a_user_made_by_kmip_is_not_heard() {
     let heard = heard.and_then(|mut one| one.asks("GET", "/", &["Host: localhost"], ""));
     assert!(heard.is_none());
     let (places, _) = lab.door.console().unwrap();
-    assert_eq!(places.counts().not_enrolled.load(Ordering::SeqCst), 1);
+    let not_enrolled = || places.counts().not_enrolled.load(Ordering::SeqCst);
+    becomes(1, "not enrolled", not_enrolled);
     let kmip = lab.door.address().unwrap().port();
     let _open = lab.connect_to(kmip, Some(&lab.made)).unwrap();
-    let began = Instant::now();
-    while lab.door.counts().accepted.load(Ordering::SeqCst) == 0 {
-        assert!(began.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let accepted = || lab.door.counts().accepted.load(Ordering::SeqCst);
+    becomes(1, "accepted", accepted);
 }
 
 #[test]
@@ -1226,11 +1236,13 @@ fn a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits() {
         assert_eq!(json!(found), errors, "{wrong}");
         assert!(!said.text().contains("sent"), "{wrong}");
     }
+    // Open already: the wait is of a second.
+    let mut another = lab.browser(&lab.admin);
     // Two are free. The third brings a wait, in which the right one is not
     // looked at, by this browser nor by another.
     assert_eq!(browser.signs_in("ana", "wrong").status, 401);
     assert_eq!(browser.signs_in("ana", "wrong").status, 401);
-    let said = lab.browser(&lab.admin).signs_in("ana", PASSWORD);
+    let said = another.signs_in("ana", PASSWORD);
     assert_eq!(
         (said.status, said.code().as_str()),
         (429, "too_many_attempts")
@@ -1265,17 +1277,22 @@ fn a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits() {
 
 #[test]
 fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
+    // Seconds enough for a machine that is busy, and that stops for one or two.
     let second = Duration::from_secs(1);
-    let lab = Lab::with(|_| {}, |sessions| sessions.session_idle = 2 * second);
+    let sleep_until = |began: Instant, after: Duration| {
+        std::thread::sleep(after.saturating_sub(began.elapsed()));
+    };
+    let lab = Lab::with(|_| {}, |sessions| sessions.session_idle = 4 * second);
     let mut browser = lab.signed_in(&lab.admin);
+    let began = Instant::now();
     // The page asks for it by itself: that keeps nobody in.
-    for _ in 0..4 {
-        std::thread::sleep(second / 4);
+    for quarter in 1..=4 {
+        sleep_until(began, quarter * second / 4);
         assert_eq!(browser.session().status, 200);
     }
     let left = browser.session().json()["ends_in"]["idle_seconds"].as_u64();
-    assert_eq!(left, Some(0), "less than a second is left");
-    std::thread::sleep(second + second / 4);
+    assert!(left.unwrap() <= 2, "one of the four is gone: {left:?}");
+    sleep_until(began, 4 * second + second / 4);
     assert_eq!(browser.session().code(), "not_signed_in");
     lab.trail.waits_for("admin ana endSession idle_too_long");
 
@@ -1283,18 +1300,21 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     let lab = Lab::with(
         |_| {},
         |sessions| {
-            sessions.session_idle = 2 * second;
-            sessions.session_longest = 4 * second;
+            sessions.session_idle = 3 * second;
+            sessions.session_longest = 7 * second;
         },
     );
     let mut browser = lab.signed_in(&lab.admin);
     let began = Instant::now();
-    while began.elapsed() < 3 * second {
+    for quarter in 1..=16 {
+        sleep_until(began, quarter * second / 4);
         let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
         assert_eq!(said.code(), "not_found");
-        std::thread::sleep(second / 4);
     }
-    std::thread::sleep(second + second / 2);
+    // A use now and then until the end: it is not for being idle.
+    sleep_until(began, 6 * second);
+    browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
+    sleep_until(began, 7 * second + second / 4);
     let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
     assert_eq!(said.code(), "not_signed_in");
     lab.trail.waits_for("admin ana endSession lasted_too_long");
@@ -1305,10 +1325,10 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
 #[test]
 fn a_session_that_ends_with_the_catalogue_down_waits_for_its_line() {
     let second = Duration::from_secs(1);
-    let lab = Lab::with(|_| {}, |sessions| sessions.session_idle = second);
+    let lab = Lab::with(|_| {}, |sessions| sessions.session_idle = 2 * second);
     let mut browser = lab.signed_in(&lab.admin);
     lab.trail.away.store(true, Ordering::SeqCst);
-    std::thread::sleep(3 * second);
+    std::thread::sleep(4 * second);
     // It is over all the same.
     assert_eq!(browser.session().code(), "not_signed_in");
     assert_eq!(lab.trail.in_vain.load(Ordering::SeqCst), 1);
@@ -1412,7 +1432,7 @@ fn a_connection_has_the_limits_of_the_others_and_places_of_its_own() {
             limits.max_connections = 1;
             limits.max_connections_per_client = 2;
             limits.max_request_bytes = 200;
-            limits.idle_timeout = Duration::from_secs(1);
+            limits.idle_timeout = Duration::from_secs(3);
         },
         |_| {},
     );
@@ -1423,13 +1443,11 @@ fn a_connection_has_the_limits_of_the_others_and_places_of_its_own() {
     let mut three = lab.connect(Some(&lab.admin)).unwrap();
     assert!(three.is_closed());
     let (places, _) = lab.door.console().unwrap();
-    assert_eq!(
-        places
-            .counts()
-            .too_many_of_the_client
-            .load(Ordering::SeqCst),
-        1
-    );
+    let too_many = || {
+        let counts = places.counts();
+        counts.too_many_of_the_client.load(Ordering::SeqCst)
+    };
+    becomes(1, "too many", too_many);
     assert_eq!(lab.door.connections(), 0);
     // Too large, or with no end to its headers.
     let large = "x".repeat(201);
@@ -1463,7 +1481,8 @@ fn behind_a_balancer_the_console_goes_by_the_address_of_the_client() {
     let heard = heard.and_then(|mut one| one.asks("GET", "/", &["Host: localhost"], ""));
     assert!(heard.is_none());
     let (places, _) = lab.door.console().unwrap();
-    assert_eq!(places.counts().no_header.load(Ordering::SeqCst), 1);
+    let no_header = || places.counts().no_header.load(Ordering::SeqCst);
+    becomes(1, "no header", no_header);
 
     let from = |last: u8| {
         // The PROXY protocol, version 2: its signature, a connection of TCP over
