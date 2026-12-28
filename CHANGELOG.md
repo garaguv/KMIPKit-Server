@@ -916,6 +916,9 @@ released yet.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- **The console shows who gets into the server**: each client, how its certificate is known and what that means
+  when it is renewed, how much it may do, its users, its open connections and its tickets, and the certificates
+  that are denied. It only looks: a client is changed in the configuration, and each part goes to its place there.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
