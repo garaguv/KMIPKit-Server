@@ -595,7 +595,8 @@ interface AnObjectProps extends Pick<ValueProps, "kmip" | "value" | "onChange"> 
 /** An object, field by field. A PEM has all of a certificate or of a key, and fills them. */
 function AnObject({ kmip, object: { tag, structure }, value, onChange }: AnObjectProps) {
   const t = useTexts();
-  const [pem, setPem] = useState<Pem>();
+  // It goes with what it filled: when the form is emptied, or something of it is changed by hand.
+  const [pem, setPem] = useDraft(value, (): Pem | undefined => undefined);
   const accept = pemsOf(tag);
   return (
     <Disclosure title={tag} open>
@@ -606,8 +607,9 @@ function AnObject({ kmip, object: { tag, structure }, value, onChange }: AnObjec
           accept={accept}
           value={pem}
           onChange={(read) => {
-            setPem(read);
-            onChange(read && kmipObject(read)?.object);
+            const given = read && kmipObject(read)?.object;
+            setPem(read, given);
+            onChange(given);
           }}
         />
       )}

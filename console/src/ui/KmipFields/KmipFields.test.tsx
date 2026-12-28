@@ -233,6 +233,11 @@ test("an object is that of its type, and a PEM fills it", async () => {
     expect(given()).toMatchObject({ Certificate: { CertificateType: "X_509" } });
   });
   expect(screen.getByRole("combobox", { name: "CertificateType" })).toHaveDisplayValue("X_509");
+  // What is changed by hand is not that PEM any more, and nothing of it is kept.
+  expect(screen.getByText(certificate.sha256)).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "CertificateType" }), "PGP");
+  expect(screen.queryByText(certificate.sha256)).toBeNull();
+  expect(given()).toMatchObject({ Certificate: { CertificateType: "PGP" } });
   // What was written of a certificate does not go with a key.
   await choose("ObjectType", "SymmetricKey");
   expect(given()).toEqual({ ObjectType: "SymmetricKey" });
