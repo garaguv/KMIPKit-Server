@@ -61,7 +61,10 @@ digest, and the two attributes that say what a key was before.
 ### A library that hangs
 
 9. **A start has `restart_limit_seconds` (60), and then the process of the plugin
-   ends**, with the code 75. In that time the calls that are inside must leave,
+   ends**, with the code 75. So has the start of `open`: the process that comes after
+   one that ended does it, and a library that hangs there again would keep the server
+   from ever opening another. And so has the end of the library when the plugin is
+   closed, for the same reason. In the time of a new start the calls that are inside must leave,
    `C_Finalize` and `C_Initialize` must answer, and the token must take the login.
    Nothing can stop a thread that is in C code, and while there is one inside, the
    library can never be finalized. So the only way on is another process. systemd
@@ -133,12 +136,32 @@ digest, and the two attributes that say what a key was before.
   has its keys again and says nothing else, with a thread of the library still in it.
 - A library that hangs in a call, and never says to another that it is lost, is
   not seen by this: the call is not cut, as before.
-- A creation or a destruction that was refused because its session was gone is now
-  looked for by the journal, which costs one search.
+- **What an outcome that nobody knows costs**, where the answer was "nothing changed"
+  before:
+  - A creation that made nothing is looked for until `journal.look_for_seconds` (300)
+    and the time of its request (60) are over, less often each time. No client waits for
+    it: nobody was told its identifier.
+  - A destruction is asked again in the next pass, a few seconds later. Until then the
+    object is held, and what is asked of it is refused, a *Revoke* for *Key Compromise*
+    too.
+  - A change of the uses of a key that did nothing would hold the key for the whole six
+    minutes. **No client can ask for one**: KMIP says of the *Cryptographic Usage Mask*
+    that a client does not modify it, and it is the only attribute that this plugin
+    keeps. With a plugin that keeps one a client can change, a *Key Compromise* of that
+    key would wait those minutes. That is of the journal, and not of this decision
+    ([`journal.md`](../journal.md)).
+- **A search that fails is `Unavailable`, whatever its code.** The journal takes
+  `Internal` as the last word of the backend, and gave up a key because of one
+  `CKR_GENERAL_ERROR` of a search. A search asks nothing that a token could refuse, so it
+  can be asked again. The other functions keep their answers.
 - The tests have a token in memory (`tests/shim/token.c`), behind the library that
   fails on purpose, so those of this decision run with no SoftHSM. The continuous
   integration also runs the journal with SoftHSM, and the library lost in each
   function that makes or destroys a key. **No library that does this was tried.**
+
+- With `accept_unknown_key_history` the server says *Never Extractable* of a key all the
+  same: it says it of every key that is not extractable, and the contract has no way to
+  say that nobody can confirm it.
 
 ## Alternatives
 

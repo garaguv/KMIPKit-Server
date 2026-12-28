@@ -237,7 +237,10 @@ fn header() -> PathBuf {
         .output()
         .unwrap();
     let why = String::from_utf8_lossy(&asked.stderr);
-    assert!(asked.status.success(), "cargo does not say where it is: {why}");
+    assert!(
+        asked.status.success(),
+        "cargo does not say where it is: {why}"
+    );
     let packages: Value = serde_json::from_slice(&asked.stdout).unwrap();
     let packages = packages["packages"].as_array().unwrap();
     let is = |package: &&Value| package["name"] == "cryptoki-sys";

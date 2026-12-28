@@ -14,8 +14,9 @@
 //! initialized. A thread of the plugin does that, with no call in the library
 //! ([`Token::start_again`], decision 0091).
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -37,9 +38,33 @@ use crate::settings::{KnownBy, Settings, wrong};
 /// twice as long each time, up to the second.
 const WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(16)];
 
-/// What the process ends with if the library does not start: `EX_TEMPFAIL` of
-/// `sysexits.h`, which nothing else here ends with.
-const NOT_STARTED: i32 = 75;
+/// What the process ends with if the library does not answer while it starts
+/// or ends: `EX_TEMPFAIL` of `sysexits.h`, which nothing else here ends with.
+const NO_ANSWER: i32 = 75;
+
+/// Ends the process unless what it gives is dropped in this time: around what
+/// starts the library or ends it. A thread that is in the library cannot be
+/// stopped, and while one hangs there nothing can be opened nor closed.
+pub(crate) fn watch(limit: Duration) -> Result<Sender<()>, BackendError> {
+    let (watch, dropped) = channel();
+    let watching = move || {
+        if dropped.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+            log::error!(
+                "the PKCS#11 library does not answer: it had {} s to start or to end. This \
+                 process ends, with the code {NO_ANSWER}, for another to be started",
+                limit.as_secs()
+            );
+            // Not `std::process::exit`: that runs what the library left to be
+            // done at the end, which may hang too. Nor an abort, which may
+            // write the memory of the process in a file.
+            signal_hook::low_level::exit(NO_ANSWER);
+        }
+    };
+    let thread = thread::Builder::new().name("watch".to_owned());
+    let started = thread.spawn(watching);
+    started.map_err(|failed| error(ErrorKind::Internal, format!("no thread watches: {failed}")))?;
+    Ok(watch)
+}
 
 /// The library, initialized. Dropping it finalizes it: the next `open`
 /// starts from nothing.
@@ -289,7 +314,12 @@ impl Token {
     fn start_until_it_does(&self) {
         let [mut wait, longest] = WAITS;
         loop {
-            let started = self.in_its_time(|| self.start());
+            // One that panics is one that failed: or no call would ever enter.
+            let started = catch_unwind(AssertUnwindSafe(|| self.start()));
+            let started = started.unwrap_or_else(|_| {
+                let why = "the plugin panicked while it started the library";
+                Err(error(ErrorKind::Internal, why))
+            });
             // A PIN that was refused is not tried again: each call says so.
             let refused = self.state().refused.is_some();
             let mut calls = lock(&self.calls);
@@ -324,6 +354,7 @@ impl Token {
     /// Finalizes the library and initializes it, once every call has left it,
     /// and finds the token.
     fn start(&self) -> Result<(), BackendError> {
+        let _watch = watch(self.settings.restart_limit)?;
         // If another thread is in the library "the behavior of C_Finalize is
         // nevertheless undefined" (PKCS#11 2.40, section 5.4).
         let left = self
@@ -348,41 +379,14 @@ impl Token {
         let session = self.new_session(&mut state)?;
         state.idle.push(session);
         state.missing = None;
+        // Of a login that was lost before the library was: this one is good.
+        state.refused = None;
         Ok(())
     }
 
-    /// Does `work`, or ends the process: a thread that is in the library
-    /// cannot be stopped, and one that hangs there keeps it from ever being
-    /// finalized.
-    fn in_its_time<T>(
-        &self,
-        work: impl FnOnce() -> Result<T, BackendError>,
-    ) -> Result<T, BackendError> {
-        let limit = self.settings.restart_limit;
-        let (done, wait) = channel::<()>();
-        let watch = move || {
-            // It is late, or it panicked and will never say anything.
-            if wait.recv_timeout(limit).is_err() {
-                log::error!(
-                    "the PKCS#11 library does not start again: it had {} s. This process ends, \
-                     with the code {NOT_STARTED}, for another to be started",
-                    limit.as_secs()
-                );
-                // Not `std::process::exit`: that runs what the library left
-                // to be done at the end, which may hang too. Nor an abort,
-                // which may write the memory of the process in a file.
-                signal_hook::low_level::exit(NOT_STARTED);
-            }
-        };
-        let watched = thread::Builder::new().name("watch".to_owned()).spawn(watch);
-        watched.map_err(|failed| error(ErrorKind::Internal, failed.to_string()))?;
-        let worked = work();
-        let _ = done.send(());
-        worked
-    }
-
-    /// Before the token is dropped: whoever starts the library ends first.
-    pub(crate) fn close(&self) {
+    /// Before the token is dropped: whoever starts the library ends first. What
+    /// it gives is dropped after the token, which ends the library.
+    pub(crate) fn close(&self) -> Option<Sender<()>> {
         let mut calls = lock(&self.calls);
         calls.closed = true;
         self.changed.notify_all();
@@ -391,6 +395,7 @@ impl Token {
         if let Some(thread) = thread {
             let _ = thread.join();
         }
+        watch(self.settings.restart_limit).ok()
     }
 
     // --- Its sessions ----------------------------------------------------------

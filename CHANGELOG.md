@@ -893,8 +893,10 @@ released yet.
   - **Fixed: a key could be left in the token with nobody looking for it**, if the library,
     the token or the session was lost while it was made or destroyed. The plugin said that
     nothing had changed. Now it says that nobody knows, and the journal looks for the key.
-  - A library that hangs while it is started again ends the process of the plugin, with
-    the code 75, and systemd starts another.
+  - A library that hangs while it is started or ended, when the server opens or closes the
+    plugin too, ends the process of the plugin, with the code 75, and systemd starts another.
+  - **Fixed: one search that failed ended what the journal was settling**, and a key was
+    left in the token, or one that was gone stayed in the catalogue. It is asked again.
   - Two new settings: `restart_after_seconds` (30), how long the token may be lost before
     its library is started again, and `restart_limit_seconds` (60), how long a start may
     take.

@@ -211,8 +211,11 @@ the key could leave once is refused all the same.
 > **With this setting nobody can see whether a key was ever able to leave the token.** The
 > plugin trusts that the token never lets `CKA_EXTRACTABLE` go back to true, nor
 > `CKA_SENSITIVE` to false, which PKCS#11 forbids. If your token breaks that rule, a program
-> with the PIN could take a key out, and nothing would show it. Ask its maker before you
-> turn it on, and do not turn it on for a token that has the two attributes.
+> with the PIN could take a key out, and nothing would show it. **The server still says
+> *Never Extractable* of these keys in *Get Attributes***, and *Always Sensitive* of those
+> that were asked to be sensitive, and here nobody can confirm either. Ask the maker of the
+> token before you turn it on, and do not turn it on for a token that has the two
+> attributes.
 
 **A key that the plugin did not make is never taken from such a token**, with the setting or
 without it, because nobody knows what it was before:
@@ -259,7 +262,7 @@ that is not here is an error, and so is a value out of its range.
 | `max_streams` | 16 | 1 to 512 | How many long data may be half way at the same time. Each has a session of its own, but for signatures, which are hashed in the plugin |
 | `stream_idle_seconds` | 60 | 1 to 86400 | How long a long data waits for its next piece before the plugin forgets it |
 | `restart_after_seconds` | 30 | 1 to 3600 | How long the token may be lost, with no call that finds it, before its library is started again. One that says itself that it is not initialized is started again at once. [See below](#when-the-library-is-lost) |
-| `restart_limit_seconds` | 60 | 1 to 3600 | How long one start of the library may take. **After it the process of the plugin ends**, for systemd to start another. Raise it if the library needs longer to connect |
+| `restart_limit_seconds` | 60 | 1 to 3600 | How long one start of the library may take. It counts too for the first, when the server opens the plugin, and for the end of the library when it is closed. **After it the process of the plugin ends**, for systemd to start another. Raise it if the library needs longer to connect |
 
 The token must allow `sessions` + `max_streams` + 1 sessions, which is 25 with
 the defaults. If it says that it has fewer, in all or of those that write, the
@@ -432,7 +435,7 @@ plugin:
 | Two keys have one label and one `CKA_ID` | *General Failure* | The plugin does not choose. A list of the keys of the token may show only one of them |
 | The library crashes | As any plugin that falls | systemd starts the plugin again, and the journal settles what was under way |
 | The library hangs in a call | As any plugin that does not answer, after `plugin.timeout_seconds` | The call cannot be cut: `systemctl restart kmipkit-plugin-pkcs11`, which kills it after 90 seconds |
-| The library hangs while it is started again | As with the token out | After `restart_limit_seconds` the process of the plugin ends, with the code 75. systemd starts it again, and the journal settles what was under way |
+| The library hangs while it is started again, or while the server opens or closes the plugin | As with the token out | After `restart_limit_seconds` the process of the plugin ends, with the code 75. systemd starts it again, and again while the library hangs, and the journal settles what was under way |
 | There are no more sessions, or the token is full | *Server Limit Exceeded* if the token says that it is full | With no more sessions the next call looks for the token again, as when it is put in again |
 
 ### When the library is lost
@@ -453,7 +456,11 @@ by itself, and nobody has to start anything:
    lets the requests in.
 
 What was being created, destroyed or changed when the library was lost is an outcome
-nobody knows, and the journal looks for the key. The PIN is given once for each start
+nobody knows, and the journal looks for the key. What was being destroyed is asked again
+in a few seconds, and until then what is asked of that object is refused, a *Revoke* for
+*Key Compromise* too. A creation that made nothing is looked for during six minutes
+(`journal.look_for_seconds`, and the time of the request), and nobody waits for it. The
+PIN is given once for each start
 that finds the token, and a PIN that was refused is not given again.
 
 In the log of the plugin:
@@ -470,12 +477,13 @@ There is also a line `ERROR Failed to close session` for each session that was o
 the package that calls the library, and there is nothing to do about it: a library that is
 lost closes none.
 
-**If a start takes more than `restart_limit_seconds`, the process ends.** A library that
-hangs cannot be stopped in any other way. It ends at once, with the code 75, and nothing
+**If a start takes more than `restart_limit_seconds`, the process ends.** So it does if
+the library takes more than that when the server opens the plugin, or closes it. A library
+that hangs cannot be stopped in any other way. It ends at once, with the code 75, and nothing
 of its memory, where the PIN may be, is written to a file. The last line says why:
 
 ```text
-ERROR the PKCS#11 library does not start again: it had 60 s. This process ends, with the code 75, for another to be started
+ERROR the PKCS#11 library does not answer: it had 60 s to start or to end. This process ends, with the code 75, for another to be started
 ```
 
 What happens then depends on who started the plugin:
@@ -495,7 +503,7 @@ What happens then depends on who started the plugin:
 | Kind | When |
 |---|---|
 | `BadSettings` | The plugin does not open: settings that cannot be, a library that does not load or that others can write, a file of the PIN that is open to others, a PIN the token refuses or wants changed, few sessions |
-| `Unavailable` | No token, no login, a library that is being started again, a device that fails while it reads. A key the token knew when the call looked for it and not when it used it: destroyed meanwhile, or the login ended, and the next call says which. Also, a call that arrives after its deadline |
+| `Unavailable` | A search that fails, whatever the token says. No token, no login, a library that is being started again, a device that fails while it reads. A key the token knew when the call looked for it and not when it used it: destroyed meanwhile, or the login ended, and the next call says which. Also, a call that arrives after its deadline |
 | `KeyNotFound` | The token has no key with that `CKA_ID`. Or the reference is of another token: another serial number, or another label with `known_by: label` |
 | `Denied` | The label of the key is of another object, or the token says that the key is not for this use, cannot be changed or cannot be destroyed |
 | `AlreadyExists` | A key of the token has the label |

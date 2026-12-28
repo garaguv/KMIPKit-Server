@@ -17,7 +17,8 @@ use kmipkit_plugin::kmipkit::spec::{BlockCipherMode as B, CryptographicUsageMask
 use kmipkit_plugin::{Crypt, Direction, ErrorKind, Health, Plugin, Step, StreamRef};
 use kmipkit_plugin_pkcs11::Pkcs11Plugin;
 
-/// Set in a process that is to end: which of its libraries hangs, and where.
+/// Set in a process that is to end: when its library hangs, and in which
+/// function.
 const CHILD: &str = "KMIPKIT_RESTART_CHILD";
 
 fn ecb() -> CryptographicParameters {
@@ -346,6 +347,64 @@ fn a_pin_that_is_refused_is_not_given_again_by_a_start() {
     assert_eq!(orders.count("C_Finalize"), 1);
 }
 
+/// The PIN was wrong for a while, and right again when the library is started:
+/// what was said of the wrong one is forgotten, for every call.
+#[test]
+fn a_start_that_logs_in_forgets_the_pin_that_was_refused() {
+    let (orders, settings) = library("forgets");
+    let backend = open(&settings);
+    let name = id("forgets");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    let describe = || backend.describe_key(&ctx(), &name, &key);
+    thread::scope(|scope| {
+        // One is in the library, and learns that it is lost when it leaves.
+        orders.are("slow C_GetAttributeValue 1500");
+        let slow = scope.spawn(describe);
+        thread::sleep(Duration::from_millis(300));
+        // Meanwhile the login ends, and the PIN of the file is refused.
+        orders.are("logout");
+        assert!(describe().is_err());
+        orders.are("");
+        pin_file("token-forgets", "9999");
+        let refused = describe().unwrap_err();
+        assert!(refused.detail.contains("refuses the PIN"), "{refused}");
+        pin_file("token-forgets", "1234");
+        orders.are(&fall("after", "C_GetAttributeValue"));
+        assert_eq!(kind(slow.join().unwrap()), Some(ErrorKind::Unavailable));
+    });
+    well(&*backend);
+    // Long data has the session of the start, and another call needs one more.
+    let parameters = ecb();
+    let mut request = Crypt::new(Direction::Encrypt, &parameters, &[1; 16]);
+    request.step = Step::Begin;
+    backend.crypt(&ctx(), &name, &key, &request).unwrap();
+    describe().unwrap();
+}
+
+/// A search that fails says nothing of the key: never that the token refuses
+/// it, which is its last word for the journal.
+#[test]
+fn a_search_that_fails_may_be_asked_again() {
+    let (orders, settings) = library("search");
+    let backend = open(&settings);
+    let name = id("search");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
+    // CKR_GENERAL_ERROR, CKR_FUNCTION_FAILED and one of a vendor.
+    for code in ["0x5", "0x6", "0x80000001"] {
+        for function in ["C_FindObjectsInit", "C_FindObjects"] {
+            orders.are(&format!("before {function} {code}"));
+            let what = format!("{function} answers {code}");
+            let destroyed = backend.destroy_key(&ctx(), &name, &key);
+            assert_eq!(kind(destroyed), Some(ErrorKind::Unavailable), "{what}");
+            let found = backend.find_key(&ctx(), &name);
+            assert_eq!(kind(found), Some(ErrorKind::Unavailable), "{what}");
+        }
+    }
+    orders.are("");
+    backend.describe_key(&ctx(), &name, &key).unwrap();
+    assert_eq!(orders.count("C_Finalize"), 0, "the library is not lost");
+}
+
 /// The library works, and does not find the token: some see one that came
 /// back only after C_Initialize. That is tried after `restart_after_seconds`,
 /// and not before.
@@ -368,9 +427,10 @@ fn a_token_no_call_finds_is_looked_for_by_a_library_that_begins() {
     orders.are("");
     well(&*backend);
     backend.describe_key(&ctx(), &name, &key).unwrap();
-    // It is found by the next call, and the time begins again.
+    // It is found by the next call, and the time begins again: three times out
+    // for less than it, and more than it in all.
     let ends = orders.count("C_Finalize");
-    for _ in 0..2 {
+    for _ in 0..3 {
         orders.are("removed");
         assert!(down(&*backend));
         thread::sleep(Duration::from_millis(600));
@@ -422,17 +482,30 @@ impl log::Log for Stderr {
     fn flush(&self) {}
 }
 
-/// The process whose library hangs, in the function of [`CHILD`].
-fn hangs(function: &str) {
+/// The process whose library hangs, as [`CHILD`] says.
+fn hangs(when: &str, function: &str) {
     log::set_logger(&Stderr).unwrap();
     log::set_max_level(log::LevelFilter::Info);
     let (orders, mut settings) = library("hangs");
     settings["restart_limit_seconds"] = 1.into();
-    let backend = open(&settings);
-    let name = id("hangs");
-    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
     println!("orders: {}", orders.log());
     let hour = format!("slow {function} 3600000\n");
+    // A thread that hangs is there for an hour: nothing here waits for it.
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(15));
+        println!("the process goes on");
+        std::process::exit(1);
+    });
+    if when == "open" {
+        orders.are(&hour);
+    }
+    let backend = open(&settings);
+    if when == "close" {
+        orders.are(&hour);
+        return drop(backend);
+    }
+    let name = id("hangs");
+    let key = backend.create_key(&ctx(), &aes(&name)).unwrap().key;
     thread::scope(|scope| {
         // It is in the library, and does not leave.
         orders.are(&hour);
@@ -440,22 +513,27 @@ fn hangs(function: &str) {
         thread::sleep(Duration::from_millis(300));
         orders.are(&format!("{hour}{}", fall("before", "C_GenerateRandom")));
         let _ = backend.create_key(&ctx(), &aes(&id("lost")));
-        thread::sleep(Duration::from_secs(15));
-        println!("the process goes on");
-        // Its thread is there for an hour.
-        std::process::exit(1);
+        thread::sleep(Duration::from_secs(60));
     });
 }
 
 /// A library that hangs while it is started again, or a call that does not
 /// leave it: nothing stops a thread that is in C. The process ends, says so,
-/// and runs nothing of the library.
+/// and runs nothing of the library. So does the next one, if it hangs while the
+/// plugin is opened, and one that hangs while it is closed.
 #[test]
 fn a_library_that_hangs_ends_the_process() {
-    if let Ok(function) = std::env::var(CHILD) {
-        return hangs(&function);
+    if let Ok(hang) = std::env::var(CHILD) {
+        let (when, function) = hang.split_once(' ').unwrap();
+        return hangs(when, function);
     }
-    for function in ["C_Finalize", "C_Initialize", "C_GetAttributeValue"] {
+    for hang in [
+        "again C_Finalize",
+        "again C_Initialize",
+        "again C_GetAttributeValue",
+        "open C_Initialize",
+        "close C_Finalize",
+    ] {
         let start = Instant::now();
         let ended = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -463,18 +541,18 @@ fn a_library_that_hangs_ends_the_process() {
                 "a_library_that_hangs_ends_the_process",
                 "--nocapture",
             ])
-            .env(CHILD, function)
+            .env(CHILD, hang)
             .output()
             .unwrap();
         let (out, log) = (
             String::from_utf8_lossy(&ended.stdout),
             String::from_utf8_lossy(&ended.stderr),
         );
-        println!("pkcs11: {function} hangs: {}\n{log}", ended.status);
+        println!("pkcs11: {hang} hangs: {}\n{log}", ended.status);
         assert_eq!(ended.status.code(), Some(75), "{out}{log}");
         assert!(start.elapsed() < Duration::from_secs(20));
         let last = log.lines().last().unwrap();
-        assert!(last.starts_with("ERROR the PKCS#11 library does not start again: it had 1 s"));
+        assert!(last.starts_with("ERROR the PKCS#11 library does not answer: it had 1 s"));
         let orders = out.lines().find_map(|line| line.split_once("orders: "));
         let said = fs::read_to_string(orders.unwrap().1).unwrap();
         assert!(

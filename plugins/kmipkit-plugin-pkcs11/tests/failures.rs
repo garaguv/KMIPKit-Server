@@ -948,6 +948,10 @@ fn a_token_that_signs_with_pss_only_what_it_hashes() {
         println!("pkcs11: PSS of a digest: {}", said(&refused));
         assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
         sign(&pkcs1, digest, Step::Whole).unwrap();
+        // One it does not have together with PSS, before the data begins.
+        pss.hashing_algorithm = Some(H::Sha224.into());
+        let refused = sign(&pss, ToSign::Data(data), Step::Begin);
+        assert_eq!(kind(refused), Some(ErrorKind::UnsupportedParameters));
     }
     backend.destroy_key(&ctx(), &name, &created.key).unwrap();
 }

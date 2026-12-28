@@ -29,6 +29,7 @@ mod settings;
 mod token;
 
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use cryptoki::error::{Error, RvError};
@@ -51,7 +52,7 @@ use kmipkit_plugin_common::streams::{Streams, other_use};
 use able::{Able, MACS};
 use failure::{bad, change, error, read, unsupported};
 use keys::{Kind, Reference, Seen, Template};
-use token::{Refused, Token, Turn, fingerprint, in_time, logged_in};
+use token::{Refused, Token, Turn, fingerprint, in_time, logged_in, watch};
 
 pub use settings::{KnownBy, Pin, Settings};
 
@@ -92,12 +93,16 @@ impl Plugin for Pkcs11Plugin {
                 streams.clear();
             }
         };
+        // Until the library has said all that is asked of it here. Of what is
+        // dropped if this fails, it is the last.
+        let watched = watch(settings.restart_limit)?;
         let token = Token::open(&settings, Arc::clone(&self.refused), Box::new(lost))?;
         let token = Arc::new(token);
         let slot = token.slot();
         let about = token.library().get_token_info(slot).map_err(read)?;
         let able = Able::ask(token.library(), slot, about.rng())?;
         let hardware = token.library().get_slot_info(slot).map_err(read)?;
+        drop(watched);
         let protection = match hardware.hardware_slot() {
             true => ProtectionStorageMask::HARDWARE,
             false => ProtectionStorageMask::SOFTWARE,
@@ -127,6 +132,7 @@ impl Plugin for Pkcs11Plugin {
             other_keys: settings.other_keys,
             unknown_history: settings.accept_unknown_key_history,
             capabilities,
+            closing: None,
         })))
     }
 }
@@ -170,11 +176,13 @@ struct Pkcs11Backend {
     other_keys: bool,
     unknown_history: bool,
     capabilities: Capabilities,
+    /// While it closes. The last: what is above has ended the library.
+    closing: Option<Sender<()>>,
 }
 
 impl Drop for Pkcs11Backend {
     fn drop(&mut self) {
-        self.token.close();
+        self.closing = self.token.close();
     }
 }
 
@@ -182,12 +190,20 @@ impl Drop for Pkcs11Backend {
 ///
 /// To a session that is not logged in a token hides its private objects, and
 /// says nothing of it. So who finds nothing asks if it still is.
+///
+/// A search asks nothing that a token could refuse. So whatever it answers, it
+/// may answer another thing later: `Internal` would be the last word of the
+/// token for the journal, which gives up the key it was looking for.
 fn search(session: &Session, template: &[Attribute]) -> Result<Vec<ObjectHandle>, BackendError> {
-    let found = session.find_objects(template).map_err(read)?;
-    if found.is_empty() {
-        logged_in(session)?;
-    }
-    Ok(found)
+    let found = session.find_objects(template).map_err(read);
+    let found = found.and_then(|found| match found.is_empty() {
+        true => logged_in(session).map(|()| found),
+        false => Ok(found),
+    });
+    found.map_err(|failed| match failed.kind {
+        ErrorKind::Internal => error(ErrorKind::Unavailable, failed.detail),
+        _ => failed,
+    })
 }
 
 /// The handle a key has in this session, where it is looked for in every

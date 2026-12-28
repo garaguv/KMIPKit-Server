@@ -521,7 +521,8 @@ fn pss(
 }
 
 /// How the token signs data, and not its digest: with PSS, if it has it only
-/// joined to this hash. `None`: it signs a digest ([`sign`]), or not at all.
+/// joined to this hash. `None`: it signs a digest ([`sign`]). PSS with a hash
+/// it does not have is refused here, and not when long data has ended.
 pub(crate) fn signs_data(
     reference: &Reference,
     able: &Able,
@@ -530,8 +531,11 @@ pub(crate) fn signs_data(
     let Scheme::Pss { mask, salt } = plan.scheme else {
         return Ok(None);
     };
-    if !able.rsa_pss_of_data.contains(&plan.hash.name) {
+    if able.rsa_pss {
         return Ok(None);
+    }
+    if !able.rsa_pss_of_data.contains(&plan.hash.name) {
+        return Err(unsupported("the token does not sign so"));
     }
     let pss = pss(reference, plan, mask, salt)?;
     Ok(match plan.hash.name {
@@ -624,6 +628,41 @@ mod tests {
     fn refused(kind: Kind, req: &Crypt<'_>) -> Option<ErrorKind> {
         let refused = Plan::of(kind, &able(), req).err();
         refused.map(|refused| refused.kind)
+    }
+
+    /// With PSS only of data, a hash it does not have is refused before long
+    /// data begins. With PSS of a digest the plugin hashes, whichever it is.
+    #[test]
+    fn a_hash_the_token_does_not_have_for_pss_is_refused_at_once() {
+        use kmipkit_plugin::kmipkit::spec::MaskGenerator;
+        let bits = 2048;
+        let reference = Reference {
+            kind: Kind::Rsa,
+            bits,
+            id: Vec::new(),
+        };
+        let spec = reference.signs().unwrap();
+        let signs = |able: &Able, hash: H| {
+            let mut pss = CryptographicParameters::new()
+                .cryptographic_algorithm(A::Rsa)
+                .hashing_algorithm(hash)
+                .padding_method(PaddingMethod::Pss);
+            pss.mask_generator = Some(MaskGenerator::Mgf1.into());
+            pss.mask_generator_hashing_algorithm = Some(hash.into());
+            pss.salt_length = Some(20);
+            let plan = Signature::of(&spec, &pss, true).unwrap();
+            let how = signs_data(&reference, able, &plan);
+            how.map(|how| how.is_some()).map_err(|refused| refused.kind)
+        };
+        let mut able = able();
+        able.rsa_pss_of_data = vec![H::Sha256];
+        assert_eq!(signs(&able, H::Sha256), Ok(true));
+        let not = Err(ErrorKind::UnsupportedParameters);
+        assert_eq!(signs(&able, H::Sha224), not);
+        able.rsa_pss_of_data.clear();
+        assert_eq!(signs(&able, H::Sha256), not, "it has no PSS at all");
+        able.rsa_pss = true;
+        assert_eq!(signs(&able, H::Sha224), Ok(false));
     }
 
     #[test]

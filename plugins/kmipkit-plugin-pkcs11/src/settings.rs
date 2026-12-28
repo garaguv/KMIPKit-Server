@@ -69,8 +69,9 @@ pub struct Settings {
     /// library is started again. One that says itself that it is not
     /// initialized does not wait. Default: 30 seconds.
     pub restart_after: Duration,
-    /// How long one start of the library may take. **After that the process
-    /// ends**, for whoever started it to start another. Default: 60 seconds.
+    /// How long one start of the library may take, that of `open` too, and how
+    /// long it may take to end. **After that the process ends**, for whoever
+    /// started it to start another. Default: 60 seconds.
     pub restart_limit: Duration,
 }
 

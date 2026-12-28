@@ -220,9 +220,64 @@ fn a_library_that_is_lost_in_the_middle_of_a_change_leaves_nothing_half_done() {
     lab.activate(&id).unwrap();
     assert_eq!(lab.state(&id), State::Active);
     settled(&lab);
+    // The one change of a key that PKCS#11 has is of its uses, and KMIP lets no
+    // client ask for it: the token is not told, and no row is left open.
+    let rows = lab.rows().len();
+    let less = Attribute::CryptographicUsageMask(CryptographicUsageMask::ENCRYPT);
+    lab.change(&id, Change::Set(less.clone())).unwrap_err();
+    lab.change(&id, Change::Modify(None, less.clone()))
+        .unwrap_err();
+    lab.change(&id, Change::Add(less)).unwrap_err();
+    assert_eq!(lab.rows().len(), rows);
     let reason = Some(RevocationReasonCode::CessationOfOperation);
     lab.revoke(Version::V2_1, &id, reason, None).unwrap();
     lab.destroy(&id).unwrap();
+    lab.settled();
+}
+
+/// A library whose search fails once while the journal settles, and works after
+/// that. It is not the last word of the token: the key that no object has is
+/// destroyed all the same, and the catalogue does not keep one that is gone.
+#[test]
+#[ignore = "needs the PKCS#11 plugin and a library that fails on purpose: KMIPKIT_SHIM_CONTROL"]
+fn a_library_that_fails_once_does_not_end_what_the_journal_settles() {
+    let orders = std::env::var("KMIPKIT_SHIM_CONTROL").expect("KMIPKIT_SHIM_CONTROL names a file");
+    let are = |order: &str| std::fs::write(&orders, order).unwrap();
+    are("");
+    let (lab, _program) = real(Settings::default());
+    // CKR_DEVICE_ERROR once the work is done, and CKR_GENERAL_ERROR of a search.
+    let (lost, fails) = ("0x30", "before C_FindObjectsInit 0x5");
+
+    // The key is found, and the search before it is destroyed fails.
+    are(&format!("after C_GenerateKey {lost}"));
+    lab.create().unwrap_err();
+    are("");
+    assert_eq!(lab.keys().len(), 1);
+    let found = Stop::default();
+    lab.cuts.next("find_key", Cut::Stopped(found.clone()));
+    std::thread::scope(|scope| {
+        scope.spawn(|| lab.pass());
+        found.wait();
+        are(fails);
+        found.go();
+    });
+    are("");
+    assert_eq!(lab.phases().last().unwrap(), "open", "{:?}", lab.rows());
+    assert_eq!(lab.keys().len(), 1);
+    lab.pass();
+    assert!(lab.keys().is_empty());
+
+    // The key was destroyed, and the search that would see it fails.
+    let id = lab.create().unwrap();
+    are(&format!("after C_DestroyObject {lost}"));
+    lab.destroy(&id).unwrap_err();
+    are(fails);
+    lab.pass();
+    are("");
+    assert_eq!(lab.phases().last().unwrap(), "open", "{:?}", lab.rows());
+    lab.pass();
+    assert_eq!(lab.state(&id), State::Destroyed);
+    assert!(lab.keys().is_empty());
     lab.settled();
 }
 
