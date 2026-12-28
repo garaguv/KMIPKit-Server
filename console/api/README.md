@@ -9,8 +9,8 @@ here**: a change of the API begins in this folder. The reasons are in
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | The contract, in OpenAPI 3.1. Its head has what holds for every call: errors, pages, times, secrets |
 | `examples/v1/` | The answer of each call that goes well, at the path of the call |
-| `examples/problems/` | Some errors, each by its `code` |
-| `examples/kmip/` | Other answers of `sendKmip`, for the tests: a *Get* that is refused |
+| `examples/problems/` | An error for each `code` |
+| `examples/kmip/` | The other answers of `sendKmip`: one for each operation, by its name, and three that refuse one |
 
 The examples were made once by a script that is not here, and are edited by hand from now on.
 `v1/configuration/description.GET.json` is more than an example: it is the text of
@@ -31,30 +31,39 @@ an `enum`), and what is a `Sentence` is not translated. The head of `openapi.yam
 
 ## The mock
 
-For development and tests, `vite` answers `/api/v1/…` with these files.
+For development, `vite` answers `/api/v1/…` with these files ([`scripts/mock.ts`](../scripts/mock.ts)), and the tests take
+them from here too.
 
-- `GET /api/v1/objects/6f0c…` is `v1/objects/_id.GET.json`: a segment that begins with `_` takes any value. The query is
+- `GET /api/v1/objects/6f0c…` is `v1/objects/_id.GET.json`: `_id` stands for the `{id}` of the path. The query is
   not looked at, so every list has one page.
-- The status is 200, but for `POST` of `audit/verification`, `comparison/run` and `adoption`, which is 202. A problem has
-  the `status` it says, and `application/problem+json`.
-- `POST /api/v1/kmip` is answered `v1/kmip.POST.json`, whatever the message says: the answer of a *Create*.
+- The status is that of the contract.
+- `POST /api/v1/kmip` is answered `kmip/<Operation>.json`, by the operation of the message. That of a *Create* is
+  `v1/kmip.POST.json`.
+- What takes long is under way for 20 seconds since it is asked for, and the status says so.
 - **It keeps in memory whether somebody has signed in, and starts with nobody.** Until then every call is
-  `problems/not_signed_in.json`. `POST /api/v1/session` with any user and password signs in, and answers
-  `v1/session.POST.json`. `DELETE /api/v1/session` signs out: 204, with no body and no file.
+  `problems/not_signed_in.json`. `POST /api/v1/session` with any user and password signs in, but for three
+  users, and answers with that name. `DELETE /api/v1/session` signs out: 204, with no body and no file.
+
+How each state of a screen is seen is in [the page of the console](../README.md#run-it).
 
 ## How it is checked
 
-Nothing in the repository does it yet. It was done with these packages of npm, on 2026-12-27:
+`npm run check:contract`, in `console/`, which `npm run check` and the CI run too. It refuses:
 
-| What | With |
-|---|---|
-| The document is valid OpenAPI 3.1 | `@seriousme/openapi-schema-validator` 2, and `redocly lint` of `@redocly/cli` 2 (`REDOCLY_TELEMETRY=off`, or it sends statistics) |
-| Each call has its example and each example its call, and it fits. Every object was closed for it, because a field with a misspelt name fits an open one | `ajv` 8 with JSON Schema 2020-12, and `ajv-formats` |
-| The table of the codes is the list of `Problem`; no two settings have one `id`; every sentence says it is one | A script |
-| The configuration of the example fits its description: kinds, limits, what is required, and no secret in sight | A script |
-| The description of KMIP names nothing that it lacks, and the attributes of the object of the example and the answer of the *Create* can be read with it | A script |
-| The types can be generated, and used with TypeScript in its strictest | `openapi-typescript` 7 and `tsc` |
-| The description has every setting `config.rs` takes, with its limits, and the defaults of "A complete example" of the page | A script |
+- A document that is not valid OpenAPI 3.1, or that names a schema it has not.
+- A call with no example, an example of no call, or one that does not fit. Every object is closed for it, because a field
+  with a misspelt name fits an open one.
+- A code of an error that is in the table of the head and not in `Problem`, or the other way round; one with no example, or
+  with another status in it; a schema that nothing uses; a text for a person that does not say it is a `Sentence`.
+- Two settings with one `id`; one that needs what is no setting, or whose `page` is not in `docs/`; a default out of its limits.
+- A configuration of the examples that its description does not take: the kind of each value, its limits, what is required,
+  and a secret in sight.
+- A description of KMIP that names what it lacks, or that lacks an operation that `getKmip` offers; an operation with no
+  answer among the examples; an answer, or the attributes of the object of the example, that cannot be read with it; and a
+  refusal that does not say why.
 
-The one that comes to stay has to do the same, and to fail when a document is broken on purpose: a field with another name, a
-hash in the place of a secret, a number out of its range.
+[`check-contract.test.ts`](../scripts/check-contract.test.ts) breaks the contract in each of these ways, and fails if one is
+not found. **When you add a rule, add how it is broken.**
+
+What nothing here checks is that the description has every setting that `config.rs` takes, with its limits and its defaults. That
+is of the server.

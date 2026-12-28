@@ -1,11 +1,11 @@
 import { type QueryClient, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createContext, use } from "react";
 
+import { api, type Schemas } from "./calls";
 import { useWatched, watchedKey } from "./queries";
-import { ApiError, request } from "./request";
-import type { components } from "./schema";
+import { ApiError } from "./request";
 
-export type Session = components["schemas"]["Session"];
+export type Session = Schemas["Session"];
 export type May = Session["may"][number];
 
 /** What the page knows of the session: there is one, or there is none and somebody has to sign in. */
@@ -19,8 +19,7 @@ export type SessionState =
       ended: boolean;
     };
 
-const path = "/api/v1/session";
-const key = watchedKey("session");
+const key = watchedKey("getSession");
 
 const signedOut = (
   before: SessionState | undefined,
@@ -34,13 +33,13 @@ const signedOut = (
 
 /** The state of the session, for the gate of src/app/. A screen, which is behind the gate, has `useSession`. */
 export function useSessionState(): UseQueryResult<SessionState, ApiError> {
-  return useWatched<SessionState>("session", {
+  return useWatched<"getSession", SessionState>("getSession", {
     settle: async (answer, before) => {
       try {
-        return { signedIn: true, session: (await answer) as Session };
+        return { signedIn: true, session: await answer };
       } catch (error) {
         if (!(error instanceof ApiError) || error.code !== "not_signed_in") throw error;
-        return signedOut(before, true, error.problem.product?.name);
+        return signedOut(before, true, error.problem?.product?.name);
       }
     },
     goesOn: ({ signedIn }) => signedIn,
@@ -50,7 +49,7 @@ export function useSessionState(): UseQueryResult<SessionState, ApiError> {
 /** Forgets everything that the server said to who was here. `ended`: the server did it, and not who was here. */
 export function forget(client: QueryClient, ended: boolean) {
   client.setQueryData<SessionState>(key, (before) => signedOut(before, ended));
-  client.removeQueries({ predicate: ({ queryKey }) => queryKey[1] !== key[1] });
+  client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== key[0] });
   client.getMutationCache().clear();
 }
 
@@ -61,7 +60,7 @@ export function forget(client: QueryClient, ended: boolean) {
 export function useSignIn() {
   const client = useQueryClient();
   return async (user: string, password: string) => {
-    const session = await request<Session>("POST", path, { body: { user, password } });
+    const session = await api.signIn({ user, password });
     client.setQueryData<SessionState>(key, { signedIn: true, session });
   };
 }
@@ -71,7 +70,7 @@ export function useSignOut() {
   const client = useQueryClient();
   return async () => {
     try {
-      await request<undefined>("DELETE", path);
+      await api.signOut({});
     } catch (error) {
       // It was over already, and `request` has told it.
       if (error instanceof ApiError && error.code === "not_signed_in") return;

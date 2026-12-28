@@ -1,16 +1,15 @@
+import type { components } from "./schema";
+
 /** A path of the API. */
 export type ApiPath = `/api/v1/${string}`;
 
-/** What the server answers when it does not do something: `application/problem+json` (RFC 9457). */
-export interface Problem {
-  title?: string;
-  /** Stable: what the code of the console looks at. */
-  code?: string;
-  /** For whoever reads it. */
-  detail?: string;
-  /** With `not_signed_in`: what the page calls itself before there is somebody. */
-  product?: { name: string };
-}
+type Schemas = components["schemas"];
+
+/**
+ * What the server answers when it does not do something: `application/problem+json` (RFC 9457). `errors` says
+ * what is wrong and where, and `product` is there with `not_signed_in`.
+ */
+export type Problem = Schemas["Problem"] & Partial<Pick<Schemas["SignedOut"], "product">>;
 
 /**
  * Every way in which a call ends badly. Its message is what the server says, in English, and may be empty:
@@ -22,18 +21,12 @@ export class ApiError extends Error {
   readonly status: number;
   /** That of the server, or `unreachable`, `timeout` or `unexpected_answer`, which are of the console. */
   readonly code: string;
-  /** What the server said, whole. */
-  readonly problem: Problem;
+  /** What the server said, whole. There is none if it was not the server. */
+  readonly problem: Problem | undefined;
   /** In how many seconds it is worth trying again, if the server says it. */
   readonly retryAfter: number | undefined;
 
-  constructor(
-    status: number,
-    code: string,
-    message = "",
-    problem: Problem = {},
-    retryAfter?: number,
-  ) {
+  constructor(status: number, code: string, message = "", problem?: Problem, retryAfter?: number) {
     super(message);
     this.status = status;
     this.code = code;
@@ -58,7 +51,7 @@ export function whenSignedOut(listener: () => void): () => void {
 export interface RequestOptions {
   /** What goes as JSON. */
   body?: unknown;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -105,8 +98,9 @@ export async function request<Result>(
     throw unexpected(response.status);
   }
   if (type !== "application/problem+json") throw unexpected(response.status);
-  const problem = parse(text, response.status) as Problem;
-  const code = problem.code ?? "unexpected_answer";
+  const problem = parse(text, response.status) as Partial<Problem>;
+  const { code, detail } = problem;
+  if (code === undefined) throw unexpected(response.status);
   if (code === "not_signed_in")
     listeners.forEach((listener) => {
       listener();
@@ -115,8 +109,8 @@ export async function request<Result>(
   throw new ApiError(
     response.status,
     code,
-    problem.detail ?? problem.title,
-    problem,
+    detail,
+    problem as Problem,
     Number.isFinite(retryAfter) ? retryAfter : undefined,
   );
 }

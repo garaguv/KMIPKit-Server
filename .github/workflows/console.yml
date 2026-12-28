@@ -1,14 +1,14 @@
 name: Console
 
 # The web console (console/README.md): its rules, its tests and its build. Only when something of it
-# changes: nothing else of the repository can break it.
+# changes, or a page of docs/ that its contract sends to: nothing else of the repository can break it.
 
 on:
   push:
     branches: [main]
-    paths: ['console/**', '.github/workflows/console.yml']
+    paths: ['console/**', 'docs/*.md', '.github/workflows/console.yml']
   pull_request:
-    paths: ['console/**', '.github/workflows/console.yml']
+    paths: ['console/**', 'docs/*.md', '.github/workflows/console.yml']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -52,6 +52,8 @@ jobs:
         run: npm run check:tokens
       - name: Every component has its test and its entry in the gallery
         run: npm run check:ui
+      - name: The contract is valid, and its examples fit it
+        run: npm run check:contract
       - name: The types are those of the contract
         run: npm run check:api
       - name: Tests

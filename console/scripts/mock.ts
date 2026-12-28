@@ -1,134 +1,188 @@
-// The server of the development build and of `npm run preview`: it answers /api/ with the examples of the
-// contract (api/examples/), and remembers in memory whether somebody signed in. Nothing of it is in dist/.
-//
-// An example is found by its path: v1/session.GET.json, v1/objects/_id.GET.json (a name that starts with
-// `_` stands for any value). The query is not looked at.
+// The server of the development build and of `npm run preview`: it answers every call of the contract
+// (api/openapi.yaml) with its example, and remembers in memory who signed in and what is under way. Nothing of
+// it is in dist/.
 //
 // Signing in: any user and password get in, but the user `wrong` (401), `slow` (429) and `down` (503).
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+//
+// The other states of a screen are seen by writing them in its address, and the page knows nothing of it: the
+// browser says in each request where it was made from. `/objects?mock=none`, `?mock=slow`, `?mock=not_found` or
+// any other code of the contract, for all that the screen asks for; `?mock=runComparison:busy`, for one call.
+// What KMIP refuses is no error of the call: `?mock=sendKmip:refused`, or any other of api/examples/kmip/.
+import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import type { Plugin } from "vite";
+
+import type { components } from "../src/api/schema.ts";
+import { kmipChild, type KmipItem } from "../src/lib/kmip.ts";
+import {
+  api,
+  callsOf,
+  codesOf,
+  type Contract,
+  nameOf,
+  readContract,
+  type Schema,
+} from "./contract.ts";
+
+type Schemas = components["schemas"];
+type Task = Schemas["Status"]["under_way"][number];
 
 export interface Answer {
   status: number;
   /** What goes as JSON. Without it the answer is empty. */
   body?: unknown;
   retryAfter?: number;
+  /** In how many seconds it is given. */
+  after?: number;
 }
 
-const problem = (
-  status: number,
-  code: string,
-  title: string,
-  detail: string,
-  more = {},
-): Answer => ({
-  status,
-  body: { type: "about:blank", title, status, code, detail, ...more },
-});
+/** How long what is slow takes, and what was asked for and takes long. The page asks for the status every 15 s. */
+const slowSeconds = 5;
+const taskSeconds = 20;
 
-/** The file of a path, looking at each folder for the name itself and then for the one that stands for any. */
-function exampleOf(folder: string, method: string, path: string): string | undefined {
-  const [name = "", ...rest] = path.split("/");
-  if (!existsSync(folder)) return undefined;
-  const names = readdirSync(folder);
-  const ending = rest.length === 0 ? `.${method}.json` : "";
-  const found =
-    names.find((it) => it === name + ending) ??
-    names.find(
-      (it) => it.startsWith("_") && (ending === "" ? !it.includes(".") : it.endsWith(ending)),
-    );
-  if (found === undefined) return undefined;
-  return rest.length === 0
-    ? join(folder, found)
-    : exampleOf(join(folder, found), method, rest.join("/"));
-}
-
-const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
-
-/** The session of a contract that has no examples yet. */
-const session = {
-  product: {
-    name: "Example KMS",
-    version: "0.0.0",
-    built_on: "an example, with no server behind it",
-  },
-  client: { name: "administrator" },
-  may: ["look"],
-  notices: ["An example: no server answers here."],
-  ends_in: { idle_seconds: 900, longest_seconds: 28800 },
+const tasks: Readonly<Record<string, Task>> = {
+  "/adoption": "adoption",
+  "/audit/verification": "audit_verification",
+  "/comparison/run": "comparison",
 };
 
-/** What takes a while: the answer says that it began. */
-const begun = new Set(
-  ["audit/verification", "comparison/run", "adoption"].map((it) => `POST /api/v1/${it}`),
-);
+/** The users that do not get in, and why. */
+const refusedUsers: Readonly<Record<string, string>> = {
+  down: "catalogue_unavailable",
+  slow: "too_many_attempts",
+  wrong: "wrong_user_or_password",
+};
+
+/** What the mock says of itself, in the place of what the example of a problem says. */
+const said = (detail: string) => ({ detail: detail as Schemas["Sentence"], errors: [] });
+
+const read = (name: string): unknown =>
+  JSON.parse(readFileSync(join(api, "examples", name), "utf8"));
+
+/** An answer with nothing in it that its schema lets be missing: no item, `null`, and what nobody asked for yet. */
+export function least(contract: Contract, schema: Schema, value: unknown): unknown {
+  const { $ref, allOf, oneOf, type, properties } = schema;
+  const inside = (one: Schema, of: unknown) => least(contract, one, of);
+  if ($ref !== undefined) return inside(contract.components.schemas[nameOf($ref)] ?? {}, value);
+  if (allOf !== undefined) return allOf.reduce<unknown>((so, one) => inside(one, so), value);
+  if (type === "null" || type?.includes("null") === true) return null;
+  if (oneOf?.some((one) => one.type === "null") === true) return null;
+  if (type === "array") return [];
+  if (type === "integer" && schema.minimum === 0) return 0;
+  if (schema.enum?.includes("never") === true) return "never";
+  if (properties === undefined) return value;
+  return Object.fromEntries(
+    Object.entries(value as object).map(([name, one]) => {
+      const field = properties[name];
+      return [name, field === undefined ? one : inside(field, one)];
+    }),
+  );
+}
 
 /** A server with nobody signed in. */
-export function mockServer(examples: string) {
+export function mockServer(contract = readContract()) {
+  const calls = callsOf(contract).map((it) => ({
+    ...it,
+    fits: new RegExp(`^/api/v1${it.path.replaceAll(/\{\w+\}/g, "[^/]+")}$`),
+    example: `v1${it.path.replaceAll(/\{(\w+)\}/g, "_$1")}`,
+  }));
+  const codes = codesOf(contract);
+  /** The answers of KMIP by their name: that of each operation, and those that refuse it (`refused…`). */
+  const kmipAnswers = new Map([
+    ["Create", "v1/kmip.POST.json"],
+    ...readdirSync(join(api, "examples", "kmip")).map(
+      (file) => [file.replace(/\.json$/, ""), `kmip/${file}`] as const,
+    ),
+  ]);
   let user: string | undefined;
+  /** What is under way, and when it ends. */
+  const ends = new Map<Task, number>();
+  const isUnderWay = (task: Task) => (ends.get(task) ?? 0) > Date.now();
 
-  return (method: string, path: string, body?: unknown): Answer => {
-    if (path === "/api/v1/session") {
-      const example = exampleOf(examples, "GET", "v1/session");
-      const whole = {
-        ...session,
-        ...(example === undefined ? {} : (read(example) as typeof session)),
-      };
-      if (method === "POST") {
-        const asked = (body as { user?: string } | undefined)?.user ?? "";
-        if (asked === "wrong") {
-          return problem(
-            401,
-            "wrong_user_or_password",
-            "Unauthorized",
-            "The user or the password is wrong.",
-          );
-        }
-        if (asked === "slow") {
-          return {
-            ...problem(
-              429,
-              "too_many_attempts",
-              "Too Many Requests",
-              "Too many attempts to sign in.",
-            ),
-            retryAfter: 30,
-          };
-        }
-        if (asked === "down") {
-          return problem(
-            503,
-            "catalogue_unavailable",
-            "Service Unavailable",
-            "The catalogue does not answer, and what cannot be audited is refused.",
-          );
-        }
-        user = asked;
-      }
-      if (method === "DELETE") {
-        user = undefined;
-        return { status: 204 };
-      }
-      if (user !== undefined) return { status: 200, body: { ...whole, user: { name: user } } };
-      return problem(401, "not_signed_in", "Unauthorized", "Nobody signed in.", {
-        product: { name: whole.product.name },
-      });
+  function problem(code: string, mine: Partial<Schemas["Problem"]> = {}): Answer {
+    const body = read(`problems/${code}.json`) as Schemas["Problem"];
+    return {
+      status: body.status,
+      body: { ...body, ...mine },
+      ...(code === "too_many_attempts" && { retryAfter: 30 }),
+    };
+  }
+
+  /** What the address of the screen says of a call: of that one first, and of all if not. */
+  function stateOf(id: string, screen: string | undefined) {
+    const states = new URL(screen ?? "http://localhost").searchParams
+      .getAll("mock")
+      .map((it) => it.split(":"));
+    const wrong = states.find(
+      ([first = "", second]) => second !== undefined && !calls.some((it) => it.id === first),
+    );
+    if (wrong !== undefined) return wrong.join(":");
+    const own = states.find(([first, second]) => second !== undefined && first === id);
+    return own?.[1] ?? states.find(([, second]) => second === undefined)?.[0];
+  }
+
+  function session(method: string, body: unknown): Answer {
+    if (method === "DELETE") {
+      user = undefined;
+      return { status: 204 };
     }
-    if (user === undefined)
-      return problem(401, "not_signed_in", "Unauthorized", "Nobody signed in.");
-    const file = exampleOf(examples, method, path.replace(/^\/api\//, ""));
-    if (file === undefined) {
+    if (method === "POST") {
+      const asked = (body as Partial<Schemas["Credentials"]> | undefined)?.user ?? "";
+      const code = refusedUsers[asked];
+      if (code !== undefined) return problem(code);
+      user = asked;
+    }
+    if (user === undefined) return problem("not_signed_in");
+    const whole = read("v1/session.GET.json") as Schemas["Session"];
+    return { status: 200, body: { ...whole, user: { name: user } } };
+  }
+
+  return (method: string, path: string, body?: unknown, screen?: string): Answer => {
+    if (path === "/api/v1/session") return session(method, body);
+    if (user === undefined) return problem("not_signed_in");
+    const call = calls.find((it) => it.method === method && it.fits.test(path));
+    if (call === undefined)
+      return problem("not_found", said(`The contract has no call ${method} ${path}.`));
+
+    const state = stateOf(call.id, screen) ?? "";
+    if (codes.has(state)) return problem(state);
+    const refusal =
+      call.id === "sendKmip" && state.startsWith("refused") ? kmipAnswers.get(state) : undefined;
+    if (!["", "none", "slow"].includes(state) && refusal === undefined)
       return problem(
-        404,
-        "not_found",
-        "Not Found",
-        `The contract has no example of ${method} ${path}.`,
+        "bad_request",
+        said(
+          `The mock has no state ${state}: none, slow, a code of the contract, or one of them for a call, as listObjects:none.`,
+        ),
       );
+
+    const task = tasks[call.path];
+    if (task !== undefined && method === "POST") ends.set(task, Date.now() + taskSeconds * 1000);
+    if (task !== undefined && method === "DELETE") ends.delete(task);
+    // While it is under way, it is as when it began.
+    const as = task !== undefined && method === "GET" && isUnderWay(task) ? "POST" : method;
+    let file = `${call.example}.${as}.json`;
+    if (call.id === "sendKmip") {
+      const operation = kmipChild(body as KmipItem | undefined, "BatchItem", "Operation")?.value;
+      const name = typeof operation === "string" ? operation : "";
+      const own = refusal ?? kmipAnswers.get(name);
+      if (own === undefined)
+        return problem("bad_request", said(`The mock has no answer of KMIP to ${name}.`));
+      file = own;
     }
-    return { status: begun.has(`${method} ${path}`) ? 202 : 200, body: read(file) };
+    const example = read(file);
+    const answer =
+      call.id === "getStatus"
+        ? { ...(example as Schemas["Status"]), under_way: Object.values(tasks).filter(isUnderWay) }
+        : example;
+    return {
+      status: call.status,
+      body: state === "none" ? least(contract, call.schema ?? {}, answer) : answer,
+      ...(state === "slow" && { after: slowSeconds }),
+    };
   };
 }
 
@@ -141,10 +195,16 @@ async function answer(
   for await (const part of request) parts.push(part as Buffer);
   const text = Buffer.concat(parts).toString("utf8");
   const path = new URL(request.url ?? "/", "http://localhost").pathname;
-  const said =
+  const said: Answer =
     request.headers["x-kmipkit-console"] === "1"
-      ? server(request.method ?? "GET", path, text === "" ? undefined : JSON.parse(text))
-      : problem(403, "not_allowed", "Forbidden", "The header X-KMIPKit-Console is missing.");
+      ? server(
+          request.method ?? "GET",
+          path,
+          text === "" ? undefined : JSON.parse(text),
+          request.headers.referer,
+        )
+      : { status: 403, body: read("problems/not_from_the_console.json") };
+  if (said.after !== undefined) await setTimeout(said.after * 1000);
   response.statusCode = said.status;
   response.setHeader("Cache-Control", "no-store");
   if (said.retryAfter !== undefined) response.setHeader("Retry-After", said.retryAfter);
@@ -159,24 +219,26 @@ async function answer(
   response.end(JSON.stringify(said.body));
 }
 
-export function mock(examples: string): Plugin {
-  const server = mockServer(examples);
-  const middleware = (
-    request: IncomingMessage,
-    response: ServerResponse,
-    next: (error?: unknown) => void,
-  ) => {
-    if (request.url?.startsWith("/api/") === true) answer(server, request, response).catch(next);
-    else next();
+export function mock(): Plugin {
+  const middleware = () => {
+    const server = mockServer();
+    return (
+      request: IncomingMessage,
+      response: ServerResponse,
+      next: (error?: unknown) => void,
+    ) => {
+      if (request.url?.startsWith("/api/") === true) answer(server, request, response).catch(next);
+      else next();
+    };
   };
   return {
     name: "mock-of-the-server",
     apply: (_, { command, isPreview }) => command === "serve" || isPreview === true,
     configureServer: ({ middlewares }) => {
-      middlewares.use(middleware);
+      middlewares.use(middleware());
     },
     configurePreviewServer: ({ middlewares }) => {
-      middlewares.use(middleware);
+      middlewares.use(middleware());
     },
   };
 }

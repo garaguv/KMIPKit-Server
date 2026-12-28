@@ -939,3 +939,6 @@ released yet.
   ([`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#a-token-that-does-not-say-what-a-key-was-before)).
   - In such a token a key that is brought is refused now, and a key that another program
     made is not in the list of keys, so it cannot be adopted.
+- What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
+  each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
+  contract and its examples are checked in every change.

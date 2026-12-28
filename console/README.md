@@ -17,9 +17,23 @@ npm ci
 npm run dev        # http://127.0.0.1:5173, with a server that is only examples
 ```
 
-There is no real server behind it. It answers with the examples of the contract (`api/examples/`), and
-remembers in memory whether you signed in. Any user and password get in, and three users do not, so
-that those screens can be seen: `wrong` (401), `slow` (429) and `down` (503).
+There is no real server behind it. It answers every call with its example in the contract (`api/examples/`),
+and remembers in memory whether you signed in, and for 20 seconds what you asked for and takes long. Any user
+and password get in, and three users do not, so that those screens can be seen: `wrong` (401), `slow` (429)
+and `down` (503).
+
+**A screen has four states, and each is seen by writing it in its address.** The page knows nothing of it: the
+browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
+when you go to another screen.
+
+| Address                               | What is seen                                                                                                                            |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/objects`                            | The data                                                                                                                                |
+| `/objects?mock=none`                  | There is none: lists with nothing, and what nobody has asked for yet                                                                    |
+| `/objects?mock=slow`                  | It is coming, for 5 seconds                                                                                                             |
+| `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
+| `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
+| `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
 
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
@@ -31,21 +45,21 @@ how to find what exists before something is written twice. It is only in the dev
 | `npm run preview`   | Gives `dist/` with the examples, **under the same security policy as the server**. What works with `dev` and not here breaks a rule of that policy |
 | `npm run check`     | Everything the CI checks, the build too                                                                                                            |
 | `npm run format`    | Writes the files as prettier wants them                                                                                                            |
-| `npm run api:types` | Writes `src/api/schema.ts` from the contract                                                                                                       |
+| `npm run api:types` | Writes `src/api/schema.ts`, the types and the list of the calls, from the contract                                                                 |
 
 ## The folders, and what each may do
 
 `npm run lint` fails on any breach. A comment does not turn a rule off: an exception is written in
 [`eslint.folders.js`](eslint.folders.js), where it is seen.
 
-| Folder                 | What is in it                                                 | What it may import                                                       | What only it may do                                              |
-| ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `src/ui/`              | The components                                                | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
-| `src/api/`             | A function and a hook for each call of the server             | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
-| `src/features/<name>/` | The screens, a folder for each                                | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
-| `src/app/`             | The shell, the routes, the gate of the session                | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
-| `src/i18n/`            | The languages: how a text is found, and how a failure is said | itself, `#lib`, react                                                    |                                                                  |
-| `src/lib/`             | Small helpers: how a number or a date is written, a path      | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
+| Folder                 | What is in it                                                               | What it may import                                                       | What only it may do                                              |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/ui/`              | The components                                                              | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
+| `src/api/`             | A function and a hook for each call of the server                           | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
+| `src/features/<name>/` | The screens, a folder for each                                              | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
+| `src/app/`             | The shell, the routes, the gate of the session                              | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
+| `src/i18n/`            | The languages: how a text is found, and how a failure is said               | itself, `#lib`, react                                                    |                                                                  |
+| `src/lib/`             | Small helpers: how a number or a date is written, a path, a message of KMIP | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
 
 So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
 component or of another screen. What it lacks is added to `src/ui/`, for every screen.
@@ -159,20 +173,7 @@ Look in the gallery first. A variant more in a component that exists is better t
 
 ## Add a screen
 
-1. Its calls, in `src/api/`: a hook for each, and its line in [`index.ts`](src/api/index.ts).
-
-   ```ts
-   export const useNodes = () => useAnswer<Nodes>("/api/v1/nodes");
-   ```
-
-   It is named after the `operationId` of the contract. Those that read lose their verb (`listNodes` is
-   `useNodes`, `getStatus` is `useStatus`), and the others keep it (`runComparison` is `useRunComparison`).
-
-   `useAnswer` asks once, when the screen opens, and again only with `RefreshButton`. **It has no timer, and
-   that is on purpose**: almost every call leaves a line in the audit trail and prolongs the session. The
-   three that do neither are asked with `useWatched`, whose list is in
-   [`queries.ts`](src/api/queries.ts). What asks the server to do something is `useAction`, which is never
-   tried again by itself.
+1. What it asks the server, which is a hook of `#api`: [below](#ask-the-server).
 
 2. The screen, in `src/features/<name>/`, with its three files of texts:
 
@@ -220,8 +221,13 @@ Look in the gallery first. A variant more in a component that exists is better t
    made. Its name in the navigation is a text of
    `src/app/`. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
    screen, and has its `Breadcrumbs` over its `PageHeader`.
-4. Its test, with `render` and `serve` of `#test`: `serve` says what the server answers to each call, and
-   fails if something else is asked.
+4. Its test, with `render`, `serve` and `example` of `#test`: `serve` says what the server answers to each call,
+   and fails if something else is asked; `example` is what the contract gives as the answer of one.
+
+   ```tsx
+   serve({ "GET /api/v1/nodes": { json: { ...example("listNodes"), items: [] } } });
+   render(<NodesScreen />);
+   ```
 
 Besides:
 
@@ -242,18 +248,141 @@ Besides:
 - The name of the product is what the server says (`useSession().product.name`), never one written here.
 - Nothing is kept in the browser but the theme and the language.
 
+## Ask the server
+
+There is a hook in `#api` for each call of the contract, and **a screen needs nothing else**: no `fetch`, no type
+of its own, no timer. It is named after the `operationId` in [`api/openapi.yaml`](api/openapi.yaml), which says what
+the call does. `get` and `list` are left out (`listNodes` is `useNodes`, `getStatus` is `useStatus`), and the rest is
+whole (`runComparison` is `useRunComparison`, `describeKmip` is `useDescribeKmip`). What the contract calls each
+thing is `Schemas["Client"]`.
+
+**To look.** It asks once, when the screen opens, and again only with `RefreshButton`. It has no timer, and that is
+on purpose: almost every call leaves a line in the audit trail and prolongs the session. The status, the metrics
+and the session do neither, and are the only ones that are asked for by themselves.
+
+```tsx
+const { id } = useParams();
+const object = useObject(id);
+
+<DataView answer={object} what={t.object} empty="never">
+  {({ owner, names }) => …}
+</DataView>;
+```
+
+**A list with pages**: the objects, the audit trail, the journal, and the users and the tickets of a client. `items`
+has those of all the pages that came, and `foot` is what `ListFoot` draws under them: how many are shown, whether there
+are more, how to ask for them, and why they did not come. What each page says besides is in `pages`, such as how many
+objects there are: `found={pages[0]?.found}`. `whole` is that there is no other: a page may have nothing, and more behind
+it.
+
+```tsx
+const lines = useAuditLines({ client, operation });
+
+<DataView
+  answer={lines}
+  what={t.lines}
+  skeleton="table"
+  empty={{
+    when: ({ items, whole }) => whole && items.length === 0,
+    title: t.none.title,
+    description: t.none.description,
+  }}
+>
+  {({ items }) => (
+    <>
+      <Table … rows={items} />
+      <ListFoot {...lines.foot} />
+    </>
+  )}
+</DataView>;
+```
+
+"Refresh" begins again by the first page, and so does who comes back to the screen. A filter that is `undefined` or
+an empty text is not sent.
+
+**To change something.** `mutateAsync` gives a promise, which is what `Form` and `ConfirmDialog` wait for: while it is
+pending the button is busy, and if it fails they say why. It is never tried again by itself, and it says itself what it
+makes old (`hooks.ts`): that is asked for again if it is on the screen, and if not when somebody goes there. A call
+with nothing to say is given `{}`.
+
+```tsx
+const accept = useAcceptRestored();
+
+<ConfirmDialog
+  …
+  onConfirm={async () => {
+    const { half_done } = await accept.mutateAsync({});
+    toast({ tone: "success", title: t.accepted(half_done.length) });
+  }}
+/>;
+```
+
+What is wrong with each value that was sent is in the error: `error.problem?.errors`, with the `path` and the `why` of
+each.
+
+**What takes long**: the check of the audit chain, a comparison and an adoption. The change begins it, and the look has
+`underWay`, which is `true` until the status says that it ended. Then the look asks for how it went, once, by itself.
+
+```tsx
+const run = useComparisonRun();
+const begin = useRunComparison();
+
+<Button
+  label={t.compare}
+  busy={run.underWay}
+  onPress={() => {
+    begin.mutate({});
+  }}
+/>;
+```
+
+`useUnderWay("adoption")` says it of any of the three with no other question.
+
+**KMIP.** `useSendKmip` gives a function that does an operation, by the name and the fields of the standard and with
+plain values. `useKmip` says which ones may be asked for, and is asked only if `useMay("kmip")`.
+
+```tsx
+const send = useSendKmip();
+
+const { values } = await send("Create", {
+  ObjectType: "SymmetricKey",
+  Attributes: {
+    CryptographicAlgorithm: "AES",
+    CryptographicLength: 256,
+    CryptographicUsageMask: ["Encrypt", "Decrypt"],
+    Name: [name],
+  },
+});
+navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
+```
+
+- **If KMIP refuses it, the promise fails** with a `KmipError`, whose `code` is the _Result Reason_. So a form or a
+  dialog says it as any other failure.
+- The order of the fields, and the type of each, are in the description that the server gives of KMIP
+  (`useDescribeKmip`), from which the general form is drawn too. How each kind of value is written is in
+  [`src/lib/kmip.ts`](src/lib/kmip.ts): a mask is a list of names, bytes are hexadecimal, a date is a `Date`, and what may
+  be several times is a list. A value that is not of the usual type says its own:
+  `{ type: "NameReference", value: "payroll" }`.
+- It is in KMIP 3.0 unless a third argument says another version.
+- In a test, `exampleKmip("Encrypt")` and `refusedKmip()` of `#test` are what the server answers.
+- Of `#lib/kmip` too: `kmipAttributes(description, object.attributes)` reads the attributes that `useObject` gives, and
+  `kmipText` writes any value in a line.
+- **What comes back may be a secret.** No cache has it: do not put it in one. `payload` is the answer as it came, for
+  `JsonTree` to show it whole, with `secrets={kmipSecrets(description)}`: what is in those tags is not drawn.
+
 ## What is checked
 
-| Check                       | What it refuses                                                                                                                                |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them; a text that a language lacks                           |
-| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; a text that is not in the catalogue; HTML made from a text, `eval` |
-| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one                                    |
-| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                                           |
-| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                               |
-| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                        |
-| `test`                      | Among others, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme               |
-| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                            |
+| Check                       | What it refuses                                                                                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them; a text that a language lacks                                                  |
+| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; a text that is not in the catalogue; HTML made from a text, `eval`                        |
+| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one                                                           |
+| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                                                                  |
+| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                                                      |
+| `check:contract`            | A contract that is not valid, and an example that does not fit it: [how](api/README.md#how-it-is-checked)                                                             |
+| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                                               |
+| `test`                      | Among others, a call of the contract with no hook, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme |
+| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                                                   |
 
 **What no check sees**, and somebody has to look at in a browser: how it looks, in both themes and down to
 360 px wide; what a `<dialog>` and a popover do with the focus and where a popover is, because the tests stand for them; and a real screen reader.
