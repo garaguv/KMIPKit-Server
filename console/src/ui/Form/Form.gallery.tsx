@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import type { Sentence } from "#lib/sentence";
+
 import { Button } from "../Button/Button";
 import type { GalleryEntry } from "../gallery";
 import { TextInput } from "../TextInput/TextInput";
@@ -28,12 +30,38 @@ function Sample({ failure }: { failure?: string }) {
   );
 }
 
+/** As a call that fails says it. */
+const refused = Object.assign(new Error("the configuration is not valid"), {
+  problem: {
+    errors: [
+      { path: "clients[1].name", why: "is missing" as Sentence },
+      { path: null, why: "there is no client that may do this" as Sentence },
+    ],
+  },
+});
+
+function Refused() {
+  const [name, setName] = useState("");
+  return (
+    <Form
+      submitLabel="Save"
+      warnings={[
+        { path: "clients[1].name", why: "is the name of a client that was removed" as Sentence },
+      ]}
+      onSubmit={() => Promise.reject(refused)}
+    >
+      <TextInput label="Name" path="clients[1].name" value={name} onChange={setName} />
+    </Form>
+  );
+}
+
 export const gallery: GalleryEntry = {
   component: "Form",
   about:
-    "Controls that are sent together, with its button or with Enter. The button is busy while it is being sent, and what the server says when it refuses is under the form.",
+    "Controls that are sent together, with its button or with Enter. The button is busy while it is being sent, and what the server says when it refuses is under the form. What it says of one place is at the control that has that `path`, and at the top. With `changed`, it is asked before going to another page.",
   samples: [
     { title: "It takes a second and a half", show: () => <Sample /> },
     { title: "It fails", show: () => <Sample failure="There is a client with that name." /> },
+    { title: "It fails, and the server says where", show: () => <Refused /> },
   ],
 };

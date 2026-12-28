@@ -55,6 +55,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "balancer"
+path = "fuzz_targets/balancer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "https"
 path = "fuzz_targets/https.rs"
 test = false

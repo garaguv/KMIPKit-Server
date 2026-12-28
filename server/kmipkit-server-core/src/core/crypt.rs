@@ -528,8 +528,12 @@ fn may_protect(call: &Call<'_>, object: &Object, kept: &[Given]) -> Result<Usage
         CryptographicUsageMask::FPE_ENCRYPT,
         CryptographicUsageMask::UNRESTRICTED,
     ];
-    let mask = first!(kept, CryptographicUsageMask);
-    if !mask.is_some_and(|mask| PROTECTS.iter().any(|one| mask.contains(*one))) {
+    let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
+    // Of a pair that agrees on a secret, the public key encapsulates it, which
+    // protects; the private one only gets it back.
+    let encapsulates = object.object_type.known() == Some(ObjectType::PublicKey)
+        && mask.contains(CryptographicUsageMask::KEY_AGREEMENT);
+    if !encapsulates && !PROTECTS.iter().any(|one| mask.contains(*one)) {
         let why = "the object is not one that applies cryptographic protection";
         return Err(refusal(ResultReason::InvalidObjectType, why));
     }

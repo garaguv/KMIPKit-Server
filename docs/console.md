@@ -121,6 +121,9 @@ From an empty checkout:
 - One user has 4 at once, and all of them 64. One more ends the one that was used the longest ago.
 - **With [several nodes](nodes.md) it is of one of them.** Open the console of each by its own address: behind a balancer
   the other nodes would ask for the password again.
+- **From a machine that is named as a balancer** ([`listen.proxy_protocol_from`](configuration.md#listenproxy_protocol_from-behind-a-balancer))
+  a connection has to say who it is of, as at the doors of KMIP. So a browser on that machine, or a tunnel that ends in it, is
+  closed, and the log says that it is a balancer with no header.
 - **With PostgreSQL down nobody signs in or out**, because it cannot be written in the audit trail, and the answer says why.
   Who was in stays.
 
@@ -167,4 +170,4 @@ Tried by hand, on 2026-12-28: a lab with the page of `console/` built in, opened
 it was built, and the sign-in and the sign-out are those of this page.
 
 **Not tried**: a browser. What this page says of browsers is what they document. Nor a balancer in front of it, which has to pass the
-TLS on as it comes.
+TLS on as it comes: a test sends the header that one would.

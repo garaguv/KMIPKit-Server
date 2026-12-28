@@ -83,6 +83,7 @@ impl Server {
                 accept_other_forms: true,
             }),
             minimum_tls: TlsVersion::Tls12,
+            balancers: Vec::new(),
             tls13_suites: Vec::new(),
             limits: Limits::default(),
         };

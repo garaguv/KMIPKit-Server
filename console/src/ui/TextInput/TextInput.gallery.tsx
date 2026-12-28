@@ -16,13 +16,20 @@ function Samples() {
         value={value}
         onChange={setValue}
       />
-      <TextInput label="Search" type="search" value={value} onChange={setValue} />
       <TextInput label="Password" type="password" required value={value} onChange={setValue} />
+      <TextInput label="Address" kind="address" value="127.0.0.1" onChange={setValue} />
       <TextInput
-        label="Address"
-        error="It has no port."
-        code
-        value="127.0.0.1"
+        label="Path in the disk"
+        kind="whole-path"
+        known={[{ value: "stdout", label: "The output of the server" }]}
+        value="/run/server/status.sock"
+        onChange={setValue}
+      />
+      <TextInput
+        label="With a pattern and a measure"
+        pattern="[a-z_]+"
+        maxBytes={63}
+        value="Public"
         onChange={setValue}
       />
       <TextInput label="Not now" disabled value={value} onChange={setValue} />
@@ -32,6 +39,7 @@ function Samples() {
 
 export const gallery: GalleryEntry = {
   component: "TextInput",
-  about: "A line of text. What has a few known values is a Select.",
+  about:
+    "A line of text. With a `kind`, a `pattern` or a measure it says what is wrong as it is written. What has a few known values is a Select, and what is looked for is a SearchInput.",
   samples: [{ title: "Its kinds and its states", show: () => <Samples /> }],
 };

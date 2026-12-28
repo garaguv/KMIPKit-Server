@@ -137,7 +137,8 @@ typedef struct kmipkit_bytes {
 enum {
     /* The bytes of the key. */
     KMIPKIT_CLASS_SYMMETRIC = 1,
-    /* PKCS#8 in DER, version 0 and with no attributes. */
+    /* PKCS#8 in DER, version 0 and with no attributes. Of ML-KEM, with the
+     * seed, the expanded key or both (RFC 9935, section 6). */
     KMIPKIT_CLASS_PRIVATE = 2,
     /* The bytes of a KMIP Secret Data. */
     KMIPKIT_CLASS_SECRET_DATA = 3,
@@ -537,8 +538,12 @@ typedef struct kmipkit_sign {
     /* KMIPKIT_STEP_ */
     uint32_t step;
     kmipkit_bytes stream;
+    /* One that would change the signature and that you do not apply, such as
+     * `context_string`, is KMIPKIT_UNSUPPORTED_PARAMETERS. */
     const kmipkit_parameters *parameters;
-    /* The data to hash and sign; or its digest, if `is_digest`. */
+    /* The data to hash and sign; or its digest, if `is_digest`. If
+     * `external_mu` is true in the parameters, the digest is the 64 bytes of
+     * the mu of ML-DSA. */
     kmipkit_bytes data;
     bool is_digest;
     /* In `verify`, with every piece: a SubjectPublicKeyInfo in DER. */

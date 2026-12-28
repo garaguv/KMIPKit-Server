@@ -1,0 +1,10 @@
+/* In as many columns as fit, read from the top to the bottom. */
+.options {
+  column-gap: var(--space-large);
+  columns: var(--size-nav);
+}
+
+.options > * {
+  break-inside: avoid;
+  padding-block-end: var(--space-small);
+}

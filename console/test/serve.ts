@@ -10,6 +10,7 @@ export type Said =
       status: number;
       code?: string;
       detail?: string;
+      errors?: { path: string | null; why: string }[];
       retryAfter?: number;
       product?: { name: string };
     };
@@ -23,11 +24,14 @@ export interface Asked {
 
 /**
  * Stands for the server: `{ "GET /api/v1/nodes": { json: [] } }`. An answer may be a function, to say
- * another thing each time. What nobody foresaw fails the test. Gives the list of what was asked.
+ * another thing each time, and may give a promise, to say it later. What nobody foresaw fails the test. Gives
+ * the list of what was asked.
  */
-export function serve(answers: Record<string, Said | ((asked: Asked) => Said)>): Asked[] {
+export function serve(
+  answers: Record<string, Said | ((asked: Asked) => Said | Promise<Said>)>,
+): Asked[] {
   const all: Asked[] = [];
-  vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const asked: Asked = {
       method: init.method ?? "GET",
       path,
@@ -40,21 +44,19 @@ export function serve(answers: Record<string, Said | ((asked: Asked) => Said)>):
       unforeseen.push(`${asked.method} ${path}`);
       throw new Error("The test does not say what this call answers.");
     }
-    const said = typeof answer === "function" ? answer(asked) : answer;
+    const said = typeof answer === "function" ? await answer(asked) : answer;
     if ("json" in said) {
-      return Promise.resolve(Response.json(said.json));
+      return Response.json(said.json);
     }
     const { status, retryAfter, ...problem } = said;
-    if (status === 204) return Promise.resolve(new Response(null, { status }));
-    return Promise.resolve(
-      new Response(JSON.stringify({ type: "about:blank", status, ...problem }), {
-        status,
-        headers: {
-          "Content-Type": "application/problem+json",
-          ...(retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) }),
-        },
-      }),
-    );
+    if (status === 204) return new Response(null, { status });
+    return new Response(JSON.stringify({ type: "about:blank", status, ...problem }), {
+      status,
+      headers: {
+        "Content-Type": "application/problem+json",
+        ...(retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) }),
+      },
+    });
   });
   return all;
 }

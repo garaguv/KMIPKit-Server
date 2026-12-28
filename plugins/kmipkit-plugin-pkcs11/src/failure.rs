@@ -1,5 +1,7 @@
 //! What an error of the PKCS#11 library is in the contract.
 
+use std::cell::Cell;
+
 use cryptoki::context::Function;
 use cryptoki::error::{Error, RvError};
 use kmipkit_plugin::{BackendError, ErrorKind};
@@ -25,15 +27,24 @@ fn begins(function: Function) -> bool {
     )
 }
 
+thread_local! {
+    /// Why the call of this thread wants the library started again, once it
+    /// has left it (`token::Turn`). It is here because every code of the
+    /// library comes through here, whatever the call was doing.
+    pub(crate) static START_AGAIN: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
 /// `CKR_AEAD_DECRYPT_FAILED` of PKCS#11 3.0, which the crate has no name for.
 const AEAD_DECRYPT_FAILED: u64 = 0x42;
 
 /// The table.
 ///
-/// `changes`: the function that failed changes the token. PKCS#11 does not
-/// say whether a function that failed half way did something, so in one of
-/// those a failure of the device, or a session that was closed meanwhile, is
-/// an outcome nobody knows.
+/// `changes`: the function that failed changes the token. Every kind but
+/// `OutcomeUnknown` promises that it changed nothing, and nobody looks for a
+/// key then. So in one of those, a code keeps that promise only if it says no
+/// to what was asked. One that says that the device failed, or that the
+/// library, the token or the session is not there, is an outcome nobody knows
+/// (decision 0091).
 fn failure(failed: &Error, changes: bool) -> BackendError {
     use RvError as R;
     if matches!(failed, Error::NullFunctionPointer) {
@@ -48,6 +59,9 @@ fn failure(failed: &Error, changes: bool) -> BackendError {
         };
         return error(kind, failed.to_string());
     };
+    if matches!(reason, R::CryptokiNotInitialized) {
+        START_AGAIN.set(Some("it says that it is not initialized"));
+    }
     let kind = match reason {
         R::DeviceMemory => ErrorKind::NoSpace,
         R::ActionProhibited
@@ -76,13 +90,8 @@ fn failure(failed: &Error, changes: bool) -> BackendError {
         | R::AttributeValueInvalid
         | R::ArgumentsBad => ErrorKind::BadParameters,
         R::EncryptedDataInvalid | R::EncryptedDataLenRange => ErrorKind::CryptoFailure,
-        // The function did nothing. PKCS#11 2.40 gives the handle that is
-        // not valid (5.1.2) and the token that is not present (5.1.3) for
-        // "the time that the function was invoked", and the others (5.1.6)
-        // for what it could not begin.
-        //
-        // CKR_SESSION_CLOSED and CKR_DEVICE_REMOVED are not here: they are
-        // for what happened "during the execution of the function" (5.1.2).
+        // The function did nothing: it had no key to do it with, nobody was
+        // logged in, or it is the one that opens a session.
         //
         // The handle of a key is looked for in every call, just before it
         // is used. One that is not good a moment later says that the key
@@ -90,21 +99,25 @@ fn failure(failed: &Error, changes: bool) -> BackendError {
         // "any of the application's handles to private objects" (5.6.8,
         // C_Logout). The token does not say which, so it is not "the key is
         // gone": the next call looks for it again, and that says it.
-        R::ObjectHandleInvalid
-        | R::KeyHandleInvalid
-        | R::UserNotLoggedIn
+        R::ObjectHandleInvalid | R::KeyHandleInvalid | R::UserNotLoggedIn | R::SessionCount => {
+            ErrorKind::Unavailable
+        }
+        R::OperationActive | R::RandomNoRng => ErrorKind::Internal,
+        // Any other, one of a vendor among them. Also those that PKCS#11 has
+        // for "the time that the function was invoked": a library "may not be
+        // able to make a distinction between a token being removed before a
+        // function invocation and a token being removed during" it (2.40,
+        // section 5.1.8).
+        _ if changes => ErrorKind::OutcomeUnknown,
+        R::CryptokiNotInitialized
         | R::SessionHandleInvalid
-        | R::SessionCount
+        | R::SessionClosed
         | R::TokenNotPresent
         | R::TokenNotRecognized
         | R::SlotIdInvalid
-        | R::CryptokiNotInitialized => ErrorKind::Unavailable,
-        R::OperationActive | R::RandomNoRng => ErrorKind::Internal,
-        // Any other, one of a vendor among them.
-        _ if changes => ErrorKind::OutcomeUnknown,
-        R::DeviceError | R::DeviceRemoved | R::SessionClosed | R::HostMemory => {
-            ErrorKind::Unavailable
-        }
+        | R::DeviceError
+        | R::DeviceRemoved
+        | R::HostMemory => ErrorKind::Unavailable,
         _ => ErrorKind::Internal,
     };
     // The names of PKCS#11, not the paragraph the crate has for each.
@@ -213,12 +226,7 @@ mod tests {
             (R::ObjectHandleInvalid, K::Unavailable),
             (R::KeyHandleInvalid, K::Unavailable),
             (R::UserNotLoggedIn, K::Unavailable),
-            (R::SessionHandleInvalid, K::Unavailable),
             (R::SessionCount, K::Unavailable),
-            (R::TokenNotPresent, K::Unavailable),
-            (R::TokenNotRecognized, K::Unavailable),
-            (R::SlotIdInvalid, K::Unavailable),
-            (R::CryptokiNotInitialized, K::Unavailable),
         ] {
             assert_eq!(read(refused(reason)).kind, kind, "{reason:?}");
             assert_eq!(change(refused(reason)).kind, kind, "{reason:?}");
@@ -229,19 +237,33 @@ mod tests {
     fn a_failure_during_a_change_is_an_outcome_nobody_knows() {
         use RvError as R;
         for reason in [
-            R::DeviceError,
-            R::DeviceRemoved,
-            R::SessionClosed,
             R::GeneralError,
             R::FunctionFailed,
             R::FunctionCanceled,
-            R::HostMemory,
             R::VendorDefined(0x8000_0001),
         ] {
             let changing = change(refused(reason));
             assert_eq!(changing.kind, ErrorKind::OutcomeUnknown, "{reason:?}");
             let reading = read(refused(reason));
-            assert_ne!(reading.kind, ErrorKind::OutcomeUnknown, "{reason:?}");
+            assert_eq!(reading.kind, ErrorKind::Internal, "{reason:?}");
+        }
+        // The library, the token or the session is not there: a library may
+        // not know whether it went before the function or during it.
+        for reason in [
+            R::DeviceError,
+            R::DeviceRemoved,
+            R::HostMemory,
+            R::SessionClosed,
+            R::SessionHandleInvalid,
+            R::TokenNotPresent,
+            R::TokenNotRecognized,
+            R::SlotIdInvalid,
+            R::CryptokiNotInitialized,
+        ] {
+            let changing = change(refused(reason));
+            assert_eq!(changing.kind, ErrorKind::OutcomeUnknown, "{reason:?}");
+            let reading = read(refused(reason));
+            assert_eq!(reading.kind, ErrorKind::Unavailable, "{reason:?}");
         }
         assert_eq!(change(Error::InvalidValue).kind, ErrorKind::OutcomeUnknown);
         // A function that is not there did nothing.
@@ -250,6 +272,21 @@ mod tests {
         let closed = read(refused(R::SessionClosed));
         assert_eq!(closed.kind, ErrorKind::Unavailable);
         assert_eq!(closed.detail, "C_GenerateKey answered CKR SessionClosed");
+    }
+
+    /// The one code that says that `C_Initialize` is missing, whatever the
+    /// call was doing.
+    #[test]
+    fn only_a_library_that_is_not_initialized_is_started_again_at_once() {
+        use RvError as R;
+        for as_ in [read, change, crypting, decrypting_rsa] {
+            as_(refused(R::CryptokiNotInitialized));
+            assert!(START_AGAIN.take().is_some());
+            for other in [R::GeneralError, R::DeviceRemoved, R::TokenNotPresent] {
+                as_(refused(other));
+                assert_eq!(START_AGAIN.take(), None, "{other:?}");
+            }
+        }
     }
 
     #[test]

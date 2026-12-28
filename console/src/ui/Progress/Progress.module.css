@@ -1,0 +1,52 @@
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-tiny);
+  max-inline-size: var(--size-dialog);
+}
+
+.head {
+  display: flex;
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-large);
+  justify-content: space-between;
+}
+
+.bar {
+  appearance: none;
+  background: var(--color-sunken);
+  block-size: var(--space-small);
+  border: 0;
+  border-radius: var(--radius-round);
+  inline-size: 100%;
+  overflow: hidden;
+}
+
+/* The two names of the same: a rule with both would be left out whole by each browser. */
+.bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.bar::-webkit-progress-value {
+  background: var(--color-accent);
+}
+
+.bar::-moz-progress-bar {
+  background: var(--color-accent);
+}
+
+/* Nobody knows how far it is: the whole bar comes and goes. */
+.bar:indeterminate {
+  animation: pulse var(--time-pulse) ease-in-out infinite;
+  background: var(--color-accent);
+}
+
+.bar:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}

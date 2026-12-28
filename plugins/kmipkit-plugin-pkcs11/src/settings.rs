@@ -50,6 +50,10 @@ pub struct Settings {
     /// (`C_SetAttributeValue`). If not, the server alone keeps the change.
     /// Default: yes.
     pub change_uses: bool,
+    /// Whether a key the token has just made is taken though the token does not
+    /// have `CKA_ALWAYS_SENSITIVE` or `CKA_NEVER_EXTRACTABLE`, so that nobody
+    /// can see that it never could leave. Default: no.
+    pub accept_unknown_key_history: bool,
     /// How many calls the plugin takes at the same time, each with a
     /// session of the token. Default: 8.
     pub sessions: u32,
@@ -61,6 +65,14 @@ pub struct Settings {
     /// How long a long data in pieces waits for its next piece before the
     /// plugin forgets it. Default: 60 seconds.
     pub stream_idle: Duration,
+    /// How long the token may be lost, with no call that finds it, before the
+    /// library is started again. One that says itself that it is not
+    /// initialized does not wait. Default: 30 seconds.
+    pub restart_after: Duration,
+    /// How long one start of the library may take, that of `open` too, and how
+    /// long it may take to end. **After that the process ends**, for whoever
+    /// started it to start another. Default: 60 seconds.
+    pub restart_limit: Duration,
 }
 
 /// What says that a token is the one a key was made in.
@@ -85,7 +97,7 @@ pub enum Pin {
     Credential(String),
 }
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 16] = [
     "library",
     "token",
     "serial",
@@ -95,10 +107,13 @@ const NAMES: [&str; 13] = [
     "import",
     "other_keys",
     "change_uses",
+    "accept_unknown_key_history",
     "sessions",
     "max_message_bytes",
     "max_streams",
     "stream_idle_seconds",
+    "restart_after_seconds",
+    "restart_limit_seconds",
 ];
 
 pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
@@ -153,6 +168,9 @@ impl Settings {
                 .filter(|number| (1..=most).contains(number))
                 .ok_or_else(|| wrong(format!("{name:?} is not a number from 1 to {most}"))),
         };
+        let seconds = |name: &str, default: u32, most: u32| {
+            number(name, default, most).map(|seconds| Duration::from_secs(seconds.into()))
+        };
         let pin = match (text("pin_file")?, text("pin_credential")?) {
             (Some(file), None) => Pin::File(path("pin_file", file)?),
             (None, Some(name)) => {
@@ -196,12 +214,15 @@ impl Settings {
             import: choice("import", false)?,
             other_keys: choice("other_keys", true)?,
             change_uses: choice("change_uses", true)?,
+            accept_unknown_key_history: choice("accept_unknown_key_history", false)?,
             sessions: number("sessions", 8, 512)?,
             // C_Encrypt and the others count in a CK_ULONG, and a call that
             // is in the library cannot be cut: more than this is long data.
             max_message_bytes: number("max_message_bytes", 1 << 20, 64 << 20)?,
             max_streams: number("max_streams", 16, 512)?,
-            stream_idle: Duration::from_secs(number("stream_idle_seconds", 60, 86_400)?.into()),
+            stream_idle: seconds("stream_idle_seconds", 60, 86_400)?,
+            restart_after: seconds("restart_after_seconds", 30, 3600)?,
+            restart_limit: seconds("restart_limit_seconds", 60, 3600)?,
         })
     }
 }
@@ -261,23 +282,30 @@ mod tests {
         assert_eq!(settings.pin, Pin::File("/pin".into()));
         assert!(!settings.import, "a key is not imported unless it is said");
         assert!(settings.other_keys && settings.change_uses);
+        assert!(!settings.accept_unknown_key_history);
         assert_eq!(settings.known_by, KnownBy::Serial);
         assert_eq!((settings.sessions, settings.max_streams), (8, 16));
+        let restart = (settings.restart_after, settings.restart_limit);
+        assert_eq!(restart, (Duration::from_secs(30), Duration::from_secs(60)));
 
         let all = Settings::from_json(
             r#"{"library": "/p11.so", "token": "t", "serial": "0042", "pin_credential": "pin",
-                "import": true, "other_keys": false, "change_uses": false, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
-                "stream_idle_seconds": 5}"#,
+                "import": true, "other_keys": false, "change_uses": false,
+                "accept_unknown_key_history": true, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
+                "stream_idle_seconds": 5, "restart_after_seconds": 6, "restart_limit_seconds": 7}"#,
         )
         .unwrap();
         assert_eq!(all.pin, Pin::Credential("pin".to_owned()));
         assert_eq!(all.serial.as_deref(), Some("0042"));
         assert!(all.import && !all.other_keys && !all.change_uses);
+        assert!(all.accept_unknown_key_history);
         assert_eq!(
             (all.sessions, all.max_message_bytes, all.max_streams),
             (2, 4096, 3)
         );
         assert_eq!(all.stream_idle, Duration::from_secs(5));
+        assert_eq!(all.restart_after, Duration::from_secs(6));
+        assert_eq!(all.restart_limit, Duration::from_secs(7));
     }
 
     #[test]
@@ -300,11 +328,14 @@ mod tests {
             with(r#""known_by": "slot""#),
             with(r#""known_by": "label", "serial": "0042""#),
             with(r#""import": "hunter2""#),
+            with(r#""accept_unknown_key_history": "hunter2""#),
             with(r#""sessions": 0"#),
             with(r#""sessions": 513"#),
             with(r#""max_message_bytes": 67108865"#),
             with(r#""max_streams": -1"#),
             with(r#""stream_idle_seconds": 86401"#),
+            with(r#""restart_after_seconds": 0"#),
+            with(r#""restart_limit_seconds": 3601"#),
         ] {
             let refused = Settings::from_json(&text).expect_err(&text);
             assert_eq!(refused.kind, ErrorKind::BadSettings, "{text}");

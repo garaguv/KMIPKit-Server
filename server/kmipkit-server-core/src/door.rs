@@ -8,7 +8,7 @@
 //! it, in [`clients`]. `docs/configuration.md` has the settings.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -26,6 +26,7 @@ use openssl::x509::{X509, X509Ref};
 
 use crate::counts::Done;
 
+pub mod balancer;
 #[cfg(feature = "lab")]
 pub mod certificates;
 pub mod clients;
@@ -61,6 +62,9 @@ pub struct Settings {
     pub client_ca_file: PathBuf,
     /// The second door, over HTTPS, if there is one.
     pub https: Option<Https>,
+    /// The balancers, of every door: each connection from one begins with
+    /// the header that says who connected to it ([`balancer`]). Empty: none.
+    pub balancers: Vec<balancer::Network>,
     /// The oldest TLS it speaks. TLS 1.2, unless told.
     pub minimum_tls: TlsVersion,
     /// The cipher suites of TLS 1.3, by their names, the preferred first.
@@ -100,9 +104,8 @@ impl Settings {
     /// KMIP. Of TLS 1.2 it names suites this door does not have.
     pub fn basic_suite(&self) -> bool {
         let has = |suite: &str| self.tls13_suites.iter().any(|one| one == suite);
-        let port = |mut all: std::vec::IntoIter<std::net::SocketAddr>| {
-            all.all(|address| address.port() == PORT)
-        };
+        let port =
+            |mut all: std::vec::IntoIter<SocketAddr>| all.all(|address| address.port() == PORT);
         self.minimum_tls == TlsVersion::Tls13
             && has(SUITES[0])
             && has(SUITES[1])
@@ -238,6 +241,8 @@ pub struct Counts {
     pub too_many: AtomicU64,
     /// Its machine had half of them in their handshake.
     pub too_many_handshakes: AtomicU64,
+    /// It came from a balancer, and not with the header it has to have.
+    pub no_header: AtomicU64,
     /// Its client had [`Limits::max_connections_per_client`].
     pub too_many_of_the_client: AtomicU64,
     /// The handshake of TLS failed: no certificate, one of another
@@ -306,6 +311,7 @@ impl Places {
 /// What every connection has of the door.
 struct Shared {
     limits: Limits,
+    balancers: Vec<balancer::Network>,
     /// Who may come in, and the connections that did. Under one lock: when
     /// the clients are others, no connection is let in by the old ones and
     /// missed by the look at those that are open.
@@ -451,6 +457,7 @@ impl Door {
         let shared = Shared {
             places: Places::new(&limits),
             limits,
+            balancers: settings.balancers.clone(),
             inside: Mutex::new(Inside {
                 known: Arc::new(Known {
                     clients,
@@ -472,12 +479,12 @@ impl Door {
     }
 
     /// The address the door listens on: the port, when the settings said 0.
-    pub fn address(&self) -> Result<std::net::SocketAddr, String> {
+    pub fn address(&self) -> Result<SocketAddr, String> {
         self.listener.local_addr().map_err(|e| e.to_string())
     }
 
     /// The address of the door over HTTPS, if there is one.
-    pub fn https_address(&self) -> Result<Option<std::net::SocketAddr>, String> {
+    pub fn https_address(&self) -> Result<Option<SocketAddr>, String> {
         let address = self.https.as_ref().map(Listener::local_addr).transpose();
         address.map_err(|e| e.to_string())
     }
@@ -604,20 +611,17 @@ impl Door {
         // shortcut: several machines together still take every place, until
         // their handshakes time out. With an `Incoming::closer()` in
         // `kmipkit` the oldest handshake could be closed for the new one.
-        if let Some(peer) = incoming.peer_addr() {
-            let from = machine(peer.ip());
-            let most = most.div_ceil(2);
-            let mut handshakes = locked(&places.handshakes);
-            let open = handshakes.entry(from).or_default();
-            if *open >= most {
-                count(&places.counts.too_many_handshakes);
-                log::warn!("{peer}: {most} handshakes of {from} are open: one more was closed");
-                return;
-            }
-            *open += 1;
-            place.handshake = Some(from);
+        let peer = incoming.peer_addr();
+        let is_balancer = |peer: SocketAddr| {
+            let mut balancers = self.shared.balancers.iter();
+            balancers.any(|one| one.has(peer.ip()))
+        };
+        // Of a balancer it is not known yet whose handshake it is.
+        let balancer = peer.filter(|peer| is_balancer(*peer));
+        if balancer.is_none() && !place.handshake_begins(peer) {
+            return;
         }
-        let serve = move || place.serve(incoming);
+        let serve = move || place.serve(incoming, balancer);
         if let Err(error) = std::thread::Builder::new().name("door".into()).spawn(serve) {
             count(&places.counts.system);
             log::warn!("no thread for a connection, which was closed: {error}");
@@ -675,6 +679,50 @@ impl Place {
         self.shared.places_of(&self.by)
     }
 
+    /// Counts the handshake of this machine, unless it has too many.
+    fn handshake_begins(&mut self, peer: Option<SocketAddr>) -> bool {
+        let Some(peer) = peer else {
+            return true;
+        };
+        let from = machine(peer.ip());
+        let places = self.places();
+        let most = places.most.div_ceil(2);
+        let mut handshakes = locked(&places.handshakes);
+        let open = handshakes.entry(from).or_default();
+        if *open >= most {
+            count(&places.counts.too_many_handshakes);
+            log::warn!("{peer}: {most} handshakes of {from} are open: one more was closed");
+            return false;
+        }
+        *open += 1;
+        drop(handshakes);
+        self.handshake = Some(from);
+        true
+    }
+
+    /// Who connected to the balancer, as its header says, or `None` if there
+    /// is nobody to attend.
+    fn behind(&mut self, balancer: SocketAddr, incoming: &Incoming) -> Option<SocketAddr> {
+        let counts = &self.places().counts;
+        let limit = self.shared.limits.handshake_timeout;
+        let address = match balancer::read_within(incoming.stream(), limit) {
+            Ok(balancer::Said::Client(address)) => address,
+            // To see whether the server is there: it goes on as itself.
+            Ok(balancer::Said::Balancer) => balancer,
+            Ok(balancer::Said::Nothing) => {
+                count(&counts.silent);
+                log::debug!("{balancer}: a balancer that said nothing");
+                return None;
+            }
+            Err(why) => {
+                count(&counts.no_header);
+                log::warn!("{balancer}: a balancer, and {why}: closed");
+                return None;
+            }
+        };
+        self.handshake_begins(Some(address)).then_some(address)
+    }
+
     fn handshake_is_over(&mut self) {
         let Some(from) = self.handshake.take() else {
             return;
@@ -690,29 +738,41 @@ impl Place {
     }
 
     /// The life of a connection, on its thread.
-    fn serve(mut self, incoming: Incoming) {
+    fn serve(mut self, incoming: Incoming, balancer: Option<SocketAddr>) {
         let (shared, by) = (Arc::clone(&self.shared), self.by.clone());
         let places = shared.places_of(&by);
         let console = match &by {
             By::Console(console) => Some(console),
             By::Tls | By::Https => None,
         };
-        let address = incoming.peer_addr();
-        let peer = address.map_or_else(|| "an unknown address".to_owned(), |peer| peer.to_string());
+        let mut address = incoming.peer_addr();
+        if let Some(balancer) = balancer {
+            address = self.behind(balancer, &incoming);
+            if address.is_none() {
+                return;
+            }
+        }
+        let mut peer =
+            address.map_or_else(|| "an unknown address".to_owned(), |peer| peer.to_string());
+        if let Some(balancer) = balancer.filter(|balancer| address != Some(*balancer)) {
+            peer = format!("{peer} through {balancer}");
+        }
         // A certificate no authority of the listener signed, or one that
         // has expired, ends here.
         let mut connection = match incoming.handshake() {
             Ok(connection) => connection,
             Err(error) => {
                 // One from this machine that says nothing is a probe of its
-                // health, every few seconds: not worth a line each.
-                let silent = says_nothing(&error);
+                // health, every few seconds: not worth a line each. And so is
+                // one of a balancer itself, however it ends.
+                let of_balancer = balancer.is_some() && balancer == address;
+                let silent = of_balancer || says_nothing(&error);
                 count(match silent {
                     true => &places.counts.silent,
                     false => &places.counts.tls,
                 });
-                let probe =
-                    silent && address.is_some_and(|peer| peer.ip().to_canonical().is_loopback());
+                let here = |peer: SocketAddr| peer.ip().to_canonical().is_loopback();
+                let probe = of_balancer || silent && address.is_some_and(here);
                 let level = if probe {
                     log::Level::Debug
                 } else {

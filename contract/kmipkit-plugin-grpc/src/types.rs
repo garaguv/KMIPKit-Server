@@ -887,14 +887,15 @@ impl Carried for Crypted {
     }
 }
 
-fn write_input(input: ToSign<'_>) -> Option<proto::ToSign> {
+fn write_input(input: ToSign<'_>) -> Result<Option<proto::ToSign>> {
     use proto::to_sign::Input as Said;
     let bytes = |bytes: &[u8]| proto::Secret(bytes.to_vec().into());
     let input = match input {
         ToSign::Data(data) => Said::Data(bytes(data)),
         ToSign::Digest(digest) => Said::Digest(bytes(digest)),
+        _ => return Err(WireError::new("the messages have no such kind of input")),
     };
-    Some(proto::ToSign { input: Some(input) })
+    Ok(Some(proto::ToSign { input: Some(input) }))
 }
 
 fn read_input(message: Option<proto::ToSign>, field: &str) -> Result<OwnedToSign> {
@@ -910,7 +911,7 @@ pub(crate) fn write_sign(sign: &Sign<'_>) -> Result<proto::Sign> {
     Ok(proto::Sign {
         step: Some(sign.step.clone().write()?),
         parameters: Some(sign.parameters.clone().write()?),
-        input: write_input(sign.input),
+        input: write_input(sign.input)?,
     })
 }
 
@@ -928,7 +929,7 @@ pub(crate) fn write_verify(verify: &Verify<'_>) -> Result<proto::Verify> {
         step: Some(verify.step.clone().write()?),
         public_key: Some(verify.public_key.to_vec()),
         parameters: Some(verify.parameters.clone().write()?),
-        input: write_input(verify.input),
+        input: write_input(verify.input)?,
         signature: verify.signature.map(<[u8]>::to_vec),
     })
 }

@@ -1,60 +1,65 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
 
-import { afterAll, expect, test } from "vitest";
+import type { components } from "../src/api/schema.ts";
+import { kmipReply, kmipRequest } from "../src/lib/kmip.ts";
+import { fitter } from "./check-contract.ts";
+import { callsOf, codesOf, readContract } from "./contract.ts";
+import { least, mockServer } from "./mock.ts";
 
-import { mockServer } from "./mock.ts";
+const contract = readContract();
+const calls = callsOf(contract);
+const ofTheSession = new Set(["getSession", "signIn", "signOut"]);
 
-const examples = mkdtempSync(join(tmpdir(), "examples-"));
-afterAll(() => {
-  rmSync(examples, { recursive: true });
+afterEach(() => {
+  vi.useRealTimers();
 });
-mkdirSync(join(examples, "v1/objects/_id"), { recursive: true });
-const write = (name: string) => {
-  writeFileSync(join(examples, name), JSON.stringify({ name }));
-};
-write("v1/objects.GET.json");
-write("v1/objects/_id.GET.json");
-write("v1/objects/_id/links.GET.json");
-write("v1/objects/count.GET.json");
-write("v1/adoption.POST.json");
 
 const signedIn = () => {
-  const server = mockServer(examples);
+  const server = mockServer(contract);
   server("POST", "/api/v1/session", { user: "ana", password: "x" });
   return server;
 };
+type Schemas = components["schemas"];
+/** A message of an operation, with nothing in it but its name. */
+const message = (operation: string) => {
+  const { body } = signedIn()("GET", "/api/v1/kmip/description");
+  return kmipRequest(body as Schemas["KmipDescription"], operation, {});
+};
+const at = (search: string) => `http://127.0.0.1:5173/objects?${search}`;
 
-test("a path is answered with its example, and a name with _ stands for any value", () => {
+test("every call of the contract is answered with what fits it, and so is the least it can say", () => {
+  const misfits = fitter(contract);
+  expect(calls).toHaveLength(36);
+  for (const { id, method, path, status, schema } of calls) {
+    if (ofTheSession.has(id)) continue;
+    for (const state of ["", "mock=none"]) {
+      const body = id === "sendKmip" ? message("Encrypt") : {};
+      const address = `/api/v1${path.replace(/\{\w+\}/, "a%2Fb")}`;
+      const said = signedIn()(method, address, body, at(state));
+      expect(said.status, id).toBe(status);
+      expect(misfits(schema ?? {}, said.body), `${id} ${state}`).toEqual([]);
+    }
+  }
+});
+
+test("what is of no call is not found", () => {
   const server = signedIn();
-  for (const [path, name] of [
-    ["/api/v1/objects", "v1/objects.GET.json"],
-    ["/api/v1/objects/1234", "v1/objects/_id.GET.json"],
-    ["/api/v1/objects/count", "v1/objects/count.GET.json"],
-    ["/api/v1/objects/1234/links", "v1/objects/_id/links.GET.json"],
-  ] as const) {
-    expect(server("GET", path)).toEqual({ status: 200, body: { name } });
-  }
-  expect(server("POST", "/api/v1/adoption").status).toBe(202);
-  for (const path of ["/api/v1/nothing", "/api/v1/objects/1/2/3", "/api/v1/../../package"]) {
+  for (const path of ["/api/v1/nothing", "/api/v1/objects/1/2/3", "/api/v1/../../package"])
     expect(server("GET", path).status, path).toBe(404);
-  }
   expect(server("DELETE", "/api/v1/objects/1234").status).toBe(404);
-  expect(mockServer(join(examples, "none"))("GET", "/api/v1/objects").status).toBe(401);
 });
 
 test("it starts with nobody signed in, and signing out goes back there", () => {
-  const server = mockServer(examples);
+  const server = mockServer(contract);
   expect(server("GET", "/api/v1/session")).toMatchObject({
     status: 401,
-    body: { code: "not_signed_in", product: { name: "Example KMS" } },
+    body: { code: "not_signed_in", product: { name: "KMIPKit-Server" } },
   });
   expect(server("GET", "/api/v1/objects").status).toBe(401);
   expect(server("POST", "/api/v1/session", { user: "ana" })).toMatchObject({
     status: 200,
-    body: { user: { name: "ana" }, may: ["look"] },
+    body: { user: { name: "ana" }, may: ["look", "change", "kmip"] },
   });
   expect(server("GET", "/api/v1/session").status).toBe(200);
   expect(server("DELETE", "/api/v1/session")).toEqual({ status: 204 });
@@ -62,10 +67,70 @@ test("it starts with nobody signed in, and signing out goes back there", () => {
 });
 
 test("three users do not get in, each for a reason", () => {
-  const server = mockServer(examples);
+  const server = mockServer(contract);
   const signIn = (user: string) => server("POST", "/api/v1/session", { user });
   expect(signIn("wrong")).toMatchObject({ status: 401, body: { code: "wrong_user_or_password" } });
   expect(signIn("slow")).toMatchObject({ status: 429, retryAfter: 30 });
   expect(signIn("down")).toMatchObject({ status: 503, body: { code: "catalogue_unavailable" } });
   expect(server("GET", "/api/v1/session").status).toBe(401);
+});
+
+test("the address of the screen says in what state it is seen", () => {
+  const server = signedIn();
+  const objects = (search: string) => server("GET", "/api/v1/objects", undefined, at(search));
+  expect(objects("state=Active&mock=none")).toMatchObject({ status: 200, body: { items: [] } });
+  expect(objects("mock=slow").after).toBeGreaterThan(1);
+  for (const [code, status] of codesOf(contract))
+    expect(objects(`mock=${code}`), code).toMatchObject({ status, body: { code, status } });
+
+  // One call, and the rest as they are; or one apart from the rest.
+  expect(objects("mock=listNodes:busy").status).toBe(200);
+  expect(objects("mock=busy&mock=listObjects:none")).toMatchObject({ body: { items: [] } });
+  // The session is as it was: without it no screen is seen.
+  expect(server("GET", "/api/v1/session", undefined, at("mock=internal")).status).toBe(200);
+  for (const wrong of ["empty", "listObject:none", "listObjects:empty"])
+    expect(objects(`mock=${wrong}`), wrong).toMatchObject({ body: { code: "bad_request" } });
+});
+
+test("KMIP answers each operation with its example, or refuses it, and that is no error of the call", () => {
+  const server = signedIn();
+  const send = (operation: string, search = "") => {
+    const { status, body } = server("POST", "/api/v1/kmip", message(operation), at(search));
+    return { http: status, ...kmipReply(body as Schemas["KmipItem"]) };
+  };
+  expect(send("Create").payload).toHaveLength(2);
+  expect(send("Encrypt").payload?.map(({ tag }) => tag)).toContain("IVCounterNonce");
+  for (const [why, reason] of [
+    ["refused", "PermissionDenied"],
+    ["refused_not_found", "ObjectNotFound"],
+    ["refused_not_allowed", "PermissionDenied"],
+  ] as const)
+    expect(send("Destroy", `mock=sendKmip:${why}`), why).toMatchObject({ http: 200, reason });
+  // What is no refusal is not one because it has a file.
+  for (const wrong of ["mock=sendKmip:refused_x", "mock=sendKmip:Encrypt"])
+    expect(send("Destroy", wrong).http, wrong).toBe(400);
+  expect(server("POST", "/api/v1/kmip", {})).toMatchObject({ status: 400 });
+});
+
+test("what nobody asked for yet says so when there is none", () => {
+  const { schema = {} } = calls.find(({ id }) => id === "getAuditVerification") ?? {};
+  const { body } = signedIn()("GET", "/api/v1/audit/verification");
+  expect(least(contract, schema, body)).toMatchObject({ state: "never", by: null, lines: 0 });
+});
+
+test("what takes long is under way for a while, and then it ended", () => {
+  vi.useFakeTimers();
+  const server = signedIn();
+  const how = () => [
+    (server("GET", "/api/v1/status").body as { under_way: string[] }).under_way,
+    (server("GET", "/api/v1/comparison/run").body as { state: string }).state,
+  ];
+  expect(how()).toEqual([[], "done"]);
+  server("POST", "/api/v1/comparison/run", {});
+  expect(how()).toEqual([["comparison"], "running"]);
+  vi.advanceTimersByTime(60_000);
+  expect(how()).toEqual([[], "done"]);
+  server("POST", "/api/v1/comparison/run", {});
+  server("DELETE", "/api/v1/comparison/run");
+  expect(how()).toEqual([[], "done"]);
 });

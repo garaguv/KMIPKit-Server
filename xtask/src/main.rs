@@ -8,8 +8,11 @@
 //!   a vendor;
 //! - each package states the licence of its folder.
 //!
-//! Both read what Cargo itself says of the workspace (`cargo metadata`), not
-//! the text of the manifests. A third looks at what is taken from KMIPKit
+//! And one keeps what is made for tests out of what runs (docs/decisions/0082):
+//! nothing but a test has the fake plugin, whose ML-KEM nobody has audited.
+//!
+//! The three read what Cargo itself says of the workspace (`cargo metadata`), not
+//! the text of the manifests. A fourth looks at what is taken from KMIPKit
 //! before it is published (docs/decisions/0006).
 
 use std::path::Path;
@@ -28,6 +31,9 @@ struct Package {
     /// The folders of what it depends on by path, whatever the kind of
     /// dependency (normal, build or dev).
     path_dependencies: Vec<String>,
+    /// The names of what it is built with: every dependency but those of its
+    /// tests.
+    built_with: Vec<String>,
 }
 
 fn in_contract(dir: &str) -> bool {
@@ -77,6 +83,24 @@ fn licences_follow_folders(packages: &[Package]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// Rule (c): only tests have the fake plugin. The example of a vendor's server
+/// has it in the place of the vendor's device, and is nobody's server.
+fn the_fake_stays_in_tests(packages: &[Package]) -> Vec<String> {
+    const FAKE: &str = "kmipkit-plugin-fake";
+    let has = |package: &&Package| {
+        package.name != "kmipkit-server-vendor-example"
+            && package.built_with.iter().any(|name| name == FAKE)
+    };
+    let say = |package: &Package| {
+        format!(
+            "{} ({}) depends on {FAKE}, which is for tests: it may be only in its \
+             dev-dependencies",
+            package.name, package.dir
+        )
+    };
+    packages.iter().filter(has).map(say).collect()
 }
 
 /// The packages of the workspace, as `cargo metadata` gives them.
@@ -129,6 +153,12 @@ fn workspace_packages() -> Result<Vec<Package>, String> {
                 .filter_map(|dependency| dependency["path"].as_str())
                 .map(|path| relative(Path::new(path)))
                 .collect(),
+            built_with: dependencies
+                .iter()
+                .filter(|dependency| dependency["kind"] != "dev")
+                .filter_map(|dependency| dependency["name"].as_str())
+                .map(str::to_owned)
+                .collect(),
         });
     }
     Ok(packages)
@@ -176,6 +206,7 @@ fn check() -> Result<(), String> {
     let packages = workspace_packages()?;
     let mut problems = contract_stands_alone(&packages);
     problems.extend(licences_follow_folders(&packages));
+    problems.extend(the_fake_stays_in_tests(&packages));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let read = |name: &str| {
         std::fs::read_to_string(root.join(name)).map_err(|error| format!("{name}: {error}"))
@@ -189,7 +220,7 @@ fn check() -> Result<(), String> {
     if problems.is_empty() {
         println!(
             "check: {} packages, the licence of each is its folder's, contract/ stands \
-             alone and nothing is replaced but by a commit",
+             alone, only tests have the fake plugin and nothing is replaced but by a commit",
             packages.len()
         );
         Ok(())
@@ -234,6 +265,7 @@ mod tests {
             dir: dir.to_owned(),
             license: license.map(str::to_owned),
             path_dependencies: path_dependencies.iter().map(|&d| d.to_owned()).collect(),
+            built_with: Vec::new(),
         }
     }
 
@@ -264,6 +296,20 @@ mod tests {
     fn a_workspace_that_keeps_the_rules_passes() {
         assert!(contract_stands_alone(&good()).is_empty());
         assert!(licences_follow_folders(&good()).is_empty());
+        assert!(the_fake_stays_in_tests(&good()).is_empty());
+    }
+
+    #[test]
+    fn only_the_example_of_a_vendor_is_built_with_the_fake() {
+        for (dir, problems) in [
+            ("server/kmipkit-server", 1),
+            ("contract/kmipkit-plugin-check", 1),
+            ("server/kmipkit-server-vendor-example", 0),
+        ] {
+            let mut package = package(dir, None, &[]);
+            package.built_with.push("kmipkit-plugin-fake".to_owned());
+            assert_eq!(the_fake_stays_in_tests(&[package]).len(), problems, "{dir}");
+        }
     }
 
     #[test]

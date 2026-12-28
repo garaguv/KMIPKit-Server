@@ -17,9 +17,23 @@ npm ci
 npm run dev        # http://127.0.0.1:5173, with a server that is only examples
 ```
 
-There is no real server behind it. It answers with the examples of the contract (`api/examples/`), and
-remembers in memory whether you signed in. Any user and password get in, and three users do not, so
-that those screens can be seen: `wrong` (401), `slow` (429) and `down` (503).
+There is no real server behind it. It answers every call with its example in the contract (`api/examples/`),
+and remembers in memory whether you signed in, and for 20 seconds what you asked for and takes long. Any user
+and password get in, and three users do not, so that those screens can be seen: `wrong` (401), `slow` (429)
+and `down` (503).
+
+**A screen has four states, and each is seen by writing it in its address.** The page knows nothing of it: the
+browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
+when you go to another screen.
+
+| Address                               | What is seen                                                                                                                            |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/objects`                            | The data                                                                                                                                |
+| `/objects?mock=none`                  | There is none: lists with nothing, and what nobody has asked for yet                                                                    |
+| `/objects?mock=slow`                  | It is coming, for 5 seconds                                                                                                             |
+| `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
+| `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
+| `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
 
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
@@ -31,21 +45,21 @@ how to find what exists before something is written twice. It is only in the dev
 | `npm run preview`   | Gives `dist/` with the examples, **under the same security policy as the server**. What works with `dev` and not here breaks a rule of that policy |
 | `npm run check`     | Everything the CI checks, the build too                                                                                                            |
 | `npm run format`    | Writes the files as prettier wants them                                                                                                            |
-| `npm run api:types` | Writes `src/api/schema.ts` from the contract                                                                                                       |
+| `npm run api:types` | Writes `src/api/schema.ts`, the types and the list of the calls, from the contract                                                                 |
 
 ## The folders, and what each may do
 
 `npm run lint` fails on any breach. A comment does not turn a rule off: an exception is written in
 [`eslint.folders.js`](eslint.folders.js), where it is seen.
 
-| Folder                 | What is in it                                                 | What it may import                                                       | What only it may do                                              |
-| ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `src/ui/`              | The components                                                | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
-| `src/api/`             | A function and a hook for each call of the server             | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
-| `src/features/<name>/` | The screens, a folder for each                                | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
-| `src/app/`             | The shell, the routes, the gate of the session                | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
-| `src/i18n/`            | The languages: how a text is found, and how a failure is said | itself, `#lib`, react                                                    |                                                                  |
-| `src/lib/`             | Small helpers: how a number or a date is written, a path      | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
+| Folder                 | What is in it                                                                      | What it may import                                                       | What only it may do                                              |
+| ---------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/ui/`              | The components                                                                     | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
+| `src/api/`             | A function and a hook for each call of the server                                  | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
+| `src/features/<name>/` | The screens, a folder for each                                                     | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
+| `src/app/`             | The shell, the routes, the gate of the session                                     | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
+| `src/i18n/`            | The languages: how a text is found, and how a failure is said                      | itself, `#lib`, react                                                    |                                                                  |
+| `src/lib/`             | Small helpers: how a number or a date is written, a path, bytes, a message of KMIP | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
 
 So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
 component or of another screen. What it lacks is added to `src/ui/`, for every screen.
@@ -71,8 +85,19 @@ The same thing has the same name in every component.
   **`onClose`** asks to be closed. **`onSubmit`** and **`onConfirm`** may give a promise: while it is pending
   the button is busy, and if it fails its message is shown there. So what they call lets its error go out.
 - **`actions`** are the buttons and links of a part, already made: `actions={<Button … />}`.
+- **`items`** is what a component has several of, each with a `label` or a `title`; **`rows`** are those of a
+  Table, which come as the server gives them.
+- **`at`** is a moment as the server gives it, and **`to`** a path of the console.
+- **`kind`** and **`name`** are those of `useNamed()`: `StatusBadge` takes them instead of a word and a tone. In a
+  control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
-- **`hint`** and **`error`** are the texts under a control.
+- **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
+- **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
+  of that place is shown there by itself.
+- **`value`** is what the contract takes: a number of seconds, an instant in UTC, bytes in hexadecimal. A screen
+  reads no text. `undefined` is that nothing is written, and what is wrong is not given.
+- **`children`** of a choice (a `Switch`, an option of `RadioGroup`) are the controls that it needs, which are there
+  only while it is made.
 - **Ids** are made with `useId`, inside of the component. A screen never writes one.
 - A property that may be left out is `name?: Type | undefined`, so that it can be passed on.
 - **Nothing takes `className` nor `style`.**
@@ -95,7 +120,8 @@ A component reads them as `const t = useTexts()`, always with that name, and the
 for `t.` and the name, and fails if nothing uses a text.
 
 - **Numbers, dates, sizes and lengths of time** are written by the language too: in a component,
-  `useFormats()`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
+  `useFormats()`, and a date is most often a `Moment`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
+  `duration` and `size` round, for what is measured; the value of a setting is `exact`: "90 seconds", "1 MiB".
 - **A sentence is one text**, and is not made of pieces: the next language puts them in another order. With
   a component inside it, make it a name and its value: `Address:` and then the `Code`.
 - **What the server says in English is shown as it comes**, with `<Text fromServer>`: a notice, why
@@ -108,6 +134,15 @@ for `t.` and the name, and fails if nothing uses a text.
   named("metric", metric.name, metric.help);
   named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
   named("setting", setting.id, value.summary, { value: value.value });
+  ```
+
+  A state is most often shown with its badge, which has the tone too. Its `kind` is `state` for that of an object,
+  `backend`, `run` (what takes long), `verification` (the audit chain), `outcome` (a line of the audit trail,
+  taken apart by `outcomeOf` of `#lib/outcome`) and `node`. The last has no name in the contract: it is `not_serving`
+  without `can_serve`, `degraded` if the list of that name has something, and `serving`.
+
+  ```tsx
+  <StatusBadge kind="state" name={object.state} />
   ```
 
   Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
@@ -123,6 +158,52 @@ for `t.` and the name, and fails if nothing uses a text.
 
 **Another language**: its line in [`src/i18n/language.ts`](src/i18n/language.ts), and the typecheck says every
 file that lacks it.
+
+## The controls, and what each is for
+
+A form is made from what the server describes, and each kind of thing has its control.
+
+| A setting (`describeConfiguration`)       | Its control                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `boolean`                                 | `Checkbox`                                                                                             |
+| `integer`, `duration`, `size`             | `NumberInput`, with the same `kind`, `minimum` and `maximum`; `otherwise` is the default               |
+| `text`                                    | `TextInput`, with its `pattern`, `maxBytes` and `known`                                                |
+| `address`                                 | `TextInput` with the kind `address`, or `ip-address` if it may not be a name                           |
+| `file`                                    | `TextInput` with `code` and `known`, and the kind `whole-path` if it has to start at the root          |
+| `fingerprint`                             | `FingerprintInput`                                                                                     |
+| `choice`                                  | `RadioGroup` if its values are explained, and `Select` if not                                          |
+| `secret`, `free`                          | `SecretInput`, with the `format` of the setting, or `free`                                             |
+| `list` of names of KMIP (`names_of_kmip`) | `CheckboxGroup`                                                                                        |
+| `list` of blocks                          | `BlockList`, whose `title` is the setting that `named_by` says                                         |
+| Any other `list`                          | `ItemList`, with the control of its items; with `choices` and `ordered` if they are a `choice`         |
+| `block`                                   | `Switch` with its settings inside if it `turns_on` something; `Section` or `Disclosure` if it does not |
+| `one_of`                                  | `RadioGroup`, where each option has its setting inside                                                 |
+| `cases`                                   | None: what is drawn is the setting of the first case that holds                                        |
+
+| A value of KMIP (`describeKmip`)              | Its control                                                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Enumeration`                                 | `Select`                                                                                       |
+| `Integer` of a mask                           | `MaskInput`                                                                                    |
+| `Integer`, `LongInteger`                      | `NumberInput`                                                                                  |
+| `Interval`                                    | `NumberInput` with the kind `duration`                                                         |
+| `Boolean`                                     | `Checkbox`, or `Select` when it may be left out                                                |
+| `TextString`, `Identifier` and the references | `TextInput`, or `TextArea` for a long text; with the type `password` if it is `secret`         |
+| `ByteString`                                  | `BytesInput`, with `secret` if it is                                                           |
+| `BigInteger`                                  | `BytesInput` with the form `hexadecimal`: in the JSON it has `0x` before                       |
+| `DateTime`                                    | `DateTimeInput`                                                                                |
+| `Structure`                                   | `Section` or `Disclosure` with its fields, and `BlockList` if it is repeated                   |
+| `@attributes`                                 | `ItemList`, whose `choices` are the attributes that are left and whose `title` is that of each |
+| `@object`                                     | `PemInput` for a certificate or a key in PEM, and `BytesInput` for the rest                    |
+
+- **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
+  out one that is written, `actions` puts a small button beside its label.
+- **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
+  `errors` and `warnings`. Each is put at its `path`, and together at the top.
+- **`changed`** on a `Form` asks before going to another page with something that is not saved.
+- **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
+  audit trail.
+- **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
+  the others, whoever sends them empties them.
 
 ## Add a component
 
@@ -146,20 +227,7 @@ Look in the gallery first. A variant more in a component that exists is better t
 
 ## Add a screen
 
-1. Its calls, in `src/api/`: a hook for each, and its line in [`index.ts`](src/api/index.ts).
-
-   ```ts
-   export const useNodes = () => useAnswer<Nodes>("/api/v1/nodes");
-   ```
-
-   It is named after the `operationId` of the contract. Those that read lose their verb (`listNodes` is
-   `useNodes`, `getStatus` is `useStatus`), and the others keep it (`runComparison` is `useRunComparison`).
-
-   `useAnswer` asks once, when the screen opens, and again only with `RefreshButton`. **It has no timer, and
-   that is on purpose**: almost every call leaves a line in the audit trail and prolongs the session. The
-   three that do neither are asked with `useWatched`, whose list is in
-   [`queries.ts`](src/api/queries.ts). What asks the server to do something is `useAction`, which is never
-   tried again by itself.
+1. What it asks the server, which is a hook of `#api`: [below](#ask-the-server).
 
 2. The screen, in `src/features/<name>/`, with its three files of texts:
 
@@ -206,12 +274,25 @@ Look in the gallery first. A variant more in a component that exists is better t
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
    made. Its name in the navigation is a text of
    `src/app/`. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
-   screen.
-4. Its test, with `render` and `serve` of `#test`: `serve` says what the server answers to each call, and
-   fails if something else is asked.
+   screen, and has its `Breadcrumbs` over its `PageHeader`.
+4. Its test, with `render`, `serve` and `example` of `#test`: `serve` says what the server answers to each call,
+   and fails if something else is asked; `example` is what the contract gives as the answer of one.
+
+   ```tsx
+   serve({ "GET /api/v1/nodes": { json: { ...example("listNodes"), items: [] } } });
+   render(<NodesScreen />);
+   ```
 
 Besides:
 
+- **A list that comes in pages** has a `ListFoot` under it: how many are shown, and the way to see more. A page
+  may have no items and a `next`, so the list is empty only when it has neither.
+- **What the server gives as `null`** is given as it is to a `Table` or a `KeyValueList`, which say that there is none.
+- **A secret is a `Secret`**, which takes no value, and one that can be given is a `SecretInput`, which has it
+  inside. A message of KMIP is a `JsonTree`, which has to be told the tags that are secrets.
+- **What a program calls a thing** is an `Identifier`: it is cut when it does not fit, said whole and copied. The
+  screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
+  `rowActions`.
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
@@ -221,21 +302,144 @@ Besides:
 - The name of the product is what the server says (`useSession().product.name`), never one written here.
 - Nothing is kept in the browser but the theme and the language.
 
+## Ask the server
+
+There is a hook in `#api` for each call of the contract, and **a screen needs nothing else**: no `fetch`, no type
+of its own, no timer. It is named after the `operationId` in [`api/openapi.yaml`](api/openapi.yaml), which says what
+the call does. `get` and `list` are left out (`listNodes` is `useNodes`, `getStatus` is `useStatus`), and the rest is
+whole (`runComparison` is `useRunComparison`, `describeKmip` is `useDescribeKmip`). What the contract calls each
+thing is `Schemas["Client"]`.
+
+**To look.** It asks once, when the screen opens, and again only with `RefreshButton`. It has no timer, and that is
+on purpose: almost every call leaves a line in the audit trail and prolongs the session. The status, the metrics
+and the session do neither, and are the only ones that are asked for by themselves.
+
+```tsx
+const { id } = useParams();
+const object = useObject(id);
+
+<DataView answer={object} what={t.object} empty="never">
+  {({ owner, names }) => …}
+</DataView>;
+```
+
+**A list with pages**: the objects, the audit trail, the journal, and the users and the tickets of a client. `items`
+has those of all the pages that came, and `foot` is what `ListFoot` draws under them: how many are shown, whether there
+are more, how to ask for them, and why they did not come. What each page says besides is in `pages`, such as how many
+objects there are: `found={pages[0]?.found}`. `whole` is that there is no other: a page may have nothing, and more behind
+it.
+
+```tsx
+const lines = useAuditLines({ client, operation });
+
+<DataView
+  answer={lines}
+  what={t.lines}
+  skeleton="table"
+  empty={{
+    when: ({ items, whole }) => whole && items.length === 0,
+    title: t.none.title,
+    description: t.none.description,
+  }}
+>
+  {({ items }) => (
+    <>
+      <Table … rows={items} />
+      <ListFoot {...lines.foot} />
+    </>
+  )}
+</DataView>;
+```
+
+"Refresh" begins again by the first page, and so does who comes back to the screen. A filter that is `undefined` or
+an empty text is not sent.
+
+**To change something.** `mutateAsync` gives a promise, which is what `Form` and `ConfirmDialog` wait for: while it is
+pending the button is busy, and if it fails they say why. It is never tried again by itself, and it says itself what it
+makes old (`hooks.ts`): that is asked for again if it is on the screen, and if not when somebody goes there. A call
+with nothing to say is given `{}`.
+
+```tsx
+const accept = useAcceptRestored();
+
+<ConfirmDialog
+  …
+  onConfirm={async () => {
+    const { half_done } = await accept.mutateAsync({});
+    toast({ tone: "success", title: t.accepted(half_done.length) });
+  }}
+/>;
+```
+
+What is wrong with each value that was sent is in the error: `error.problem?.errors`, with the `path` and the `why` of
+each.
+
+**What takes long**: the check of the audit chain, a comparison and an adoption. The change begins it, and the look has
+`underWay`, which is `true` until the status says that it ended. Then the look asks for how it went, once, by itself.
+
+```tsx
+const run = useComparisonRun();
+const begin = useRunComparison();
+
+<Button
+  label={t.compare}
+  busy={run.underWay}
+  onPress={() => {
+    begin.mutate({});
+  }}
+/>;
+```
+
+`useUnderWay("adoption")` says it of any of the three with no other question.
+
+**KMIP.** `useSendKmip` gives a function that does an operation, by the name and the fields of the standard and with
+plain values. `useKmip` says which ones may be asked for, and is asked only if `useMay("kmip")`.
+
+```tsx
+const send = useSendKmip();
+
+const { values } = await send("Create", {
+  ObjectType: "SymmetricKey",
+  Attributes: {
+    CryptographicAlgorithm: "AES",
+    CryptographicLength: 256,
+    CryptographicUsageMask: ["Encrypt", "Decrypt"],
+    Name: [name],
+  },
+});
+navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
+```
+
+- **If KMIP refuses it, the promise fails** with a `KmipError`, whose `code` is the _Result Reason_. So a form or a
+  dialog says it as any other failure.
+- The order of the fields, and the type of each, are in the description that the server gives of KMIP
+  (`useDescribeKmip`), from which the general form is drawn too. How each kind of value is written is in
+  [`src/lib/kmip.ts`](src/lib/kmip.ts): a mask is a list of names, bytes are hexadecimal, a date is a `Date`, and what may
+  be several times is a list. A value that is not of the usual type says its own:
+  `{ type: "NameReference", value: "payroll" }`.
+- It is in KMIP 3.0 unless a third argument says another version.
+- In a test, `exampleKmip("Encrypt")` and `refusedKmip()` of `#test` are what the server answers.
+- Of `#lib/kmip` too: `kmipAttributes(description, object.attributes)` reads the attributes that `useObject` gives, and
+  `kmipText` writes any value in a line.
+- **What comes back may be a secret.** No cache has it: do not put it in one. `payload` is the answer as it came, for
+  `JsonTree` to show it whole, with `secrets={kmipSecrets(description)}`: what is in those tags is not drawn.
+
 ## What is checked
 
-| Check                       | What it refuses                                                                                                                                |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them; a text that a language lacks                           |
-| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; a text that is not in the catalogue; HTML made from a text, `eval` |
-| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one                                    |
-| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                                           |
-| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                               |
-| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                        |
-| `test`                      | Among others, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme               |
-| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                            |
+| Check                       | What it refuses                                                                                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them; a text that a language lacks                                                  |
+| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; a text that is not in the catalogue; HTML made from a text, `eval`                        |
+| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one                                                           |
+| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                                                                  |
+| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                                                      |
+| `check:contract`            | A contract that is not valid, and an example that does not fit it: [how](api/README.md#how-it-is-checked)                                                             |
+| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                                               |
+| `test`                      | Among others, a call of the contract with no hook, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme |
+| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                                                   |
 
 **What no check sees**, and somebody has to look at in a browser: how it looks, in both themes and down to
-360 px wide; what a `<dialog>` does with the focus, because the tests stand for it; and a real screen reader.
+360 px wide; what a `<dialog>` and a popover do with the focus and where a popover is, because the tests stand for them; and a real screen reader.
 
 It is made for the browsers that have `light-dark()`: Chrome and Edge 125, Firefox 128, Safari 18, or later.
 

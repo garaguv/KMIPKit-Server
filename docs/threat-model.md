@@ -22,7 +22,7 @@ does not. A test here is the name of a function: `git grep` finds it.
 |---|---|---|
 | The TLS port | Anybody who reaches it | A certificate of an authority of the file, and enrolled |
 | The port of HTTPS, if the file has one | Anybody who reaches it | The same certificate, before one byte of HTTP is read. It is the same server behind: the same clients, permissions, limits and audit trail ([decision 0077](decisions/0077-kmip-over-https.md)) |
-| The port of the [web console](console.md), if the file has one | Anybody who reaches it, and any page that the browser of an operator has open | A certificate of a client with the console, before one byte of HTTP is read; then a user and its password. Each request is asked whether the page of the console made it ([decision 0100](decisions/0100-the-console-and-who-may-use-it.md)) |
+| The port of the [web console](console.md), if the file has one | Anybody who reaches it, and any page that the browser of an operator has open | A certificate of a client with the console, before one byte of HTTP is read; then a user and its password. Each request is asked whether the page of the console made it ([decision 0100](decisions/0100-the-console-and-who-may-use-it.md)). From a machine named in `listen.proxy_protocol_from`, **the address that is believed is the one it says**: whoever can write to the door from there chooses it, and with it who waits after a wrong password |
 | PostgreSQL | Its administrator, and the roles that can write | TLS and its certificate, or a connection inside the machine; and a password. **What its rows say is believed** |
 | The socket of a plugin in another process | The user of the plugin | The kernel says which user it is. Its answers have a limit of size and a form |
 | The backend behind a plugin | A token, or another KMIP server | What its plugin asks. [The KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) checks its certificate |
@@ -45,7 +45,12 @@ They want to get in, to learn something, or to keep the clients out.
 **What is not stopped:**
 
 - **Several machines at once, or one behind a proxy that hides addresses.** They
-  can keep new clients out for as long as they go on. That is for a firewall.
+  can keep new clients out for as long as they go on. That is for a firewall. A
+  balancer that says the address of each client does not hide it
+  ([`nodes.md`](nodes.md#the-address-of-the-client)).
+- **A balancer that lies.** Whoever holds a machine named in `listen.proxy_protocol_from`
+  can say any address, and so guess passwords without a wait and make another address
+  wait. It does not get in: that takes the certificate of a client.
 - **Knowing that the server is there**, and reading its certificate.
 - **Reading the metrics, if their port is open to the network**: how much the server is
   used, for what, and when it fails. Names are not in them

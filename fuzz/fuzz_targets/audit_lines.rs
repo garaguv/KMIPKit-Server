@@ -18,6 +18,8 @@ mod lab;
 mod plugin;
 #[path = "../../server/kmipkit-server/src/program.rs"]
 mod program;
+#[path = "../../server/kmipkit-server/src/settings.rs"]
+mod settings;
 
 use std::path::PathBuf;
 use std::sync::LazyLock;

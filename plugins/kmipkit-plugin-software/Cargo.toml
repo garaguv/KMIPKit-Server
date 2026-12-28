@@ -16,6 +16,11 @@ kmipkit-plugin-common = { path = "../kmipkit-plugin-common" }
 # All the cryptography: the seal of a reference, the ciphers, the random
 # numbers.
 openssl = "0.10"
+# docs/decisions/0082-ml-kem.md: the two calls of ML-KEM, which the crate
+# `openssl` has not, and the trait that lends its pointers. Both are of its
+# build already.
+foreign-types = "0.3"
+openssl-sys = "0.9"
 # Reads the settings, which the contract gives as JSON text.
 serde_json = "1"
 # Erases the working copies of key material, on every way out.
@@ -24,5 +29,13 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 [dev-dependencies]
 kmipkit-plugin-check = { path = "../../contract/kmipkit-plugin-check" }
 
-[lints]
-workspace = true
+# As those of the workspace, but for two calls of OpenSSL: `forbid` cannot be
+# lowered in one module. CONTRIBUTING.md says where the exception is.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

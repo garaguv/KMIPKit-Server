@@ -1090,5 +1090,21 @@ them:
 - **The checker cannot tell a backend that has no RSA to encapsulate with from one
   that declares it by mistake.** `UnsupportedParameters` is a note in its report, as
   with `sign`.
-- **Nothing here tried ML-KEM**, so its row of the contract is what FIPS 203 says and
-  what PKCS#11 3.2 does, and no backend has confirmed it.
+- **ML-KEM came after**, in the software plugin and in the fake backend, which are two
+  implementations. Its row of the contract did not have to change. What was missing was
+  which PKCS#8 a private key is: RFC 9935 has three, and a client may have a key with
+  no seed, so a backend that imports takes the three. Checked with examples of NIST.
+
+Before ML-KEM was written, the contract was read again for the keys of FIPS 203, 204
+and 205, while nothing of it is released:
+
+- **"The backend ignores it" was wrong.** The contract said so of what a signature has
+  no use for, and the plugins here did it with a *Context String*: they signed as if it
+  was not there. The server never sent them one, because it refuses it first. Now a
+  parameter that would change the result and is not applied is refused, and checks 12
+  and 13 ask for it.
+- **`ToSign` can grow**, and what a plugin does with a kind it does not know is written.
+- **ML-DSA and SLH-DSA seem to need no new type.** Their parameters travel already, the
+  *mu* of *External Mu* is a `Digest`, and a backend that cannot sign in pieces, as pure
+  SLH-DSA cannot without keeping the data, already may say so. No plugin was written to
+  prove it.

@@ -84,6 +84,7 @@ impl Server {
             key_file,
             client_ca_file: folder.join("ca.pem"),
             https: None,
+            balancers: Vec::new(),
             minimum_tls: TlsVersion::Tls12,
             tls13_suites: Vec::new(),
             limits: Limits::default(),

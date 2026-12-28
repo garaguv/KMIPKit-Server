@@ -31,8 +31,9 @@
     "check:ui": "node scripts/check-ui.ts",
     "check:dist": "node scripts/check-dist.ts",
     "check:api": "node scripts/api-types.ts --check",
+    "check:contract": "node scripts/check-contract.ts",
     "api:types": "node scripts/api-types.ts",
-    "check": "npm run format:check && npm run typecheck && npm run lint && npm run lint:selftest && npm run check:tokens && npm run check:ui && npm run check:api && npm run test && npm run build && npm run check:dist"
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm run lint:selftest && npm run check:tokens && npm run check:ui && npm run check:contract && npm run check:api && npm run test && npm run build && npm run check:dist"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.11",
@@ -42,6 +43,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@seriousme/openapi-schema-validator": "2.12.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
@@ -50,6 +52,8 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
+    "ajv": "8.21.0",
+    "ajv-formats": "3.0.1",
     "axe-core": "4.14.1",
     "eslint": "10.17.0",
     "eslint-plugin-jsx-a11y": "6.10.2",
@@ -61,7 +65,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
     "vite": "8.4.6",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   },
   "overrides": {
     "eslint-plugin-jsx-a11y": {

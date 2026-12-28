@@ -949,7 +949,7 @@ export interface components {
             why: null | components["schemas"]["Sentence"];
         };
         Configuration: {
-            /** @description Whether the file is another now, and nobody has told the server to read it. */
+            /** @description Whether the file is another now than when it was last read, well or not: somebody wrote in it, and nobody has told the server to read it. If it is `false` and `not_read_again` says why, the file is still the one that was refused. */
             changed_since: boolean;
             /** @description What the server runs with. */
             configuration: components["schemas"]["ConfigurationTree"];
@@ -2666,3 +2666,42 @@ export interface operations {
         };
     };
 }
+/** The method and the path of each call, by its operationId. */
+export const calls = {
+    acceptRestored: ["POST", "/restored/accept"],
+    adoptKeys: ["POST", "/adoption"],
+    changeConfiguration: ["POST", "/configuration/change"],
+    describeConfiguration: ["GET", "/configuration/description"],
+    describeKmip: ["GET", "/kmip/description"],
+    getAdoption: ["GET", "/adoption"],
+    getAuditChain: ["GET", "/audit/chain"],
+    getAuditVerification: ["GET", "/audit/verification"],
+    getClient: ["GET", "/clients/{name}"],
+    getComparison: ["GET", "/comparison"],
+    getComparisonRun: ["GET", "/comparison/run"],
+    getConfiguration: ["GET", "/configuration"],
+    getKmip: ["GET", "/kmip"],
+    getMetrics: ["GET", "/metrics"],
+    getObject: ["GET", "/objects/{id}"],
+    getPlugin: ["GET", "/plugin"],
+    getServer: ["GET", "/server"],
+    getSession: ["GET", "/session"],
+    getStatus: ["GET", "/status"],
+    listAuditLines: ["GET", "/audit"],
+    listClients: ["GET", "/clients"],
+    listDeniedCertificates: ["GET", "/denied-certificates"],
+    listJournal: ["GET", "/journal"],
+    listKmipUsers: ["GET", "/clients/{name}/kmip-users"],
+    listNodes: ["GET", "/nodes"],
+    listObjects: ["GET", "/objects"],
+    listTickets: ["GET", "/clients/{name}/tickets"],
+    readConfigurationAgain: ["POST", "/configuration/read-again"],
+    runComparison: ["POST", "/comparison/run"],
+    sendKmip: ["POST", "/kmip"],
+    signIn: ["POST", "/session"],
+    signOut: ["DELETE", "/session"],
+    stopAdoption: ["DELETE", "/adoption"],
+    stopComparison: ["DELETE", "/comparison/run"],
+    validateConfiguration: ["POST", "/configuration/validate"],
+    verifyAudit: ["POST", "/audit/verification"],
+} as const satisfies Record<keyof operations, readonly [string, string]>;

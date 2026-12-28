@@ -1,8 +1,10 @@
 # 0035. The PKCS#11 plugin
 
 **Status:** Accepted · 2026-12-25. Point 9 goes on in
-[decision 0050](0050-what-is-left-of-a-pair-in-a-token.md), and points 7, 13 and 14
-in [decision 0088](0088-tokens-that-do-less-or-choose-more.md).
+[decision 0050](0050-what-is-left-of-a-pair-in-a-token.md), points 7, 13 and 14
+in [decision 0088](0088-tokens-that-do-less-or-choose-more.md), and points 5, 10 and 19
+in [decision 0091](0091-a-library-that-is-started-again.md), which replaces point
+21.
 
 ## Context
 
@@ -130,7 +132,9 @@ why.
 
 ### What an error means
 
-21. **A failure of the device in a function that changes the token is
+21. *(Replaced by [decision 0091](0091-a-library-that-is-started-again.md), point 11:
+    a session or a token that was not there is `OutcomeUnknown` too, because a
+    library may not know when it went.)* **A failure of the device in a function that changes the token is
     `OutcomeUnknown`**, though PKCS#11 does not say whether it did it. The
     journal looks for the key by its label. So is a session or a token that
     went "during the execution of the function" (PKCS#11 2.40, section

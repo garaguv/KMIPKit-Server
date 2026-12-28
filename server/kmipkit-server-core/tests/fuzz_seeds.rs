@@ -35,6 +35,26 @@ impl Corpus {
     }
 }
 
+/// The header of a balancer: of a client in each family, of itself, and of
+/// what is refused.
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
+fn headers_of_a_balancer() {
+    let mut corpus = Corpus::of("balancer");
+    for (command, family, rest) in [
+        (0x21, 0x11, 12),
+        (0x21, 0x11, 40),
+        (0x21, 0x21, 36),
+        (0x20, 0x00, 0),
+        (0x21, 0x12, 12),
+        (0x21, 0x31, 216),
+    ] {
+        let first = [b"\r\n\r\n\0\r\nQUIT\n", &[command, family, 0, rest][..]].concat();
+        corpus.add(&[&first[..], &vec![7; rest.into()], b"the TLS"].concat());
+    }
+    corpus.add(b"PROXY TCP4 203.0.113.7 10.0.0.5 49153 5696\r\n");
+}
+
 /// KMIP 3.0 has a value for "the object the batch left", and no field that is
 /// missing: what is named `LEFT` is written so.
 fn left_by_the_batch(item: &mut ttlv::Ttlv) {

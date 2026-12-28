@@ -50,10 +50,13 @@ is built on, uses OpenSSL).
 
 ## Rules
 
-- No `unsafe` code. There is one exception,
-  `contract/kmipkit-plugin-c/src/boundary.rs`, which speaks with a library in C
-  ([decision 0076](docs/decisions/0076-a-plugin-as-a-c-library.md)). Each block
-  there says why it is right.
+- No `unsafe` code. There are two exceptions, and each block in them says why it
+  is right:
+  - `contract/kmipkit-plugin-c/src/boundary.rs`, which speaks with a library in
+    C ([decision 0076](docs/decisions/0076-a-plugin-as-a-c-library.md)).
+  - `plugins/kmipkit-plugin-software/src/raw.rs`, two calls of OpenSSL that the
+    crate `openssl` has not yet
+    ([decision 0082](docs/decisions/0082-ml-kem.md)).
 - No KMIP number written by hand: tags, enumeration values and masks come
   from `kmipkit::spec`.
 - What may hold a secret is a `kmipkit` `Secret`.
@@ -68,7 +71,11 @@ is built on, uses OpenSSL).
 - Code written for one server or one device has a note that starts with
   `INTEROP` and says which, and why.
 - What the operator decides is a setting, with a default and its row in
-  `docs/configuration.md`.
+  `docs/configuration.md`. It is described in
+  `server/kmipkit-server/src/settings/table.rs`, from which the web console draws it, and
+  in the example of the contract,
+  `console/api/examples/v1/configuration/description.GET.json`: a test fails without
+  either.
 - A new dependency is a decision, written in
   [`docs/decisions/`](docs/decisions/README.md). So is a package more in the web
   console ([decision 0102](docs/decisions/0102-how-the-console-is-built.md)).

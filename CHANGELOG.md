@@ -850,13 +850,35 @@ released yet.
   ([`docs/crypt.md`](docs/crypt.md#a-secret-to-share)). Two new permissions,
   `Encapsulate` and `Decapsulate`.
   - The software plugin has both, and the KMIP bridge if the other server speaks
-    KMIP 3.0 and has them. The PKCS#11 plugin does not. **There is no ML-KEM yet**: the
-    contract has room for it, and no plugin and no key of this server do.
+    KMIP 3.0 and has them. The PKCS#11 plugin does not.
   - For whoever writes a plugin: `encapsulate` and `decapsulate` in the contract, its
     messages and its header in C. Nothing of 0.2 changes. A plugin process of 0.1
     or 0.2 and a library built with the header of 0.2 work as they were.
   - The checker has twenty checks. The new one is number 14, and those after it have
     one number more.
+- **ML-KEM, the standard FIPS 203 of NIST** (decision 0082): ML-KEM-512, ML-KEM-768 and
+  ML-KEM-1024, in KMIP 3.0. *Create Key Pair*, *Register*, *Get* and *Export* in *PKCS#8*,
+  *Seed Private Key*, *X.509* and *Raw*, and *Encapsulate* and *Decapsulate*.
+  - **A wrong secret looks like a good one**: ML-KEM never says that the *Data* is wrong.
+    Read [the warning](docs/crypt.md#a-secret-to-share) before you use it.
+  - It needs OpenSSL 3.5 or later. With an older one the server says so, and the rest works.
+  - The software plugin has it, and the KMIP bridge if the other server speaks KMIP 3.0
+    and shares secrets. The bridge was tried with this server alone. The PKCS#11 plugin
+    has none yet.
+  - A client of KMIP 2.0 or 2.1 sees such a key without its algorithm, which has no name there.
+  - ML-KEM-768, ML-KEM-1024 and the secrets they share may be *Quantum Safe*. ML-KEM-512 may
+    not (decision 0086).
+  - For whoever writes a plugin: check 14 tries it with examples of NIST, if the
+    plugin declares it.
+- **An algorithm that the version of a request does not define is refused**, *Invalid
+  Attribute Value*, in *Create Key Pair*, *Register* and *Import*, and *Invalid Field* in
+  *Re-key Key Pair*. Its number was taken before.
+- The KMIP bridge lists the keys of a server that has a pair whose public key it does not
+  read, as one of Ed25519: before, one such pair and it listed none.
+- **A plugin refuses a parameter that would change a signature or a MAC and that it does
+  not apply**, such as a *Context String*, with `UnsupportedParameters`. The contract said
+  that it was ignored. The checker asks for it in checks 12 and 13. `ToSign` is
+  `#[non_exhaustive]` now: a plugin in Rust that matches on it needs one more arm.
 - **An object that asks to be *Quantum Safe* and is not is refused**, *General Failure*
   (decision 0086 has the table). Before, the server kept the attribute and did not look at it. An
   object that has it already is as it was, but a *Re-key* of an AES-128 key that has it is refused
@@ -888,6 +910,48 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens
   are empty: they come next.
+  - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
+    said as it is written, and what the server refuses is put at the place it is about. The password of a user
+    is hashed in the browser, and only its hash leaves it.
+- What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
+  each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
+  contract and its examples are checked in every change.
+- **Every setting of the configuration file is described in the server**, for the web
+  console to draw its forms from (decision 0101): the kind, the limits, the default, what
+  it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
+  for whoever runs a server.
+  - For [the program of a vendor](docs/vendor-program.md): `BuiltIn` has two fields more,
+    `about` and `settings`, which describe the plugin and its settings. `settings` may be
+    `None`: then the console says that they are set, and never what they are.
+- **Behind a balancer the server can know the address of each client** (decision 0085):
+  `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
+  Without the setting nothing changes. A connection from one that is named and does not say it is closed.
+  [`docs/nodes.md`](docs/nodes.md#the-balancer) says what a balancer has to do, with an example for HAProxy.
+- **The PKCS#11 plugin starts the library of its token again by itself** (decision 0091,
+  [`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#when-the-library-is-lost)). No library
+  that needs it was tried: one that does it on purpose was.
+  - **Fixed: a library that lost its connection and said that it was not initialized left
+    the server with no keys** until a person started the plugin again.
+  - **Fixed: a key could be left in the token with nobody looking for it**, if the library,
+    the token or the session was lost while it was made or destroyed. The plugin said that
+    nothing had changed. Now it says that nobody knows, and the journal looks for the key.
+  - A library that hangs while it is started or ended, when the server opens or closes the
+    plugin too, ends the process of the plugin, with the code 75, and systemd starts another.
+  - **Fixed: one search that failed ended what the journal was settling**, and a key was
+    left in the token, or one that was gone stayed in the catalogue. It is asked again.
+  - Two new settings: `restart_after_seconds` (30), how long the token may be lost before
+    its library is started again, and `restart_limit_seconds` (60), how long a start may
+    take.
+- The PKCS#11 plugin signs with PSS in a token that has it only together with the hash
+  (`CKM_SHA256_RSA_PKCS_PSS` and those of SHA-384 and SHA-512): data, whole or in pieces,
+  and not a digest that comes made.
+- **A new setting of the PKCS#11 plugin, `accept_unknown_key_history`** (false), for a token
+  that does not have `CKA_ALWAYS_SENSITIVE` or `CKA_NEVER_EXTRACTABLE`. Without it such a
+  token makes no key, as before, and the error now says which attribute is missing. **With
+  it nobody can see whether a key was ever able to leave the token**
+  ([`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#a-token-that-does-not-say-what-a-key-was-before)).
+  - In such a token a key that is brought is refused now, and a key that another program
+    made is not in the list of keys, so it cannot be adopted.
 - **The door of a web console**, for whoever operates the server
   ([`docs/console.md`](docs/console.md), decision 0100). It is in a program that is built
   with the feature `console`, and closed unless the file has the block `console`. To get in

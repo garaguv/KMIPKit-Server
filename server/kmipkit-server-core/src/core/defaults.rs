@@ -23,6 +23,7 @@ use kmipkit::spec::{ObjectType, ResultReason, State, Tag};
 use kmipkit::ttlv::{self, Ttlv};
 use openssl::asn1::Asn1Time;
 
+use super::material::ml_kem::Set;
 use super::operations::{bits, first, invalid, new_id, refusal, too_large};
 use super::users::done_line;
 use super::{Core, TENANT, attributes, catalogue_refusal};
@@ -107,12 +108,26 @@ fn accepted(all: &DefaultsInformation) -> Result<(), Refusal> {
         of_type(all, ObjectType::PrivateKey),
         of_type(all, ObjectType::PublicKey),
     );
-    let differ = first!(private, CryptographicAlgorithm)
-        .zip(first!(public, CryptographicAlgorithm))
+    let algorithm = first!(private, CryptographicAlgorithm);
+    let of_public = first!(public, CryptographicAlgorithm);
+    let lengths = [
+        first!(private, CryptographicLength),
+        first!(public, CryptographicLength),
+    ];
+    // Each half of ML-KEM has its own length (KMIP 3.0, table 285).
+    let ml_kem = Set::named(algorithm.or(of_public));
+    if let Some(set) = ml_kem
+        && let Err(why) = set.lengths(lengths)
+    {
+        return field(&why);
+    }
+    let differ = algorithm
+        .zip(of_public)
         .is_some_and(|(private, public)| private != public)
-        || first!(private, CryptographicLength)
-            .zip(first!(public, CryptographicLength))
-            .is_some_and(|(private, public)| private != public)
+        || ml_kem.is_none()
+            && lengths[0]
+                .zip(lengths[1])
+                .is_some_and(|(private, public)| private != public)
         || first!(private, CryptographicDomainParameters)
             .zip(first!(public, CryptographicDomainParameters))
             .is_some_and(|(private, public)| private != public);

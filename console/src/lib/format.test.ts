@@ -37,6 +37,38 @@ test("a length of time is said in the unit that says it best", () => {
   expect([1, 120, 28800].map(es.duration)).toEqual(["1 segundo", "2 minutos", "8 horas"]);
 });
 
+test("a length of time under a second is said in milliseconds", () => {
+  expect([0, 0.0005, 0.0041, 0.25, 2.5].map(en.duration)).toEqual([
+    "0 seconds",
+    "0.5 milliseconds",
+    "4.1 milliseconds",
+    "250 milliseconds",
+    "2.5 seconds",
+  ]);
+});
+
+test("how far an instant is, before and after", () => {
+  const now = Date.parse("2026-12-27T18:20:33Z");
+  const ago = (seconds: number) => en.ago(new Date(now - seconds * 1000).toISOString(), now);
+  const day = 86_400;
+  expect([0, 4, -4].map(ago)).toEqual(["now", "now", "now"]);
+  expect([30, 180, 7200, 30 * 3600, 3 * day, 90 * day, 800 * day].map(ago)).toEqual([
+    "30 seconds ago",
+    "3 minutes ago",
+    "2 hours ago",
+    "30 hours ago",
+    "3 days ago",
+    "3 months ago",
+    "2 years ago",
+  ]);
+  expect([-30, -7200].map(ago)).toEqual(["in 30 seconds", "in 2 hours"]);
+  expect(es.ago("2026-12-27T18:17:33.904417Z", now)).toBe("hace 3 minutos");
+});
+
+test("a part of the whole", () => {
+  expect([en.percent(0), en.percent(0.374), plain(es.percent(1))]).toEqual(["0%", "37%", "100 %"]);
+});
+
 test("a size is said in the unit that says it best", () => {
   expect([0, 1, 999, 1000, 2_500_000, 3e15].map((it) => plain(en.size(it)))).toEqual([
     "0 bytes",
@@ -47,6 +79,22 @@ test("a size is said in the unit that says it best", () => {
     "3,000 TB",
   ]);
   expect(plain(es.size(2_500_000))).toBe("2,5 MB");
+});
+
+test("the value of a setting is said exactly, in the largest unit that does", () => {
+  const said = [900, 90, 86_400, 2_678_400].map((it) => en.exact(it, "duration"));
+  expect(said).toEqual(["15 minutes", "90 seconds", "1 day", "31 days"]);
+  expect([1, 65_536, 1_048_576, 1_000_000].map((it) => plain(en.exact(it, "size")))).toEqual([
+    "1 byte",
+    "64 KiB",
+    "1 MiB",
+    "1,000,000 bytes",
+  ]);
+  expect(en.exact(4096, "integer")).toBe("4,096");
+  expect([es.exact(900, "duration"), plain(es.exact(2048, "size"))]).toEqual([
+    "15 minutos",
+    "2 KiB",
+  ]);
 });
 
 test("an instant says its zone, and a number is that of the language", () => {

@@ -194,6 +194,15 @@ impl Lab {
     }
 
     fn with(limits: impl FnOnce(&mut Limits), sessions: impl FnOnce(&mut Settings)) -> Lab {
+        Lab::behind(&[], limits, sessions)
+    }
+
+    /// The same, with these machines as balancers.
+    fn behind(
+        balancers: &[&str],
+        limits: impl FnOnce(&mut Limits),
+        sessions: impl FnOnce(&mut Settings),
+    ) -> Lab {
         // Another test may have been first.
         if log::set_logger(&Logged).is_ok() {
             log::set_max_level(log::LevelFilter::Trace);
@@ -218,6 +227,7 @@ impl Lab {
             key_file,
             client_ca_file: folder.join("ca.pem"),
             https: None,
+            balancers: balancers.iter().map(|one| one.parse().unwrap()).collect(),
             minimum_tls: TlsVersion::Tls12,
             tls13_suites: Vec::new(),
             limits: all,
@@ -294,6 +304,16 @@ impl Lab {
     }
 
     fn connect_to(&self, port: u16, identity: Option<&Identity>) -> Result<Browser, String> {
+        self.connect_after(&[], port, identity)
+    }
+
+    /// The same, with these bytes before the TLS.
+    fn connect_after(
+        &self,
+        before: &[u8],
+        port: u16,
+        identity: Option<&Identity>,
+    ) -> Result<Browser, String> {
         let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
         let authority = X509::from_pem(&self.authority.pem()).unwrap();
         tls.cert_store_mut().add_cert(authority).unwrap();
@@ -303,7 +323,8 @@ impl Lab {
             let key = openssl::pkey::PKey::private_key_from_pem(&identity.key_pem()).unwrap();
             tls.set_private_key(&key).unwrap();
         }
-        let tcp = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+        tcp.write_all(before).unwrap();
         tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         tcp.set_nodelay(true).unwrap();
         let tls = tls.build().connect("localhost", tcp);
@@ -1428,6 +1449,43 @@ fn a_connection_has_the_limits_of_the_others_and_places_of_its_own() {
         assert!(silent.is_closed(), "{begins:?}");
         assert!(began.elapsed() < Duration::from_secs(10));
     }
+}
+
+/// The rule of the doors of KMIP, by the same code: a machine that is named as a
+/// balancer says who connected to it, and that is the address whoever guesses
+/// waits at.
+#[test]
+fn behind_a_balancer_the_console_goes_by_the_address_of_the_client() {
+    let failures = |limits: &mut Limits| limits.password_failures = 1;
+    let lab = Lab::behind(&["127.0.0.1"], failures, |_| {});
+    // Without the header it is closed, whatever its certificate.
+    let heard = lab.connect(Some(&lab.admin)).ok();
+    let heard = heard.and_then(|mut one| one.asks("GET", "/", &["Host: localhost"], ""));
+    assert!(heard.is_none());
+    let (places, _) = lab.door.console().unwrap();
+    assert_eq!(places.counts().no_header.load(Ordering::SeqCst), 1);
+
+    let from = |last: u8| {
+        // The PROXY protocol, version 2: its signature, a connection of TCP over
+        // IPv4 and twelve bytes, two addresses and two ports.
+        let start = b"\r\n\r\n\0\r\nQUIT\n\x21\x11\0\x0c";
+        let addresses = [203, 0, 113, last, 10, 0, 0, 1, 0xC0, 1, 0x24, 0xE3];
+        let header = [&start[..], &addresses].concat();
+        let browser = lab.connect_after(&header, lab.port, Some(&lab.admin));
+        browser.unwrap()
+    };
+    let mut guesses = from(7);
+    for _ in 0..2 {
+        assert_eq!(guesses.signs_in("ana", "wrong").status, 401);
+    }
+    assert_eq!(guesses.signs_in("ana", PASSWORD).status, 429);
+    // The others come through the same balancer, and do not wait for it.
+    assert_eq!(from(8).signs_in("ana", PASSWORD).status, 200);
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert!(
+        log.contains("203.0.113.8:49153 through 127.0.0.1:"),
+        "{log}"
+    );
 }
 
 #[test]

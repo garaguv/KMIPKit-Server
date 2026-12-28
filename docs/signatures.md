@@ -32,16 +32,17 @@ or neither is, whatever is cut in between ([`journal.md`](journal.md)).
 
 | | |
 |---|---|
-| **What the request must say** | The *Cryptographic Algorithm*: `RSA` or `EC`. For RSA, the *Cryptographic Length*. For EC, the curve, in the *Cryptographic Domain Parameters*, or the length of the curve. And the *Cryptographic Usage Mask* of each key |
-| **What must be the same in both keys** | The algorithm, the length, the *Cryptographic Domain Parameters* and the *Cryptographic Parameters* (KMIP 2.1, section 6.1.9, table 191). Said for one key alone, they are of both. Said differently, the request is refused |
+| **What the request must say** | The *Cryptographic Algorithm*: `RSA`, `EC` or, in KMIP 3.0, `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`, whose name says it all. For RSA, the *Cryptographic Length*. For EC, the curve, in the *Cryptographic Domain Parameters*, or the length of the curve. And the *Cryptographic Usage Mask* of each key |
+| **What must be the same in both keys** | The algorithm, the length, the *Cryptographic Domain Parameters* and the *Cryptographic Parameters* (KMIP 2.1, section 6.1.9, table 191). But the two keys of ML-KEM [have not the same length](objects.md#the-formats-of-a-key): it may be left out, or said for each key, and not in the *Common Attributes*. Said for one key alone, they are of both. Said differently, the request is refused |
 | **Where a value is taken from** | The attributes of the key itself come before the *Common Attributes*. Of an attribute that may have several values, both are taken |
 | **What the server adds** | A link from each key to the other, the *Key Format Type*, the *Original Creation Date* and the *Random Number Generator*; the *Digest* of the public key, and that of the private one if the backend gives it |
 
 | What is wrong | The answer, in every version |
 |---|---|
 | Something of the first row is missing | *Invalid Field* |
-| Another algorithm; `ECDSA`, which is what the key does: it is made as `EC`; a curve that is not P-256, P-384 or P-521; a length that is not that of the curve; the two keys say different things | *Invalid Attribute Value* |
+| Another algorithm; `ECDSA`, which is what the key does: it is made as `EC`; a curve that is not P-256, P-384 or P-521; a length that is not that of the curve or of the key of ML-KEM; the *Cryptographic Domain Parameters* of a pair of ML-KEM; the two keys say different things | *Invalid Attribute Value* |
 | RSA longer than `key_pairs.rsa_max_bits` | *Server Limit Exceeded* |
+| ML-KEM, and the server runs with an OpenSSL older than 3.5 | *Feature Not Supported* |
 | A key the backend does not make | *Unsupported Cryptographic Parameters* |
 | A *Name* in the *Common Attributes*: it would be of two objects. Or a name that is taken | *Non Unique Name Attribute* |
 | A link between the two keys, or an *Original Creation Date* | *Attribute Read Only* |
@@ -105,11 +106,12 @@ agree.
   SHA-1 and a salt of 64 bytes (KMIP 2.1, section 4.16, table 59). Here
   SHA-1 signs nothing. If the other side needs other values, say them.
 - **A signature of EC is the DER of its two numbers**, as X.509 has it.
-- **A parameter the signature does not use is passed over, and not refused**: a
+- **A parameter that cannot change the signature is passed over, and not refused**: a
   *Padding Method* with a key of EC, or a *Salt Length* with PKCS1 v1.5. The
   signature is the one the key and the other parameters ask for. The OASIS
   case TC-ECDSA-SIGN-DIGESTEDDATA-1 sends such a request, and expects an
-  answer.
+  answer. One that would change it, such as a *Context String*, is *Unsupported
+  Cryptographic Parameters*: this server applies none.
 
 | What is wrong | The answer, in every version |
 |---|---|

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Stdio};
@@ -223,8 +223,8 @@ fn listening(mut server: Command) -> (Running, BufReader<ChildStderr>, String, u
         let mut line = String::new();
         assert_ne!(said.read_line(&mut line).unwrap(), 0, "it ended: {log}");
         log.push_str(&line);
-        if let Some((_, address)) = line.split_once("listening on 127.0.0.1:") {
-            break address.trim().parse::<u16>().unwrap();
+        if let Some((_, address)) = line.split_once("listening on ") {
+            break address.trim().parse::<SocketAddr>().unwrap().port();
         }
     };
     (server, said, log, port)
@@ -393,6 +393,17 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         ),
     ] {
         folder.refused(&https(wrong), why);
+    }
+    // The balancers, by their addresses alone.
+    let balancers = |list: &str| {
+        let first = "  address: 127.0.0.1:0\n";
+        valid.replace(first, &format!("{first}  proxy_protocol_from: {list}\n"))
+    };
+    for good in ["[]", "[10.0.0.5, 10.0.1.0/24, \"2001:db8::5\"]"] {
+        assert_eq!(folder.validate(&balancers(good)), None, "{good}");
+    }
+    for wrong in ["10.0.0.5", "[balancer]", "[0.0.0.0/0]", "[10.0.1.5/24]"] {
+        folder.refused(&balancers(wrong), "listen.proxy_protocol_from: ");
     }
     // The metrics: of this machine, or said twice.
     let metrics = |lines: &str| format!("{valid}metrics:\n{lines}");
@@ -945,6 +956,90 @@ fn two_nodes_are_one_server_and_one_is_enough() {
     assert_eq!(sql.query_one(left, &[]).unwrap().get::<_, i64>(0), 0);
     let (ended, said) = audit_verify(&folder, &configuration, &[]);
     assert_eq!(ended, Some(0), "{said}");
+}
+
+/// The balancer of `docs/nodes.md`, HAProxy, with the file that is written
+/// there, in front of two nodes at the addresses it says. The job `balancer`
+/// of `.github/workflows/ci.yml` makes the network with those addresses.
+#[test]
+#[ignore = "needs the image of HAProxy and the network of the job `balancer`"]
+fn the_balancer_of_the_guide_is_right() {
+    let image = std::env::var("KMIPKIT_SERVER_TEST_HAPROXY").unwrap();
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let node = |address: &str| {
+        let own = format!("  address: {address}:5696\n  proxy_protocol_from: [10.0.0.10]\n");
+        let configuration = folder.served(&catalogue);
+        folder.start(&configuration.replace("  address: 127.0.0.1:0\n", &own))
+    };
+    let (one, said_by_one, mut log_of_one, _) = node("10.0.0.11");
+    let (two, said_by_two, mut log_of_two, _) = node("10.0.0.12");
+
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/nodes.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    let (_, rest) = page.split_once("```haproxy\n").unwrap();
+    folder.write("haproxy.cfg", rest.split_once("```").unwrap().0, 0o644);
+    let file = folder.path.join("haproxy.cfg");
+    let file = format!("{}:/usr/local/etc/haproxy/haproxy.cfg:ro", file.display());
+    let mut balancer = Command::new("docker");
+    balancer.args(["run", "--rm", "--network", "nodes", "--ip", "10.0.0.10"]);
+    balancer.args([
+        "--publish",
+        "127.0.0.1:5696:5696",
+        "--volume",
+        &file,
+        &image,
+    ]);
+    let balancer = balancer.stderr(Stdio::piped()).spawn().unwrap();
+    let mut balancer = Running(balancer);
+    let mut said = BufReader::new(balancer.0.stderr.take().unwrap()).lines();
+    let mut says = |what: &str| {
+        let mut before = Vec::new();
+        for line in &mut said {
+            before.push(line.unwrap());
+            if before.last().unwrap().contains(what) {
+                return;
+            }
+        }
+        panic!("it ended before it said {what:?}: {before:?}");
+    };
+
+    let until = Instant::now() + Duration::from_secs(60);
+    while let Err(error) = builder(&folder, 5696).connect() {
+        assert!(Instant::now() < until, "{error}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // Some of these are of each node.
+    let mut clients: Vec<_> = (0..6).map(|_| connect(&folder, 5696)).collect();
+    for client in &mut clients {
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.usage(CryptographicUsageMask::ENCRYPT).send().unwrap();
+        client.destroy(key.unique_identifier).send().unwrap();
+    }
+    drop(clients);
+    // One that hangs still opens connections, and is left all the same.
+    signal(&one, "-STOP");
+    says("Server nodes/one is DOWN");
+    for _ in 0..6 {
+        let mut client = connect(&folder, 5696);
+        let query = client.query([QueryFunction::QueryOperations]);
+        query.send().unwrap();
+    }
+    signal(&one, "-CONT");
+    says("Server nodes/one is UP");
+    tell_to_stop(&balancer);
+    balancer.wait().unwrap();
+    stop(one, said_by_one, &mut log_of_one);
+    stop(two, said_by_two, &mut log_of_two);
+    for log in [&log_of_one, &log_of_two] {
+        let connected = |line: &str| line.contains("\"lab\" connected");
+        let of_clients: Vec<_> = log.lines().filter(|line| connected(line)).collect();
+        assert!(!of_clients.is_empty(), "{log}");
+        for line in of_clients {
+            assert!(line.contains(" 10.0.0.1:") && line.contains(" through 10.0.0.10:"));
+        }
+        // Its looks at the nodes are not failures.
+        assert!(!log.contains("a balancer, and"), "{log}");
+    }
 }
 
 #[test]

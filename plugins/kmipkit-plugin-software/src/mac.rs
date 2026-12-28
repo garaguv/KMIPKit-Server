@@ -6,6 +6,7 @@ use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::kmipkit::spec::CryptographicAlgorithm;
 use kmipkit_plugin::{BackendError, ErrorKind, KeyClass, KeySpec};
+use kmipkit_plugin_common::signature::applied_to_a_mac;
 use openssl::error::ErrorStack;
 use openssl::md::{Md, MdRef};
 use openssl::md_ctx::MdCtx;
@@ -60,6 +61,7 @@ impl Mac {
         spec: &KeySpec,
         key: &[u8],
     ) -> Result<Mac, BackendError> {
+        applied_to_a_mac(parameters)?;
         let named = parameters.cryptographic_algorithm;
         let digest = named
             .and_then(Enumerated::known)

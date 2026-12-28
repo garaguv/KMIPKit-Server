@@ -24,6 +24,7 @@ use openssl::rsa::Padding;
 use openssl::sign::RsaPssSaltlen;
 
 use crate::error;
+use crate::ml_kem::Set;
 use crate::streams::{Streams, other_use};
 
 /// The RSA keys that sign, and those that verify.
@@ -110,13 +111,22 @@ fn failed(_: ErrorStack) -> BackendError {
     error(ErrorKind::Internal, "OpenSSL failed with a key")
 }
 
-/// What a key says it is, if it is one the plugins sign or verify with: the
+/// What a key says it is, if it is one the plugins know: the
 /// [`KeySpec`] of its private half.
 pub fn spec_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<KeySpec> {
     let (algorithm, curve) = match key.id() {
         Id::RSA => (CryptographicAlgorithm::Rsa, None),
         Id::EC => (CryptographicAlgorithm::Ec, Some(curve_of(key)?)),
-        _ => return None,
+        // Its length is that of the private half, whichever this is.
+        _ => {
+            let set = Set::of(key)?;
+            let algorithm = Some(set.algorithm.into());
+            return Some(KeySpec::new(
+                KeyClass::Private,
+                algorithm,
+                set.private_bits(),
+            ));
+        }
     };
     let mut spec = KeySpec::new(KeyClass::Private, Some(algorithm.into()), key.bits());
     spec.curve = curve.map(Enumerated::Known);
@@ -157,6 +167,37 @@ pub enum Scheme {
     },
     /// ECDSA.
     Ecdsa,
+}
+
+/// Refuses the parameters that would change a signature or a MAC and that no
+/// plugin here applies: what is made without them is not what was asked for.
+pub fn applied(parameters: &CryptographicParameters) -> Result<(), BackendError> {
+    let flags = [
+        parameters.deterministic,
+        parameters.internal,
+        parameters.external_mu,
+    ];
+    if flags.contains(&Some(true))
+        || parameters.context_string.is_some()
+        || parameters.random.is_some()
+        || parameters.input_key_material.is_some()
+    {
+        return Err(unsupported(
+            "the plugin applies no Deterministic, Internal, External Mu, Context String, Random \
+             or Input Key Material",
+        ));
+    }
+    Ok(())
+}
+
+/// The same for a MAC, which these too would change: a CMAC, or a shorter one.
+pub fn applied_to_a_mac(parameters: &CryptographicParameters) -> Result<(), BackendError> {
+    if parameters.block_cipher_mode.is_some() || parameters.tag_length.is_some() {
+        return Err(unsupported(
+            "the plugin applies no Block Cipher Mode or Tag Length to a MAC",
+        ));
+    }
+    applied(parameters)
 }
 
 /// The parameters of a request, checked against the key.
@@ -203,6 +244,7 @@ impl Plan {
         {
             return Err(bad("the parameters name another algorithm than the key's"));
         }
+        applied(parameters)?;
         let hash = hash_of(parameters.hashing_algorithm, !signs)?;
         if algorithm == CryptographicAlgorithm::Ec {
             let scheme = Scheme::Ecdsa;
@@ -228,6 +270,10 @@ impl Plan {
                     .is_some_and(|named| named == MaskGenerator::Mgf1)
                 {
                     return Err(unsupported("the plugin makes the mask of PSS with MGF1"));
+                }
+                // PKCS#1, appendix A.2.3: the one there is.
+                if parameters.trailer_field.is_some_and(|field| field != 1) {
+                    return Err(unsupported("the Trailer Field of PSS is 1"));
                 }
                 let named = parameters.mask_generator_hashing_algorithm;
                 let mask = named
@@ -261,6 +307,7 @@ impl Plan {
                 self.hash.name,
                 self.hash.bytes
             ))),
+            _ => Err(unsupported("the plugin signs data or its digest")),
         }
     }
 

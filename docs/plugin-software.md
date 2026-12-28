@@ -195,11 +195,11 @@ key before.
 | Creates and imports symmetric keys | AES of 128, 192 and 256 bits; 3DES of 168 bits (three keys, 24 bytes); ChaCha20 and ChaCha20-Poly1305 of 256 bits |
 | Creates and imports keys of a MAC | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, of 112 to 4096 bits, in whole bytes |
 | Imports | Secret data and opaque objects, of at most 65493 bytes |
-| Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-256, P-384 and P-521 |
-| Imports private keys | RSA, DSA, and EC on the same curves, as PKCS#8, which is the format of the contract. It answers the public key of each |
+| Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-256, P-384 and P-521; ML-KEM-512, ML-KEM-768 and ML-KEM-1024, if its OpenSSL is 3.5 or later |
+| Imports private keys | RSA, DSA, EC on the same curves, and ML-KEM with that OpenSSL, as PKCS#8, which is the format of the contract. It answers the public key of each |
 | Signs and verifies | See "What it signs with". Whole data, long data in pieces, or a digest |
 | Makes and verifies MACs | See "What it signs with". Whole data, or long data in pieces |
-| Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). Not ML-KEM: OpenSSL has it from 3.5 on, and the library this plugin reaches it with has no call for it |
+| Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). And ML-KEM, with OpenSSL 3.5 or later: [its warning](crypt.md#a-secret-to-share) is for whoever uses it |
 | Exports | Any of them, in the clear, if it was made to leave |
 | Encrypts and decrypts | See the table below. Whole data, or long data in pieces |
 | Decrypts with a private key | RSA of 1024 to 8192 bits, with *OAEP*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, any of them for the mask (MGF1), and a label (*P Source*). Whole data |

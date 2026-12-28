@@ -44,18 +44,18 @@ guide, with Docker and without it.
 | | Today |
 |---|---|
 | Operations | *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*, *Export*, *Get*, *Locate*, *Check*, *Activate*, *Deactivate* (3.0), *Revoke*, *Destroy*, *Obliterate* (3.0), *Get Usage Allocation*, those that read and change attributes, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Encapsulate* and *Decapsulate* (3.0), *Query*, *Discover Versions*, *Ping*, *Get Constraints*, *Login*, *Logout*, *Interop*, *Log* and *Set Endpoint Role*, after which the server sends *Notify* and *Put* |
-| Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates, public keys, and RSA, DSA and EC private keys |
+| Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates, public keys, and RSA, DSA, EC and ML-KEM private keys |
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
 | MACs, with the software plugin | HMAC with SHA-2 |
-| Secrets to share, with the software plugin | `RSASVE` with RSA, and `DHKEM` on P-256, P-384 and P-521. No ML-KEM |
+| Secrets to share, with the software plugin | `RSASVE` with RSA, and `DHKEM` on P-256, P-384 and P-521; ML-KEM (FIPS 203), with OpenSSL 3.5 or later |
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
 | Transport | TTLV over TLS 1.2 or later; and, if the configuration opens that door, TTLV, JSON and XML over HTTPS |
 | Web console | The door of one, in a program that is built with it: a certificate, and a user with its password ([`docs/console.md`](docs/console.md)). What it shows comes next |
 
-**What it does not do**, among others: it does not encrypt with RSA, does
-not wrap keys and does not replace a key by itself when a date comes; it asks
+**What it does not do**, among others: it does not wrap keys, does not derive one
+from another and does not replace a key by itself when a date comes; it asks
 for no list of revoked certificates; with [several nodes](docs/nodes.md), data in several
 requests goes on only in the node where it began; and nobody has tried it with an HSM: its
 PKCS#11 plugin was tried with SoftHSM, which is a program. As it

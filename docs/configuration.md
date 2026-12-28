@@ -81,6 +81,7 @@ listen:
   client_ca_file: clients-ca.pem
   minimum_tls_version: 1.2
   tls13_cipher_suites: [TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256]
+  proxy_protocol_from: []      # the addresses of the balancers
   https:                       # without this block there is no HTTPS
     address: 0.0.0.0:8443
     path: /kmip
@@ -263,10 +264,35 @@ log_level: info
 | `client_ca_file` | none | The authorities that may have signed the certificate of a client, in PEM |
 | `minimum_tls_version` | 1.2 | The oldest TLS that is spoken: `1.2` or `1.3`. The cipher suites of TLS 1.2 are those of the `kmipkit` library |
 | `tls13_cipher_suites` | the three | The cipher suites of TLS 1.3, one or more of `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256`, the preferred first |
+| `proxy_protocol_from` | `[]` | The balancers that say who connected to them, for both doors and for that of the [web console](#console-the-web-console): addresses (`10.0.0.5`) or networks (`10.0.1.0/24`). See below |
 
 Messages are TTLV, straight over TLS. Every client must show a
 certificate. **Every connection is a whole handshake**: the server gives no session of TLS to
 take up later, so the certificate, its dates and its authority are looked at each time.
+
+### `listen.proxy_protocol_from`: behind a balancer
+
+A balancer connects to the server by itself, and the address of the client is lost. With
+the PROXY protocol, version 2, it says that address in a short header before the TLS
+([decision 0085](decisions/0085-behind-a-balancer.md)). The setting names the balancers
+that do:
+
+- **A connection from one of them must begin with the header.** Without it, with version 1, or
+  with one that is not of TCP, it is closed, with a `WARN` in the log and a count in the
+  [metrics](metrics.md). It has `limits.handshake_timeout_seconds` to come, apart from those of the TLS.
+- **A connection from any other address is TLS from its first byte**, as always. If it sends
+  the header, its handshake fails: it cannot say that it is another.
+- The address of the header is what the waits for wrong passwords, the handshakes of one
+  address and the log go by. The log has that of the balancer too: `203.0.113.7:49153 through 10.0.0.10:40112`.
+- What else the header has is not used.
+
+> [!WARNING]
+> **Name only machines that are yours, and only the balancers.** Nothing proves what the header
+> says: whoever holds a machine that is named can say any address. That lets nobody in, because
+> it still takes the certificate of a client, but it gives as many guesses of a password as wanted.
+
+A program of your own on that machine that connects without the balancer is refused too, but
+for `kmipkit-server health`. How to set up a balancer is in [`nodes.md`](nodes.md#the-balancer).
 
 ### The profiles of KMIP
 
@@ -391,7 +417,10 @@ counts by its /64. This does not stop:
   firewall.
 - **What comes through a proxy or a balancer that hides the address of the
   client.** All of it counts as one address, so one machine can use up the half
-  that is for all.
+  that is for all. A balancer that says the address does not hide it
+  ([`listen.proxy_protocol_from`](#listenproxy_protocol_from-behind-a-balancer)).
+- **Whoever connects to such a balancer and never gets to the header.** Until it is read
+  nobody knows whose the connection is. The balancer sends it at once, so this is of a balancer that fails.
 
 ## `clients`: who gets in, and what each may do
 
@@ -400,7 +429,7 @@ key, nobody gets in.
 
 | Setting | What it is |
 |---|---|
-| `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, and written once. It does not start with `(users) `, which the server keeps for itself |
+| `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, 1016 with `kmip_users`, and written once. It does not start with `(users) `, which the server keeps for itself |
 | `certificate_sha256` | Enrols one certificate: its SHA-256 fingerprint, 64 hexadecimal digits, with or without `:` |
 | `issuer_and_serial_number` | Enrols one certificate too, by two things: `issuer_file`, a PEM file with the certificate of the authority that signed it and nothing else, which must be one of `client_ca_file`; and `serial_number`, in hexadecimal, with or without `:` |
 | `issuer_and_subject_of` | Enrols a certificate and those that renew it: a PEM file with a certificate of the client. Two clients cannot have the same subject from the same authority, in whatever file |
@@ -792,7 +821,7 @@ plugin:
 | Setting | Default | What it is |
 |---|---|---|
 | `socket` | none | The whole path of the socket of the plugin, in a folder of its own. With no `..` and no symbolic link in it: `/run`, and not `/var/run` |
-| `user_id` | none | The number of the user the plugin runs as: `id -u kmipkit-acme`. Not root |
+| `user_id` | none | The number of the user the plugin runs as: `id -u kmipkit-acme`. Not root, nor 65534, which is what the kernel calls a user that it cannot name |
 
 It can only be on this machine: an address or a port is not a path, and
 keys travel in the clear in that socket.

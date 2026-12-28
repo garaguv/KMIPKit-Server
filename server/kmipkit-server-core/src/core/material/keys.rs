@@ -1,5 +1,5 @@
-//! The two halves of a key pair of RSA, of DSA or on an elliptic curve,
-//! between the formats of KMIP and a key of OpenSSL.
+//! The two halves of a key pair of RSA, of DSA, on an elliptic curve or of
+//! ML-KEM, between the formats of KMIP and a key of OpenSSL.
 //!
 //! A key is read from the format it comes in into a key of OpenSSL, and
 //! written from one in the format it is asked in. **OpenSSL does all of
@@ -14,13 +14,16 @@
 //! | DSA public | *Transparent DSA Public Key*, *X.509* |
 //! | EC private | *Transparent EC Private Key*, *PKCS#8* |
 //! | EC public | *Transparent EC Public Key*, *X.509* |
+//! | ML-KEM private | *PKCS#8*, *Seed Private Key* |
+//! | ML-KEM public | *X.509*, *Raw* |
 //!
 //! The curves are P-256, P-384 and P-521 (decision 0033).
 //!
 //! The defaults are those of KMIP 2.1, section 4.26, table 81 (2.0, the
 //! same section; 3.0, section 4.29). The structures are those of sections
 //! 3.5 to 3.8, 3.11 and 3.12 (3.0: 3.6 to 3.9, 3.12 and 3.13), and the
-//! three versions write them alike.
+//! three versions write them alike. KMIP 3.0 names no default for ML-KEM, and
+//! decision 0082 does; what OpenSSL does not write of it is in [`ml_kem`].
 //!
 //! # What is read is a key, or it is refused
 //!
@@ -61,6 +64,7 @@ use openssl::nid::Nid;
 use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Private, Public};
 use openssl::rsa::{Rsa, RsaPrivateKeyBuilder};
 
+use super::ml_kem;
 use crate::core::catalogue_refusal;
 use crate::core::operations::refusal;
 
@@ -164,6 +168,12 @@ pub(super) fn formats(
     algorithm: CryptographicAlgorithm,
     private: bool,
 ) -> &'static [KeyFormatType] {
+    if ml_kem::Set::named(Some(algorithm.into())).is_some() {
+        return match private {
+            true => &[KeyFormatType::Pkcs8, KeyFormatType::SeedPrivateKey],
+            false => &[KeyFormatType::X509, KeyFormatType::Raw],
+        };
+    }
     let known = FORMATS.iter().find(|(known, ..)| *known == algorithm);
     known.map_or(&[], |(_, _, of_private, of_public)| match private {
         true => of_private,
@@ -174,13 +184,21 @@ pub(super) fn formats(
 /// The algorithm of a key, if this server reads its keys.
 pub(super) fn algorithm_of<T>(key: &PKeyRef<T>) -> Option<CryptographicAlgorithm> {
     let known = FORMATS.iter().find(|(_, id, ..)| *id == key.id());
-    known.map(|(algorithm, ..)| *algorithm)
+    let of_ml_kem = || ml_kem::Set::of(key).map(|set| set.algorithm);
+    known.map(|(algorithm, ..)| *algorithm).or_else(of_ml_kem)
 }
 
 /// The *Cryptographic Length* of a key: the bits of its modulus, or of
-/// the order of its curve (KMIP 2.1, sections 3.1, table 11, and 6.1.9).
+/// the order of its curve (KMIP 2.1, sections 3.1, table 11, and 6.1.9). Of
+/// ML-KEM, those of its public half.
 pub(super) fn bits_of<T: HasPublic>(key: &PKeyRef<T>) -> i32 {
-    i32::try_from(key.bits()).unwrap_or(i32::MAX)
+    let bits = i32::try_from(key.bits()).unwrap_or(i32::MAX);
+    ml_kem::Set::of(key).map_or(bits, |set| set.bits(false))
+}
+
+/// The same of a private key, which has another only in ML-KEM.
+pub(super) fn private_bits_of(key: &PKeyRef<Private>) -> i32 {
+    ml_kem::Set::of(key).map_or_else(|| bits_of(key), |set| set.bits(true))
 }
 
 fn failed(_: ErrorStack) -> Refusal {
@@ -189,7 +207,7 @@ fn failed(_: ErrorStack) -> Refusal {
 
 /// The answer to a material that is not a key of the kind its format
 /// says. Nothing of the material is in it, nor what OpenSSL said.
-fn not_a_key(what: &str) -> Refusal {
+pub(super) fn not_a_key(what: &str) -> Refusal {
     let why = format!("the Key Material is not {what}");
     refusal(ResultReason::InvalidField, why)
 }
@@ -532,8 +550,12 @@ fn ec_of_point(
 
 // --- Reading ------------------------------------------------------------------
 
-/// The bytes of a key in DER, if they are few enough to be one.
+/// The bytes of a key in DER, if they are few enough to be one, and not of an
+/// algorithm that this OpenSSL is too old for.
 fn der<'a>(bytes: &'a [u8], what: &str) -> Result<&'a [u8], Refusal> {
+    if ml_kem::is_named_in(bytes) {
+        ml_kem::here()?;
+    }
     match bytes.len() <= MOST_DER {
         true => Ok(bytes),
         false => Err(not_a_key(what)),
@@ -592,9 +614,11 @@ pub(super) fn private_key(
             let dsa = key.dsa().map_err(failed)?;
             dsa_checked(&dsa, Some(dsa.priv_key()), "a DSA private key")?;
         }
+        // OpenSSL has checked it.
+        _ if ml_kem::Set::of(&key).is_some() => {}
         _ => {
-            let why = "this server registers a private key of RSA, of DSA, or on the curves P-256, \
-                       P-384 and P-521";
+            let why = "this server registers a private key of RSA, of DSA, of ML-KEM, or on the \
+                       curves P-256, P-384 and P-521";
             return Err(refusal(ResultReason::FeatureNotSupported, why));
         }
     }
@@ -697,6 +721,8 @@ pub(super) fn public_key(
             let ec = ec_of_point(curve.into(), &point_of(&ec)?)?;
             return PKey::from_ec_key(ec).map(Some).map_err(failed);
         }
+        // OpenSSL has checked it.
+        _ if ml_kem::Set::of(&key).is_some() => {}
         _ => return Ok(None),
     }
     Ok(Some(key))
@@ -761,6 +787,19 @@ pub(super) fn private_material(
                 x: secret(dsa.priv_key())?,
             }
         }
+        (_, Some(KeyFormatType::Pkcs8)) if ml_kem::Set::of(key).is_some() => {
+            KeyMaterial::Bytes(pkcs8(key)?)
+        }
+        (_, Some(KeyFormatType::SeedPrivateKey)) if ml_kem::Set::of(key).is_some() => {
+            let whole = pkcs8(key)?;
+            let failed = || catalogue_refusal("the server failed");
+            let (seed, key) = ml_kem::parts(&whole).ok_or_else(failed)?;
+            let own = |bytes: &[u8]| Secret::new(bytes.to_vec());
+            KeyMaterial::SeedPrivateKey {
+                seed: seed.map(own),
+                key: key.map(own),
+            }
+        }
         _ => return Err(not_given(format)),
     };
     Ok(material)
@@ -802,6 +841,12 @@ pub(super) fn public_material<T: HasPublic>(
                 g: written(dsa.g())?,
                 y: written(dsa.pub_key())?,
             }
+        }
+        (_, Some(KeyFormatType::X509)) if ml_kem::Set::of(key).is_some() => {
+            bytes(key.public_key_to_der()).map_err(failed)?
+        }
+        (_, Some(KeyFormatType::Raw)) if ml_kem::Set::of(key).is_some() => {
+            bytes(key.raw_public_key()).map_err(failed)?
         }
         _ => return Err(not_given(format)),
     };

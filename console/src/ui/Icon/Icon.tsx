@@ -6,6 +6,8 @@ import styles from "./Icon.module.css";
  * no package and no file of icons. In alphabetical order.
  */
 const drawings = {
+  "arrow-down": "M8 2.5v11M3.5 9L8 13.5L12.5 9",
+  "arrow-up": "M8 13.5v-11M3.5 7L8 2.5L12.5 7",
   audit: "M6.5 4H14M6.5 8H14M6.5 12H14M2 4l.8.8L4.3 3.2M2 8l.8.8L4.3 7.2M2 12l.8.8L4.3 11.2",
   backend:
     "M4.5 4.5h7v7h-7zM6.5 4.5v-3M9.5 4.5v-3M6.5 14.5v-3M9.5 14.5v-3M4.5 6.5h-3M4.5 9.5h-3M14.5 6.5h-3M14.5 9.5h-3",
@@ -24,14 +26,18 @@ const drawings = {
     "M2 4.5h6M11.5 4.5H14M2 11.5h2.5M8 11.5h6M11.5 4.5a1.75 1.75 0 1 1-3.5 0a1.75 1.75 0 0 1 3.5 0M8 11.5a1.75 1.75 0 1 1-3.5 0a1.75 1.75 0 0 1 3.5 0",
   copy: "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3",
   danger: "M5.5 2h5L14 5.5v5L10.5 14h-5L2 10.5v-5zM6 6l4 4M10 6l-4 4",
+  download: "M8 2.5v8M4.5 7L8 10.5L11.5 7M2.5 13.5h11",
   info: "M14 8a6 6 0 1 1-12 0a6 6 0 0 1 12 0M8 7.25v3.5M8 5h.01",
   journal:
     "M3 12V4a1.5 1.5 0 0 1 1.5-1.5H13v11H4.5A1.5 1.5 0 0 1 3 12a1.5 1.5 0 0 1 1.5-1.5H13M6 5.5h4",
+  lock: "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5",
   menu: "M2 4h12M2 8h12M2 12h12",
   metrics: "M2 2v12h12M4.5 10.5L7.5 7l2 2l4-4.5",
+  more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   nodes: "M2.5 2.5h11v4.5h-11zM2.5 9h11v4.5h-11zM5 4.75h.01M5 11.25h.01M8 4.75h3M8 11.25h3",
   objects: "M8.5 10.5a3 3 0 1 1-6 0a3 3 0 0 1 6 0M7.6 8.4l5.9-5.9M11 5l2 2",
   overview: "M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z",
+  plus: "M8 3v10M3 8h10",
   refresh: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9l1.6 1.4M13.5 2v3.5H10",
   search: "M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 0 1 9 0M10.3 10.3L14 14",
   "sign-out": "M6.5 2.5h-4v11h4M6 8h8M11 5l3 3l-3 3",

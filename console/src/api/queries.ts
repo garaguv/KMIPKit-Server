@@ -1,12 +1,18 @@
 import {
+  type InfiniteData,
   QueryClient,
+  queryOptions,
+  skipToken,
+  useInfiniteQuery,
   useMutation,
   type UseMutationResult,
   useQuery,
+  useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { type ApiError, type ApiPath, request } from "./request";
+import { api, type Call, type Input, type Result } from "./calls";
+import type { ApiError } from "./request";
 
 /*
  * Who asks the server, and when.
@@ -14,15 +20,17 @@ import { type ApiError, type ApiPath, request } from "./request";
  * Almost every call leaves a line in the audit trail and prolongs the session, so the page asks when the
  * user goes to a screen or presses "Refresh", and never by itself: nothing is tried again, nor asked again
  * because the window has the focus. Three calls say only how the server is, leave no line and prolong
- * nothing. They, and no other, are asked on a timer: `watched` is the whole list.
+ * nothing. They, and no other, are asked on a timer: `everySeconds` is the whole list.
+ *
+ * What the server said of a call is kept under its operationId and what it was given.
  */
-const watched = {
-  session: { path: "/api/v1/session", everySeconds: 60 },
-  status: { path: "/api/v1/status", everySeconds: 15 },
-  metrics: { path: "/api/v1/metrics", everySeconds: 15 },
-} as const satisfies Record<string, { path: ApiPath; everySeconds: number }>;
+const everySeconds = {
+  getSession: 60,
+  getStatus: 15,
+  getMetrics: 15,
+} as const satisfies Partial<Record<Call, number>>;
 
-export type Watched = keyof typeof watched;
+export type Watched = keyof typeof everySeconds;
 
 export const newQueryClient = () =>
   new QueryClient({
@@ -40,50 +48,184 @@ export const newQueryClient = () =>
     },
   });
 
-/** Asks for something when it is first needed. `undefined` waits: what to ask for is not known yet. */
-export function useAnswer<Result>(path: ApiPath | undefined): UseQueryResult<Result, ApiError> {
-  return useQuery<Result, ApiError>({
-    queryKey: [path],
-    queryFn: ({ signal }) => request<Result>("GET", path ?? "/api/v1/", { signal }),
-    enabled: path !== undefined,
+const question = <Id extends Call>(id: Id, input: Input<Id> | undefined) =>
+  queryOptions<Result<Id>, ApiError>({
+    queryKey: [id, input],
+    queryFn: input === undefined ? skipToken : ({ signal }) => api[id](input, signal),
   });
+
+/** Asks for something when it is first needed. `undefined` waits: what to ask for is not known yet. */
+export const useAnswer = <Id extends Call>(
+  id: Id,
+  input: Input<Id> | undefined,
+): UseQueryResult<Result<Id>, ApiError> => useQuery(question(id, input));
+
+/** Gives the function that says what a call answered, and asks for it only if nobody did yet. For what does not change. */
+export function useKept() {
+  const client = useQueryClient();
+  return <Id extends Call>(id: Id, input: Input<Id>): Promise<Result<Id>> =>
+    client.query({ ...question(id, input), staleTime: "static" });
 }
 
-export const watchedKey = (name: Watched) => ["watched", name];
+/** The lists that come in pages, which are those with a `next`. */
+export type Paged = {
+  [Id in Call]: Result<Id> extends { items: unknown[]; next: string | null } ? Id : never;
+}[Call];
 
-export interface WatchOptions<Result> {
+/** What a list may be asked for. Its pages are of `usePages`. */
+export type Filters<Id extends Paged> = Omit<Input<Id>, "cursor" | "limit">;
+
+type ItemOf<Answer> = Answer extends { items: (infer Item)[] } ? Item : never;
+
+/** A page of a list, as the server gives it. */
+interface Page {
+  items: unknown[];
+  next: string | null;
+}
+
+/** What is known of a list, page after page. */
+export interface Pages<Id extends Paged> {
+  /** Those of every page that came, one after another. */
+  items: ItemOf<Result<Id>>[];
+  /** The pages as they came, for what each says besides: the `found` of the first, the `back_to` of the last. */
+  pages: Result<Id>[];
+  /** Whether there is no other. A page with nothing may have more behind it. */
+  whole: boolean;
+}
+
+/** The pages as one list, and what goes under it: made for `DataView` and for the foot of a list. */
+export interface List<Id extends Paged> {
+  data: Pages<Id> | undefined;
+  error: ApiError | null;
+  isFetching: boolean;
+  /** Asks for the first page again, and forgets the others. */
+  refetch: () => void;
+  foot: {
+    shown: number;
+    more: boolean;
+    /** Asks for the next page. */
+    onMore: () => void;
+    busy: boolean;
+    /** Why the next page did not come. What was shown stays. */
+    error: ApiError | null;
+  };
+}
+
+/** `undefined`, which changes nothing, unless there is more than one. */
+const firstPage = (data: InfiniteData<unknown> | undefined) =>
+  data !== undefined && "pages" in data && data.pages.length > 1
+    ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) }
+    : undefined;
+
+/**
+ * Asks again for what some calls said, if it is on the screen. If it is not, it is asked for when somebody goes
+ * there. A list begins again by its first page, because each one is a line of the audit trail.
+ */
+function askAgain(client: QueryClient, calls: readonly Call[]) {
+  for (const id of calls) {
+    client.setQueriesData<InfiniteData<unknown>>({ queryKey: [id] }, firstPage);
+    void client.invalidateQueries({ queryKey: [id] });
+  }
+}
+
+/** Gives `askAgain`, for what is no `useAction`. */
+export function useAskAgain() {
+  const client = useQueryClient();
+  return (calls: readonly Call[]) => {
+    askAgain(client, calls);
+  };
+}
+
+/**
+ * Asks for the first page of a list, and for each of the others when somebody wants more. `undefined` waits.
+ * The pages are forgotten when the screen goes away: who comes back begins by the first.
+ */
+export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefined): List<Id> {
+  const client = useQueryClient();
+  const queryKey = [id, filters];
+  const { data, error, isFetching, isFetchingNextPage, isFetchNextPageError, ...list } =
+    useInfiniteQuery<Page, ApiError, InfiniteData<Page>, unknown[], string | undefined>({
+      queryKey,
+      queryFn: ({ pageParam: cursor, signal }) =>
+        api[id]({ ...filters, cursor } as Input<Id>, signal) as Promise<Page>,
+      initialPageParam: undefined,
+      getNextPageParam: ({ next }) => next,
+      enabled: filters !== undefined,
+      gcTime: 0,
+    });
+  const items = data?.pages.flatMap((page) => page.items) ?? [];
+  return {
+    data: data && ({ items, pages: data.pages, whole: !list.hasNextPage } as Pages<Id>),
+    error: isFetchNextPageError ? null : error,
+    isFetching: isFetching && !isFetchingNextPage,
+    refetch: () => {
+      client.setQueryData<InfiniteData<unknown>>(queryKey, firstPage);
+      void list.refetch();
+    },
+    foot: {
+      shown: items.length,
+      more: list.hasNextPage,
+      onMore: () => {
+        void list.fetchNextPage();
+      },
+      busy: isFetching,
+      error: isFetchNextPageError ? error : null,
+    },
+  };
+}
+
+export interface WatchOptions<Answer, Data> {
   /** What the answer means, or its failure when it is not one, given what there was before. */
-  settle?: (answer: Promise<unknown>, before: Result | undefined) => Promise<Result>;
+  settle?: (answer: Promise<Answer>, before: Data | undefined) => Promise<Data>;
   /** Whether it is still worth asking, given what there is. */
-  goesOn?: (now: Result) => boolean;
+  goesOn?: (now: Data) => boolean;
 }
+
+export const watchedKey = (id: Watched) => [id, {}];
 
 /** Asks for one of the three things that may be asked on a timer, and goes on asking. */
-export function useWatched<Result>(
-  name: Watched,
+export function useWatched<Id extends Watched, Data = Result<Id>>(
+  id: Id,
   {
-    settle = (answer) => answer as Promise<Result>,
+    settle = (answer) => answer as Promise<unknown> as Promise<Data>,
     goesOn = () => true,
-  }: WatchOptions<Result> = {},
-): UseQueryResult<Result, ApiError> {
-  const { path, everySeconds } = watched[name];
-  return useQuery<Result, ApiError>({
-    queryKey: watchedKey(name),
+  }: WatchOptions<Result<Id>, Data> = {},
+): UseQueryResult<Data, ApiError> {
+  const queryKey = watchedKey(id);
+  return useQuery<Data, ApiError>({
+    queryKey,
     queryFn: ({ client, signal }) =>
-      settle(request("GET", path, { signal }), client.getQueryData<Result>(watchedKey(name))),
+      settle(api[id]({} as Input<Id>, signal), client.getQueryData<Data>(queryKey)),
     refetchInterval: ({ state: { data } }) =>
-      data === undefined || goesOn(data) ? everySeconds * 1000 : false,
+      data === undefined || goesOn(data) ? everySeconds[id] * 1000 : false,
     // A session that ends while nobody looks takes away what the page shows.
-    refetchIntervalInBackground: name === "session",
+    refetchIntervalInBackground: id === "getSession",
   });
+}
+
+export interface Changes<Id extends Call> {
+  /** The call that reads what this one answers: it has it now, and does not ask for it. */
+  is?: { [Look in Call]: Result<Id> extends Result<Look> ? Look : never }[Call];
+  /** The calls whose answers it makes old. */
+  makesOld?: readonly Call[] | ((answer: Result<Id>) => readonly Call[]);
 }
 
 /**
  * Asks the server to do something, or to look at what it is given. It is never tried again by itself, and
- * what it was given is forgotten when the screen goes away. A password does not go through here: signIn.
+ * what it was given is forgotten when the screen goes away. A password does not go through here, nor a message
+ * of KMIP, which may have a key: `useSignIn`, `useSendKmip`.
  */
-export function useAction<Input, Result>(
-  action: (input: Input) => Promise<Result>,
-): UseMutationResult<Result, ApiError, Input> {
-  return useMutation<Result, ApiError, Input>({ mutationFn: action, gcTime: 0 });
+export function useAction<Id extends Call>(
+  id: Id,
+  { is, makesOld = [] }: Changes<Id> = {},
+): UseMutationResult<Result<Id>, ApiError, Input<Id>> {
+  const client = useQueryClient();
+  return useMutation<Result<Id>, ApiError, Input<Id>>({
+    mutationFn: (input) => api[id](input),
+    gcTime: 0,
+    onSuccess: (answer) => {
+      if (is !== undefined) client.setQueryData([is, {}], (): unknown => answer);
+      askAgain(client, typeof makesOld === "function" ? makesOld(answer) : makesOld);
+    },
+  });
 }

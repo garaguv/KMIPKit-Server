@@ -1735,7 +1735,10 @@ components:
           $ref: "#/components/schemas/Time"
         changed_since:
           type: boolean
-          description: Whether the file is another now, and nobody has told the server to read it.
+          description: >-
+            Whether the file is another now than when it was last read, well or not: somebody wrote in it, and
+            nobody has told the server to read it. If it is `false` and `not_read_again` says why, the file is
+            still the one that was refused.
         not_read_again:
           description: Why the last try to read it again failed. `null` if it did not.
           oneOf:
