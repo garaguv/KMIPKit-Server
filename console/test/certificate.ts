@@ -1,0 +1,17 @@
+/** A certificate for the tests: `CN=app, O=Example`, that nobody trusts and whose key is gone. */
+export const certificate = {
+  pem: `-----BEGIN CERTIFICATE-----
+MIIBhzCCAS2gAwIBAgIGAMEBmnfiMAoGCCqGSM49BAMCMCAxDDAKBgNVBAMMA2Fw
+cDEQMA4GA1UECgwHRXhhbXBsZTAeFw0yNjEyMjcyMzI3MTJaFw0zNjEyMjQyMzI3
+MTJaMCAxDDAKBgNVBAMMA2FwcDEQMA4GA1UECgwHRXhhbXBsZTBZMBMGByqGSM49
+AgEGCCqGSM49AwEHA0IABL4M7WPEAlH7kjpWM4fIzTbC9bOVjBIOpHY+d92fmFhg
+ij3rHysLwdCN64PsDzIKLb/HE44tqUFuY8FG/34ZtnWjUzBRMB0GA1UdDgQWBBQT
+YI9TuFgKo+9N9wzfRx/c+ATn9DAfBgNVHSMEGDAWgBQTYI9TuFgKo+9N9wzfRx/c
++ATn9DAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCNXOqW0oeb
+s4AGusN5YrZkZWWc/zq0L+YpxSVSEjohXwIgY/L+0kZFKwNGIiKN6tT/7QBIW36q
+hD0KuByfRJ3bgY8=
+-----END CERTIFICATE-----`,
+  /** What `openssl x509 -fingerprint -sha256` and `-serial` say of it. */
+  sha256: "8877632ea0174a5c2bd1be8575d1f3c58de0d4148fb18acce454f17c3e470317",
+  serialNumber: "c1019a77e2",
+};

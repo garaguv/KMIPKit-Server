@@ -910,6 +910,12 @@ released yet.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
   gives it yet**, and its screens are empty: they come next.
+  - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
+    said as it is written, and what the server refuses is put at the place it is about. The password of a user
+    is hashed in the browser, and only its hash leaves it.
+- What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
+  each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
+  contract and its examples are checked in every change.
 - **Behind a balancer the server can know the address of each client** (decision 0085):
   `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
   Without the setting nothing changes. A connection from one that is named and does not say it is closed.
@@ -939,6 +945,3 @@ released yet.
   ([`docs/plugin-pkcs11.md`](docs/plugin-pkcs11.md#a-token-that-does-not-say-what-a-key-was-before)).
   - In such a token a key that is brought is refused now, and a key that another program
     made is not in the list of keys, so it cannot be adopted.
-- What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
-  each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
-  contract and its examples are checked in every change.

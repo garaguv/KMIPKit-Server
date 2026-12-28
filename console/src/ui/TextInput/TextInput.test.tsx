@@ -36,3 +36,27 @@ test("a password is not seen, and a password manager knows it", () => {
   expect(input).toHaveAttribute("type", "password");
   expect(input).toHaveAttribute("autocomplete", "current-password");
 });
+
+test("with a kind it says what is wrong as it is written, and offers what is known", async () => {
+  function Sample() {
+    const [value, setValue] = useState("");
+    return (
+      <TextInput
+        label="Where to"
+        kind="whole-path"
+        known={[{ value: "stdout" }]}
+        value={value}
+        onChange={setValue}
+      />
+    );
+  }
+  render(<Sample />);
+  const input = screen.getByRole("combobox", { name: "Where to" });
+  expect(input).toBeValid();
+  await userEvent.type(input, "x");
+  expect(input).toBeInvalid();
+  expect(input).toHaveAccessibleDescription(/begin at the root/);
+  await userEvent.clear(input);
+  await userEvent.type(input, "/x");
+  expect(input).toBeValid();
+});

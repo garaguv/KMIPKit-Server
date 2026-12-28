@@ -1,0 +1,20 @@
+.box {
+  position: relative;
+}
+
+/* The button of the browser cannot be reached with the keyboard, and not all have it. */
+.input {
+  padding-inline-end: var(--size-control);
+}
+
+.input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.clear {
+  align-items: center;
+  display: flex;
+  inset-block: 0;
+  inset-inline-end: var(--space-tiny);
+  position: absolute;
+}

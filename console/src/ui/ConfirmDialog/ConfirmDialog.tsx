@@ -4,7 +4,7 @@ import { useFailureText } from "#i18n";
 
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
-import { Form } from "../Form/Form";
+import { PlainForm } from "../Form/PlainForm";
 import { useTexts } from "../texts";
 import { TextInput } from "../TextInput/TextInput";
 import { useToast } from "../Toast/toast";
@@ -20,7 +20,7 @@ export type ConfirmDialogProps = {
   /** What the button does, with a verb: "Destroy". */
   confirmLabel: string;
   /** Does it. The dialog closes when it ends well; if it fails, it says why and stays. Closed before the end, a toast says it. */
-  onConfirm: () => void | Promise<void>;
+  onConfirm: (() => void) | (() => Promise<unknown>);
 } & (
   | { tone?: "accent" | undefined; name?: undefined }
   /** What destroys or opens something asks to type its name. */
@@ -75,7 +75,7 @@ function Question({
   }
 
   return (
-    <Form
+    <PlainForm
       submitLabel={confirmLabel}
       submitTone={tone}
       submitDisabled={name !== undefined && typed !== name}
@@ -92,6 +92,6 @@ function Question({
           onChange={setTyped}
         />
       )}
-    </Form>
+    </PlainForm>
   );
 }
