@@ -3,8 +3,10 @@
 The page of whoever operates the server: a single-page application that the server itself gives, from a
 door of its own that is closed unless the configuration opens it. It is in English and in Spanish.
 
-It is being built. The navigation, the sign-in and the components are here; most screens only say what
-they will have. Why it is made this way is in
+It has the overview of the server, its objects, the operations of KMIP, who gets in, the audit trail, the
+journal, the comparison with the backend, the backend, the nodes, the metrics and the configuration. **The
+server gives it and answers yet only who signs in and out** ([`docs/console.md`](../docs/console.md)): the screens were
+tried with the examples of its contract. Why it is made this way is in
 [decision 0102](../docs/decisions/0102-how-the-console-is-built.md).
 
 ## Run it
@@ -20,7 +22,7 @@ npm run dev        # http://127.0.0.1:5173, with a server that is only examples
 There is no real server behind it. It answers every call with its example in the contract (`api/examples/`),
 and remembers in memory whether you signed in, and for 20 seconds what you asked for and takes long. Any user
 and password get in, and three users do not, so that those screens can be seen: `wrong` (401), `slow` (429)
-and `down` (503).
+and `down` (503). The user `look` may only look: it sees each screen as who can change nothing.
 
 **A screen has four states, and each is seen by writing it in its address.** The page knows nothing of it: the
 browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
@@ -34,6 +36,9 @@ when you go to another screen.
 | `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
 | `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
 | `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
+
+The example of a configuration has something to mend. With `/configuration?mock=validateConfiguration:none` nothing is
+wrong, and what the change would do is seen. The metrics move at each answer, for their lines to be seen.
 
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
@@ -93,7 +98,7 @@ The same thing has the same name in every component.
 - **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
-  of that place is shown there by itself.
+  of that place is shown there by itself, and `GoTo` takes the page there, with a `Form` or without one.
 - **`value`** is what the contract takes: a number of seconds, an instant in UTC, bytes in hexadecimal. A screen
   reads no text. `undefined` is that nothing is written, and what is wrong is not given.
 - **`children`** of a choice (a `Switch`, an option of `RadioGroup`) are the controls that it needs, which are there
@@ -132,6 +137,11 @@ for `t.` and the name, and fails if nothing uses a text.
   ```ts
   named("state", object.state, object.state);
   named("metric", metric.name, metric.help);
+  named("metric", `${metric.name}{reason=${reason}}`, reason); // a value of a label of it
+  named("reason", reason.code, reason.text); // what is wrong with the server
+  named("task", task, task); // what takes long, of `under_way`
+  named("journal", entry.kind, entry.kind); // what is half done
+  named("capability", `call.${call}`, call); // what the plugin can do, with its field before
   named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
   named("setting", setting.id, value.summary, { value: value.value });
   ```
@@ -146,7 +156,7 @@ for `t.` and the name, and fails if nothing uses a text.
   ```
 
   Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
-  and a metric are not, because the server says them in English already. The types refuse a `Sentence` of the
+  is not, because the server says it in English already. The types refuse a `Sentence` of the
   contract as a name.
 
 - **A failure** is said with `useFailureText()`, by its `code`. `DataView`, `Form`, `ConfirmDialog` and
@@ -186,20 +196,28 @@ A form is made from what the server describes, and each kind of thing has its co
 | `Integer` of a mask                           | `MaskInput`                                                                                    |
 | `Integer`, `LongInteger`                      | `NumberInput`                                                                                  |
 | `Interval`                                    | `NumberInput` with the kind `duration`                                                         |
-| `Boolean`                                     | `Checkbox`, or `Select` when it may be left out                                                |
+| `Boolean`                                     | `Select`, because nobody said "no" by leaving it alone                                         |
 | `TextString`, `Identifier` and the references | `TextInput`, or `TextArea` for a long text; with the type `password` if it is `secret`         |
 | `ByteString`                                  | `BytesInput`, with `secret` if it is                                                           |
 | `BigInteger`                                  | `BytesInput` with the form `hexadecimal`: in the JSON it has `0x` before                       |
 | `DateTime`                                    | `DateTimeInput`                                                                                |
-| `Structure`                                   | `Section` or `Disclosure` with its fields, and `BlockList` if it is repeated                   |
+| `Structure`                                   | `Disclosure` with its fields, and `BlockList` if it is repeated                                |
+| Any other that is repeated                    | `CheckboxGroup` for an `Enumeration`, and `ItemList` for the rest                              |
+| One that may be of several types              | A `Select` for the type, and the control of that one                                           |
 | `@attributes`                                 | `ItemList`, whose `choices` are the attributes that are left and whose `title` is that of each |
-| `@object`                                     | `PemInput` for a certificate or a key in PEM, and `BytesInput` for the rest                    |
+| `@attribute`                                  | `Select` for which one, and the control of that one                                            |
+| `@object`                                     | Its fields, and over them a `PemInput` for a certificate or a key of a pair, which fills them  |
+
+**`KmipFields` is that second table**: it is given the description, some fields of it (those of a request, or of one
+structure) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
+its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
   out one that is written, `actions` puts a small button beside its label.
 - **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
   `errors` and `warnings`. Each is put at its `path`, and together at the top.
-- **`changed`** on a `Form` asks before going to another page with something that is not saved.
+- **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
+  buttons first, and keeps them in sight: for one that is more than a screen.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
   audit trail.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
@@ -269,7 +287,8 @@ Look in the gallery first. A variant more in a component that exists is better t
 
    `PageHeader` goes first and outside of `DataView`: the focus goes to its title when the route changes.
    `DataView` draws the four states of what the server gives (it is coming, it failed, there is none, it is
-   here), and is the only way of doing it.
+   here), and is the only way of doing it. What changes the question (filters, a search, a form) goes outside of the
+   `DataView` that it changes: while the answer comes, or when there is none, what is inside is not there.
 
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
    made. Its name in the navigation is a text of
@@ -283,6 +302,8 @@ Look in the gallery first. A variant more in a component that exists is better t
    render(<NodesScreen />);
    ```
 
+   One that reads a name in its address is given both: `render(<Screen />, { at: "/nodes/7", route: "/nodes/:id" })`.
+
 Besides:
 
 - **A list that comes in pages** has a `ListFoot` under it: how many are shown, and the way to see more. A page
@@ -294,8 +315,14 @@ Besides:
   screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
   `rowActions`.
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
+- **To send somebody to a setting**, its place in the file is the address: `/configuration?setting=clients[2].operations`,
+  percent-encoded. Who knows a client by its name and not by its number gives the `id` of the setting and a `name=` for
+  each block it is inside of: `/configuration?setting=clients[].users[].name&name=reports&name=ana`.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
+- **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
+  with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
+  meanwhile and says why it failed, and what the file has is never in a state.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,
   `` `/objects/${encodeURIComponent(id)}` ``, and shows as a text what is not one.

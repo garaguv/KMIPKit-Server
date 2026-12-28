@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 
 import { render, screen, userEvent } from "#test";
 
+import { Disclosure } from "../Disclosure/Disclosure";
+import { NumberInput } from "../NumberInput/NumberInput";
+import { Stack } from "../Stack/Stack";
 import { type Answer, DataView } from "./DataView";
 
 function view(given: Partial<Answer<string[]>>) {
@@ -52,4 +56,42 @@ test("what was here stays when asking again fails, and says that it is old", asy
   expect(screen.getByRole("alert")).toHaveTextContent("this is what there was before");
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(refetch).toHaveBeenCalledOnce();
+});
+
+test("what somebody is writing in the view stays when asking again fails, and when it goes well after", async () => {
+  function Depth({ now }: { now: number }) {
+    const [depth, setDepth] = useState<number | undefined>(now);
+    return (
+      <Disclosure title="Limits">
+        <NumberInput label="Depth" minimum={1} maximum={128} value={depth} onChange={setDepth} />
+      </Disclosure>
+    );
+  }
+  const page = (error: Error | null) => (
+    <Stack>
+      <DataView
+        answer={{ data: 32, error, isFetching: false, refetch: vi.fn() }}
+        what="the limits"
+        empty="never"
+      >
+        {(now) => <Depth now={now} />}
+      </DataView>
+    </Stack>
+  );
+  const { rerender } = render(page(null));
+  await userEvent.click(screen.getByText("Limits"));
+  const depth = await screen.findByRole("textbox", { name: "Depth" });
+  // It is too large, so nobody but the control has it.
+  await userEvent.type(depth, "99");
+  rerender(page(new Error("No answer.")));
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("No answer.");
+  expect(depth).toBeVisible();
+  expect(depth).toHaveValue("3299");
+  // The space between the two is what the page puts: there is nothing else around them.
+  expect(alert.parentElement).toBe(screen.getByRole("group").parentElement);
+  rerender(page(null));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Depth" })).toBe(depth);
+  expect(depth).toHaveValue("3299");
 });

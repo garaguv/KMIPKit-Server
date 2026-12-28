@@ -113,7 +113,10 @@ log. The configuration does not: the settings are in the code that reads the fil
 22. **No *Digest* of a secret.** KMIP has the server keep the SHA-256 of an object, with no salt, and whoever has it can
     try passwords against it ([the threat model](../threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)). It is left out
     of symmetric keys, private keys, secret data and opaque objects. That of a certificate or a public key is given.
-23. **The audit trail is given letter by letter**, with the names of operations as they were written, and not as
+23. **No field of an attribute that the description of KMIP marks as a secret.** *Cryptographic Parameters* may have an
+    *Input Key Material* and a *Random*, and a client may leave them written in an object. Who looks sees that the attribute is
+    there, and the rest of it.
+24. **The audit trail is given letter by letter**, with the names of operations as they were written, and not as
     everywhere else in the API: its hashes are of that text.
 
 ## What is not here

@@ -1,8 +1,8 @@
 // What the tests use besides vitest.
-import { render as renderWith, type RenderOptions } from "@testing-library/react";
+import { render as renderWith } from "@testing-library/react";
 import axe from "axe-core";
-import { type ReactNode, useEffect } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { expect } from "vitest";
 
 import type { Sentence } from "#lib/sentence";
@@ -11,8 +11,10 @@ import { ToastProvider } from "#ui";
 
 export { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 export { default as userEvent } from "@testing-library/user-event";
+/** The headers that the page sends with each method, which the tests of the server send too. */
+export { default as headersOfTheContract } from "../api/headers.json";
 export { certificate } from "./certificate";
-export { example, exampleKmip, refusedKmip } from "./example";
+export { example, exampleKmip, exampleOf, refusedKmip, serveExamples } from "./example";
 export { drawHook, pass } from "./hook";
 export { oasis } from "./oasis";
 export { type Asked, type Said, serve } from "./serve";
@@ -50,23 +52,44 @@ function Where() {
 export interface Around {
   /** The path where the page begins. */
   at?: string;
+  /** The route of a screen that reads a name in its address: "/nodes/:id". */
+  route?: string;
   /** What is different in the session. */
   as?: Partial<Session>;
 }
 
-/** Draws something with what src/app/ puts around a screen: the router, the API, the toasts and a session. */
-export function render(ui: ReactNode, { at = "/", as = {} }: Around = {}) {
-  const wrapper: RenderOptions["wrapper"] = ({ children }) => (
-    <MemoryRouter initialEntries={[at]}>
+const Drawn = createContext<ReactNode>(null);
+
+/** What is drawn now: the router keeps its routes, and a test may draw another thing. */
+function Page() {
+  return (
+    <>
       <Where />
+      {use(Drawn)}
+    </>
+  );
+}
+
+/** Draws something with what src/app/ puts around a screen: the router, the API, the toasts and a session. */
+export function render(ui: ReactNode, { at = "/", route = "*", as = {} }: Around = {}) {
+  function Everything({ children }: { children: ReactNode }) {
+    // The one of the console, that can ask before a form with something written is left.
+    const [router] = useState(() =>
+      createMemoryRouter([{ path: route, element: <Page /> }], { initialEntries: [at] }),
+    );
+    return (
       <ApiProvider>
         <ToastProvider>
-          <SessionContext value={{ ...session, ...as }}>{children}</SessionContext>
+          <SessionContext value={{ ...session, ...as }}>
+            <Drawn value={children}>
+              <RouterProvider router={router} />
+            </Drawn>
+          </SessionContext>
         </ToastProvider>
       </ApiProvider>
-    </MemoryRouter>
-  );
-  return renderWith(ui, { wrapper });
+    );
+  }
+  return renderWith(ui, { wrapper: Everything });
 }
 
 /** Fails if axe finds something wrong. It cannot see colours here: tokens.test.ts measures the contrast. */

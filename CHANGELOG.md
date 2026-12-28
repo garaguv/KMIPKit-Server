@@ -908,14 +908,39 @@ released yet.
     `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
-  sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens
-  are empty: they come next.
+  sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens,
+  which are below, were tried with the examples of its contract. **The server gives the page, and answers yet only
+  who signs in and out**: each screen says that the server does not have the rest.
   - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
     said as it is written, and what the server refuses is put at the place it is about. The password of a user
     is hashed in the browser, and only its hash leaves it.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- Four screens of the web console say how the server is, with what the contract gives. They were tried with its
+  examples, and not with a server.
+  - The overview: whether it can serve and, if something is wrong, why and in which screen it is mended.
+  - The backend: the plugin, what it can do and what each thing means, its calls, and the profiles of KMIP.
+  - The nodes that PostgreSQL sees, and which one is this.
+  - The metrics: the numbers that [`docs/metrics.md`](docs/metrics.md#alarms-worth-having) has an alarm for, with it,
+    and a line of each number while the screen is open. Nothing else keeps them.
+- The console has the objects of the whole server: a list with the filters of the server, and each object with its
+  attributes, its links and its lines of the audit trail. If the server lets it, from there an object is activated,
+  deactivated, revoked, destroyed, replaced with a new key or downloaded, and its attributes are changed. What cannot
+  be undone and stops or destroys something asks for the name of the object. What KMIP refuses is said by its reason.
+- **KMIP from the console** (decision 0103), if the server lets it: a form for what is done every day, in the words of
+  whoever operates the server and with the name of KMIP beside each thing. A symmetric key or a pair is made with what
+  is recommended; a certificate, a key or a secret that there is already is registered, from its PEM or its bytes;
+  objects are found; and a key is used on a small text, to see that it works. **Every other operation has its form
+  too**, made from what the server describes, in each version of KMIP that it describes. What is asked is asked as the
+  client that is signed in, and nothing of it is kept. What may be a secret in an answer goes to a file, and is never shown.
+- The screens of the web console that say what happened and what is left half done: the audit trail, with its
+  filters and the check of its chain; the journal, with what there is to do about each operation; and the
+  comparison of the catalogue with the backend, from which the keys that a backend had are adopted and a
+  catalogue that was restored is accepted.
+- **The console shows who gets into the server**: each client, how its certificate is known and what that means
+  when it is renewed, how much it may do, its users, its open connections and its tickets, and the certificates
+  that are denied. It only looks: a client is changed in the configuration, and each part goes to its place there.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
@@ -923,6 +948,12 @@ released yet.
   - For [the program of a vendor](docs/vendor-program.md): `BuiltIn` has two fields more,
     `about` and `settings`, which describe the plugin and its settings. `settings` may be
     `None`: then the console says that they are set, and never what they are.
+- **The console has every setting of the server**, drawn from what the server says of each: what it does, its value, its
+  default, its limits, what it needs and when a change takes effect. One that a server gains later appears by itself.
+  - Who may change them does it in three steps: the change is checked, then the page says what it does to the file, and
+    then it is written. What can shut somebody out says so and asks to type the name of the file.
+  - If the server may not write its file, the page gives the difference to make it by hand. If the file changed meanwhile,
+    it begins again from what the file says and keeps what was written where it still fits.
 - **Behind a balancer the server can know the address of each client** (decision 0085):
   `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
   Without the setting nothing changes. A connection from one that is named and does not say it is closed.
@@ -959,7 +990,7 @@ released yet.
   that client with its password. A session ends after 15 minutes with no request and after 8
   hours in any case (`console.session_idle_seconds`, `console.session_longest_seconds`). The audit
   trail has who signed in and out, and the metrics count its requests. A lab makes the file a
-  browser imports. What the console shows comes next.
+  browser imports. What the screens of the page ask for comes next.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

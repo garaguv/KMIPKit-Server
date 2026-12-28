@@ -1,0 +1,99 @@
+import type { KmipValues } from "#lib/kmip";
+import type { Schemas } from "#api";
+
+/** An algorithm that the backend has, and the lengths of its keys. None is any. */
+export interface Algorithm {
+  name: string;
+  lengths: readonly number[];
+}
+
+/** What the backend says that it does with the keys of a class, of what KMIP has a name for. */
+export function algorithmsFor(
+  supports: Schemas["Plugin"]["capabilities"]["supports"],
+  call: "CreateKey" | "CreateKeyPair" | "ImportKey",
+  keyClass: "Symmetric" | "Private",
+  names: readonly string[],
+  rsaBits: number,
+): Algorithm[] {
+  const found = new Map<string, Algorithm>();
+  for (const { call: own, class: ownClass, algorithm, lengths } of supports) {
+    if (own !== call || (ownClass !== null && ownClass !== keyClass)) continue;
+    for (const name of names.filter((it) => algorithm === null || it === algorithm)) {
+      const allowed = lengths.filter((it) => name !== "RSA" || it <= rsaBits);
+      // Any length is another thing than none that the server lets.
+      if (!found.has(name) && (lengths.length === 0 || allowed.length > 0))
+        found.set(name, { name, lengths: allowed });
+    }
+  }
+  return [...found.values()];
+}
+
+/** The length to begin with: 256 is what is recommended of what a symmetric key and a curve have, and 3072 of RSA. */
+export const lengthFor = ({ name, lengths }: Algorithm) => {
+  const usual = name === "RSA" ? 3072 : 256;
+  return lengths.length === 0 || lengths.includes(usual) ? usual : lengths.at(-1);
+};
+
+/** What a symmetric key of an algorithm is made for: a MAC, or to encrypt. */
+export const usesFor = (algorithm: string) =>
+  algorithm.startsWith("HMAC") ? ["MACGenerate", "MACVerify"] : ["Encrypt", "Decrypt"];
+
+/** The name of ML-KEM says all of its key, and its two halves have different lengths: a request says none. */
+export const saysItsLength = (algorithm: string) => algorithm.startsWith("ML_");
+
+/** What a pair is for. */
+export type Purpose = "sign" | "encrypt" | "agree";
+
+/** What each half may be used for. */
+export const purposes: Readonly<Record<Purpose, { private: string[]; public: string[] }>> = {
+  sign: { private: ["Sign"], public: ["Verify"] },
+  encrypt: { private: ["Decrypt"], public: ["Encrypt"] },
+  agree: { private: ["KeyAgreement"], public: ["KeyAgreement"] },
+};
+
+/** What a pair of an algorithm can be for. Of one that is not known here, the backend says it. */
+export const purposesOf = (algorithm: string): Purpose[] =>
+  saysItsLength(algorithm)
+    ? ["agree"]
+    : algorithm === "EC"
+      ? ["sign", "agree"]
+      : ["sign", "encrypt", "agree"];
+
+const mgf1 = { MaskGenerator: "MGF1", MaskGeneratorHashingAlgorithm: "SHA_256" };
+
+/**
+ * How a pair is used if nobody says another thing, which is written on its keys: what docs/signatures.md and
+ * docs/crypt.md recommend. `undefined` if there is nothing to say.
+ */
+export function parametersOf(
+  algorithm: string,
+  length: number | undefined,
+  purpose: Purpose,
+): KmipValues | undefined {
+  if (algorithm === "RSA" && purpose === "sign")
+    return { PaddingMethod: "PSS", HashingAlgorithm: "SHA_256", SaltLength: 32, ...mgf1 };
+  if (algorithm === "RSA" && purpose === "encrypt")
+    return { PaddingMethod: "OAEP", HashingAlgorithm: "SHA_256", ...mgf1 };
+  if (algorithm !== "EC" || purpose !== "sign") return undefined;
+  const hash = { 256: "SHA_256", 384: "SHA_384", 521: "SHA_512" }[length ?? 0];
+  return hash === undefined ? undefined : { HashingAlgorithm: hash };
+}
+
+/** The bits of a symmetric key: of each byte of one of DES, one bit is not of the key. */
+export const bitsOf = (algorithm: string, hexadecimal: string) =>
+  (hexadecimal.length / 2) * (/^DES3?$/.test(algorithm) ? 7 : 8);
+
+/** When an object may begin to be used. */
+export interface When {
+  /** `later`, when somebody activates it, is how KMIP makes it if nothing is said, and what a form begins with. */
+  kind: "later" | "now" | "date";
+  /** The one that was chosen. */
+  date?: string | undefined;
+}
+
+/** The *Activation Date*. With none, it waits for somebody to activate it. */
+export const activationOf = ({ kind, date }: When) =>
+  kind === "now" ? new Date() : kind === "date" ? date : undefined;
+
+/** An empty text is that nothing is said. */
+export const said = (text: string) => (text === "" ? undefined : text);

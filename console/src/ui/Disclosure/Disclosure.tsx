@@ -15,6 +15,8 @@ export interface DisclosureProps {
   open?: boolean | undefined;
   /** Its place in what is sent, as the server writes it: `clients[1]`. */
   path?: string | undefined;
+  /** It is open now, whoever opened it: to keep in the address which one is. */
+  onOpen?: (() => void) | undefined;
   children: ReactNode;
 }
 
@@ -27,7 +29,14 @@ const wrongIn = (part: Element) =>
   ).filter((it) => !it.validity.valid).length;
 
 /** A part that opens and closes, for what is not always looked at. Its head says if something inside is wrong. */
-export function Disclosure({ title, description, open = false, path, children }: DisclosureProps) {
+export function Disclosure({
+  title,
+  description,
+  open = false,
+  path,
+  onOpen,
+  children,
+}: DisclosureProps) {
   const t = useTexts();
   const errors = useErrorsIn(path);
   const { under } = useUnder({ hint: undefined, error: undefined, path, onlyHere: true });
@@ -43,6 +52,7 @@ export function Disclosure({ title, description, open = false, path, children }:
         const { open: isOpen } = event.currentTarget;
         const inside = isOpen ? 0 : wrongIn(event.currentTarget);
         setNow({ open: isOpen, opened: true, wrong: inside });
+        if (isOpen) onOpen?.();
       }}
     >
       <summary className={styles.head} data-path={path}>

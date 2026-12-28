@@ -3,8 +3,8 @@
 A page, served by the server itself, for whoever operates it.
 [Decision 0100](decisions/0100-the-console-and-who-may-use-it.md) has the reasons.
 
-**Today it is a door and little more**: it can be opened, signed in to and signed out of. The
-calls that show the server come next.
+**Today it is a door and little more**: it can be opened, signed in to and signed out of. The page has its
+screens, and the server does not answer yet what they ask for: each says that the server does not have it.
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.

@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useFailureText } from "#i18n";
 
 import { Alert } from "../Alert/Alert";
 import { Button } from "../Button/Button";
+import { classes } from "../classes";
 import { Text } from "../Text/Text";
 import { openAround } from "./findings";
 import styles from "./Form.module.css";
@@ -17,6 +18,11 @@ export interface PlainFormProps {
   onSubmit: (() => void) | (() => Promise<unknown>);
   /** Other buttons, before the one that sends it: "Cancel". */
   actions?: ReactNode;
+  /**
+   * It has more than a screen: its buttons, and why it failed, go before what is inside, and in a wide window the
+   * buttons stay in sight.
+   */
+  long?: boolean | undefined;
   children?: ReactNode;
 }
 
@@ -27,12 +33,19 @@ export function PlainForm({
   submitDisabled = false,
   onSubmit,
   actions,
+  long = false,
   children,
 }: PlainFormProps) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<{ error: unknown }>();
   const say = useFailureText();
   const failure = failed && say(failed.error);
+  const why = useRef<HTMLDivElement>(null);
+
+  // Whoever sent it may be far below what says why.
+  useEffect(() => {
+    if (long && failed !== undefined) why.current?.focus();
+  }, [long, failed]);
 
   async function send() {
     setPending(true);
@@ -46,9 +59,29 @@ export function PlainForm({
     }
   }
 
+  const said = failure !== undefined && (
+    <div ref={why} tabIndex={long ? -1 : undefined}>
+      <Alert tone="danger" title={failure.text} announce>
+        {failure.detail !== undefined && <Text fromServer>{failure.detail}</Text>}
+      </Alert>
+    </div>
+  );
+  const buttons = (
+    <div className={styles.actions}>
+      {actions}
+      <Button
+        submit
+        label={submitLabel}
+        tone={submitTone}
+        busy={pending}
+        disabled={submitDisabled}
+      />
+    </div>
+  );
+
   return (
     <form
-      className={styles.form}
+      className={classes(styles.form, long && styles.long)}
       onSubmit={(event) => {
         event.preventDefault();
         if (!pending) void send();
@@ -58,22 +91,11 @@ export function PlainForm({
         if (event.target instanceof Element) openAround(event.target);
       }}
     >
+      {long && buttons}
+      {long && said}
       {children}
-      {failure !== undefined && (
-        <Alert tone="danger" title={failure.text} announce>
-          {failure.detail !== undefined && <Text fromServer>{failure.detail}</Text>}
-        </Alert>
-      )}
-      <div className={styles.actions}>
-        {actions}
-        <Button
-          submit
-          label={submitLabel}
-          tone={submitTone}
-          busy={pending}
-          disabled={submitDisabled}
-        />
-      </div>
+      {!long && said}
+      {!long && buttons}
     </form>
   );
 }

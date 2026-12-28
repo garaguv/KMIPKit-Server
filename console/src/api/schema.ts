@@ -1375,7 +1375,7 @@ export interface components {
             kind: "integer" | "duration" | "size";
         };
         ObjectDetail: components["schemas"]["ObjectSummary"] & {
-            /** @description All that a client of KMIP 3.0 would be told, and what only KMIP 2.x can write, such as *Object Group*. Without the *Digest* of what is secret. */
+            /** @description All that a client of KMIP 3.0 would be told, and what only KMIP 2.x can write, such as *Object Group*. Without the *Digest* of what is secret, nor any field that `describeKmip` marks as `secret`. */
             attributes: components["schemas"]["KmipItem"][];
             /** @description The operation that is open on it in the journal. `null` if there is none. */
             half_done: null | components["schemas"]["JournalEntry"];

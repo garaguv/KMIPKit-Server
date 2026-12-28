@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { Button } from "../Button/Button";
 import { Text } from "../Text/Text";
@@ -22,8 +22,19 @@ export interface FiltersProps {
 /** The filters of a list, in a row, with what is filtered said in words. */
 export function Filters({ applied, onClear, onSubmit, children }: FiltersProps) {
   const t = useTexts();
+  const form = useRef<HTMLFormElement>(null);
+  const pressed = useRef(false);
+  const any = applied.length > 0;
+  useEffect(() => {
+    // The button goes away with the filters, and takes the focus of who pressed it.
+    if (!any && pressed.current && document.activeElement === document.body)
+      form.current?.querySelector<HTMLElement>("input, select")?.focus();
+    pressed.current = false;
+  }, [any]);
+
   return (
     <form
+      ref={form}
       role="search"
       aria-label={t.filters.label}
       className={styles.filters}
@@ -43,14 +54,22 @@ export function Filters({ applied, onClear, onSubmit, children }: FiltersProps) 
       <div className={styles.applied}>
         {/* A screen reader says it when it changes. */}
         <div role="status">
-          {applied.length > 0 && (
+          {any && (
             <Text size="small" muted>
               {t.filters.applied(applied.map(({ label, value }) => `${label}: ${value}`))}
             </Text>
           )}
         </div>
-        {applied.length > 0 && (
-          <Button label={t.filters.clear} icon="close" size="small" onPress={onClear} />
+        {any && (
+          <Button
+            label={t.filters.clear}
+            icon="close"
+            size="small"
+            onPress={() => {
+              pressed.current = true;
+              onClear();
+            }}
+          />
         )}
       </div>
     </form>

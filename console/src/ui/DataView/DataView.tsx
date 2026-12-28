@@ -7,7 +7,6 @@ import { EmptyState, type EmptyStateProps } from "../EmptyState/EmptyState";
 import { ErrorState } from "../ErrorState/ErrorState";
 import { RefreshButton } from "../RefreshButton/RefreshButton";
 import { Skeleton, type SkeletonProps } from "../Skeleton/Skeleton";
-import { Stack } from "../Stack/Stack";
 import { Text } from "../Text/Text";
 import { useTexts } from "../texts";
 import { VisuallyHidden } from "../VisuallyHidden";
@@ -72,19 +71,22 @@ export function DataView<Data>({
     ) : (
       children(data)
     );
-  if (error === null) return view;
-  // What was here is still worth more than nothing, if one knows that it is old.
+  // The view is always the second of the two: if its place changed it would be drawn from nothing, and what somebody
+  // was writing in it would be lost.
   return (
-    <Stack gap="medium">
-      <Alert
-        tone="warning"
-        title={t.dataView.old(what)}
-        announce
-        actions={<RefreshButton answer={answer} />}
-      >
-        <Text>{say(error).text}</Text>
-      </Alert>
+    <>
+      {/* What was here is still worth more than nothing, if one knows that it is old. */}
+      {error !== null && (
+        <Alert
+          tone="warning"
+          title={t.dataView.old(what)}
+          announce
+          actions={<RefreshButton answer={answer} />}
+        >
+          <Text>{say(error).text}</Text>
+        </Alert>
+      )}
       {view}
-    </Stack>
+    </>
   );
 }

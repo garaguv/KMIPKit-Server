@@ -1,0 +1,147 @@
+import { expect, test } from "vitest";
+
+import { language } from "#i18n";
+import {
+  act,
+  example,
+  expectAccessible,
+  render,
+  screen,
+  serve,
+  userEvent,
+  waitFor,
+  where,
+  within,
+} from "#test";
+
+import { ObjectsScreen } from "./ObjectsScreen";
+
+const all = "GET /api/v1/objects";
+const nothing = { items: [], next: null, found: { count: 0, or_more: false } };
+
+test("the objects of every client, each with its state and whose it is, and the way to it", async () => {
+  serve({ [all]: { json: example("listObjects") } });
+  const { container } = render(<ObjectsScreen />);
+  const table = await screen.findByRole("table", { name: "Objects" });
+  const row = within(table).getByRole("row", { name: /archive 2024, archive/ });
+  expect(row).toHaveTextContent("Deactivated");
+  expect(row).toHaveTextContent("Without its key");
+  expect(row).toHaveTextContent("reports");
+  expect(within(row).getByRole("link")).toHaveAttribute(
+    "href",
+    "/objects/2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
+  );
+  // One with no name is told by its identifier.
+  expect(
+    within(table).getByRole("link", { name: "0d78a2e1-5f94-4b3c-a7d6-92eb3c610f58" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("8 in all.")).toBeInTheDocument();
+  await expectAccessible(container);
+});
+
+test("what the address asks for is what the server is asked, and what the filters say", async () => {
+  const asked = serve({
+    [`${all}?object_type=PrivateKey&state=Active&owner=a%20%2B%20b&length=3072&key_gone=true`]: {
+      json: example("listObjects"),
+    },
+  });
+  render(<ObjectsScreen />, {
+    at: "/objects?owner=a%20%2B%20b&state=Active&object_type=PrivateKey&length=3072&key_gone=true&part=x",
+  });
+  await screen.findByRole("table");
+  expect(asked).toHaveLength(1);
+  expect(screen.getByRole("searchbox", { name: "Owner" })).toHaveValue("a + b");
+  expect(screen.getByRole("combobox", { name: "State" })).toHaveValue("Active");
+  expect(screen.getByRole("textbox", { name: "Length, in bits" })).toHaveValue("3072");
+  expect(screen.getByRole("checkbox", { name: "The backend no longer has its key" })).toBeChecked();
+  expect(
+    screen.getByText(
+      "Filtered by Type: PrivateKey, State: Active, Owner: a + b, Length, in bits: 3072, The backend no longer has its key: Yes.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("what cannot be a filter is not asked for, and is not said to be one", async () => {
+  const asked = serve({ [all]: { json: example("listObjects") } });
+  render(<ObjectsScreen />, { at: "/objects?state=Asleep&length=-1&key_gone=false&object_type=x" });
+  await screen.findByRole("table");
+  expect(asked).toHaveLength(1);
+  expect(screen.queryByText(/^Filtered by/)).toBeNull();
+});
+
+test("the server is asked when it is pressed, and it is written in the address", async () => {
+  const asked = serve({
+    [all]: { json: example("listObjects") },
+    [`${all}?name=payroll%202026&state=Active&usage=Encrypt%7CDecrypt`]: { json: nothing },
+  });
+  render(<ObjectsScreen />, { at: "/objects?mock=none" });
+  await screen.findByRole("table");
+  await userEvent.type(screen.getByRole("searchbox", { name: "Name" }), "payroll 2026");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "State" }), "Active");
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "What it may be used for" }),
+    "Encrypt|Decrypt",
+  );
+  expect(asked).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(await screen.findByText("No object is like that")).toBeInTheDocument();
+  expect(where()).toBe("/objects?mock=none&name=payroll+2026&state=Active&usage=Encrypt%7CDecrypt");
+
+  await userEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  expect(where()).toBe("/objects?mock=none");
+  expect(screen.getByRole("searchbox", { name: "Name" })).toHaveValue("");
+});
+
+test("there is more, and Refresh begins again by the first page", async () => {
+  const { items } = example("listObjects");
+  const first = { items: items.slice(0, 2), next: "c2", found: { count: 5, or_more: true } };
+  const asked = serve({
+    [all]: { json: first },
+    [`${all}?cursor=c2`]: { json: { items: items.slice(2, 4), next: "c3", found: null } },
+  });
+  render(<ObjectsScreen />);
+  expect(await screen.findByText("2 shown, of 5 or more.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByText("4 shown, of 5 or more.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("2 shown, of 5 or more.");
+  expect(asked.map(({ path }) => path)).toEqual([
+    "/api/v1/objects",
+    "/api/v1/objects?cursor=c2",
+    "/api/v1/objects",
+  ]);
+});
+
+test("it is coming, it failed, and there is none", async () => {
+  let answer: (said: { json: unknown } | { status: number; code: string }) => void = () =>
+    undefined;
+  serve({ [all]: () => new Promise((done) => (answer = done)) });
+  render(<ObjectsScreen />);
+  expect(screen.getByText("Loading the objects")).toBeInTheDocument();
+  act(() => {
+    answer({ status: 503, code: "catalogue_unavailable" });
+  });
+  expect(await screen.findByText("Could not load the objects")).toBeInTheDocument();
+  expect(screen.getByText(/The catalogue of the server does not answer/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  act(() => {
+    answer({ json: nothing });
+  });
+  expect(await screen.findByText("The server has no object")).toBeInTheDocument();
+});
+
+test("in Spanish", async () => {
+  language.choose("es");
+  serve({ [`${all}?state=PreActive&key_gone=true`]: { json: example("listObjects") } });
+  render(<ObjectsScreen />, { at: "/objects?state=PreActive&key_gone=true" });
+  const table = await screen.findByRole("table", { name: "Objetos" });
+  expect(within(table).getByRole("columnheader", { name: "Propietario" })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      screen.getByText(
+        "Filtrado por Estado: Todavía no activo, El backend ya no tiene su clave: Sí.",
+      ),
+    ).toBeInTheDocument();
+  });
+});

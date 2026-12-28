@@ -44,6 +44,7 @@ export const es: typeof en = {
     comparison: "Comparación",
     configuration: "Configuración",
     journal: "Diario",
+    kmip: "KMIP",
     metrics: "Métricas",
     nodes: "Nodos",
     objects: "Objetos",

@@ -1,0 +1,116 @@
+// What the contract asks of a request (api/openapi.yaml, "Who asks"), for the server of the examples to refuse what
+// the real one refuses: what the page does wrong is seen while it is written.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { fitter } from "./check-contract.ts";
+import {
+  api,
+  bodyOf,
+  callsOf,
+  type Contract,
+  nameOf,
+  queryOf,
+  readContract,
+  type Schema,
+} from "./contract.ts";
+
+/** A request as it came. The names of its headers are in small letters. */
+export interface Sent {
+  method: string;
+  /** The path and the query, as they came. */
+  target: string;
+  headers: Readonly<Record<string, string | string[] | undefined>>;
+  /** Its body. */
+  text: string;
+}
+
+/** Why it is refused: a code of the contract, and what is wrong. */
+export interface Refusal {
+  code: string;
+  detail: string;
+}
+
+/** The name and the value of each parameter, each decoded once. A `+` is a plus. */
+const pairsOf = (query: string) =>
+  query === ""
+    ? []
+    : query.split("&").map((pair) => {
+        const [name = "", ...value] = pair.split("=");
+        return [decodeURIComponent(name), decodeURIComponent(value.join("="))] as const;
+      });
+
+/** Gives the function that says why the server would refuse a request, if it would for how it is written. */
+export function refuserOf(contract: Contract = readContract()) {
+  const calls = callsOf(contract).map((it) => ({
+    ...it,
+    fits: new RegExp(`^/api/v1${it.path.replaceAll(/\{\w+\}/g, "[^/]+")}$`),
+  }));
+  const misfits = fitter(contract);
+  const kmip = JSON.parse(readFileSync(join(api, "examples/v1/kmip.GET.json"), "utf8")) as {
+    limits: { request_bytes: number };
+  };
+
+  /** A text of a query as the value that its schema has. */
+  function valueOf(schema: Schema, text: string): unknown {
+    const { type } = schema.$ref
+      ? (contract.components.schemas[nameOf(schema.$ref)] ?? {})
+      : schema;
+    if (type === "integer" && /^-?\d+$/.test(text)) return Number(text);
+    return type === "boolean" ? text === "true" : text;
+  }
+
+  return ({ method, target, headers, text }: Sent): Refusal | undefined => {
+    const isLook = method === "GET" || method === "HEAD";
+    const elsewhere = (detail: string) => ({ code: "not_from_the_console", detail });
+    const bad = (detail: string) => ({ code: "bad_request", detail });
+
+    if (headers["x-kmipkit-console"] !== "1")
+      return elsewhere("The header X-KMIPKit-Console is missing.");
+    if (!["same-origin", undefined].includes(headers["sec-fetch-site"] as string | undefined))
+      return elsewhere("Another site asked for this.");
+    if (!isLook) {
+      if (headers.origin !== `http://${String(headers.host)}`)
+        return elsewhere("The header Origin is not that of the console.");
+      const [kind = ""] = String(headers["content-type"]).split(";");
+      if (kind.trim().toLowerCase() !== "application/json")
+        return { code: "not_json", detail: "The Content-Type has to be application/json." };
+    }
+    if (Buffer.byteLength(text) > kmip.limits.request_bytes)
+      return { code: "too_large", detail: "The request is too large." };
+
+    const [path = "", query = ""] = target.split("?");
+    const there = calls.filter((it) => it.fits.test(path));
+    const found = there.find((it) => it.method === method);
+    if (found === undefined)
+      return there.length === 0
+        ? { code: "not_found", detail: `The contract has no call ${method} ${path}.` }
+        : { code: "method_not_allowed", detail: `${path} has no ${method}.` };
+
+    const parameters = queryOf(contract, found);
+    try {
+      const seen = new Set<string>();
+      for (const [name, value] of pairsOf(query)) {
+        const parameter = parameters.find((it) => it?.name === name);
+        if (parameter === undefined) return bad(`${name} is not a parameter of ${found.id}.`);
+        if (seen.has(name)) return bad(`${name} is there twice.`);
+        seen.add(name);
+        const [wrong] = misfits(parameter.schema, valueOf(parameter.schema, value));
+        if (wrong !== undefined) return bad(`${name}: ${wrong}`);
+      }
+      const missing = parameters.find((it) => it?.required === true && !seen.has(it.name));
+      if (missing !== undefined) return bad(`${missing.name} is missing.`);
+    } catch {
+      return bad("The query cannot be decoded.");
+    }
+
+    const schema = bodyOf(contract, found.call);
+    if (schema === undefined) return text === "" ? undefined : bad(`${found.id} takes no body.`);
+    try {
+      const [wrong] = misfits(schema, JSON.parse(text));
+      return wrong === undefined ? undefined : bad(`The body of ${found.id}: ${wrong}`);
+    } catch {
+      return bad("The body is not JSON.");
+    }
+  };
+}

@@ -59,7 +59,7 @@ export interface RequestOptions {
  * session by itself; the page sees neither.
  */
 export async function request<Result>(
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "DELETE",
   path: ApiPath,
   { body, signal }: RequestOptions = {},
 ): Promise<Result> {
@@ -69,15 +69,20 @@ export async function request<Result>(
   try {
     response = await fetch(path, {
       method,
+      // Those of api/headers.json, which the tests of the server send too.
       headers: {
         Accept: "application/json, application/problem+json",
         "X-KMIPKit-Console": "1",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        // With nothing to carry too: the server refuses what is not a look without it.
+        ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       cache: "no-store",
       credentials: "same-origin",
       mode: "same-origin",
+      // The page is given with `no-referrer`, and with it a browser says `Origin: null` in what is not a look (the Fetch
+      // standard, "append a request Origin header"): the server would refuse even who signs in.
+      referrerPolicy: "same-origin",
       redirect: "error",
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     });

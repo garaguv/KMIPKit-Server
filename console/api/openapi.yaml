@@ -158,6 +158,8 @@ info:
     - A password, the hash of one, a ticket or the hash of its value, the token of a session.
     - The *Digest* of a symmetric key, a private key, a secret datum or an opaque object: it is a
       SHA-256 with no salt, and a secret that can be guessed can be guessed against it.
+    - A field inside of an attribute that `describeKmip` marks as `secret`: the *Input Key Material* and the *Random*
+      of *Cryptographic Parameters*, which a client may have written there. The rest of the attribute is given.
     - A value of the configuration that is a secret, or that the server cannot tell that is not: see
       `SecretValue`.
     - What is inside a file that the configuration names.
@@ -2296,7 +2298,7 @@ components:
               type: array
               description: >-
                 All that a client of KMIP 3.0 would be told, and what only KMIP 2.x can write, such as *Object
-                Group*. Without the *Digest* of what is secret.
+                Group*. Without the *Digest* of what is secret, nor any field that `describeKmip` marks as `secret`.
               items: { $ref: "#/components/schemas/KmipItem" }
             links:
               type: array

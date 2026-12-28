@@ -1,4 +1,5 @@
 import { Button } from "../Button/Button";
+import { saveFile } from "./saveFile";
 
 export interface DownloadButtonProps {
   /** What it saves, with a verb: "Download the certificate". */
@@ -9,25 +10,14 @@ export interface DownloadButtonProps {
   content: string | Uint8Array<ArrayBuffer>;
 }
 
-/** Gives something as a file, which is made in the page: what is not to be drawn, or is for another program. */
+/** Gives as a file what is here already. What has to be asked for, or may be a secret, is of `saveFile`. */
 export function DownloadButton({ label, file, content }: DownloadButtonProps) {
   return (
     <Button
       label={label}
       icon="download"
       onPress={() => {
-        // Never a type that the browser would open.
-        const address = URL.createObjectURL(
-          new Blob([content], { type: "application/octet-stream" }),
-        );
-        const link = document.createElement("a");
-        link.href = address;
-        link.download = file;
-        link.click();
-        // Not at once: a browser may read it a moment later. And not much later: it may be a key.
-        setTimeout(() => {
-          URL.revokeObjectURL(address);
-        }, 1000);
+        saveFile(file, content);
       }}
     />
   );
