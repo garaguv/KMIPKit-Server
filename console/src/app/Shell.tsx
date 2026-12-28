@@ -5,6 +5,7 @@ import { AppShell, type NavItem, Stack, Text } from "#ui";
 
 import { Account } from "./Account";
 import { screens } from "./screens";
+import { ServerStatus } from "./ServerStatus";
 import { useTexts } from "./texts";
 
 /** What is around every screen, with what the session says. */
@@ -24,6 +25,7 @@ export function Shell() {
       product={product.name}
       items={items}
       notices={notices}
+      status={<ServerStatus />}
       account={<Account />}
       foot={
         <Stack gap="none">

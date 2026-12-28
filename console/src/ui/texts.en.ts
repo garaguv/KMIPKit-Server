@@ -1,6 +1,6 @@
 import { formats } from "#i18n";
 
-const { count, number } = formats.en;
+const { count, exact, number } = formats.en;
 
 /** The few texts that the components have of their own, by component. The rest comes in their properties. */
 export const en = {
@@ -10,7 +10,25 @@ export const en = {
     screens: "Screens",
     skip: "Skip to the content",
   },
+  blockList: {
+    noName: (at: number) => `With no name (${number(at)})`,
+    /** `what` is the button that was pressed: "Remove the client". */
+    remove: (what: string, name: string) => (name === "" ? `${what}?` : `${what} ${name}?`),
+  },
   breadcrumbs: "Where this page is",
+  bytesInput: {
+    form: "Written as",
+    forms: { base64: "Base64", hexadecimal: "Hexadecimal", text: "Text" },
+    wrong: {
+      base64: "It is not Base64.",
+      hexadecimal: "Only hexadecimal digits, two for each byte.",
+      text: "It is not a text.",
+    },
+    written: (form: string) => `The bytes: ${form}`,
+  },
+  checkboxGroup: {
+    chosen: (chosen: number, all: number) => `${number(chosen)} chosen of ${number(all)}`,
+  },
   close: "Close",
   code: "Text",
   confirmDialog: {
@@ -29,13 +47,40 @@ export const en = {
     loading: (what: string) => `Loading ${what}`,
     old: (what: string) => `Could not load ${what} again: this is what there was before`,
   },
+  dateTimeInput: { is: (when: string) => `It is ${when}.` },
   diff: {
     added: (line: number) => `Line ${number(line)} is put in: `,
     copy: "Copy the change",
     removed: (line: number) => `Line ${number(line)} is taken out: `,
   },
+  disclosure: {
+    wrong: (things: number) =>
+      count(things, { one: "thing to mend inside", other: "things to mend inside" }),
+  },
   errorState: { code: "Code:", tryAgain: "Try again" },
+  filters: {
+    applied: (by: string[]) => `Filtered by ${by.join(", ")}.`,
+    clear: "Clear the filters",
+    label: "Filters",
+    submit: "Search",
+  },
+  fingerprintInput: { open: "Take it from a file" },
+  form: {
+    errors: (things: number) => count(things, { one: "thing to mend", other: "things to mend" }),
+    leave: {
+      confirm: "Leave",
+      lost: "What was changed here has not been saved, and is lost.",
+      title: "Leave without saving?",
+    },
+    warnings: (things: number) => count(things, { one: "warning", other: "warnings" }),
+  },
   identifier: { copy: (text: string) => `Copy ${text}` },
+  itemList: {
+    down: (item: string) => `Move down: ${item}`,
+    item: (list: string, at: number) => `${list}, ${number(at)}`,
+    remove: (item: string) => `Remove: ${item}`,
+    up: (item: string) => `Move up: ${item}`,
+  },
   jsonTree: {
     copy: (label: string) => `Copy: ${label}`,
     cut: (letters: number) =>
@@ -63,8 +108,58 @@ export const en = {
   messages: "Messages",
   /** In the place of what there is none of. */
   nothing: "None",
+  numberInput: {
+    atLeast: (least: string) => `At least ${least}.`,
+    atMost: (most: string) => `At most ${most}.`,
+    between: (least: string, most: string) => `From ${least} to ${most}.`,
+    digits: "Only digits: it is a whole number.",
+    otherwise: (value: string) => `If it is empty, ${value}.`,
+    tooLarge: "It is too large a number.",
+    unitOf: (label: string) => `Unit of: ${label}`,
+    units: {
+      byte: "bytes",
+      day: "days",
+      gibibyte: "GiB",
+      hour: "hours",
+      kibibyte: "KiB",
+      mebibyte: "MiB",
+      minute: "minutes",
+      one: "",
+      second: "seconds",
+    },
+  },
+  pemInput: {
+    another: "Choose another",
+    failed: "The browser could not read the file.",
+    none: "There is no certificate and no key in it. A PEM goes whole, from BEGIN to END.",
+    notCertificate: "It says that it is a certificate, and it is not.",
+    open: "Open a file",
+    /** The names are those of a PEM: `PRIVATE KEY`. */
+    other: (label: string, wanted: string) =>
+      `It is a ${label}, and what goes here is a ${wanted}.`,
+    serialNumber: "Serial number",
+    several: (things: number) => `It has ${number(things)}, and only one goes here.`,
+    sha256: "SHA-256",
+    size: "Size",
+    text: "Its text, in PEM",
+    what: "What it is",
+  },
   refresh: "Refresh",
+  searchInput: { clear: (label: string) => `Empty: ${label}` },
   secret: { notSet: "Not set", set: "Set, and not shown" },
+  secretInput: {
+    again: "The same password again",
+    another: "Give another",
+    block: "The settings, in JSON",
+    different: "The two are not the same.",
+    keep: "Keep the one there was",
+    password: "New password",
+    shortest: (characters: number) => `At least ${number(characters)} characters.`,
+    take: "Use this one",
+    taken: "A new one, not saved yet",
+    /** `take` is the text of the button. */
+    unfinished: (take: string) => `Press "${take}" first, or empty it.`,
+  },
   states: {
     danger: "Error",
     info: "Information",
@@ -73,5 +168,18 @@ export const en = {
     warning: "Warning",
   },
   table: { actions: "Actions" },
+  textArea: { json: "It is not a JSON object: { … }." },
+  textInput: {
+    address: "It has to be an address and a port: 192.0.2.7:5696, [2001:db8::7]:5696.",
+    hexadecimal: "Only hexadecimal digits, with or without a colon between them.",
+    ipAddress: "It has to be an IP address, and not a name.",
+    pattern: "It is not written as it has to be.",
+    port: "The port is 65535 at most.",
+    sha256: (digits: number) =>
+      `It has ${count(digits, { one: "digit", other: "digits" })}, and a SHA-256 has 64.`,
+    tooLong: (most: number, bytes: number) =>
+      `It has ${exact(bytes, "size")}, and there is room for ${exact(most, "size")}.`,
+    wholePath: "The path has to begin at the root: /",
+  },
   themes: { dark: "Dark", light: "Light", system: "System", theme: "Theme" },
 };

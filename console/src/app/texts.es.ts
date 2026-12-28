@@ -49,6 +49,12 @@ export const es: typeof en = {
     objects: "Objetos",
     overview: "Resumen",
   },
+  server: {
+    noAnswer: "Sin respuesta",
+    notServing: "Fuera de servicio",
+    serving: "En servicio",
+    withProblems: "En servicio, con problemas",
+  },
   sessionEnds: {
     idle: (seconds) => `La sesión termina en ${duration(seconds)} si no se usa la página.`,
     longest: (seconds) =>

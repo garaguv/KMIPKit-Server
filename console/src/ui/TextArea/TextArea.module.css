@@ -1,0 +1,8 @@
+.area {
+  padding-block: var(--space-small);
+  resize: vertical;
+}
+
+.code {
+  font-family: var(--font-code);
+}

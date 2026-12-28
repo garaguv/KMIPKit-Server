@@ -2,7 +2,7 @@
 //! `kmipkit-server` and for that of a vendor, which gives it a name of its own
 //! and the plugin compiled into it. `docs/vendor-program.md` is the guide.
 //!
-//! [`main`], [`Product`] and [`BuiltIn`] are all of it, and they are not
+//! [`main`], [`Product`], [`BuiltIn`] and [`settings`] are all of it, and they are not
 //! stable: before version 1.0 any of them may change in any version.
 //!
 //! **This package is under the AGPL-3.0-only.** A program that is built with it
@@ -55,6 +55,7 @@ use kmipkit_server_core::gate::Gate;
 use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
+use crate::configuration::Configuration;
 use crate::lab::Lab;
 use crate::metrics::{Endpoint, Metrics};
 use crate::reload::Reload;
@@ -64,6 +65,14 @@ mod adopt;
 mod audit;
 mod compare;
 mod config;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the door of the console, which is not here yet, calls it"
+    )
+)]
+mod configuration;
 mod lab;
 mod metrics;
 mod password;
@@ -72,10 +81,20 @@ mod product;
 mod program;
 mod reload;
 mod restored;
+pub mod settings;
 mod status;
 
 pub use plugin::BuiltIn;
 pub use product::Product;
+
+// The program `kmipkit-server`, for the tests to have its plugins and what it
+// says of them.
+#[cfg(test)]
+extern crate self as kmipkit_server;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "bin/kmipkit-server.rs"]
+mod this_program;
 
 /// The commands. The name of the program is put in it.
 const USAGE: &str = "\
@@ -126,6 +145,8 @@ const NOT_COVERED: &str = "It does not cover: a stolen certificate, which is the
 ///         check: |_| Ok(()),
 ///         files: &[],
 ///         secret_files: &[],
+///         about: "Keeps the keys in memory, and forgets them.",
+///         settings: None,
 ///     }],
 /// };
 ///
@@ -364,6 +385,7 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         ),
     }
     let written = config.written();
+    let configuration = Configuration::new(product.plugins, file, config.said)?;
     let core = Arc::new(Core::new(
         Box::new(Arc::clone(&catalogue)),
         gate,
@@ -412,8 +434,9 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     std::thread::scope(|scope| {
         if let Some(file) = file {
             let (reload, core, door) = (&reload, &*core, &door);
-            let flags = (&*read_again, &*stop);
-            scope.spawn(move || reload.run((file, product.plugins, written), (core, door), flags));
+            let (configuration, flags) = (&configuration, (&*read_again, &*stop));
+            let file = (file, product.plugins, written);
+            scope.spawn(move || reload.run(file, configuration, (core, door), flags));
         }
         if status.is_some() || endpoint.is_some() {
             scope.spawn(|| metrics.look(&*catalogue, &stop));

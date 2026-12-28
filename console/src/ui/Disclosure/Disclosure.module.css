@@ -1,0 +1,59 @@
+.part {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  min-inline-size: 0;
+}
+
+.head {
+  align-items: center;
+  border-radius: var(--radius-medium);
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+  list-style: none;
+  min-block-size: var(--size-row);
+  padding: var(--space-small) var(--space-medium);
+}
+
+.head::-webkit-details-marker {
+  display: none;
+}
+
+.head:hover {
+  background: var(--color-sunken);
+}
+
+.head > svg {
+  transition: rotate var(--time-fast);
+}
+
+.part[open] > .head > svg {
+  rotate: 90deg;
+}
+
+/* The badge goes under the title when it does not fit beside it. */
+.titles {
+  display: grid;
+  flex: 1 1 var(--size-nav);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-weight: var(--weight-strong);
+}
+
+.description {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.inside {
+  border-block-start: var(--line) solid var(--color-line);
+  display: grid;
+  gap: var(--space-large);
+  min-inline-size: 0;
+  padding: var(--space-large);
+}

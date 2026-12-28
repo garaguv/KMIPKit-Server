@@ -1,8 +1,12 @@
 // What the screens know of the server: a hook for each call, named after its operationId in the contract.
-// Those that read lose their verb (getStatus: useStatus; listNodes: useNodes), and the others keep it
-// (signIn: useSignIn).
+// Those that begin with `get` or `list` lose it (getStatus: useStatus; listNodes: useNodes), and the others
+// are whole (signIn: useSignIn; describeKmip: useDescribeKmip). hooks.test.tsx fails if one is missing.
 export { ApiProvider } from "./ApiProvider";
-export { ApiError } from "./request";
+export type { Schemas } from "./calls";
+export * from "./hooks";
+export { type KmipAnswer, KmipError, type SendKmip, useSendKmip } from "./kmip";
+export type { Filters, List } from "./queries";
+export { ApiError, type Problem } from "./request";
 export {
   type May,
   type Session,
