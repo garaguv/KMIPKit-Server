@@ -995,6 +995,9 @@ released yet.
 - **The web console is told how the server is**, also with PostgreSQL down, and which nodes have the catalogue open. Each
   call but those that say how the server is has its line in the audit trail before it is answered. A new setting, `console.kmip`
   (false), lets the console ask for operations of KMIP: nothing asks for one yet.
+- **The web console is told what the catalogue has**: the objects of every client, by owner, type, state, name, algorithm,
+  length, use and whether the backend lost the key; each with its attributes and whether what it links to is there; and the
+  operations that are half done. Never a key, nor the *Digest* of a secret, nor what a client wrote of one in an attribute.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

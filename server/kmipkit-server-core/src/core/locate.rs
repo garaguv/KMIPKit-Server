@@ -204,7 +204,7 @@ impl Core {
 /// Reads the attributes of a *Locate* into a search: "Returned objects
 /// SHALL match all of the attributes in the request". Answers whether any
 /// object can.
-fn asked(
+pub(super) fn asked(
     given: &[Given],
     search: &mut Search,
     version: Version,

@@ -10,6 +10,8 @@ answer, a screen says that the server does not have it. It answers:
 |---|---|---|
 | Whether the server can serve and what is wrong, as [`status`](configuration.md#status_socket-whether-it-can-serve) says it | `getStatus` | No: it answers with PostgreSQL down too |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
+| The objects of every client, by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
+| The operations that are open in the [journal](journal.md) | `listJournal` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.

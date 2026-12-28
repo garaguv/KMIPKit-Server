@@ -45,8 +45,8 @@ The exact text of the interface is in the code:
    that only read do not wait ([`performance.md`](performance.md#many-creations-at-once)).
 4. **A query names its tenant.** It is the first argument of every
    method. The exceptions are `journal_due_all_tenants`, for the
-   server's own task, and `accept_restored`, for its operator. What belongs
-   to another tenant is not there.
+   server's own task, and `accept_restored` and `journal_open_all_tenants`,
+   for its operator. What belongs to another tenant is not there.
 5. **A value is stored whole or refused.** See "Sizes and shapes".
 6. **A catalogue belongs to one plugin**
    ([decision 0007](decisions/0007-one-server-one-plugin.md)). It is
@@ -66,6 +66,7 @@ The exact text of the interface is in the code:
 | `insert_object`, `object`, `replace_object`, `delete_object` | Creating, reading, changing and removing an object with its attributes |
 | `name_taken` | Whether an object that is not destroyed has a name |
 | `find_objects`, `count_objects` | *Locate*: a page of the objects a search asks for, the newest first, and how many there are, counted up to a number |
+| `find_of_every_client`, `count_of_every_client` | The same for the [web console](console.md): whoever the client is that has them. No operation of KMIP asks for it |
 | `journal_open`, `journal_close`, `journal_retry`, `journal_open_on`, `journal_due_all_tenants` | The journal: an operation that goes to the backend, and the task that finishes or undoes what was left |
 | `audit`, `audit_of_object` | The audit trail |
 | `commit` | Saving all of it |
@@ -82,6 +83,8 @@ which of some references are of an object. And `restored` says why the catalogue
 is a copy that was restored, if it is; `accept_restored`, of `Transaction`,
 takes it as good ([`backup.md`](backup.md),
 [decision 0068](decisions/0068-a-catalogue-that-was-restored.md)).
+`journal_open_all_tenants` is a page of what is open in the journal, for the
+[web console](console.md).
 
 ## The tables
 

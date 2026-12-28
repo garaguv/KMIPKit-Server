@@ -40,6 +40,7 @@ mod import;
 mod journal;
 mod kem;
 mod locate;
+pub mod look;
 mod material;
 mod oaep;
 mod operations;

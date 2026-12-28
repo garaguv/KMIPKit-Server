@@ -323,6 +323,18 @@ impl Store for PgStore {
         })
     }
 
+    fn journal_open_all_tenants(
+        &self,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        let after = after.map_or(0, |after| after.0);
+        self.chain(|client| {
+            let rows = client.query(sql::JOURNAL_OPEN_ALL_TENANTS, &[&after, &i64::from(most)]);
+            rows.map_err(error)?.iter().map(journal_entry).collect()
+        })
+    }
+
     fn restored(&self) -> Result<Option<String>, StoreError> {
         let (home, here) = self.chain(|client| {
             let row = client.query_one(sql::HOME_ALL_TENANTS, &[]);
@@ -566,6 +578,50 @@ impl Transaction for PgTransaction<'_> {
             let most = i64::from(most);
             let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant];
             let mut statement = sought.statement(sql::COUNT, search, &mut values)?;
+            find_part(&mut statement, &mut values, sql::FIND_COUNTED_TO, &most);
+            statement.push_str(sql::FIND_COUNTED);
+            let row = client.query_one(&statement, &values).map_err(error)?;
+            u32::try_from(get::<i64>(&row, 0)?).map_err(|_| shape())
+        })
+    }
+
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.step(|client| {
+            let sought = Sought::of(search)?;
+            let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant, &owner];
+            let mut statement = sql::EVERY_CLIENT.to_owned();
+            let (s, v) = (&mut statement, &mut values);
+            sought.conditions(search, s, v)?;
+            if let Some(before) = &before {
+                find_part(s, v, sql::FIND_BEFORE, before);
+            }
+            s.push_str(sql::FIND_ORDER);
+            find_part(s, v, sql::FIND_LIMIT, &sought.limit);
+            let rows = client.query(&statement, &values).map_err(error)?;
+            let found = |row: &Row| Ok((get(row, 1)?, ObjectId(get(row, 0)?)));
+            rows.iter().map(found).collect()
+        })
+    }
+
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError> {
+        self.step(|client| {
+            let sought = Sought::of(search)?;
+            let most = i64::from(most);
+            let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant, &owner];
+            let mut statement = [sql::FIND_COUNT_OF, sql::EVERY_CLIENT].concat();
+            sought.conditions(search, &mut statement, &mut values)?;
             find_part(&mut statement, &mut values, sql::FIND_COUNTED_TO, &most);
             statement.push_str(sql::FIND_COUNTED);
             let row = client.query_one(&statement, &values).map_err(error)?;
@@ -1157,6 +1213,17 @@ impl Sought {
                 v.push(&search.owners);
             }
         }
+        self.conditions(search, s, v)?;
+        Ok(statement)
+    }
+
+    /// The rest of it, after the owners: `$1` is the tenant, and `$2` whose.
+    fn conditions<'a>(
+        &'a self,
+        search: &'a Search,
+        s: &mut String,
+        v: &mut Vec<&'a (dyn ToSql + Sync)>,
+    ) -> Result<(), StoreError> {
         if let Some(at) = &self.state_at {
             // Right after the owners: the numbers of its parameters are
             // written in it.
@@ -1198,7 +1265,7 @@ impl Sought {
             }
             s.push(')');
         }
-        Ok(statement)
+        Ok(())
     }
 }
 
@@ -1362,6 +1429,7 @@ fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
         due_in: ago(7)?,
         label: get::<Option<String>>(row, 8)?.map(ObjectId),
         due_at: get(row, 9)?,
+        opened_at: get(row, 10)?,
     })
 }
 

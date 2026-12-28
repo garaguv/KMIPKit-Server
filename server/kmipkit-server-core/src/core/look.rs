@@ -1,0 +1,285 @@
+//! The objects of the server, for whoever operates it: what its web console
+//! shows (`docs/decisions/0101-the-api-of-the-console.md`).
+//!
+//! **This is the one place where the wall between the clients is crossed.** A
+//! client of KMIP is never told that an object of another is there, nor how
+//! many there are. Whoever operates the server has to see them all, and is let
+//! in by another door. Nothing else may use this: a test holds that.
+//!
+//! What it gives has no field for a key, its reference or what the catalogue
+//! keeps of the object, so nothing of them can be shown by mistake.
+
+use kmipkit::Version;
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::{Attribute as Given, Link};
+use kmipkit::s2c::Refusal;
+use kmipkit::spec::{Enumeration, Tag};
+
+use super::{Core, TENANT, attributes, locate};
+use crate::store::{JournalEntry, KeyClass, ObjectId, Search, StoreError, Stored, Transaction};
+
+/// What is shown of an object.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    /// Its identifier.
+    pub id: ObjectId,
+    /// Which change of the object this is.
+    pub version: u64,
+    /// The client it belongs to.
+    pub owner: String,
+    /// The class of its key in the backend and what it is called there, if it
+    /// has one.
+    pub key: Option<(KeyClass, ObjectId)>,
+    /// What a client of KMIP 3.0 would be told, then what only 2.x can write,
+    /// with nothing secret.
+    pub attributes: Vec<Given>,
+}
+
+/// A page of the objects of every client.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeenPage {
+    /// The most recently created first, with no counters.
+    pub objects: Vec<Seen>,
+    /// The place of the last one, if there are more.
+    pub next: Option<i64>,
+    /// How many there are in all, and whether there are more than that. In the
+    /// first page alone.
+    pub found: Option<(u32, bool)>,
+}
+
+/// An object with what is around it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeenWhole {
+    /// The object, with its counters.
+    pub object: Seen,
+    /// Its links.
+    pub links: Vec<SeenLink>,
+    /// The operation that is open on it in the journal.
+    pub half_done: Option<JournalEntry>,
+}
+
+/// A link of an object to another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenLink {
+    /// Its attribute in KMIP 3.0, as KMIP writes it in JSON: `PublicKeyLink`.
+    pub kind: String,
+    /// What it names.
+    pub id: String,
+    /// Whether [`Core::look_at_object`] finds it.
+    pub exists: bool,
+}
+
+/// The objects of every client that a search finds, with their places, and how
+/// many there are if they are to be counted. The wall is crossed here.
+fn of_every_client(
+    tx: &mut dyn Transaction,
+    owner: Option<&str>,
+    search: &Search,
+    before: Option<i64>,
+    count_up_to: Option<u32>,
+) -> Result<(Vec<(i64, ObjectId)>, Option<u32>), StoreError> {
+    let found = tx.find_of_every_client(TENANT, owner, search, before)?;
+    let count = match count_up_to {
+        // A first page that is not full has them all.
+        Some(_) if found.len() < search.limit as usize => u32::try_from(found.len()).ok(),
+        Some(most) => Some(tx.count_of_every_client(TENANT, owner, search, most)?),
+        None => None,
+    };
+    Ok((found, count))
+}
+
+/// Whether an object of a client has this identifier.
+fn is_there(tx: &mut dyn Transaction, id: &str) -> Result<bool, StoreError> {
+    // No identifier has a zero byte, nor can the catalogue be asked for one.
+    if id.contains('\0') {
+        return Ok(false);
+    }
+    let search = Search {
+        id: Some(ObjectId(id.to_owned())),
+        limit: 1,
+        ..Search::default()
+    };
+    Ok(!of_every_client(tx, None, &search, None, None)?.0.is_empty())
+}
+
+impl Core {
+    /// The objects that are all of `asked`, as a *Locate* of KMIP 3.0 reads it,
+    /// destroyed or not: of this client, or of all; those after the place where
+    /// the page before ended, `most` at most.
+    pub fn look_at_objects(
+        &self,
+        owner: Option<&str>,
+        asked: &[Given],
+        after: Option<i64>,
+        most: u32,
+    ) -> Result<SeenPage, StoreError> {
+        let now = attributes::now();
+        let mut search = Search {
+            // One more, to know whether there are more.
+            limit: most.saturating_add(1),
+            ..Search::default()
+        };
+        let possible = locate::asked(asked, &mut search, Version::V3_0, now).map_err(cannot)?;
+        if !possible {
+            let (objects, next) = (Vec::new(), None);
+            let found = after.is_none().then_some((0, false));
+            return Ok(SeenPage {
+                objects,
+                next,
+                found,
+            });
+        }
+        let count_most = self.settings.locate_count_most;
+        self.transact(|tx| {
+            let count = after.is_none().then(|| count_most.saturating_add(1));
+            let (mut places, count) = of_every_client(tx, owner, &search, after, count)?;
+            let more = places.len() > most as usize;
+            places.truncate(most as usize);
+            let next = places.last().filter(|_| more).map(|(place, _)| *place);
+            let found = count.map(|count| (count.min(count_most), count > count_most));
+            // shortcut: two questions for each object, 400 for the longest page;
+            // one for all of them when a page is too slow.
+            let mut objects = Vec::with_capacity(places.len());
+            for (_, id) in places {
+                if let Some(stored) = tx.object(TENANT, &id)? {
+                    objects.push(seen(stored, now)?);
+                }
+            }
+            Ok(SeenPage {
+                objects,
+                next,
+                found,
+            })
+        })
+    }
+
+    /// An object of any client, in any state. `None` if there is none, or it is
+    /// of no client.
+    pub fn look_at_object(&self, id: &str) -> Result<Option<SeenWhole>, StoreError> {
+        self.transact(|tx| {
+            if !is_there(tx, id)? {
+                return Ok(None);
+            }
+            let id = ObjectId(id.to_owned());
+            let Some(stored) = tx.object(TENANT, &id)? else {
+                return Ok(None);
+            };
+            let counted = attributes::is_counted(&stored.object);
+            let mut object = seen(stored, attributes::now())?;
+            if counted {
+                let uses = tx.counted(TENANT, &id)?;
+                attributes::add_counters(&mut object.attributes, &uses);
+            }
+            // shortcut: a question for each link; one for all when an object with
+            // hundreds is too slow.
+            let mut links = Vec::new();
+            for (kind, end) in object.attributes.iter().filter_map(link) {
+                let (id, exists) = match end {
+                    Identifier::Id(id) | Identifier::Reference(id) => {
+                        let exists = is_there(tx, &id)?;
+                        (id, exists)
+                    }
+                    Identifier::Name(name) => (name, false),
+                    // Of the request it came in: it names nothing now.
+                    _ => continue,
+                };
+                links.push(SeenLink { kind, id, exists });
+            }
+            let half_done = tx.journal_open_on(TENANT, &id)?;
+            Ok(Some(SeenWhole {
+                object,
+                links,
+                half_done,
+            }))
+        })
+    }
+}
+
+fn seen(stored: Stored, now: i64) -> Result<Seen, StoreError> {
+    let object = stored.object;
+    let attributes = attributes::shown(&object, now).map_err(cannot)?;
+    let label = object.keyed().map(|(label, _)| label);
+    Ok(Seen {
+        version: stored.version,
+        key: object.class.zip(label),
+        id: object.id,
+        owner: object.owner,
+        attributes,
+    })
+}
+
+/// The link that an attribute is, if it is one: its kind and its other end.
+fn link(attribute: &Given) -> Option<(String, Identifier)> {
+    if let Given::GroupLink(group) = attribute {
+        return Some((Tag::GroupLink.wire_name().to_owned(), group.clone()));
+    }
+    let link = attribute.as_link()?;
+    let tag = Link::tag(link.link_type, Version::V3_0).map(Enumeration::wire_name);
+    // One that KMIP 3.0 has not.
+    let kind = tag.map_or_else(
+        || format!("{:#010X}", link.link_type.value()),
+        str::to_owned,
+    );
+    Some((kind, link.linked_object))
+}
+
+fn cannot(refused: Refusal) -> StoreError {
+    StoreError::Invalid(refused.message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// The files of a folder, and of those in it, that have one of these words.
+    fn having(root: &Path, folder: &Path, words: &[&str], found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                having(root, &path, words, found);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if words.iter().any(|word| text.contains(word)) {
+                    let name = path.strip_prefix(root).unwrap().to_string_lossy();
+                    found.push(name.replace('\\', "/"));
+                }
+            }
+        }
+    }
+
+    /// The store, this file, and the calls of the console: no operation of KMIP.
+    #[test]
+    fn nothing_but_the_console_crosses_the_wall() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let all = |words: &[&str]| {
+            let mut found = Vec::new();
+            for package in [
+                "kmipkit-server-core",
+                "kmipkit-server-postgres",
+                "kmipkit-server",
+            ] {
+                having(root, &root.join(package).join("src"), words, &mut found);
+            }
+            found.sort();
+            found
+        };
+        assert_eq!(
+            all(&["find_of_every_client", "count_of_every_client"]),
+            [
+                "kmipkit-server-core/src/core/look.rs",
+                "kmipkit-server-core/src/store.rs",
+                "kmipkit-server-core/src/store/battery.rs",
+                "kmipkit-server-core/src/store/failing.rs",
+                "kmipkit-server-core/src/store/watched.rs",
+                "kmipkit-server-postgres/src/store.rs",
+            ]
+        );
+        assert_eq!(
+            all(&["look_at_object"]),
+            [
+                "kmipkit-server-core/src/core/look.rs",
+                "kmipkit-server/src/console/calls/objects.rs",
+            ]
+        );
+    }
+}

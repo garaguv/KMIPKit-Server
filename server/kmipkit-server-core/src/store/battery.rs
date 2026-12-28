@@ -44,12 +44,14 @@ macro_rules! store_battery {
             a_search_matches_every_condition,
             a_search_is_of_its_owners_and_in_pages,
             a_search_counts_the_state_as_the_dates_say,
+            whoever_operates_the_server_finds_the_objects_of_every_client,
             text_from_outside_is_never_a_statement,
             a_value_is_stored_whole_or_refused,
             object_audit_and_journal_are_saved_together_or_not_at_all,
             a_step_that_fails_ends_the_transaction,
             the_journal_has_one_operation_open_per_object,
             the_journal_waits_and_looks_again,
+            the_open_rows_of_the_journal_are_all_read_in_pages,
             a_row_of_the_journal_is_taken_by_one,
             the_turn_is_of_one_and_nobody_waits_for_it_for_ever,
             two_servers_that_count_the_same_wait_and_neither_loses,
@@ -853,6 +855,95 @@ pub fn a_search_is_of_its_owners_and_in_pages(opener: &Opener<'_>) {
     assert_eq!(count(&paged, 0), Ok(0));
 }
 
+/// Every client's, in pages that begin where the one before ended; and never
+/// those of an owner that is no client, by any way of asking.
+pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let add = |identifier: &str, owner: &str, tenant: &str| {
+        let mut object = key(identifier);
+        object.owner = owner.to_owned();
+        object.state = Enumerated::Known(State::Active);
+        object.attributes = vec![text("Label", "shared"), number("Deactivation Date", 5)];
+        insert(store, tenant, &object);
+    };
+    for number in 0..4 {
+        add(&format!("a{number}"), "alice", TENANT);
+        add(&format!("u{number}"), "(users) alice", TENANT);
+        add(&format!("b{number}"), "bob (the second)", TENANT);
+    }
+    add("server", "(server)", TENANT);
+    add("elsewhere", "alice", OTHER_TENANT);
+    let shared = || condition("Label", Match::Text("shared".to_owned()));
+    let deactivated = StateAt {
+        state: State::Deactivated,
+        now: 10,
+        protect_stop: true,
+    };
+    // Whose and how many are not asked by the fields of a search.
+    let every = Search {
+        owners: vec!["(server)".to_owned()],
+        offset: 3,
+        state_at: Some(deactivated),
+        ..search(&[shared()])
+    };
+    let page = |owner, search: &Search, before| {
+        change(store, |t| {
+            t.find_of_every_client(TENANT, owner, search, before)
+        })
+        .expect("searching")
+    };
+    let ids = |found: &[(i64, ObjectId)]| -> Vec<String> {
+        found.iter().map(|(_, id)| id.0.clone()).collect()
+    };
+    let count = |owner, search: &Search, most| {
+        change(store, |t| {
+            t.count_of_every_client(TENANT, owner, search, most)
+        })
+        .expect("counting")
+    };
+    let all = page(None, &every, None);
+    assert_eq!(ids(&all), ["b3", "a3", "b2", "a2", "b1", "a1", "b0", "a0"]);
+    assert_eq!((count(None, &every, 100), count(None, &every, 5)), (8, 5));
+    assert_eq!(count(Some("alice"), &every, 100), 4);
+    assert_eq!(
+        ids(&page(Some("alice"), &every, None)),
+        ["a3", "a2", "a1", "a0"]
+    );
+    for nobody in [
+        "(users) alice",
+        "(server)",
+        "(",
+        "alic%",
+        "",
+        "x' OR 'a' = 'a",
+    ] {
+        assert_eq!(page(Some(nobody), &every, None), [], "{nobody}");
+        assert_eq!(count(Some(nobody), &every, 100), 0, "{nobody}");
+    }
+    // By its identifier either.
+    let by_id = |identifier| Search {
+        id: Some(id(identifier)),
+        ..search(&[])
+    };
+    for (identifier, found) in [("a1", 1), ("u1", 0), ("server", 0), ("elsewhere", 0)] {
+        assert_eq!(page(None, &by_id(identifier), None).len(), found);
+    }
+
+    // A page goes on from the last one of the page before, also when that one
+    // is gone and there are others meanwhile.
+    let three = Search { limit: 3, ..every };
+    let first = page(None, &three, None);
+    assert_eq!(first, all[..3]);
+    let (place, last) = &first[2];
+    change(store, |t| t.delete_object(TENANT, 1, last)).expect("removed");
+    add("new", "alice", TENANT);
+    let second = page(None, &three, Some(*place));
+    assert_eq!(second, all[3..6]);
+    assert_eq!(page(None, &three, Some(second[2].0)), all[6..]);
+    assert_eq!(page(None, &three, Some(all[7].0)), []);
+}
+
 /// A search by the state of an object at a time counts it as the server
 /// does when it reads the object: every stored state, with every date
 /// before and after that time, in KMIP 2.x and in KMIP 3.0.
@@ -1497,6 +1588,55 @@ pub fn the_journal_waits_and_looks_again(opener: &Opener<'_>) {
     })
     .expect("giving up");
     assert_eq!(due(), ["in flight"]);
+}
+
+/// Those of every tenant, due or not, the oldest first, and none that ended.
+pub fn the_open_rows_of_the_journal_are_all_read_in_pages(opener: &Opener<'_>) {
+    let store = open(opener);
+    let hour = Duration::from_secs(3600);
+    let before = store.clock().expect("the clock");
+    let opened: Vec<_> = (0..7)
+        .map(|number| {
+            let tenant = [TENANT, OTHER_TENANT][number % 2];
+            let (object, label) = (id(&format!("o{number}")), id("a label"));
+            let label = (number == 2).then_some(&label);
+            // The later ones are due before.
+            let due = hour * (10 - number as u32);
+            change(store.as_ref(), |t| {
+                t.journal_open(tenant, &object, label, JournalKind::Destroy, due)
+            })
+            .expect("a row")
+        })
+        .collect();
+    change(store.as_ref(), |t| {
+        t.journal_close(OTHER_TENANT, opened[3], JournalEnd::Done, None)
+    })
+    .expect("ended");
+    let page = |after, most| store.journal_open_all_tenants(after, most).expect("a page");
+    let ids = |page: &[super::JournalEntry]| page.iter().map(|row| row.id).collect::<Vec<_>>();
+    let all = page(None, 100);
+    assert_eq!(ids(&all), [&opened[..3], &opened[4..]].concat());
+    let first = page(None, 4);
+    assert_eq!(ids(&first), ids(&all[..4]));
+    assert_eq!(ids(&page(Some(first[3].id), 4)), ids(&all[4..]));
+    assert_eq!(page(Some(opened[6]), 4), []);
+    // The times are those of the row, and not of when it is read.
+    let times = |row: &super::JournalEntry| (row.opened_at, row.due_at);
+    assert_eq!(times(&first[0]), times(&all[0]));
+    assert_eq!(page(None, 0), []);
+    assert_eq!(
+        (&*all[1].tenant, &*all[2].label().0),
+        (OTHER_TENANT, "a label")
+    );
+    let since = |at: SystemTime| {
+        let since = at.duration_since(SystemTime::UNIX_EPOCH).expect("a time");
+        i64::try_from(since.as_micros()).expect("a time")
+    };
+    let after = store.clock().expect("the clock");
+    for row in &all {
+        assert!((since(before)..=since(after)).contains(&row.opened_at));
+        assert!(row.due_at > row.opened_at);
+    }
 }
 
 /// Of the servers that take a row that is due, at once, one has it, and until

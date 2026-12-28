@@ -24,9 +24,10 @@
 //!    `Conflict`: two transactions that check a rule and then write cannot
 //!    both pass.
 //! 4. **A client's query names its tenant.** It is the first argument of
-//!    every method but two, [`journal_due_all_tenants`], which is for the
+//!    every method but three, [`journal_due_all_tenants`], which is for the
 //!    server's own task and says so in its name, and
-//!    [`accept_restored`](Transaction::accept_restored), for its operator. What belongs to another
+//!    [`accept_restored`](Transaction::accept_restored) and
+//!    [`journal_open_all_tenants`](Store::journal_open_all_tenants), for its operator. What belongs to another
 //!    tenant is not there: not found, not listed, not changed.
 //! 5. **A value is stored whole or refused.** What the catalogue cannot hold
 //!    answers [`StoreError::Invalid`], which says what and why. Nothing is
@@ -222,6 +223,15 @@ pub trait Store: Send + Sync {
     /// The nodes that have the catalogue open, by their connections, the oldest
     /// first and 1000 at most. One that vanished is here until PostgreSQL knows it.
     fn nodes(&self) -> Result<Vec<Node>, StoreError>;
+
+    /// The open operations of the journal of **every tenant**, due or not, the
+    /// oldest first: those after this one, `most` at most. For whoever
+    /// operates the server, never for the request of a client.
+    fn journal_open_all_tenants(
+        &self,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError>;
 }
 
 /// A server that has the catalogue open.
@@ -313,6 +323,14 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
         (**self).nodes()
     }
 
+    fn journal_open_all_tenants(
+        &self,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        (**self).journal_open_all_tenants(after, most)
+    }
+
     fn restored(&self) -> Result<Option<String>, StoreError> {
         (**self).restored()
     }
@@ -378,6 +396,34 @@ pub trait Transaction {
     fn count_objects(
         &mut self,
         tenant: &str,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError>;
+
+    /// The same as [`find_objects`](Transaction::find_objects), **whoever the
+    /// client is that has them**: the owner is this one or, with `None`, any,
+    /// but for those that begin with `(`, which are no clients and are never
+    /// answered (the users that KMIP made, and what the server keeps for
+    /// itself). [`Search::owners`] and [`Search::offset`] are not looked at.
+    /// Only those created before `before`, the place that this gave of the last
+    /// one of the page before.
+    ///
+    /// No request of KMIP may ask for it: it is for whoever operates the
+    /// server (`core::look`).
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError>;
+
+    /// How many [`find_of_every_client`](Transaction::find_of_every_client)
+    /// finds in all, counted up to `most`.
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
         search: &Search,
         most: u32,
     ) -> Result<u32, StoreError>;
@@ -790,6 +836,8 @@ pub struct JournalEntry {
     /// that takes or writes the row moves it, so whoever has it knows by this
     /// that it is still its own.
     pub due_at: i64,
+    /// When it was opened, by the same clock and in the same unit.
+    pub opened_at: i64,
 }
 
 impl JournalEntry {
