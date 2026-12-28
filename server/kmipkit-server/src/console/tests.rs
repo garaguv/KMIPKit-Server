@@ -1015,6 +1015,74 @@ fn every_answer_has_the_same_headers_and_none_of_cors() {
     }
 }
 
+/// One request hidden in another, or two readings of where one ends: what is
+/// hidden, which asks for the icon, is never answered.
+#[test]
+fn a_request_is_read_in_one_way() {
+    let lab = Lab::start();
+    let hidden = "GET /icon.svg HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let next = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let length = format!("Content-Length: {}", hidden.len());
+    let chunk = format!("{:x}\r\n{hidden}\r\n0\r\n\r\n", hidden.len());
+    let asks = |line: &str, headers: &str, body: &str| {
+        format!("{line} HTTP/1.1\r\nHost: localhost\r\n{headers}\r\n\r\n{body}{next}")
+    };
+    let (post, chunked) = (format!("POST {SESSION}"), "Transfer-Encoding: chunked");
+    for (what, sent, statuses) in [
+        // The body of what is refused, or has none, is read and is nothing.
+        (
+            "a refused body",
+            asks(&post, &length, hidden),
+            &[403, 200][..],
+        ),
+        (
+            "a GET with a body",
+            asks("GET /x", &length, hidden),
+            &[200, 200],
+        ),
+        ("chunks", asks("PUT /", chunked, &chunk), &[405, 200]),
+        // Where it ends can be read in two ways: the connection ends.
+        (
+            "both lengths",
+            asks("GET /", &format!("Content-Length: 4\r\n{chunked}"), &chunk),
+            &[400],
+        ),
+        (
+            "two lengths",
+            asks("GET /", &format!("Content-Length: 0\r\n{length}"), hidden),
+            &[400],
+        ),
+        (
+            "a sign",
+            asks("GET /", "Content-Length: +5", hidden),
+            &[400],
+        ),
+        (
+            "a space before the colon",
+            asks("GET /", "Content-Length : 5", hidden),
+            &[400],
+        ),
+        (
+            "a line that goes on",
+            asks("GET /", "X: y\r\n Z: z", hidden),
+            &[400],
+        ),
+        ("a CR alone", asks("GET /", "X: y\rZ: z", hidden), &[400]),
+    ] {
+        let mut browser = lab.browser(&lab.admin);
+        browser.stream.write_all(sent.as_bytes()).unwrap();
+        for status in statuses {
+            let said = browser.reads(false).expect(what);
+            assert_eq!(said.status, *status, "{what}");
+            assert_ne!(said.body, b"the icon", "{what}");
+        }
+        match statuses {
+            [400] => assert!(browser.is_closed(), "{what}"),
+            _ => assert_eq!(browser.asks("GET", "/", &LOOKS, "").unwrap().status, 200),
+        }
+    }
+}
+
 #[test]
 fn a_file_is_one_of_the_table_and_any_other_path_is_the_page() {
     let lab = Lab::start();

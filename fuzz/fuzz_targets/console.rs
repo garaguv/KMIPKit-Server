@@ -1,11 +1,12 @@
 //! What a client with the console sends to its door, over a real TLS connection:
 //! any bytes as all of it, as the path of a request that is right, or as the
-//! body of one that signs in.
+//! body of one that signs in; and, with the cookie of somebody who has signed in,
+//! as a path, as a whole head, or as the other cookies.
 //!
-//! Nobody has signed in, and nobody can: the password of the one user is made at
-//! the start. So whatever it was, no call of the API is answered, each answer has
-//! every header of the console and none of CORS, a path gives one of the files of
-//! the page or an error, and the door goes on.
+//! Nobody can sign in: the passwords are made at the start. So whatever it was, no
+//! call of the API is answered without that cookie, which is in no answer; each one
+//! has every header of the console and none of CORS, a path gives one of the files
+//! of the page or an error, and the door goes on.
 //!
 //! The input is what it is (`WAYS`) and the bytes.
 #![no_main]
@@ -20,8 +21,8 @@ mod product;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use console::{Console, File};
@@ -39,7 +40,9 @@ use product::Product;
 /// What a [`Product`] lists: this one has no plugin.
 pub struct BuiltIn;
 
-const WAYS: u8 = 3;
+const WAYS: u8 = 6;
+/// The first of those with a session.
+const SIGNED_IN: u8 = 3;
 
 static FILES: [File; 2] = [
     File {
@@ -69,6 +72,19 @@ struct Server {
     port: u16,
     authority: Authority,
     client: Identity,
+    /// Who signs in, by a name that no input has, or its wrong passwords would
+    /// make it wait.
+    user: String,
+    password: String,
+    /// The cookie of its session, once there is one.
+    cookie: Mutex<String>,
+}
+
+/// What nobody guesses.
+fn random() -> String {
+    let mut bytes = [0; 16];
+    openssl::rand::rand_bytes(&mut bytes).unwrap();
+    bytes.map(|byte| format!("{byte:02x}")).concat()
 }
 
 impl Server {
@@ -95,11 +111,11 @@ impl Server {
             "lab",
             Enrolment::fingerprint(&client.fingerprint()).unwrap(),
         );
-        let mut password = [0; 16];
-        openssl::rand::rand_bytes(&mut password).unwrap();
-        clients
-            .add_user("lab", "ana", cheap_hash(&format!("{password:?}")))
-            .unwrap();
+        let (user, password) = (random(), random());
+        for (name, password) in [("ana", &random()), (&*user, &password)] {
+            let hash = cheap_hash(password);
+            clients.add_user("lab", name, hash).unwrap();
+        }
         clients.give_console("lab", true);
         let mut door = Door::open(
             &settings,
@@ -125,6 +141,9 @@ impl Server {
             port,
             authority,
             client,
+            user,
+            password,
+            cookie: Mutex::default(),
         }
     }
 
@@ -140,10 +159,48 @@ impl Server {
     }
 }
 
+impl Server {
+    /// A connection, and the cookie of a session that is open. The input before may
+    /// have signed it out.
+    fn signed_in(&self) -> (SslStream<TcpStream>, String) {
+        let mut connection = self.connect();
+        let mut cookie = self.cookie.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut looks = |cookie: &str| {
+            let looks = format!("GET /api/v1/session{HEADERS}Cookie: {cookie}\r\n\r\n");
+            let said = exchange_http(&mut connection, looks.as_bytes());
+            said.expect("an answer").0
+        };
+        if looks(&cookie) != 200 {
+            let (user, password) = (&self.user, &self.password);
+            let body = format!(r#"{{"user":"{user}","password":"{password}"}}"#);
+            let said = exchange_http(&mut self.connect(), &signs_in(body.as_bytes()));
+            let (status, head, _) = said.expect("an answer");
+            assert_eq!(status, 200, "{head}");
+            let (_, set) = head.split_once("Set-Cookie: ").unwrap();
+            *cookie = set.split(';').next().unwrap().to_owned();
+            assert_eq!(looks(&cookie), 200);
+        }
+        (connection, cookie.clone())
+    }
+}
+
+/// The end of the first line of a request that is right, and its headers.
+const HEADERS: &str = " HTTP/1.1\r\nHost: localhost\r\nX-KMIPKit-Console: 1\r\n";
+
+fn signs_in(body: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "POST /api/v1/session{HEADERS}Origin: https://localhost\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    [head.as_bytes(), body].concat()
+}
+
 static SERVER: LazyLock<Server> = LazyLock::new(Server::new);
 
-/// Every answer in what the door said, one after another.
-fn answers(mut said: &[u8]) {
+/// Every answer in what the door said, one after another. `signed_in`: whether
+/// what was sent had a session.
+fn answers(mut said: &[u8], signed_in: bool) {
     while !said.is_empty() {
         let end = said.windows(4).position(|end| end == b"\r\n\r\n");
         let Some(end) = end else {
@@ -169,7 +226,7 @@ fn answers(mut said: &[u8]) {
             assert_eq!(lower.matches(&format!("\r\n{header}")).count(), 1, "{head}");
         }
         assert!(!lower.contains("\r\naccess-control-"), "{head}");
-        // Nobody signs in, so the one cookie there may be is the one that takes
+        // No input signs in, so the one cookie there may be is the one that takes
         // away what the browser had.
         for cookie in head
             .lines()
@@ -179,7 +236,7 @@ fn answers(mut said: &[u8]) {
             assert_eq!(cookie, none);
         }
         assert!(
-            !lower.contains("\r\ncontent-type: application/json"),
+            signed_in || !lower.contains("\r\ncontent-type: application/json"),
             "{head}"
         );
         let length = lower.split("\r\ncontent-length: ").nth(1).unwrap_or("0");
@@ -202,33 +259,37 @@ fuzz_target!(|input: &[u8]| {
         return;
     };
     let server = &*SERVER;
-    let headers: &[u8] = b" HTTP/1.1\r\nHost: localhost\r\nX-KMIPKit-Console: 1\r\n";
-    let request = match way % WAYS {
+    let way = way % WAYS;
+    let signed_in = way >= SIGNED_IN;
+    let (mut connection, cookie) = match signed_in {
+        true => server.signed_in(),
+        false => (server.connect(), String::new()),
+    };
+    let (headers, own) = (HEADERS.as_bytes(), cookie.as_bytes());
+    let request = match way {
         0 => bytes.to_vec(),
         1 => [&b"GET "[..], bytes, headers, b"\r\n"].concat(),
+        2 => signs_in(bytes),
+        3 => [&b"GET "[..], bytes, headers, b"Cookie: ", own, b"\r\n\r\n"].concat(),
+        4 => [bytes, b"\r\nCookie: ", own, b"\r\n\r\n"].concat(),
         _ => {
-            let more = format!(
-                "Origin: https://localhost\r\nContent-Type: application/json\r\n\
-                 Content-Length: {}\r\n\r\n",
-                bytes.len()
-            );
-            [
-                &b"POST /api/v1/session"[..],
-                headers,
-                more.as_bytes(),
-                bytes,
-            ]
-            .concat()
+            let looks = [&b"GET /api/v1/session"[..], headers, b"Cookie: "].concat();
+            [&looks[..], bytes, b"; ", own, b"\r\n\r\n"].concat()
         }
     };
-    let mut connection = server.connect();
     // The door may close before it has read all of it.
     let _ = connection.write_all(&request);
     let _ = connection.shutdown();
     let _ = connection.get_ref().shutdown(std::net::Shutdown::Write);
     let mut said = Vec::new();
     let _ = connection.read_to_end(&mut said);
-    answers(&said);
+    answers(&said, signed_in);
+    let token = own
+        .split(|byte| *byte == b'=')
+        .next_back()
+        .unwrap_or_default();
+    let is_told = |token: &[u8]| said.windows(token.len()).any(|part| part == token);
+    assert!(token.is_empty() || !is_told(token), "the token is told");
 
     let good = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
     let (status, _, page) = exchange_http(&mut server.connect(), good).expect("an answer");

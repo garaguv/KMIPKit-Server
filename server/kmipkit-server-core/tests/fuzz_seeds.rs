@@ -273,6 +273,23 @@ fn to_the_console() {
     ] {
         corpus.add(&[&[2][..], body.as_bytes()].concat());
     }
+    // With a session, whose cookie the fuzzer adds.
+    for path in ["/api/v1/session", "/api/v1/objects?limit=1", "/api", "/"] {
+        corpus.add(&[&[3][..], path.as_bytes()].concat());
+    }
+    for all in [&session, &out] {
+        let (head, _) = all.split_once("\r\nCookie: ").unwrap();
+        let more = all.split_once("\r\nOrigin: ").map_or("", |(_, more)| more);
+        let more = more.trim_end();
+        let head = match more {
+            "" => head.to_owned(),
+            more => format!("{head}\r\nOrigin: {more}"),
+        };
+        corpus.add(&[&[4][..], head.as_bytes()].concat());
+    }
+    for cookies in ["theme=dark", "__Host-console=0", "=; ;a=b=c"] {
+        corpus.add(&[&[5][..], cookies.as_bytes()].concat());
+    }
 }
 
 #[test]
