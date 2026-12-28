@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use kmipkit::Secret;
 use kmipkit::protocol::Enumerated;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{CryptographicAlgorithm, ResultReason};
+use kmipkit::spec::{CryptographicAlgorithm, Enumeration, ResultReason};
 use openssl::pkey::{KeyType, PKey, PKeyRef, Private, Public};
 
 use crate::core::operations::refusal;
@@ -94,6 +94,26 @@ impl Set {
             false => self.public_bytes,
         };
         i32::try_from(bytes * 8).unwrap_or(i32::MAX)
+    }
+
+    /// Why these cannot be the lengths of the private key and of the public one
+    /// of a pair, if one is said that is not its own.
+    pub(in crate::core) fn lengths(&self, said: [Option<i32>; 2]) -> Result<(), String> {
+        let own = [self.bits(true), self.bits(false)];
+        match said
+            .iter()
+            .zip(own)
+            .all(|(said, own)| said.is_none_or(|said| said == own))
+        {
+            true => Ok(()),
+            false => Err(format!(
+                "the Cryptographic Length of a key pair of {} is {} for the private key and {} for \
+                 the public one",
+                self.algorithm.name(),
+                own[0],
+                own[1]
+            )),
+        }
     }
 
     /// The public key with these bytes, which FIPS 203 calls *ek*.
@@ -307,7 +327,13 @@ mod tests {
             // Of another key, too short, altered, and nothing at all.
             let mut altered = whole.clone();
             *altered.last_mut().unwrap() ^= 1;
+            // And one alone whose hash of its public key is not of it (FIPS 203,
+            // section 7.3): no seed says it before.
+            let mut unhashed = whole.clone();
+            unhashed[whole.len() - 64] ^= 1;
             for wrong in [
+                parts(&[], &unhashed),
+                bytes(&[], &unhashed),
                 parts(&seed, &example(name, "dk")),
                 parts(&seed, &altered),
                 parts(&seed[1..], &[]),

@@ -871,7 +871,10 @@ released yet.
   - For whoever writes a plugin: check 14 tries it with examples of NIST, if the
     plugin declares it.
 - **An algorithm that the version of a request does not define is refused**, *Invalid
-  Attribute Value*, in *Create Key Pair*, *Register* and *Import*. Its number was taken before.
+  Attribute Value*, in *Create Key Pair*, *Register* and *Import*, and *Invalid Field* in
+  *Re-key Key Pair*. Its number was taken before.
+- The KMIP bridge lists the keys of a server that has a pair whose public key it does not
+  read, as one of Ed25519: before, one such pair and it listed none.
 - **A plugin refuses a parameter that would change a signature or a MAC and that it does
   not apply**, such as a *Context String*, with `UnsupportedParameters`. The contract said
   that it was ignored. The checker asks for it in checks 12 and 13. `ToSign` is

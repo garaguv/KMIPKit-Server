@@ -375,6 +375,71 @@ fn a_pair_is_refused_with_its_reason_and_makes_nothing() {
     lab.settled();
 }
 
+/// Decision 0082, point 8: nor does an older version make one in the place of
+/// another pair, whether the request says the algorithm or the old pair has it.
+#[test]
+fn an_older_version_replaces_no_pair_with_one_it_cannot_name() {
+    if !there_is() {
+        return;
+    }
+    let lab = lab();
+    let (algorithm, _, of_private, of_public, _) = KEYS[1];
+    let length = Attribute::CryptographicLength;
+    let (ours, _) = lab.pair(&pair(algorithm)).unwrap();
+    let mut rsa = pair(Algorithm::Rsa);
+    rsa.common_attributes.as_mut().unwrap().push(length(2048));
+    let (theirs, _) = lab.pair(&rsa).unwrap();
+    let before = lab.left();
+
+    let as_it_is = ReKeyKeyPairRequest {
+        private_key_unique_identifier: Some(id(&ours)),
+        ..ReKeyKeyPairRequest::default()
+    };
+    // Its algorithm is written after, by its number.
+    let another = ReKeyKeyPairRequest {
+        private_key_unique_identifier: Some(id(&theirs)),
+        common_attributes: Some(vec![Attribute::CryptographicAlgorithm(
+            Algorithm::Rsa.into(),
+        )]),
+        private_key_attributes: Some(vec![length(of_private)]),
+        public_key_attributes: Some(vec![length(of_public)]),
+        ..ReKeyKeyPairRequest::default()
+    };
+    // An algorithm that every version names, for the pair that not all do.
+    let to_rsa = ReKeyKeyPairRequest {
+        common_attributes: rsa.common_attributes.clone(),
+        ..as_it_is.clone()
+    };
+    let ask = |version, request: &ReKeyKeyPairRequest| {
+        let payload = request.encode(version).unwrap();
+        let item = RequestBatchItem::new(Operation::ReKeyKeyPair, payload);
+        let message = RequestMessage::new(version, vec![item]);
+        let response = lab.ask_changed("lab", &message, |message| {
+            if request.private_key_attributes.is_some() {
+                named(message, algorithm);
+            }
+        });
+        let why = response.batch_items[0].result_message.clone();
+        answer_of(&response, 0)
+            .map(drop)
+            .map_err(|reason| (reason, why.unwrap()))
+    };
+    for version in OLD {
+        for request in [&as_it_is, &another, &to_rsa] {
+            let (reason, why) = ask(version, request).unwrap_err();
+            assert_eq!(reason, ResultReason::InvalidField);
+            assert!(why.contains("no such Cryptographic Algorithm"), "{why}");
+            assert_eq!(lab.left(), before);
+        }
+    }
+    // The same requests in the version that has the name.
+    for request in [&as_it_is, &another] {
+        ask(V, request).unwrap();
+    }
+    assert_eq!(lab.left(), (before.0 + 4, before.1 + 2));
+    lab.settled();
+}
+
 /// Writes this algorithm where a message has one.
 fn named(item: &mut ttlv::Ttlv, algorithm: Algorithm) {
     let is_it = item.tag == Tag::CryptographicAlgorithm;

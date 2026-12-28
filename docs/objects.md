@@ -193,7 +193,7 @@ each row is the default one of KMIP for that key (section 4.26, table
   come without the *Cryptographic Algorithm*. *Get* and *Export* give it in *PKCS#8* or
   *X.509*, whose bytes say what it is, with no algorithm and no length in the *Key
   Block*. Any other format is *Key Format Type Not Supported*, and the message says
-  why. They can neither make one nor register it.
+  why. They can neither make one nor register it, nor replace one with *Re-key Key Pair*.
 - **A size the server takes**: an RSA key of 512 to 8192 bits and a DSA
   key of 512 to 3072. A key in DER has at most 6 KiB, and a number 1032
   bytes. A larger one is *Invalid Field*, before it is read: checking a
@@ -405,7 +405,7 @@ Who computes it:
 
 | The object | Who | Which |
 |---|---|---|
-| Registered | The server: the material passes through it | Of a key the server converts (symmetric, RSA, DSA, EC), the one of its default format and the one of the format it came in if that is another (section 4.26). Of a secret datum and of any other public key, the one of the format it came in. Of an opaque object and of a certificate, the one of its bytes, with no format |
+| Registered | The server: the material passes through it | Of a key the server converts (symmetric, RSA, DSA, EC, ML-KEM), the one of its default format and the one of the format it came in if that is another (section 4.26). Of a secret datum and of any other public key, the one of the format it came in. Of an opaque object and of a certificate, the one of its bytes, with no format |
 | Made by the backend, which gives its digest | The plugin; of the public key of a pair, the server | What it gives: the software plugin, the one of the default format of the key |
 | Made by the backend, which gives none | Nobody | The object has no *Digest*: "if the server has access to the Digest Value or the Key Material" |
 
@@ -543,7 +543,7 @@ key. With *Set Defaults* (KMIP 2.1 and 3.0) the server has those a request does 
 - Defaults the server could not give are refused when they are set: another attribute
   (*Unsupported Attribute*), another type (*Invalid Object Type*), those of an *Object Group*
   (*Feature Not Supported*), a type twice, or a pair with two algorithms, two lengths or two curves
-  (*Invalid Field*).
+  (*Invalid Field*). Of a pair of ML-KEM each half has its own length, and any other is refused.
 
 ## The units of a key
 
@@ -782,15 +782,15 @@ exchanges the roles.
   Automatic* and a *Rotate Interval*, is refused.
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
 - No key on another curve than P-256, P-384 and P-521 is converted, nor
-  registered if it is private. No private key but of RSA, of DSA and of EC
-  is registered.
+  registered if it is private. No private key but of RSA, of DSA, of EC and of
+  ML-KEM is registered.
 - The public half of a registered private key is not an object: a client
   registers it too, if it wants it.
 - No key is wrapped, to register it or to give it. So an object whose
   *Sensitive* is true cannot be read by any client: it can be used.
 - A certificate is not checked: its dates, its chain and its signature
-  are not looked at. Nor is a public key that is not of RSA, of DSA or
-  of those curves matched with its algorithm and its length, nor a private key with the
+  are not looked at. Nor is a public key that is not of RSA, of DSA, of
+  ML-KEM or of those curves matched with its algorithm and its length, nor a private key with the
   public key a *Link* names.
 - A search by a part of a structure, such as a *Link* without its type,
   and a search by *Usage Limits*.

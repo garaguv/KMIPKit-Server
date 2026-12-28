@@ -132,8 +132,13 @@ fn a_key_is_brought_as_its_seed_as_itself_or_as_both() {
         // that is altered.
         let mut altered = whole.clone();
         *altered.last_mut().unwrap() ^= 1;
+        // One alone, whose hash of its public key is not of it (FIPS 203,
+        // section 7.3): no seed says it before.
+        let mut unhashed = whole.clone();
+        unhashed[whole.len() - 64] ^= 1;
         let other = example(name, "dk");
         for wrong in [
+            pkcs8(name, &[], &unhashed),
             pkcs8(name, &seed, &other),
             pkcs8(name, &seed[1..], &[]),
             pkcs8(name, &[], &whole[1..]),

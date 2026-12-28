@@ -108,12 +108,13 @@ impl Seen {
         self.names.first().cloned().map(ObjectId)
     }
 
-    /// The key of a pair, now that its public key is known.
-    pub fn with_public_key(mut self, spki: Vec<u8>) -> Result<Seen, BackendError> {
+    /// Says the public key of a pair, now that it is known. With one that is not
+    /// read nothing changes.
+    pub fn set_public_key(&mut self, spki: Vec<u8>) -> Result<(), BackendError> {
         self.facts.spec = signature::public_key(&spki)?.1;
         self.facts.public_key = Some(spki.clone());
         self.reference.public_key = Some(spki);
-        Ok(self)
+        Ok(())
     }
 }
 

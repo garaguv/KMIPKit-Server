@@ -8,6 +8,7 @@
 //! transaction, the one that ends the row of the journal, so whatever cuts
 //! the operation leaves both or neither.
 
+use kmipkit::Version;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, Link};
 use kmipkit::protocol::operations::{CreateKeyPairRequest, CreateKeyPairResponse, Payload, Raw};
@@ -141,19 +142,11 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
                 let why = "a key of ML-KEM has no Cryptographic Domain Parameters";
                 return Err(value(why));
             }
-            let is = |given: Option<i32>, bits| given.is_none_or(|given| given == bits);
-            if !is(first!(private, CryptographicLength), set.bits(true))
-                || !is(first!(public, CryptographicLength), set.bits(false))
-            {
-                let why = format!(
-                    "the Cryptographic Length of a key pair of {} is {} for the private key and \
-                     {} for the public one",
-                    set.algorithm.name(),
-                    set.bits(true),
-                    set.bits(false)
-                );
-                return Err(value(why));
-            }
+            let lengths = [
+                first!(private, CryptographicLength),
+                first!(public, CryptographicLength),
+            ];
+            set.lengths(lengths).map_err(value)?;
             (set.algorithm, None, set.bits(true))
         }
     };
@@ -257,10 +250,7 @@ impl Core {
             (ObjectType::PublicKey, half(request.public_key_attributes)?),
         ])?;
         let (private, public) = (self.half(&private)?, self.half(&public)?);
-        for half in [&private, &public] {
-            defined(first!(half.given, CryptographicAlgorithm), call.version)?;
-        }
-        let asked = self.pair_of(private, public, attributes::now())?;
+        let asked = self.pair_of(call.version, private, public, attributes::now())?;
         // Together: a Name in the Common Attributes would be of two objects.
         let given = [&asked.private.given[..], &asked.public.given[..]].concat();
         self.names_free(call, &given)?;
@@ -278,13 +268,19 @@ impl Core {
         Ok(half)
     }
 
-    /// A pair of these two keys, if they can be one.
+    /// A pair of these two keys, if they can be one, and `version` has a name
+    /// for their algorithm: whether the client says it, a default does or the
+    /// pair it replaces has it.
     pub(super) fn pair_of(
         &self,
+        version: Version,
         mut private: Wanted,
         mut public: Wanted,
         now: i64,
     ) -> Result<Asked, Refusal> {
+        for half in [&private, &public] {
+            defined(first!(half.given, CryptographicAlgorithm), version)?;
+        }
         // The backend has the private key alone: the public one is of the
         // catalogue, which counts any date.
         if private.dated && self.keeps_state() {

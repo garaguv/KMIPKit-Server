@@ -44,8 +44,10 @@ KMIP leaves open which format is the default, and no OASIS case tries any of thi
    out only if the key says it (KMIP 2.1, section 3.1), and its length goes with it.
    Another format is refused with the reason.
 8. **A number that a version does not define is refused**, in *Create Key Pair*,
-   *Register* and *Import*, for every algorithm. If not, a client of 2.1 could make by
-   its number what it could not read after.
+   *Re-key Key Pair*, *Register* and *Import*, for every algorithm. If not, a client of
+   2.1 could make by its number what it could not read after. A *Re-key Key Pair* of 2.x
+   is refused too if the pair it replaces is of ML-KEM, whatever the request says: the
+   new pair would be one that its client cannot name.
 
 ## Decision: a secret that is wrong
 

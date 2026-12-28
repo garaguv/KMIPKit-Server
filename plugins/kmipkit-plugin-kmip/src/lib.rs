@@ -915,9 +915,12 @@ impl Backend for Bridge {
         let mut keys = Vec::new();
         let mut uids = uids.into_iter().peekable();
         while let Some(uid) = uids.next() {
-            match talk.whole(&uid) {
-                Ok(Some(seen)) => keys.push(self.as_found(ctx, seen)?),
-                Ok(None) => {}
+            let found = talk.whole(&uid).and_then(|seen| {
+                let found = seen.map(|seen| self.as_found(ctx, seen));
+                found.transpose()
+            });
+            match found {
+                Ok(found) => keys.extend(found),
                 // Destroyed, or gone since the Locate.
                 Err(gone) if gone.kind == ErrorKind::KeyNotFound => {}
                 Err(failed) => return Err(failed),
@@ -931,7 +934,15 @@ impl Backend for Bridge {
 
     fn find_key(&self, ctx: &Context<'_>, id: &ObjectId) -> Result<Vec<Found>, BackendError> {
         let named = self.talk(ctx)?.named(id)?;
-        let found = |seen| self.as_found(ctx, seen);
-        named.into_iter().map(found).collect()
+        let mut found = Vec::new();
+        for seen in named {
+            match self.as_found(ctx, seen) {
+                Ok(one) => found.push(one),
+                // As in the list: gone since it was read.
+                Err(gone) if gone.kind == ErrorKind::KeyNotFound => {}
+                Err(failed) => return Err(failed),
+            }
+        }
+        Ok(found)
     }
 }

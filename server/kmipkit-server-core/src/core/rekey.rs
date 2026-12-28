@@ -18,8 +18,8 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::ObjectId;
 
 use super::operations::{
-    Wanted, few, first, identifier, invalid, key_wanted, made_here, named, new_id, no_dates,
-    no_masks, refusal, too_large, visible, wanted,
+    Wanted, defined, few, first, identifier, invalid, key_wanted, made_here, named, new_id,
+    no_dates, no_masks, refusal, too_large, visible, wanted,
 };
 use super::pairs::{no_links, pair_ids};
 use super::{Core, TENANT, attributes, journal, outcome};
@@ -322,6 +322,9 @@ impl Core {
             let common = request.common_attributes.as_deref().unwrap_or_default();
             few(common.len(), &self.settings)?;
             let half = |old: &Old, own: &Option<Vec<Given>>| {
+                // A client replaces no pair it cannot name (decision 0082,
+                // point 8), with another algorithm either.
+                defined(first!(old.copied, CryptographicAlgorithm), call.version)?;
                 let own = own.as_deref().unwrap_or_default();
                 few(own.len(), &self.settings)?;
                 let asked = attributes::merged(common, own);
@@ -332,7 +335,7 @@ impl Core {
             };
             let (new_private, names) = half(&private, &request.private_key_attributes)?;
             let (new_public, more) = half(&public, &request.public_key_attributes)?;
-            let asked = self.pair_of(new_private, new_public, now)?;
+            let asked = self.pair_of(call.version, new_private, new_public, now)?;
             // Together: a Name in the Common Attributes would be of two
             // objects.
             self.names_free(call, &[names, more].concat())?;

@@ -220,6 +220,9 @@ The detail, in the log of this server, has what the other one said.
 - **To list the keys asks for all the identifiers for each page**, and then the
   attributes of each key. It is for some thousands of keys. The checker, the
   journal, the [comparison](compare.md) and the [adoption](adopt.md) list.
+- **A pair whose public key the bridge does not read is listed without it**: one of
+  Ed25519, or of ML-KEM if the OpenSSL of this side is older than 3.5. Its public key
+  is not [adopted](adopt.md).
 - **Opening a connection is not under the deadline of a call**: it takes
   `connect_seconds` at most, for each address `host` has.
 - To decrypt in pieces with GCM or CCM is refused: KMIP gives the tag with the
