@@ -949,7 +949,7 @@ export interface components {
             why: null | components["schemas"]["Sentence"];
         };
         Configuration: {
-            /** @description Whether the file is another now, and nobody has told the server to read it. */
+            /** @description Whether the file is another now than when it was last read, well or not: somebody wrote in it, and nobody has told the server to read it. If it is `false` and `not_read_again` says why, the file is still the one that was refused. */
             changed_since: boolean;
             /** @description What the server runs with. */
             configuration: components["schemas"]["ConfigurationTree"];

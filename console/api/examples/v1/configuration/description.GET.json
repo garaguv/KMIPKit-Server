@@ -403,7 +403,7 @@
             "key": "name",
             "path": "clients[].name",
             "summary": "Its name, of your choice.",
-            "description": "It is what the log and the audit trail say, and who owns what the client creates: another name is another client, which does not see the objects of this one. It is not `(server)`, and does not start with `(users) `, which the server keeps for itself.",
+            "description": "It is what the log and the audit trail say, and who owns what the client creates: another name is another client, which does not see the objects of this one. It is not `(server)`, and does not start with `(users) `, which the server keeps for itself. With `kmip_users` it has 1016 bytes at most.",
             "required": true,
             "pattern": "^[^\\u0000]+$",
             "max_bytes": 1024,
@@ -1074,16 +1074,7 @@
                             "value": "Ping"
                           },
                           {
-                            "value": "CreateGroup"
-                          },
-                          {
                             "value": "Obliterate"
-                          },
-                          {
-                            "value": "CreateUser"
-                          },
-                          {
-                            "value": "CreateCredential"
                           },
                           {
                             "value": "Deactivate"
@@ -1417,7 +1408,7 @@
               "key": "user_id",
               "path": "plugin.process.user_id",
               "summary": "The number of the user the plugin runs as.",
-              "description": "Not root: `id -u` says it.",
+              "description": "Neither root nor 65534, which is what the kernel calls a user that it cannot name: `id -u` says it.",
               "required": true,
               "minimum": 1,
               "maximum": 4294967295,

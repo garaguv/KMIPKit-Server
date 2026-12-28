@@ -152,11 +152,8 @@ impl Files {
             // the process too.
             ("free", _) => json!({"master_keys": [{"number": 1, "file": "/k"}], "seal_with": 1}),
             ("list", Within::Items(item)) if item.kind() == "choice" => {
-                let made = MAKE_USERS.map(|one| one.wire_name());
-                let is_of_a_group = setting.path().contains("groups[]");
-                let all = choices(item).into_iter().map(|one| one["value"].clone());
-                all.filter(|one| !is_of_a_group || made.iter().all(|made| one != made))
-                    .collect()
+                let all = choices(item).into_iter();
+                all.map(|one| one["value"].clone()).collect()
             }
             ("list", Within::Items(item)) => json!([self.sample(item, turn)]),
             ("block", Within::Settings(settings)) => {
@@ -472,6 +469,23 @@ fn what_is_at_the_edge_is_taken_and_what_is_beyond_is_refused() {
         }
     });
     assert!(looked > 300, "{looked}");
+}
+
+/// What a text of the table says, and none of its fields: a page cannot see it.
+#[test]
+fn what_only_a_text_says_is_so() {
+    let files = Files::new("texts");
+    let (whole, name) = (files.whole(0), "clients[0].name");
+    let named = |bytes: usize| with(&whole, name, Some("x".repeat(bytes).into()));
+    files.read(&named(1016)).map(drop).unwrap();
+    assert_eq!(files.wrong(&named(1017)).0, name);
+    let of_nobody = with(&whole, "plugin.process.user_id", Some(65_534.into()));
+    assert_eq!(files.wrong(&of_nobody).0, "plugin.process");
+    // And the operations that a group is not offered are those it may never have.
+    let may = "clients[0].kmip_users.groups[0].operations";
+    for made in MAKE_USERS.map(|one| one.wire_name()) {
+        assert_eq!(files.wrong(&with(&whole, may, Some(json!([made])))).0, may);
+    }
 }
 
 #[test]

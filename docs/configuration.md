@@ -385,7 +385,7 @@ key, nobody gets in.
 
 | Setting | What it is |
 |---|---|
-| `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, and written once. It does not start with `(users) `, which the server keeps for itself |
+| `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, 1016 with `kmip_users`, and written once. It does not start with `(users) `, which the server keeps for itself |
 | `certificate_sha256` | Enrols one certificate: its SHA-256 fingerprint, 64 hexadecimal digits, with or without `:` |
 | `issuer_and_serial_number` | Enrols one certificate too, by two things: `issuer_file`, a PEM file with the certificate of the authority that signed it and nothing else, which must be one of `client_ca_file`; and `serial_number`, in hexadecimal, with or without `:` |
 | `issuer_and_subject_of` | Enrols a certificate and those that renew it: a PEM file with a certificate of the client. Two clients cannot have the same subject from the same authority, in whatever file |
@@ -776,7 +776,7 @@ plugin:
 | Setting | Default | What it is |
 |---|---|---|
 | `socket` | none | The whole path of the socket of the plugin, in a folder of its own. With no `..` and no symbolic link in it: `/run`, and not `/var/run` |
-| `user_id` | none | The number of the user the plugin runs as: `id -u kmipkit-acme`. Not root |
+| `user_id` | none | The number of the user the plugin runs as: `id -u kmipkit-acme`. Not root, nor 65534, which is what the kernel calls a user that it cannot name |
 
 It can only be on this machine: an address or a port is not a path, and
 keys travel in the clear in that socket.

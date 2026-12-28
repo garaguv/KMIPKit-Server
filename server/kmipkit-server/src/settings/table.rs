@@ -3,7 +3,7 @@
 //! it is: it would put each word of the table in a line.
 
 use kmipkit::spec::{Enumeration, Operation};
-use kmipkit_server_core::door::SUITES;
+use kmipkit_server_core::door::{MAKE_USERS, SUITES};
 use serde_json::{Value, json};
 
 use super::*;
@@ -151,8 +151,10 @@ fn name(summary: &str) -> Setting {
         .required()
 }
 
-fn operations(summary: &str) -> Setting {
-    let each = Operation::ENTRIES.iter();
+/// A list of operations of KMIP, all but those `left_out`.
+fn operations(summary: &str, left_out: &[Operation]) -> Setting {
+    let is_left_out = |name| left_out.iter().any(|one| one.wire_name() == name);
+    let each = Operation::ENTRIES.iter().filter(|one| !is_left_out(one.wire_name));
     let all: Value = each.map(|one| json!({"value": one.wire_name})).collect();
     let operation = choice(None, "An operation, by its name in the JSON of KMIP.", &[])
         .with("choices", all)
@@ -195,7 +197,7 @@ fn client() -> Setting {
             .more("It is what the log and the audit trail say, and who owns what the client \
                    creates: another name is another client, which does not see the objects of \
                    this one. It is not `(server)`, and does not start with `(users) `, which the \
-                   server keeps for itself."),
+                   server keeps for itself. With `kmip_users` it has 1016 bytes at most."),
         one_of("certificate", "Which certificate it is.", vec![
             fingerprint("certificate_sha256", "That certificate and no other, by its SHA-256.")
                 .more("One that renews it has another and has to be written: `openssl x509 -in \
@@ -215,7 +217,7 @@ fn client() -> Setting {
                number, when you have the list of the authority and not the certificates. The \
                subject, when certificates are renewed often by an authority that gives that \
                subject to that client alone."),
-        operations("The operations it may ask for.")
+        operations("The operations it may ask for.", &[])
             .more("What is not written is denied, and each is given by its own name: `Encrypt` \
                    does not bring `Decrypt`."),
         choice("console", "What it may do in this console.", &[
@@ -261,7 +263,7 @@ fn user() -> Setting {
 fn kmip_users() -> Setting {
     let group = block(None, "What the users in one group may ask for.", vec![
         name("The Name of a group of KMIP."),
-        operations("What a user in that group may ask for.")
+        operations("What a user in that group may ask for.", &MAKE_USERS)
             .more("Of what the client may, and none of `CreateUser`, `CreateGroup` and \
                    `CreateCredential`."),
     ]);
@@ -411,7 +413,8 @@ fn plugin(plugins: &[BuiltIn]) -> Setting {
                 .more("With no `..` and no symbolic link in it."),
             count("user_id", "The number of the user the plugin runs as.", None, U32)
                 .required()
-                .more("Not root: `id -u` says it."),
+                .more("Neither root nor 65534, which is what the kernel calls a user that it \
+                       cannot name: `id -u` says it."),
         ])
             .turns_on()
             .more("The system starts it, and not the server. Without it the server does not start.")

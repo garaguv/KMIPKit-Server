@@ -15,7 +15,9 @@ here**: a change of the API begins in this folder. The reasons are in
 The examples were made once by a script that is not here, and are edited by hand from now on.
 `v1/configuration/description.GET.json` is more than an example: it is the text of
 every setting, which the server has to give, and changes with
-[`configuration.md`](../../docs/configuration.md).
+[`configuration.md`](../../docs/configuration.md). The tests of the server
+([`settings/tests.rs`](../../server/kmipkit-server/src/settings/tests.rs)) fail if it is not what the server gives, or if
+a setting that the server takes is missing there, or has another limit or another default.
 
 `v1/kmip/description.GET.json` has the 44 operations of KMIP 3.0 that this server performs through the console, and all they
 are made of. It was read out of the source of `kmipkit`, at the commit that `Cargo.toml` names, and it reads the messages of
