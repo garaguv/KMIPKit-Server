@@ -9,6 +9,12 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# As the package `kmipkit-server` has it: with it `config` reads the block of
+# the web console.
+[features]
+default = ["console"]
+console = []
+
 [dependencies]
 libfuzzer-sys = "0.4"
 
@@ -63,6 +69,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "console"
+path = "fuzz_targets/console.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "plugin_messages"
 path = "fuzz_targets/plugin_messages.rs"
 test = false
@@ -92,4 +105,4 @@ bench = false
 
 # As in the root: `cargo xtask check` compares them.
 [patch.crates-io]
-kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "3c9f068b7129f6b7ef89f8769a17b157effb05a9" }
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "35bc3a1330c6fac0ab2e1d097ffbaf75c883c855" }

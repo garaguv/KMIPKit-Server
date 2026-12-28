@@ -56,6 +56,14 @@ jobs:
           echo "KMIPKIT_SERVER_TEST_POSTGRES_TOOLS=$KMIPKIT_SERVER_TEST_POSTGRES_TOOLS" >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --locked
+      # The program with its web console, whose page is a small one of the tests:
+      # that of console/ is another project (docs/console.md).
+      - name: Test the program with the web console
+        env:
+          KMIPKIT_SERVER_CONSOLE_DIST: ${{ github.workspace }}/server/kmipkit-server/tests/console
+        run: |
+          cargo clippy --package kmipkit-server --features console --all-targets --locked -- -D warnings
+          cargo test --package kmipkit-server --features console --lib --test server --locked
       - name: The log of PostgreSQL
         if: failure()
         run: docker logs kmipkit-server-test-postgres 2>&1 | tail -200
@@ -118,7 +126,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: 3c9f068b7129f6b7ef89f8769a17b157effb05a9
+          ref: 35bc3a1330c6fac0ab2e1d097ffbaf75c883c855
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -429,7 +437,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: 3c9f068b7129f6b7ef89f8769a17b157effb05a9
+          ref: 35bc3a1330c6fac0ab2e1d097ffbaf75c883c855
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -568,7 +576,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: 3c9f068b7129f6b7ef89f8769a17b157effb05a9
+          ref: 35bc3a1330c6fac0ab2e1d097ffbaf75c883c855
           path: kmipkit
           persist-credentials: false
       # With no `oaep_hashes`: some cases encrypt with a hash that SoftHSM does

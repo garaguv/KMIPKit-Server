@@ -125,9 +125,13 @@ impl Folder {
         let served = self.served(catalogue);
         let (_, catalogue) = served.split_once("catalogue:\n").unwrap();
         let (catalogue, _) = catalogue.split_once("plugin:\n").unwrap();
-        let file = format!(
+        let mut file = format!(
             "listen:\n  address: 127.0.0.1:0\n  minimum_tls_version: 1.3\ncatalogue:\n{catalogue}{more}"
         );
+        // The port it has by itself is one for all the labs of these tests.
+        if cfg!(feature = "console") && !more.contains("console:") {
+            file += "console:\n  address: 127.0.0.1:0\n";
+        }
         self.write("lab.yaml", &file, 0o644);
         let mut lab = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
         lab.arg("lab").arg(self.path.join("lab.yaml"));
@@ -2229,9 +2233,31 @@ fn metrics_at(port: u16) -> String {
 }
 
 /// The name and the type of each metric of the text.
-fn metric_types(text: &str) -> BTreeSet<(&str, &str)> {
+fn metric_types(text: &str) -> BTreeSet<(String, String)> {
     let types = text.lines().filter_map(|line| line.strip_prefix("# TYPE "));
-    types.map(|line| line.split_once(' ').unwrap()).collect()
+    let types = types.map(|line| line.split_once(' ').unwrap());
+    let owned = |(name, of): (&str, &str)| (name.to_owned(), of.to_owned());
+    types.map(owned).collect()
+}
+
+/// The same, of those in the tables of `docs/metrics.md`.
+fn documented_metrics() -> BTreeSet<(String, String)> {
+    let page = metrics_page();
+    let rows = page
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `kmipkit_"));
+    let of_a_row = |row: &str| {
+        let mut cells = row.split('|');
+        let name = cells.next().unwrap().trim().trim_end_matches('`');
+        let of = cells.next().unwrap().trim();
+        (format!("kmipkit_{name}"), of.to_owned())
+    };
+    rows.map(of_a_row).collect()
+}
+
+fn metrics_page() -> String {
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/metrics.md");
+    std::fs::read_to_string(page).unwrap()
 }
 
 #[test]
@@ -2382,32 +2408,19 @@ fn the_metrics_say_what_was_done_and_name_nobody() {
         );
     }
 
-    // And the page has every metric, and no other.
-    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/metrics.md");
-    let page = std::fs::read_to_string(page).unwrap();
-    let rows = page
-        .lines()
-        .filter_map(|line| line.strip_prefix("| `kmipkit_"));
-    let rows: BTreeSet<_> = rows
-        .map(|row| {
-            let mut cells = row.split('|');
-            let name = cells.next().unwrap().trim().trim_end_matches('`');
-            (format!("kmipkit_{name}"), cells.next().unwrap().trim())
-        })
-        .collect();
-    let types = metric_types(&text);
-    let types: BTreeSet<_> = types
-        .into_iter()
-        .map(|(n, of)| (n.to_owned(), of))
-        .collect();
-    assert_eq!(rows, types);
+    // And the page has every metric, and no other. Those of the console are
+    // there while it is open, and it is not here.
+    let documented = documented_metrics();
+    let mut here = documented.clone();
+    here.retain(|(name, _)| !name.starts_with("kmipkit_console_"));
+    assert_eq!(here, metric_types(&text));
     // The rules too.
-    for part in page.split("kmipkit_").skip(1) {
+    for part in metrics_page().split("kmipkit_").skip(1) {
         let end = part.find(|c: char| !c.is_ascii_lowercase() && c != '_');
         let name = format!("kmipkit_{}", &part[..end.unwrap()]);
         let of_a_histogram = ["_bucket", "_sum", "_count"];
         let family = of_a_histogram.iter().find_map(|end| name.strip_suffix(end));
-        let is_one = |name: &str| rows.iter().any(|(row, _)| row == name);
+        let is_one = |name: &str| documented.iter().any(|(row, _)| row == name);
         assert!(is_one(&name) || family.is_some_and(is_one), "{name}");
     }
     stop(server, said, &mut log);
@@ -3422,7 +3435,9 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
                 continue;
             }
             assert!(name.starts_with("test-"), "{name}");
-            if name.ends_with(".key") {
+            // What a browser needs for the console has a key and a password.
+            let of_a_browser = ["test-administrator.p12", "test-console-password"];
+            if name.ends_with(".key") || of_a_browser.contains(&&*name) {
                 let mode = file.metadata().unwrap().permissions().mode();
                 assert_eq!(mode & 0o777, 0o600, "{name}");
             } else {
@@ -3436,7 +3451,8 @@ fn a_lab_makes_what_it_needs_and_says_that_it_is_one() {
             names.push(name);
         }
     }
-    assert_eq!(names.len(), 14, "{names:?}");
+    let files = if cfg!(feature = "console") { 16 } else { 14 };
+    assert_eq!(names.len(), files, "{names:?}");
     assert!(!names.contains(&"test-ca.key".to_owned()));
 
     // Started again, it is the same lab: the certificates its clients have
@@ -4374,4 +4390,362 @@ fn a_server_whose_log_is_on_a_full_disk_goes_on() {
         .arg(folder.path.join("plugin.yaml"));
     let output = check.stderr(full.unwrap()).output().unwrap();
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// A program that was built without the console says so of a file that has it,
+/// and does not pass it over.
+#[test]
+#[cfg(not(feature = "console"))]
+fn a_program_without_the_console_refuses_a_file_that_has_it() {
+    let folder = Folder::new();
+    let file = folder.configuration() + "console:\n  address: 127.0.0.1:0\n";
+    folder.refused(&file, "console: this program was built without it");
+    let client = "    console: look\n    operations: ";
+    let file = folder.configuration().replace("    operations: ", client);
+    folder.refused(&file, "clients[0].console: needs the block console");
+}
+
+/// The program with its console, whose page is that of `tests/console`:
+/// `KMIPKIT_SERVER_CONSOLE_DIST=<this folder>/console cargo test --features console`.
+#[cfg(feature = "console")]
+mod console {
+    use openssl::pkcs12::Pkcs12;
+    use openssl::ssl::SslStream;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const PASSWORD: &str = "a password nobody else has";
+    const PAGE: &str = include_str!("console/index.html");
+
+    /// What a browser has: a certificate, and the authority it trusts.
+    type Certificate = (X509, openssl::pkey::PKey<openssl::pkey::Private>, X509);
+
+    fn of(identity: &Identity, folder: &Folder) -> Certificate {
+        let key = openssl::pkey::PKey::private_key_from_pem(&identity.key_pem()).unwrap();
+        let certificate = X509::from_pem(&identity.certificate_pem()).unwrap();
+        let authority = X509::from_pem(&folder.authority.pem()).unwrap();
+        (certificate, key, authority)
+    }
+
+    fn open(port: u16, (certificate, key, authority): &Certificate) -> SslStream<TcpStream> {
+        let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
+        tls.cert_store_mut().add_cert(authority.clone()).unwrap();
+        tls.set_certificate(certificate).unwrap();
+        tls.set_private_key(key).unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        tcp.set_nodelay(true).unwrap();
+        tls.build().connect("127.0.0.1", tcp).unwrap()
+    }
+
+    /// The head and the body of what this is answered, or nothing.
+    fn ask(
+        connection: &mut SslStream<TcpStream>,
+        (method, path): (&str, &str),
+        more: &str,
+        body: &str,
+    ) -> Option<(String, String)> {
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-KMIPKit-Console: 1\r\n\
+             Origin: https://127.0.0.1\r\nContent-Type: application/json\r\n{more}\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        connection.write_all(request.as_bytes()).ok()?;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            connection.read_exact(&mut byte).ok()?;
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8(head).unwrap();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "));
+        let mut body = vec![0; length.map_or(0, |length| length.parse().unwrap())];
+        connection.read_exact(&mut body).ok()?;
+        Some((head, String::from_utf8(body).unwrap()))
+    }
+
+    const SESSION: &str = "/api/v1/session";
+
+    /// Signs in: the session, and the header with its cookie.
+    fn sign_in(
+        connection: &mut SslStream<TcpStream>,
+        user: &str,
+        password: &str,
+    ) -> (Value, String) {
+        let body = json!({ "user": user, "password": password }).to_string();
+        let (head, body) = ask(connection, ("POST", SESSION), "", &body).unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 "), "{head}{body}");
+        let (_, cookie) = head.split_once("Set-Cookie: ").unwrap();
+        let cookie = cookie.split(';').next().unwrap();
+        (
+            serde_json::from_str(&body).unwrap(),
+            format!("Cookie: {cookie}\r\n"),
+        )
+    }
+
+    fn port(log: &str) -> u16 {
+        let (_, port) = log
+            .split_once("the console is at https://127.0.0.1:")
+            .expect(log);
+        port.split('/').next().unwrap().parse().unwrap()
+    }
+
+    /// The lines of the audit trail of the console: who, what and how it went.
+    fn trail(catalogue: &TestCatalogue) -> Vec<String> {
+        let rows = catalogue.client().query(
+            "SELECT client, user_name, operation, outcome FROM audit \
+             WHERE door = 'console json' ORDER BY seq",
+            &[],
+        );
+        let rows = rows.unwrap();
+        let rows = rows.iter().map(|row| {
+            let columns: Vec<String> = (0..4).map(|column| row.get(column)).collect();
+            columns.join(" ")
+        });
+        rows.collect()
+    }
+
+    /// `configuration`, with the console open for the client of the tests.
+    fn with_console(configuration: &str) -> String {
+        let hash = hash_of(PASSWORD);
+        let client = format!(
+            "    console: change\n    users:\n      - name: ana\n        password_hash: {hash}\n    operations: "
+        );
+        configuration.replacen("    operations: ", &client, 1)
+            + "console:\n  address: 127.0.0.1:0\n"
+    }
+
+    #[test]
+    fn a_lab_has_a_console_and_says_how_it_is_opened() {
+        let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+        let lab = folder.lab(
+            &catalogue,
+            "console:\n  address: 127.0.0.1:0\nlog_level: trace\n",
+        );
+        let (server, said, mut log, _) = listening(lab);
+        let made = folder.path.join("lab/clients").canonicalize().unwrap();
+        for file in ["test-administrator.p12", "test-console-password"] {
+            assert!(
+                log.contains(&made.join(file).display().to_string()),
+                "{log}"
+            );
+            let mode = std::fs::metadata(made.join(file))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{file}");
+        }
+        let password = std::fs::read_to_string(made.join("test-console-password")).unwrap();
+        let archive = std::fs::read(made.join("test-administrator.p12")).unwrap();
+        let archive = Pkcs12::from_der(&archive)
+            .unwrap()
+            .parse2(&password)
+            .unwrap();
+        let authority = archive.ca.unwrap().into_iter().next().unwrap();
+        let browser = (archive.cert.unwrap(), archive.pkey.unwrap(), authority);
+
+        let mut connection = open(port(&log), &browser);
+        let (head, page) = ask(&mut connection, ("GET", "/objects"), "", "").unwrap();
+        assert!(head.contains("Content-Type: text/html"), "{head}");
+        assert_eq!(page, PAGE);
+        let script = ("GET", "/assets/index-T3stT3st.js");
+        let (head, _) = ask(&mut connection, script, "", "").unwrap();
+        assert!(head.contains("immutable"), "{head}");
+        let (session, cookie) = sign_in(&mut connection, "operator", &password);
+        assert_eq!(session["client"]["name"], "administrator");
+        // The client may, and this lab does not let its console.
+        assert_eq!(session["may"], json!(["look"]));
+        let notices = session["notices"].to_string();
+        assert!(notices.contains("NOT FOR PRODUCTION") && notices.contains("THIS IS A LAB"));
+        assert_eq!(session["product"]["name"], "KMIPKit-Server");
+        let signed = trail(&catalogue);
+        assert_eq!(signed, ["administrator operator console: signIn success"]);
+        stop(server, said, &mut log);
+        // What ends it is written too, before the server is gone.
+        let ended = "administrator operator console: endSession server_stopped";
+        assert_eq!(trail(&catalogue)[1..], [ended.to_owned()]);
+        let token = cookie.split_once('=').unwrap().1.trim();
+        assert!(!log.contains(&password) && !log.contains(token), "{log}");
+        assert!(!trail(&catalogue).join("").contains(&password));
+
+        // The same lab has the same password, and one whose certificates are
+        // made again has another.
+        let how = |lab: Command| {
+            let (server, said, mut log, _) = listening(lab);
+            stop(server, said, &mut log);
+            std::fs::read_to_string(made.join("test-console-password")).unwrap()
+        };
+        let more = "console:\n  address: 127.0.0.1:0\n";
+        assert_eq!(how(folder.lab(&catalogue, more)), password);
+        std::fs::remove_file(made.join("test-client-1.pem")).unwrap();
+        assert_ne!(how(folder.lab(&catalogue, more)), password);
+    }
+
+    #[test]
+    fn the_file_opens_the_console_and_takes_it_away() {
+        let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+        let file = with_console(&folder.served(&catalogue));
+        let file = format!("{file}  allow_changes: true\nmetrics:\n  address: 127.0.0.1:0\n");
+        let (server, mut said, mut log, _) = folder.start(&file);
+        let (_, metrics) = log
+            .split_once("the metrics are at http://127.0.0.1:")
+            .unwrap();
+        let metrics = metrics.split('/').next().unwrap().parse().unwrap();
+        let browser = of(&folder.lab, &folder);
+        let mut connection = open(port(&log), &browser);
+        let (session, cookie) = sign_in(&mut connection, "ana", PASSWORD);
+        assert_eq!(session["may"], json!(["look", "change"]));
+        let numbers = metrics_at(metrics);
+        for line in [
+            r#"kmipkit_console_requests_total{call="signIn",result="success"} 1"#,
+            "kmipkit_console_sessions 1",
+            "kmipkit_console_connections_open 1",
+            "kmipkit_console_connections_limit 64",
+            r#"kmipkit_console_connections_refused_total{reason="no_console"} 0"#,
+            "kmipkit_connections_open 0",
+        ] {
+            assert!(
+                numbers.lines().any(|said| said == line),
+                "{line}: {numbers}"
+            );
+        }
+        // With it open the page of the metrics has every one, and no other.
+        assert_eq!(documented_metrics(), metric_types(&numbers));
+
+        // Read again: first no changes, and then no console.
+        let less = file.replace("  allow_changes: true\n", "");
+        folder.write("server.yaml", &less, 0o600);
+        read_again(&server, &mut said, &mut log);
+        assert!(log.contains("out: the console may change things"), "{log}");
+        let (_, session) = ask(&mut connection, ("GET", SESSION), &cookie, "").unwrap();
+        let session: Value = serde_json::from_str(&session).unwrap();
+        assert_eq!(session["may"], json!(["look"]));
+        folder.write(
+            "server.yaml",
+            &less.replace("    console: change\n", ""),
+            0o600,
+        );
+        // With no audit trail to write it in the file is not taken: the
+        // connection stays, and nobody is signed in on it.
+        let mut sql = catalogue.client();
+        sql.batch_execute("ALTER TABLE audit RENAME TO away")
+            .unwrap();
+        let line = read_again(&server, &mut said, &mut log);
+        assert!(
+            line.contains("cannot be written in the audit trail"),
+            "{line}"
+        );
+        let (head, _) = ask(&mut connection, ("GET", SESSION), &cookie, "").unwrap();
+        assert!(head.starts_with("HTTP/1.1 401 "), "{head}");
+        sql.batch_execute("ALTER TABLE away RENAME TO audit")
+            .unwrap();
+        read_again(&server, &mut said, &mut log);
+        let out = "out: client \"lab\" has the console, to change";
+        assert!(log.contains(out), "{log}");
+        assert!(ask(&mut connection, ("GET", SESSION), &cookie, "").is_none());
+        stop(server, said, &mut log);
+        assert!(!log.contains(PASSWORD));
+        // Why it ended, though the server stopped a moment later.
+        let lines = trail(&catalogue);
+        let ended = [
+            "lab ana console: signIn success",
+            "lab ana console: endSession client_changed",
+        ];
+        assert_eq!(lines, ended);
+        // The lines have their place in the chain, as any other.
+        let (code, said) = audit_verify(&folder, &file, &[]);
+        assert_eq!(code, Some(0), "{said}");
+    }
+
+    #[test]
+    fn a_console_that_nobody_could_use_or_that_is_in_the_way_is_not_valid() {
+        let folder = Folder::new();
+        let valid = with_console(&folder.configuration());
+        assert_eq!(folder.validate(&valid), None);
+        let users = valid.find("    users:").unwrap()..valid.find("    operations: ").unwrap();
+        let mut nobody = valid.clone();
+        nobody.replace_range(users, "");
+        folder.refused(&nobody, "clients[0].console: the client has no users");
+        folder.refused(
+            &valid.replace("console: change", "console: all"),
+            "clients[0].console: is look or change",
+        );
+        folder.refused(
+            &valid.replace("console:\n  address: 127.0.0.1:0\n", ""),
+            "clients[0].console: needs the block console",
+        );
+        folder.refused(
+            &valid.replace(
+                "console:\n  address: 127.0.0.1:0\n",
+                "console:\n  allow_changes: true\n",
+            ),
+            "console.address: is missing",
+        );
+        for (more, why) in [
+            ("  colour: blue\n", "console.colour: is not a setting"),
+            (
+                "  allow_changes: 1\n",
+                "console.allow_changes: must be true or false",
+            ),
+            (
+                "  session_idle_seconds: 0\n",
+                "console.session_idle_seconds: must be a whole number",
+            ),
+            (
+                "  session_longest_seconds: 86401\n",
+                "console.session_longest_seconds: must be a whole number",
+            ),
+            (
+                "  session_longest_seconds: 60\n",
+                "console.session_idle_seconds: is longer",
+            ),
+            (
+                "  sessions_per_user: 101\n",
+                "console.sessions_per_user: must be",
+            ),
+            ("  max_sessions: 0\n", "console.max_sessions: must be"),
+            (
+                "  max_sessions: 1\n",
+                "console.max_sessions: must be 2 at least",
+            ),
+            (
+                "  max_sessions: 4\n",
+                "console.sessions_per_user: must be less than max_sessions",
+            ),
+            (
+                "  sessions_per_user: 64\n",
+                "console.sessions_per_user: must be less than max_sessions",
+            ),
+        ] {
+            folder.refused(&format!("{valid}{more}"), why);
+        }
+        // The port of another door, whatever address each says.
+        let at = |console: &str, listen: &str| {
+            let file = valid.replacen("  address: 127.0.0.1:0\n", listen, 1);
+            file.replace(
+                "console:\n  address: 127.0.0.1:0\n",
+                &format!("console:\n  address: {console}\n"),
+            )
+        };
+        let metrics = "metrics:\n  address: 127.0.0.1:5700\n";
+        let https = "  address: 127.0.0.1:5696\n  https:\n    address: 127.0.0.1:5697\n";
+        for (console, door) in [
+            ("127.0.0.1:5696", "listen.address"),
+            ("0.0.0.0:5696", "listen.address"),
+            ("127.0.0.1:5697", "listen.https.address"),
+            ("127.0.0.1:5700", "metrics.address"),
+        ] {
+            let file = at(console, https) + metrics;
+            folder.refused(&file, &format!("console.address: it is that of {door}"));
+        }
+        assert_eq!(
+            folder.validate(&(at("127.0.0.1:5701", https) + metrics)),
+            None
+        );
+        folder.refused(&at("nowhere", https), "console.address: ");
+    }
 }

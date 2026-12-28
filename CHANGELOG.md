@@ -908,8 +908,9 @@ released yet.
     `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
-  sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
-  gives it yet**: its screens, which are below, were tried with the examples of its contract.
+  sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens,
+  which are below, were tried with the examples of its contract. **The server gives the page, and answers yet only
+  who signs in and out**: each screen says that the server does not have the rest.
   - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
     said as it is written, and what the server refuses is put at the place it is about. The password of a user
     is hashed in the browser, and only its hash leaves it.
@@ -1040,3 +1041,15 @@ released yet.
   `kmipkit-server compare` once after the update**: a key that was left is `unknown` there.
 - The line of the audit trail for a key that was replaced or undone says when the backend erases
   it, if it does it later, as that of a *Destroy* did.
+- **The door of a web console**, for whoever operates the server
+  ([`docs/console.md`](docs/console.md), decision 0100). It is in a program that is built
+  with the feature `console`, and closed unless the file has the block `console`. To get in
+  takes the certificate of a client with `console: look` or `console: change`, and a user of
+  that client with its password. A session ends after 15 minutes with no request and after 8
+  hours in any case (`console.session_idle_seconds`, `console.session_longest_seconds`). The audit
+  trail has who signed in and out, and the metrics count its requests. A lab makes the file a
+  browser imports. What the screens of the page ask for comes next.
+- Every connection is a whole TLS handshake. A client that came back with a ticket of its last
+  session was refused.
+- The check of a password is the same work for a user that is not there as for one that is, also
+  while it has to wait.

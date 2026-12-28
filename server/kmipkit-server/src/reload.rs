@@ -104,12 +104,16 @@ fn take(
     let config = config::load(file, plugins).map_err(|why| Failure { why, again: false })?;
     let after = config.written();
     let changes = changes(written, &after);
-    if !changes.is_empty() {
-        core.audit_configuration(&changes)
-            .map_err(|error| Failure {
-                why: format!("the change cannot be written in the audit trail: {error}"),
-                again: true,
-            })?;
+    if !changes.is_empty()
+        && let Err(error) = core.audit_configuration(&changes)
+    {
+        // Who had signed in to the console is answered with no catalogue, and
+        // may be whom the file is to keep out.
+        door.end_sessions_over_with(&config.clients);
+        return Err(Failure {
+            why: format!("the change cannot be written in the audit trail: {error}"),
+            again: true,
+        });
     }
     for change in &changes {
         log::info!("configuration: {change}");

@@ -20,12 +20,14 @@ use crate::this_program::PRODUCT;
 
 /// What the reader does not take yet, with everything inside.
 ///
-/// shortcut: the block `console` and the setting `console` of a client come with
-/// the door of the console (decision 0100), and `console.kmip` and
-/// `console.kmip_secret_material` with decision 0103. Whoever brings one takes it
-/// out of here: `the_reader_takes_what_is_described_and_nothing_else` fails until
-/// then. The heading of the page comes with them.
-const NOT_READ_YET: [&str; 2] = ["console", "clients[].console"];
+/// shortcut: `console.kmip` and `console.kmip_secret_material` come with decision
+/// 0103. Whoever brings one takes it out of here:
+/// `the_reader_takes_what_is_described_and_nothing_else` fails until then. A
+/// program that was built without the console refuses all of it (decision 0100).
+const NOT_READ_YET: [&str; 2] = match config::HAS_CONSOLE {
+    true => ["console.kmip", "console.kmip_secret_material"],
+    false => ["console", "clients[].console"],
+};
 
 fn is_read(setting: &Setting) -> bool {
     let is_of = |id: &str| setting.id() == id || setting.id().starts_with(&format!("{id}."));
@@ -267,6 +269,18 @@ fn with_what_it_takes(file: &Value, setting: &Setting, place: &str, value: Value
             with(&file, "plugin.settings.seal_with", Some(value))
         }
         "clients[].name" => with(&file, "clients[0].kmip_users", None),
+        // A session does not last longer with no request than at most.
+        "console.session_idle_seconds" => with(
+            &file,
+            "console.session_longest_seconds",
+            Some(86_400.into()),
+        ),
+        "console.session_longest_seconds" => {
+            with(&file, "console.session_idle_seconds", Some(1.into()))
+        }
+        // One user has not the place of everybody.
+        "console.sessions_per_user" => with(&file, "console.max_sessions", Some(10_000.into())),
+        "console.max_sessions" => with(&file, "console.sessions_per_user", Some(1.into())),
         _ => file,
     }
 }
@@ -296,6 +310,7 @@ fn done(config: Config) -> String {
     let process = config.plugin.process.map(|one| (one.socket, one.limits));
     let (core, catalogue) = (config.core, config.catalogue);
     let rest = (config.status_socket, config.metrics, config.log_level);
+    let rest = (rest, config.console);
     format!("{door:?} {clients:?} {sent:?} {plugin} {process:?} {core:?} {catalogue:?} {rest:?}")
 }
 
@@ -310,7 +325,11 @@ fn the_reader_takes_what_is_described_and_nothing_else() {
             .unwrap_or_else(|error| panic!("{turn}: {error}"));
     }
     let asked = ASKED.take().into_iter();
-    let asked: BTreeSet<String> = asked.map(|place| place.replace("[0]", "[]")).collect();
+    let mut asked: BTreeSet<String> = asked.map(|place| place.replace("[0]", "[]")).collect();
+    if !config::HAS_CONSOLE {
+        // A program without the console looks for these to refuse them.
+        asked.retain(|place| !NOT_READ_YET.contains(&place.as_str()));
+    }
     let in_the_file = |setting: &&Setting| {
         let is_of_a_plugin = setting.path().starts_with("plugin.settings.");
         setting.key().is_some() && is_read(setting) && !is_of_a_plugin
@@ -537,7 +556,13 @@ fn a_default_is_what_there_is_without_the_setting() {
         let another = match default {
             Value::Bool(is) => json!(!is),
             Value::Array(items) => json!([items[0]]),
-            Value::Number(_) => edges(setting).0[0].clone(),
+            // One that goes with the rest of the file as it is: a session does not
+            // last less than with no request.
+            Value::Number(_) => {
+                let takes = |one: &Value| files.read(&with(file, place, Some(one.clone()))).is_ok();
+                let found = edges(setting).0.into_iter().find(takes);
+                found.unwrap_or_else(|| panic!("{place}: no other value"))
+            }
             _ => edges(setting)
                 .0
                 .into_iter()

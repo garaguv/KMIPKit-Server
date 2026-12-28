@@ -610,12 +610,14 @@ export interface paths {
          * @description The user is one of those the client of the certificate has in the configuration file. A wrong user
          *     and a wrong password are the same answer. The password is not in the log, in the audit
          *     trail nor in an error. A user with as many sessions as it may have loses the one that has been idle
-         *     for longest. Codes: `wrong_user_or_password`, `too_many_attempts`, `catalogue_unavailable`.
+         *     for longest, and the session of the cookie that comes with a sign-in that is right ends. A body over
+         *     8 KiB is `too_large`, and is not looked at. Codes: `wrong_user_or_password`, `too_many_attempts`,
+         *     `catalogue_unavailable`.
          */
         post: operations["signIn"];
         /**
          * Sign out
-         * @description It ends the session, if there is one, and clears the cookie.
+         * @description It ends the session, if there is one, and clears the cookie. It does it while the catalogue does not answer too.
          */
         delete: operations["signOut"];
         options?: never;
@@ -1653,6 +1655,8 @@ export interface components {
                 /** @description The core under it, with its licence and where its source is, as the server prints it. It is always shown: the licence asks for it. */
                 built_on: components["schemas"]["Sentence"];
                 name: string;
+                /** @description Where the source of this program is. It is shown as text. */
+                source: string | null;
                 version: string;
             };
             user: {
