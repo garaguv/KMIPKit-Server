@@ -916,6 +916,10 @@ released yet.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
+- The screens of the web console that say what happened and what is left half done: the audit trail, with its
+  filters and the check of its chain; the journal, with what there is to do about each operation; and the
+  comparison of the catalogue with the backend, from which the keys that a backend had are adopted and a
+  catalogue that was restored is accepted.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
