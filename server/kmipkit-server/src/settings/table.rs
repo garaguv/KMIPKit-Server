@@ -73,6 +73,24 @@ fn listen() -> Setting {
             ]))
             .default(SUITES.to_vec())
             .more("Those of TLS 1.2 are not a setting."),
+        list("proxy_protocol_from",
+            "The balancers that say who connected to them, with the PROXY protocol, for both doors.",
+            text(None, "The address of a balancer, `10.0.0.5`, or the network where they are, \
+                        `10.0.1.0/24`.")
+                .pattern("^[0-9A-Fa-f:.]+(/[0-9]+)?$")
+                .more("A network is written with its first address: `10.0.1.5/24` is refused. So \
+                       is one that is of every address, `0.0.0.0/0`, and an IPv4 address that is \
+                       written as one of IPv6."))
+            .more("A connection from one of them must begin with the header of the PROXY \
+                   protocol, version 2, and is closed if it does not. A connection from any \
+                   other address is TLS from its first byte.")
+            .without("The address of a client is the one that connects: behind a balancer, that \
+                      of the balancer.")
+            .page("#listenproxy_protocol_from-behind-a-balancer")
+            .warning("Name only machines that are yours, and only the balancers. Nothing proves \
+                      what the header says: whoever holds a machine that is named can say any \
+                      address. That lets nobody in, but it gives as many guesses of a password \
+                      as wanted."),
         block("https",
             "A second door: the messages of KMIP in HTTP requests, in TTLV, JSON or XML.", vec![
             address("address", "The address and the port, another than `listen.address`.", true)

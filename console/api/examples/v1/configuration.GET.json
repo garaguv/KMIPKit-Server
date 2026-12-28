@@ -19,6 +19,7 @@
         "TLS_CHACHA20_POLY1305_SHA256",
         "TLS_AES_128_GCM_SHA256"
       ],
+      "proxy_protocol_from": [],
       "https": {
         "address": "0.0.0.0:8443",
         "path": "/kmip",

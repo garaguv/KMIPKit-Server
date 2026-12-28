@@ -166,6 +166,7 @@ impl Files {
             ("file" | "text", _) => match setting.id() {
                 "listen.certificate_file" => "test-server.pem",
                 "listen.key_file" => "test-server.key",
+                "listen.proxy_protocol_from[]" => "10.0.0.5",
                 "catalogue.password_file" => "password",
                 "audit.key_file" => "audit.key",
                 "clients[].issuer_and_subject_of" => "clients/test-client-1.pem",
@@ -361,6 +362,10 @@ fn texts(pattern: &str) -> (Vec<String>, Vec<String>) {
             &["cosmian_kms/5.30.0"],
             &["", "cosmian_kms", "cosmian_kms/"],
         ),
+        "^[0-9A-Fa-f:.]+(/[0-9]+)?$" => (
+            &["10.0.1.0/24", "::1", "2001:DB8::/32"],
+            &["", "balancer.example.com", "10.0.1.0/", "10.0.1.0/24/8"],
+        ),
         other => panic!("say here what fits {other}, and what does not"),
     };
     let owned = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
@@ -481,6 +486,13 @@ fn what_only_a_text_says_is_so() {
     assert_eq!(files.wrong(&named(1017)).0, name);
     let of_nobody = with(&whole, "plugin.process.user_id", Some(65_534.into()));
     assert_eq!(files.wrong(&of_nobody).0, "plugin.process");
+    let from = "listen.proxy_protocol_from";
+    for wrong in ["10.0.1.5/24", "0.0.0.0/0", "::ffff:10.0.0.5"] {
+        assert_eq!(
+            files.wrong(&with(&whole, from, Some(json!([wrong])))).0,
+            from
+        );
+    }
     // And the operations that a group is not offered are those it may never have.
     let may = "clients[0].kmip_users.groups[0].operations";
     for made in MAKE_USERS.map(|one| one.wire_name()) {

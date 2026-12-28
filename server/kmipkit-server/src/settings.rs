@@ -141,8 +141,8 @@ pub fn size(
     number("size", key, summary, default.into(), most.into())
 }
 
-/// Any text.
-pub fn text(key: &'static str, summary: &str) -> Setting {
+/// Any text. It has no `key` if it is an item of a list.
+pub fn text(key: impl Into<Option<&'static str>>, summary: &str) -> Setting {
     setting("text", key, summary, Within::Nothing)
 }
 
