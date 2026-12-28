@@ -71,6 +71,14 @@ export const es: Names & typeof en = {
     unreachable: "El servidor no responde.",
     wrong_user_or_password: "El usuario o la contraseña no son correctos.",
   },
+  journal: {
+    Attributes: "Cambio de atributos",
+    Create: "Creación de una clave",
+    Destroy: "Destrucción de una clave",
+    Import: "Entrada de una clave de fuera",
+    Replace: "Destrucción de una clave que otra ha sustituido",
+    State: "Cambio de estado",
+  },
   metric: {},
   node: {
     degraded: "Da servicio, pero algo va mal",

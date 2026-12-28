@@ -25,6 +25,8 @@ export interface Names {
   capability: Readonly<Record<string, string>>;
   /** By the `code` of a problem, and the three of the console: `timeout`, `unexpected_answer`, `unreachable`. */
   error: Readonly<Record<string, string>>;
+  /** What is half done, by the `kind` that the journal gives it (`JournalKind`). */
+  journal: Readonly<Record<string, string>>;
   /** What a metric counts, by its `name`. */
   metric: Readonly<Record<string, string>>;
   /** How a node is. The contract gives it in two fields of the status: README.md says which name each has. */

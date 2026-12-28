@@ -72,6 +72,14 @@ export const en = {
     unreachable: "The server does not answer.",
     wrong_user_or_password: "The user or the password is wrong.",
   },
+  journal: {
+    Attributes: "Changing attributes",
+    Create: "Creating a key",
+    Destroy: "Destroying a key",
+    Import: "Taking in a key",
+    Replace: "Destroying a key that another replaced",
+    State: "Changing a state",
+  },
   metric: {},
   node: {
     degraded: "Serving, and something is wrong",
