@@ -69,6 +69,7 @@ record supersedes the old one and both stay.
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
 | [0083](0083-the-tickets-of-login-in-the-catalogue.md) | The tickets of Login in the catalogue | Accepted |
 | [0084](0084-the-listeners-of-several-nodes.md) | The listeners of several nodes | Accepted |
+| [0085](0085-behind-a-balancer.md) | Behind a balancer: the PROXY protocol | Accepted |
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
 | [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
 | [0088](0088-tokens-that-do-less-or-choose-more.md) | Tokens that do less than PKCS#11 has, or choose more | Accepted |
