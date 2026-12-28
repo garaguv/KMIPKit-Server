@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 
 import { AuditScreen } from "#features/audit";
 import { BackendScreen } from "#features/backend";
-import { ClientsScreen } from "#features/clients";
+import { ClientScreen, ClientsScreen } from "#features/clients";
 import { ComparisonScreen } from "#features/comparison";
 import { ConfigurationScreen } from "#features/configuration";
 import { JournalScreen } from "#features/journal";
@@ -57,7 +57,13 @@ export const screens: ScreenEntry[] = [
       { path: "/kmip/operations/:operation", screen: OperationScreen },
     ],
   },
-  { name: "clients", icon: "clients", to: "/clients", screen: ClientsScreen },
+  {
+    name: "clients",
+    icon: "clients",
+    to: "/clients",
+    screen: ClientsScreen,
+    inner: [{ path: "/clients/:name", screen: ClientScreen }],
+  },
   { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
   { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
   { name: "comparison", icon: "comparison", to: "/comparison", screen: ComparisonScreen },

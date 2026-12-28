@@ -937,6 +937,9 @@ released yet.
   filters and the check of its chain; the journal, with what there is to do about each operation; and the
   comparison of the catalogue with the backend, from which the keys that a backend had are adopted and a
   catalogue that was restored is accepted.
+- **The console shows who gets into the server**: each client, how its certificate is known and what that means
+  when it is renewed, how much it may do, its users, its open connections and its tickets, and the certificates
+  that are denied. It only looks: a client is changed in the configuration, and each part goes to its place there.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
   it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
