@@ -8,7 +8,7 @@ import { type Named, namedIn, useNamed } from "./names";
 
 const id = "clients[](certificate)";
 const named = namedIn({
-  error: {},
+  ...{ backend: {}, error: {}, node: {}, outcome: {}, run: {}, verification: {} },
   metric: { kmip_requests: "Peticiones atendidas" },
   setting: { [id]: { title: "El certificado", values: { look: "Mirar" } } },
   state: { Destroyed: "Destruido" },

@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "file_not_writable",
+  "detail": "/etc/kmipkit-server/server.yaml: the server may not write it: Read-only file system (os error 30)"
+}

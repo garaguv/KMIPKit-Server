@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "code": "not_from_the_console",
+  "detail": "the header X-KMIPKit-Console is missing"
+}

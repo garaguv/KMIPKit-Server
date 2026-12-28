@@ -676,9 +676,10 @@ fn open(phases: &[String]) -> usize {
 
 /// The writes of a change that goes to the backend, as those of a change
 /// of state (`tests/states.rs`): the intention and its commit, and then
-/// the object, the line, the end of the row and their commit.
+/// the object, the line, the end of the row, what is told to who listens
+/// and their commit.
 const INTENTION: std::ops::RangeInclusive<u64> = 1..=4;
-const RESULT: std::ops::RangeInclusive<u64> = 5..=8;
+const RESULT: std::ops::RangeInclusive<u64> = 5..=9;
 
 #[test]
 fn an_attribute_the_backend_keeps_is_changed_there_first() {
@@ -818,6 +819,11 @@ fn a_change_nobody_knows_whether_the_backend_made_is_read_from_the_backend() {
 #[test]
 fn a_change_the_catalogue_does_not_save_is_finished_by_the_task() {
     let lab = Lab::keeping();
+    // What is told to who listens goes with the change: both or neither.
+    let told = |id: &str| {
+        let rows = format!("SELECT object FROM changes WHERE object = '{id}'");
+        lab.texts(&rows).len()
+    };
     for write in RESULT {
         let id = lab.create().unwrap();
         lab.store.fail_at(write);
@@ -828,8 +834,10 @@ fn a_change_the_catalogue_does_not_save_is_finished_by_the_task() {
             (there(&lab, &id), here(&lab, &id)),
             (Some("one".into()), None)
         );
+        assert_eq!(told(&id), 0, "write {write}");
         lab.pass();
         assert_eq!(here(&lab, &id), Some("one".into()), "write {write}");
+        assert_eq!(told(&id), 1, "write {write}");
         assert_eq!(lab.phases().last().unwrap(), "done");
     }
     // Saved, and the answer of the commit lost: the request finds out.

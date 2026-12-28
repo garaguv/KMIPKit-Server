@@ -1,0 +1,44 @@
+.around {
+  display: inline-flex;
+  inline-size: fit-content;
+}
+
+/* The code puts it under its button: the place that the browser gives it is the middle of the window. */
+.menu {
+  background: var(--color-raised);
+  border: var(--line) solid var(--color-line-control);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-text);
+  inset: auto;
+  margin: 0;
+  max-inline-size: 100%;
+  padding: var(--space-tiny);
+}
+
+.item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-small);
+  inline-size: 100%;
+  min-block-size: var(--size-control);
+  padding: 0 var(--space-medium);
+  text-align: start;
+}
+
+.item:hover,
+.item:focus {
+  background: var(--color-sunken);
+}
+
+.neutral {
+  color: var(--color-text);
+}
+
+.danger {
+  color: var(--color-danger);
+}

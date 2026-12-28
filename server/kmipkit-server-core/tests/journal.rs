@@ -884,9 +884,10 @@ fn a_backend_without_labels_may_keep_an_orphan_and_the_journal_says_so() {
 // --- Destroy: each place it can be cut -----------------------------------------
 
 /// The writes of a destruction: those of a creation, after the end of the
-/// reading that says whether the object has a key in the backend (1).
+/// reading that says whether the object has a key in the backend (1), and with
+/// what is told to who listens before the last commit.
 const LOOKED: std::ops::RangeInclusive<u64> = 1..=4;
-const DESTROYED: std::ops::RangeInclusive<u64> = 5..=8;
+const DESTROYED: std::ops::RangeInclusive<u64> = 5..=9;
 
 #[test]
 fn destroy_when_the_intention_is_not_saved_nothing_changes() {

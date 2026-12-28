@@ -1,5 +1,5 @@
-import { Code } from "../Code/Code";
 import type { GalleryEntry } from "../gallery";
+import { Identifier } from "../Identifier/Identifier";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { KeyValueList } from "./KeyValueList";
 
@@ -14,10 +14,11 @@ export const gallery: GalleryEntry = {
           items={[
             {
               label: "Unique Identifier",
-              value: <Code>7f1c7f0e-2f0e-4b53-9d1c-1d5a0c3e8a11</Code>,
+              value: <Identifier>7f1c7f0e-2f0e-4b53-9d1c-1d5a0c3e8a11</Identifier>,
             },
-            { label: "State", value: <StatusBadge tone="success" label="Active" /> },
+            { label: "State", value: <StatusBadge kind="state" name="Active" /> },
             { label: "Length", value: "256 bits" },
+            { label: "What there is none of", value: null },
           ]}
         />
       ),
