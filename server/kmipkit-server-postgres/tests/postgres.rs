@@ -104,6 +104,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (10, "0010_audit_door"),
             (11, "0011_tickets"),
             (12, "0012_changes"),
+            (13, "0013_backend"),
         ]
     );
 
@@ -212,7 +213,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  ALTER TABLE journal DROP COLUMN key_label; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
-                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
+                 ALTER TABLE meta DROP COLUMN home, DROP COLUMN backend; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
                  DELETE FROM schema_migrations WHERE version > 1; \
                  INSERT INTO audit (tenant, request, operation, object_id, outcome) \
                  SELECT 'default', decode(repeat('0a', 16), 'hex'), done.* FROM (VALUES \
@@ -227,7 +228,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 12);
+    assert_eq!(changes, 13);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -272,15 +273,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (13, '0013_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (14, '0014_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 13,
-            program: 12
+            catalogue: 14,
+            program: 13
         }
     );
     // And it was not touched.
@@ -288,7 +289,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 13);
+    assert_eq!(changes, 14);
 }
 
 #[test]
@@ -528,8 +529,8 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
 
 /// The last schema change is not there, as in the catalogue of the version
 /// before this one.
-const THE_VERSION_BEFORE: &str = "DROP TABLE changes; \
-                                  DELETE FROM schema_migrations WHERE version = 12";
+const THE_VERSION_BEFORE: &str = "ALTER TABLE meta DROP COLUMN backend; \
+                                  DELETE FROM schema_migrations WHERE version = 13";
 
 fn changes(catalogue: &TestCatalogue) -> i64 {
     let count = "SELECT count(*) FROM schema_migrations";
@@ -556,7 +557,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
     assert_eq!(alive, StoreError::NodesAlive(2));
     let said = alive.to_string();
     assert!(said.contains("2 other nodes") && said.contains("Stop all of them"));
-    assert_eq!(changes(&catalogue), 11);
+    assert_eq!(changes(&catalogue), 12);
     drop(_two);
 
     // The last of them is stopping when the new one starts.
@@ -568,7 +569,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 12);
+    assert_eq!(changes(&catalogue), 13);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
@@ -601,14 +602,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (13, '0013_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (14, '0014_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 13,
-        program: 12,
+        catalogue: 14,
+        program: 13,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));
@@ -909,4 +910,27 @@ fn a_long_transaction_of_another_database_delays_who_listens() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A catalogue is of the first backend that says which one it is, and of
+/// another only when whoever runs the server accepts it.
+#[test]
+fn a_catalogue_knows_which_backend_its_keys_are_in() {
+    let catalogue = TestCatalogue::new();
+    let store = PgStore::open(catalogue.config(), "software").unwrap();
+    assert_eq!(store.in_backend("north", false).unwrap(), None);
+    assert_eq!(store.in_backend("north", false).unwrap(), None);
+    let Err(StoreError::WrongBackend { catalogue: of, now }) = store.in_backend("south", false)
+    else {
+        panic!("another backend was taken");
+    };
+    assert_eq!((&*of, &*now), ("north", "south"));
+    // The refusal changed nothing, and another server sees the same.
+    let another = PgStore::open(catalogue.config(), "software").unwrap();
+    assert_eq!(another.in_backend("north", false).unwrap(), None);
+    let was = another.in_backend("south", true).unwrap();
+    assert_eq!(was.as_deref(), Some("north"));
+    assert_eq!(another.in_backend("south", true).unwrap(), None);
+    assert!(store.in_backend("north", false).is_err());
+    assert!(store.in_backend("", true).is_err());
 }

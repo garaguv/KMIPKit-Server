@@ -4,8 +4,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use kmipkit_plugin::{BackendError, ErrorKind};
-use kmipkit_plugin_common::secret;
+use kmipkit_plugin::{BackendError, ErrorKind, Oaep};
+use kmipkit_plugin_common::{oaep, secret};
 use zeroize::Zeroizing;
 
 /// The settings of the PKCS#11 plugin.
@@ -65,6 +65,14 @@ pub struct Settings {
     /// How long a long data in pieces waits for its next piece before the
     /// plugin forgets it. Default: 60 seconds.
     pub stream_idle: Duration,
+    /// The ways the token undoes RSA with OAEP, if it has one hash for the data and
+    /// for the mask and takes no label. Empty, the default: nobody said it, and
+    /// the server encrypts in any way.
+    pub oaep: Vec<Oaep>,
+    /// Which token this is, for the server to know it from another. Default:
+    /// what it is [known by](Settings::known_by). For tokens that all have the
+    /// same label.
+    pub identity: Option<String>,
     /// How long the token may be lost, with no call that finds it, before the
     /// library is started again. One that says itself that it is not
     /// initialized does not wait. Default: 30 seconds.
@@ -97,7 +105,7 @@ pub enum Pin {
     Credential(String),
 }
 
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 18] = [
     "library",
     "token",
     "serial",
@@ -112,6 +120,8 @@ const NAMES: [&str; 16] = [
     "max_message_bytes",
     "max_streams",
     "stream_idle_seconds",
+    "oaep_hashes",
+    "identity",
     "restart_after_seconds",
     "restart_limit_seconds",
 ];
@@ -205,6 +215,19 @@ impl Settings {
                 .as_bool()
                 .ok_or_else(|| wrong(format!("{name:?} is not true nor false"))),
         };
+        let oaep = match json.get("oaep_hashes") {
+            None => Vec::new(),
+            Some(value) => {
+                let names = value.as_array().into_iter().flatten();
+                let names: Option<Vec<&str>> = names.map(|name| name.as_str()).collect();
+                names.and_then(oaep::of_one_hash).ok_or_else(|| {
+                    wrong(
+                        "\"oaep_hashes\" is a list of SHA-1, SHA-224, SHA-256, SHA-384 and \
+                         SHA-512, with one at least",
+                    )
+                })?
+            }
+        };
         Ok(Settings {
             library: path("library", required("library")?)?,
             token: required("token")?,
@@ -223,6 +246,8 @@ impl Settings {
             stream_idle: seconds("stream_idle_seconds", 60, 86_400)?,
             restart_after: seconds("restart_after_seconds", 30, 3600)?,
             restart_limit: seconds("restart_limit_seconds", 60, 3600)?,
+            oaep,
+            identity: text("identity")?,
         })
     }
 }
@@ -292,7 +317,8 @@ mod tests {
             r#"{"library": "/p11.so", "token": "t", "serial": "0042", "pin_credential": "pin",
                 "import": true, "other_keys": false, "change_uses": false,
                 "accept_unknown_key_history": true, "sessions": 2, "max_message_bytes": 4096, "max_streams": 3,
-                "stream_idle_seconds": 5, "restart_after_seconds": 6, "restart_limit_seconds": 7}"#,
+                "stream_idle_seconds": 5, "restart_after_seconds": 6, "restart_limit_seconds": 7,
+                "oaep_hashes": ["SHA-1", "SHA-256"], "identity": "the north"}"#,
         )
         .unwrap();
         assert_eq!(all.pin, Pin::Credential("pin".to_owned()));
@@ -304,6 +330,9 @@ mod tests {
             (2, 4096, 3)
         );
         assert_eq!(all.stream_idle, Duration::from_secs(5));
+        assert_eq!(all.oaep.len(), 2);
+        assert_eq!(all.identity.as_deref(), Some("the north"));
+        assert!(settings.oaep.is_empty());
         assert_eq!(all.restart_after, Duration::from_secs(6));
         assert_eq!(all.restart_limit, Duration::from_secs(7));
     }
@@ -312,6 +341,10 @@ mod tests {
     fn settings_that_cannot_be_are_refused_and_not_quoted() {
         let with = |more: &str| ONE.replace('}', &format!(", {more}}}"));
         for text in [
+            with(r#""oaep_hashes": ["SHA-256", "hunter2"]"#),
+            with(r#""oaep_hashes": "SHA-256""#),
+            with(r#""oaep_hashes": [256]"#),
+            with(r#""oaep_hashes": []"#),
             "hunter2, and not JSON".to_owned(),
             r#"["hunter2"]"#.to_owned(),
             r#"{"library": "/p11.so", "token": "t"}"#.to_owned(),

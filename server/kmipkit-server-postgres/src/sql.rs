@@ -372,6 +372,13 @@ pub(crate) const HOME_ALL_TENANTS: &str = here!("SELECT home, ", " FROM meta");
 
 pub(crate) const HOME_LEFT_ALL_TENANTS: &str = "UPDATE meta SET home = ''";
 
+/// The backend is this one from now on: if no other was, or if `$2`. In one
+/// statement, for the servers that start at once.
+pub(crate) const BACKEND_IS_ALL_TENANTS: &str =
+    "UPDATE meta SET backend = $1 WHERE backend IS NULL OR $2";
+
+pub(crate) const BACKEND_ALL_TENANTS: &str = "SELECT backend FROM meta";
+
 // What changed, for who listens.
 
 pub(crate) const INSERT_CHANGE: &str = "\
@@ -504,9 +511,11 @@ mod tests {
                 );
             }
         }
-        // Those of the chain, of the place of the catalogue, of its clock and of
-        // the nodes, which are of the server.
-        let of_the_server = ["CHAIN_", "META_", "HOME_", "WHOLE_", "CLOCK_", "NODE"];
+        // Those of the chain, of the place of the catalogue and of its backend, of
+        // its clock and of the nodes, which are of the server.
+        let of_the_server = [
+            "CHAIN_", "META_", "HOME_", "BACKEND_", "WHOLE_", "CLOCK_", "NODE",
+        ];
         all_tenants.retain(|name| !of_the_server.iter().any(|start| name.starts_with(start)));
         assert_eq!(
             all_tenants,

@@ -6,9 +6,9 @@
 
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::spec::{
-    CryptographicAlgorithm, HashingAlgorithm, MaskGenerator, PaddingMethod,
+    CryptographicAlgorithm, Enumeration, HashingAlgorithm, MaskGenerator, PaddingMethod,
 };
-use kmipkit_plugin::{BackendError, Crypt, Direction, ErrorKind, Step};
+use kmipkit_plugin::{BackendError, Crypt, Direction, ErrorKind, Oaep as Way, Step};
 use openssl::error::ErrorStack;
 use openssl::pkey::{HasPrivate, PKeyRef};
 use openssl::pkey_ctx::PkeyCtx;
@@ -17,6 +17,26 @@ use zeroize::Zeroizing;
 
 use crate::error;
 use crate::signature::{Hash, hash_of};
+
+/// The ways of a backend that undoes OAEP with one hash, for the data and for the
+/// mask, and with no label: those of a setting `oaep_hashes`, by the names KMIP
+/// gives to the hashes. `None` if one is not a hash of these plugins, or if there
+/// is none: that would be a backend that undoes it in every way.
+pub fn of_one_hash<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Vec<Way>> {
+    let known = [
+        HashingAlgorithm::Sha1,
+        HashingAlgorithm::Sha224,
+        HashingAlgorithm::Sha256,
+        HashingAlgorithm::Sha384,
+        HashingAlgorithm::Sha512,
+    ];
+    let way = |name: &str| {
+        let hash = known.into_iter().find(|hash| hash.name() == name)?;
+        Some(Way::new(hash, hash))
+    };
+    let ways: Option<Vec<Way>> = names.into_iter().map(way).collect();
+    ways.filter(|ways| !ways.is_empty())
+}
 
 /// The parameters of a decryption.
 pub struct Oaep<'a> {
@@ -91,6 +111,22 @@ impl<'a> Oaep<'a> {
         match run() {
             Ok(()) => Ok(output),
             Err(_) => Err(error(ErrorKind::CryptoFailure, "the data did not decrypt")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_setting_names_the_hashes_as_kmip_does() {
+        let sha256 = HashingAlgorithm::Sha256;
+        let ways = of_one_hash(["SHA-1", "SHA-256"]).unwrap();
+        assert_eq!(ways[1], Way::new(sha256, sha256));
+        assert_eq!(ways.len(), 2);
+        for wrong in [&["SHA-1", "MD5"][..], &["sha256"], &[]] {
+            assert_eq!(of_one_hash(wrong.iter().copied()), None, "{wrong:?}");
         }
     }
 }

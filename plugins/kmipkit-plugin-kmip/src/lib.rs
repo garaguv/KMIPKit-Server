@@ -119,6 +119,9 @@ impl Plugin for BridgePlugin {
         capabilities.listing = Listing::Full;
         capabilities.keeps = vec![Tag::State];
         capabilities.supports = able.supports();
+        capabilities.oaep.clone_from(&settings.oaep);
+        // KMIP has no name of a server that all its nodes share.
+        capabilities.identity = Some(format!("{}:{}", settings.host, settings.port));
         Ok(checked(Box::new(Bridge {
             pool,
             newer,

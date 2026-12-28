@@ -845,6 +845,14 @@ pub enum StoreError {
         /// The plugin the server is configured with.
         configured: String,
     },
+    /// The keys of the catalogue are in another backend than the one the plugin
+    /// has now (the contract, `Capabilities::identity`).
+    WrongBackend {
+        /// The backend the keys are in, as it called itself.
+        catalogue: String,
+        /// The one the plugin has now.
+        now: String,
+    },
     /// The catalogue was changed by a newer version of the server.
     NewerSchema {
         /// The last schema change the catalogue has.
@@ -885,6 +893,13 @@ impl fmt::Display for StoreError {
                 f,
                 "the catalogue was made with the plugin \"{catalogue}\" and the server is \
                  configured with \"{configured}\": a catalogue belongs to one plugin"
+            ),
+            StoreError::WrongBackend { catalogue, now } => write!(
+                f,
+                "its keys are in the backend {catalogue:?}, and the plugin now has {now:?}, where \
+                 they would all look lost. Correct the settings of the plugin. If the keys are \
+                 there too, because they were moved or the backend has another name, write it in \
+                 plugin.backend (docs/configuration.md)"
             ),
             StoreError::NewerSchema { catalogue, program } => write!(
                 f,

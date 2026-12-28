@@ -207,6 +207,7 @@ The server says why in its log, and nothing to the client.
 |---|---|
 | The TLS handshake fails | The client shows no certificate of this lab. After a `down --volumes` the lab is another, and so are its certificates: take them out again |
 | `the catalogue was made with the plugin ...` | The catalogue is of a server and not of a lab, or the other way round. Use an empty one |
+| `its keys are in the backend ..., and the plugin now has ...` | The settings of the plugin name another token or another server. Correct them, or [accept it](configuration.md#the-backend-of-a-catalogue) |
 | The keys of before are listed, and *Get* and *Encrypt* give *Permission Denied* | The master key is not the one of the catalogue: the folder of the lab was lost. Start with both empty |
 | `others than its owner can open it` | `chmod 600` on the file it names |
 

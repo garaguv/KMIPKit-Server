@@ -126,6 +126,15 @@ impl Plugin for Pkcs11Plugin {
         }
         capabilities.supports = able.supports(settings.import);
         capabilities.loaded = vec![loaded];
+        capabilities.oaep.clone_from(&settings.oaep);
+        capabilities.identity = settings.identity.or_else(|| {
+            Some(match settings.known_by {
+                KnownBy::Serial => {
+                    format!("the token with the serial number {}", about.serial_number())
+                }
+                KnownBy::Label => format!("the token with the label {}", about.label()),
+            })
+        });
         Ok(checked(Box::new(Pkcs11Backend {
             streams,
             token,

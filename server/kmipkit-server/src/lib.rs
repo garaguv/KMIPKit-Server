@@ -309,6 +309,42 @@ fn log_from(level: log::LevelFilter) -> Result<(), String> {
     Ok(())
 }
 
+/// Looks at which backend the plugin has, before anything is asked of it: in
+/// another than that of the catalogue every key would look lost, and a *Destroy*
+/// would seem done while the key stays in the first one (decision 0090).
+/// `written` is the one the file says.
+fn the_backend(
+    catalogue: &PgStore,
+    identity: Option<String>,
+    written: Option<&str>,
+) -> Result<(), String> {
+    let Some(identity) = identity else {
+        return match written {
+            None => Ok(()),
+            Some(written) => Err(format!(
+                "plugin.backend is {written:?}, and the backend does not say which one it is: \
+                 take the setting out"
+            )),
+        };
+    };
+    if let Some(written) = written.filter(|written| *written != identity) {
+        return Err(format!(
+            "plugin.backend is {written:?}, and the backend is {identity:?}"
+        ));
+    }
+    let was = catalogue
+        .in_backend(&identity, written.is_some())
+        .map_err(|error| format!("the catalogue: {error}"))?;
+    match was {
+        None => log::info!("the backend is {identity:?}"),
+        Some(was) => log::warn!(
+            "the keys of the catalogue were in the backend {was:?}, and plugin.backend says that \
+             they are in {identity:?} now. Compare the two: kmipkit-server compare"
+        ),
+    }
+    Ok(())
+}
+
 /// Serves until it is told to stop. `file` is what it reads again when it is
 /// told to; a lab has none, and ends with its terminal.
 fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), String> {
@@ -354,6 +390,8 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let catalogue = Arc::new(catalogue);
     let backend = plugin::open(&*plugin, &config.plugin.settings)
         .map_err(|error| format!("the plugin {name}: {error}"))?;
+    let identity = backend.capabilities().identity;
+    the_backend(&catalogue, identity, config.plugin.backend.as_deref())?;
     let gate = Gate::new(backend);
     match gate.ask_health(timeout) {
         Health::Ok => log::info!("the plugin {name} is open, and its backend is well"),

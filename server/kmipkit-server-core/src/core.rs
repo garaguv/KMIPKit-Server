@@ -912,7 +912,10 @@ fn backend_refusal(error: &BackendError, creating: bool) -> Refusal {
              finds out"
                 .to_owned()
         }
-        ErrorKind::NoSpace => "the backend has no room for it".to_owned(),
+        ErrorKind::NoSpace => {
+            "the backend has no room for it, or takes no more requests now: nothing was done"
+                .to_owned()
+        }
         kind => format!("the backend refused: {kind:?}"),
     };
     Refusal::new(reason.unwrap_or(ResultReason::GeneralFailure), message)

@@ -46,7 +46,7 @@ pub fn pair_of(
     private: Vec<Attribute>,
     public: Vec<Attribute>,
 ) -> Answer<(String, String)> {
-    let request = pair_request(private, public);
+    let request = request_of(&a_pair_of(lab), private, public);
     let item = RequestBatchItem::new(Operation::CreateKeyPair, request.encode(V).unwrap());
     let fields = lab.one(client, V, item)?;
     let response = CreateKeyPairResponse::decode(&fields, V).unwrap();
@@ -59,22 +59,82 @@ pub fn pair_of(
     }
 }
 
-/// The request of [`pair_with`].
+/// A kind of pair: the private key, and what each half is for.
+struct Kind {
+    spec: KeySpec,
+    uses: [CryptographicUsageMask; 2],
+}
+
+/// The pair of P-256 that signs, which is the one asked for unless the backend
+/// does not make it.
+fn p256() -> Kind {
+    let ec = Some(CryptographicAlgorithm::Ec.into());
+    let mut spec = KeySpec::new(KeyClass::Private, ec, 256);
+    spec.curve = Some(RecommendedCurve::P256.into());
+    let uses = [CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY];
+    Kind { spec, uses }
+}
+
+/// A pair that the backend says it makes: of P-256 if it does, and else of RSA,
+/// that decrypts or, if the backend does not do it, signs.
+fn a_pair_of(lab: &Lab) -> Kind {
+    let supports = lab.truth.capabilities().supports;
+    let says = |call, spec: &KeySpec| {
+        supports.iter().any(|it| {
+            it.call == call
+                && it.class.is_none_or(|class| class == KeyClass::Private)
+                && (it.algorithm.is_none() || it.algorithm == spec.algorithm)
+                && (it.lengths.is_empty() || it.lengths.contains(&spec.length_bits))
+        })
+    };
+    if says(Call::CreateKeyPair, &p256().spec) {
+        return p256();
+    }
+    let rsa = |bits| {
+        let algorithm = Some(CryptographicAlgorithm::Rsa.into());
+        KeySpec::new(KeyClass::Private, algorithm, bits)
+    };
+    let mut sizes = [2048, 3072, 4096].map(rsa).into_iter();
+    let spec = sizes.find(|spec| says(Call::CreateKeyPair, spec));
+    let spec = spec.expect("the backend makes no pair that the tests know");
+    let uses = match says(Call::Crypt, &spec) {
+        true => [
+            CryptographicUsageMask::DECRYPT,
+            CryptographicUsageMask::ENCRYPT,
+        ],
+        false => p256().uses,
+    };
+    Kind { spec, uses }
+}
+
+/// The request of [`pair_with`], with a backend that has P-256.
 pub fn pair_request(private: Vec<Attribute>, public: Vec<Attribute>) -> CreateKeyPairRequest {
+    request_of(&p256(), private, public)
+}
+
+fn request_of(
+    kind: &Kind,
+    private: Vec<Attribute>,
+    public: Vec<Attribute>,
+) -> CreateKeyPairRequest {
+    let algorithm = kind.spec.algorithm.unwrap();
+    let mut common = vec![Attribute::CryptographicAlgorithm(algorithm)];
+    common.push(match kind.spec.curve {
+        Some(curve) => Attribute::CryptographicDomainParameters(CryptographicDomainParameters {
+            recommended_curve: Some(curve),
+            ..CryptographicDomainParameters::default()
+        }),
+        None => Attribute::CryptographicLength(kind.spec.length_bits as i32),
+    });
+    let [of_private, of_public] = kind.uses;
     let uses = |mask, mut more: Vec<Attribute>| {
         more.push(Attribute::CryptographicUsageMask(mask));
         Some(more)
     };
     CreateKeyPairRequest {
-        common_attributes: Some(vec![
-            Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Ec.into()),
-            Attribute::CryptographicDomainParameters(CryptographicDomainParameters {
-                recommended_curve: Some(RecommendedCurve::P256.into()),
-                ..CryptographicDomainParameters::default()
-            }),
-        ]),
-        private_key_attributes: uses(CryptographicUsageMask::SIGN, private),
-        public_key_attributes: uses(CryptographicUsageMask::VERIFY, public),
+        common_attributes: Some(common),
+        private_key_attributes: uses(of_private, private),
+        public_key_attributes: uses(of_public, public),
         ..CreateKeyPairRequest::default()
     }
 }
@@ -737,8 +797,9 @@ pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
     };
     for (call, prefix) in [
         (Call::CreateKey, ""),
-        (Call::CreateKey, "payroll "),
-        (Call::CreateKeyPair, "signs "),
+        // What any backend can write: the server's own have no other characters.
+        (Call::CreateKey, "payroll-"),
+        (Call::CreateKeyPair, "pair-"),
     ] {
         if !capabilities.declares(call) {
             continue;
@@ -753,11 +814,8 @@ pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
                 lab.truth.create_key(&context(), &request).unwrap()
             }
             _ => {
-                let ec = Some(CryptographicAlgorithm::Ec.into());
-                let mut spec = KeySpec::new(KeyClass::Private, ec, 256);
-                spec.curve = Some(RecommendedCurve::P256.into());
-                let usage = CryptographicUsageMask::SIGN;
-                let request = CreateKey::new(label.clone(), spec, usage, false);
+                let Kind { spec, uses } = a_pair_of(lab);
+                let request = CreateKey::new(label.clone(), spec, uses[0], false);
                 lab.truth.create_key_pair(&context(), &request).unwrap()
             }
         };
@@ -825,12 +883,16 @@ pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
         assert_eq!(lab.state(id), State::Active);
         if object.class == Some(KeyClass::Private) {
             let kept = lab.attributes(V, id);
+            // Of a key that may not sign nothing proves which is its public key.
+            let signs = a_pair_of(lab).uses[0] == CryptographicUsageMask::SIGN;
             let link = kept.iter().find_map(Attribute::as_link);
-            let link = link.expect("the public key was proved");
-            let Identifier::Id(public) = link.linked_object else {
-                panic!("not an identifier");
-            };
-            lab.get(V, &public, None).unwrap();
+            assert_eq!(link.is_some(), signs, "the public key was proved");
+            if let Some(link) = link {
+                let Identifier::Id(public) = link.linked_object else {
+                    panic!("not an identifier");
+                };
+                lab.get(V, &public, None).unwrap();
+            }
         }
         let reason = Some(RevocationReasonCode::CessationOfOperation);
         lab.revoke(V, id, reason, None).unwrap();

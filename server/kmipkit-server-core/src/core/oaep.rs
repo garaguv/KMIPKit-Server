@@ -17,11 +17,12 @@ use kmipkit::protocol::operations::{DecryptResponse, EncryptResponse, Payload};
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    CryptographicAlgorithm, HashingAlgorithm as H, MaskGenerator, PaddingMethod, ResultReason,
+    CryptographicAlgorithm, HashingAlgorithm as H, LinkType, MaskGenerator, PaddingMethod,
+    ResultReason,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit::{Secret, Version};
-use kmipkit_plugin::{BackendError, Crypt, Direction, ErrorKind, KeyRef, ObjectId};
+use kmipkit_plugin::{BackendError, Capabilities, Crypt, Direction, ErrorKind, KeyRef, ObjectId};
 use openssl::error::ErrorStack;
 use openssl::md::{Md, MdRef};
 use openssl::pkey::{PKey, Public};
@@ -30,8 +31,9 @@ use openssl::rsa::Padding;
 
 use super::crypt::{Asked, Part, key_of, no_such_stream};
 use super::operations::{first, refusal, too_large};
+use super::rekey::linked;
 use super::signing::{RSA_PROTECTS, bad, digest_bytes, unsupported};
-use super::{Core, backend_refusal, catalogue_refusal, journal, material};
+use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, material};
 use crate::door::Call;
 use crate::store::Object;
 
@@ -70,7 +72,7 @@ fn md(named: Enumerated<H>) -> Result<&'static MdRef, Refusal> {
 /// MGF1 with SHA-1, whatever the hash is, and the *P Source* is empty. The
 /// hash has none in 2.0 and 2.1, and SHA-1 in 3.0. The other side reads the
 /// same table, so another value here would encrypt what it cannot decrypt.
-fn settled(
+pub(super) fn settled(
     said: &CryptographicParameters,
     kept: &[Given],
     version: Version,
@@ -116,6 +118,38 @@ fn settled(
         p_source: said.p_source.clone().filter(|label| !label.is_empty()),
         ..CryptographicParameters::default()
     })
+}
+
+/// Refuses to encrypt with the public key of a pair in a way that its private
+/// key does not undo, as far as the backend says of all its keys (the contract,
+/// `Capabilities::oaep`). The backend would refuse it too, and by then the data
+/// would be lost (decision 0090). Of a public key that is of no pair here nothing
+/// is known, and nothing is refused.
+fn is_undone(
+    backend: &Capabilities,
+    kept: &[Given],
+    parameters: &CryptographicParameters,
+) -> Result<(), Refusal> {
+    if linked(kept, LinkType::PrivateKeyLink).is_none() {
+        return Ok(());
+    }
+    if !backend.undoes_oaep(parameters) {
+        let ways = backend.oaep.iter().map(|way| {
+            let label = if way.p_source {
+                ", with a P Source or without"
+            } else {
+                ""
+            };
+            format!("{} with {} for the mask{label}", way.hash, way.mask_hash)
+        });
+        let ways: Vec<String> = ways.collect();
+        return Err(unsupported(format!(
+            "the private key of this pair would not decrypt it. What it takes, as Hashing \
+             Algorithm and Mask Generator Hashing Algorithm: {}",
+            ways.join("; ")
+        )));
+    }
+    Ok(())
 }
 
 /// Encrypts with a public key. The parameters are settled.
@@ -177,6 +211,7 @@ impl Work {
         kept: &[Given],
         asked: &Asked,
         direction: Direction,
+        backend: &Capabilities,
     ) -> Result<Work, Refusal> {
         match asked.part {
             Part::Whole => {}
@@ -193,6 +228,7 @@ impl Work {
         let said = asked.parameters.clone();
         let said = said.or_else(|| first!(kept, CryptographicParameters));
         let parameters = settled(&said.unwrap_or_default(), kept, call.version)?;
+        attributes::made_for(kept, &parameters)?;
         let key = match direction {
             Direction::Encrypt => {
                 let key = object.public.as_deref().and_then(material::public_key_of);
@@ -204,6 +240,7 @@ impl Work {
                     let why = format!("an RSA key encrypts from {RSA_PROTECTS} bits");
                     return Err(unsupported(why));
                 }
+                is_undone(backend, kept, &parameters)?;
                 Key::Public(key)
             }
             Direction::Decrypt => {

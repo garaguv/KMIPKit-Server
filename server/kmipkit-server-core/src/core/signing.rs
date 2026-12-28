@@ -39,7 +39,7 @@ use super::crypt::{
     Correlation, GoesOn, Part, Piece, Place, Stream, Use, given, key_of, name_of, no_such_stream,
 };
 use super::operations::{first, invalid, named, refusal, too_large};
-use super::{Core, backend_refusal, catalogue_refusal, journal, material};
+use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, material};
 use crate::door::Call;
 
 /// The hashes that sign, with their bytes: those of FIPS 180-4 and FIPS
@@ -152,7 +152,7 @@ where
 ///   by those defaults, and the case does not say it. But where SHA-1 is not
 ///   verified (`sha1`), the mask is that of the hash of the data, so that no
 ///   backend tries SHA-1.
-fn settled(
+pub(super) fn settled(
     said: &CryptographicParameters,
     kept: &[Given],
     signs: bool,
@@ -553,10 +553,13 @@ impl Core {
     ) -> Result<Work, Refusal> {
         let settle = |said: &CryptographicParameters| {
             if matches!(piece.what, Use::Mac | Use::VerifyMac) {
-                return settled_mac(said, kept, piece.what == Use::Mac);
+                let settled = settled_mac(said, kept, piece.what == Use::Mac)?;
+                attributes::made_for(kept, &settled)?;
+                return Ok(settled);
             }
             let signs = piece.what == Use::Sign;
             let settled = settled(said, kept, signs, self.settings.verify_sha1)?;
+            attributes::made_for(kept, &settled)?;
             let bytes = settled.hashing_algorithm.and_then(digest_bytes);
             if asked.digested && bytes != i32::try_from(asked.data.len()).ok() {
                 return Err(bad("the Digested Data has not the length of its hash"));

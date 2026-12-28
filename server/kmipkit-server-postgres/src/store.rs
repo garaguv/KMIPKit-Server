@@ -91,6 +91,31 @@ impl PgStore {
         Ok(PgStore::on(connection, client, config, node))
     }
 
+    /// Notes which backend the keys are in, by what it calls itself, the first
+    /// time that one says it. Refused if it is another
+    /// ([`StoreError::WrongBackend`]), unless whoever runs the server has
+    /// `accepted` it. Answers the one it was before, if it changed.
+    pub fn in_backend(&self, now: &str, accepted: bool) -> Result<Option<String>, StoreError> {
+        name("the identity of the backend", now)?;
+        let before = |client: &mut Client| -> Result<Option<String>, StoreError> {
+            let row = client.query_one(sql::BACKEND_ALL_TENANTS, &[]);
+            Ok(row.map_err(error)?.get(0))
+        };
+        self.chain(|client| {
+            let was = before(client)?.filter(|was| was != now);
+            client
+                .execute(sql::BACKEND_IS_ALL_TENANTS, &[&now, &accepted])
+                .map_err(error)?;
+            match before(client)? {
+                Some(catalogue) if catalogue != now => Err(StoreError::WrongBackend {
+                    catalogue,
+                    now: now.to_owned(),
+                }),
+                _ => Ok(was),
+            }
+        })
+    }
+
     /// Notes that the catalogue was restored from a copy, for the restores
     /// it cannot see: [`Store::restored`] says so until somebody accepts it.
     pub fn mark_restored(&self) -> Result<(), StoreError> {

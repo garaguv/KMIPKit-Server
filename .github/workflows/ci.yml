@@ -534,7 +534,7 @@ jobs:
           echo "SOFTHSM=$library" >> "$GITHUB_ENV"
       - name: The checker of the contract, and the tests of the plugin
         run: |
-          export KMIPKIT_PKCS11_SETTINGS="{\"library\": \"$SOFTHSM\", \"token\": \"kmipkit\", \"pin_file\": \"$RUNNER_TEMP/pin\", \"import\": true}"
+          export KMIPKIT_PKCS11_SETTINGS="{\"library\": \"$SOFTHSM\", \"token\": \"kmipkit\", \"pin_file\": \"$RUNNER_TEMP/pin\", \"import\": true, \"oaep_hashes\": [\"SHA-1\"]}"
           cargo test -p kmipkit-plugin-pkcs11 --locked --test token -- --ignored --nocapture --test-threads=1
       # A library in front of SoftHSM that fails when it is told: a token
       # that is taken out, an answer that is lost, a library of one thread.
@@ -544,7 +544,7 @@ jobs:
           header="$(dirname "$(find ~/.cargo/registry/src -path '*cryptoki-sys-*/vendor/pkcs11.h' | head -1)")"
           cc -shared -fPIC -Wall -Wextra -Werror -I "$header" -o "$RUNNER_TEMP/shim.so" plugins/kmipkit-plugin-pkcs11/tests/shim/shim.c
           export KMIPKIT_SHIM_REAL="$SOFTHSM" KMIPKIT_SHIM_CONTROL="$RUNNER_TEMP/orders"
-          export KMIPKIT_PKCS11_SETTINGS="{\"library\": \"$RUNNER_TEMP/shim.so\", \"token\": \"kmipkit\", \"pin_file\": \"$RUNNER_TEMP/pin\", \"import\": true}"
+          export KMIPKIT_PKCS11_SETTINGS="{\"library\": \"$RUNNER_TEMP/shim.so\", \"token\": \"kmipkit\", \"pin_file\": \"$RUNNER_TEMP/pin\", \"import\": true, \"oaep_hashes\": [\"SHA-1\"]}"
           cargo test -p kmipkit-plugin-pkcs11 --locked --test failures -- --ignored --nocapture --test-threads=1
 
       # The program, as the server uses it. The journal cut in every place, and
