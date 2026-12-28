@@ -28,7 +28,7 @@ export function Finder({ addressOf }: { addressOf: (path: string) => ConsolePath
   function has({ setting, path, names }: Place) {
     const said = bare(
       [
-        ...[path, setting.id, say.name(setting), say.summary(setting), ...names],
+        ...[path, setting.id, say.title(setting), say.summary(setting), ...names],
         ...[setting.title, setting.summary, setting.description, setting.warning],
         say.text(setting, "description")?.text,
       ].join(" "),

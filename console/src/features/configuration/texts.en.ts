@@ -58,8 +58,8 @@ export const en = {
     title: "Discard the changes?",
   },
   effect: {
-    read_again: "A change holds as soon as it is saved here, or when the file is read again.",
-    restart: "A change waits for the server to start again.",
+    read_again: "Takes effect when it is saved here, or when the file is read again.",
+    restart: "Takes effect at a restart.",
   },
   file: {
     changed: {
@@ -83,7 +83,11 @@ export const en = {
       file: "The file says",
       now: "The server runs with",
       setting: "Setting",
-      title: (things: number) => `${count(things, settings)} of the file wait for a restart`,
+      title: (things: number) =>
+        count(things, {
+          one: "setting of the file waits for a restart",
+          other: "settings of the file wait for a restart",
+        }),
     },
   },
   groups: "The groups of settings",
@@ -93,6 +97,7 @@ export const en = {
     has: (things: number) => `It has ${count(things, { one: "block", other: "blocks" })}.`,
     is: (value: string) => `Now: ${value}.`,
     off: "Off.",
+    same: "All of it at its default.",
     waits: (things: number) => `${count(things, settings)} waiting for a restart.`,
   },
   leaveOut: (name: string) => `Take ${name} out of the file`,
@@ -130,6 +135,8 @@ export const en = {
     does: "It may have been taken out of the file, or be of another plugin.",
     title: (place: string) => `There is no ${place} in this configuration`,
   },
+  ofAnother:
+    "This was set for something else, such as another plugin, and it is not shown: take it out to write what goes here.",
   page: (page: string) => `Explained in ${page}`,
   readAgain: {
     confirm: "Read it again",

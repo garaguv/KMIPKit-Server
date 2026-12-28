@@ -60,8 +60,8 @@ export const es: typeof en = {
     title: "¿Descartar los cambios?",
   },
   effect: {
-    read_again: "Un cambio vale en cuanto se guarda aquí, o cuando se vuelve a leer el fichero.",
-    restart: "Un cambio espera a que el servidor vuelva a arrancar.",
+    read_again: "Vale al guardarlo aquí, o al volver a leer el fichero.",
+    restart: "Vale tras un reinicio.",
   },
   file: {
     changed: {
@@ -86,7 +86,12 @@ export const es: typeof en = {
       file: "El fichero dice",
       now: "El servidor funciona con",
       setting: "Ajuste",
-      title: (things) => `Del fichero, ${count(things, settings)} a la espera de un reinicio`,
+      title: (things) =>
+        count(things, {
+          one: "ajuste del fichero espera a un reinicio",
+          many: "de ajustes del fichero esperan a un reinicio",
+          other: "ajustes del fichero esperan a un reinicio",
+        }),
     },
   },
   groups: "Los grupos de ajustes",
@@ -96,6 +101,7 @@ export const es: typeof en = {
     has: (things) => `Tiene ${count(things, { one: "bloque", other: "bloques" })}.`,
     is: (value) => `Ahora: ${value}.`,
     off: "Apagado.",
+    same: "Todo con su valor por defecto.",
     waits: (things) => `${count(things, settings)} a la espera de un reinicio.`,
   },
   leaveOut: (name) => `Quitar ${name} del fichero`,
@@ -130,9 +136,11 @@ export const es: typeof en = {
   },
   nothingChanged: "No hay ningún cambio.",
   nowhere: {
-    does: "Puede que se haya quitado del fichero, o que sea de otro complemento.",
+    does: "Puede que se haya quitado del fichero, o que sea de otro plugin.",
     title: (place) => `En esta configuración no hay ${place}`,
   },
+  ofAnother:
+    "Esto se definió para otra cosa, como otro plugin, y no se muestra: hay que quitarlo para escribir lo que va aquí.",
   page: (page) => `Se explica en ${page}`,
   readAgain: {
     confirm: "Volver a leerlo",

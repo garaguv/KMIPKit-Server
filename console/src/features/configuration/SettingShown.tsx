@@ -24,11 +24,16 @@ export function SettingShown({ setting: described, from, value, page }: ShownPro
   const { whole } = useAround();
   const setting = settledOf(described, whole, from);
   const path = setting.key === null ? from : join(from, setting.key);
+  const worth = <Worth setting={setting} path={path} value={value} />;
+  // What has others inside is long: what it is goes before.
+  const isLong =
+    setting.kind === "block" || (setting.kind === "list" && setting.items.kind === "block");
   return (
     <Stack gap="small">
-      <Worth setting={setting} path={path} value={value} />
-      <Text muted>{say.summary(setting)}</Text>
+      {!isLong && worth}
+      <Text muted={!isLong}>{say.summary(setting)}</Text>
       <Facts setting={setting} path={path} value={value} page={page} />
+      {isLong && worth}
     </Stack>
   );
 }
@@ -45,6 +50,7 @@ export function BlockShown({
   value: Block;
   page: string;
 }) {
+  const t = useTexts();
   const say = useSay();
   const { whole } = useAround();
   const known = keyedOf(settings, whole, from);
@@ -92,7 +98,14 @@ export function BlockShown({
   const strays = Object.entries(value).flatMap(([key, it]) =>
     it === undefined || known.has(key)
       ? []
-      : [{ key, label: key, path: join(from, key), value: <StrayValue value={it} /> }],
+      : [
+          {
+            key,
+            label: key,
+            path: join(from, key),
+            value: <StrayValue value={it} why={t.stray} />,
+          },
+        ],
   );
   return <KeyValueList items={[...items, ...strays]} />;
 }

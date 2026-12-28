@@ -141,6 +141,7 @@ export function pathOf(whole: Whole, asked: string, names: readonly string[]): s
     const chosen = setting.options.find(({ key }) => isBlock(block) && block[key ?? ""]);
     return chosen === undefined ? path : join(path, chosen.key ?? "");
   }
+  if (asked === "") return undefined;
   // What the server writes: a setting, one of the texts of a list, or something that is not described.
   if (places.some(({ path }) => path === asked) || valueAt(whole.tree, asked) !== undefined)
     return asked;

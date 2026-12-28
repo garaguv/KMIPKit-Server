@@ -62,15 +62,16 @@ export function useSay() {
     return { text: own, fromServer: own === said };
   }
 
+  const title = (setting: Setting) =>
+    setting.title && plain(named("setting", setting.id, setting.title, "title"));
+
   return {
     value,
     text,
     bytes: (size: number) => exact(size, "size"),
-    /** Its title if it has one, and if not its name in the file. */
-    name: (setting: Setting): string =>
-      setting.title === undefined
-        ? (setting.key ?? setting.path)
-        : plain(named("setting", setting.id, setting.title, "title")),
+    /** Its name in the file or, if it is not written itself, as a `one_of`, its title. */
+    name: (setting: Setting): string => setting.key ?? title(setting) ?? setting.path,
+    title,
     summary: (setting: Setting) => plain(named("setting", setting.id, setting.summary, "summary")),
     /** What one of its values means, if the server says it. */
     meaning: (setting: Setting, known: { value: string; summary?: string }) =>

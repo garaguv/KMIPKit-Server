@@ -66,7 +66,7 @@ export function SettingField({
   if (isSecret(value) && setting.kind !== "secret" && setting.kind !== "free")
     return (
       <Stack gap="small">
-        <Stray name={name} value={value} onRemove={onChange} />
+        <Stray name={name} value={value} why={t.ofAnother} onRemove={onChange} />
         {facts}
       </Stack>
     );
@@ -118,7 +118,7 @@ export function SettingField({
       <Control
         setting={setting}
         label={name}
-        labelHidden={named}
+        labelHidden={named || placed}
         hint={say.summary(setting)}
         required={setting.required}
         path={place}
@@ -126,7 +126,7 @@ export function SettingField({
         value={value}
         onChange={onChange}
         actions={
-          value !== undefined && !setting.required && !isEmptied(setting) ? (
+          value !== undefined && !setting.required && !leavesItself(setting) ? (
             <Button
               size="small"
               label={t.leaveOut(name)}
@@ -143,7 +143,7 @@ export function SettingField({
 }
 
 /** Whether its control leaves it out by itself, when nothing is left in it. */
-function isEmptied(setting: Known): boolean {
+function leavesItself(setting: Known): boolean {
   if (setting.kind === "boolean" || setting.kind === "secret" || setting.kind === "free")
     return false;
   if (setting.kind === "choice") return !isExplained(setting);
@@ -167,6 +167,7 @@ export function BlockFields({
   onChange: (value: Block) => void;
   page: string;
 }) {
+  const t = useTexts();
   const { whole } = useAround();
   const known = keyedOf(settings, whole, from);
   return (
@@ -193,6 +194,7 @@ export function BlockFields({
             key={key}
             name={key}
             value={it}
+            why={t.stray}
             onRemove={() => {
               onChange({ ...value, [key]: undefined });
             }}
@@ -203,14 +205,16 @@ export function BlockFields({
   );
 }
 
-/** Something that is in the file and that the server does not describe there. It is seen, and it can be taken out. */
+/** Something that is in the file and has no control there. It is seen, and it can be taken out. */
 function Stray({
   name,
   value,
+  why,
   onRemove,
 }: {
   name: string;
   value: Value;
+  why: string;
   onRemove: (value: undefined) => void;
 }) {
   const t = useTexts();
@@ -228,18 +232,17 @@ function Stray({
           }}
         />
       </Inline>
-      <StrayValue value={value} />
+      <StrayValue value={value} why={why} />
     </Stack>
   );
 }
 
-export function StrayValue({ value }: { value: Value }) {
-  const t = useTexts();
+export function StrayValue({ value, why }: { value: Value; why: string }) {
   return (
     <Stack gap="tiny">
       {isSecret(value) ? <Secret set from={value.from} /> : <Code>{JSON.stringify(value)}</Code>}
       <Text size="small" muted>
-        {t.stray}
+        {why}
       </Text>
     </Stack>
   );
