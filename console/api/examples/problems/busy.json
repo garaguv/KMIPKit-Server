@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "busy",
+  "detail": "the server compares or adopts for somebody else: ask again"
+}

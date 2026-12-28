@@ -1,0 +1,54 @@
+{
+  "tag": "ResponseMessage",
+  "value": [
+    {
+      "tag": "ResponseHeader",
+      "value": [
+        {
+          "tag": "ProtocolVersion",
+          "value": [
+            {
+              "tag": "ProtocolVersionMajor",
+              "type": "Integer",
+              "value": 3
+            },
+            {
+              "tag": "ProtocolVersionMinor",
+              "type": "Integer",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "tag": "TimeStamp",
+          "type": "DateTime",
+          "value": "2026-12-27T18:20:33+00:00"
+        },
+        {
+          "tag": "ServerCorrelationValue",
+          "type": "TextString",
+          "value": "4C1F7A20B95E3D68-5127"
+        }
+      ]
+    },
+    {
+      "tag": "BatchItem",
+      "value": [
+        {
+          "tag": "Operation",
+          "type": "Enumeration",
+          "value": "GetConstraints"
+        },
+        {
+          "tag": "ResultStatus",
+          "type": "Enumeration",
+          "value": "Success"
+        },
+        {
+          "tag": "ResponsePayload",
+          "value": []
+        }
+      ]
+    }
+  ]
+}

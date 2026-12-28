@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "configuration_changed",
+  "detail": "somebody wrote in the file since it was read: read it again, and make the change on what it says now"
+}
