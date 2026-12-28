@@ -24,6 +24,7 @@ use kmipkit_plugin::{
 
 use super::crypt::{Part, Piece, Use, key_of};
 use super::journal::{self, Making};
+use super::material::ml_kem::{SECRET_BYTES, Set};
 use super::operations::{
     Body, Wanted, activated, first, identifier, invalid, made_here, made_now, named, new_id,
     no_dates, refusal, too_large, wanted,
@@ -66,9 +67,11 @@ impl Mechanism {
                     _ => return Err(no_mechanism()),
                 }
             }
-            // shortcut: ML-KEM is in the contract and this server keeps no key
-            // of it; it is another line here when it does.
-            _ => return Err(no_mechanism()),
+            // FIPS 203, table 3.
+            _ => match Set::named(first!(kept, CryptographicAlgorithm)) {
+                Some(set) => (KemAlgorithm::Mlkem, SECRET_BYTES, set.data_bytes),
+                None => return Err(no_mechanism()),
+            },
         };
         Ok(Mechanism {
             algorithm,
@@ -124,7 +127,8 @@ impl Mechanism {
 }
 
 fn no_mechanism() -> Refusal {
-    let why = "this server shares a secret with a key of RSA, or of EC on P-256, P-384 or P-521";
+    let why = "this server shares a secret with a key of RSA, of EC on P-256, P-384 or P-521, or \
+               of ML-KEM";
     refusal(ResultReason::UnsupportedCryptographicParameters, why)
 }
 
@@ -197,8 +201,6 @@ impl Core {
                        and no Cryptographic Domain Parameters";
             return Err(refusal(ResultReason::InvalidAttribute, why));
         }
-        // RSA and the curves shared it: none of them is.
-        attributes::quantum_safe(given)?;
         made_here(&mut asked.secret)?;
         if asked.secret.dated && self.keeps_state() {
             return Err(no_dates());
@@ -227,6 +229,9 @@ impl Core {
         let (ready, special) = self.may_use(call, piece, |object, kept| {
             let mechanism = Mechanism::of(kept)?;
             let parameters = mechanism.settled(asked.parameters.as_ref(), kept)?;
+            // The secret has no algorithm: it is as safe as the key that shares it.
+            let of_the_key = kept.iter().filter(|one| one.tag() != Tag::QuantumSafe);
+            attributes::quantum_safe(asked.secret.given.iter().chain(of_the_key))?;
             let length = first!(asked.secret.given, CryptographicLength);
             let bits = mechanism.secret_bits();
             if length.is_some_and(|asked| u32::try_from(asked) != Ok(bits)) {
@@ -399,12 +404,32 @@ mod tests {
             kept
         };
         let rsa = |bits| key(CryptographicAlgorithm::Rsa, bits);
+        // Whatever its length: that of either half.
+        let of = |algorithm| key(algorithm, 1);
         for (kept, algorithm, secret, data) in [
             (rsa(2048), KemAlgorithm::Rsasve, 256, 256),
             (rsa(2050), KemAlgorithm::Rsasve, 257, 257),
             (on(RecommendedCurve::P256), KemAlgorithm::Dhkem, 32, 65),
             (on(RecommendedCurve::P384), KemAlgorithm::Dhkem, 48, 97),
             (on(RecommendedCurve::P521), KemAlgorithm::Dhkem, 64, 133),
+            (
+                of(CryptographicAlgorithm::MlKem512),
+                KemAlgorithm::Mlkem,
+                32,
+                768,
+            ),
+            (
+                of(CryptographicAlgorithm::MlKem768),
+                KemAlgorithm::Mlkem,
+                32,
+                1088,
+            ),
+            (
+                of(CryptographicAlgorithm::MlKem1024),
+                KemAlgorithm::Mlkem,
+                32,
+                1568,
+            ),
         ] {
             let of = Mechanism::of(&kept).unwrap();
             let all = (of.algorithm, of.secret_bytes, of.data_bytes);

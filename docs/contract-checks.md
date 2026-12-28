@@ -94,7 +94,7 @@ Nothing looks at these:
 | `export_key` answers `NotExtractable` for it | 1 | `ExportsWhatStays` |
 | A key that is imported and exported comes back the same: a symmetric one its bytes, a private one its PKCS#8 | 1, 12 | `ExportsOtherBytes` |
 | What `export_key` gives is of the class the key has | 1, 12 | `ExportsOtherClass` |
-| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12 | `PairWithoutPublic` |
+| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12, 14 | `PairWithoutPublic` |
 | A digest among the facts is that of the material. Seen for the SHA-256 of a symmetric key that leaves | 2 | `WrongDigest` |
 | `kept` has the usage mask, when the backend keeps it | 1, 2 | `HidesKept` |
 | `kept` has the state, when the backend keeps it | 9 | `HidesKept` |
@@ -180,6 +180,7 @@ Nothing looks at these:
 | What the private key signs verifies with the public key, outside the backend | 12 | `SignsWithoutDer` |
 | A signature on a curve is the DER of `r` and `s` | 12 | `SignsWithoutDer` |
 | A digest that has not the length of its hash is not signed | 12 | `SignsAnyDigest` |
+| A parameter that would change a signature and is not applied is refused, and not passed over: a *Context String* | 12 | `SignsWithoutContext` |
 | A wrong signature is an answer, `valid: Some(false)`, not an error | 12 | `AnySignatureIsValid` |
 | A private key decrypts, with OAEP, what was encrypted with its public key outside the backend | 12 | none |
 | Data that does not decrypt with a private key is one failure, whatever was wrong | 12 | `TellsThePadding` |
@@ -196,6 +197,7 @@ with SHA-256, and with SHA-1 and SHA-256 for the mask.
 |---|---|---|
 | The MAC is the right one: that of OpenSSL with the same key | 13 | `WrongMac` |
 | A wrong MAC is an answer, not an error, and is not valid | 13 | `AnyMacIsValid` |
+| The same of a MAC and a *Context String* | 13 | `MacWithoutContext` |
 
 Nothing looks at whether two MACs are **compared in constant time**: how
 long a call takes on a machine that does other things is no evidence.
@@ -213,15 +215,23 @@ long a call takes on a machine that does other things is no evidence.
 | A repeat makes no second one | 14 | `DuplicatesOnRepeat` |
 | One that is made to stay is not given | 14 | `SaysExtractable`, `ExportsWhatStays` |
 | One that may leave is given as it is | 14 | `ExportsOtherBytes`, `ExportsOtherClass` |
+| A key of ML-KEM comes as its seed, as itself or as both, and gives the public key of NIST's example | 14 | `OnlySeeds` |
+| A seed that is not of the key beside it is `BadParameters` | 14 | `SeedOfAnother` |
+| What nobody encapsulated with ML-KEM is no error, with NIST's key or, if the backend takes none, with its own | 14 | `TellsTheRejection` |
+| And gives the secret of the implicit rejection, that of NIST's example | 14 | `RejectsWithAnother` |
+| A public key of ML-KEM that fails the checks of FIPS 203, section 7.2, is `BadParameters` | 14 | `TakesAnyPublicKey` |
 
-The checker knows RSASVE with RSA of 2048 bits and DHKEM on P-256. A backend
+The checker knows RSASVE with RSA of 2048 bits, DHKEM on P-256 and the three
+parameter sets of ML-KEM. It needs no OpenSSL that has ML-KEM: what it knows of it
+are [examples of NIST](../contract/kmipkit-plugin-check/src/ml_kem.txt). A backend
 that has others is not tried with them. Its report says what the checker could
-not see: a backend that does not give its secrets, or that encapsulates on P-256
-and does not decapsulate.
+not see: a backend that does not give its secrets, that encapsulates on P-256
+or with ML-KEM and does not decapsulate, or that decapsulates with ML-KEM and has
+no key to try. One that declares ML-KEM and answers `UnsupportedParameters` to every
+form of a key, or to a pair, does not fail: the report says it.
 
 Nothing looks at **the detail of the error**, which may say what is wrong with
 the data: it goes to the log of the server, and the client is told one thing.
-Nor at the implicit rejection of ML-KEM: the checker does not know ML-KEM.
 
 ## Errors, and what must not be shown
 

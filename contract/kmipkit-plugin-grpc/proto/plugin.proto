@@ -421,7 +421,8 @@ enum KeyClass {
   KEY_CLASS_UNSPECIFIED = 0;
   // A symmetric key. Material: the bytes of the key.
   KEY_CLASS_SYMMETRIC = 1;
-  // A private key. Material: PKCS#8, in DER.
+  // A private key. Material: PKCS#8, in DER. Of ML-KEM, with the seed, the
+  // expanded key or both (RFC 9935, section 6).
   KEY_CLASS_PRIVATE = 2;
   // A KMIP Secret Data object. Material: its bytes.
   KEY_CLASS_SECRET_DATA = 3;
@@ -891,11 +892,14 @@ message Crypted {
 
 // What is signed, or what a signature is of. Since 0.2.
 message ToSign {
-  // One of the two.
+  // One of the two. A later contract may add another: to one it does not know
+  // a plugin answers no signature, as to any `oneof` with nothing in it, or
+  // UNSUPPORTED_PARAMETERS.
   oneof input {
     // The data, which the backend hashes.
     Secret data = 1;
-    // The digest of the data, already made.
+    // The digest of the data, already made. If External Mu is true in the
+    // parameters, the 64 bytes of the mu of ML-DSA (FIPS 204).
     Secret digest = 2;
   }
 }

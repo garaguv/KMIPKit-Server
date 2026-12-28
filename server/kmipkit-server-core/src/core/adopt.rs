@@ -25,6 +25,7 @@ use openssl::sign::Verifier;
 use super::compare::{Whose, asked_as, catalogue, its_identifier};
 use super::import::chosen;
 use super::journal::own_request;
+use super::material::ml_kem::Set;
 use super::operations::{first, new_id, room};
 use super::{Core, TENANT, attributes, material, outcome};
 use crate::store::{Attribute, AuditLine, Object, StoreError, Transaction};
@@ -671,6 +672,7 @@ impl Core {
         let Some(spki) = facts.public_key.as_deref() else {
             return Ok(Err("the backend does not say it"));
         };
+        let of_ml_kem = Set::named(facts.spec.algorithm);
         let is_said = |said: &Vec<Given>| {
             said.iter()
                 .filter(|said| {
@@ -681,14 +683,19 @@ impl Core {
                             | Given::CryptographicDomainParameters(_)
                     )
                 })
-                .all(|said| attributes::has(&private.rows, said))
+                .all(|said| match (said, of_ml_kem) {
+                    // Each half has its own.
+                    (Given::CryptographicLength(_), Some(_)) => true,
+                    _ => attributes::has(&private.rows, said),
+                })
         };
         let brought = material::made_public_key(spki).filter(|brought| is_said(&brought.said));
         let Some(brought) = brought else {
             return Ok(Err("the one the backend says is not one of its kind"));
         };
         let usage = first!(facts.kept, CryptographicUsageMask);
-        let signs = usage.is_none_or(|usage| usage.contains(CryptographicUsageMask::SIGN))
+        let signs = of_ml_kem.is_none()
+            && usage.is_none_or(|usage| usage.contains(CryptographicUsageMask::SIGN))
             && matches!(private.state, State::PreActive | State::Active)
             && first!(facts.kept, UsageLimits).is_none()
             && self.gate.capabilities().declares(Declared::Sign);

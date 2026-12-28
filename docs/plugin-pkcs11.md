@@ -33,7 +33,7 @@ it claims none.
 | A token that is full | | `CKR_DEVICE_MEMORY` is `NoSpace`, as written |
 | A token that does not say what a key was before | With a library that does not have `CKA_ALWAYS_SENSITIVE` or `CKA_NEVER_EXTRACTABLE` on purpose, in front of SoftHSM and of the token in memory | One that really does not have them |
 | A library that hangs in a call, or crashes | | See [below](#what-happens-when) |
-| PKCS#11 3.0 and later | | The plugin uses what 2.40 has. So it shares no secrets, and the server does not offer *Encapsulate* and *Decapsulate* with it: `C_EncapsulateKey` and `C_DecapsulateKey` are of 3.2, and no token that has them was at hand to try them with |
+| PKCS#11 3.0 and later | | The plugin uses what 2.40 has. So it shares no secrets, and the server does not offer *Encapsulate* and *Decapsulate* with it: `C_EncapsulateKey` and `C_DecapsulateKey` are of 3.2, and no token that has them was at hand to try them with. It has no ML-KEM yet either, for the same reason: neither its key pairs nor its keys |
 
 [`conformance-pkcs11.md`](conformance-pkcs11.md) has the OASIS cases and the
 battery of KMIPKit with this plugin.

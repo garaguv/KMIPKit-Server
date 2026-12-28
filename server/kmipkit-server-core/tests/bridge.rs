@@ -22,7 +22,7 @@ use kmipkit_plugin_kmip::BridgePlugin;
 use kmipkit_server_core::door::testing::Authority;
 use lab::asks::{kem_private, kem_public};
 use lab::makings;
-use lab::other::{Fault, Other, with_tag};
+use lab::other::{Fault, Other, each, with_tag};
 use lab::*;
 
 type Known = CryptographicAlgorithm;
@@ -187,6 +187,162 @@ fn a_secret_is_shared_through_the_other_server() {
     lab.core.pass();
     assert_eq!(other.there(), there + 2);
     lab.settled();
+}
+
+/// A key of ML-KEM in the other server, which the bridge reads in KMIP 2.1
+/// too, where its algorithm has no name. The checker tries what is shared with
+/// it, and here are its facts and the answers that are lost.
+#[test]
+fn a_key_of_ml_kem_is_one_that_an_older_version_does_not_name() {
+    if openssl::version::number() < 0x3050_0000 {
+        return;
+    }
+    let other = Other::new();
+    let bridge = open(&other, &[]);
+    let set = kmipkit_plugin_check::ml_kem::SETS[1];
+    let example = |name| kmipkit_plugin_check::ml_kem::example(set, name);
+    let spec = KeySpec::new(KeyClass::Private, Some(Known::MlKem768.into()), 19200);
+    let usage = CryptographicUsageMask::KEY_AGREEMENT;
+    let made = CreateKey::new(id("made"), spec.clone(), usage, true);
+    let pair = bridge.create_key_pair(&ctx(), &made).unwrap();
+    assert_eq!(pair.facts.spec, spec);
+    assert!(pair.facts.public_key.is_some());
+
+    // One that comes has no public object there.
+    let pkcs8 = kmipkit_plugin_check::ml_kem::pkcs8(set, &[], &example("dk"));
+    let material = Material::clear(KeyClass::Private, pkcs8.clone());
+    let brought = ImportKey::new(id("brought"), spec.clone(), usage, true, material);
+    let brought = bridge.import_key(&ctx(), &brought).unwrap();
+    assert_eq!(brought.facts.spec, spec);
+    let out = bridge.export_key(&ctx(), &id("brought"), &brought.key);
+    assert_eq!(out.unwrap().bytes.as_slice(), pkcs8);
+
+    // Listed and found, by a call that has no reference of it.
+    let listed = bridge.list_keys(&ctx(), None, 100).unwrap().keys;
+    assert_eq!(listed.len(), 2);
+    for (name, key) in [("made", &pair), ("brought", &brought)] {
+        let facts = bridge.describe_key(&ctx(), &id(name), &key.key).unwrap();
+        assert_eq!(facts.spec, spec, "{name}");
+        let found = bridge.find_key(&ctx(), &id(name)).unwrap();
+        let named = |found: &&kmipkit_plugin::Found| found.id == Some(id(name));
+        for found in found.iter().chain(listed.iter().find(named)) {
+            assert_eq!(found.facts.spec, spec, "{name}");
+        }
+        assert_eq!(found.len(), 1, "{name}");
+    }
+
+    // Asked for in KMIP 3.0, and what is lost is unknown all the same.
+    let there = other.there();
+    let mut lost = made.clone();
+    lost.id = id("lost");
+    other.next(Operation::CreateKeyPair, Fault::AnswerLost);
+    let answer = bridge.create_key_pair(&ctx(), &lost);
+    assert_eq!(kind(answer), Some(ErrorKind::OutcomeUnknown));
+    for found in bridge.find_key(&ctx(), &id("lost")).unwrap() {
+        bridge.destroy_key(&ctx(), &id("lost"), &found.key).unwrap();
+    }
+    assert_eq!(other.there(), there);
+    for (name, key) in [("made", pair), ("brought", brought)] {
+        bridge.destroy_key(&ctx(), &id(name), &key.key).unwrap();
+    }
+    assert_eq!(other.there(), 0);
+}
+
+/// One that is destroyed between the two versions it is read in is not there,
+/// and the others are.
+#[test]
+fn a_key_of_ml_kem_that_goes_while_it_is_read_is_not_there() {
+    if openssl::version::number() < 0x3050_0000 {
+        return;
+    }
+    let other = Other::new();
+    let bridge = open(&other, &[]);
+    let set = kmipkit_plugin_check::ml_kem::SETS[1];
+    let key = kmipkit_plugin_check::ml_kem::example(set, "dk");
+    let pkcs8 = kmipkit_plugin_check::ml_kem::pkcs8(set, &[], &key);
+    let brought = ImportKey::new(
+        id("brought"),
+        KeySpec::new(KeyClass::Private, Some(Known::MlKem768.into()), 19200),
+        CryptographicUsageMask::KEY_AGREEMENT,
+        true,
+        Material::clear(KeyClass::Private, pkcs8),
+    );
+    bridge.import_key(&ctx(), &brought).unwrap();
+    bridge.create_key(&ctx(), &aes("stays")).unwrap();
+
+    // What it says in KMIP 3.0, of any of so many answers.
+    let goes = |answers| {
+        for _ in 0..answers {
+            let gone = Fault::Answers(|message| {
+                let mut newer = false;
+                each(message, &mut |item| {
+                    newer |= item.tag == Tag::ProtocolVersionMajor
+                        && item.value == ttlv::Value::Integer(3);
+                });
+                if newer {
+                    with_tag(message, Tag::State, |value| {
+                        *value = ttlv::Value::Enumeration(State::Destroyed.value());
+                        true
+                    });
+                }
+            });
+            other.next(Operation::GetAttributes, gone);
+        }
+    };
+    goes(3);
+    let listed = bridge.list_keys(&ctx(), None, 100).unwrap().keys;
+    let names: Vec<_> = listed.into_iter().map(|found| found.id).collect();
+    assert_eq!(names, [Some(id("stays"))]);
+    goes(2);
+    let found = bridge.find_key(&ctx(), &id("brought")).unwrap();
+    assert!(found.is_empty());
+    // Every one of them happened, and it was there all the time.
+    other.asked();
+    let found = bridge.find_key(&ctx(), &id("brought")).unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+/// A pair whose public key this side does not read, as one of Ed25519, is
+/// listed and found without it, hides no other key, and can be destroyed whole.
+#[test]
+fn a_public_key_that_is_not_read_does_not_hide_the_others() {
+    let other = Other::new();
+    let bridge = open(&other, &[]);
+    bridge.create_key_pair(&ctx(), &pair("pair")).unwrap();
+    bridge.create_key(&ctx(), &aes("aes")).unwrap();
+    let there = other.there();
+    fn given(message: &mut ttlv::Ttlv, x509: &[u8]) {
+        each(message, &mut |item| {
+            if item.tag == Tag::KeyFormatType {
+                item.value = ttlv::Value::Enumeration(KeyFormatType::X509.value());
+            } else if item.tag == Tag::KeyMaterial {
+                item.value = ttlv::Value::ByteString(x509.to_vec());
+            }
+        });
+    }
+    let of_ed25519: fn(&mut ttlv::Ttlv) = |message| {
+        let head = b"\x30\x2A\x30\x05\x06\x03\x2B\x65\x70\x03\x21\x00";
+        given(message, &[&head[..], &[7; 32]].concat());
+    };
+    let of_nothing: fn(&mut ttlv::Ttlv) = |message| given(message, b"no key");
+    for strange in [of_ed25519, of_nothing] {
+        other.next(Operation::Get, Fault::Answers(strange));
+        let listed = bridge.list_keys(&ctx(), None, 100).unwrap().keys;
+        assert_eq!(listed.len(), 2);
+        other.next(Operation::Get, Fault::Answers(strange));
+        let found = bridge.find_key(&ctx(), &id("pair")).unwrap();
+        assert_eq!(found.len(), 1);
+        let named = listed.iter().filter(|found| found.id == Some(id("pair")));
+        for found in named.chain(&found) {
+            assert_eq!(found.facts.spec.class, KeyClass::Private);
+            assert_eq!(found.facts.public_key, None);
+        }
+    }
+    other.asked();
+    other.next(Operation::Get, Fault::Answers(of_ed25519));
+    let found = bridge.find_key(&ctx(), &id("pair")).unwrap().remove(0);
+    bridge.destroy_key(&ctx(), &id("pair"), &found.key).unwrap();
+    assert_eq!(other.there(), there - 2);
 }
 
 /// Every kind but `OutcomeUnknown` promises that nothing changed: each

@@ -13,6 +13,7 @@ use kmipkit_plugin::kmipkit::spec::{
 use kmipkit_plugin::{
     BackendError, ErrorKind, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Material, ObjectId,
 };
+use kmipkit_plugin_common::ml_kem::Set;
 use kmipkit_plugin_common::signature::{self, CURVES};
 use openssl::bn::{BigNum, BigNumContext};
 use openssl::ec::{EcGroup, EcKey, EcPoint};
@@ -107,12 +108,13 @@ impl Seen {
         self.names.first().cloned().map(ObjectId)
     }
 
-    /// The key of a pair, now that its public key is known.
-    pub fn with_public_key(mut self, spki: Vec<u8>) -> Result<Seen, BackendError> {
+    /// Says the public key of a pair, now that it is known. With one that is not
+    /// read nothing changes.
+    pub fn set_public_key(&mut self, spki: Vec<u8>) -> Result<(), BackendError> {
         self.facts.spec = signature::public_key(&spki)?.1;
         self.facts.public_key = Some(spki.clone());
         self.reference.public_key = Some(spki);
-        Ok(self)
+        Ok(())
     }
 }
 
@@ -253,13 +255,17 @@ pub(crate) fn public_key(object: &ManagedObject) -> Result<Vec<u8>, BackendError
         .map_err(|_| strange())
 }
 
-/// A public key that came as a DER *SubjectPublicKeyInfo*, to register it.
-pub(crate) fn public_object(spki: &[u8]) -> Result<ManagedObject, BackendError> {
-    let (_, spec) = signature::public_key(spki)?;
-    let mut block = KeyBlock::new(KeyFormatType::X509, spki.to_vec());
-    block.cryptographic_algorithm = spec.algorithm;
-    block.cryptographic_length = Some(length(&spec)?);
-    Ok(ManagedObject::PublicKey(block))
+/// A public key that came as a DER *SubjectPublicKeyInfo*, to register it, and
+/// whether it is of ML-KEM.
+pub(crate) fn public_object(spki: &[u8]) -> Result<(ManagedObject, bool), BackendError> {
+    let (key, mut spec) = signature::public_key(spki)?;
+    let ml_kem = Set::of(&key);
+    // The contract has the length of the private half.
+    if let Some(set) = ml_kem {
+        spec.length_bits = set.public_bytes * 8;
+    }
+    let block = told(KeyBlock::new(KeyFormatType::X509, spki.to_vec()), &spec)?;
+    Ok((ManagedObject::PublicKey(block), ml_kem.is_some()))
 }
 
 fn rsa(modulus: &[u8], exponent: &[u8]) -> Result<PKey<Public>, ErrorStack> {
@@ -286,7 +292,7 @@ pub(crate) fn object(req: &ImportKey) -> Result<(ManagedObject, Option<Vec<u8>>)
                 .map_err(|_| bad("the material is not a private key in PKCS#8"))?;
             if signature::spec_of(&key).as_ref() != Some(&req.spec) {
                 return Err(unsupported(
-                    "the bridge takes RSA and EC private keys, that are what they say",
+                    "the bridge takes private keys of RSA, EC and ML-KEM, that are what they say",
                 ));
             }
             public_key = Some(key.public_key_to_der().map_err(|_| unreadable())?);

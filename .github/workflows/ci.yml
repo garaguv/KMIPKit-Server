@@ -21,7 +21,9 @@ env:
 jobs:
   checks:
     name: fmt, repository rules, clippy, doc, tests
-    runs-on: ubuntu-latest
+    # By its number: with an OpenSSL older than 3.5 the tests of ML-KEM look at
+    # nothing, and pass. The job `old-openssl` has the older one.
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +59,36 @@ jobs:
       - name: The log of PostgreSQL
         if: failure()
         run: docker logs kmipkit-server-test-postgres 2>&1 | tail -200
+
+  # An OpenSSL without ML-KEM, which came in 3.5: that of Ubuntu 24.04. The
+  # server and the software plugin are compiled with it, and have to say what
+  # they lack and do the rest (decision 0082).
+  old-openssl:
+    name: an OpenSSL without ML-KEM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: It is an older one
+        run: openssl version | tee /dev/stderr | grep --quiet '^OpenSSL 3\.0\.'
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The software plugin declares no ML-KEM, and passes the checker
+        run: cargo test -p kmipkit-plugin-software --locked --test ml_kem --test kem --test checker
+      - name: Start PostgreSQL
+        run: |
+          eval "$(scripts/test-postgres.sh start)"
+          echo "::add-mask::$KMIPKIT_SERVER_TEST_POSTGRES"
+          echo "KMIPKIT_SERVER_TEST_POSTGRES=$KMIPKIT_SERVER_TEST_POSTGRES" >> "$GITHUB_ENV"
+          echo "KMIPKIT_SERVER_TEST_POSTGRES_TOOLS=$KMIPKIT_SERVER_TEST_POSTGRES_TOOLS" >> "$GITHUB_ENV"
+      - name: The server says that it has no ML-KEM
+        run: cargo test -p kmipkit-server-core --locked --lib --test ml_kem --test kem
 
   # The server as a stranger meets it: the image and the PostgreSQL of
   # deploy/compose.yaml, started as docs/installation.md says. Against it are
@@ -647,7 +679,7 @@ jobs:
   # job skipped (the sign-off outside a pull request) counts as passed.
   passed:
     name: CI passed
-    needs: [checks, conformance, units, balancer, author, sign-off, deny, msrv, cosmian, softhsm]
+    needs: [checks, old-openssl, conformance, units, balancer, author, sign-off, deny, msrv, cosmian, softhsm]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

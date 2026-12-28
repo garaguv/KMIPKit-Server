@@ -284,7 +284,7 @@ impl Core {
                 }
             }
         }
-        let mut registered = self.registered(&rest, object)?;
+        let mut registered = self.registered(&rest, object, call.version)?;
 
         // The count of the Usage Limits is the client's here: what is left.
         for attribute in &rest {
@@ -564,10 +564,12 @@ impl Core {
                 // returned in the response."
                 true => {
                     let shell = object.public.as_deref();
-                    shell.and_then(material::opened).ok_or_else(|| {
+                    let mut left = shell.and_then(material::opened).ok_or_else(|| {
                         let why = "the object is destroyed, and nothing of it is left";
                         refusal(ResultReason::KeyValueNotPresent, why)
-                    })?
+                    })?;
+                    material::unnamed_in(&mut left, call.version);
+                    left
                 }
                 false => {
                     exportable(object, call)?;

@@ -257,8 +257,8 @@ server does not have, and says so.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 2.0 TTLV/TLS | 630 | 359 | 0 | 192 | 0 | 14 | 65 | 0 |
 | 2.1 TTLV/TLS | 630 | 377 | 0 | 202 | 0 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 630 | 377 | 0 | 226 | 0 | 18 | 9 | 0 |
-| **Total** | 1890 | 1113 | 0 | 620 | 0 | 46 | 111 | 0 |
+| 3.0 TTLV/TLS | 630 | 380 | 0 | 223 | 0 | 18 | 9 | 0 |
+| **Total** | 1890 | 1116 | 0 | 617 | 0 | 46 | 111 | 0 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does

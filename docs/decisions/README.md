@@ -67,6 +67,7 @@ record supersedes the old one and both stay.
 | [0079](0079-hash-random-and-rsa-that-encrypts.md) | Hash, random bytes, and RSA that encrypts | Accepted |
 | [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
+| [0082](0082-ml-kem.md) | ML-KEM | Accepted |
 | [0083](0083-the-tickets-of-login-in-the-catalogue.md) | The tickets of Login in the catalogue | Accepted |
 | [0084](0084-the-listeners-of-several-nodes.md) | The listeners of several nodes | Accepted |
 | [0085](0085-behind-a-balancer.md) | Behind a balancer: the PROXY protocol | Accepted |

@@ -79,9 +79,11 @@ impl<'a> Talk<'a> {
 
     /// The object, with its public key if it is of a pair. If the public
     /// object is gone the private one is still a key: `destroy` was cut
-    /// between the two, and what looks for it by its name must find it.
+    /// between the two, and what looks for it by its name must find it. So it
+    /// is if this side does not read the public one, as one of Ed25519 or, with
+    /// an older OpenSSL, of ML-KEM: one key does not hide the others.
     pub fn whole(&mut self, uid: &str) -> Result<Option<Seen>, BackendError> {
-        let Some(seen) = self.read(uid)? else {
+        let Some(mut seen) = self.read(uid)? else {
             return Ok(None);
         };
         let Some(public) = seen.reference.public_uid.clone() else {
@@ -89,9 +91,11 @@ impl<'a> Talk<'a> {
         };
         let request = self.client.get(public.as_str()).into_request();
         match self.ask(&request) {
-            Ok(answer) => seen
-                .with_public_key(keys::public_key(&answer.object)?)
-                .map(Some),
+            Ok(answer) => {
+                let read = keys::public_key(&answer.object);
+                _ = read.and_then(|spki| seen.set_public_key(spki));
+                Ok(Some(seen))
+            }
             Err(gone) if gone.kind == ErrorKind::KeyNotFound => Ok(Some(seen)),
             Err(_) if self.is_gone(&public) => Ok(Some(seen)),
             Err(failed) => Err(failed),
@@ -101,15 +105,14 @@ impl<'a> Talk<'a> {
     /// The facts of a key the server has a reference of: the public key is
     /// in it.
     pub fn facts(&mut self, reference: &Reference) -> Result<KeyFacts, BackendError> {
-        let seen = self.read(&reference.uid)?.ok_or_else(|| {
+        let mut seen = self.read(&reference.uid)?.ok_or_else(|| {
             let why = "the object of the other server is not a key";
             error(ErrorKind::Internal, why)
         })?;
-        match &reference.public_key {
-            Some(spki) => seen.with_public_key(spki.clone()),
-            None => Ok(seen),
+        if let Some(spki) = &reference.public_key {
+            seen.set_public_key(spki.clone())?;
         }
-        .map(|seen| seen.facts)
+        Ok(seen.facts)
     }
 
     /// The identifiers of the objects that have an attribute.
@@ -275,7 +278,7 @@ impl<'a> Talk<'a> {
                 (None, None) => None,
             };
             if let Some(spki) = spki {
-                seen = seen.with_public_key(spki)?;
+                seen.set_public_key(spki)?;
             }
             if seen.facts.extractable && !asked.extractable {
                 return Err(not("that can leave it, or does not say that it cannot"));

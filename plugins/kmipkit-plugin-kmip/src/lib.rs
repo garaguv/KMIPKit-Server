@@ -16,6 +16,7 @@
 //! | To encrypt, and a MAC | The same operation there, in pieces too |
 //! | A signature | *Sign*, and it is verified here before it is given to anybody |
 //! | A secret that is shared | *Encapsulate* and *Decapsulate*, in KMIP 3.0, which has them. The rest is in 2.1 or 2.0 |
+//! | A key of ML-KEM | The same requests as any, and in KMIP 3.0 those that name its algorithm, which 2.1 cannot |
 //! | The number of the request in the audit | The *Client Correlation Value* |
 //! | An answer that is lost | `OutcomeUnknown` if a change was asked for, and `Unavailable` if not |
 
@@ -34,8 +35,8 @@ use kmipkit_plugin::kmipkit::protocol::attributes::{
     Attribute, CryptographicDomainParameters, Name, RevocationReason,
 };
 use kmipkit_plugin::kmipkit::protocol::operations::{
-    DecapsulateRequest, DiscoverVersionsRequest, EncapsulateRequest, Operation as Request,
-    ProtocolVersion, QueryRequest, QueryResponse, RngRetrieveRequest,
+    CreateKeyPairRequest, DecapsulateRequest, DiscoverVersionsRequest, EncapsulateRequest,
+    Operation as Request, ProtocolVersion, QueryRequest, QueryResponse, RngRetrieveRequest,
 };
 use kmipkit_plugin::kmipkit::spec::{
     CryptographicAlgorithm as Algorithm, CryptographicUsageMask as Usage, KeyFormatType, Mask as _,
@@ -49,6 +50,7 @@ use kmipkit_plugin::{
     ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Storage, Support, Verified, Verify,
     VerifyMac, checked,
 };
+use kmipkit_plugin_common::ml_kem::{SETS, Set, is_there};
 use kmipkit_plugin_common::signature;
 use kmipkit_plugin_common::streams::Streams;
 
@@ -99,6 +101,8 @@ impl Plugin for BridgePlugin {
                 let kem = [Operation::Encapsulate, Operation::Decapsulate];
                 let has = |one: &Operation| said.operations.iter().any(|said| *said == *one);
                 able.operations.extend(kem.into_iter().filter(has));
+                // Its public keys are read here, so this side needs it too.
+                able.ml_kem = is_there() && kem.iter().any(has);
                 Some(pool)
             }
             false => None,
@@ -159,6 +163,9 @@ struct Able {
     /// The types of object it has that are keys of the contract.
     types: Vec<ObjectType>,
     curves: bool,
+    /// Whether it may have keys of ML-KEM: it speaks KMIP 3.0, which names
+    /// them, and shares secrets.
+    ml_kem: bool,
 }
 
 impl Able {
@@ -198,6 +205,7 @@ impl Able {
             // Standard: KMIP 2.1, section 6.1.8, and its Query says that it
             //           has the operation.
             curves: !settings.is_of("utimaco_eskm"),
+            ml_kem: false,
         };
         // Without these there is no key that can be found, watched and
         // finished with.
@@ -284,6 +292,24 @@ impl Able {
                 }
             }
         }
+        if has(ObjectType::PrivateKey) && self.ml_kem {
+            for (call, needed) in [
+                (Call::CreateKeyPair, &[Operation::CreateKeyPair][..]),
+                (Call::ImportKey, &[Operation::Register]),
+                (Call::ExportKey, &[Operation::Get]),
+                (
+                    Call::Encapsulate,
+                    &[Operation::Encapsulate, Operation::Register],
+                ),
+                (Call::Decapsulate, &[Operation::Decapsulate]),
+            ] {
+                if needed.iter().all(|needed| self.does(*needed)) {
+                    for set in &SETS {
+                        add(call, KeyClass::Private, Some(set.algorithm));
+                    }
+                }
+            }
+        }
         for of in &self.types {
             let (class, algorithms): (_, &[Option<Algorithm>]) = match of {
                 ObjectType::SymmetricKey => (KeyClass::Symmetric, &[None]),
@@ -337,6 +363,23 @@ impl Bridge {
             error(ErrorKind::NotSupported, why)
         })?;
         Bridge::talk_over(pool, ctx)
+    }
+
+    /// A request that makes a key, in the version that has a name for its
+    /// algorithm.
+    fn make<O: Request>(
+        &self,
+        ctx: &Context<'_>,
+        talk: &mut Talk<'_>,
+        spec: &KeySpec,
+        request: &O,
+    ) -> Result<O::Response, BackendError> {
+        if Set::named(spec.algorithm).is_none() {
+            return talk.change(request);
+        }
+        let answer = self.talk_newer(ctx)?.change(request)?;
+        talk.changed = true;
+        Ok(answer)
     }
 
     fn talk_over<'a>(pool: &Pool, ctx: &'a Context<'a>) -> Result<Talk<'a>, BackendError> {
@@ -443,7 +486,14 @@ impl Bridge {
         facts
     }
 
-    fn as_found(&self, seen: Seen) -> Result<Found, BackendError> {
+    /// A private key with no algorithm is one that KMIP 2.1 has no name for: it
+    /// is asked for again in 3.0. One that has its public key has it already.
+    fn as_found(&self, ctx: &Context<'_>, mut seen: Seen) -> Result<Found, BackendError> {
+        let spec = &seen.facts.spec;
+        if spec.class == KeyClass::Private && spec.algorithm.is_none() && self.newer.is_some() {
+            let again = self.talk_newer(ctx)?.whole(&seen.reference.uid)?;
+            seen.facts.spec = again.map_or(seen.facts.spec, |again| again.facts.spec);
+        }
         let label = seen.label();
         Ok(Found::new(
             seen.reference.write()?,
@@ -546,10 +596,11 @@ impl Backend for Bridge {
         if req.spec.class != KeyClass::Private {
             return Err(bad("the request of a pair is of its private key"));
         }
-        let mut common = vec![
-            algorithm(&req.spec)?,
-            Attribute::CryptographicLength(keys::length(&req.spec)?),
-        ];
+        let mut common = vec![algorithm(&req.spec)?];
+        // Each half of ML-KEM has its own, and the algorithm says both.
+        if Set::named(req.spec.algorithm).is_none() {
+            common.push(Attribute::CryptographicLength(keys::length(&req.spec)?));
+        }
         // The curve is always said: a length alone has two at least.
         common.extend(req.spec.curve.map(|curve| {
             Attribute::CryptographicDomainParameters(CryptographicDomainParameters::curve(curve))
@@ -561,14 +612,13 @@ impl Backend for Bridge {
             extractable: req.extractable,
         };
         self.create(ctx, &req.id, &asked, |talk| {
-            let made = talk.change(
-                &kmipkit_plugin::kmipkit::protocol::operations::CreateKeyPairRequest {
-                    common_attributes: Some(common),
-                    private_key_attributes: Some(private),
-                    public_key_attributes: Some(vec![public]),
-                    ..Default::default()
-                },
-            )?;
+            let request = CreateKeyPairRequest {
+                common_attributes: Some(common),
+                private_key_attributes: Some(private),
+                public_key_attributes: Some(vec![public]),
+                ..Default::default()
+            };
+            let made = self.make(ctx, talk, &req.spec, &request)?;
             Ok(Reference {
                 public_uid: Some(made.public_key_unique_identifier.to_string()),
                 ..Reference::of(made.private_key_unique_identifier.to_string())
@@ -603,7 +653,7 @@ impl Backend for Bridge {
         self.create(ctx, &req.id, &asked, |talk| {
             let mut request = talk.client.register(object).into_request();
             request.attributes = given;
-            let uid = talk.change(&request)?.unique_identifier;
+            let uid = self.make(ctx, talk, &req.spec, &request)?.unique_identifier;
             Ok(Reference {
                 public_key,
                 ..Reference::of(uid.to_string())
@@ -751,7 +801,7 @@ impl Backend for Bridge {
         ctx: &Context<'_>,
         req: &Encapsulate<'_>,
     ) -> Result<Encapsulated, BackendError> {
-        let object = keys::public_object(req.public_key)?;
+        let (object, is_ml_kem) = keys::public_object(req.public_key)?;
         let lent = Cell::new(None);
         let data = Cell::new(Vec::new());
         let created = self.share(
@@ -759,7 +809,10 @@ impl Backend for Bridge {
             &req.secret,
             ErrorKind::UnsupportedParameters,
             |talk, attributes| {
-                let uid = talk.lend(object)?;
+                let uid = match is_ml_kem {
+                    true => self.talk_newer(ctx)?.lend(object)?,
+                    false => talk.lend(object)?,
+                };
                 lent.set(Some(uid.clone()));
                 Ok(EncapsulateRequest {
                     unique_identifier: Identifier::Id(uid),
@@ -862,9 +915,12 @@ impl Backend for Bridge {
         let mut keys = Vec::new();
         let mut uids = uids.into_iter().peekable();
         while let Some(uid) = uids.next() {
-            match talk.whole(&uid) {
-                Ok(Some(seen)) => keys.push(self.as_found(seen)?),
-                Ok(None) => {}
+            let found = talk.whole(&uid).and_then(|seen| {
+                let found = seen.map(|seen| self.as_found(ctx, seen));
+                found.transpose()
+            });
+            match found {
+                Ok(found) => keys.extend(found),
                 // Destroyed, or gone since the Locate.
                 Err(gone) if gone.kind == ErrorKind::KeyNotFound => {}
                 Err(failed) => return Err(failed),
@@ -878,6 +934,15 @@ impl Backend for Bridge {
 
     fn find_key(&self, ctx: &Context<'_>, id: &ObjectId) -> Result<Vec<Found>, BackendError> {
         let named = self.talk(ctx)?.named(id)?;
-        named.into_iter().map(|seen| self.as_found(seen)).collect()
+        let mut found = Vec::new();
+        for seen in named {
+            match self.as_found(ctx, seen) {
+                Ok(one) => found.push(one),
+                // As in the list: gone since it was read.
+                Err(gone) if gone.kind == ErrorKind::KeyNotFound => {}
+                Err(failed) => return Err(failed),
+            }
+        }
+        Ok(found)
     }
 }

@@ -72,7 +72,8 @@ them: `docker compose --file deploy/compose.yaml restart server`.
 
 ## From the sources
 
-Rust 1.94 or later, a C compiler, and OpenSSL 3 with its headers. And a
+Rust 1.94 or later, a C compiler, and OpenSSL 3 with its headers: 3.5 or later for
+[ML-KEM](crypt.md#a-secret-to-share), and the rest works without it. And a
 PostgreSQL 18 or later, with a database and a role that owns it. If you have
 none, the script of the tests starts one in a container, on port 15432, and
 prints its address, `postgresql://kmipkit:<password>@127.0.0.1:15432/kmipkit`:

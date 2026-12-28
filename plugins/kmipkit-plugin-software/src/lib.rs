@@ -81,6 +81,8 @@ mod cipher;
 mod kem;
 mod mac;
 mod master;
+#[allow(unsafe_code)]
+mod raw;
 mod seal;
 mod settings;
 mod signature;
@@ -98,6 +100,7 @@ use kmipkit_plugin::{
     KeyFacts, KeyRef, KeySpec, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo,
     Sign, Signed, Step, Storage, StreamRef, Support, Verified, Verify, VerifyMac, checked,
 };
+use kmipkit_plugin_common::ml_kem;
 use kmipkit_plugin_common::signature::{self as signatures, Hashed, Hashing, Input, Plan};
 use kmipkit_plugin_common::streams::{Streams, other_use};
 use zeroize::Zeroizing;
@@ -352,6 +355,18 @@ impl Backend for SoftwareBackend {
             private(call, CryptographicAlgorithm::Ec, &curves);
         }
         private(Call::Crypt, CryptographicAlgorithm::Rsa, &[]);
+        // OpenSSL has it from 3.5 on. With an older one it is not declared, and
+        // nothing asks for it.
+        for set in ml_kem::SETS.iter().filter(|_| ml_kem::is_there()) {
+            for call in [
+                Call::ImportKey,
+                Call::CreateKeyPair,
+                Call::Encapsulate,
+                Call::Decapsulate,
+            ] {
+                private(call, set.algorithm, &[set.private_bits()]);
+            }
+        }
         capabilities.supports.extend([
             Support::keys(Call::ImportKey, KeyClass::SecretData, None, &[]),
             Support::keys(Call::ImportKey, KeyClass::Opaque, None, &[]),
@@ -449,7 +464,10 @@ impl Backend for SoftwareBackend {
                 let keeps = match known {
                     Some(CryptographicAlgorithm::Ec) => spec.curve.is_some_and(curve),
                     Some(_) => spec.curve.is_none(),
-                    None => false,
+                    None => {
+                        let set = ml_kem::Set::named(spec.algorithm);
+                        set.is_some() && spec.curve.is_none() && ml_kem::is_there()
+                    }
                 };
                 if !keeps {
                     return Err(unsupported());

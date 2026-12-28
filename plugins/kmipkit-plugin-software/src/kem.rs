@@ -1,4 +1,5 @@
-//! Secrets to share: RSASVE and DHKEM (decision 0080).
+//! Secrets to share: RSASVE and DHKEM (decision 0080), and ML-KEM (decision
+//! 0082).
 //!
 //! RSASVE is that of NIST SP 800-56B Rev. 2, section 7.2.1, with RSA of 2048
 //! to 8192 bits. DHKEM is that of RFC 9180, section 4.1, on the curves of the
@@ -6,13 +7,15 @@
 //!
 //! OpenSSL has both, and the library this is written with does not reach
 //! them. So what is here is what goes around the operations it does reach:
-//! RSA with no padding, ECDH and HKDF.
+//! RSA with no padding, ECDH and HKDF. ML-KEM is not made of others, and
+//! [`crate::raw`] reaches it.
 
 use std::ops::RangeInclusive;
 
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::kmipkit::spec::KemAlgorithm;
 use kmipkit_plugin::{BackendError, ErrorKind, KeyClass, KeySpec};
+use kmipkit_plugin_common::ml_kem::{self, Set};
 use kmipkit_plugin_common::signature::public_key;
 use openssl::bn::{BigNumContext, BigNumRef};
 use openssl::derive::Deriver;
@@ -26,8 +29,8 @@ use openssl::rand::rand_priv_bytes;
 use openssl::rsa::Padding;
 use zeroize::Zeroizing;
 
-use crate::error;
 use crate::signature::{PrivateKey, failed};
+use crate::{error, raw};
 
 /// The bits of a modulus that shares a secret.
 const RSA: RangeInclusive<u32> = 2048..=8192;
@@ -65,6 +68,7 @@ enum Way {
     /// its data.
     Rsasve(usize),
     Dhkem(Curve),
+    MlKem(&'static Set),
 }
 
 impl Way {
@@ -81,16 +85,17 @@ impl Way {
                 let nid = key.ec_key().map_err(failed)?.group().curve_name();
                 nid.and_then(curve).map(Way::Dhkem)
             }
-            _ => None,
+            _ => Set::of(key).map(Way::MlKem),
         };
         let way = way.ok_or_else(|| {
-            let why = "the plugin shares a secret with RSA of 2048 to 8192 bits, and on P-256, \
-                       P-384 and P-521";
+            let why = "the plugin shares a secret with RSA of 2048 to 8192 bits, on P-256, P-384 \
+                       and P-521, and with ML-KEM";
             error(ErrorKind::UnsupportedParameters, why)
         })?;
         let (algorithm, bytes) = match &way {
             Way::Rsasve(bytes) => (KemAlgorithm::Rsasve, *bytes),
             Way::Dhkem(curve) => (KemAlgorithm::Dhkem, curve.secret),
+            Way::MlKem(_) => (KemAlgorithm::Mlkem, ml_kem::SECRET_BYTES),
         };
         if *parameters != CryptographicParameters::new().kem_algorithm(algorithm) {
             let why = format!("this key shares a secret with {algorithm:?} and nothing else");
@@ -114,6 +119,7 @@ pub(crate) fn encapsulate(
     match Way::of(&key, parameters, secret)? {
         Way::Rsasve(bytes) => rsasve(&key, bytes),
         Way::Dhkem(curve) => ephemeral(&key, &curve),
+        Way::MlKem(set) => raw::encapsulate(&key, ml_kem::SECRET_BYTES, set.data_bytes),
     }
     .map_err(|_| {
         let why = "OpenSSL does not encapsulate with this public key";
@@ -131,6 +137,10 @@ pub(crate) fn decapsulate(
     match Way::of(&key.key, parameters, secret)? {
         Way::Rsasve(bytes) => recover(&key.key, bytes, data),
         Way::Dhkem(curve) => agree(&key.key, &curve, data),
+        // FIPS 203, section 7.3: the length is all there is to look at. Other
+        // data of this length gives another secret, and nothing says so.
+        Way::MlKem(set) if data.len() != set.data_bytes => Ok(None),
+        Way::MlKem(_) => raw::decapsulate(&key.key, ml_kem::SECRET_BYTES, data).map(Some),
     }
     // The same whatever it is: the contract asks for one answer.
     .ok()
@@ -246,16 +256,17 @@ fn derive(
     hkdf.derive_init()?;
     hkdf.set_hkdf_md((curve.md)())?;
     hkdf.set_hkdf_key(&ikm)?;
-    for part in [
+    // At once: OpenSSL 3.0.13 keeps the last part alone of one that is added in
+    // several, and gives a secret that nobody else has.
+    let info = [
         &length[..],
         b"HPKE-v1KEM",
         &id,
         b"shared_secret",
         enc,
         recipient,
-    ] {
-        hkdf.add_hkdf_info(part)?;
-    }
+    ];
+    hkdf.add_hkdf_info(&info.concat())?;
     let mut secret = Zeroizing::new(vec![0; curve.secret]);
     hkdf.derive(Some(&mut secret))?;
     Ok(secret)

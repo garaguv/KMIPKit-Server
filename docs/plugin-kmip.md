@@ -31,21 +31,28 @@ that and nothing more:
 | What | Kinds | Operations of the other server |
 |---|---|---|
 | Creates symmetric keys | Any algorithm and length it takes | *Create*, also for a *Re-key* |
-| Makes pairs | RSA and the curves. With the profile of an ESKM, RSA alone | *Create Key Pair*, also for a *Re-key Key Pair* |
-| Imports | Symmetric keys, private keys of RSA and of the curves, secret data, opaque objects: the types it lists | *Register*, *Import* |
+| Makes pairs | RSA and the curves, and ML-KEM (see below). With the profile of an ESKM, RSA alone | *Create Key Pair*, also for a *Re-key Key Pair* |
+| Imports | Symmetric keys, private keys of RSA, of the curves and of ML-KEM, secret data, opaque objects: the types it lists | *Register*, *Import* |
 | Gives a key that may leave | The same | *Get* |
 | Encrypts and decrypts, whole and in pieces | What it takes. Not to decrypt in pieces with a mode that has a tag | *Encrypt*, *Decrypt* |
 | Decrypts with a private key | RSA with *OAEP*, whole data. The other server may have fewer hashes: what it refuses is refused here | *Decrypt* |
 | Signs | RSA with *PKCS1 v1.5* and *PSS*, and ECDSA, with SHA-2. Each signature is verified here before it is given | *Sign* |
 | Verifies signatures | With OpenSSL, as [the software plugin](plugin-software.md#what-it-signs-with) | None |
 | Makes and verifies MACs | HMAC with SHA-1 and SHA-2. A client can ask for SHA-2 alone: the server refuses SHA-1 ([decision 0034](decisions/0034-macs.md)) | *MAC*, *MAC Verify* |
-| Shares secrets, if the other server speaks KMIP 3.0 | `RSASVE` with RSA and `DHKEM` on the curves: what it takes. See [`crypt.md`](crypt.md#a-secret-to-share) | *Encapsulate* and *Register*, *Decapsulate* |
+| Shares secrets, if the other server speaks KMIP 3.0 | `RSASVE` with RSA, `DHKEM` on the curves and ML-KEM: what it takes. See [`crypt.md`](crypt.md#a-secret-to-share) | *Encapsulate* and *Register*, *Decapsulate* |
 | Keeps the state | [See below](#two-servers-with-one-key) | *Activate*, *Revoke* |
 | Gives random bytes | | *RNG Retrieve* |
 
-It speaks KMIP 2.1 or 2.0 with the other server, and KMIP 3.0 for *Encapsulate* and
-*Decapsulate* alone, which the others do not have. When it opens it asks which
-versions there are (*Discover Versions*).
+It speaks KMIP 2.1 or 2.0 with the other server, and KMIP 3.0 for what the others do
+not have: *Encapsulate*, *Decapsulate*, and whatever has to name ML-KEM. When it opens
+it asks which versions there are (*Discover Versions*).
+
+**ML-KEM** is declared if the other server speaks KMIP 3.0 and has *Encapsulate* or
+*Decapsulate*, and the OpenSSL of this side is 3.5 or later. No *Query* says which algorithms a server has, so one that has no ML-KEM
+refuses the pair when it is asked for, and the client is told *Unsupported Cryptographic
+Parameters*. **It was tried with KMIPKit-Server on both sides and with no other
+server**: before you depend on it, share a secret with a pair of the other server and
+see that both sides have the same.
 
 It does not open if the other server does not list *Get Attributes*, *Locate*,
 *Activate*, *Revoke* and *Destroy*, or does not let this client ask them.
@@ -213,6 +220,9 @@ The detail, in the log of this server, has what the other one said.
 - **To list the keys asks for all the identifiers for each page**, and then the
   attributes of each key. It is for some thousands of keys. The checker, the
   journal, the [comparison](compare.md) and the [adoption](adopt.md) list.
+- **A pair whose public key the bridge does not read is listed without it**: one of
+  Ed25519, or of ML-KEM if the OpenSSL of this side is older than 3.5. Its public key
+  is not [adopted](adopt.md).
 - **Opening a connection is not under the deadline of a call**: it takes
   `connect_seconds` at most, for each address `host` has.
 - To decrypt in pieces with GCM or CCM is refused: KMIP gives the tag with the

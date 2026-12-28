@@ -8,9 +8,10 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::spec::{CryptographicAlgorithm, ProtectionStorageMask};
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, Config, Context,
-    ContractVersion, CreateKey, Created, Destroyed, ErrorKind, Health, ImportKey, KeyClass,
-    KeyFacts, KeyRef, KeySpec, Listing, LoadedLibrary, Material, ObjectId, Plugin, PluginInfo,
-    Sign, Signed, StateChange, Storage, Support, Verified, Verify, VerifyMac,
+    ContractVersion, CreateKey, Created, Decapsulate, Destroyed, Encapsulate, Encapsulated,
+    ErrorKind, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, LoadedLibrary,
+    Material, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Storage, Support, Verified,
+    Verify, VerifyMac,
 };
 use kmipkit_plugin_check::{FileHash, Options, Outcome, Report, check, check_with};
 use kmipkit_plugin_fake::{FakePlugin, Fault};
@@ -323,6 +324,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     ),
     (Fault::TellsThePadding, 12, "gives the message away"),
     (Fault::SignsAnyDigest, 12, "a digest of 20 bytes"),
+    (Fault::SignsWithoutContext, 12, "and a Context String"),
     (Fault::AnySignatureIsValid, 12, "a bit changed is not valid"),
     (Fault::PairWithoutPublic, 12, "have no public key"),
     (
@@ -344,6 +346,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "a stream reference of 4097 bytes",
     ),
     (Fault::AnyMacIsValid, 13, "a bit changed is not valid"),
+    (Fault::MacWithoutContext, 13, "with a Context String"),
     (Fault::WrongMac, 13, "is not the one OpenSSL makes"),
     (
         Fault::WrongSharedSecret,
@@ -363,6 +366,24 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     ),
     (Fault::KeepsRefusedSecret, 14, "left a key in the backend"),
     (Fault::SaysAnotherSecret, 14, "was asked for"),
+    (
+        Fault::TellsTheRejection,
+        14,
+        "decapsulate, data that nobody encapsulated, with ML-KEM-512, failed: CryptoFailure",
+    ),
+    (
+        Fault::RejectsWithAnother,
+        14,
+        "does not give the secret that FIPS 203 says",
+    ),
+    (Fault::PairWithoutPublic, 14, "did not give its public key"),
+    (Fault::OnlySeeds, 14, "import_key, ML-KEM-512 as the key,"),
+    (Fault::SeedOfAnother, 14, "with the seed of another key"),
+    (
+        Fault::TakesAnyPublicKey,
+        14,
+        "a public key with a number over the modulus",
+    ),
     (Fault::DuplicatesOnRepeat, 14, "again with the identifier"),
     (Fault::SaysExtractable, 14, "with extractable: false"),
     (Fault::ExportsWhatStays, 14, "a shared secret made to stay"),
@@ -413,6 +434,61 @@ fn each_fault_fails_its_check() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// A device may make its keys and take none: what is wrong with its answer to
+/// bad data is seen with a pair of its own, whether it encapsulates or not.
+#[test]
+fn a_backend_that_takes_no_key_of_ml_kem_is_tried_with_its_own() {
+    let sets = [
+        CryptographicAlgorithm::MlKem512,
+        CryptographicAlgorithm::MlKem768,
+        CryptographicAlgorithm::MlKem1024,
+    ];
+    let of_ml_kem = |support: &Support| {
+        let is = |set: &CryptographicAlgorithm| support.algorithm == Some((*set).into());
+        sets.iter().any(is)
+    };
+    let shares = |support: &Support| matches!(support.call, Call::Encapsulate | Call::Decapsulate);
+    let mut makes = FakePlugin::full_capabilities();
+    makes
+        .supports
+        .retain(|support| !(of_ml_kem(support) && support.call == Call::ImportKey));
+    // And one that shares in no other way, and only decapsulates.
+    let mut opens = makes.clone();
+    opens.supports.retain(|support| {
+        !shares(support) || of_ml_kem(support) && support.call == Call::Decapsulate
+    });
+    let run = |capabilities: &Capabilities, fault: Option<Fault>| {
+        let fake = FakePlugin::new().with_capabilities(capabilities.clone());
+        run(&match fault {
+            Some(fault) => fake.with_fault(fault),
+            None => fake,
+        })
+    };
+    for capabilities in [&makes, &opens] {
+        let report = run(capabilities, None);
+        assert!(report.passed(), "{report}");
+        assert!(report.checks[13].notes.is_empty(), "{report}");
+        let report = run(capabilities, Some(Fault::TellsTheRejection));
+        assert_eq!(failed(&report), [14], "{report}");
+        let why = "decapsulate, data that nobody encapsulated, with ML-KEM-512, failed";
+        assert!(report.to_string().contains(why), "{report}");
+    }
+    let report = run(&opens, Some(Fault::TakesAnyEncapsulation));
+    assert_eq!(failed(&report), [14], "{report}");
+    let why = "decapsulate, data with a byte less, with ML-KEM-512, succeeded";
+    assert!(report.to_string().contains(why), "{report}");
+
+    // With no key at all, the report says that nothing was tried.
+    opens
+        .supports
+        .retain(|support| !of_ml_kem(support) || shares(support));
+    let report = run(&opens, Some(Fault::TellsTheRejection));
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[13].notes.join("\n");
+    let why = "neither takes a key nor makes a pair";
+    assert!(notes.contains(why), "{report}");
 }
 
 /// The page of the promises names every fault, and no fault that is not.
@@ -483,7 +559,8 @@ fn a_library_is_declared_with_the_hash_of_its_file() {
 
 /// A backend of key pairs whose declarations are coarse, as the contract
 /// lets them be: it names calls and no algorithm. What it does not have it
-/// refuses with `UnsupportedParameters`: Ed25519, and every MAC to verify.
+/// refuses with `UnsupportedParameters`: Ed25519, ML-KEM, and every MAC to
+/// verify.
 struct Coarse {
     fake: Box<dyn Backend>,
     imports: bool,
@@ -499,10 +576,19 @@ impl Coarse {
     }
 
     fn has(spec: &KeySpec) -> Result<(), BackendError> {
-        match spec.algorithm == Some(CryptographicAlgorithm::Ed25519.into()) {
+        let none = [
+            CryptographicAlgorithm::Ed25519,
+            CryptographicAlgorithm::MlKem512,
+            CryptographicAlgorithm::MlKem768,
+            CryptographicAlgorithm::MlKem1024,
+        ];
+        match none
+            .iter()
+            .any(|none| spec.algorithm == Some((*none).into()))
+        {
             true => Err(BackendError::new(
                 ErrorKind::UnsupportedParameters,
-                "no Ed25519",
+                "no Ed25519 and no ML-KEM",
             )),
             false => Ok(()),
         }
@@ -517,6 +603,8 @@ impl Backend for Coarse {
             Call::Sign,
             Call::Verify,
             Call::ExportKey,
+            Call::Encapsulate,
+            Call::Decapsulate,
         ];
         if self.imports {
             calls.extend([Call::ImportKey, Call::VerifyMac]);
@@ -591,6 +679,22 @@ impl Backend for Coarse {
     fn verify(&self, ctx: &Context<'_>, req: &Verify<'_>) -> Result<Verified, BackendError> {
         self.fake.verify(ctx, req)
     }
+    fn encapsulate(
+        &self,
+        ctx: &Context<'_>,
+        req: &Encapsulate<'_>,
+    ) -> Result<Encapsulated, BackendError> {
+        self.fake.encapsulate(ctx, req)
+    }
+    fn decapsulate(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &Decapsulate<'_>,
+    ) -> Result<Created, BackendError> {
+        self.fake.decapsulate(ctx, id, key, req)
+    }
     fn verify_mac(
         &self,
         _: &Context<'_>,
@@ -624,6 +728,12 @@ fn a_backend_of_coarse_declarations_fails_nothing_for_what_it_does_not_have() {
         notes.contains("the backend makes no pair of Ed25519"),
         "{report}"
     );
+    assert_eq!(report.checks[13].outcome, Outcome::Passed, "{report}");
+    let notes = report.checks[13].notes.join("\n");
+    assert!(
+        notes.contains("the backend makes no pair of ML-KEM-768"),
+        "{report}"
+    );
 
     let report = run(&Broken {
         contract: CONTRACT,
@@ -631,6 +741,12 @@ fn a_backend_of_coarse_declarations_fails_nothing_for_what_it_does_not_have() {
     });
     assert_eq!(failed(&report), [0_u8; 0], "{report}");
     assert_eq!(report.checks[11].outcome, Outcome::Passed, "{report}");
+    assert_eq!(report.checks[13].outcome, Outcome::Passed, "{report}");
+    let notes = report.checks[13].notes.join("\n");
+    assert!(
+        notes.contains("the backend imports no key of ML-KEM-768"),
+        "{report}"
+    );
     // Declared, and not tried: the report tells it from what is not declared.
     let why = "the backend does not verify the one MAC the checker knows";
     assert!(matches!(&report.checks[12].outcome, Outcome::NotTried(said) if said.contains(why)));

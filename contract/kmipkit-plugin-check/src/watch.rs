@@ -225,8 +225,7 @@ impl Watched {
     }
 
     fn hide_input(&self, input: ToSign<'_>) {
-        let (ToSign::Data(bytes) | ToSign::Digest(bytes)) = input;
-        self.hide("the data of a call", bytes);
+        self.hide("the data of a call", input.bytes());
     }
 }
 

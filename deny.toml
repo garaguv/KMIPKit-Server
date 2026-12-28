@@ -41,6 +41,12 @@ wildcards = "deny"
 # The workspace's own packages depend on each other by path.
 allow-wildcard-paths = true
 
+# Nobody has audited it. It is for the fake plugin, which is for tests
+# (docs/decisions/0082-ml-kem.md); `cargo xtask check` looks at who has the fake.
+[[bans.deny]]
+crate = "ml-kem"
+wrappers = ["kmipkit-plugin-fake"]
+
 [sources]
 # Crates come from crates.io. The one exception is a commit of KMIPKit,
 # while a change the server needs is not published yet

@@ -1517,7 +1517,7 @@ impl Backend for Library {
         req: &Sign<'_>,
     ) -> Result<Signed, BackendError> {
         let parameters = parameters_for_c(req.parameters)?;
-        let request = sign_for_c(&req.step, &parameters, req.input, None, None);
+        let request = sign_for_c(&req.step, &parameters, req.input, None, None)?;
         let function = ("sign", self.opened.table.sign);
         self.on_key_with(function, false, ctx, (id, key), &request, |given| {
             match (given.signature.take(), given.stream.take()) {
@@ -1532,7 +1532,7 @@ impl Backend for Library {
         let function = self.opened.table.verify.ok_or_else(|| missing("verify"))?;
         let parameters = parameters_for_c(req.parameters)?;
         let public = Some(req.public_key);
-        let request = sign_for_c(&req.step, &parameters, req.input, public, req.signature);
+        let request = sign_for_c(&req.step, &parameters, req.input, public, req.signature)?;
         let perform = |backend, call| {
             // SAFETY: as in `on_key`.
             unsafe { function(backend, call, &raw const request) }
@@ -1703,18 +1703,26 @@ fn sign_for_c(
     input: ToSign<'_>,
     public_key: Option<&[u8]>,
     signature: Option<&[u8]>,
-) -> kmipkit_sign {
+) -> Result<kmipkit_sign, BackendError> {
+    let is_digest = match input {
+        ToSign::Data(_) => false,
+        ToSign::Digest(_) => true,
+        _ => {
+            let why = "the header of C has no such kind of input";
+            return Err(BackendError::new(ErrorKind::UnsupportedParameters, why));
+        }
+    };
     let (step, stream) = step_for_c(step);
-    kmipkit_sign {
+    Ok(kmipkit_sign {
         size: size_of::<kmipkit_sign>(),
         step,
         stream,
         parameters,
         data: lend(input.bytes()),
-        is_digest: matches!(input, ToSign::Digest(_)),
+        is_digest,
         public_key: lend_if(public_key),
         signature: lend_if(signature),
-    }
+    })
 }
 
 fn mac_for_c(

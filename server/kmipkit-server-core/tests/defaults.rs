@@ -248,6 +248,50 @@ fn defaults_the_server_could_not_give_are_refused_when_they_are_set() {
     assert_eq!(said(&lab, V).0, [aes(128)]);
 }
 
+/// KMIP 3.0, table 285: both keys of a pair have the same length, but in ML-KEM.
+#[test]
+fn the_defaults_of_a_pair_of_ml_kem_have_the_length_of_each_half() {
+    let lab = lab();
+    let both = |private, public| {
+        let half = |of, usage, length| {
+            let attributes = vec![
+                Attribute::CryptographicAlgorithm(CryptographicAlgorithm::MlKem768.into()),
+                Attribute::CryptographicLength(length),
+                Attribute::CryptographicUsageMask(usage),
+            ];
+            defaults(of, attributes)
+        };
+        let (unwraps, wraps) = (
+            CryptographicUsageMask::UNWRAP_KEY,
+            CryptographicUsageMask::WRAP_KEY,
+        );
+        let all = vec![
+            half(ObjectType::PrivateKey, unwraps, private),
+            half(ObjectType::PublicKey, wraps, public),
+        ];
+        let item = set_item(Version::V3_0, Some(all));
+        lab.one("lab", Version::V3_0, item).map(drop)
+    };
+    for (private, public) in [(19200, 19200), (9472, 9472), (9472, 19200), (768, 768)] {
+        let refused = Err(ResultReason::InvalidField);
+        assert_eq!(both(private, public), refused, "{private} {public}");
+    }
+    both(19200, 9472).unwrap();
+    if openssl::version::number() < 0x3050_0000 {
+        return;
+    }
+    // A pair that says nothing, in a version that has a name for it or not.
+    for version in VERSIONS {
+        let request = CreateKeyPairRequest::default().encode(version).unwrap();
+        let item = RequestBatchItem::new(Operation::CreateKeyPair, request);
+        let expected = match version {
+            Version::V3_0 => None,
+            _ => Some(ResultReason::InvalidAttributeValue),
+        };
+        assert_eq!(lab.one("lab", version, item).err(), expected, "{version}");
+    }
+}
+
 /// Cut at each write: those there were or the new ones, whole, and a client
 /// that is told that it was done finds them.
 #[test]

@@ -10,6 +10,7 @@
 //! plugin needs of us is in `contract/`, and this package may change with no
 //! notice.
 
+pub mod ml_kem;
 pub mod oaep;
 pub mod secret;
 pub mod signature;
