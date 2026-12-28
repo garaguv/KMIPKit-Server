@@ -496,6 +496,46 @@ fn becomes(expected: u64, what: &str, count: impl Fn() -> u64) {
     assert_eq!(count(), expected, "{what}");
 }
 
+/// What the page of `console/` writes in a request (`console/api/headers.json`,
+/// which its own tests hold it to), and what a browser adds as the Fetch standard
+/// says: `origin` is what it says of where the page is.
+fn of_a_browser(method: &str, origin: &str) -> Vec<String> {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../console/api/headers.json"
+    );
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let methods: Vec<_> = written.as_object().unwrap().keys().collect();
+    assert_eq!(methods, ["DELETE", "GET", "POST"], "try the others too");
+    let written = written[method].as_object().unwrap().iter();
+    let mut all: Vec<_> = written
+        .map(|(name, value)| format!("{name}: {}", value.as_str().unwrap()))
+        .collect();
+    let added = [
+        "Host: kms.example:9443",
+        "Connection: keep-alive",
+        "User-Agent: Mozilla/5.0 (X11; Linux x86_64)",
+        "Accept-Language: es,en;q=0.5",
+        "Accept-Encoding: gzip, deflate, br, zstd",
+        "Pragma: no-cache",
+        "Cache-Control: no-cache",
+        "Sec-Fetch-Site: same-origin",
+        "Sec-Fetch-Mode: same-origin",
+        "Sec-Fetch-Dest: empty",
+    ];
+    all.extend(added.map(str::to_owned));
+    all.push(format!("Referer: {OPENED_AT}/objects?client={FILTER}"));
+    if method != "GET" {
+        all.push(format!("Origin: {origin}"));
+    }
+    all
+}
+
+/// Where the browser has the console open.
+const OPENED_AT: &str = "https://kms.example:9443";
+/// What somebody looks for in a screen, which its address has.
+const FILTER: &str = "a-client-somebody-looks-for";
+
 /// The headers of a request the page makes of the API, to look or to change.
 const LOOKS: [&str; 3] = [
     "Host: localhost",
@@ -558,6 +598,14 @@ impl Browser {
             request += &format!("Content-Length: {}\r\n", body.len());
         }
         self.sends(format!("{request}\r\n{body}").as_bytes())
+    }
+
+    /// What the page asks for, as a browser sends it.
+    fn page_asks(&mut self, method: &str, origin: &str, path: &str, body: &str) -> Said {
+        let headers = of_a_browser(method, origin);
+        let headers: Vec<_> = headers.iter().map(String::as_str).collect();
+        let said = self.asks(method, path, &headers, body);
+        said.expect("an answer")
     }
 
     fn session(&mut self) -> Said {
@@ -942,6 +990,85 @@ fn no_request_from_elsewhere_hides_that_of_another() {
         assert!(counted.contains(&one), "{one:?}: {counted:?}");
     }
     assert_eq!(counted.len(), 4, "{counted:?}");
+}
+
+/// The two sides together: neither the tests of the page nor those above see that
+/// one writes what the other refuses.
+#[test]
+fn the_page_in_a_browser_signs_in_looks_and_signs_out() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.admin);
+    let mut asks = |method: &str, origin: &str, body: &str| {
+        let said = browser.page_asks(method, origin, SESSION, body);
+        if let Some(cookie) = said.header("Set-Cookie") {
+            browser.cookie = Some(cookie.split(';').next().unwrap().to_owned());
+        }
+        said
+    };
+    let ana = json!({ "user": "ana", "password": PASSWORD }).to_string();
+    assert_eq!(asks("GET", OPENED_AT, "").code(), "not_signed_in");
+    // What a browser says for a page that tells nobody where it is, whoever made it.
+    assert_eq!(asks("POST", "null", &ana).code(), "not_from_the_console");
+    assert_eq!(asks("POST", OPENED_AT, &ana).status, 200);
+    let said = asks("GET", OPENED_AT, "");
+    assert_eq!(said.json()["user"]["name"], "ana");
+    assert_eq!(asks("DELETE", "null", "").code(), "not_from_the_console");
+    assert_eq!(asks("GET", OPENED_AT, "").status, 200);
+    assert_eq!(asks("DELETE", OPENED_AT, "").status, 204);
+    assert_eq!(asks("GET", OPENED_AT, "").code(), "not_signed_in");
+}
+
+/// The address of a screen has what somebody looks for in it: a client, an object.
+/// The browser sends it in `Referer`, and as the path when the screen is opened.
+#[test]
+fn what_somebody_looks_for_in_a_screen_is_written_nowhere() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.admin);
+    let body = |password: &str| json!({ "user": "ana", "password": password }).to_string();
+    let (screen, call) = (
+        format!("/objects?client={FILTER}"),
+        format!("/api/v1/none?client={FILTER}"),
+    );
+    let mut told = String::new();
+    for (method, origin, path, body, status) in [
+        ("GET", OPENED_AT, &*screen, "", 200),
+        ("GET", OPENED_AT, &call, "", 401),
+        ("POST", OPENED_AT, SESSION, &body("wrong"), 401),
+        ("POST", OPENED_AT, SESSION, "{", 400),
+        ("POST", "null", SESSION, "", 403),
+        ("DELETE", "null", &screen, "", 403),
+        ("POST", OPENED_AT, &screen, "", 405),
+        ("POST", OPENED_AT, SESSION, &body(PASSWORD), 200),
+        ("GET", OPENED_AT, &call, "", 404),
+        ("DELETE", OPENED_AT, &call, "", 404),
+        ("DELETE", OPENED_AT, SESSION, "", 204),
+    ] {
+        let said = browser.page_asks(method, origin, path, body);
+        assert_eq!(said.status, status, "{method} {path}");
+        if let Some(cookie) = said.header("Set-Cookie") {
+            browser.cookie = Some(cookie.split(';').next().unwrap().to_owned());
+        }
+        told += &format!("{:?} {}\n", said.headers, said.text());
+    }
+    // The cookie of somebody else, and what is not a request at all.
+    let mut thief = lab.browser(&lab.looks);
+    thief.cookie = lab.signed_in(&lab.admin).cookie.clone();
+    let said = thief.page_asks("GET", OPENED_AT, &call, "");
+    told += &said.text();
+    let wrong = format!("GET {screen} HTTP/1.1\r\nReferer: {FILTER}\r\nContent-Length: x\r\n\r\n");
+    let said = browser.sends(wrong.as_bytes()).unwrap();
+    assert_eq!(said.status, 400);
+    told += &said.text();
+    lab.trail.waits_for("admin ana signOut success");
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert!(log.contains("sent what is not a request of HTTP"));
+    for (place, all) in [
+        ("an answer", told),
+        ("the trail", lab.trail.lines().join("\n")),
+        ("the log", log),
+    ] {
+        assert!(!all.contains(FILTER), "{place}: {all}");
+    }
 }
 
 #[test]
@@ -1573,7 +1700,7 @@ fn a_server_told_to_stop_answers_nobody_while_its_last_lines_wait() {
     assert!(is_answered() && is_answered(), "and the connection goes on");
 
     // Longer than the test has.
-    lab.trail.slow.store(600, Ordering::SeqCst);
+    lab.trail.slow.store(60, Ordering::SeqCst);
     let told = Instant::now();
     lab.stop.store(true, Ordering::SeqCst);
     let soon = || assert!(told.elapsed() < Duration::from_secs(20), "it goes on");

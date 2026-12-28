@@ -66,6 +66,8 @@ the page gets into the program. What the API gives is in decisions 0101 and 0103
    `Origin` is compared with `Host`, and there is no setting with the address of the console. A
    browser writes both and a page can write neither; and nothing can stand between that reads HTTP,
    because the TLS and its client certificate end in this server.
+   An `Origin` that is `null` is refused: the page asks with `referrerPolicy: "same-origin"`, or a browser would
+   write that in every request that is not a look, for the policy `no-referrer` the page is given with (point 11).
 10. **One place asks whether somebody signed in**, before it looks at what is asked. So a call that is
     added later cannot forget it, and whoever has not signed in is not told which calls there are.
 11. **Every answer has the same headers**, an error and one to what cannot be read too: a policy that

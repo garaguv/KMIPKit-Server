@@ -63,8 +63,8 @@ A client with no `operations` can do nothing in KMIP: it is what one for the con
 
 ### Through a tunnel
 
-`127.0.0.1` and a tunnel is what the fewest can reach, and what this page would choose. But **the server sees everybody who comes
-through the tunnel as one machine**, the one where it runs:
+`127.0.0.1` and a tunnel is what the fewest can reach. But **the server sees everybody who comes through the tunnel as one
+machine**, the one where it runs:
 
 - **Any program of that machine can keep all of them out**, with no certificate. Of the 64 connections of the console, one machine may
   have 32 that are still in their handshake. So 32 that say nothing, opened again each `limits.handshake_timeout_seconds`, leave no
@@ -169,17 +169,23 @@ From an empty checkout:
 
 An error is JSON as RFC 9457 writes it, with a `code`. To sign out with no session is not one: it is 204, as with it.
 
+**A request whose `Origin` is `null` is refused as one from elsewhere.** A browser writes that for a page that tells nobody where
+it is. The page of the console is given with `Referrer-Policy: no-referrer`, so that a link in it tells nothing to another site. But
+each request it makes says `referrerPolicy: "same-origin"`, and has its true `Origin`. A page of yours that asks the API from this
+address has to do the same. The browser then sends this server the address of the screen too, in `Referer`, with what
+somebody looks for in it: **the server writes it nowhere**, neither in the log, the audit trail nor an error.
+
 A request that came from elsewhere is said in the log and in the [audit trail](audit.md), once a minute at most for each
 client and call, and all are counted in the [metrics](metrics.md#the-web-console).
 
 **Each try to sign in leaves a line in the audit trail**, also one that has to wait, and there is no limit to how many a client
 makes, as with the requests of KMIP. The trail has neither the address nor the certificate of a sign-in, as it has not those of a
-request: the log has the address of each try that is wrong, and both of one that is right.
+request: the log has the address of each wrong password, and both of each sign-in.
 
 ## With a program
 
 What the page does, another program can do, with the certificate and a user. Each request to the API takes the header
-`X-KMIPKit-Console: 1`, and one that is not `GET` also `Origin` and `Content-Type`:
+`X-KMIPKit-Console: 1`, and one that is neither `GET` nor `HEAD` also `Origin` and `Content-Type`:
 
 ```bash
 curl --cacert ca.pem --cert operations.pem --key operations.key --cookie-jar session \
@@ -198,5 +204,6 @@ fuzzer sends its door anything ([`fuzz/README.md`](../fuzz/README.md)).
 Tried by hand, on 2026-12-28: a lab with the page of `console/` built in, opened with `curl` as above. Each file came as
 it was built, and the sign-in and the sign-out are those of this page.
 
-**Not tried**: a browser. What this page says of browsers is what they document. Nor a balancer in front of it, which has to pass the
+**Not tried**: a browser. What this page says of browsers is what they document, and a test sends what the Fetch standard says
+that one adds to what the page writes. Nor a balancer in front of it, which has to pass the
 TLS on as it comes: a test sends the header that one would.
