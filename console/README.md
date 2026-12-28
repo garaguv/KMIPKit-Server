@@ -297,6 +297,11 @@ Besides:
   screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
   `rowActions`.
 - What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
+- **To send somebody to a setting**, its place in the file is the address: `/configuration?setting=clients[2].operations`,
+  percent-encoded. Who knows a client by its name and not by its number gives the `id` of the setting and a `name=` for
+  each block it is inside of: `/configuration?setting=clients[].users[].name&name=reports&name=ana`.
+- What somebody writes goes outside of the `DataView` that it changes: a filter that finds nothing takes the view away,
+  with what is in it.
 - What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
   the thing typed. There is no other way of asking.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
