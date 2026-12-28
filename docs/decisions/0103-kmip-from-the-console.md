@@ -104,7 +104,7 @@ twice, and always one operation behind.
     that what is written and read is what it says. **It is added in the library**
     ([decision 0006](0006-how-the-server-depends-on-kmipkit.md)), whose own tools read those tables today to write
     its other languages. Until it is there, `sendKmip` works and the general form does not. The simple ones can be made with the
-    example of this call, which was read out of that source for nine operations.
+    example of this call, which was read out of that source for the 44 operations.
 16. **What no description says is in `getKmip`**: the operations of this client that the server performs, whether a secret may leave,
     whether *Set Defaults* fills what is left out, and the limits. The algorithms and lengths a key may be made with are what
     the plugin says it supports.

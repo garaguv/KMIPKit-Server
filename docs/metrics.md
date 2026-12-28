@@ -93,6 +93,21 @@ What the server asks of [a client that listens](objects.md) is not counted.
 | `denied` | Its certificate is in `denied_certificates` |
 | `system` | The system had no file or no thread for it. Each try to accept one counts |
 
+### The web console
+
+Only while [the console](console.md) is open. Its connections are not in those above.
+
+| Metric | Type | What it is |
+|---|---|---|
+| `kmipkit_console_connections_open` | gauge | Those open now, the ones in their handshake too |
+| `kmipkit_console_connections_limit` | gauge | The most there may be: 64 |
+| `kmipkit_console_connections_refused_total` | counter | Those closed before any request. The `reason` is one of the table above, or `no_console`: the certificate is of a client that has not the console |
+| `kmipkit_console_sessions` | gauge | Users signed in |
+| `kmipkit_console_requests_total` | counter | Requests answered, by `call` (`page` for its files, `getSession`, `signIn`, `signOut`, and `other` for a call that is not there and for what is not a request of HTTP) and by `result`: `success` or the `code` of the error |
+| `kmipkit_console_request_duration_seconds` | histogram | How long each took, by `call` |
+
+`result="not_from_the_console"` that grows is a page of another site that asks in the name of somebody who has the console.
+
 ### The plugin and the backend
 
 | Metric | Type | What it is |

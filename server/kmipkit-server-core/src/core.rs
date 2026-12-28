@@ -20,6 +20,7 @@ use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReaso
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
 
+use crate::door::console::Line;
 use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, TicketKeeper, Way, Who};
 use crate::gate::Gate;
 use crate::store::{
@@ -861,6 +862,25 @@ impl Operations for Core {
             return Err(catalogue_refusal("nothing is performed now"));
         }
         self.told(call, told)
+    }
+
+    fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {
+        let request = journal::own_request();
+        let line = |line: &Line<'_>| AuditLine {
+            request,
+            client: Some(line.client.to_owned()),
+            user: line.user.map(str::to_owned),
+            door: Some(Way::Console.text().to_owned()),
+            operation: format!("console: {}", line.call),
+            object: None,
+            outcome: Some(line.outcome.to_owned()),
+        };
+        let lines: Vec<_> = lines.iter().map(line).collect();
+        self.transact(|tx| tx.audit(TENANT, &lines))
+            .map_err(|error| {
+                log::error!("the audit trail cannot be written for the console: {error}");
+                error.to_string()
+            })
     }
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {

@@ -486,7 +486,8 @@ Every call to the plugin goes through `Gate`:
   and the user of KMIP if the request gave one
   ([decision 0062](decisions/0062-the-identity-of-the-clients.md)). It says too
   by which door the request came, and in which encoding: `tls ttlv` or, over
-  HTTPS, `https ttlv`, `https json` or `https xml`. How it went is `success`,
+  HTTPS, `https ttlv`, `https json` or `https xml`; and `console json` for the
+  [web console](console.md). How it went is `success`,
   `failed: ` and the name of the result reason, or `unknown: left to the
   journal`. A *Decrypt* that needed a special permission has the state of the
   key after it, as in `success (Deactivated key)`

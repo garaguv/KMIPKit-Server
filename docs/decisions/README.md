@@ -75,6 +75,7 @@ record supersedes the old one and both stay.
 | [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
 | [0088](0088-tokens-that-do-less-or-choose-more.md) | Tokens that do less than PKCS#11 has, or choose more | Accepted |
 | [0091](0091-a-library-that-is-started-again.md) | A PKCS#11 library that is started again, and what else a token may lack | Accepted |
+| [0100](0100-the-console-and-who-may-use-it.md) | The console, and who may use it | Accepted |
 | [0101](0101-the-api-of-the-console.md) | The API of the console | Accepted; the operations of KMIP are in 0103 |
 | [0102](0102-how-the-console-is-built.md) | How the console is built | Accepted |
 | [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted |

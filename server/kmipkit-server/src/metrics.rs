@@ -8,13 +8,13 @@ use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit_plugin::Health;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::counts::{BOUNDS, Done};
-use kmipkit_server_core::door::Door;
+use kmipkit_server_core::door::{Counts, Door};
 use kmipkit_server_core::store::{Store, Waiting};
 
 /// How often the catalogue is asked what waits in it, whoever asks for the
@@ -38,6 +38,8 @@ pub struct Metrics<'a> {
     pub plugin: (&'a str, String),
     /// Whether the audit trail is sent out.
     pub sent_out: bool,
+    /// The requests of the console, if it is open.
+    pub console: Option<Arc<Done>>,
     /// What the catalogue answered last, and when, if it did.
     looked: Mutex<Option<(Instant, Waiting)>>,
 }
@@ -54,6 +56,7 @@ impl<'a> Metrics<'a> {
             door,
             plugin,
             sent_out,
+            console: None,
             looked: Mutex::default(),
         }
     }
@@ -132,22 +135,44 @@ impl<'a> Metrics<'a> {
             "Connections of a client that were let in.",
             one(read(&counts.accepted)),
         );
-        let refused = [
-            ("limit", &counts.too_many),
-            ("handshake_limit", &counts.too_many_handshakes),
-            ("balancer_header", &counts.no_header),
-            ("client_limit", &counts.too_many_of_the_client),
-            ("tls", &counts.tls),
-            ("silent", &counts.silent),
-            ("not_enrolled", &counts.not_enrolled),
-            ("denied", &counts.denied),
-            ("system", &counts.system),
-        ];
         page.counter(
             "kmipkit_connections_refused_total",
             "Connections closed before any request, by why.",
-            refused.map(|(why, count)| (labels(&[("reason", why)]), read(count))),
+            refused(counts),
         );
+        if let (Some((places, sessions)), Some(requests)) = (door.console(), &self.console) {
+            page.gauge(
+                "kmipkit_console_connections_open",
+                "Connections of the console open, those in their handshake among them.",
+                one(places.open() as f64),
+            );
+            page.gauge(
+                "kmipkit_console_connections_limit",
+                "The most connections of the console there may be open.",
+                one(places.most() as f64),
+            );
+            let no_console = &places.counts().no_console;
+            let no_console = (labels(&[("reason", "no_console")]), read(no_console));
+            page.counter(
+                "kmipkit_console_connections_refused_total",
+                "Connections of the console closed before any request, by why.",
+                refused(places.counts()).into_iter().chain([no_console]),
+            );
+            page.gauge(
+                "kmipkit_console_sessions",
+                "Users signed in to the console.",
+                one(sessions as f64),
+            );
+            page.done(
+                ("kmipkit_console_requests_total", "call", "result"),
+                "Requests of the console answered, by their result: success or the code of the error.",
+                (
+                    "kmipkit_console_request_duration_seconds",
+                    "How long they took.",
+                ),
+                requests,
+            );
+        }
 
         let gate = core.gate();
         let counts = gate.counts();
@@ -262,6 +287,25 @@ impl<'a> Metrics<'a> {
         );
         page.0
     }
+}
+
+/// The connections a door closed before any request, by why.
+fn refused(counts: &Counts) -> [(String, f64); 9] {
+    [
+        ("limit", &counts.too_many),
+        ("handshake_limit", &counts.too_many_handshakes),
+        ("balancer_header", &counts.no_header),
+        ("client_limit", &counts.too_many_of_the_client),
+        ("tls", &counts.tls),
+        ("silent", &counts.silent),
+        ("not_enrolled", &counts.not_enrolled),
+        ("denied", &counts.denied),
+        ("system", &counts.system),
+    ]
+    .map(|(why, count)| {
+        let count = count.load(Ordering::Relaxed) as f64;
+        (labels(&[("reason", why)]), count)
+    })
 }
 
 fn flag(is: bool) -> f64 {

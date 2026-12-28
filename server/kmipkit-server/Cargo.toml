@@ -8,6 +8,11 @@ repository.workspace = true
 license = "AGPL-3.0-only"
 publish = false
 
+[features]
+# The web console: puts the built page (`console/dist`) in the program, which
+# without it has no console. `docs/console.md` says how it is built.
+console = []
+
 [dependencies]
 kmipkit.workspace = true
 kmipkit-server-core = { path = "../kmipkit-server-core", features = ["lab"] }

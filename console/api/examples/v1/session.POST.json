@@ -2,6 +2,7 @@
   "product": {
     "name": "KMIPKit-Server",
     "version": "0.1.0",
+    "source": "https://github.com/garaguv/KMIPKit-Server",
     "built_on": "It is built on KMIPKit-Server 0.1.0 (AGPL-3.0-only). Its source: https://github.com/garaguv/KMIPKit-Server"
   },
   "client": {

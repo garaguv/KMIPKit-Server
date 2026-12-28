@@ -104,6 +104,8 @@ impl PasswordHash {
 }
 
 fn derived(password: &str, salt: &[u8], iterations: u32) -> Result<[u8; 32], String> {
+    #[cfg(test)]
+    tests::works(password, iterations);
     let mut key = [0; 32];
     let (password, iterations) = (password.as_bytes(), iterations as usize);
     pbkdf2_hmac(
@@ -185,7 +187,8 @@ impl Guard {
 
     /// Whether `password` is that of the user `name` among `users`, which
     /// are those of `client`. A name that is not there costs the same as a
-    /// password that is wrong, and waits the same.
+    /// password that is wrong, however long it is, and waits the same: nothing
+    /// here is done for a user that is there and not for one that is not.
     pub(super) fn check(
         &self,
         client: &str,
@@ -195,9 +198,11 @@ impl Guard {
         proven: &mut Proven,
     ) -> bool {
         let user = users.iter().find(|user| user.name == name);
-        let proof = user.map(|user| self.proof(&user.password, password));
-        if let (Some(proof), Some(proven)) = (&proof, &proven.0)
-            && memcmp::eq(proof, proven)
+        let proof = || self.proof(user.map_or(&[0; 32], |user| &user.password.key), password);
+        // Before the wait only what a connection proved already is looked at.
+        if let Some(proven) = &proven.0
+            && memcmp::eq(&proof(), proven)
+            && user.is_some()
         {
             return true;
         }
@@ -209,20 +214,22 @@ impl Guard {
             log::debug!("{client:?}: a password was not looked at: its user has to wait");
             return false;
         }
-        // As much work whoever is asked about: that of the dearest hash.
+        // As much work whoever is asked about: that of the dearest hash. It is
+        // always two derivations, because each begins with the whole password:
+        // the one of the user, and what is left to the dearest with one more.
         let cost = |user: &User| user.password.iterations;
         let dearest = users.iter().map(cost).max().unwrap_or(ITERATIONS);
-        let own = user.map_or(0, cost);
+        let nobody = &[0; SALT_BYTES][..];
+        let (salt, own) = user.map_or((nobody, dearest), |user| (&*user.password.salt, cost(user)));
+        let made = derived(password, salt, own);
+        let _ = std::hint::black_box(derived(password, nobody, dearest - own + 1));
         let right = user.is_some_and(|user| {
-            derived(password, &user.password.salt, own)
-                .is_ok_and(|key| memcmp::eq(&key, &user.password.key))
+            made.as_ref()
+                .is_ok_and(|key| memcmp::eq(key, &user.password.key))
         });
-        if dearest > own {
-            let _ = std::hint::black_box(derived(password, &[0; SALT_BYTES], dearest - own));
-        }
         if right {
             locked(&self.failures).remove(&key);
-            proven.0 = proof;
+            proven.0 = Some(proof());
         } else {
             // Never the name that was sent: it may be a password.
             let user = user.map_or(UNKNOWN_USER, |user| &user.name);
@@ -267,16 +274,30 @@ impl Guard {
         locked(&self.failures).remove(&tickets_key(client, from));
     }
 
-    fn waits(&self, key: &[u8; 32]) -> bool {
-        let now = (self.clock)();
-        let all = locked(&self.failures);
-        all.get(key).is_some_and(|failures| now < failures.until)
+    /// How long this user has to wait at this address before a password is
+    /// looked at, if it has to. One that is not there waits as one that is.
+    pub(super) fn wait(&self, client: &str, user: &str, from: Option<IpAddr>) -> Option<Duration> {
+        self.left(&key(client, user, from))
     }
 
-    fn proof(&self, hash: &PasswordHash, password: &str) -> [u8; 32] {
+    fn waits(&self, key: &[u8; 32]) -> bool {
+        self.left(key).is_some()
+    }
+
+    fn left(&self, key: &[u8; 32]) -> Option<Duration> {
+        let now = (self.clock)();
+        let all = locked(&self.failures);
+        let left = all.get(key)?.until.saturating_duration_since(now);
+        (!left.is_zero()).then_some(left)
+    }
+
+    /// `key`: that of the hash of the user.
+    fn proof(&self, key: &[u8; 32], password: &str) -> [u8; 32] {
+        #[cfg(test)]
+        tests::works(password, 0);
         let mut proof = Sha256::new();
         proof.update(&self.secret);
-        proof.update(&hash.key);
+        proof.update(key);
         proof.update(password.as_bytes());
         proof.finish()
     }
@@ -336,9 +357,20 @@ fn tickets_key(client: &str, from: Option<IpAddr>) -> [u8; 32] {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::sync::Arc;
 
     use super::*;
+
+    thread_local! {
+        /// Each time this thread went through a whole password: its bytes, and with
+        /// how many iterations, none for a proof.
+        static WORK: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn works(password: &str, iterations: u32) {
+        WORK.with_borrow_mut(|work| work.push((password.len(), iterations)));
+    }
 
     /// A guard with a clock that is moved, and the users `ana` and `bo`.
     fn guard(free: u32, longest: u64) -> (Guard, Arc<Mutex<Instant>>, Vec<User>) {
@@ -467,6 +499,45 @@ mod tests {
         assert!(guard.check("app", &users, None, right, &mut proven));
         users[0].password = PasswordHash::with("a new password", 2).unwrap();
         assert!(!guard.check("app", &users, None, right, &mut proven));
+    }
+
+    /// The work, and not the time: the bytes of passwords that are gone through,
+    /// and the iterations in all.
+    #[test]
+    fn a_user_that_is_not_there_is_as_much_work_as_one_that_is() {
+        // `ana` has a hash that is cheaper than that of `bo`.
+        let (guard, _, users) = guard(1, 60);
+        let work = |name: &str, proven: &mut Proven| {
+            WORK.take();
+            assert!(!guard.check("app", &users, None, (name, "ten bytes."), proven));
+            let work = WORK.take().into_iter();
+            work.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1))
+        };
+        let proven = || {
+            let mut proven = Proven::default();
+            let right = ("bo", "the password of bo");
+            assert!(guard.check("app", &users, None, right, &mut proven));
+            proven
+        };
+        let names = ["ana", "bo", "nobody"];
+        for name in names {
+            assert_eq!(work(name, &mut Proven::default()), (20, 4), "{name}");
+        }
+        // A connection that proved one, and asks as another.
+        locked(&guard.failures).clear();
+        for name in names {
+            assert_eq!(work(name, &mut proven()), (30, 4), "{name}");
+        }
+        // And with a wait nothing is looked at, but what was proved.
+        let mut before = names.map(|_| proven());
+        for name in names {
+            guard.failed(key("app", name, None));
+            guard.failed(key("app", name, None));
+            assert_eq!(work(name, &mut Proven::default()), (0, 0), "{name}");
+        }
+        for (name, before) in names.into_iter().zip(&mut before) {
+            assert_eq!(work(name, before), (10, 0), "{name}");
+        }
     }
 
     /// Together they get no more guesses than one after another.

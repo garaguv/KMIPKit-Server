@@ -231,6 +231,11 @@ pub struct Clients {
     /// The clients that may have users made by KMIP, each with what the users
     /// in a group of this name may ask for.
     groups: HashMap<String, Vec<(String, Vec<Operation>)>>,
+    /// The clients that have the console, and whether they may change things
+    /// there.
+    console: HashMap<String, bool>,
+    /// Whether anybody may.
+    console_changes: bool,
 }
 
 impl Clients {
@@ -278,6 +283,22 @@ impl Clients {
     /// that is in none may ask for nothing.
     pub fn allow_made_users(&mut self, client: &str, groups: Vec<(String, Vec<Operation>)>) {
         self.groups.insert(client.to_owned(), groups);
+    }
+
+    /// Gives the client the console: to look, or to change things too.
+    pub fn give_console(&mut self, client: &str, change: bool) {
+        self.console.insert(client.to_owned(), change);
+    }
+
+    /// Lets the clients whose console may change things do it.
+    pub fn allow_console_changes(&mut self) {
+        self.console_changes = true;
+    }
+
+    /// Whether the client may change things in the console, if it has it.
+    pub(super) fn console(&self, client: &str) -> Option<bool> {
+        let change = self.console.get(client)?;
+        Some(*change && self.console_changes)
     }
 
     /// The clients that may have users made by KMIP.
@@ -348,6 +369,11 @@ impl Clients {
                 let text = format!("user {:?} of client {client:?}", user.name);
                 all.push((text, user.password.text()));
             }
+            if let Some(change) = self.console.get(client) {
+                let may = if *change { "change" } else { "look" };
+                let text = format!("client {client:?} has the console, to {may}");
+                all.push((text, String::new()));
+            }
             if let Some(groups) = self.groups.get(client) {
                 let text = format!("client {client:?} may have users made by KMIP");
                 all.push((text, String::new()));
@@ -360,6 +386,9 @@ impl Clients {
                     all.push((text, String::new()));
                 }
             }
+        }
+        if self.console_changes {
+            all.push(("the console may change things".to_owned(), String::new()));
         }
         let denied = self.denied.iter();
         all.extend(denied.map(|denied| (format!("denied: {}", denied.text()), String::new())));
@@ -407,7 +436,10 @@ impl Clients {
 /// Why the certificate that the file denies is not let in.
 pub(super) const DENIED: &str = "is denied";
 
-fn hex(bytes: &[u8]) -> String {
+/// Why the certificate of a client is not let in the console.
+pub(super) const NO_CONSOLE: &str = "is of a client that has not the console";
+
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

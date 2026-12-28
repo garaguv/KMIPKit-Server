@@ -22,6 +22,7 @@ does not. A test here is the name of a function: `git grep` finds it.
 |---|---|---|
 | The TLS port | Anybody who reaches it | A certificate of an authority of the file, and enrolled |
 | The port of HTTPS, if the file has one | Anybody who reaches it | The same certificate, before one byte of HTTP is read. It is the same server behind: the same clients, permissions, limits and audit trail ([decision 0077](decisions/0077-kmip-over-https.md)) |
+| The port of the [web console](console.md), if the file has one | Anybody who reaches it, and any page that the browser of an operator has open | A certificate of a client with the console, before one byte of HTTP is read; then a user and its password. Each request is asked whether the page of the console made it ([decision 0100](decisions/0100-the-console-and-who-may-use-it.md)). From a machine named in `listen.proxy_protocol_from`, **the address that is believed is the one it says**: whoever can write to the door from there chooses it, and with it who waits after a wrong password |
 | PostgreSQL | Its administrator, and the roles that can write | TLS and its certificate, or a connection inside the machine; and a password. **What its rows say is believed** |
 | The socket of a plugin in another process | The user of the plugin | The kernel says which user it is. Its answers have a limit of size and a form |
 | The backend behind a plugin | A token, or another KMIP server | What its plugin asks. [The KMIP bridge](plugin-kmip.md#who-is-trusted-with-what) checks its certificate |
@@ -79,7 +80,7 @@ stop the server.
 | A connection that was open when its certificate was denied, or expired | `door.rs` | `a_certificate_that_is_denied_loses_its_connections`, `a_connection_ends_with_its_certificate`, `a_connection_that_listens_ends_with_its_certificate` |
 | Making a user without being a user of the configuration file, or while it is turned off; and a user that was made doing what the file does not write for its groups | [`request.rs`](../server/kmipkit-server-core/src/door/request.rs), [`users.rs`](../server/kmipkit-server-core/src/core/users.rs) | `only_a_user_of_the_file_makes_users_and_only_where_it_is_on`, `a_user_may_what_its_group_may_and_with_no_group_nothing` |
 | A user made by KMIP coming in after it was destroyed, denied or turned off | `door.rs`, `users.rs` | `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off`, `a_user_made_by_kmip_that_listens_is_looked_at_before_each_message` |
-| Guessing the password of a user of the same client: each failure makes the next wait longer | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one` |
+| Guessing the password of a user of the same client: each failure makes the next wait longer. And which users there are: the check of a password is the same work for one that is not there, also while it waits | [`passwords.rs`](../server/kmipkit-server-core/src/door/passwords.rs) | `whoever_guesses_a_password_waits_at_its_address`, `guesses_at_once_are_counted_one_by_one`, `a_user_that_is_not_there_is_as_much_work_as_one_that_is` |
 | Changing what the server does for the others: *Set Defaults* is off unless the file turns it on, and then for the clients the file says | [`defaults.rs`](../server/kmipkit-server-core/src/core/defaults.rs) | `what_is_set_is_for_every_client_and_every_version_until_it_is_taken_out`, `what_is_not_written_is_denied_whatever_the_server_can_do` |
 | Using the [ticket](configuration.md#tickets) of another client or on another certificate, one that is over, or one whose user was destroyed or has another password; and guessing one | [`tickets.rs`](../server/kmipkit-server-core/src/door/tickets.rs), `request.rs` | `a_ticket_stands_for_its_user_and_its_password_and_for_nothing_else`, `a_ticket_of_a_user_that_was_made_ends_with_it`, `whoever_guesses_a_ticket_waits`, `what_is_kept_of_a_ticket_is_no_secret`, `a_ticket_that_was_ended_does_not_come_back_with_a_copy` |
 
@@ -110,6 +111,42 @@ stop the server.
   adds a line to the audit trail, which only grows.
 - **A request that had begun when the file was read again** ends with the
   permissions it began with.
+
+### Whoever wants the web console
+
+Somebody with a certificate that has not the console, or that has it and no password; or a page of another site, in the
+browser of somebody who signed in.
+
+| What is stopped | Where | Test |
+|---|---|---|
+| Learning anything with a certificate that has not the console, is not enrolled, is denied or has expired: the connection ends with nothing read and nothing said | [`door.rs`](../server/kmipkit-server-core/src/door.rs) | `only_the_certificate_of_a_client_with_the_console_is_heard` |
+| With the certificate and no password: any call. One place asks for the session, before it looks at what is asked | [`console.rs`](../server/kmipkit-server/src/console.rs) | `whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else` |
+| Guessing the password, or which users there are: the check, the words and the waits of KMIP | [`door/console.rs`](../server/kmipkit-server-core/src/door/console.rs), `passwords.rs` | `a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits` |
+| The cookie of somebody else: it is good on its certificate alone, and one that comes with another is said in the log and in the audit trail | `door/console.rs` | `a_session_is_of_the_certificate_that_made_it_until_it_is_signed_out`, `a_session_that_comes_with_another_certificate_is_said_and_not_each_time` |
+| A page of another site that asks with the certificate and the cookie of the browser; and showing the console in a frame | `console.rs` | `what_the_page_did_not_ask_is_refused`, `every_answer_has_the_same_headers_and_none_of_cors` |
+| Reading a file of the machine by a path | `console.rs`: the files are a table in the program | `a_file_is_one_of_the_table_and_any_other_path_is_the_page` |
+| Staying in after the file took away the user, its password, the console or the certificate, also with PostgreSQL down | `door.rs`, `door/console.rs`, `reload.rs` | `a_connection_ends_when_the_console_is_taken_from_its_client`, `a_session_ends_with_its_user_and_with_its_password`, `a_change_that_waits_for_the_catalogue_ends_the_sessions_it_would_end` |
+| Keeping a session open that its user wants to end, by having PostgreSQL down | `door/console.rs` | `with_the_catalogue_down_nobody_signs_in_and_who_was_in_stays` |
+| Keeping the clients of KMIP out by filling this door, or the other way round | `door.rs` | `a_connection_has_the_limits_of_the_others_and_places_of_its_own` |
+
+**What is not stopped:**
+
+- **Who has the certificate, its key and the password is the operator.** So is a program on the machine where the
+  browser runs, or an extension of the browser that may read the page.
+- **Keeping the operators out of this door.** The clients of KMIP do not notice.
+  - With no certificate: one machine may have 32 of the 64 connections in their handshake, so two machines take all of them.
+    **One is enough for those who come from the same machine**: with the console at `127.0.0.1` and
+    [a tunnel](console.md#through-a-tunnel), any program of the machine of the server keeps everybody out.
+  - With a certificate that has the console: its client has 16 connections (`limits.max_connections_per_client`), for all its users.
+- **Making a user wait** by guessing with its name, from the same address: through a tunnel, that of everybody who uses it. It takes
+  a certificate with the console.
+- **Filling the audit trail**, with such a certificate: each try to sign in adds a line, also one that has to wait, and there is no
+  limit to how many it makes, as there is none to the requests of KMIP.
+- **Signing in by the file as it was**, for a minute at most: with PostgreSQL down a file that is read again is not taken,
+  and once it is back the server tries it again each minute. The sessions it takes away have ended by then.
+- **Knowing that the door is there**, as with that of KMIP.
+- **Knowing why PostgreSQL does not answer**, with the certificate and no password: to sign in then is refused with the
+  words of the status, for whoever has to mend it. They may name its address or its role, and never its password.
 
 ### Somebody who writes in PostgreSQL
 
@@ -242,6 +279,7 @@ The secrets are not in the log, in an error, or in the audit trail:
 | Which | Test |
 |---|---|
 | The secrets of the configuration | `a_secret_is_in_no_error`, `the_password_is_in_no_error_and_in_no_log` |
+| The password of a user in the web console | `a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits` |
 | The password of a user | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_user_made_by_kmip_comes_in_until_it_is_destroyed_denied_or_turned_off` |
 | A ticket of *Login* | `a_user_is_in_the_audit_trail_and_its_password_nowhere`, `a_ticket_of_a_user_that_was_made_ends_with_it` |
 | What a client encrypts or signs | `what_is_encrypted_is_nowhere_but_in_the_answers`, `what_is_signed_is_nowhere_but_in_the_answers` |

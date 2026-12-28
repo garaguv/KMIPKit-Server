@@ -202,6 +202,25 @@ fn files() {
         corpus.add(example.split("```").next().unwrap().as_bytes());
     }
 
+    // The complete one with the web console, which is a comment in it.
+    let whole = page.split("```yaml\n").nth(1).unwrap();
+    let whole = whole.split("```").next().unwrap();
+    let open = whole
+        .replace("\n# console:\n", "\nconsole:\n")
+        .replace("\n#   ", "\n  ")
+        .replace(
+            "    kmip_users:\n",
+            "    console: change\n    kmip_users:\n",
+        );
+    for line in [
+        "\nconsole:\n  address: ",
+        "\n  allow_changes: ",
+        "    console: change\n",
+    ] {
+        assert!(open.contains(line), "{line:?}: {open}");
+    }
+    corpus.add(open.as_bytes());
+
     // `<1` and `>1` are the two halves of the first line that was sent.
     let mut corpus = Corpus::of("audit_lines");
     for lines in [
@@ -213,6 +232,63 @@ fn files() {
         "{\"place\":1,\"version\":1}\n",
     ] {
         corpus.add(lines.as_bytes());
+    }
+}
+
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
+fn to_the_console() {
+    let mut corpus = Corpus::of("console");
+    let page = "GET / HTTP/1.1\r\nHost: localhost\r\nSec-Fetch-Site: none\r\n\r\n";
+    let cookie = "0".repeat(64);
+    let session = format!(
+        "GET /api/v1/session HTTP/1.1\r\nHost: localhost\r\nX-KMIPKit-Console: 1\r\n\
+         Sec-Fetch-Site: same-origin\r\nCookie: __Host-console={cookie}\r\n\r\n"
+    );
+    let out = session.replace("GET", "DELETE").replace(
+        "\r\n\r\n",
+        "\r\nOrigin: https://localhost\r\nContent-Type: application/json\r\n\r\n",
+    );
+    for all in [
+        page,
+        &session,
+        &out,
+        &format!("{page}{session}"),
+        &page.replace("GET", "HEAD"),
+    ] {
+        corpus.add(&[&[0][..], all.as_bytes()].concat());
+    }
+    for path in [
+        "/",
+        "/assets/index-B1x2Yz_9.js",
+        "/objects/a%2Fb?x=1",
+        "/api/v1/session",
+        "/../x",
+    ] {
+        corpus.add(&[&[1][..], path.as_bytes()].concat());
+    }
+    for body in [
+        r#"{"user":"ana","password":"x"}"#,
+        r#"{"user":"","password":"\u0000\""}"#,
+    ] {
+        corpus.add(&[&[2][..], body.as_bytes()].concat());
+    }
+    // With a session, whose cookie the fuzzer adds.
+    for path in ["/api/v1/session", "/api/v1/objects?limit=1", "/api", "/"] {
+        corpus.add(&[&[3][..], path.as_bytes()].concat());
+    }
+    for all in [&session, &out] {
+        let (head, _) = all.split_once("\r\nCookie: ").unwrap();
+        let more = all.split_once("\r\nOrigin: ").map_or("", |(_, more)| more);
+        let more = more.trim_end();
+        let head = match more {
+            "" => head.to_owned(),
+            more => format!("{head}\r\nOrigin: {more}"),
+        };
+        corpus.add(&[&[4][..], head.as_bytes()].concat());
+    }
+    for cookies in ["theme=dark", "__Host-console=0", "=; ;a=b=c"] {
+        corpus.add(&[&[5][..], cookies.as_bytes()].concat());
     }
 }
 

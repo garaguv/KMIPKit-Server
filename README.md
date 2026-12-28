@@ -52,6 +52,7 @@ guide, with Docker and without it.
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
 | Transport | TTLV over TLS 1.2 or later; and, if the configuration opens that door, TTLV, JSON and XML over HTTPS |
+| Web console | The door of one, in a program that is built with it: a certificate, and a user with its password ([`docs/console.md`](docs/console.md)). Its page has its screens; the server does not answer yet what they ask for |
 
 **What it does not do**, among others: it does not wrap keys, does not derive one
 from another and does not replace a key by itself when a date comes; it asks
@@ -79,7 +80,7 @@ Each folder has one licence, and each package states it in its `Cargo.toml`.
 | `server/` | The core: the server as a library, its catalogue on PostgreSQL, its side of a plugin in another process, the executable, an example of the program of a vendor | AGPL-3.0-only |
 | `plugins/` | The plugins of this project: software, compiled in or in a process of its own; PKCS#11, in a process of its own, with its systemd unit; a bridge to another KMIP server, compiled in | AGPL-3.0-only |
 | `contract/` | What the author of a plugin builds on: the contract (a Rust trait and its types), the checker a plugin must pass, a fake backend for tests, the contract as gRPC messages, the library that puts a plugin in a process of its own, an example plugin with its systemd unit, and for a plugin in C its headers, the program that loads it and an example | Apache-2.0 |
-| `console/` | The web console: a page to operate the server from. It is being built, and no server gives it yet ([`console/README.md`](console/README.md)) | AGPL-3.0-only |
+| `console/` | The web console: a page to operate the server from. A server built with it gives it ([`docs/console.md`](docs/console.md)), and its screens are being built ([`console/README.md`](console/README.md)) | AGPL-3.0-only |
 | Everything else | The image, the lab and the systemd unit of the server (`deploy/`), the cases expected to fail (`conformance/`), the rules of the repository (`xtask/`), the documentation, the workflows | AGPL-3.0-only |
 
 The texts are [`LICENSE`](LICENSE) (the GNU Affero General Public License,

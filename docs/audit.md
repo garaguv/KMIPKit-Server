@@ -106,10 +106,23 @@ Each line is a JSON object:
 | `number` | Its number in the table. Some are left out: a transaction that was not saved had them |
 | `at_microseconds` | When, since 1970-01-01 UTC |
 | `tenant`, `client`, `user`, `operation`, `object`, `outcome` | As in the table: `null` is none |
-| `door` | Only with version 2: the door the request came by and the encoding of its messages, `tls ttlv`, `https ttlv`, `https json` or `https xml`. The lines of what the server does by itself, and those from before the server wrote it, are of version 1 |
+| `door` | Only with version 2: the door the request came by and the encoding of its messages, `tls ttlv`, `https ttlv`, `https json` or `https xml`, or `console json` for the [web console](console.md). The lines of what the server does by itself, and those from before the server wrote it, are of version 1 |
 | `request` | The number of the request, in hexadecimal |
 | `line_hash`, `hash` | The hash of the line, and that of the chain |
 
+- **The lines of the [web console](console.md)** have an `operation` that starts with `console: `, and its user:
+  - `console: signIn`, with `success`, `failed: wrong_user_or_password` or `failed: too_many_attempts`;
+  - `console: signOut`, which is written after the session ended: later, if PostgreSQL was down;
+  - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
+    `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or
+    `server_stopped`;
+  - any of them, or `console: getSession` or `console: (unknown)`, with `failed: session_of_another_certificate` and no
+    user: **the cookie of a session came with a certificate that did not make it**. `client` is that of the certificate it
+    came with, and the log has whose session it is. If nobody changed the certificate of a browser, somebody took that
+    cookie. There is one a minute at most for each session;
+  - the same calls with `failed: not_from_the_console` and no user: a
+    page of another site asked in the name of the client. There is one a minute at most for each client and call,
+    however many there were.
 - **Each line is sent once or more.** The catalogue keeps up to where they were
   sent; if the server falls before it writes that down, it sends them again.
 - **If the place takes nothing**, the lines wait in the catalogue and the log

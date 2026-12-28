@@ -97,7 +97,9 @@ were missing:
     in and for each that goes out, with no client and the operation
     `Configuration`. If the lines cannot be written the change is not applied, and
     the server is degraded and tries again every minute by itself. With no
-    catalogue no request is performed either.
+    catalogue no request of KMIP is performed either. Who had signed in to the [web
+    console](0100-the-console-and-who-may-use-it.md) is still answered then, so the sessions
+    the change would end are ended at once.
 15. **The connections of a certificate that is no longer that client are closed**,
     whether it was denied or taken out. A request that is being performed ends,
     and its answer is not sent.

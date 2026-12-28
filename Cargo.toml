@@ -47,4 +47,4 @@ all = { level = "warn", priority = -1 }
 # What the listener lacked for a server (docs/decisions/0077-kmip-over-https.md),
 # until it is in a version of kmipkit.
 [patch.crates-io]
-kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "3c9f068b7129f6b7ef89f8769a17b157effb05a9" }
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "35bc3a1330c6fac0ab2e1d097ffbaf75c883c855" }
