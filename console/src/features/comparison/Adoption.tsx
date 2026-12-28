@@ -68,7 +68,9 @@ export function Adoption({ keys, onKeys }: { keys: string[]; onKeys: (keys: stri
         }
       >
         <Stack gap="medium">
-          {stop.error !== null && <ErrorState title={t.notStopped} error={stop.error} />}
+          {run.underWay && stop.error !== null && (
+            <ErrorState title={t.notStopped} error={stop.error} />
+          )}
           <DataView
             answer={run}
             what={t.adopt.what}

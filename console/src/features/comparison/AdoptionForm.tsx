@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { type Schemas, useClients, useUnderWay } from "#api";
 import { useNamed } from "#i18n";
-import { Alert, DataView, Form, ItemList, RadioGroup, Select, Stack, Text, TextInput } from "#ui";
+import { Alert, DataView, Form, ItemList, RadioGroup, Select, Text, TextInput } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -93,18 +93,16 @@ export function AdoptionForm({
                 label: t.adopt.some,
                 hint: t.adopt.someHint,
                 children: (
-                  <Stack gap="small">
-                    <ItemList
-                      label={t.adopt.keys}
-                      hint={t.adopt.keysHint}
-                      value={keys}
-                      onChange={onKeys}
-                      addLabel={t.adopt.addKey}
-                      blank={() => ""}
-                    >
-                      {(item) => <TextInput {...item} code required />}
-                    </ItemList>
-                  </Stack>
+                  <ItemList
+                    label={t.adopt.keys}
+                    hint={t.adopt.keysHint}
+                    value={keys}
+                    onChange={onKeys}
+                    addLabel={t.adopt.addKey}
+                    blank={() => ""}
+                  >
+                    {(item) => <TextInput {...item} code required />}
+                  </ItemList>
                 ),
               },
               { value: "all", label: t.adopt.all, hint: t.adopt.allHint },

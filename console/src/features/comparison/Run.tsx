@@ -72,7 +72,9 @@ export function Run({ onAdopt }: { onAdopt: (key: string) => void }) {
           </Alert>
         )}
         {begin.error !== null && <ErrorState title={t.run.notBegun} error={begin.error} />}
-        {stop.error !== null && <ErrorState title={t.notStopped} error={stop.error} />}
+        {run.underWay && stop.error !== null && (
+          <ErrorState title={t.notStopped} error={stop.error} />
+        )}
         <DataView
           answer={run}
           what={t.run.what}

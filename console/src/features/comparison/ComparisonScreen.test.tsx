@@ -36,6 +36,7 @@ function draw({
   run?: Said | (() => Promise<Said>);
   adoption?: Said;
   begin?: Said;
+  stop?: Said;
   accept?: Said;
 } = {}) {
   const server = {
@@ -48,7 +49,7 @@ function draw({
     "GET /api/v1/comparison/run": () =>
       typeof server.run === "function" ? server.run() : server.run,
     "POST /api/v1/comparison/run": given.begin ?? { json: example("runComparison") },
-    "DELETE /api/v1/comparison/run": { json: example("stopComparison") },
+    "DELETE /api/v1/comparison/run": given.stop ?? { json: example("stopComparison") },
     "GET /api/v1/adoption": () => server.adoption,
     "POST /api/v1/restored/accept": given.accept ?? { json: example("acceptRestored") },
   });
@@ -215,6 +216,16 @@ describe("with a clock", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(asked().slice(0, 3)).toEqual([...begun, "DELETE /api/v1/comparison/run"]);
   });
+});
+
+test("one that cannot be stopped says why while it goes on", async () => {
+  draw({
+    status: { under_way: ["comparison"] },
+    stop: { status: 503, code: "catalogue_unavailable" },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  const said = await screen.findByText("It was not stopped");
+  expect(said.closest("[role=alert]")).toHaveTextContent("catalogue_unavailable");
 });
 
 test("in Spanish, with the names of KMIP as they are", async () => {
