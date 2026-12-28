@@ -2,7 +2,7 @@
 import { render as renderWith, type RenderOptions } from "@testing-library/react";
 import axe from "axe-core";
 import { type ReactNode, useEffect } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { expect } from "vitest";
 
 import type { Sentence } from "#lib/sentence";
@@ -45,18 +45,24 @@ function Where() {
 export interface Around {
   /** The path where the page begins. */
   at?: string;
+  /** The route of a screen that reads a name in its address: "/nodes/:id". */
+  route?: string;
   /** What is different in the session. */
   as?: Partial<Session>;
 }
 
 /** Draws something with what src/app/ puts around a screen: the router, the API, the toasts and a session. */
-export function render(ui: ReactNode, { at = "/", as = {} }: Around = {}) {
+export function render(ui: ReactNode, { at = "/", route = "*", as = {} }: Around = {}) {
   const wrapper: RenderOptions["wrapper"] = ({ children }) => (
     <MemoryRouter initialEntries={[at]}>
       <Where />
       <ApiProvider>
         <ToastProvider>
-          <SessionContext value={{ ...session, ...as }}>{children}</SessionContext>
+          <SessionContext value={{ ...session, ...as }}>
+            <Routes>
+              <Route path={route} element={children} />
+            </Routes>
+          </SessionContext>
         </ToastProvider>
       </ApiProvider>
     </MemoryRouter>
