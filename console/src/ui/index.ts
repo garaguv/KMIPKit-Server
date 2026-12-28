@@ -41,6 +41,7 @@ export { Inline } from "./Inline/Inline";
 export { type ItemControl, ItemList } from "./ItemList/ItemList";
 export { JsonTree } from "./JsonTree/JsonTree";
 export { type KeyValue, KeyValueList } from "./KeyValueList/KeyValueList";
+export { type KmipDescription, KmipFields } from "./KmipFields/KmipFields";
 export { LanguageSwitch } from "./LanguageSwitch/LanguageSwitch";
 export { type ChartPoint, LineChart } from "./LineChart/LineChart";
 export { Link } from "./Link/Link";
