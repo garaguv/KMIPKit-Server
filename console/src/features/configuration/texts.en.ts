@@ -14,6 +14,10 @@ export const en = {
     title: "The server may not write its file",
     where: "The file",
   },
+  changedHere: {
+    file: (value: string) => `The file says: ${value}`,
+    label: "Not saved",
+  },
   confirm: {
     apply: "Write it in the file",
     dangers: "It can shut somebody out, or stop the server from starting",
@@ -90,7 +94,6 @@ export const en = {
         }),
     },
   },
-  groups: "The groups of settings",
   head: {
     changed: (things: number) => `${count(things, settings)} changed here, not saved.`,
     differs: (things: number) => `${count(things, settings)} not at the default.`,
@@ -100,7 +103,7 @@ export const en = {
     same: "All of it at its default.",
     waits: (things: number) => `${count(things, settings)} waiting for a restart.`,
   },
-  leaveOut: (name: string) => `Take ${name} out of the file`,
+  leaveOut: (name: string) => `Take out ${name}`,
   limits: {
     atLeast: (least: string) => `At least ${least}.`,
     between: (least: string, most: string) => `From ${least} to ${most}.`,
@@ -125,7 +128,10 @@ export const en = {
     lost: "The file changed in the same places, and there it has what the file says now:",
     title: "This starts again from what the file is now",
   },
-  needs: (what: string) => `It needs ${what}, which is not written.`,
+  needs: {
+    label: "Something is missing",
+    what: (what: string) => `It needs ${what}, which is not written.`,
+  },
   noSetting: {
     description: "The settings of the server would be here.",
     title: "The server describes no setting",
@@ -175,10 +181,10 @@ export const en = {
     yes: "Yes",
   },
   waits: {
-    file: (value: string) => `Waits for a restart. The file says: ${value}`,
-    now: (value: string) => `Waits for a restart. The server runs with: ${value}`,
+    file: (value: string) => `The file says: ${value}`,
+    label: "Waits for a restart",
+    now: (value: string) => `The server runs with: ${value}`,
   },
-  wasInFile: (value: string) => `Changed here, not saved. The file says: ${value}`,
   warning: "Before changing it",
   what: "the configuration",
   written: {

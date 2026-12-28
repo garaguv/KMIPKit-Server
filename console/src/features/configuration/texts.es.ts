@@ -16,6 +16,10 @@ export const es: typeof en = {
     title: "El servidor no puede escribir en su fichero",
     where: "El fichero",
   },
+  changedHere: {
+    file: (value) => `El fichero dice: ${value}`,
+    label: "Sin guardar",
+  },
   confirm: {
     apply: "Escribirlo en el fichero",
     dangers: "Puede dejar fuera a alguien, o impedir que el servidor arranque",
@@ -94,7 +98,6 @@ export const es: typeof en = {
         }),
     },
   },
-  groups: "Los grupos de ajustes",
   head: {
     changed: (things) => `${count(things, settings)} con cambios sin guardar.`,
     differs: (things) => `${count(things, settings)} con otro valor que el de por defecto.`,
@@ -104,7 +107,7 @@ export const es: typeof en = {
     same: "Todo con su valor por defecto.",
     waits: (things) => `${count(things, settings)} a la espera de un reinicio.`,
   },
-  leaveOut: (name) => `Quitar ${name} del fichero`,
+  leaveOut: (name) => `Quitar ${name}`,
   limits: {
     atLeast: (least) => `Como mínimo, ${least}.`,
     between: (least, most) => `De ${least} a ${most}.`,
@@ -129,7 +132,10 @@ export const es: typeof en = {
     lost: "El fichero ha cambiado en los mismos sitios, y en ellos queda lo que dice ahora:",
     title: "Se empieza otra vez desde lo que es ahora el fichero",
   },
-  needs: (what) => `Necesita ${what}, que no está escrito.`,
+  needs: {
+    label: "Falta algo",
+    what: (what) => `Necesita ${what}, que no está escrito.`,
+  },
   noSetting: {
     description: "Aquí estarían los ajustes del servidor.",
     title: "El servidor no describe ningún ajuste",
@@ -183,10 +189,10 @@ export const es: typeof en = {
     yes: "Sí",
   },
   waits: {
-    file: (value) => `Espera a un reinicio. El fichero dice: ${value}`,
-    now: (value) => `Espera a un reinicio. El servidor funciona con: ${value}`,
+    file: (value) => `El fichero dice: ${value}`,
+    label: "Espera a un reinicio",
+    now: (value) => `El servidor funciona con: ${value}`,
   },
-  wasInFile: (value) => `Cambiado aquí, sin guardar. El fichero dice: ${value}`,
   warning: "Antes de cambiarlo",
   what: "la configuración",
   written: {

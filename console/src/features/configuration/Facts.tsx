@@ -36,12 +36,18 @@ export function Facts({ setting, path, value, page }: FactsProps) {
         <About setting={setting.items} />
       )}
       {lacking.map((it) => (
-        <StatusBadge key={it} tone={value === undefined ? "info" : "warning"} label={t.needs(it)} />
+        <Said
+          key={it}
+          tone={value === undefined ? "info" : "warning"}
+          label={t.needs.label}
+          more={t.needs.what(it)}
+        />
       ))}
       {alone && !same(inFile, now) && (
-        <StatusBadge
+        <Said
           tone="info"
-          label={
+          label={t.waits.label}
+          more={
             editable
               ? t.waits.now(say.value(setting, now))
               : t.waits.file(say.value(setting, inFile))
@@ -49,7 +55,11 @@ export function Facts({ setting, path, value, page }: FactsProps) {
         />
       )}
       {alone && editable && !same(value, inFile) && (
-        <StatusBadge tone="info" label={t.wasInFile(say.value(setting, inFile))} />
+        <Said
+          tone="info"
+          label={t.changedHere.label}
+          more={t.changedHere.file(say.value(setting, inFile))}
+        />
       )}
       <Inline gap="medium">
         <Code>{path}</Code>
@@ -71,6 +81,18 @@ export function Facts({ setting, path, value, page }: FactsProps) {
         )}
       </Inline>
     </Stack>
+  );
+}
+
+/** How a setting is, in a word, and the rest beside it: a badge is one line. */
+function Said({ tone, label, more }: { tone: "info" | "warning"; label: string; more: string }) {
+  return (
+    <Inline>
+      <StatusBadge tone={tone} label={label} />
+      <Text size="small" inline>
+        {more}
+      </Text>
+    </Inline>
   );
 }
 

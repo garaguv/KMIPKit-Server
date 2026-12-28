@@ -334,6 +334,12 @@ function OneOf({
       label={say.name(setting)}
       hint={say.summary(setting)}
       required={setting.required}
+      // A block has no control of its own: this one is what the server finds wrong in it, and where one goes to it.
+      path={
+        setting.options.find(({ key }) => key === chosen)?.kind === "block"
+          ? join(from, chosen ?? "")
+          : undefined
+      }
       value={chosen}
       onChange={choose}
       actions={
