@@ -290,6 +290,8 @@ Look in the gallery first. A variant more in a component that exists is better t
    render(<NodesScreen />);
    ```
 
+   One that reads a name in its address is given both: `render(<Screen />, { at: "/nodes/7", route: "/nodes/:id" })`.
+
 Besides:
 
 - **A list that comes in pages** has a `ListFoot` under it: how many are shown, and the way to see more. A page
