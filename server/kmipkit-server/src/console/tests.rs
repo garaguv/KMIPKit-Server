@@ -1286,6 +1286,23 @@ fn a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits() {
     }
 }
 
+/// It is made neither JSON nor a try, and the connection goes on.
+#[test]
+fn a_sign_in_that_is_too_large_is_not_looked_at() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.admin);
+    let body = json!({ "user": "ana", "password": PASSWORD }).to_string();
+    for large in [format!("{body:8193}"), "[0,".repeat(2731)] {
+        assert_eq!(large.len(), 8193);
+        let said = browser.asks("POST", SESSION, &CHANGES, &large).unwrap();
+        assert_eq!(said.code(), "too_large");
+    }
+    assert!(lab.trail.lines().is_empty());
+    let largest = format!("{body:8192}");
+    let said = browser.asks("POST", SESSION, &CHANGES, &largest).unwrap();
+    assert_eq!(said.status, 200);
+}
+
 #[test]
 fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     // Seconds enough for a machine that is busy, and that stops for one or two.

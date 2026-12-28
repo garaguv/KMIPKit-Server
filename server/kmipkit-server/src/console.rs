@@ -77,6 +77,10 @@ const CODES: [&str; 12] = [
     "internal",
 ];
 
+/// The largest body of a sign-in, which anybody with the certificate can send: a
+/// few bytes of JSON can be many values in the memory.
+const LARGEST_SIGN_IN: usize = 8 * 1024;
+
 /// How often it is said that requests come from elsewhere: a page of somebody
 /// else decides how many there are.
 const EVERY: Duration = Duration::from_secs(60);
@@ -423,6 +427,10 @@ impl Console {
     }
 
     fn sign_in(&self, visit: &Visit<'_>, request: &HttpRequest) -> Told {
+        if request.body.len() > LARGEST_SIGN_IN {
+            let detail = "a user and its password are 8 KiB at most";
+            return Told::problem(413, "too_large", detail);
+        }
         let (user, password) = match credentials(&request.body) {
             Ok(both) => both,
             Err(refused) => return refused,

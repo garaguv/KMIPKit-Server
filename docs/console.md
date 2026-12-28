@@ -145,7 +145,8 @@ From an empty checkout:
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
 | A header that is missing or is there twice, what is not a path, or a sign-in without its user or its password | 400, `bad_request` |
 | A line over 8 KiB, more than 100 headers, or a length that can be read in two ways | 400, and the connection ends |
-| A body over `limits.max_request_bytes` | 413, and the connection ends |
+| A sign-in over 8 KiB, which is not looked at | 413, `too_large` |
+| A body over `limits.max_request_bytes` | 413, `too_large`, and the connection ends |
 
 An error is JSON as RFC 9457 writes it, with a `code`. To sign out with no session is not one: it is 204, as with it.
 

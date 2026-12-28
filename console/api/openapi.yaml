@@ -86,7 +86,7 @@ info:
     | 409 | `file_not_editable` | The change cannot be made without touching the rest of the file: make it by hand |
     | 409 | `not_restored` | The catalogue was not restored from a copy, or was accepted already |
     | 409 | `not_compared` | No comparison got to its end since the catalogue was restored |
-    | 413 | `too_large` | The body has more than `limits.max_request_bytes` |
+    | 413 | `too_large` | The body has more than `limits.max_request_bytes`, or more than 8 KiB in `signIn` |
     | 415 | `not_json` | The body is not `application/json` |
     | 422 | `configuration_invalid` | `errors` says where |
     | 422 | `adoption_refused` | `detail` says why: no such client, or a state that is missing or not to be given |
@@ -220,7 +220,8 @@ paths:
         The user is one of those the client of the certificate has in the configuration file. A wrong user
         and a wrong password are the same answer. The password is not in the log, in the audit
         trail nor in an error. A user with as many sessions as it may have loses the one that has been idle
-        for longest. Codes: `wrong_user_or_password`, `too_many_attempts`, `catalogue_unavailable`.
+        for longest. A body over 8 KiB is `too_large`, and is not looked at. Codes: `wrong_user_or_password`,
+        `too_many_attempts`, `catalogue_unavailable`.
       tags: [session]
       x-stage: 1
       x-permission: look
