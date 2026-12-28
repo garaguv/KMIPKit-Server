@@ -9,7 +9,7 @@ import {
   renderAlone,
   type Said,
   screen,
-  serve as serveOnly,
+  serveExamples as serve,
   session,
   userEvent,
   waitFor,
@@ -22,17 +22,6 @@ import { routes } from "./routes";
 import { screens } from "./screens";
 import { en } from "./texts.en";
 import { es } from "./texts.es";
-
-/** The bar and each screen ask what they need: a look that a test says nothing of has the example of the contract. */
-const serve: typeof serveOnly = (answers) =>
-  serveOnly(
-    new Proxy(answers, {
-      get(said, asked: string) {
-        const json = said[asked] === undefined ? exampleOf(asked) : undefined;
-        return json === undefined ? said[asked] : { json };
-      },
-    }),
-  );
 
 test("a look has its example, whatever the name in its path and its query", () => {
   expect(exampleOf("GET /api/v1/objects")).toEqual(example("listObjects"));

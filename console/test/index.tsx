@@ -14,7 +14,7 @@ export { default as userEvent } from "@testing-library/user-event";
 /** The headers that the page sends with each method, which the tests of the server send too. */
 export { default as headersOfTheContract } from "../api/headers.json";
 export { certificate } from "./certificate";
-export { example, exampleKmip, exampleOf, refusedKmip } from "./example";
+export { example, exampleKmip, exampleOf, refusedKmip, serveExamples } from "./example";
 export { drawHook, pass } from "./hook";
 export { oasis } from "./oasis";
 export { type Asked, type Said, serve } from "./serve";
