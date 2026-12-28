@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 ///
 /// let settings = Settings::from_json(
 ///     r#"{"library": "/usr/lib/softhsm/libsofthsm2.so", "token": "kmipkit",
-///         "pin_credential": "pin"}"#,
+///         "pin_credential": "pin", "oaep_hashes": ["SHA-1"]}"#,
 /// )?;
 /// assert_eq!(settings.sessions, 8);
 /// assert!(!settings.import);

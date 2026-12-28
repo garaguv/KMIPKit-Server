@@ -379,14 +379,24 @@ plugin:
     library: /usr/lib/the-vendor/libpkcs11.so
     token: kmipkit
     pin_credential: pin
+    # If the token has one hash for the data and for the mask of OAEP. SoftHSM: [SHA-1]
+    # oaep_hashes: [SHA-256]
 ```
 
-Then:
+Then the plugin, **the checker, and the server when the checker passes**. The checker makes
+keys in the token and destroys them: play it before the token is in use, and not after.
 
 ```bash
 sudo systemctl enable --now kmipkit-plugin-pkcs11
+sudo -u kmipkit-server kmipkit-server check-plugin /etc/kmipkit-server/server.yaml
 sudo systemctl enable --now kmipkit-server
 ```
+
+> [!WARNING]
+> **If its check 12 fails and says "OAEP ... is refused", write `oaep_hashes` before anybody
+> encrypts.** The token does not say which hashes it has, and the server encrypts with the
+> public key by itself: what the token does not undo is lost. [`crypt.md`](crypt.md) says how a
+> client then asks for it.
 
 **With `libraries_sha256`, an update of the library that nobody approved is not
 used.** It does not stop a plugin that lies
@@ -416,7 +426,12 @@ plugin:
     library: /usr/lib/softhsm/libsofthsm2.so
     token: kmipkit
     pin_file: /home/me/softhsm/pin
+    oaep_hashes: [SHA-1]
 ```
+
+**SoftHSM has *OAEP* with SHA-1 and no other hash**, so its settings say it. Without that line the
+server encrypts with any hash, SoftHSM does not decrypt it, and `check-plugin` fails at its check
+12.
 
 ## What happens when
 
