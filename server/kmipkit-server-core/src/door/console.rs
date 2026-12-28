@@ -52,6 +52,9 @@ const MOST_REQUESTS: usize = 1000;
 /// next try: each one that fails is an error in the log.
 const AGAIN: Duration = Duration::from_secs(5);
 
+/// How often it is said of a session that another certificate sent its cookie.
+const EVERY: Duration = Duration::from_secs(60);
+
 /// What a request of the console is answered.
 pub struct Answer {
     /// The status of HTTP.
@@ -359,7 +362,7 @@ impl Visit<'_> {
         );
         // Nobody would sign it out: the browser forgets its cookie now.
         if let Some(before) = before {
-            self.ends(before, "endSession", "signed_in_again");
+            self.ends(before, ("signIn", "endSession"), "signed_in_again");
         }
         let signed_in = self.console.sessions.begin(Session::of(self, user, &token));
         Ok((token, signed_in))
@@ -378,29 +381,57 @@ impl Visit<'_> {
     }
 
     /// Who signed in with this token on the certificate of this connection, if
-    /// the session is not over. It lasts longer for it only if `prolong`.
-    pub fn signed_in(&self, token: &str, prolong: bool) -> Option<SignedIn> {
-        let sessions = &self.console.sessions;
-        sessions.with(self, token, |session, now| {
+    /// the session is not over. It lasts longer for it only if `prolong`. `call`:
+    /// what is asked, for the audit trail.
+    pub fn signed_in(&self, token: &str, call: &str, prolong: bool) -> Option<SignedIn> {
+        self.with(token, call, |session, now| {
             if prolong {
                 session.used = now;
             }
-            sessions.left(session, now)
+            self.console.sessions.left(session, now)
         })
+    }
+
+    /// What `act` makes of the session of this token, if it is good here. One that
+    /// is good with another certificate alone is close to a proof that somebody
+    /// took it, and is said.
+    fn with<T>(
+        &self,
+        token: &str,
+        call: &str,
+        act: impl FnOnce(&mut Session, Instant) -> T,
+    ) -> Option<T> {
+        let owner = match self.console.sessions.with(self, token, act) {
+            Ok(made) => return Some(made),
+            Err(owner) => owner?,
+        };
+        log::warn!(
+            "{}: {:?}: its certificate, SHA-256 {}, sent the cookie of a session that another \
+             certificate made, that of the user {:?} of {:?}. It is of no use with this one. If \
+             nobody changed the certificate of a browser, that cookie was taken: sign out where it \
+             is open, and look at that machine. This is said once a minute",
+            self.peer,
+            self.client(),
+            hex(&sha256(self.certificate)),
+            owner.1,
+            owner.0,
+        );
+        self.refused(call, "session_of_another_certificate");
+        None
     }
 
     /// Ends the session of this token, if there is one. It waits for nothing: to
     /// end one only takes away, so its line of the audit trail is written after,
     /// when the catalogue takes it.
     pub fn sign_out(&self, token: &str) {
-        self.ends(token, "signOut", SUCCESS);
+        self.ends(token, ("signOut", "signOut"), SUCCESS);
     }
 
     /// Ends the session of this token, if it is good here, with this in the audit
     /// trail.
-    fn ends(&self, token: &str, call: &'static str, outcome: &'static str) {
+    fn ends(&self, token: &str, (asked, call): (&str, &'static str), outcome: &'static str) {
         let sessions = &self.console.sessions;
-        if sessions.with(self, token, |_, _| ()).is_none() {
+        if self.with(token, asked, |_, _| ()).is_none() {
             return;
         }
         let digest = sha256(token.as_bytes());
@@ -435,6 +466,8 @@ struct Session {
     user: User,
     began: Instant,
     used: Instant,
+    /// When it was last said that another certificate sent its token.
+    said: Option<Instant>,
 }
 
 impl Session {
@@ -447,6 +480,7 @@ impl Session {
             user: user.clone(),
             began: now,
             used: now,
+            said: None,
         }
     }
 
@@ -545,13 +579,15 @@ impl Sessions {
     }
 
     /// What `act` makes of the session of this token, if it is of the
-    /// certificate of the visit, of its client, and not over.
+    /// certificate of the visit, of its client, and not over. If it is of another
+    /// certificate and not over, the error has its client and its user: once each
+    /// [`EVERY`].
     fn with<T>(
         &self,
         visit: &Visit<'_>,
         token: &str,
         act: impl FnOnce(&mut Session, Instant) -> T,
-    ) -> Option<T> {
+    ) -> Result<T, Option<(String, String)>> {
         let digest = sha256(token.as_bytes());
         let now = Instant::now();
         let mut all = locked(&self.all);
@@ -562,11 +598,24 @@ impl Sessions {
                 found = Some(session);
             }
         }
-        let session = found?;
-        let is_good = session.certificate == visit.certificate
-            && session.client == visit.client()
-            && self.over(session, now, &visit.known.clients).is_none();
-        is_good.then(|| act(session, now))
+        let Some(session) = found else {
+            return Err(None);
+        };
+        if self.over(session, now, &visit.known.clients).is_some() {
+            return Err(None);
+        }
+        if session.certificate != visit.certificate {
+            let recent = |at: Instant| now.saturating_duration_since(at) < EVERY;
+            if session.said.is_some_and(recent) {
+                return Err(None);
+            }
+            session.said = Some(now);
+            return Err(Some((session.client.clone(), session.user.name.clone())));
+        }
+        if session.client != visit.client() {
+            return Err(None);
+        }
+        Ok(act(session, now))
     }
 
     /// Takes out those that `over` says why are over, and those that lost their

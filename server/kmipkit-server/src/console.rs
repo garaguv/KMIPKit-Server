@@ -389,7 +389,7 @@ impl Console {
             Ok(token) => token,
             Err(refused) => return ("", refused),
         };
-        let signed_in = token.and_then(|token| visit.signed_in(token, !watches));
+        let signed_in = token.and_then(|token| visit.signed_in(token, call_of(request), !watches));
         let Some(signed_in) = signed_in else {
             let call = if watches { "getSession" } else { "" };
             return (call, self.not_signed_in());

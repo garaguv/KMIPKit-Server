@@ -56,6 +56,10 @@ info:
     somebody else decides how many, and each line stays for ever. The metrics count all of them. It has no
     user, and its operation is `console: (unknown)` if what was asked is no call.
 
+    **A session that comes with another certificate than its own leaves one too**, `failed:
+    session_of_another_certificate`, once a minute at most for each session. The answer is the 401 `not_signed_in` of
+    anybody.
+
     The calls with `x-audit: false` leave none. They say how the server is, or what whoever asks may do. They
     name no other client, no object and no key, and they answer while the catalogue does not.
 

@@ -85,7 +85,8 @@ the page gets into the program. What the API gives is in decisions 0101 and 0103
     written ([decision 0062](0062-the-identity-of-the-clients.md), point 14), and the sessions it would end do not.
     Asking for the session has no line, or a page that is left open would fill a chain that only grows. **A request that came from elsewhere** (403, point 9) **has one, once a minute**: how many there
     are is decided by a page of somebody else, and each line stays for ever. The log says it as often, and the
-    metrics count all.
+    metrics count all. **So has a session that comes with a certificate that did not make it**, once a minute for each
+    session: it is close to a proof that somebody took the cookie.
 
 ## Consequences
 

@@ -1203,12 +1203,14 @@ fn a_session_is_of_the_certificate_that_made_it_until_it_is_signed_out() {
         assert_eq!(browser.session().code(), "not_signed_in");
         assert_eq!(browser.signs_out().status, 204);
     }
-    // The second pair is of the other certificate.
+    // The second pair is of the other certificate, and that the first came with
+    // others is said once.
     let both = ["admin ana signIn success", "admin ana signOut success"];
-    becomes(4, "lines", || lab.trail.lines().len() as u64);
+    let other = "looks - getSession failed: session_of_another_certificate";
+    becomes(5, "lines", || lab.trail.lines().len() as u64);
     let mut lines = lab.trail.lines();
     lines.sort_unstable();
-    assert_eq!(lines, [both[0], both[0], both[1], both[1]]);
+    assert_eq!(lines, [both[0], both[0], both[1], both[1], other]);
 }
 
 #[test]
@@ -1327,6 +1329,48 @@ fn whoever_signs_in_again_has_one_session() {
     assert_eq!(looks.signs_in("ana", PASSWORD).status, 200);
     assert_eq!(browser.session().status, 200);
     assert_eq!(lab.door.console().unwrap().1, 2);
+}
+
+#[test]
+fn a_session_that_comes_with_another_certificate_is_said_and_not_each_time() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let mut thief = lab.browser(&lab.looks);
+    let line = "looks - getSession failed: session_of_another_certificate";
+    let lines = || {
+        lab.trail
+            .lines()
+            .into_iter()
+            .filter(|one| one == line)
+            .count()
+    };
+    // One that nobody gave, and one that is over, are of nobody.
+    let mut over = lab.signed_in(&lab.admin);
+    let cookie = over.cookie.clone();
+    assert_eq!(over.signs_out().status, 204);
+    for cookie in [Some(format!("{COOKIE}={}", "0".repeat(64))), cookie] {
+        thief.cookie = cookie;
+        assert_eq!(thief.session().code(), "not_signed_in");
+    }
+    assert_eq!(lines(), 0);
+    thief.cookie = browser.cookie.clone();
+    for _ in 0..3 {
+        assert_eq!(thief.session().code(), "not_signed_in");
+        assert_eq!(thief.signs_out().status, 204);
+    }
+    assert_eq!(lines(), 1);
+    // The log has whose it was, and the certificate it came with.
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let fingerprint = lab.looks.fingerprint().to_lowercase();
+    let sent = format!("\"looks\": its certificate, SHA-256 {fingerprint}, sent the cookie");
+    assert!(log.contains(&sent), "{sent}");
+    assert!(log.contains("that of the user \"ana\" of \"admin\""));
+    // Another session is another theft.
+    thief.cookie = lab.signed_in(&lab.admin).cookie.clone();
+    assert_eq!(thief.session().code(), "not_signed_in");
+    assert_eq!(lines(), 2);
+    // Whose it is notices nothing.
+    assert_eq!(browser.session().status, 200);
 }
 
 #[test]

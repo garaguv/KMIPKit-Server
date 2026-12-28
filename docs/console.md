@@ -118,6 +118,9 @@ From an empty checkout:
   (`session_idle_seconds`, `session_longest_seconds`). What the page asks by itself does not keep it open.
 - It ends when the user signs out, or signs in again in the same browser; when the file is [read again](configuration.md#reading-the-file-again) and the user, its
   password, the console or the certificate is not there; and when the server stops.
+- **It is good on the certificate that made it, and on no other.** One that comes with another is answered as if nobody had
+  signed in, and the log and the [audit trail](audit.md) say it: unless somebody changed the certificate of a browser, that cookie was
+  taken from the machine it was in.
 - One user has 4 at once, and all of them 64. One more ends the one that was used the longest ago.
 - **With [several nodes](nodes.md) it is of one of them.** Open the console of each by its own address: behind a balancer
   the other nodes would ask for the password again.

@@ -116,7 +116,11 @@ Each line is a JSON object:
   - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
     `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or
     `server_stopped`;
-  - any of them, or `console: getSession` or `console: (unknown)`, with `failed: not_from_the_console` and no user: a
+  - any of them, or `console: getSession` or `console: (unknown)`, with `failed: session_of_another_certificate` and no
+    user: **the cookie of a session came with a certificate that did not make it**. `client` is that of the certificate it
+    came with, and the log has whose session it is. If nobody changed the certificate of a browser, somebody took that
+    cookie. There is one a minute at most for each session;
+  - the same calls with `failed: not_from_the_console` and no user: a
     page of another site asked in the name of the client. There is one a minute at most, however many there were.
 - **Each line is sent once or more.** The catalogue keeps up to where they were
   sent; if the server falls before it writes that down, it sends them again.
