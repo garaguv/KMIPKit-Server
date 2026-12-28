@@ -1,12 +1,10 @@
-import { join } from "node:path";
-
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 import { mock } from "./scripts/mock.ts";
 
 export default defineConfig({
-  plugins: [react(), mock(join(import.meta.dirname, "api", "examples"))],
+  plugins: [react(), mock()],
   build: {
     // The first of each that has light-dark(), <dialog> and :focus-visible: nothing is rewritten for older ones.
     target: ["chrome125", "edge125", "firefox128", "safari18"],

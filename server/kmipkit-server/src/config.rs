@@ -30,6 +30,8 @@ use crate::program::Program;
 
 /// What the file says.
 pub struct Config {
+    /// The file itself, for who shows it.
+    pub said: Said,
     /// Where the server listens, as whom, and its limits.
     pub door: Settings,
     /// The certificates that are clients.
@@ -50,6 +52,15 @@ pub struct Config {
     pub metrics: Option<SocketAddr>,
     /// How much the server logs.
     pub log_level: log::LevelFilter,
+}
+
+/// The text of a file, and the folder its paths are taken from.
+#[derive(Default)]
+pub struct Said {
+    /// As it was read; of a lab, as JSON, with what the lab makes in it. It may
+    /// have the hash of a password, and what the settings of a plugin have.
+    pub text: kmipkit::Secret<String>,
+    pub folder: PathBuf,
 }
 
 /// What is written of the clients
@@ -86,39 +97,49 @@ pub struct Plugin {
 /// Reads the file, of a program with these plugins. An error says the file,
 /// the key and what is wrong.
 pub fn load(path: &Path, plugins: &[BuiltIn]) -> Result<Config, String> {
-    let config = load_with(path, |file, folder| read(file, folder, plugins, false))?;
-    let mode = std::fs::metadata(path).map_or(0, |file| file.permissions().mode());
-    if mode & 0o022 != 0 {
-        eprintln!(
-            "{}: others than its owner can change it, and so give themselves any permission: \
-             chmod 600",
-            path.display()
-        );
-    }
-    if mode & 0o004 != 0 {
-        eprintln!(
-            "{}: any user of this machine can read it, and the settings of a plugin may have a \
-             secret, and the hash of a password lets its reader try to guess it: chmod 600, \
-             unless yours has neither",
-            path.display()
-        );
-    }
-    if config.clients.denies_what_can_be_rewritten() {
-        eprintln!(
-            "{}: a certificate is denied by its fingerprint, and a client is enrolled by its \
-             subject. If it is a certificate of that client this may not stop a thief, who can \
-             give it another fingerprint: deny it by its serial number",
-            path.display()
-        );
+    let config = load_with(path, |text, folder| {
+        let mut config = read(parse(text)?, folder, plugins, false)?;
+        config.said.text = text.into();
+        Ok(config)
+    })?;
+    for warning in warnings(Some(path), &config) {
+        eprintln!("{}: {warning}", path.display());
     }
     Ok(config)
 }
 
+/// What is said of a file that is valid, and no more: who may open it, and what
+/// may not do what it seems to. With no `path` it is not in a file.
+pub fn warnings(path: Option<&Path>, config: &Config) -> Vec<&'static str> {
+    let mode = path.and_then(|path| std::fs::metadata(path).ok());
+    let mode = mode.map_or(0, |file| file.permissions().mode());
+    let all = [
+        (mode & 0o022 != 0, OTHERS_CHANGE_IT),
+        (mode & 0o004 != 0, OTHERS_READ_IT),
+        (
+            config.clients.denies_what_can_be_rewritten(),
+            CAN_BE_REWRITTEN,
+        ),
+    ];
+    let said = all.into_iter().filter(|(is_so, _)| *is_so);
+    said.map(|(_, warning)| warning).collect()
+}
+
+const OTHERS_CHANGE_IT: &str = "others than its owner can change it, and so give themselves any \
+                                permission: chmod 600";
+const OTHERS_READ_IT: &str = "any user of this machine can read it, and the settings of a plugin \
+                              may have a secret, and the hash of a password lets its reader try \
+                              to guess it: chmod 600, unless yours has neither";
+pub const CAN_BE_REWRITTEN: &str = "a certificate is denied by its fingerprint, and a client is \
+                                    enrolled by its subject. If it is a certificate of that \
+                                    client this may not stop a thief, who can give it another \
+                                    fingerprint: deny it by its serial number";
+
 /// Reads the block `plugin` of a file, and nothing else of it. It may be of
 /// a lab: the plugin may have a `program`.
 pub fn load_plugin(path: &Path, plugins: &[BuiltIn]) -> Result<Plugin, String> {
-    load_with(path, |file, folder| {
-        let mut file = Section::of(String::new(), file)?;
+    load_with(path, |text, folder| {
+        let mut file = Section::of(String::new(), parse(text)?)?;
         plugin(&mut file, folder, plugins, true)
     })
 }
@@ -126,8 +147,8 @@ pub fn load_plugin(path: &Path, plugins: &[BuiltIn]) -> Result<Plugin, String> {
 /// Reads the blocks `catalogue` and `audit` of a file, and nothing else of
 /// it: who checks the audit trail needs no other secret of the server.
 pub fn load_catalogue(path: &Path) -> Result<PostgresConfig, String> {
-    load_with(path, |file, folder| {
-        let mut file = Section::of(String::new(), file)?;
+    load_with(path, |text, folder| {
+        let mut file = Section::of(String::new(), parse(text)?)?;
         let mut catalogue = catalogue(&mut file, folder)?;
         catalogue.audit_key = audit(&mut file, folder)?.key;
         Ok(catalogue)
@@ -136,18 +157,22 @@ pub fn load_catalogue(path: &Path) -> Result<PostgresConfig, String> {
 
 /// Reads the file of a lab: that of a server, without what the lab makes.
 pub fn load_lab(path: &Path, lab: &Lab, plugins: &[BuiltIn]) -> Result<Config, String> {
-    load_with(path, |file, folder| {
-        read(with_lab(file, lab, plugins)?, folder, plugins, true)
+    load_with(path, |text, folder| {
+        let file = with_lab(parse(text)?, lab, plugins)?;
+        let made = json(file.clone()).to_string();
+        let mut config = read(file, folder, plugins, true)?;
+        config.said.text = made.into();
+        Ok(config)
     })
 }
 
-fn load_with<T>(path: &Path, read: impl Fn(Node, &Path) -> Result<T, String>) -> Result<T, String> {
+fn load_with<T>(path: &Path, read: impl Fn(&str, &Path) -> Result<T, String>) -> Result<T, String> {
     let loaded = || {
         // From the root, for the plugins that take no other path.
         let whole = std::path::absolute(path).map_err(|error| error.to_string())?;
         let folder = whole.parent().unwrap_or(Path::new("/"));
         let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-        read(parse(&text)?, folder)
+        read(&kmipkit::Secret::new(text), folder)
     };
     loaded().map_err(|error| format!("{}: {error}", path.display()))
 }
@@ -440,7 +465,9 @@ fn metrics(file: &mut Section) -> Result<Option<SocketAddr>, String> {
     Ok(Some(address))
 }
 
-fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Config, String> {
+/// Reads a whole configuration. An error begins with the setting that is wrong,
+/// if it is of one.
+pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Config, String> {
     let mut file = Section::of(String::new(), file)?;
 
     let mut listen = file.section("listen")?.ok_or("listen: is missing")?;
@@ -754,6 +781,10 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
     };
     file.end()?;
     Ok(Config {
+        said: Said {
+            folder: folder.to_owned(),
+            ..Said::default()
+        },
         door,
         clients,
         permissions,
@@ -888,7 +919,8 @@ fn secret(path: &Path) -> Result<kmipkit::Secret<String>, String> {
 }
 
 /// A value of the file.
-enum Node {
+#[derive(Clone, PartialEq)]
+pub enum Node {
     /// A text, and whether it was written without quotes.
     Text(String, bool),
     List(Vec<Node>),
@@ -899,7 +931,7 @@ enum Node {
 /// A text written without quotes is a whole number if it reads as one,
 /// `true` or `false` if it is one of the two, and a text otherwise; a text
 /// in quotes is a text.
-fn json(node: Node) -> serde_json::Value {
+pub fn json(node: Node) -> serde_json::Value {
     use serde_json::Value;
     match node {
         Node::Text(text, true) => match (text.parse::<i64>(), text.as_str()) {
@@ -919,9 +951,12 @@ fn json(node: Node) -> serde_json::Value {
     }
 }
 
+/// How deep a value may be nested.
+pub const DEEPEST: usize = 8;
+
 /// The file as a tree. Plain YAML and nothing else: one document, no
 /// anchors, aliases or tags, no key written twice.
-fn parse(text: &str) -> Result<Node, String> {
+pub fn parse(text: &str) -> Result<Node, String> {
     let mut events = Parser::new_from_str(text).map(|event| match event {
         Ok((event, span)) => Ok((event, span.start.line())),
         Err(error) => Err(format!("line {}: {}", error.marker().line(), error.info())),
@@ -947,7 +982,7 @@ fn node<'a>(
     depth: usize,
 ) -> Result<Node, String> {
     let plain = |what: &str| format!("line {line}: {what}");
-    if depth > 8 {
+    if depth > DEEPEST {
         return Err(plain("nested too deep"));
     }
     match event {
@@ -982,6 +1017,14 @@ fn node<'a>(
     }
 }
 
+// Every setting the reader looked for, for the test that it is described.
+#[cfg(test)]
+thread_local! {
+    pub static ASKED: std::cell::RefCell<std::collections::BTreeSet<String>> = const {
+        std::cell::RefCell::new(std::collections::BTreeSet::new())
+    };
+}
+
 /// A map of the file, whose keys are taken one by one: what is left at the
 /// end is not known.
 struct Section {
@@ -1010,11 +1053,15 @@ impl Section {
     }
 
     fn take(&mut self, key: &str) -> Option<Node> {
+        #[cfg(test)]
+        ASKED.with_borrow_mut(|asked| asked.insert(self.name(key)));
         let at = self.fields.iter().position(|(written, _)| written == key)?;
         Some(self.fields.remove(at).1)
     }
 
     fn has(&self, key: &str) -> bool {
+        #[cfg(test)]
+        ASKED.with_borrow_mut(|asked| asked.insert(self.name(key)));
         self.fields.iter().any(|(written, _)| written == key)
     }
 

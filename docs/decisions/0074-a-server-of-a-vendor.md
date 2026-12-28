@@ -1,6 +1,6 @@
 # 0074. A server of a vendor
 
-**Status:** Accepted · 2026-12-26
+**Status:** Accepted · 2026-12-26. Point 2 goes on in point 10, of 2026-12-28.
 
 ## Context
 
@@ -46,6 +46,14 @@ executable `kmipkit-server`, which knew its two plugins by name.
 9. **The licence of the program is said, and not enforced.** There is no field for a
    commercial licence: `source: None` is for who has one, and what it lets out of
    the notices is for its text to say.
+10. **A fourth name is public, the module `settings`, and `BuiltIn` has two fields
+    more** (2026-12-28). The web console draws each setting from what the server says
+    of it ([decision 0101](0101-the-api-of-the-console.md), points 9 and 10), and what a
+    setting of a plugin is only the plugin knows. `about` is a line with what the plugin
+    does. `settings` is a function that describes its settings, made with those of the
+    module. **The program of a vendor does not build until it has both, and
+    `settings: None` is enough**: the console says then that there are settings, and
+    never what they are, because one may be a secret.
 
 ## Consequences
 

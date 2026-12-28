@@ -81,6 +81,22 @@ test("a size is said in the unit that says it best", () => {
   expect(plain(es.size(2_500_000))).toBe("2,5 MB");
 });
 
+test("the value of a setting is said exactly, in the largest unit that does", () => {
+  const said = [900, 90, 86_400, 2_678_400].map((it) => en.exact(it, "duration"));
+  expect(said).toEqual(["15 minutes", "90 seconds", "1 day", "31 days"]);
+  expect([1, 65_536, 1_048_576, 1_000_000].map((it) => plain(en.exact(it, "size")))).toEqual([
+    "1 byte",
+    "64 KiB",
+    "1 MiB",
+    "1,000,000 bytes",
+  ]);
+  expect(en.exact(4096, "integer")).toBe("4,096");
+  expect([es.exact(900, "duration"), plain(es.exact(2048, "size"))]).toEqual([
+    "15 minutos",
+    "2 KiB",
+  ]);
+});
+
 test("an instant says its zone, and a number is that of the language", () => {
   expect(en.dateTime("2026-12-27T18:20:33Z")).toMatch(/2026.*(GMT|UTC|[A-Z]{3,4})/);
   expect(es.dateTime("2026-12-27T18:20:33Z")).toMatch(/dic.*2026/);

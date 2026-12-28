@@ -76,3 +76,27 @@ test("one that is not dangerous has the focus on Cancel, and does nothing with i
   expect(onClose).toHaveBeenCalledOnce();
   expect(onConfirm).not.toHaveBeenCalled();
 });
+
+test("what a call answers may be given as it comes: it is waited for, and its failure is said", async () => {
+  let fail: (why: Error) => void = () => undefined;
+  const onClose = vi.fn();
+  const change = () => new Promise<{ objects: number }>((_, reject) => (fail = reject));
+  render(
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Compare?"
+      confirmLabel="Compare"
+      onConfirm={() => change()}
+    >
+      <p>It takes a while.</p>
+    </ConfirmDialog>,
+  );
+  const button = screen.getByRole("button", { name: "Compare" });
+  await userEvent.click(button);
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(onClose).not.toHaveBeenCalled();
+  fail(new Error("Another is under way."));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Another is under way.");
+  expect(onClose).not.toHaveBeenCalled();
+});

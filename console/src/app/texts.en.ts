@@ -45,6 +45,12 @@ export const en = {
     objects: "Objects",
     overview: "Overview",
   },
+  server: {
+    noAnswer: "No answer",
+    notServing: "Not serving",
+    serving: "Serving",
+    withProblems: "Serving, with problems",
+  },
   sessionEnds: {
     idle: (seconds: number) => `Your session ends in ${duration(seconds)} if you do nothing here.`,
     longest: (seconds: number) =>

@@ -1,0 +1,21 @@
+.list {
+  display: grid;
+  gap: var(--space-small);
+}
+
+.item {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-small);
+}
+
+/* The buttons, in the middle of the first line, which is as high as a control. */
+.item > :last-child {
+  min-block-size: var(--size-control);
+}
+
+/* As wide as a control by itself, and its buttons beside it. */
+.control {
+  flex: 0 1 var(--size-field);
+  min-inline-size: 0;
+}

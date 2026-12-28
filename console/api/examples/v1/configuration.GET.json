@@ -2,7 +2,7 @@
   "file": "/etc/kmipkit-server/server.yaml",
   "version": "r7-c0b1f4de52",
   "read_at": "2026-12-27T17:40:00Z",
-  "changed_since": true,
+  "changed_since": false,
   "not_read_again": {
     "path": "clients[1].name",
     "why": "is missing"
@@ -19,6 +19,7 @@
         "TLS_CHACHA20_POLY1305_SHA256",
         "TLS_AES_128_GCM_SHA256"
       ],
+      "proxy_protocol_from": [],
       "https": {
         "address": "0.0.0.0:8443",
         "path": "/kmip",

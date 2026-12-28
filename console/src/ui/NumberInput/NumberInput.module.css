@@ -1,0 +1,5 @@
+/* As wide as the largest number, and not as a text. */
+.number {
+  font-variant-numeric: tabular-nums;
+  max-inline-size: var(--size-column);
+}

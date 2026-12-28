@@ -9,3 +9,21 @@
   flex-wrap: wrap;
   gap: var(--space-small);
 }
+
+.findings {
+  display: grid;
+  gap: var(--space-tiny);
+}
+
+/* It takes to a control: a link of the page, that is not a path. */
+.place {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-small);
+  color: var(--color-accent);
+  cursor: pointer;
+  inline-size: fit-content;
+  padding: 0;
+  text-align: start;
+  text-decoration: underline;
+}

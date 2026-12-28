@@ -15,8 +15,25 @@
   max-inline-size: var(--size-field);
 }
 
-.under > .label {
+.strong {
   font-weight: var(--weight-strong);
+}
+
+.under.wide {
+  max-inline-size: var(--size-line);
+}
+
+/* Several controls: each has its own measure. */
+.group {
+  gap: var(--space-small);
+}
+
+/* The label, and at its right what can be done with the whole. */
+.head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
 }
 
 /* The control is written after its label, and put before it. */
@@ -37,6 +54,12 @@
 .hint {
   color: var(--color-text-muted);
   font-size: var(--text-small);
+  max-inline-size: var(--size-line);
+}
+
+.errors {
+  display: grid;
+  gap: var(--space-tiny);
 }
 
 .error {
@@ -47,7 +70,7 @@
   gap: var(--space-tiny);
 }
 
-/* The box of what is written in or chosen from: TextInput and Select. */
+/* The box of what is written in or chosen from. */
 .box {
   background: var(--color-surface);
   border: var(--line) solid var(--color-line-control);
@@ -64,4 +87,33 @@
 .box:disabled {
   background: var(--color-sunken);
   color: var(--color-text-muted);
+}
+
+/* A box and what goes with it, in the same line. */
+.line {
+  align-items: center;
+  display: flex;
+  gap: var(--space-small);
+}
+
+/* A choice beside a box, as wide as what it says. */
+.line > .narrow {
+  flex: none;
+  inline-size: auto;
+}
+
+/* A choice, and under it what it needs when it is made. */
+.whole {
+  display: grid;
+  gap: var(--space-medium);
+  min-inline-size: 0;
+}
+
+.inside {
+  border-inline-start: var(--line-strong) solid var(--color-line);
+  display: grid;
+  gap: var(--space-large);
+  margin-inline-start: var(--space-small);
+  min-inline-size: 0;
+  padding-inline-start: var(--space-large);
 }
