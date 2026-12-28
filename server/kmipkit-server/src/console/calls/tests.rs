@@ -18,12 +18,6 @@ const NOT_BUILT: &[&str] = &[
     "getConfiguration",
     "describeConfiguration",
     "validateConfiguration",
-    // clients
-    "listClients",
-    "getClient",
-    "listKmipUsers",
-    "listTickets",
-    "listDeniedCertificates",
     // objects
     "listObjects",
     "getObject",
@@ -112,9 +106,24 @@ fn the_table_is_what_the_contract_says() {
 #[test]
 fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
-    let asked: [(&str, &str, &str, Value); 2] = [
+    let asked: [(&str, &str, &str, Value); 7] = [
         ("getStatus", "GET", "/status", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
+        ("listClients", "GET", "/clients", Value::Null),
+        ("getClient", "GET", "/clients/admin", Value::Null),
+        (
+            "listKmipUsers",
+            "GET",
+            "/clients/admin/kmip-users",
+            Value::Null,
+        ),
+        ("listTickets", "GET", "/clients/admin/tickets", Value::Null),
+        (
+            "listDeniedCertificates",
+            "GET",
+            "/denied-certificates",
+            Value::Null,
+        ),
     ];
     let mut seen = BTreeSet::new();
     for (id, method, path, body) in asked {

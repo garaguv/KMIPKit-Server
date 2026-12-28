@@ -38,6 +38,8 @@ use crate::console::frame::{self, Call, Line, May};
 use crate::reload::Reload;
 
 // By their path, as this file is.
+#[path = "calls/clients.rs"]
+mod clients;
 #[path = "calls/server.rs"]
 mod server;
 #[cfg(test)]
@@ -82,6 +84,11 @@ pub static TABLE: &[Call<Server>] = &[
     call("listNodes", "GET", "/nodes", &[], LOOK, Line::First, true, server::list_nodes),
     // configuration
     // clients
+    call("listClients", "GET", "/clients", &[], LOOK, Line::First, true, clients::list_clients),
+    call("getClient", "GET", "/clients/{name}", &[], LOOK, Line::First, true, clients::get_client),
+    call("listKmipUsers", "GET", "/clients/{name}/kmip-users", &["cursor", "limit"], LOOK, Line::First, true, clients::list_kmip_users),
+    call("listTickets", "GET", "/clients/{name}/tickets", &["cursor", "limit"], LOOK, Line::First, true, clients::list_tickets),
+    call("listDeniedCertificates", "GET", "/denied-certificates", &[], LOOK, Line::First, true, clients::list_denied_certificates),
     // objects
     // audit
     // kmip

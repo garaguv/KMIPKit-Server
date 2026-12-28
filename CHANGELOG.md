@@ -995,6 +995,9 @@ released yet.
 - **The web console is told how the server is**, also with PostgreSQL down, and which nodes have the catalogue open. Each
   call but those that say how the server is has its line in the audit trail before it is answered. A new setting, `console.kmip`
   (false), lets the console ask for operations of KMIP: nothing asks for one yet.
+- **The web console is told who gets into the server**: the clients of the file, with the connections each has open in the
+  node that is asked; the users that KMIP made; the tickets of *Login* that are good now; and the certificates that are
+  denied. No password, no ticket and no hash of either is in an answer.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

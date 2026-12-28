@@ -541,9 +541,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Clients` and `WrittenPermissions` have it in private fields and give it as text
-        (`Clients::written`).
       responses:
         "200":
           description: All of them.
@@ -563,7 +560,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: A small thing. The door has the connections that are open (`Inside::open`) and gives them to nobody.
       responses:
         "200":
           description: The client.
@@ -586,9 +582,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. They are objects of the owner `(users) <client>`, which a search finds. The core
-        finds one by its name (`core/users.rs`), and has nothing that lists them.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -613,8 +606,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. The catalogue has them, and `Store` gives one by its hash. It needs a statement that lists them.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -636,7 +627,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: A small thing, the same as `listClients`.
       responses:
         "200":
           description: All of them.
