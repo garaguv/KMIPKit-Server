@@ -61,6 +61,20 @@ both are needed:
 
 A client with no `operations` can do nothing in KMIP: it is what one for the console alone should have.
 
+### Through a tunnel
+
+`127.0.0.1` and a tunnel is what the fewest can reach, and what this page would choose. But **the server sees everybody who comes
+through the tunnel as one machine**, the one where it runs:
+
+- **Any program of that machine can keep all of them out**, with no certificate. Of the 64 connections of the console, one machine may
+  have 32 that are still in their handshake. So 32 that say nothing, opened again each `limits.handshake_timeout_seconds`, leave no
+  place. The clients of KMIP do not notice. `kmipkit_console_connections_refused_total` grows with `reason="handshake_limit"`,
+  and the log says it.
+- **The wait after wrong passwords is of the user and of the tunnel**: who guesses the password of `ana` through it makes `ana` wait
+  too, wherever they are.
+
+If programs that you do not trust run on that machine, open the console at an address of a network of administration.
+
 ### The certificate in the browser
 
 A browser takes a certificate and its key in one file, PKCS#12:
@@ -145,8 +159,10 @@ From an empty checkout:
 | Any password after too many wrong ones: the [same wait](configuration.md#users-and-passwords) as in KMIP, and one count for both | 429, `too_many_attempts` |
 | To sign in with PostgreSQL down | 503, `catalogue_unavailable` |
 | What a page of another site asks, or a link in it: open the console by writing its address | 403, `not_from_the_console` |
+| A request to the API without `X-KMIPKit-Console: 1`; and a `POST` or a `DELETE` without the `Origin` of the console | 403, `not_from_the_console` |
+| A `POST` or a `DELETE` that does not say `Content-Type: application/json` | 415, `not_json` |
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
-| A header that is missing or is there twice, what is not a path, or a sign-in without its user or its password | 400, `bad_request` |
+| A request with no `Host`, or with two of a header that is looked at; what is not a path; or a sign-in without its user or its password | 400, `bad_request` |
 | A line over 8 KiB, more than 100 headers, or a length that can be read in two ways | 400, and the connection ends |
 | A sign-in over 8 KiB, which is not looked at | 413, `too_large` |
 | A body over `limits.max_request_bytes` | 413, `too_large`, and the connection ends |
@@ -155,6 +171,10 @@ An error is JSON as RFC 9457 writes it, with a `code`. To sign out with no sessi
 
 A request that came from elsewhere is said in the log and in the [audit trail](audit.md), once a minute at most for each
 client and call, and all are counted in the [metrics](metrics.md#the-web-console).
+
+**Each try to sign in leaves a line in the audit trail**, also one that has to wait, and there is no limit to how many a client
+makes, as with the requests of KMIP. The trail has neither the address nor the certificate of a sign-in, as it has not those of a
+request: the log has the address of each try that is wrong, and both of one that is right.
 
 ## With a program
 

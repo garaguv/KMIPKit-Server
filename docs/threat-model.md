@@ -133,9 +133,15 @@ browser of somebody who signed in.
 
 - **Who has the certificate, its key and the password is the operator.** So is a program on the machine where the
   browser runs, or an extension of the browser that may read the page.
-- **Taking the 64 connections**, by one who has a certificate with the console, or by several machines at once with
-  handshakes that do not end. The clients of KMIP do not notice.
-- **Making a user wait** by guessing with its name, from the same address. It takes a certificate with the console.
+- **Keeping the operators out of this door.** The clients of KMIP do not notice.
+  - With no certificate: one machine may have 32 of the 64 connections in their handshake, so two machines take all of them.
+    **One is enough for those who come from the same machine**: with the console at `127.0.0.1` and
+    [a tunnel](console.md#through-a-tunnel), any program of the machine of the server keeps everybody out.
+  - With a certificate that has the console: its client has 16 connections (`limits.max_connections_per_client`), for all its users.
+- **Making a user wait** by guessing with its name, from the same address: through a tunnel, that of everybody who uses it. It takes
+  a certificate with the console.
+- **Filling the audit trail**, with such a certificate: each try to sign in adds a line, also one that has to wait, and there is no
+  limit to how many it makes, as there is none to the requests of KMIP.
 - **Signing in by the file as it was**, for a minute at most: with PostgreSQL down a file that is read again is not taken,
   and once it is back the server tries it again each minute. The sessions it takes away have ended by then.
 - **Knowing that the door is there**, as with that of KMIP.

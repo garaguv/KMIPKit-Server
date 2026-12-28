@@ -52,9 +52,9 @@ info:
     **`signOut` is not refused**: it only takes away. It answers with the catalogue down too, and its line is
     written after, when it can be.
 
-    **A 403 `not_from_the_console` leaves one a minute at most** for each client and call, however many there are: a page of
-    somebody else decides how many, and each line stays for ever. The metrics count all of them. It has no
-    user, and its operation is `console: (unknown)` if what was asked is no call.
+    **A 403 `not_from_the_console` leaves one a minute at most** for each client and call, however many there
+    are: a page of somebody else decides how many, and each line stays for ever. The metrics count all of them.
+    It has no user, and its operation is `console: (unknown)` if what was asked is no call.
 
     **A session that comes with another certificate than its own leaves one too**, `failed:
     session_of_another_certificate`, once a minute at most for each session. The answer is the 401 `not_signed_in` of
@@ -224,8 +224,9 @@ paths:
         The user is one of those the client of the certificate has in the configuration file. A wrong user
         and a wrong password are the same answer. The password is not in the log, in the audit
         trail nor in an error. A user with as many sessions as it may have loses the one that has been idle
-        for longest. A body over 8 KiB is `too_large`, and is not looked at. Codes: `wrong_user_or_password`,
-        `too_many_attempts`, `catalogue_unavailable`.
+        for longest, and the session of the cookie that comes with a sign-in that is right ends. A body over
+        8 KiB is `too_large`, and is not looked at. Codes: `wrong_user_or_password`, `too_many_attempts`,
+        `catalogue_unavailable`.
       tags: [session]
       x-stage: 1
       x-permission: look

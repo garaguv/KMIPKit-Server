@@ -96,6 +96,9 @@ the page gets into the program. What the API gives is in decisions 0101 and 0103
   [metrics](../metrics.md) among them, cannot be opened there in that browser.
 - A cookie is of a name and not of a port: another program of the same name is sent it too. Without the
   certificate it is of no use.
-- `serde_json` may leave in the memory a copy of a password that has a quote or a backslash. The rest of
-  what a password goes through is erased.
+- The body of a sign-in and the password that is read of it are erased. **`serde_json` may leave a copy of the
+  password in the memory**, which it frees and does not erase:
+  - of one that has a quote, a backslash or another character that JSON writes with one;
+  - of one in a body that is not a user and a password as they should be: JSON that is cut or wrong after it, the
+    field written twice, or the password in another field. The page sends none of these.
 - Until `receive_http` is in a version of `kmipkit`, `Cargo.toml` takes one commit of it.

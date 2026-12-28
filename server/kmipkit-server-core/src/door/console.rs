@@ -357,8 +357,9 @@ impl Visit<'_> {
         };
         audit(SUCCESS)?;
         log::info!(
-            "{}: {client:?}: {name:?} signed in to the console",
-            self.peer
+            "{}: {client:?}: {name:?} signed in to the console, with the certificate SHA-256 {}",
+            self.peer,
+            hex(&sha256(self.certificate))
         );
         // Nobody would sign it out: the browser forgets its cookie now.
         if let Some(before) = before {
