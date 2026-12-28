@@ -76,9 +76,35 @@ is in it.
 
 ### In a lab
 
-`kmipkit-server lab` opens it at `https://127.0.0.1:9443/`, in a program that has it. It makes
-`clients/test-administrator.p12` to import, and says where the password of the user `operator` is, which is also that of the
-file ([`installation.md`](installation.md#what-lab-does)). Another port: `console` with its `address` in the lab file.
+A [lab](installation.md#from-the-sources) opens its console by itself, if the program has it, and makes what the browser needs.
+From an empty checkout:
+
+1. **Build the page and then the program**, as [above](#to-build-it-in).
+2. **Start the lab** with a lab file that says where PostgreSQL is:
+
+   ```bash
+   target/release/kmipkit-server lab lab.yaml lab
+   ```
+
+   It says where the files are, and then `the console is at https://127.0.0.1:9443/`. For another port, write `console` with its
+   `address` in the lab file.
+3. **Read the password**: it is the one line of `lab/clients/test-console-password`. The lab made it, and it is for the two things
+   that follow.
+4. **Import `lab/clients/test-administrator.p12` in the browser**, as a certificate of yours. It asks for that password. In Firefox it
+   is in *Settings*, *Privacy & Security*, *View Certificates*, *Your Certificates*, *Import*. Chrome and Edge use the certificates of the
+   system: in Windows, open the file and say *Current User*.
+5. **Import `lab/clients/test-ca.pem` as an authority**, trusted to identify websites. Without it the browser warns that it does not know who
+   signed the certificate of the server.
+6. **Open `https://127.0.0.1:9443/`.** The browser asks which certificate to show: *TEST administrator of a KMIPKit-Server lab*.
+   Imported after the browser had tried that address, it may need to be closed and opened again.
+7. **Sign in as `operator`**, with the password of step 3.
+
+`administrator`, the other user of that client, gets in too, with the password that everybody knows
+([`installation.md`](installation.md#what-lab-does)).
+
+> [!WARNING]
+> **Take both out of the browser when you have finished.** Whoever can read the folder of the lab has that certificate and its key. The key of
+> its authority is written nowhere, so nobody can sign another with it.
 
 ## The session
 
