@@ -978,3 +978,8 @@ released yet.
     and no digest, and looks at all of the above. **A plugin that does not say
     which ways of *OAEP* it lacks fails check 12.** The identifiers of its keys begin with
     `c4ec4ec4-`.
+- **A key with no label that an *Import* replaces is destroyed, and not only said to be**
+  (schema change 14). It could be adopted from a backend that has keys with no name. If the
+  first try to destroy it failed, the journal looked for it by its label, found nothing, and
+  wrote that it was destroyed, with the key still in the backend. Now the row has its
+  reference.

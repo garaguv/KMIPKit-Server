@@ -1274,3 +1274,43 @@ fn the_keys_of_the_other_server_are_adopted_as_it_knows_them() {
     let (done, lines) = ask(None, true);
     assert_eq!((done.unwrap().adopted, lines), (0, vec![]));
 }
+
+/// A key that the other server had with no name is adopted with no label. What an
+/// *Import* puts in its place destroys it. If that fails at first, nothing finds
+/// it by a label, and it is not said to be destroyed while it is there.
+#[test]
+fn a_key_with_no_label_that_is_replaced_is_destroyed_and_not_only_said() {
+    let v = Version::V2_1;
+    let other = Other::new();
+    let near = near(&other);
+    let there = other.lab.create().unwrap();
+    let asked = kmipkit_server_core::core::adopt::Adoption {
+        owner: "lab".to_owned(),
+        state: None,
+        chosen: Vec::new(),
+        apply: true,
+    };
+    let done = near.core.adopt(&asked, &|| false, &mut |_| {}).unwrap();
+    assert_eq!(done.adopted, 1);
+    let objects = near.objects();
+    let id = &objects[0].0;
+    assert_eq!(near.stored(id).label, None);
+
+    other.next(Operation::Destroy, Fault::RequestLost);
+    let new = makings::importing(id, &makings::aes(1), key_attributes(), Some(true));
+    near.import(v, &new).unwrap();
+    assert_eq!(
+        other.lab.state(&there),
+        State::PreActive,
+        "the fault was asked"
+    );
+    // Until it is destroyed it is of the operation, and nobody else takes it.
+    let done = near.core.adopt(&asked, &|| false, &mut |_| {}).unwrap();
+    assert_eq!((done.adopted, done.left_out), (0, 0));
+    near.pass();
+    assert_eq!(other.lab.state(&there), State::Destroyed);
+    // What the row had of the key is forgotten.
+    let kept = near.texts("SELECT object_id FROM journal WHERE key_ref IS NOT NULL");
+    assert!(kept.is_empty(), "{kept:?}");
+    near.settled();
+}

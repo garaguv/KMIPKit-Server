@@ -37,7 +37,7 @@ use kmipkit::protocol::attributes::Attribute as Given;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{RevocationReasonCode, State};
 use kmipkit_plugin::{
-    Backend, BackendError, Call as Declared, Client, Context, Created, Destroyed, ErrorKind, Found,
+    Backend, BackendError, Call as Declared, Client, Context, Created, Destroyed, ErrorKind,
     KeyRef, StateChange, Storage,
 };
 use openssl::asn1::Asn1Time;
@@ -433,6 +433,11 @@ impl Core {
         };
         let kind = JournalKind::Replace;
         let row = tx.journal_open(TENANT, id, Some(&label), kind, self.owned())?;
+        // One with no label is found by nothing else. A reference that is the key
+        // itself is not kept: it is gone when nobody has it.
+        if self.gate.capabilities().storage == Storage::Resident {
+            tx.journal_key(TENANT, row, &key)?;
+        }
         Ok(Some((row, label, key)))
     }
 
@@ -926,7 +931,8 @@ impl Core {
             let note = "the backend keeps nothing outside the catalogue: nothing to undo";
             return self.end(entry, JournalEnd::Failed, note);
         }
-        if !(capabilities.labels && capabilities.declares(Declared::FindKey)) {
+        let finds = capabilities.labels && capabilities.declares(Declared::FindKey);
+        if entry.key.is_none() && !finds {
             log::error!(
                 "a key of the object {}, which was not created or was replaced, may be left in \
                  the backend: it has no labels, and nothing can find it",
@@ -939,15 +945,20 @@ impl Core {
 
         let (request, deadline) = (own_request(), self.deadline());
         let context = own_context(request, deadline);
-        let found = self
-            .gate
-            .call_always(deadline, |backend| backend.find_key(&context, label));
-        let found = match found {
+        let found = match &entry.key {
+            Some(key) => Ok(vec![key.clone()]),
+            None => self
+                .gate
+                .call_always(deadline, |backend| backend.find_key(&context, label))
+                .map(|found| found.into_iter().map(|found| found.key).collect()),
+        };
+        let found: Vec<KeyRef> = match found {
             Ok(found) => found,
             Err(error) => return self.failed_for_now(entry, &error),
         };
         if found.is_empty() && replaced {
-            // It was there when its row was opened.
+            // A row from before the schema change 14, which has no reference. The
+            // key was there when it was opened.
             return self.end(entry, JournalEnd::Done, REPLACED_GONE);
         }
         if found.is_empty() {
@@ -998,7 +1009,7 @@ impl Core {
     fn undo(
         &self,
         entry: &mut JournalEntry,
-        found: &[Found],
+        found: &[KeyRef],
         context: &Context<'_>,
     ) -> Result<Result<(), BackendError>, StoreError> {
         entry.due_at = self.transact(|tx| {
@@ -1014,7 +1025,7 @@ impl Core {
         let keeps = self.keeps_state();
         for key in found {
             let gone = self.gate.call_always(context.deadline, |backend| {
-                discard(backend, keeps, context, label, &key.key)
+                discard(backend, keeps, context, label, key)
             });
             if let Err(error) = gone {
                 return Ok(Err(error));

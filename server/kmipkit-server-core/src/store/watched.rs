@@ -371,6 +371,15 @@ impl Transaction for WatchedTransaction<'_> {
         self.inner.journal_close(tenant, entry, end, error)
     }
 
+    fn journal_key(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        key: &KeyRef,
+    ) -> Result<(), StoreError> {
+        self.inner.journal_key(tenant, entry, key)
+    }
+
     fn journal_retry(
         &mut self,
         tenant: &str,

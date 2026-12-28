@@ -143,9 +143,12 @@ pub(crate) const JOURNAL_OPEN: &str = "\
     VALUES ($1, $2, $3, clock_timestamp() + $4::bigint * interval '1 millisecond', $5) \
     RETURNING seq";
 
+pub(crate) const JOURNAL_KEY: &str = "\
+    UPDATE journal SET key_ref = $3 WHERE tenant = $1 AND seq = $2 AND phase = 'open'";
+
 pub(crate) const JOURNAL_CLOSE: &str = "\
     UPDATE journal SET phase = $3, last_error = COALESCE($4, last_error), \
-        closed_at = clock_timestamp() \
+        closed_at = clock_timestamp(), key_ref = NULL \
     WHERE tenant = $1 AND seq = $2 AND phase = 'open'";
 
 pub(crate) const JOURNAL_RETRY: &str = "\
@@ -167,7 +170,7 @@ macro_rules! journal_entry {
             "SELECT seq, tenant, object_id, kind, attempts, last_error, \
                 (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, \
                 (EXTRACT(EPOCH FROM due_at - clock_timestamp()) * 1000)::bigint, \
-                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint \
+                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint, key_ref \
             FROM journal WHERE phase = 'open' AND ",
             $rest
         )
@@ -186,8 +189,11 @@ pub(crate) const LABELLED: &str = "\
         AND (key_label = $2 OR (object_id = $2 AND key_label IS NULL)) \
     LIMIT 1";
 
-pub(crate) const OBJECT_OF_KEY: &str =
-    "SELECT id FROM objects WHERE tenant = $1 AND key_ref = $2 LIMIT 1";
+pub(crate) const OBJECT_OF_KEY: &str = "\
+    SELECT id FROM objects WHERE tenant = $1 AND key_ref = $2 \
+    UNION ALL \
+    SELECT object_id FROM journal WHERE tenant = $1 AND phase = 'open' AND key_ref = $2 \
+    LIMIT 1";
 
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
     journal_entry!("due_at <= clock_timestamp() ORDER BY due_at, seq LIMIT $1::bigint");
@@ -459,11 +465,12 @@ pub(crate) const HOME_ACCEPTED_ALL_TENANTS: &str = concat!(
 );
 
 pub(crate) const JOURNAL_LEAVE_ALL_TENANTS: &str = "\
-    UPDATE journal SET phase = 'failed', last_error = $1, closed_at = clock_timestamp() \
+    UPDATE journal SET phase = 'failed', last_error = $1, closed_at = clock_timestamp(), \
+        key_ref = NULL \
     WHERE phase = 'open' \
     RETURNING seq, tenant, object_id, kind, attempts, last_error, \
         (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, 0::bigint, \
-        key_label, 0::bigint";
+        key_label, 0::bigint, NULL::bytea";
 
 /// Whether the foreign keys are there, which `pg_restore` makes the last.
 pub(crate) const WHOLE_ALL_TENANTS: &str = "\

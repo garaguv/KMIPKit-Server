@@ -384,6 +384,15 @@ pub trait Transaction {
         deadline: Duration,
     ) -> Result<JournalId, StoreError>;
 
+    /// Notes the key that an open operation is to destroy, by its reference:
+    /// one that no object has any more. It is forgotten when the row ends.
+    fn journal_key(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        key: &KeyRef,
+    ) -> Result<(), StoreError>;
+
     /// Ends an operation, with how it ended and, if it failed, why.
     ///
     /// [`StoreError::Conflict`] if it is not open any more: someone else
@@ -437,7 +446,8 @@ pub trait Transaction {
     /// ([`Object::label`]), or that an open operation is about with it.
     fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError>;
 
-    /// The object of the tenant whose key has this reference. A key has one
+    /// The object of the tenant whose key has this reference, or that an open
+    /// operation is about which is to destroy it. A key has one
     /// object: whoever adds one for a key that was there asks this first, in
     /// the same transaction.
     fn object_of_key(&mut self, tenant: &str, key: &KeyRef)
@@ -756,6 +766,8 @@ pub struct JournalEntry {
     /// The label to look for in the backend, when it is not the identifier
     /// of the object.
     pub label: Option<ObjectId>,
+    /// The reference of the key to destroy, if no object has it.
+    pub key: Option<KeyRef>,
     /// What has to be finished or undone.
     pub kind: JournalKind,
     /// How many attempts did not settle it.

@@ -77,8 +77,8 @@ write is one change of the catalogue, and each commit is one more.
 | *Register*, a key | `import` | 7 | `import_key` |
 | *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
 | *Import*, a key | `import` | 8 | `import_key` |
-| *Import*, a key that replaces another | `import`, `replace` | 13 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
-| *Import*, a public key that replaces a key | `replace` | 9 | `describe_key`, `set_state`, `destroy_key` |
+| *Import*, a key that replaces another | `import`, `replace` | 14 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Import*, a public key that replaces a key | `replace` | 10 | `describe_key`, `set_state`, `destroy_key` |
 | *Destroy* | `destroy` | 9 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
 | *Activate* | `state` | 9 | `set_state` |
@@ -163,9 +163,10 @@ for a moment, each with its label:
 - **Step 3 puts the new object in the place of the old one**, and opens a row of
   kind `replace` for the old key, in the same transaction. From there the new
   object is whole, and the client is answered success. The request destroys the
-  old key at once and ends that row; if it cannot, the task does: `find_key` by
-  its label, destroy, "done". While that row is open another operation that
-  changes the object waits.
+  old key at once and ends that row; if it cannot, the task does, "done". The row
+  has the reference of the old key until it ends: a key that was adopted may have
+  no label, and no object has it any more. While that row is open another
+  operation that changes the object waits, and the old key is not adopted.
 - An object the catalogue keeps whole, a certificate or a public key, has no step
   1 nor 2, and the same step 3.
 - With a backend that keeps its keys without labels, an old key the request could

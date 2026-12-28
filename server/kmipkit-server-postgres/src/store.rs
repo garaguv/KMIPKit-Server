@@ -630,6 +630,21 @@ impl Transaction for PgTransaction<'_> {
         })
     }
 
+    fn journal_key(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        key: &KeyRef,
+    ) -> Result<(), StoreError> {
+        self.step(|client| {
+            let noted = client.execute(sql::JOURNAL_KEY, &[&tenant, &entry.0, &key.0]);
+            if noted.map_err(error)? == 0 {
+                return Err(why_not(client, sql::JOURNAL_EXISTS, &[&tenant, &entry.0]));
+            }
+            Ok(())
+        })
+    }
+
     fn journal_retry(
         &mut self,
         tenant: &str,
@@ -1362,6 +1377,7 @@ fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
         due_in: ago(7)?,
         label: get::<Option<String>>(row, 8)?.map(ObjectId),
         due_at: get(row, 9)?,
+        key: get::<Option<Vec<u8>>>(row, 10)?.map(KeyRef),
     })
 }
 
