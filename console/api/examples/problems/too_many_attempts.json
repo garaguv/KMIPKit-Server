@@ -3,5 +3,5 @@
   "title": "Too Many Requests",
   "status": 429,
   "code": "too_many_attempts",
-  "detail": "too many wrong passwords: try again in 30 s"
+  "detail": "too many wrong passwords: none is looked at for a while"
 }
