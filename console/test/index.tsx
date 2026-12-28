@@ -12,7 +12,7 @@ import { ToastProvider } from "#ui";
 export { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 export { default as userEvent } from "@testing-library/user-event";
 export { certificate } from "./certificate";
-export { example, exampleKmip, refusedKmip } from "./example";
+export { example, exampleKmip, exampleOf, refusedKmip } from "./example";
 export { drawHook, pass } from "./hook";
 export { oasis } from "./oasis";
 export { type Asked, type Said, serve } from "./serve";
