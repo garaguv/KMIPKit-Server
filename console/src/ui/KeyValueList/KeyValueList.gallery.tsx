@@ -1,7 +1,33 @@
+import { useState } from "react";
+
+import { Button } from "../Button/Button";
 import type { GalleryEntry } from "../gallery";
+import { GoTo } from "../GoTo/GoTo";
 import { Identifier } from "../Identifier/Identifier";
+import { Stack } from "../Stack/Stack";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { KeyValueList } from "./KeyValueList";
+
+function Places() {
+  const [times, setTimes] = useState(0);
+  return (
+    <Stack>
+      <Button
+        label="Go to the second"
+        onPress={() => {
+          setTimes(times + 1);
+        }}
+      />
+      <KeyValueList
+        items={[
+          { label: "max_connections", path: "row.max_connections", value: "256" },
+          { label: "max_depth", path: "row.max_depth", value: "32" },
+        ]}
+      />
+      {times > 0 && <GoTo key={times} path="row.max_depth" />}
+    </Stack>
+  );
+}
 
 export const gallery: GalleryEntry = {
   component: "KeyValueList",
@@ -23,5 +49,6 @@ export const gallery: GalleryEntry = {
         />
       ),
     },
+    { title: "Each in a place that a search or an address goes to", show: () => <Places /> },
   ],
 };

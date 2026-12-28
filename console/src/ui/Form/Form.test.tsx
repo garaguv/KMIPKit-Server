@@ -60,6 +60,25 @@ test("why it failed is announced, and it is gone when it is sent again", async (
   });
 });
 
+test("a long one has its buttons first, and takes whoever sent it to why it failed", async () => {
+  render(
+    <Form long submitLabel="Save" onSubmit={() => Promise.reject(new Error("It has no port."))}>
+      <TextInput label="Name" value="ana" onChange={nothing} />
+    </Form>,
+  );
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  const why = await screen.findByRole("alert");
+  expect(why).toHaveTextContent("It has no port.");
+  expect(why.parentElement).toHaveFocus();
+  expect(why.compareDocumentPosition(screen.getByRole("textbox"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 test("the browser does not send it without what is required", async () => {
   const onSubmit = vi.fn();
   render(

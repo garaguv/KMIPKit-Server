@@ -18,7 +18,7 @@ export interface SwitchProps extends FieldOptions {
  */
 export function Switch({ checked, onChange, disabled = false, children, ...options }: SwitchProps) {
   const control = (
-    <Field {...options} beside>
+    <Field {...options} beside onlyHere={checked && children !== undefined}>
       {(control) => (
         <input
           {...control}

@@ -1,0 +1,174 @@
+import { type Schemas, useAuditChain, useAuditVerification, useVerifyAudit } from "#api";
+import { useFormats } from "#i18n";
+import {
+  Alert,
+  Button,
+  Code,
+  DataView,
+  ErrorState,
+  Identifier,
+  Inline,
+  KeyValueList,
+  Moment,
+  Progress,
+  Prose,
+  RefreshButton,
+  Section,
+  Stack,
+  Text,
+} from "#ui";
+
+import { useTexts } from "./texts";
+
+/** Whether the chain of the trail holds, and where it ends. */
+export function Chain() {
+  const t = useTexts();
+  const check = useAuditVerification();
+  const begin = useVerifyAudit();
+  const chain = useAuditChain();
+  return (
+    <Stack>
+      <Section
+        title={t.check.title}
+        description={t.check.description}
+        actions={
+          <Inline>
+            <RefreshButton answer={check} />
+            <Button
+              label={t.check.begin}
+              tone="accent"
+              busy={begin.isPending || check.underWay}
+              onPress={() => {
+                begin.mutate({});
+              }}
+            />
+          </Inline>
+        }
+      >
+        <Stack gap="medium">
+          {begin.error !== null && <ErrorState title={t.check.notBegun} error={begin.error} />}
+          <DataView
+            answer={check}
+            what={t.check.what}
+            empty={{
+              when: ({ state }) => state === "never" && !check.underWay,
+              title: t.check.never.title,
+              description: t.check.never.description,
+            }}
+          >
+            {(last) => (check.underWay ? <Checking last={last} /> : <Checked last={last} />)}
+          </DataView>
+          <Prose>{t.check.limits}</Prose>
+        </Stack>
+      </Section>
+      <Section
+        title={t.end.title}
+        description={t.end.description}
+        actions={<RefreshButton answer={chain} />}
+      >
+        <DataView
+          answer={chain}
+          what={t.end.what}
+          empty={{
+            when: ({ place }) => place === 0,
+            title: t.end.none.title,
+            description: t.end.none.description,
+          }}
+        >
+          {(end) => <End end={end} />}
+        </DataView>
+      </Section>
+    </Stack>
+  );
+}
+
+type Verification = Schemas["AuditVerification"];
+
+/** How far it was when it was last asked for. Only "Refresh" asks for it: each time is a line of the trail. */
+function Checking({ last }: { last: Verification }) {
+  const t = useTexts();
+  // If somebody else began it, what is known is of the one before.
+  const lines = last.state === "running" ? last.lines : 0;
+  return (
+    <Progress
+      label={t.check.goes}
+      value={lines === 0 ? undefined : lines}
+      max={last.place}
+      hint={lines === 0 ? t.check.wait : t.check.soFar(lines, last.place)}
+    />
+  );
+}
+
+function Checked({ last }: { last: Verification }) {
+  const t = useTexts();
+  const { number } = useFormats();
+  const { state, by, why, place, hash } = last;
+  return (
+    <Stack gap="medium">
+      {state === "fits" && (
+        <Alert tone="success" title={t.check.fits} announce>
+          <Text>{last.has_key ? t.withKey : t.withoutKey}</Text>
+        </Alert>
+      )}
+      {(state === "broken" || state === "unread") && (
+        <Alert
+          tone={state === "broken" ? "danger" : "warning"}
+          title={t.check[state].title}
+          announce
+        >
+          <Stack gap="small">
+            {why !== null && <Text fromServer>{why}</Text>}
+            <Text>{t.check[state].what}</Text>
+          </Stack>
+        </Alert>
+      )}
+      <KeyValueList
+        items={[
+          {
+            label: t.check.ended,
+            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
+          },
+          { label: t.check.by, value: by === null ? null : t.check.who(by.client, by.user) },
+          { label: t.check.lines, value: number(last.lines) },
+          { label: t.check.place, value: place === null ? null : number(place) },
+          { label: t.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
+        ]}
+      />
+    </Stack>
+  );
+}
+
+function End({ end }: { end: Schemas["AuditChain"] }) {
+  const t = useTexts();
+  const { exact, number } = useFormats();
+  const { failing, sent, stops_the_server: stops, refuse_after_seconds: refuses } = end;
+  return (
+    <Stack gap="medium">
+      {failing !== null && (
+        <Alert tone={stops ? "danger" : "warning"} title={stops ? t.end.stops : t.end.failing}>
+          <Text fromServer>{failing}</Text>
+        </Alert>
+      )}
+      <KeyValueList
+        items={[
+          { label: t.end.place, value: number(end.place) },
+          { label: t.hash, value: <Identifier>{end.hash}</Identifier> },
+          { label: t.end.waiting, value: t.end.lines(end.waiting) },
+          { label: t.end.key, value: end.has_key ? t.withKey : t.withoutKey },
+          { label: t.end.sent, value: sent === null ? null : <Code>{sent.to}</Code> },
+          ...(sent === null
+            ? []
+            : [
+                { label: t.end.upTo, value: t.end.sentUpTo(sent.up_to, end.place) },
+                {
+                  label: t.end.ifNotTaken,
+                  value:
+                    refuses === null ? t.end.goesOn : t.end.refuses(exact(refuses, "duration")),
+                },
+              ]),
+        ]}
+      />
+      <Text muted>{t.end.writeDown}</Text>
+    </Stack>
+  );
+}

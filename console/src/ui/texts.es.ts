@@ -87,6 +87,23 @@ export const es: typeof en = {
     inside: (parts) => `${number(parts)} dentro`,
     secret: "un secreto, que no se muestra",
   },
+  kmipFields: {
+    add: (tag) => `Añadir: ${tag}`,
+    addAttribute: "Añadir un atributo",
+    attribute: "Qué atributo",
+    choose: "Elegir uno",
+    form: "Dado como",
+    leftOut: "Sin poner",
+    no: "No",
+    number: "Su número en hexadecimal: 0x80000001.",
+    object: (types) =>
+      `Lo que va aquí depende del ObjectType, que tiene que ser uno de estos: ${types.join(", ")}.`,
+    pem: "De un fichero o de un texto en PEM",
+    pemFills: "Lo que tiene pasa a los campos de debajo, y ahí se puede cambiar.",
+    remove: (tag) => `Quitar: ${tag}`,
+    removed: "Lo que hay escrito dentro se pierde.",
+    yes: "Sí",
+  },
   language: "Idioma",
   lineChart: {
     value: "Valor",

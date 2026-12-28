@@ -66,6 +66,17 @@ test("it starts with nobody signed in, and signing out goes back there", () => {
   expect(server("GET", "/api/v1/session").status).toBe(401);
 });
 
+test("who may only look is refused what changes something, and KMIP", () => {
+  const server = mockServer(contract);
+  server("POST", "/api/v1/session", { user: "look", password: "x" });
+  expect(server("GET", "/api/v1/objects").status).toBe(200);
+  expect(server("POST", "/api/v1/comparison/run", {})).toMatchObject({
+    status: 403,
+    body: { code: "not_allowed" },
+  });
+  expect(server("GET", "/api/v1/kmip")).toMatchObject({ body: { code: "kmip_off" } });
+});
+
 test("three users do not get in, each for a reason", () => {
   const server = mockServer(contract);
   const signIn = (user: string) => server("POST", "/api/v1/session", { user });
@@ -73,6 +84,56 @@ test("three users do not get in, each for a reason", () => {
   expect(signIn("slow")).toMatchObject({ status: 429, retryAfter: 30 });
   expect(signIn("down")).toMatchObject({ status: 503, body: { code: "catalogue_unavailable" } });
   expect(server("GET", "/api/v1/session").status).toBe(401);
+});
+
+test("one user may only look", () => {
+  const server = mockServer(contract);
+  const body = { user: { name: "look" }, may: ["look"] };
+  expect(server("POST", "/api/v1/session", { user: "look" })).toMatchObject({ status: 200, body });
+  expect(server("GET", "/api/v1/session")).toMatchObject({ status: 200, body });
+});
+
+test("a configuration may have nothing wrong, and a change is done if it was asked for", () => {
+  const server = signedIn();
+  const validate = (search: string) =>
+    server("POST", "/api/v1/configuration/validate", {}, at(search)).body;
+  expect(validate("")).toMatchObject({ valid: false });
+  expect(validate("mock=validateConfiguration:none")).toEqual({
+    valid: true,
+    errors: [],
+    warnings: [],
+    not_checked: [],
+  });
+  const change = (apply: boolean) => server("POST", "/api/v1/configuration/change", { apply }).body;
+  expect(change(false)).toMatchObject({ applied: false });
+  expect(change(true)).toMatchObject({ applied: true });
+});
+
+test("the metrics move from one answer to the next, and the counters never go back", () => {
+  vi.useFakeTimers();
+  const server = signedIn();
+  const metrics = () => server("GET", "/api/v1/metrics").body as Schemas["Metrics"];
+  const valuesOf = ({ items }: Schemas["Metrics"], name: string) =>
+    items.flatMap((it) =>
+      it.name === name && it.type !== "histogram" ? it.samples.map(({ value }) => value) : [],
+    );
+  const before = metrics();
+  vi.advanceTimersByTime(15_000);
+  const after = metrics();
+  expect(Date.parse(after.at) - Date.parse(before.at)).toBe(15_000);
+  const name = "kmipkit_requests_total";
+  const [created = 0, , refused] = valuesOf(before, name);
+  const [createdAfter = 0, , refusedAfter] = valuesOf(after, name);
+  expect(createdAfter).toBeGreaterThan(created);
+  expect(refusedAfter).toBe(refused);
+  const open = "kmipkit_connections_open";
+  expect(valuesOf(after, open)).not.toEqual(valuesOf(before, open));
+  for (const it of after.items)
+    expect(
+      valuesOf(after, it.name).every(
+        (value, nth) => it.type !== "counter" || value >= (valuesOf(before, it.name)[nth] ?? 0),
+      ),
+    ).toBe(true);
 });
 
 test("the address of the screen says in what state it is seen", () => {

@@ -72,6 +72,24 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "What is open in the journal: nobody is known",
+      show: () => (
+        <EventList
+          label="What is half done"
+          items={[
+            {
+              key: "20417",
+              at: "2026-12-27T18:20:21Z",
+              title: "Creating a key",
+              about: id,
+              status: <StatusBadge tone="warning" label="Tried 2 times" />,
+              details: details("2026-12-27T18:20:21Z"),
+            },
+          ]}
+        />
+      ),
+    },
+    {
       title: "Those of one thing",
       show: () => (
         <EventList

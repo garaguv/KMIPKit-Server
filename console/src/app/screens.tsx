@@ -2,13 +2,23 @@ import type { ComponentType } from "react";
 
 import { AuditScreen } from "#features/audit";
 import { BackendScreen } from "#features/backend";
-import { ClientsScreen } from "#features/clients";
+import { ClientScreen, ClientsScreen } from "#features/clients";
 import { ComparisonScreen } from "#features/comparison";
 import { ConfigurationScreen } from "#features/configuration";
 import { JournalScreen } from "#features/journal";
+import {
+  CreateKeyScreen,
+  CreatePairScreen,
+  FindScreen,
+  KmipScreen,
+  OperationScreen,
+  OperationsScreen,
+  RegisterScreen,
+  UseScreen,
+} from "#features/kmip";
 import { MetricsScreen } from "#features/metrics";
 import { NodesScreen } from "#features/nodes";
-import { ObjectsScreen } from "#features/objects";
+import { ObjectScreen, ObjectsScreen } from "#features/objects";
 import { OverviewScreen } from "#features/overview";
 import type { NavItem } from "#ui";
 
@@ -25,8 +35,35 @@ export interface ScreenEntry extends Omit<NavItem, "label"> {
 /** Every screen, in the order of the navigation, which is made from this list. So are the routes. */
 export const screens: ScreenEntry[] = [
   { name: "overview", icon: "overview", to: "/", screen: OverviewScreen },
-  { name: "objects", icon: "objects", to: "/objects", screen: ObjectsScreen },
-  { name: "clients", icon: "clients", to: "/clients", screen: ClientsScreen },
+  {
+    name: "objects",
+    icon: "objects",
+    to: "/objects",
+    screen: ObjectsScreen,
+    inner: [{ path: "/objects/:id", screen: ObjectScreen }],
+  },
+  {
+    name: "kmip",
+    icon: "kmip",
+    to: "/kmip",
+    screen: KmipScreen,
+    inner: [
+      { path: "/kmip/create", screen: CreateKeyScreen },
+      { path: "/kmip/create-pair", screen: CreatePairScreen },
+      { path: "/kmip/register", screen: RegisterScreen },
+      { path: "/kmip/find", screen: FindScreen },
+      { path: "/kmip/use/:operation", screen: UseScreen },
+      { path: "/kmip/operations", screen: OperationsScreen },
+      { path: "/kmip/operations/:operation", screen: OperationScreen },
+    ],
+  },
+  {
+    name: "clients",
+    icon: "clients",
+    to: "/clients",
+    screen: ClientsScreen,
+    inner: [{ path: "/clients/:name", screen: ClientScreen }],
+  },
   { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
   { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
   { name: "comparison", icon: "comparison", to: "/comparison", screen: ComparisonScreen },

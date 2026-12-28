@@ -27,6 +27,26 @@ test("each line says when, what, to what, who and how it ended", () => {
   }
 });
 
+test("where nobody is known no room is kept for who, and one alone that is not known leaves its own", () => {
+  const { rerender } = render(
+    <EventList
+      label="What is half done"
+      items={items.map((item) => ({ ...item, who: undefined }))}
+    />,
+  );
+  const parts = () => screen.getByText("Query").parentElement?.childElementCount;
+  const without = parts();
+  expect(screen.queryByText("app")).toBeNull();
+  rerender(
+    <EventList
+      label="What is half done"
+      items={items.map((item) => (item.title === "Query" ? { ...item, who: null } : item))}
+    />,
+  );
+  expect(screen.getAllByText("app")).toHaveLength(1);
+  expect(parts()).toBe((without ?? 0) + 1);
+});
+
 test("a line is pressed whole and opens, and what it has is not drawn until then", async () => {
   const { container } = render(<EventList label="The audit trail" items={items} />);
   expect(screen.queryByRole("button")).toBeNull();

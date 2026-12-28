@@ -32,8 +32,9 @@ export function RadioGroup<Value extends string>({
   ...group
 }: RadioGroupProps<Value>) {
   const name = useId();
+  const inside = options.find((it) => it.value === value)?.children !== undefined;
   return (
-    <FieldGroup {...group} required={required} choice>
+    <FieldGroup {...group} required={required} choice onlyHere={inside}>
       {options.map(({ value: own, label, hint, children }) => (
         <div key={own} className={field.whole}>
           <Field label={label} hint={hint} beside>

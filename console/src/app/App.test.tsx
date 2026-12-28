@@ -4,11 +4,12 @@ import { createMemoryRouter } from "react-router";
 import {
   act,
   example,
+  exampleOf,
   expectAccessible,
   renderAlone,
   type Said,
   screen,
-  serve as serveOnly,
+  serveExamples as serve,
   session,
   userEvent,
   waitFor,
@@ -22,9 +23,14 @@ import { screens } from "./screens";
 import { en } from "./texts.en";
 import { es } from "./texts.es";
 
-/** The bar asks how the server is, in every screen. */
-const serve: typeof serveOnly = (answers) =>
-  serveOnly({ "GET /api/v1/status": { json: example("getStatus") }, ...answers });
+test("a look has its example, whatever the name in its path and its query", () => {
+  expect(exampleOf("GET /api/v1/objects")).toEqual(example("listObjects"));
+  expect(exampleOf("GET /api/v1/objects?state=Active&limit=50")).toEqual(example("listObjects"));
+  expect(exampleOf("GET /api/v1/objects/a%2Fb")).toEqual(example("getObject"));
+  expect(exampleOf("GET /api/v1/clients/a%20b/tickets?limit=50")).toEqual(example("listTickets"));
+  expect(exampleOf("GET /api/v1/clients/a/keys")).toBeUndefined();
+  expect(exampleOf("POST /api/v1/comparison/run")).toBeUndefined();
+});
 
 const signedOut: Said = { status: 401, code: "not_signed_in", product: { name: "Example KMS" } };
 
