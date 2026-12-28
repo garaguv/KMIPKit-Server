@@ -1,0 +1,47 @@
+import { classes } from "../classes";
+import { Icon, type IconName } from "../Icon/Icon";
+import styles from "./Button.module.css";
+
+export interface ButtonProps {
+  /** What it does, with a verb: "Refresh", "Sign out". */
+  label: string;
+  onPress?: (() => void) | undefined;
+  /** `accent` is the main action, one in each view; `danger` destroys or opens something. */
+  tone?: "neutral" | "accent" | "danger" | undefined;
+  size?: "small" | "medium" | undefined;
+  icon?: IconName | undefined;
+  /** What it does is being done: it keeps the focus and does nothing when it is pressed. */
+  busy?: boolean | undefined;
+  disabled?: boolean | undefined;
+  /** It sends the form it is in. Form has its own: this is for the components of ui/. */
+  submit?: boolean | undefined;
+}
+
+/** Does something here. What goes to another screen is a Link. */
+export function Button({
+  label,
+  onPress,
+  tone = "neutral",
+  size = "medium",
+  icon,
+  busy = false,
+  disabled = false,
+  submit = false,
+}: ButtonProps) {
+  const drawn = busy ? "busy" : icon;
+  return (
+    <button
+      type={submit ? "submit" : "button"}
+      className={classes(styles.button, styles[tone], styles[size])}
+      disabled={disabled}
+      aria-disabled={busy || undefined}
+      onClick={(event) => {
+        if (busy) event.preventDefault();
+        else onPress?.();
+      }}
+    >
+      {drawn !== undefined && <Icon name={drawn} turning={busy} />}
+      {label}
+    </button>
+  );
+}

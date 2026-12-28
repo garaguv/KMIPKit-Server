@@ -805,7 +805,7 @@ released yet.
     itself.
   - *Login* and *Logout*: a ticket in the place of the user name and the password, on the
     same certificate, for an hour at most (`limits.ticket_longest_seconds`). It ends with
-    its user, with its password and with the server.
+    its user and with its password. It is good in every node, and after a restart (decision 0083).
   - *Ping*, since KMIP 2.1.
   - *Set Defaults*: the algorithm, the length and the uses of the keys that a client asks for
     without saying them. **It is for every client, so it is off** unless
@@ -882,10 +882,13 @@ released yet.
   - A new setting, `change_uses`: with `false`, for a library with no
     `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
+- **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
+  sign-in, its navigation and the components its screens are made of, in English and in Spanish. **No server
+  gives it yet**, and its screens are empty: they come next.
 - **Every setting of the configuration file is described in the server**, for the web
   console to draw its forms from (decision 0101): the kind, the limits, the default, what
-  it needs and when a change takes effect. The console is not there yet, and nothing gives
-  it to anybody. Nothing changes for whoever runs a server.
+  it needs and when a change takes effect. Nothing gives it to anybody yet, so nothing changes
+  for whoever runs a server.
   - For [the program of a vendor](docs/vendor-program.md): `BuiltIn` has two fields more,
     `about` and `settings`, which describe the plugin and its settings. `settings` may be
     `None`: then the console says that they are set, and never what they are.

@@ -1,0 +1,24 @@
+/* The classes of the property `gap`, for the components that put things one beside another. */
+.none {
+  gap: 0;
+}
+
+.tiny {
+  gap: var(--space-tiny);
+}
+
+.small {
+  gap: var(--space-small);
+}
+
+.medium {
+  gap: var(--space-medium);
+}
+
+.large {
+  gap: var(--space-large);
+}
+
+.huge {
+  gap: var(--space-huge);
+}

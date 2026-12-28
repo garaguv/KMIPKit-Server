@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeyRef, Object, ObjectId,
-    Search, Store, StoreError, Stored, Transaction, Waiting,
+    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef,
+    Object, ObjectId, Search, Store, StoreError, Stored, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -264,6 +264,38 @@ impl Transaction for WatchedTransaction<'_> {
     // A use is no change of the object: nobody is told of it.
     fn count(&mut self, tenant: &str, uses: &[(ObjectId, &str, i64)]) -> Result<(), StoreError> {
         self.inner.count(tenant, uses)
+    }
+
+    fn keep_ticket(
+        &mut self,
+        tenant: &str,
+        ticket: &KeptTicket,
+        lasts: Duration,
+        longest: Duration,
+        most: u32,
+    ) -> Result<bool, StoreError> {
+        self.inner.keep_ticket(tenant, ticket, lasts, longest, most)
+    }
+
+    fn ticket(
+        &mut self,
+        tenant: &str,
+        value: &[u8; 32],
+    ) -> Result<Option<(KeptTicket, bool)>, StoreError> {
+        self.inner.ticket(tenant, value)
+    }
+
+    fn use_ticket(&mut self, tenant: &str, value: &[u8; 32]) -> Result<bool, StoreError> {
+        self.inner.use_ticket(tenant, value)
+    }
+
+    fn end_ticket(
+        &mut self,
+        tenant: &str,
+        value: &[u8; 32],
+        longest: Duration,
+    ) -> Result<bool, StoreError> {
+        self.inner.end_ticket(tenant, value, longest)
     }
 
     fn counted(

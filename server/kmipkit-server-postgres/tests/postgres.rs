@@ -69,6 +69,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
         "names",
         "objects",
         "schema_migrations",
+        "tickets",
     ];
     assert_eq!(tables(&mut client), expected);
     let applied = |client: &mut postgres::Client| -> Vec<(i64, String, String)> {
@@ -100,6 +101,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (8, "0008_home"),
             (9, "0009_counters"),
             (10, "0010_audit_door"),
+            (11, "0011_tickets"),
         ]
     );
 
@@ -208,7 +210,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  ALTER TABLE journal DROP COLUMN key_label; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
-                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; \
+                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; DROP TABLE tickets; \
                  DELETE FROM schema_migrations WHERE version > 1; \
                  INSERT INTO audit (tenant, request, operation, object_id, outcome) \
                  SELECT 'default', decode(repeat('0a', 16), 'hex'), done.* FROM (VALUES \
@@ -223,7 +225,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 10);
+    assert_eq!(changes, 11);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -268,15 +270,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (11, '0011_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (12, '0012_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 11,
-            program: 10
+            catalogue: 12,
+            program: 11
         }
     );
     // And it was not touched.
@@ -284,7 +286,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 11);
+    assert_eq!(changes, 12);
 }
 
 #[test]
@@ -524,8 +526,8 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
 
 /// The last schema change is not there, as in the catalogue of the version
 /// before this one.
-const THE_VERSION_BEFORE: &str = "ALTER TABLE audit DROP COLUMN door; \
-                                  DELETE FROM schema_migrations WHERE version = 10";
+const THE_VERSION_BEFORE: &str = "DROP TABLE tickets; \
+                                  DELETE FROM schema_migrations WHERE version = 11";
 
 fn changes(catalogue: &TestCatalogue) -> i64 {
     let count = "SELECT count(*) FROM schema_migrations";
@@ -552,7 +554,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
     assert_eq!(alive, StoreError::NodesAlive(2));
     let said = alive.to_string();
     assert!(said.contains("2 other nodes") && said.contains("Stop all of them"));
-    assert_eq!(changes(&catalogue), 9);
+    assert_eq!(changes(&catalogue), 10);
     drop(_two);
 
     // The last of them is stopping when the new one starts.
@@ -564,7 +566,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 10);
+    assert_eq!(changes(&catalogue), 11);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
@@ -597,14 +599,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (11, '0011_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (12, '0012_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 11,
-        program: 10,
+        catalogue: 12,
+        program: 11,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));

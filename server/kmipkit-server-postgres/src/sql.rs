@@ -372,6 +372,51 @@ pub(crate) const HOME_ALL_TENANTS: &str = here!("SELECT home, ", " FROM meta");
 
 pub(crate) const HOME_LEFT_ALL_TENANTS: &str = "UPDATE meta SET home = ''";
 
+// The tickets of *Login*. Their time is that of the clock of PostgreSQL, which
+// is one for all the nodes.
+
+pub(crate) const FORGET_TICKETS: &str =
+    "DELETE FROM tickets WHERE tenant = $1 AND forget <= clock_timestamp()";
+
+/// How many of one user of one client are good.
+pub(crate) const GOOD_TICKETS: &str = "\
+    SELECT count(*) FROM tickets \
+    WHERE tenant = $1 AND client = $2 AND user_name IS NOT DISTINCT FROM $3 \
+        AND until > clock_timestamp() AND uses_left IS DISTINCT FROM 0";
+
+/// Those of the same that are over, but for the last ones.
+pub(crate) const FORGET_OLD_TICKETS: &str = "\
+    DELETE FROM tickets WHERE tenant = $1 AND value IN ( \
+        SELECT value FROM tickets \
+        WHERE tenant = $1 AND client = $2 AND user_name IS NOT DISTINCT FROM $3 \
+            AND NOT (until > clock_timestamp() AND uses_left IS DISTINCT FROM 0) \
+        ORDER BY until DESC OFFSET $4)";
+
+pub(crate) const INSERT_TICKET: &str = "\
+    INSERT INTO tickets (tenant, client, user_name, value, certificate, verifier, uses_left, \
+        until, forget) \
+    VALUES ($1, $2, $3, $4, $5, $6, $7, \
+        clock_timestamp() + $8::bigint * interval '1 millisecond', \
+        clock_timestamp() + $9::bigint * interval '1 millisecond')";
+
+pub(crate) const TICKET: &str = "\
+    SELECT client, certificate, user_name, verifier, uses_left, until <= clock_timestamp() \
+    FROM tickets WHERE tenant = $1 AND value = $2";
+
+/// It looks and it takes in one statement: of two nodes at the last use, the
+/// second waits for the first and finds none.
+pub(crate) const USE_TICKET: &str = "\
+    UPDATE tickets SET uses_left = uses_left - 1 \
+    WHERE tenant = $1 AND value = $2 AND uses_left > 0 AND until > clock_timestamp()";
+
+pub(crate) const END_TICKET: &str = "\
+    UPDATE tickets SET until = clock_timestamp(), \
+        forget = clock_timestamp() + $3::bigint * interval '1 millisecond' \
+    WHERE tenant = $1 AND value = $2 AND until > clock_timestamp()";
+
+/// A copy has those that somebody logged out of after it was made.
+pub(crate) const END_TICKETS_ALL_TENANTS: &str = "DELETE FROM tickets";
+
 /// Nobody accepted it here before.
 pub(crate) const HOME_ACCEPTED_ALL_TENANTS: &str = concat!(
     here!("UPDATE meta SET home = ", ""),
@@ -441,6 +486,7 @@ mod tests {
                 "JOURNAL_DUE_ALL_TENANTS",
                 "AUDIT_STAMPS_ALL_TENANTS",
                 "WAITING_ALL_TENANTS",
+                "END_TICKETS_ALL_TENANTS",
                 "JOURNAL_LEAVE_ALL_TENANTS"
             ]
         );

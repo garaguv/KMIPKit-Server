@@ -14,9 +14,9 @@ use kmipkit::spec::{KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, Change, Condition, FailingStore, JournalEnd, JournalKind, KeyClass,
-    KeyRef, Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store, StoreError,
-    Stored, Transaction, UNIQUE_NAME, Waiting, WatchedStore,
+    Attribute, AuditLine, Change, Condition, FailingStore, JournalEnd, JournalKind, KeptTicket,
+    KeyClass, KeyRef, Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store,
+    StoreError, Stored, Transaction, UNIQUE_NAME, Waiting, WatchedStore,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -52,6 +52,9 @@ macro_rules! store_battery {
             a_row_of_the_journal_is_taken_by_one,
             the_turn_is_of_one_and_nobody_waits_for_it_for_ever,
             two_servers_that_count_the_same_wait_and_neither_loses,
+            a_ticket_is_the_same_for_every_server_until_it_is_over,
+            a_user_has_no_more_tickets_than_its_most,
+            the_last_use_of_a_ticket_is_of_one,
             audit_lines_stay_as_written,
             the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
@@ -1588,6 +1591,167 @@ pub fn the_turn_is_of_one_and_nobody_waits_for_it_for_ever(opener: &Opener<'_>) 
     let clock = servers[1].clock().expect("the clock");
     let day = Duration::from_secs(24 * 3600);
     assert!(clock > SystemTime::now() - day && clock < SystemTime::now() + day);
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The ticket `number` of ana, or of a client with no users.
+fn ticket(number: u8, user: Option<&str>, uses_left: Option<u32>) -> KeptTicket {
+    KeptTicket {
+        value: [number; 32],
+        client: "lab".to_owned(),
+        certificate: [7; 32],
+        user: user.map(str::to_owned),
+        verifier: user.map(|_| [8; 32]),
+        uses_left,
+    }
+}
+
+/// What one server keeps another reads, and what one ends is over for the
+/// other, which goes on knowing that there was one.
+pub fn a_ticket_is_the_same_for_every_server_until_it_is_over(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    let read = |number| {
+        change(servers[1].as_ref(), |t| t.ticket(TENANT, &[number; 32])).expect("the ticket")
+    };
+    let keep = |ticket: &KeptTicket, lasts| {
+        let kept = change(servers[0].as_ref(), |t| {
+            t.keep_ticket(TENANT, ticket, lasts, HOUR, 9)
+        });
+        assert_eq!(kept, Ok(true));
+    };
+    let all = [
+        ticket(1, Some("ana"), Some(3)),
+        ticket(2, None, None),
+        KeptTicket {
+            verifier: None,
+            ..ticket(3, Some("bo"), None)
+        },
+    ];
+    for one in &all {
+        assert_eq!(read(one.value[0]), None);
+        keep(one, HOUR);
+        assert_eq!(read(one.value[0]), Some((one.clone(), false)));
+    }
+    let end = |number| {
+        change(servers[1].as_ref(), |t| {
+            t.end_ticket(TENANT, &[number; 32], HOUR)
+        })
+    };
+    assert_eq!(end(1), Ok(true));
+    assert_eq!(end(1), Ok(false));
+    assert_eq!(end(99), Ok(false));
+    assert_eq!(read(1), Some((all[0].clone(), true)));
+    assert_eq!(read(2), Some((all[1].clone(), false)));
+    let of_another = change(servers[0].as_ref(), |t| t.ticket(OTHER_TENANT, &[2; 32]));
+    assert_eq!(of_another, Ok(None));
+    let ended = change(servers[0].as_ref(), |t| {
+        t.end_ticket(OTHER_TENANT, &[2; 32], HOUR)
+    });
+    assert_eq!(ended, Ok(false));
+    // By its time.
+    keep(&ticket(4, None, None), Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(read(4), Some((ticket(4, None, None), true)));
+    assert_eq!(end(4), Ok(false));
+    // And it is forgotten when it could have lasted no more.
+    let short = Duration::from_millis(50);
+    let kept = change(servers[0].as_ref(), |t| {
+        t.keep_ticket(TENANT, &ticket(5, None, None), short, short, 9)
+    });
+    assert_eq!(kept, Ok(true));
+    std::thread::sleep(Duration::from_millis(150));
+    keep(&ticket(6, None, None), HOUR);
+    assert_eq!(read(5), None);
+}
+
+/// Those that are good count, of that user of that client, whoever gives them.
+/// Whoever logs in and out for ever does not fill the catalogue.
+pub fn a_user_has_no_more_tickets_than_its_most(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    let keep = |server: &dyn Store, ticket: &KeptTicket| loop {
+        match change(server, |t| t.keep_ticket(TENANT, ticket, HOUR, HOUR, 4)) {
+            Err(StoreError::Conflict) => {}
+            kept => return kept.expect("asked"),
+        }
+    };
+    let given: usize = std::thread::scope(|scope| {
+        let all: Vec<_> = (0..12_u8)
+            .map(|number| {
+                let server = servers[usize::from(number) % 2].as_ref();
+                scope.spawn(move || keep(server, &ticket(number, Some("ana"), None)))
+            })
+            .collect();
+        let all = all.into_iter().map(|one| one.join().expect("asked"));
+        all.filter(|kept| *kept).count()
+    });
+    assert_eq!(given, 4);
+    let first = servers[0].as_ref();
+    let of_another = KeptTicket {
+        client: "another".to_owned(),
+        ..ticket(50, Some("ana"), None)
+    };
+    for other in [
+        ticket(51, Some("bo"), None),
+        ticket(52, None, None),
+        of_another,
+    ] {
+        assert!(keep(first, &other));
+    }
+    // One that has no use left is not good.
+    assert!(keep(first, &ticket(60, Some("cy"), Some(1))));
+    assert_eq!(change(first, |t| t.use_ticket(TENANT, &[60; 32])), Ok(true));
+    for number in 61..65 {
+        assert!(keep(first, &ticket(number, Some("cy"), None)));
+    }
+    assert!(!keep(first, &ticket(65, Some("cy"), None)));
+
+    for number in 100..150 {
+        assert!(keep(first, &ticket(number, Some("dan"), None)));
+        let ended = change(first, |t| t.end_ticket(TENANT, &[number; 32], HOUR));
+        assert_eq!(ended, Ok(true));
+    }
+    let left = (100..150).filter(|number| {
+        let read = change(first, |t| t.ticket(TENANT, &[*number; 32]));
+        read.expect("the ticket").is_some()
+    });
+    // The last ones, which are those somebody may still send.
+    assert_eq!(left.collect::<Vec<u8>>(), (142..150).collect::<Vec<u8>>());
+}
+
+/// Of the requests that come together to two servers, as many have a use as
+/// there were, and the rest are told so without beginning again.
+pub fn the_last_use_of_a_ticket_is_of_one(opener: &Opener<'_>) {
+    let servers = [open(opener), open(opener)];
+    let kept = change(servers[0].as_ref(), |t| {
+        t.keep_ticket(TENANT, &ticket(1, None, Some(5)), HOUR, HOUR, 9)
+    });
+    assert_eq!(kept, Ok(true));
+    let used = std::thread::scope(|scope| {
+        let all: Vec<_> = (0..16)
+            .map(|number| {
+                let server = servers[number % 2].as_ref();
+                scope.spawn(move || {
+                    let mut using = server.begin_adding().expect("begin");
+                    let used = using.use_ticket(TENANT, &[1; 32]).expect("no conflict");
+                    using.commit().expect("saved");
+                    used
+                })
+            })
+            .collect();
+        let all = all.into_iter().map(|one| one.join().expect("asked"));
+        all.filter(|used| *used).count()
+    });
+    assert_eq!(used, 5);
+    let read = change(servers[1].as_ref(), |t| t.ticket(TENANT, &[1; 32]));
+    assert_eq!(read, Ok(Some((ticket(1, None, Some(0)), false))));
+    // One with no limit has none to take.
+    let kept = change(servers[0].as_ref(), |t| {
+        t.keep_ticket(TENANT, &ticket(2, None, None), HOUR, HOUR, 9)
+    });
+    assert_eq!(kept, Ok(true));
+    let used = change(servers[0].as_ref(), |t| t.use_ticket(TENANT, &[2; 32]));
+    assert_eq!(used, Ok(false));
 }
 
 /// Two servers add to one counter at once: the second waits for the first, and

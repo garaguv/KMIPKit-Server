@@ -1,0 +1,5 @@
+/dist
+package-lock.json
+# Written by a program, or by hand by whoever writes the contract.
+/api
+src/api/schema.ts

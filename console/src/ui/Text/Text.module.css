@@ -1,0 +1,27 @@
+.text {
+  overflow-wrap: anywhere;
+}
+
+.paragraph {
+  max-inline-size: var(--size-line);
+}
+
+.small {
+  font-size: var(--text-small);
+}
+
+.medium {
+  font-size: var(--text-medium);
+}
+
+.large {
+  font-size: var(--text-large);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.strong {
+  font-weight: var(--weight-strong);
+}

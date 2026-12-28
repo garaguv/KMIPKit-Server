@@ -1,0 +1,41 @@
+import type { GalleryEntry } from "../gallery";
+import { Inline } from "../Inline/Inline";
+import { Button } from "./Button";
+
+export const gallery: GalleryEntry = {
+  component: "Button",
+  about:
+    "Does something here. What goes to another screen is a Link, and what only has an icon is an IconButton.",
+  samples: [
+    {
+      title: "Its tones: one accent in each view, danger for what destroys or opens something",
+      show: () => (
+        <Inline>
+          <Button label="Refresh" />
+          <Button label="Save" tone="accent" />
+          <Button label="Destroy" tone="danger" />
+        </Inline>
+      ),
+    },
+    {
+      title: "With an icon, and small",
+      show: () => (
+        <Inline>
+          <Button label="Refresh" icon="refresh" />
+          <Button label="Refresh" icon="refresh" size="small" />
+        </Inline>
+      ),
+    },
+    {
+      title: "Busy and disabled",
+      show: () => (
+        <Inline>
+          <Button label="Saving" tone="accent" busy />
+          <Button label="Comparing" busy />
+          <Button label="Save" tone="accent" disabled />
+          <Button label="Refresh" disabled />
+        </Inline>
+      ),
+    },
+  ],
+};

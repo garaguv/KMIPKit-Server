@@ -80,6 +80,23 @@ use chain::{AuditHead, Chained};
 /// management server").
 pub const UNIQUE_NAME: &str = "Name";
 
+/// A ticket of *Login*, as the catalogue keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptTicket {
+    /// The SHA-256 of its value, which is nowhere.
+    pub value: [u8; 32],
+    /// The client that logged in.
+    pub client: String,
+    /// The SHA-256 of the certificate of the connection that logged in.
+    pub certificate: [u8; 32],
+    /// The user. `None`: its client has none.
+    pub user: Option<String>,
+    /// The SHA-256 of the verifier of the password the user had, if it had one.
+    pub verifier: Option<[u8; 32]>,
+    /// How many requests it is still good for, if there is a limit.
+    pub uses_left: Option<u32>,
+}
+
 /// The catalogue. One per server; every thread of the server uses the same.
 pub trait Store: Send + Sync {
     /// Starts a change. Reading goes through a transaction too: what it
@@ -93,7 +110,8 @@ pub trait Store: Send + Sync {
     fn begin_in_turn(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
 
     /// The same, for a change that only adds: lines of the audit trail, and
-    /// [`count`](Transaction::count). Two that add to one counter wait for each
+    /// [`count`](Transaction::count); and for [`use_ticket`](Transaction::use_ticket),
+    /// which looks and takes in one statement. Two that add to one counter wait for each
     /// other, and neither loses: with [`begin`](Store::begin) the second would
     /// begin again, and with several servers at one key there is always a
     /// second. **What it reads is not one moment of the catalogue**, so nothing
@@ -384,8 +402,44 @@ pub trait Transaction {
     /// Takes a catalogue that was [`restored`](Store::restored) as the one of
     /// the server from now on, and closes as [`JournalEnd::Failed`], with this
     /// note, every operation that was open in it, due or not, of every tenant:
-    /// it answers which. [`StoreError::NotFound`] if it was accepted already.
+    /// it answers which. The tickets end, those a *Logout* ended after the copy
+    /// too. [`StoreError::NotFound`] if it was accepted already.
     fn accept_restored(&mut self, note: &str) -> Result<Vec<JournalEntry>, StoreError>;
+
+    // --- The tickets of Login --------------------------------------------------
+
+    /// Keeps a new ticket, good for as long as it `lasts`, unless its user of
+    /// its client has `most` good ones already: then it answers `false`. One
+    /// that is over is remembered for the `longest` a ticket lasts, but not
+    /// more than twice `most` in all of one user.
+    fn keep_ticket(
+        &mut self,
+        tenant: &str,
+        ticket: &KeptTicket,
+        lasts: Duration,
+        longest: Duration,
+        most: u32,
+    ) -> Result<bool, StoreError>;
+
+    /// The ticket with this SHA-256, and whether its time came.
+    fn ticket(
+        &mut self,
+        tenant: &str,
+        value: &[u8; 32],
+    ) -> Result<Option<(KeptTicket, bool)>, StoreError>;
+
+    /// Uses a ticket that has a limit once: `false` if it has none left, or is
+    /// over. In one statement, so that two never have the last one both.
+    fn use_ticket(&mut self, tenant: &str, value: &[u8; 32]) -> Result<bool, StoreError>;
+
+    /// Ends a ticket, which is remembered for as long as the `longest` lasts:
+    /// `false` if it was over.
+    fn end_ticket(
+        &mut self,
+        tenant: &str,
+        value: &[u8; 32],
+        longest: Duration,
+    ) -> Result<bool, StoreError>;
 
     // --- The audit trail -------------------------------------------------------
 

@@ -1,0 +1,26 @@
+.page {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  /* That of the window, or that of its frame in the gallery. */
+  min-block-size: 100cqb;
+  padding: var(--space-large);
+}
+
+.box {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-medium);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-large);
+  inline-size: 100%;
+  max-inline-size: var(--size-field);
+  padding: var(--space-huge);
+}
+
+.product {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,58 @@
+import { formats } from "#i18n";
+
+import type { en } from "./texts.en";
+
+const { duration } = formats.es;
+
+export const es: typeof en = {
+  account: {
+    signOut: "Cerrar sesión",
+    signOutFailed: (why) => `No se ha podido cerrar la sesión: ${why}`,
+    who: (user, client) => `${user}, de ${client}`,
+  },
+  components: "Componentes",
+  broken: {
+    page: "No se ha podido mostrar la página: hay que volver a cargarla",
+    title: "La consola ha fallado",
+  },
+  gate: {
+    asking: "Preguntando al servidor quién hay aquí",
+    failed: "No se ha podido preguntar al servidor quién hay aquí",
+    title: "Consola",
+  },
+  mayNot: {
+    title: "Sin acceso a la consola",
+    why: (client) =>
+      `El servidor conoce al cliente ${client}, pero su configuración no le da acceso a la consola.`,
+  },
+  notFound: {
+    address: "Dirección:",
+    back: "Ir al resumen",
+    description:
+      "Puede que la dirección sea de otra versión de la consola, o que tenga alguna letra mal.",
+    nothing: "Aquí no hay ninguna pantalla",
+    title: "No encontrado",
+  },
+  screenBroken: {
+    title: "Esta pantalla ha fallado",
+    why: "No se ha podido mostrar esta pantalla: hay que volver a cargar la página, o ir a otra",
+  },
+  screens: {
+    audit: "Auditoría",
+    backend: "Backend",
+    clients: "Clientes",
+    comparison: "Comparación",
+    configuration: "Configuración",
+    journal: "Diario",
+    metrics: "Métricas",
+    nodes: "Nodos",
+    objects: "Objetos",
+    overview: "Resumen",
+  },
+  sessionEnds: {
+    idle: (seconds) => `La sesión termina en ${duration(seconds)} si no se usa la página.`,
+    longest: (seconds) =>
+      `La sesión termina en ${duration(seconds)}: ha llegado a su duración máxima. Después hay que volver a iniciar sesión.`,
+  },
+  version: (version) => `Versión ${version}`,
+};

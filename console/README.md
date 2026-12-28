@@ -1,0 +1,245 @@
+# The web console
+
+The page of whoever operates the server: a single-page application that the server itself gives, from a
+door of its own that is closed unless the configuration opens it. It is in English and in Spanish.
+
+It is being built. The navigation, the sign-in and the components are here; most screens only say what
+they will have. Why it is made this way is in
+[decision 0102](../docs/decisions/0102-how-the-console-is-built.md).
+
+## Run it
+
+Node 24.15 or later, and nothing else:
+
+```bash
+cd console
+npm ci
+npm run dev        # http://127.0.0.1:5173, with a server that is only examples
+```
+
+There is no real server behind it. It answers with the examples of the contract (`api/examples/`), and
+remembers in memory whether you signed in. Any user and password get in, and three users do not, so
+that those screens can be seen: `wrong` (401), `slow` (429) and `down` (503).
+
+**Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
+how to find what exists before something is written twice. It is only in the development build.
+
+| Command             | What it does                                                                                                                                       |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`       | The page, the gallery and the examples, and it changes as you write                                                                                |
+| `npm run build`     | Makes `dist/`, which goes inside the server. It is never committed                                                                                 |
+| `npm run preview`   | Gives `dist/` with the examples, **under the same security policy as the server**. What works with `dev` and not here breaks a rule of that policy |
+| `npm run check`     | Everything the CI checks, the build too                                                                                                            |
+| `npm run format`    | Writes the files as prettier wants them                                                                                                            |
+| `npm run api:types` | Writes `src/api/schema.ts` from the contract                                                                                                       |
+
+## The folders, and what each may do
+
+`npm run lint` fails on any breach. A comment does not turn a rule off: an exception is written in
+[`eslint.folders.js`](eslint.folders.js), where it is seen.
+
+| Folder                 | What is in it                                                 | What it may import                                                       | What only it may do                                              |
+| ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/ui/`              | The components                                                | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
+| `src/api/`             | A function and a hook for each call of the server             | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
+| `src/features/<name>/` | The screens, a folder for each                                | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
+| `src/app/`             | The shell, the routes, the gate of the session                | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
+| `src/i18n/`            | The languages: how a text is found, and how a failure is said | itself, `#lib`, react                                                    |                                                                  |
+| `src/lib/`             | Small helpers: how a number or a date is written, a path      | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
+
+So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
+component or of another screen. What it lacks is added to `src/ui/`, for every screen.
+
+`test/` has what the tests share (`#test`), `scripts/` the checks and the server of the examples, and
+[`api/`](api/README.md) the contract with the server: a change of the API begins there, and
+`npm run api:types` brings it here.
+
+## The vocabulary of the components
+
+The same thing has the same name in every component.
+
+- **`label`** is the name of what is pressed, filled in or looked for: a string, and always needed. A
+  screen reader says it. What is read has its text as `children`: `Text`, `Heading`, `Code`, `Link`.
+- **`title`** and **`description`** are those of a part of the page, of a dialog or of a state.
+- **`tone`** is what a colour says: `neutral`; `accent`, for what can be pressed; and the states, `success`,
+  `warning`, `danger` and `info`. A state always has an icon and a word too. A component takes the ones
+  that make sense in it.
+- **`size`** is `small`, `medium` or `large`. The one nobody writes is `medium`.
+- **`gap`** is the space between things: `none`, `tiny`, `small`, `medium`, `large` or `huge`. Only `Stack`,
+  `Inline` and `Grid` take it. No component puts a space around itself.
+- **`onPress`** is what a button does. **`onChange(value)`** gives the new value and not an event.
+  **`onClose`** asks to be closed. **`onSubmit`** and **`onConfirm`** may give a promise: while it is pending
+  the button is busy, and if it fails its message is shown there. So what they call lets its error go out.
+- **`actions`** are the buttons and links of a part, already made: `actions={<Button … />}`.
+- **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
+- **`hint`** and **`error`** are the texts under a control.
+- **Ids** are made with `useId`, inside of the component. A screen never writes one.
+- A property that may be left out is `name?: Type | undefined`, so that it can be passed on.
+- **Nothing takes `className` nor `style`.**
+
+## The texts, and the languages
+
+No text for a person is written in a component nor in a screen: ESLint refuses it, between two tags and in
+the properties that carry one (`label`, `title`, `aria-label`…). Each folder has its own, so that two
+people who write two screens change no line of each other: `src/ui/`, `src/app/` and each
+`src/features/<name>/` have three files.
+
+- `texts.en.ts`, the source: `export const en = { … }`, in alphabetical order. A text is a string, or a
+  function of what it says: `found: (keys: number) => count(keys, { one: "key", other: "keys" })`. They may be
+  in groups.
+- `texts.es.ts`, and one for each language: `export const es: typeof en = { … }`. One that is missing, or
+  that is given something else, fails the typecheck.
+- `texts.ts`: `export const useTexts = catalogue({ en, es })`, and nothing else.
+
+A component reads them as `const t = useTexts()`, always with that name, and then `t.found(3)`. A test looks
+for `t.` and the name, and fails if nothing uses a text.
+
+- **Numbers, dates, sizes and lengths of time** are written by the language too: in a component,
+  `useFormats()`; in a file of texts, `const { count, duration } = formats.es`. A plural is `count`.
+- **A sentence is one text**, and is not made of pieces: the next language puts them in another order. With
+  a component inside it, make it a name and its value: `Address:` and then the `Code`.
+- **What the server says in English is shown as it comes**, with `<Text fromServer>`: a notice, why
+  something is refused. It is never translated by guess.
+- **What has a name that does not change is translated by it**, with `const named = useNamed()`: the kind, the
+  name, and what the server says of it, which is what is shown if the page has no text.
+
+  ```ts
+  named("state", object.state, object.state);
+  named("metric", metric.name, metric.help);
+  named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
+  named("setting", setting.id, value.summary, { value: value.value });
+  ```
+
+  Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
+  and a metric are not, because the server says them in English already. The types refuse a `Sentence` of the
+  contract as a name.
+
+- **A failure** is said with `useFailureText()`, by its `code`. `DataView`, `Form`, `ConfirmDialog` and
+  `ErrorState` do it already.
+- **The names of KMIP are those of the standard** in every language: `Activate`, `Unique Identifier`.
+- The Spanish is that of Spain, plain, and speaks of what happens and not to anybody: "Volver a intentar",
+  "Hay que leerlo otra vez".
+- The gallery, the tests and the errors of a programmer are in English.
+
+**Another language**: its line in [`src/i18n/language.ts`](src/i18n/language.ts), and the typecheck says every
+file that lacks it.
+
+## Add a component
+
+Look in the gallery first. A variant more in a component that exists is better than another component.
+
+1. Make `src/ui/Name/` with four files. `StatusBadge` is a small one to copy, and `TextInput` is the one for
+   a control of a form.
+   - `Name.tsx`: the component. Each property has its line of documentation, unless its name and type say
+     it all. Use what the browser gives before writing it: `<dialog>`, the Popover API, `<details>`.
+   - `Name.module.css`: its look, with the tokens of [`tokens.css`](src/ui/tokens.css). A colour, a size, a
+     space, a radius, a shadow or a time of its own is refused. What is as wide as its text, as a button is,
+     says `inline-size: fit-content`: a `Stack` makes the rest as wide as itself. If a token is missing, add it there, in its
+     group; a colour has its two values, and its pair in `tokens.test.ts`.
+   - `Name.gallery.tsx`: `export const gallery: GalleryEntry`, with when to use it and every variant and
+     state. It is written with the rules of a screen, because it is an example of one.
+   - `Name.test.tsx`: what it does, with the keyboard, asked by role and name. `axe` looks at every sample
+     of the gallery by itself; what only appears after something is pressed calls `expectAccessible` in
+     its own test.
+2. Add its line to [`src/ui/index.ts`](src/ui/index.ts), in alphabetical order.
+3. An icon is a line of `src/ui/Icon/Icon.tsx`, drawn in a square of 16.
+
+## Add a screen
+
+1. Its calls, in `src/api/`: a hook for each, and its line in [`index.ts`](src/api/index.ts).
+
+   ```ts
+   export const useNodes = () => useAnswer<Nodes>("/api/v1/nodes");
+   ```
+
+   It is named after the `operationId` of the contract. Those that read lose their verb (`listNodes` is
+   `useNodes`, `getStatus` is `useStatus`), and the others keep it (`runComparison` is `useRunComparison`).
+
+   `useAnswer` asks once, when the screen opens, and again only with `RefreshButton`. **It has no timer, and
+   that is on purpose**: almost every call leaves a line in the audit trail and prolongs the session. The
+   three that do neither are asked with `useWatched`, whose list is in
+   [`queries.ts`](src/api/queries.ts). What asks the server to do something is `useAction`, which is never
+   tried again by itself.
+
+2. The screen, in `src/features/<name>/`, with its three files of texts:
+
+   ```tsx
+   export function NodesScreen() {
+     const t = useTexts();
+     const nodes = useNodes();
+     return (
+       <>
+         <PageHeader
+           title={t.title}
+           description={t.description}
+           actions={<RefreshButton answer={nodes} />}
+         />
+         <DataView
+           answer={nodes}
+           what={t.nodes}
+           skeleton="table"
+           empty={{
+             when: ({ items }) => items.length === 0,
+             title: t.none.title,
+             description: t.none.description,
+           }}
+         >
+           {({ items }) => (
+             <Table
+               caption={t.title}
+               captionHidden
+               columns={columns}
+               rows={items}
+               rowKey={({ id }) => id}
+             />
+           )}
+         </DataView>
+       </>
+     );
+   }
+   ```
+
+   `PageHeader` goes first and outside of `DataView`: the focus goes to its title when the route changes.
+   `DataView` draws the four states of what the server gives (it is coming, it failed, there is none, it is
+   here), and is the only way of doing it.
+
+3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
+   made. Its name in the navigation is a text of
+   `src/app/`. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
+   screen.
+4. Its test, with `render` and `serve` of `#test`: `serve` says what the server answers to each call, and
+   fails if something else is asked.
+
+Besides:
+
+- What the session may not do is not shown: `useMay("change")`. The server refuses it anyway.
+- What destroys or opens something is asked with `ConfirmDialog` and `tone="danger"`, which has the name of
+  the thing typed. There is no other way of asking.
+- How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
+- A text of the server is a text. It is never an address: `Link` takes a path of the console,
+  `` `/objects/${encodeURIComponent(id)}` ``, and shows as a text what is not one.
+- The name of the product is what the server says (`useSession().product.name`), never one written here.
+- Nothing is kept in the browser but the theme and the language.
+
+## What is checked
+
+| Check                       | What it refuses                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format:check`, `typecheck` | What prettier would write in another way; any type that does not fit, `any` among them; a text that a language lacks                           |
+| `lint`                      | What a folder may not do; what a keyboard or a screen reader could not use; a text that is not in the catalogue; HTML made from a text, `eval` |
+| `lint:selftest`             | A rule of the folders that does not refuse what it should: `lint-selftest/` has a file that breaks each one                                    |
+| `check:tokens`              | A colour, a size, a space or a time in a style sheet that is not a token, or one that does not exist                                           |
+| `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                               |
+| `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                        |
+| `test`                      | Among others, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme               |
+| `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                            |
+
+**What no check sees**, and somebody has to look at in a browser: how it looks, in both themes and down to
+360 px wide; what a `<dialog>` does with the focus, because the tests stand for it; and a real screen reader.
+
+It is made for the browsers that have `light-dark()`: Chrome and Edge 125, Firefox 128, Safari 18, or later.
+
+## Licence
+
+AGPL-3.0-only, as the server. The packages that go in the page are under the MIT licence, and the build
+writes their texts in `dist/licenses.md`.

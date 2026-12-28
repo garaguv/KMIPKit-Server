@@ -1,0 +1,31 @@
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.item {
+  align-items: baseline;
+  border-block-end: var(--line) solid var(--color-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-large);
+  min-block-size: var(--size-row);
+  padding: var(--space-small) 0;
+}
+
+.item:last-child {
+  border-block-end: 0;
+}
+
+/* The value goes under its name when they do not fit in one line. */
+.label {
+  color: var(--color-text-muted);
+  flex: 1 1 var(--size-nav);
+}
+
+.value {
+  flex: 3 1 var(--size-column);
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

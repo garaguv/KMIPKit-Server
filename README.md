@@ -79,6 +79,7 @@ Each folder has one licence, and each package states it in its `Cargo.toml`.
 | `server/` | The core: the server as a library, its catalogue on PostgreSQL, its side of a plugin in another process, the executable, an example of the program of a vendor | AGPL-3.0-only |
 | `plugins/` | The plugins of this project: software, compiled in or in a process of its own; PKCS#11, in a process of its own, with its systemd unit; a bridge to another KMIP server, compiled in | AGPL-3.0-only |
 | `contract/` | What the author of a plugin builds on: the contract (a Rust trait and its types), the checker a plugin must pass, a fake backend for tests, the contract as gRPC messages, the library that puts a plugin in a process of its own, an example plugin with its systemd unit, and for a plugin in C its headers, the program that loads it and an example | Apache-2.0 |
+| `console/` | The web console: a page to operate the server from. It is being built, and no server gives it yet ([`console/README.md`](console/README.md)) | AGPL-3.0-only |
 | Everything else | The image, the lab and the systemd unit of the server (`deploy/`), the cases expected to fail (`conformance/`), the rules of the repository (`xtask/`), the documentation, the workflows | AGPL-3.0-only |
 
 The texts are [`LICENSE`](LICENSE) (the GNU Affero General Public License,

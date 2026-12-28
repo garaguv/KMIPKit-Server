@@ -41,6 +41,7 @@ pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step, Way};
+pub use tickets::TicketKeeper;
 pub use users::{MAKE_USERS, MadeUser, Manager, SERVER_OWNER, Who};
 
 /// Where the server listens, and as whom.
