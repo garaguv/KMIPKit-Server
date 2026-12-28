@@ -8,8 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// Where the page is, if it is not where `npm run build` leaves it: for the
-/// tests, which have a small one of their own.
+/// Where the page is, if it is not where `npm run build` leaves it: for a vendor,
+/// whose copy of this package has no built page beside it, and for the tests,
+/// which have a small one of their own.
 const FOLDER: &str = "KMIPKIT_SERVER_CONSOLE_DIST";
 
 fn main() {
@@ -39,7 +40,8 @@ pub fn table(folder: &Path) -> Result<String, String> {
     if !folder.join("index.html").is_file() {
         return Err(format!(
             "the feature `console` puts the built page in the program, and {} has no index.html. \
-             Build it first: cd console && npm ci && npm run build",
+             Build it first: cd console && npm ci && npm run build. If it is somewhere else, \
+             say where in {FOLDER}",
             folder.display()
         ));
     }

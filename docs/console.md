@@ -26,9 +26,15 @@ cd console && npm ci && npm run build && cd ..
 cargo build --release --locked --package kmipkit-server --features console
 ```
 
-If the page is not there the build stops and says those commands. A program of a
-[vendor](vendor-program.md) turns the feature on in its dependency on `kmipkit-server`, and the page has the
-name of the vendor.
+If the page is not there the build stops and says those commands.
+
+**A program of a [vendor](vendor-program.md)** turns the feature on in its dependency on `kmipkit-server`. Cargo takes
+that package from Git, where the built page is not: build the page in a checkout of the same commit, and say where it is.
+The page has the name of the vendor.
+
+```bash
+KMIPKIT_SERVER_CONSOLE_DIST=/path/to/KMIPKit-Server/console/dist cargo build --release
+```
 
 ## To open it
 
