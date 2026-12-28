@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { type Schemas, useClients, useUnderWay } from "#api";
 import { useNamed } from "#i18n";
 import { Alert, DataView, Form, ItemList, RadioGroup, Select, Text, TextInput } from "#ui";
@@ -10,18 +8,34 @@ type Request = Schemas["AdoptionRequest"];
 
 const states = ["PreActive", "Active", "Deactivated"] as const satisfies Request["state"][];
 
+/** What is written in the form, which is of the whole screen: one goes and comes to choose keys among the differences. */
+export interface AdoptionDraft {
+  owner: string;
+  state: (typeof states)[number] | undefined;
+  which: "all" | "some" | undefined;
+  /** The keys that were chosen, by what the backend calls them or by their label. */
+  keys: string[];
+}
+
+export const emptyDraft: AdoptionDraft = {
+  owner: "",
+  state: undefined,
+  which: undefined,
+  keys: [],
+};
+
 /** Asks what adopting some keys would do. Nothing is chosen for whoever asks: whose they are and how they are is not known. */
 export function AdoptionForm({
   keepsState,
-  keys,
-  onKeys,
+  draft,
+  onDraft,
   busy,
   onTry,
 }: {
   /** The backend says the state of each key, and then it is not asked for. */
   keepsState: boolean;
-  keys: string[];
-  onKeys: (keys: string[]) => void;
+  draft: AdoptionDraft;
+  onDraft: (draft: AdoptionDraft) => void;
   /** An adoption is under way. */
   busy: boolean;
   onTry: (request: Request) => Promise<unknown>;
@@ -30,11 +44,10 @@ export function AdoptionForm({
   const named = useNamed();
   const clients = useClients();
   const comparing = useUnderWay("comparison");
-  const [owner, setOwner] = useState("");
-  const [state, setState] = useState<(typeof states)[number]>();
-  const [which, setWhich] = useState<"all" | "some" | undefined>(
-    keys.length > 0 ? "some" : undefined,
-  );
+  const { owner, state, which, keys } = draft;
+  const write = (some: Partial<AdoptionDraft>) => {
+    onDraft({ ...draft, ...some });
+  };
   // With none, the server would take it as every key.
   const nothingChosen = which === "some" && keys.length === 0;
   return (
@@ -66,7 +79,9 @@ export function AdoptionForm({
               ...items.map(({ name }) => ({ value: name, label: name })),
             ]}
             value={owner}
-            onChange={setOwner}
+            onChange={(name) => {
+              write({ owner: name });
+            }}
           />
           {keepsState ? (
             <Text>{t.adopt.stateOfBackend}</Text>
@@ -81,7 +96,9 @@ export function AdoptionForm({
                 hint: t.adopt.states[value],
               }))}
               value={state}
-              onChange={setState}
+              onChange={(chosen) => {
+                write({ state: chosen });
+              }}
             />
           )}
           <RadioGroup
@@ -97,7 +114,9 @@ export function AdoptionForm({
                     label={t.adopt.keys}
                     hint={t.adopt.keysHint}
                     value={keys}
-                    onChange={onKeys}
+                    onChange={(chosen) => {
+                      write({ keys: chosen });
+                    }}
                     addLabel={t.adopt.addKey}
                     blank={() => ""}
                   >
@@ -108,7 +127,9 @@ export function AdoptionForm({
               { value: "all", label: t.adopt.all, hint: t.adopt.allHint },
             ]}
             value={which}
-            onChange={setWhich}
+            onChange={(chosen) => {
+              write({ which: chosen });
+            }}
           />
         </Form>
       )}

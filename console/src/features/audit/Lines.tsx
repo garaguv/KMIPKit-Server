@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { type Schemas, useAuditLines } from "#api";
@@ -33,8 +32,20 @@ const namesIn = (
     value === null ? [] : { value },
   );
 
+/** What is written in the controls until it is asked for, and the filters it was written over. */
+export interface Draft {
+  of: string;
+  written: Asked;
+}
+
+interface LinesProps {
+  /** It is of the whole screen: who looks at the other part and comes back finds it. */
+  draft: Draft | undefined;
+  onDraft: (draft: Draft | undefined) => void;
+}
+
 /** The lines of the trail, the newest first, by the filters that the address has. */
-export function Lines() {
+export function Lines({ draft, onDraft }: LinesProps) {
   const t = useTexts();
   const named = useNamed();
   const { dateTime } = useFormats();
@@ -43,17 +54,16 @@ export function Lines() {
   const lines = useAuditLines(asked);
   const items = lines.data?.items ?? [];
 
-  // What is written in the controls, until it is asked for. An address that changes writes them again.
-  const now = address.toString();
-  const [draft, setDraft] = useState({ of: now, written: asked });
-  if (draft.of !== now) setDraft({ of: now, written: asked });
-  const { written } = draft;
+  // An address with other filters writes them in the controls.
+  const now = JSON.stringify(asked);
+  const written = draft?.of === now ? draft.written : asked;
   const write = (some: Partial<Asked>) => {
-    setDraft({ of: now, written: { ...written, ...some } });
+    onDraft({ of: now, written: { ...written, ...some } });
   };
   const search = (filters: Partial<Asked>) => {
+    onDraft(undefined);
     const next = addressWith(address, filters);
-    if (next.toString() === now) lines.refetch();
+    if (JSON.stringify(askedIn(next)) === now) lines.refetch();
     else setAddress(next);
   };
 

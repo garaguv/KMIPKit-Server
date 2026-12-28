@@ -110,6 +110,22 @@ test("nothing is asked while it is written, and searching again asks again", asy
   expect(screen.getByRole("combobox", { name: "Operation" })).toHaveValue("");
 });
 
+test("what was written and not searched for yet is there after looking at the chain", async () => {
+  const asked = serve({
+    [`${audit}?client=app`]: { json: lines },
+    "GET /api/v1/audit/chain": { json: example("getAuditChain") },
+    "GET /api/v1/audit/verification": { json: example("getAuditVerification") },
+    "GET /api/v1/status": { json: example("getStatus") },
+  });
+  render(<AuditScreen />, { at: "/audit?client=app" });
+  await userEvent.type(await screen.findByRole("combobox", { name: "Operation" }), "Destroy");
+  await userEvent.click(screen.getByRole("tab", { name: "The chain" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Lines" }));
+  expect(screen.getByRole("combobox", { name: "Operation" })).toHaveValue("Destroy");
+  expect(screen.getByRole("combobox", { name: "Client" })).toHaveValue("app");
+  expect(asked.every(({ path }) => !path.includes("operation"))).toBe(true);
+});
+
 test("a page with nothing and more behind it is not the end", async () => {
   const back = { items: [], looked_at: 100_000, back_to: "2026-12-20T10:00:00Z" };
   serve({

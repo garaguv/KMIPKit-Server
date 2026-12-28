@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router";
 import { PageHeader, Tabs } from "#ui";
 
 import { Adoption } from "./Adoption";
+import { emptyDraft } from "./AdoptionForm";
 import { Compared } from "./Compared";
 import { Restored } from "./Restored";
 import { useTexts } from "./texts";
@@ -14,8 +15,7 @@ type View = "adoption" | "comparison";
 export function ComparisonScreen() {
   const t = useTexts();
   const [address, setAddress] = useSearchParams();
-  /** The keys that were chosen among the differences, by what the backend calls them or by their label. */
-  const [keys, setKeys] = useState<string[]>([]);
+  const [draft, setDraft] = useState(emptyDraft);
   const show = (view: View) => {
     setAddress((now) => {
       now.set("view", view);
@@ -23,7 +23,11 @@ export function ComparisonScreen() {
     });
   };
   const adopt = (key: string) => {
-    setKeys((before) => (before.includes(key) ? before : [...before, key]));
+    setDraft((before) => ({
+      ...before,
+      which: "some",
+      keys: before.keys.includes(key) ? before.keys : [...before.keys, key],
+    }));
     show("adoption");
   };
   return (
@@ -39,7 +43,7 @@ export function ComparisonScreen() {
           {
             value: "adoption",
             label: t.adoption,
-            content: <Adoption keys={keys} onKeys={setKeys} />,
+            content: <Adoption draft={draft} onDraft={setDraft} />,
           },
         ]}
       />

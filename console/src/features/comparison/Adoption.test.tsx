@@ -77,6 +77,30 @@ test("it is tried first, with the owner, the state and the keys that were said",
   expect(sent()).toEqual([asked]);
 });
 
+test("what was chosen stays while one goes to the differences for another key", async () => {
+  serve({
+    "GET /api/v1/status": { json: status },
+    "GET /api/v1/plugin": {
+      json: { ...plugin, capabilities: { ...plugin.capabilities, listing: "Full", keeps: [] } },
+    },
+    "GET /api/v1/clients": { json: example("listClients") },
+    "GET /api/v1/adoption": never,
+    "GET /api/v1/comparison/run": { json: example("getComparisonRun") },
+  });
+  render(<ComparisonScreen />, {
+    at: "/comparison?view=adoption",
+    as: { may: ["look", "change"] },
+  });
+  await userEvent.selectOptions(await screen.findByRole("combobox"), "app");
+  await userEvent.click(screen.getByRole("radio", { name: "Active" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Comparison" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Adopt/ }));
+  expect(await screen.findByRole("textbox", { name: "Keys, 1" })).toHaveValue("CKA_ID 0a1b");
+  expect(screen.getByRole("combobox")).toHaveValue("app");
+  expect(screen.getByRole("radio", { name: "Active" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Only these" })).toBeChecked();
+});
+
 test("a backend that keeps the state of its keys is not told one, and every key is said in so many words", async () => {
   const { sent } = draw({ can: { keeps: ["State"] }, adoption: never });
   const button = await tryIt();

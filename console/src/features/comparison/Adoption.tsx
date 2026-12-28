@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 
 import {
   type Schemas,
@@ -28,13 +28,15 @@ import { AdoptionForm } from "./AdoptionForm";
 import { AdoptionLines, AdoptionWent } from "./AdoptionWent";
 import { useTexts } from "./texts";
 
+/** What is written in the form, and what is written now. */
+type Drafted = Pick<ComponentProps<typeof AdoptionForm>, "draft" | "onDraft">;
 type Request = Schemas["AdoptionRequest"];
 
 /**
  * Makes objects of keys that the backend had: first what it would do, and then the same, once somebody has seen it
  * and typed whose they will be.
  */
-export function Adoption({ keys, onKeys }: { keys: string[]; onKeys: (keys: string[]) => void }) {
+export function Adoption({ draft, onDraft }: Drafted) {
   const t = useTexts();
   const may = useMay("change");
   const run = useAdoption();
@@ -46,7 +48,7 @@ export function Adoption({ keys, onKeys }: { keys: string[]; onKeys: (keys: stri
     <Stack>
       {may && (
         <Section title={t.adopt.title} description={t.adopt.description}>
-          <Ask keys={keys} onKeys={onKeys} busy={run.underWay} onTry={adopt.mutateAsync} />
+          <Ask draft={draft} onDraft={onDraft} busy={run.underWay} onTry={adopt.mutateAsync} />
         </Section>
       )}
       <Section
@@ -124,13 +126,11 @@ export function Adoption({ keys, onKeys }: { keys: string[]; onKeys: (keys: stri
 
 /** The form, if there is something to adopt and it can be done now. */
 function Ask({
-  keys,
-  onKeys,
+  draft,
+  onDraft,
   busy,
   onTry,
-}: {
-  keys: string[];
-  onKeys: (keys: string[]) => void;
+}: Drafted & {
   busy: boolean;
   onTry: (request: Request) => Promise<unknown>;
 }) {
@@ -157,8 +157,8 @@ function Ask({
       {({ capabilities }) => (
         <AdoptionForm
           keepsState={capabilities.keeps.includes("State")}
-          keys={keys}
-          onKeys={onKeys}
+          draft={draft}
+          onDraft={onDraft}
           busy={busy}
           onTry={onTry}
         />
