@@ -316,10 +316,12 @@ impl Visit<'_> {
     /// Lets a user of the client in, with its password: what its browser has to
     /// send from then on, in hexadecimal. It is checked as in a request of KMIP,
     /// and who fails waits by the same count (decision 0062, points 6 to 9).
+    /// `before`: what the browser sent until now, whose session ends.
     pub fn sign_in(
         &self,
         name: &str,
         password: &Secret<String>,
+        before: Option<&str>,
     ) -> Result<(Secret<String>, SignedIn), NotIn> {
         let (client, responder) = (self.client(), &self.shared.responder);
         // Before a try is spent, or a password looked at.
@@ -355,6 +357,10 @@ impl Visit<'_> {
             "{}: {client:?}: {name:?} signed in to the console",
             self.peer
         );
+        // Nobody would sign it out: the browser forgets its cookie now.
+        if let Some(before) = before {
+            self.ends(before, "endSession", "signed_in_again");
+        }
         let signed_in = self.console.sessions.begin(Session::of(self, user, &token));
         Ok((token, signed_in))
     }
@@ -387,6 +393,12 @@ impl Visit<'_> {
     /// end one only takes away, so its line of the audit trail is written after,
     /// when the catalogue takes it.
     pub fn sign_out(&self, token: &str) {
+        self.ends(token, "signOut", SUCCESS);
+    }
+
+    /// Ends the session of this token, if it is good here, with this in the audit
+    /// trail.
+    fn ends(&self, token: &str, call: &'static str, outcome: &'static str) {
         let sessions = &self.console.sessions;
         if sessions.with(self, token, |_, _| ()).is_none() {
             return;
@@ -396,7 +408,7 @@ impl Visit<'_> {
         let place = all.iter().position(|session| session.token == digest);
         let session = place.map(|place| all.remove(place));
         drop(all);
-        let ended = session.map(|session| Ended::new(session, "signOut", SUCCESS));
+        let ended = session.map(|session| Ended::new(session, call, outcome));
         locked(&self.console.owed).extend(ended);
     }
 }

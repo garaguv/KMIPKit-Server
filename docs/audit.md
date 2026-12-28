@@ -114,7 +114,8 @@ Each line is a JSON object:
   - `console: signIn`, with `success`, `failed: wrong_user_or_password` or `failed: too_many_attempts`;
   - `console: signOut`, which is written after the session ended: later, if PostgreSQL was down;
   - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
-    `user_changed`, `client_changed`, `replaced_by_another` or `server_stopped`;
+    `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or
+    `server_stopped`;
   - any of them, or `console: getSession` or `console: (unknown)`, with `failed: not_from_the_console` and no user: a
     page of another site asked in the name of the client. There is one a minute at most, however many there were.
 - **Each line is sent once or more.** The catalogue keeps up to where they were

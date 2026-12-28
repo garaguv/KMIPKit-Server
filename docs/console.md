@@ -116,7 +116,7 @@ From an empty checkout:
 
 - It ends after 15 minutes with no request and after 8 hours in any case
   (`session_idle_seconds`, `session_longest_seconds`). What the page asks by itself does not keep it open.
-- It ends when the user signs out; when the file is [read again](configuration.md#reading-the-file-again) and the user, its
+- It ends when the user signs out, or signs in again in the same browser; when the file is [read again](configuration.md#reading-the-file-again) and the user, its
   password, the console or the certificate is not there; and when the server stops.
 - One user has 4 at once, and all of them 64. One more ends the one that was used the longest ago.
 - **With [several nodes](nodes.md) it is of one of them.** Open the console of each by its own address: behind a balancer

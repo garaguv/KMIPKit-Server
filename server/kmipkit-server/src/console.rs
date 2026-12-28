@@ -435,7 +435,11 @@ impl Console {
             Ok(both) => both,
             Err(refused) => return refused,
         };
-        match visit.sign_in(&user, &password) {
+        let before = match token(request) {
+            Ok(before) => before,
+            Err(refused) => return refused,
+        };
+        match visit.sign_in(&user, &password, before) {
             Ok((token, signed_in)) => self
                 .session(visit, &signed_in)
                 .and("Set-Cookie", cookie(&token)),

@@ -1273,7 +1273,9 @@ fn a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits() {
         "admin ana signIn failed: too_many_attempts",
         "admin bo signIn success",
         "admin ana signIn success",
+        "admin bo endSession signed_in_again",
     ];
+    lab.trail.waits_for(lines[7]);
     assert_eq!(lab.trail.lines(), lines);
     // A wrong one with a text that would be searched for, and the right one: in
     // no line and in no log.
@@ -1301,6 +1303,30 @@ fn a_sign_in_that_is_too_large_is_not_looked_at() {
     let largest = format!("{body:8192}");
     let said = browser.asks("POST", SESSION, &CHANGES, &largest).unwrap();
     assert_eq!(said.status, 200);
+}
+
+/// The browser has one cookie: that of the session before would be open with
+/// nobody to sign it out.
+#[test]
+fn whoever_signs_in_again_has_one_session() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let before = browser.cookie.clone();
+    let mut old = lab.browser(&lab.admin);
+    old.cookie = before.clone();
+    // One that is not let in stays where it was.
+    assert_eq!(browser.signs_in("bo", "wrong").status, 401);
+    assert_eq!(old.session().status, 200);
+    assert_eq!(browser.signs_in("bo", "the password of bo").status, 200);
+    assert_eq!(browser.session().json()["user"]["name"], "bo");
+    assert_eq!(old.session().code(), "not_signed_in");
+    lab.trail.waits_for("admin ana endSession signed_in_again");
+    // Only one that is of the same certificate: that of somebody else goes on.
+    let mut looks = lab.browser(&lab.looks);
+    looks.cookie = browser.cookie.clone();
+    assert_eq!(looks.signs_in("ana", PASSWORD).status, 200);
+    assert_eq!(browser.session().status, 200);
+    assert_eq!(lab.door.console().unwrap().1, 2);
 }
 
 #[test]

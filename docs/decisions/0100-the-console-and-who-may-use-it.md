@@ -43,7 +43,7 @@ the page gets into the program. What the API gives is in decisions 0101 and 0103
 6. **A session is a cookie of 32 random bytes** that no script can read (`__Host-`, `Secure`,
    `HttpOnly`, `SameSite=Strict`). The server keeps its SHA-256. It is good only on the certificate it was
    made with. It ends after 15 minutes with no request, after 8 hours in any case, when it is
-   signed out, when the file takes away the user, its password, the console or the certificate, and
+   signed out, when somebody signs in with its cookie, when the file takes away the user, its password, the console or the certificate, and
    with the server. What the page asks by itself does not count as a request.
 7. **The sessions are in the memory of the process, and are not the tickets of *Login***
    ([decision 0078](0078-the-rest-of-the-baseline-server.md)), which are in the catalogue so that every node
