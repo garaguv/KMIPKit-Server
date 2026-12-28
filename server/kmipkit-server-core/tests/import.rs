@@ -765,3 +765,28 @@ fn a_batch_goes_on_with_the_object() {
     assert_eq!(lab.state(&id), State::Active);
     lab.settled();
 }
+
+/// With a backend that erases later, the line of the key that was replaced says
+/// when, as that of a *Destroy* does: by the request, and by the journal.
+#[test]
+fn the_trail_says_when_a_key_that_was_replaced_is_erased() {
+    let lab = Lab::destroying_later(true);
+    for (id, fails) in [("at once", false), ("later", true)] {
+        let old = importing(id, &aes(1), key_attributes(), None);
+        lab.import(V, &old).unwrap();
+        if fails {
+            lab.cuts
+                .next("destroy_key", Cut::Refused(ErrorKind::Unavailable));
+        }
+        lab.import(V, &importing(id, &aes(2), key_attributes(), Some(true)))
+            .unwrap();
+        lab.pass();
+    }
+    let said = "SELECT outcome FROM audit WHERE outcome LIKE '%that was replaced was destroyed%'";
+    let said: Vec<String> = lab.texts(said).into_iter().flatten().flatten().collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    for said in said {
+        let when = ": the backend erases the key on Jan  1 00:00:00 2100 GMT";
+        assert!(said.ends_with(when), "{said}");
+    }
+}

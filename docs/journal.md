@@ -166,7 +166,10 @@ for a moment, each with its label:
   old key at once and ends that row; if it cannot, the task does, "done". The row
   has the reference of the old key until it ends: a key that was adopted may have
   no label, and no object has it any more. While that row is open another
-  operation that changes the object waits, and the old key is not adopted.
+  operation that changes the object waits, and the old key is not adopted and is
+  no difference for the comparison. A row that a version from before left open has
+  no reference: if no key has its label, it ends with a note that says that the key
+  may be left.
 - An object the catalogue keeps whole, a certificate or a public key, has no step
   1 nor 2, and the same step 3.
 - With a backend that keeps its keys without labels, an old key the request could

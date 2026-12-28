@@ -77,6 +77,12 @@ pub(super) const NOT_FINISHED: &str = "another operation on this object is not f
 /// How a row of [`JournalKind::Replace`] ends.
 const REPLACED_GONE: &str = "the key of the object that was replaced was destroyed";
 
+/// How one ends that is from before the schema change 14, and whose key is not
+/// found by its label.
+const REPLACED_NOT_FOUND: &str = "no key has the label of the one that was replaced: it was \
+                                  destroyed or, if it had no label, it may be left, and \
+                                  kmipkit-server compare shows it";
+
 /// How often a request looks again at an object that another operation
 /// has open.
 pub(super) const BUSY_EVERY: Duration = Duration::from_millis(20);
@@ -184,7 +190,7 @@ fn discard(
     context: &Context<'_>,
     id: &ObjectId,
     key: &KeyRef,
-) -> Result<(), BackendError> {
+) -> Result<Destroyed, BackendError> {
     if keeps {
         let active = match backend.describe_key(context, id, key) {
             Ok(facts) => facts.kept.contains(&Given::State(State::Active.into())),
@@ -201,7 +207,7 @@ fn discard(
             backend.set_state(context, id, key, &change)?;
         }
     }
-    backend.destroy_key(context, id, key).map(drop)
+    backend.destroy_key(context, id, key)
 }
 
 /// Whether an error of the backend may be another one later. The others
@@ -457,9 +463,9 @@ impl Core {
             discard(backend, keeps, &context, label, key)
         });
         let noted = match gone {
-            Ok(()) => self.change(|tx| {
+            Ok(gone) => self.change(|tx| {
                 tx.journal_close(TENANT, *row, JournalEnd::Done, None)?;
-                let said = format!("success: {REPLACED_GONE}");
+                let said = format!("success: {REPLACED_GONE}{}", when_erased(gone));
                 tx.audit(TENANT, &[asked.line(id, Some(said))])
             }),
             Err(error) => {
@@ -550,8 +556,9 @@ impl Core {
             discard(backend, keeps, &context, making.label(), key)
         });
         let noted = match undone {
-            Ok(()) => {
-                let line = asked.line(id, Some("failed: undone".to_owned()));
+            Ok(gone) => {
+                let said = format!("failed: undone{}", when_erased(gone));
+                let line = asked.line(id, Some(said));
                 self.change(|tx| {
                     still_ours(tx, id, row, written)?;
                     tx.journal_close(TENANT, row, JournalEnd::Undone, Some(why))?;
@@ -957,9 +964,8 @@ impl Core {
             Err(error) => return self.failed_for_now(entry, &error),
         };
         if found.is_empty() && replaced {
-            // A row from before the schema change 14, which has no reference. The
-            // key was there when it was opened.
-            return self.end(entry, JournalEnd::Done, REPLACED_GONE);
+            // It has no reference: it is from before the schema change 14.
+            return self.end(entry, JournalEnd::Done, REPLACED_NOT_FOUND);
         }
         if found.is_empty() {
             // Empty is what the backend has now. A creation whose answer
@@ -1023,12 +1029,15 @@ impl Core {
         let (tenant, label) = (entry.tenant.as_str(), entry.label());
         // Every key with the label: a backend does not keep it unique.
         let keeps = self.keeps_state();
+        let mut erased = String::new();
         for key in found {
             let gone = self.gate.call_always(context.deadline, |backend| {
                 discard(backend, keeps, context, label, key)
             });
-            if let Err(error) = gone {
-                return Ok(Err(error));
+            match gone.map(when_erased) {
+                Ok(when) if when.is_empty() => {}
+                Ok(when) => erased = when,
+                Err(error) => return Ok(Err(error)),
             }
         }
         let (end, said, note) = match entry.kind {
@@ -1038,7 +1047,7 @@ impl Core {
                 (JournalEnd::Undone, "failed: undone", note)
             }
         };
-        let line = own_line(context.request, entry, &format!("{said}: {note}"));
+        let line = own_line(context.request, entry, &format!("{said}: {note}{erased}"));
         self.transact(|tx| {
             has_row(tx, entry)?;
             tx.journal_close(tenant, entry.id, end, Some(note))?;
