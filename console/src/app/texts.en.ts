@@ -40,6 +40,7 @@ export const en = {
     comparison: "Comparison",
     configuration: "Configuration",
     journal: "Journal",
+    kmip: "KMIP",
     metrics: "Metrics",
     nodes: "Nodes",
     objects: "Objects",

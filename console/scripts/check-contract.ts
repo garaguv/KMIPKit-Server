@@ -8,7 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
 import type { components } from "../src/api/schema.ts";
-import { kmipChild, kmipReply } from "../src/lib/kmip.ts";
+import { kmipChild, kmipReply, kmipSecrets } from "../src/lib/kmip.ts";
 import {
   api,
   callsOf,
@@ -71,8 +71,9 @@ function meaning(answers: ReadonlyMap<string, unknown>, pages: Texts, refuse: Re
 
   const kmip = answer("kmip/description.GET") as Kmip;
   kmipHolds(kmip, refuse);
-  for (const item of (answer("objects/_id.GET") as Schemas["ObjectDetail"]).attributes)
-    attributeFits(item, kmip, "objects/_id", refuse);
+  const { attributes } = answer("objects/_id.GET") as Schemas["ObjectDetail"];
+  for (const item of attributes) attributeFits(item, kmip, "objects/_id", refuse);
+  noSecret(attributes, kmipSecrets(kmip), refuse);
   kmipAnswers(answers, kmip, refuse);
 }
 
@@ -464,6 +465,14 @@ function attributeFits(item: Item, kmip: Kmip, at: string, refuse: Refuse) {
   const attribute = kmip.attributes.find(({ tag }) => tag === item.tag);
   if (attribute === undefined) refuse(`${at}: the server keeps no ${item.tag}`);
   else itemFits(item, attribute.values, kmip, `${at}.${item.tag}`, refuse);
+}
+
+/** An object is given without what may be a secret in its attributes, however deep it is. */
+function noSecret(items: Item[], secrets: ReadonlySet<string>, refuse: Refuse) {
+  for (const { tag, value } of items) {
+    if (secrets.has(tag)) refuse(`objects/_id: ${tag} may be a secret`);
+    if (Array.isArray(value)) noSecret(value, secrets, refuse);
+  }
 }
 
 /** What is offered is described, and has an answer; and every answer can be read, or says why it is a refusal. */

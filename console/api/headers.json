@@ -1,0 +1,16 @@
+{
+  "GET": {
+    "Accept": "application/json, application/problem+json",
+    "X-KMIPKit-Console": "1"
+  },
+  "POST": {
+    "Accept": "application/json, application/problem+json",
+    "X-KMIPKit-Console": "1",
+    "Content-Type": "application/json"
+  },
+  "DELETE": {
+    "Accept": "application/json, application/problem+json",
+    "X-KMIPKit-Console": "1",
+    "Content-Type": "application/json"
+  }
+}

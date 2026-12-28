@@ -1,11 +1,170 @@
 import type { en } from "./texts.en";
 
 export const es: typeof en = {
-  description:
-    "Todos los objetos que guarda el servidor, con sus atributos, su estado y sus enlaces.",
-  soon: {
-    description: "Tendrá lo que dice la línea de arriba.",
-    title: "Esta pantalla todavía no está hecha",
+  actions: "Acciones",
+  actionsOf: (what) => `Acciones de ${what}`,
+  algorithm: "Algoritmo",
+  any: "Cualquiera",
+  at: "Cuándo",
+  attribute: {
+    add: {
+      action: "Añadir un atributo",
+      done: (name) => `Se ha añadido ${name}.`,
+      title: () => "Añadir un atributo al objeto",
+    },
+    change: {
+      action: "Cambiar",
+      done: (name) => `Se ha cambiado ${name}.`,
+      title: (name) => `Cambiar ${name}`,
+    },
+    remove: {
+      action: "Quitar",
+      done: (name) => `Se ha quitado ${name}.`,
+      title: (name) => `¿Quitar ${name}?`,
+    },
+    removed:
+      "El objeto se queda sin este valor. Quien busque el objeto por él ya no lo encontrará.",
   },
+  attributes: "Atributos",
+  attributesAre: "Lo que dice KMIP del objeto, con los nombres de la norma.",
+  bits: "Bits",
+  byKmip: (operation) => `Operación de KMIP: ${operation}`,
+  copy: (id) => `Copiar ${id}`,
+  description:
+    "Todos los objetos que guarda el servidor, de todos sus clientes. Primero los más recientes.",
+  destroyLater: "Un objeto que está activo no se destruye: antes hay que desactivarlo o revocarlo.",
+  different: "Lo que cambia en el objeto nuevo",
+  door: "Puerta",
+  file: (name) => `El fichero: ${name}`,
+  filters: {
+    algorithm: "Algoritmo",
+    key_gone: "El backend ya no tiene su clave",
+    length: "Longitud, en bits",
+    name: "Nombre",
+    object_type: "Tipo",
+    owner: "Propietario",
+    state: "Estado",
+    usage: "Para qué se puede usar",
+  },
+  getSecret: {
+    action: "Sacar la clave",
+    title: "¿Sacar la clave del servidor?",
+    what: "Se guarda en un fichero de este ordenador, en claro. Quien tenga el fichero tiene la clave, y destruir la clave en el servidor no destruye el fichero. Desde entonces su atributo Fresh dice que se ha entregado.",
+  },
+  glance: "De un vistazo",
+  halfDone: {
+    description:
+      "El backend y el catálogo todavía no dicen lo mismo de él. El servidor lo termina solo cuando el backend responde.",
+    journal: "Ver el diario",
+    title: (kind) => `Hay una operación a medias sobre él: ${kind}`,
+  },
+  identifier: "Unique Identifier",
+  inAudit: "Verlo en el registro de auditoría",
+  isNow: (name, state) => `${name}. Ahora su estado es: ${state}`,
+  isThere: "¿Existe?",
+  keyClass: "Clase de su clave en el backend",
+  keyGone: {
+    comparison: "Ver la comparación",
+    description:
+      "El objeto está en el catálogo, pero no se puede hacer con él nada que necesite la clave.",
+    short: "Sin su clave",
+    title: "El backend ya no tiene su clave",
+  },
+  keyLabel: "Nombre de su clave en el backend",
+  like: (example) => `Por ejemplo: ${example}`,
+  lines: "las líneas del registro de auditoría",
+  link: "Enlace",
+  links: "Enlaces",
+  linksAre: "Los objetos con los que está enlazado.",
+  made: "Creado",
+  name: "Nombre",
+  names: "Nombres",
+  no: "No",
+  noKey: "Ninguna: el catálogo tiene el objeto entero, o está destruido",
+  noLines: {
+    description: "Lo que se le haga a partir de ahora queda escrito aquí.",
+    title: "El registro de auditoría no tiene nada de este objeto",
+  },
+  noLinks: {
+    description:
+      "Un enlace une las dos claves de un par, una clave y la que la sustituye, o un certificado y su clave. Es uno de sus atributos.",
+    title: "No está enlazado con ningún objeto",
+  },
+  none: {
+    description: "Los crea un cliente por KMIP, y aquí se ven los de todos los clientes.",
+    title: "El servidor no tiene ningún objeto",
+  },
+  noneLikeThat: {
+    description:
+      "Un objeto tiene que cumplir todo lo que se pide. Con menos filtros puede haber alguno.",
+    title: "Ningún objeto es así",
+  },
+  notThere: "No existe",
+  notTheirs: {
+    description: (client) =>
+      `Aquí KMIP se pide como el cliente ${client}. Lo que no es suyo es para él como si no existiera: el servidor rechazará lo que se pida de este objeto.`,
+    title: (owner) => `Este objeto es de otro cliente: ${owner}`,
+  },
+  number: "Número de la línea",
+  object: "Objeto",
+  objects: "los objetos",
+  one: "Un objeto que guarda el servidor, y lo que se puede hacer con él.",
+  operations: {
+    Activate: {
+      action: "Activar",
+      title: "¿Activar el objeto?",
+      what: "Desde este momento se puede usar para lo que dice su Cryptographic Usage Mask. No se puede volver atrás.",
+    },
+    Deactivate: {
+      action: "Desactivar",
+      title: "¿Desactivar el objeto?",
+      what: "Ya no protege nada: ni cifra ni firma. Con él solo descifran y verifican los clientes a los que se lo permite la configuración (process_with_keys). No se puede volver a activar.",
+    },
+    Destroy: {
+      action: "Destruir",
+      title: "¿Destruir el objeto?",
+      what: "Lo que tiene, una clave o un certificado, se borra y no vuelve: lo que se cifró con la clave y todavía haga falta se pierde. Sus atributos y su registro de auditoría se quedan.",
+    },
+    Get: {
+      action: "Descargar",
+      title: "¿Descargar el objeto?",
+      what: "Se guarda en un fichero de este ordenador, en PEM, que lee cualquier otro programa. No tiene ningún secreto. Desde entonces su atributo Fresh dice que se ha entregado.",
+    },
+    ReKey: {
+      action: "Sustituir por una clave nueva",
+      title: "¿Sustituir esta clave por una nueva?",
+      what: "Se crea una clave nueva, que se queda con los nombres de esta y tiene un enlace a ella. Esta sigue como está, sin nombre, para descifrar lo que cifró: se retira desactivándola. Lo demás se copia, también las fechas.",
+    },
+    ReKeyKeyPair: {
+      action: "Sustituir por un par nuevo",
+      title: "¿Sustituir este par de claves por uno nuevo?",
+      what: "Se crean una clave privada nueva y su clave pública, que se quedan con los nombres de estas y tienen enlaces a ellas. Estas siguen como están, sin nombre: se retiran desactivándolas. Lo demás se copia, también las fechas.",
+    },
+    Revoke: {
+      action: "Revocar",
+      title: "¿Revocar el objeto?",
+      what: "Se dice que la clave puede estar en manos de otro, sea cual sea el motivo: en KMIP 3.0 todo Revoke la da por comprometida. Ya no protege nada, y no se puede volver atrás. Para retirar una clave que no tiene nadie más, hay que desactivarla.",
+    },
+  },
+  owner: "Propietario",
+  parts: "Partes del objeto",
+  replaced: (name) => `Se ha sustituido ${name}. Este es el nuevo.`,
+  request: "Petición",
+  saved: (file) => `El navegador ya tiene ${file} para guardarlo.`,
+  state: "Estado",
+  theObject: "el objeto",
+  there: "Existe",
   title: "Objetos",
+  trail: "Registro de auditoría",
+  trailIs: "Lo que se le ha hecho y quién lo ha hecho. Primero lo más reciente.",
+  type: "Tipo",
+  use: "Usarlo para:",
+  value: "Valor",
+  version: "Versión del objeto",
+  whatCanBeDone: "lo que se puede hacer con él",
+  who: (client, user) =>
+    client === null ? "El servidor por sí mismo" : user === null ? client : `${client}, ${user}`,
+  whole: "El nombre entero.",
+  why: "Por qué",
+  yes: "Sí",
 };

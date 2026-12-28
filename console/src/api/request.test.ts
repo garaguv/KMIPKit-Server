@@ -1,8 +1,9 @@
 import { expect, test, vi } from "vitest";
 
-import { serve } from "#test";
+import { headersOfTheContract, serve } from "#test";
 
 import { ApiError, request, whenSignedOut } from "./request";
+import { calls } from "./schema";
 
 const failure = async (asked: Promise<unknown>) => {
   const error = await asked.then(
@@ -13,22 +14,30 @@ const failure = async (asked: Promise<unknown>) => {
   return error as ApiError;
 };
 
-test("every call has the header of the console, and JSON when it carries something", async () => {
-  const asked = serve({
-    "GET /api/v1/nodes": { json: ["node-1"] },
-    "POST /api/v1/configuration/validate": { json: { valid: true } },
-    "DELETE /api/v1/session": { status: 204 },
-  });
-  expect(await request("GET", "/api/v1/nodes")).toEqual(["node-1"]);
-  await request("POST", "/api/v1/configuration/validate", { body: { text: "a: 1" } });
+type Method = Parameters<typeof request>[0];
+
+test.each(Object.entries(headersOfTheContract))(
+  "a %s sends the headers that the server is tried with, with a body or without",
+  async (method, expected) => {
+    const asked = serve({ [`${method} /api/v1/nodes`]: { json: ["node-1"] } });
+    expect(await request(method as Method, "/api/v1/nodes")).toEqual(["node-1"]);
+    if (method !== "GET") await request(method as Method, "/api/v1/nodes", { body: { a: 1 } });
+    for (const { headers } of asked)
+      expect(Object.fromEntries(headers)).toEqual(Object.fromEntries(new Headers(expected)));
+    expect(asked.map(({ body }) => body)).toEqual(
+      method === "GET" ? [undefined] : [undefined, { a: 1 }],
+    );
+  },
+);
+
+test("the server is tried with every method that the contract has", () => {
+  const methods = new Set(Object.values(calls).map(([method]) => method));
+  expect(Object.keys(headersOfTheContract).sort()).toEqual([...methods].sort());
+});
+
+test("what is done and answers nothing gives nothing", async () => {
+  serve({ "DELETE /api/v1/session": { status: 204 } });
   expect(await request("DELETE", "/api/v1/session")).toBeUndefined();
-  expect(asked.map(({ headers }) => headers.get("X-KMIPKit-Console"))).toEqual(["1", "1", "1"]);
-  expect(asked.map(({ headers }) => headers.get("Content-Type"))).toEqual([
-    null,
-    "application/json",
-    null,
-  ]);
-  expect(asked[1]?.body).toEqual({ text: "a: 1" });
 });
 
 test("it asks only this server, with the cookie that the browser has and the page does not see", async () => {
@@ -40,6 +49,7 @@ test("it asks only this server, with the cookie that the browser has and the pag
     expect.objectContaining({
       credentials: "same-origin",
       mode: "same-origin",
+      referrerPolicy: "same-origin",
       redirect: "error",
       cache: "no-store",
     }),

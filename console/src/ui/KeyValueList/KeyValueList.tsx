@@ -8,6 +8,8 @@ export interface KeyValue {
   key?: string | undefined;
   /** The name of the value. */
   label: string;
+  /** Its place, as the server writes it, for `GoTo` to take there: `limits.max_depth`. The Tab key does not stop at it. */
+  path?: string | undefined;
   /** `null` is that there is none, and is said so. */
   value: ReactNode;
 }
@@ -20,8 +22,13 @@ export interface KeyValueListProps {
 export function KeyValueList({ items }: KeyValueListProps) {
   return (
     <dl className={styles.list}>
-      {items.map(({ label, key = label, value }) => (
-        <div key={key} className={styles.item}>
+      {items.map(({ label, key = label, path, value }) => (
+        <div
+          key={key}
+          className={styles.item}
+          data-path={path}
+          tabIndex={path === undefined ? undefined : -1}
+        >
           <dt className={styles.label}>{label}</dt>
           <dd className={styles.value}>{value ?? <Nothing />}</dd>
         </div>

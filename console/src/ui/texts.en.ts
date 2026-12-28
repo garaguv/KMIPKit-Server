@@ -89,6 +89,23 @@ export const en = {
     inside: (parts: number) => `${number(parts)} inside`,
     secret: "a secret, not shown",
   },
+  kmipFields: {
+    add: (tag: string) => `Add: ${tag}`,
+    addAttribute: "Add an attribute",
+    attribute: "Which attribute",
+    choose: "Choose one",
+    form: "Given as",
+    leftOut: "Left out",
+    no: "No",
+    number: "Its number in hexadecimal: 0x80000001.",
+    object: (types: string[]) =>
+      `What goes here depends on the ObjectType, which has to be one of these: ${types.join(", ")}.`,
+    pem: "From a file or a text in PEM",
+    pemFills: "What it has goes to the fields under it, and can be changed there.",
+    remove: (tag: string) => `Remove: ${tag}`,
+    removed: "What is written in it is lost.",
+    yes: "Yes",
+  },
   language: "Language",
   lineChart: {
     value: "Value",

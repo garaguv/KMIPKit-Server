@@ -1,0 +1,180 @@
+import { afterEach, expect, test, vi } from "vitest";
+
+import { language } from "#i18n";
+import {
+  example,
+  expectAccessible,
+  pass,
+  render,
+  type Said,
+  screen,
+  serve,
+  userEvent,
+  within,
+} from "#test";
+
+import type { Metrics } from "./history";
+import { MetricsScreen } from "./MetricsScreen";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const metrics = example("getMetrics");
+
+/** The answer of some seconds later, with some of its numbers changed: the first sample of each. */
+function later(seconds: number, values: Record<string, number> = {}): Metrics {
+  const next = structuredClone(metrics);
+  next.at = new Date(Date.parse(metrics.at) + seconds * 1000).toISOString();
+  for (const metric of next.items) {
+    const [first] = metric.samples;
+    const value = values[metric.name];
+    if (value !== undefined && first !== undefined && "value" in first) first.value = value;
+  }
+  return next;
+}
+
+function open(said: Said | (() => Said) = { json: metrics }) {
+  return { asked: serve({ "GET /api/v1/metrics": said }), ...render(<MetricsScreen />) };
+}
+
+/** What a tile says: its number and its alarm. */
+const tile = (label: string) => screen.getByText(label, { selector: "dt" }).parentElement;
+
+test("the numbers to watch, each with its alarm and where it is seen", async () => {
+  const { container } = open();
+  expect(await screen.findByText("The server can serve", { selector: "dt" })).toBeInTheDocument();
+  expect(tile("The server can serve")).toHaveTextContent("Yes");
+  expect(tile("The backend")).toHaveTextContent("Working");
+  expect(tile("The oldest operation open in the journal")).toHaveTextContent(
+    "12.5 secondsAlarm: more than 15 minutes, for 5 minutes",
+  );
+  expect(tile("Connections refused in 5 minutes")).toHaveTextContent("Not known now");
+  const keys = within(tile("Keys that are gone or different") ?? container);
+  expect(keys.getByRole("img", { name: "Warning" })).toBeInTheDocument();
+  expect(keys.getByRole("link", { name: "1" })).toHaveAttribute("href", "/comparison");
+  expect(screen.getByText(/^The lines have what this screen has seen/)).toBeInTheDocument();
+  expect(screen.getAllByRole("heading", { level: 2 }).map((it) => it.textContent)).toEqual([
+    "What to watch",
+    "Requests",
+    "Connections",
+    "The plugin and the backend",
+    "The catalogue, the journal and the audit trail",
+    "The comparison with the backend",
+    "The server",
+  ]);
+  await expectAccessible(container);
+});
+
+test("what has labels is said by each, and how long things took is said of all or of one", async () => {
+  open();
+  const results = await screen.findByRole("list", { name: "Requests answered, since it started" });
+  expect(
+    within(results)
+      .getAllByRole("listitem")
+      .map((it) => it.textContent),
+  ).toEqual([
+    "Get30,211",
+    "Sign5,120",
+    "SignatureVerify5,098",
+    "Create1,204",
+    "Get · PermissionDenied3",
+    "Get · AuthenticationNotSuccessful1",
+  ]);
+  const refused = screen.getByRole("list", { name: "Connections refused, since it started" });
+  expect(within(refused).getAllByRole("listitem")[0]).toHaveTextContent(
+    "It ended before it said anything9,120",
+  );
+  const took = () =>
+    within(screen.getByRole("list", { name: "How long the requests take, since it started" }))
+      .getAllByRole("listitem")
+      .map((it) => it.textContent);
+  expect(took()[0]).toBe("Up to 1 millisecond730");
+  const [which] = screen.getAllByRole("combobox", { name: "Of which" });
+  if (which === undefined) throw new Error("There is nothing to choose.");
+  await userEvent.selectOptions(which, "Create");
+  expect(took()[0]).toBe("Up to 1 millisecond24");
+  expect(screen.getByText("1,204 times, and 4.1 milliseconds on average.")).toBeInTheDocument();
+});
+
+test("the lines grow with what comes, and a counter is said by the minute", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let said: Said = { json: metrics };
+  const { asked } = open(() => said);
+  const figure = (name: string) => screen.getByText(name).closest("figure");
+  await screen.findByText("Connections open, of 256 at most");
+  expect(asked).toHaveLength(1);
+  said = {
+    json: later(15, {
+      kmipkit_connections_accepted_total: 1844,
+      kmipkit_connections_open: 11,
+      kmipkit_connections_refused_total: 3,
+      kmipkit_can_serve: 0,
+      kmipkit_audit_failing: 1,
+    }),
+  };
+  await pass(15);
+  expect(asked).toHaveLength(2);
+  expect(figure("Connections open, of 256 at most")).toHaveTextContent("11");
+  expect(figure("Connections let in, in a minute")).toHaveTextContent("40");
+  expect(tile("Connections refused in 5 minutes")).toHaveTextContent("3");
+  expect(tile("The server can serve")).toHaveTextContent("No");
+  expect(tile("The oldest audit line waits")).toHaveTextContent(
+    "Alarm: the last try to chain and send them failed",
+  );
+  // The same answer again is no other moment.
+  await pass(15);
+  expect(tile("Connections refused in 5 minutes")).toHaveTextContent("3");
+});
+
+test("what the server adds is there by itself, with its own text", async () => {
+  const name = "kmipkit_moons";
+  const help = "Moons in the sky.";
+  open({
+    json: {
+      ...metrics,
+      items: [{ name, type: "gauge", help, samples: [{ labels: {}, value: 2 }] }],
+    },
+  });
+  const server = await screen.findByRole("region", { name: "The server" });
+  expect(within(server).getByText("Moons in the sky.")).toBeInTheDocument();
+  expect(tile("The backend")).toHaveTextContent("Not known now");
+  expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
+});
+
+test("in Spanish, with the names of KMIP as they are", async () => {
+  language.choose("es");
+  open();
+  const refused = await screen.findByRole("list", {
+    name: "Conexiones rechazadas, desde que arrancó",
+  });
+  expect(within(refused).getAllByRole("listitem")[0]).toHaveTextContent(
+    "Terminó antes de decir nada9120",
+  );
+  expect(screen.getByText("Get · PermissionDenied")).toBeInTheDocument();
+  expect(tile("El backend")).toHaveTextContent("FuncionaAlarma: 1 minuto caído");
+  // Every metric of the contract has its name.
+  for (const { help } of metrics.items) expect(screen.queryByText(help)).toBeNull();
+});
+
+test("while it comes it says so, and if there is none it says what would be here", async () => {
+  open({ json: { ...metrics, items: [] } });
+  expect(screen.getByRole("status")).toHaveTextContent("Loading the metrics");
+  expect(await screen.findByText("The server gives no metric")).toBeInTheDocument();
+});
+
+test("if it fails it says why; what there was stays, and it says that it is old", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let said: Said = { status: 500, code: "internal" };
+  open(() => said);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The server failed, and its log says why.",
+  );
+  said = { json: metrics };
+  await pass(15);
+  expect(screen.getByText("Connections open, of 256 at most")).toBeInTheDocument();
+  said = { status: 500, code: "internal" };
+  await pass(15);
+  expect(screen.getByRole("alert")).toHaveTextContent("The server failed");
+  expect(screen.getByText("Connections open, of 256 at most")).toBeInTheDocument();
+});
