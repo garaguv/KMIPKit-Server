@@ -38,6 +38,8 @@ use crate::console::frame::{self, Call, Line, May};
 use crate::reload::Reload;
 
 // By their path, as this file is.
+#[path = "calls/audit.rs"]
+mod audit;
 #[path = "calls/server.rs"]
 mod server;
 #[cfg(test)]
@@ -49,6 +51,8 @@ mod tests;
 
 #[allow(unused_imports, reason = "the families that are being built use both")]
 pub use frame::{Answered, Refused};
+
+pub use audit::Verification;
 
 /// What a call is handed.
 pub type Ask<'a> = frame::Ask<'a, Server>;
@@ -67,7 +71,9 @@ pub struct Server {
     pub node: (String, SystemTime),
     /// What somebody asked for and has not ended, by its name in `under_way` of the
     /// contract.
-    pub under_way: Mutex<Vec<&'static str>>,
+    pub under_way: Arc<Mutex<Vec<&'static str>>>,
+    /// The last check of the audit chain that was asked for.
+    pub verification: Arc<Verification>,
 }
 
 const LOOK: May = May::Look;
@@ -84,6 +90,11 @@ pub static TABLE: &[Call<Server>] = &[
     // clients
     // objects
     // audit
+    call("listAuditLines", "GET", "/audit", audit::FILTERS, LOOK, Line::First, true, audit::list_audit_lines),
+    call("getAuditChain", "GET", "/audit/chain", &[], LOOK, Line::First, true, audit::get_audit_chain),
+    call("getAuditVerification", "GET", "/audit/verification", &[], LOOK, Line::First, true, audit::get_audit_verification),
+    call("verifyAudit", "POST", "/audit/verification", &[], LOOK, Line::First, true, audit::verify_audit).answered(202),
+    call("getComparison", "GET", "/comparison", &[], LOOK, Line::First, true, audit::get_comparison),
     // kmip
 ];
 

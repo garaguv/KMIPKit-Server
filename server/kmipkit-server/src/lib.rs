@@ -43,8 +43,8 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use kmipkit_plugin::Health;
@@ -450,7 +450,11 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
                 reload: Arc::clone(&reload),
                 trail: Arc::clone(&trail),
                 node: (catalogue.node(), started_at),
-                under_way: Mutex::default(),
+                under_way: Arc::default(),
+                verification: Arc::new(calls::Verification::new(
+                    config.catalogue.audit_key,
+                    Arc::clone(&stop),
+                )),
             });
             let notices = notices(product, in_lab);
             let console = Console::new(product, notices, FILES, calls::TABLE, looked_at);

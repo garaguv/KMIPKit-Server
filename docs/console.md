@@ -10,6 +10,10 @@ answer, a screen says that the server does not have it. It answers:
 |---|---|---|
 | Whether the server can serve and what is wrong, as [`status`](configuration.md#status_socket-whether-it-can-serve) says it | `getStatus` | No: it answers with PostgreSQL down too |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
+| The [audit trail](audit.md), the newest line first, by its object, client, user, operation, result, request and time | `listAuditLines` | Yes |
+| Where its chain ends, and whether it is sent out | `getAuditChain` | Yes |
+| A check of the whole chain, which this node does while the page goes on, and how the last one went | `verifyAudit`, `getAuditVerification` | Yes |
+| The last [comparison](compare.md) with the backend that the server did by itself | `getComparison` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.

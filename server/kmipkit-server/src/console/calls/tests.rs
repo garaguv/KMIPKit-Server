@@ -28,12 +28,6 @@ const NOT_BUILT: &[&str] = &[
     "listObjects",
     "getObject",
     "listJournal",
-    // audit
-    "listAuditLines",
-    "getAuditChain",
-    "getAuditVerification",
-    "verifyAudit",
-    "getComparison",
     // kmip
     "getKmip",
     "sendKmip",
@@ -112,9 +106,20 @@ fn the_table_is_what_the_contract_says() {
 #[test]
 fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
-    let asked: [(&str, &str, &str, Value); 2] = [
+    let nothing = || serde_json::json!({});
+    let asked: [(&str, &str, &str, Value); 7] = [
         ("getStatus", "GET", "/status", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
+        ("listAuditLines", "GET", "/audit", Value::Null),
+        ("getAuditChain", "GET", "/audit/chain", Value::Null),
+        (
+            "getAuditVerification",
+            "GET",
+            "/audit/verification",
+            Value::Null,
+        ),
+        ("verifyAudit", "POST", "/audit/verification", nothing()),
+        ("getComparison", "GET", "/comparison", Value::Null),
     ];
     let mut seen = BTreeSet::new();
     for (id, method, path, body) in asked {

@@ -867,11 +867,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        Between small and real. The catalogue gives the chain forwards, or every line of an object at once: it
-        needs a statement that goes backwards with these filters over so many lines. There is an index by
-        object and none by time, so `from` and `to` stop at the first line that is older, or need one
-        (a change of the schema).
       parameters:
         - name: object
           in: query
@@ -926,7 +921,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: Nothing. `Store::audit_head`, `Trail::failed`, `Core::audit_is_stuck` and the configuration have it.
       responses:
         "200":
           description: The chain now.
@@ -944,7 +938,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: The same as `verifyAudit`.
       responses:
         "200":
           description: The last check that was asked for in this node since it started, under way or ended.
@@ -966,9 +959,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `chain::verify` does it. New: a thread that does it, that tells how far it is and
-        that ends when the server stops.
       requestBody: { $ref: "#/components/requestBodies/Nothing" }
       responses:
         "202":
@@ -1017,7 +1007,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: Nothing. `Core::last_comparison` has it.
       responses:
         "200":
           description: How it went.

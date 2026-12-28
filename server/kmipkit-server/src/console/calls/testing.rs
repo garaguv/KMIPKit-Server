@@ -50,7 +50,8 @@ impl Lab {
             trail: Arc::new(Trail::new(store.clone(), None)),
             configuration: Arc::new(configuration),
             reload: Arc::default(),
-            under_way: Mutex::default(),
+            under_way: Arc::default(),
+            verification: Arc::default(),
             core: Arc::clone(&core),
             node,
         });

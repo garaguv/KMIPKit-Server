@@ -714,11 +714,17 @@ pub(crate) fn finding(said: &str) -> Value {
 /// A time as the contract has them: RFC 3339, in UTC.
 pub fn rfc3339(at: SystemTime) -> String {
     // The library has the calendar, for the JSON of KMIP.
-    let date = Item::DateTime(microseconds(at) / 1_000_000);
+    let date = Item::DateTime(microseconds(at).div_euclid(1_000_000));
     let written = codec::json::encode(&Ttlv::new(Tag::ActivationDate, date)).unwrap_or_default();
     let written: Value = serde_json::from_str(&written).unwrap_or_default();
     let written = written["value"].as_str().unwrap_or_default();
     written.replace("+00:00", "Z")
+}
+
+/// The same with its microseconds, as a line of the audit trail has them.
+pub fn rfc3339_exact(at: SystemTime) -> String {
+    let decimals = microseconds(at).rem_euclid(1_000_000);
+    rfc3339(at).replace('Z', &format!(".{decimals:06}Z"))
 }
 
 #[cfg(test)]

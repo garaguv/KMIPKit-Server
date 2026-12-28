@@ -94,6 +94,10 @@ A broken chain is not repaired: the server goes on after it, and the check
 goes on finding the same line. Keep a copy of the database and of the files
 before anything else.
 
+**The [web console](console.md) checks the chain too**, in the node it is of, and while the server goes on. It is the
+server that says it of itself, and it does not compare the chain with what was sent out: who has to know it from outside
+uses the command. A check ends with the server, and what it found is kept until the next one or until the server stops.
+
 ## Where the lines are sent
 
 `audit.send_to` is a file or `stdout` ([`configuration.md`](configuration.md)).

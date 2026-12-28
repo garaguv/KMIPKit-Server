@@ -995,6 +995,11 @@ released yet.
 - **The web console is told how the server is**, also with PostgreSQL down, and which nodes have the catalogue open. Each
   call but those that say how the server is has its line in the audit trail before it is answered. A new setting, `console.kmip`
   (false), lets the console ask for operations of KMIP: nothing asks for one yet.
+- **The web console shows the audit trail**, the newest line first and as it was written, looked for by object, client,
+  user, operation, result, request and time. A page goes through 100,000 lines at most and says until when it looked,
+  so a search for something rare ends soon and goes on from there. It says where the chain ends and whether it is sent
+  out, checks the whole chain while the server goes on, one check at a time in each node, and has the last comparison
+  with the backend.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also
