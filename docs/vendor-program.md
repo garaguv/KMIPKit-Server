@@ -13,9 +13,9 @@ builds it, starts it and speaks KMIP to it:
 [`server/kmipkit-server-vendor-example`](../server/kmipkit-server-vendor-example/src/main.rs).
 
 > **Not for production**, as the server it is built on: no external audit, and
-> one maintainer. Nothing is released. The three names this page uses of the
-> library (`main`, `Product`, `BuiltIn` and `settings`) are not stable: until version 1.0, any
-> version may change them.
+> one maintainer. Nothing is released. The four names this page uses of the
+> library (`main`, `Product`, `BuiltIn` and `settings`) are not stable: until
+> version 1.0, any version may change them.
 
 ## First, the licence
 

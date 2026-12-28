@@ -882,3 +882,10 @@ released yet.
   - A new setting, `change_uses`: with `false`, for a library with no
     `C_SetAttributeValue`, the server alone keeps a change of the usage mask.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
+- **Every setting of the configuration file is described in the server**, for the web
+  console to draw its forms from (decision 0101): the kind, the limits, the default, what
+  it needs and when a change takes effect. The console is not there yet, and nothing gives
+  it to anybody. Nothing changes for whoever runs a server.
+  - For [the program of a vendor](docs/vendor-program.md): `BuiltIn` has two fields more,
+    `about` and `settings`, which describe the plugin and its settings. `settings` may be
+    `None`: then the console says that they are set, and never what they are.

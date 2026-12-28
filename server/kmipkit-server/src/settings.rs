@@ -419,11 +419,19 @@ pub(crate) fn under(block: &str, key: &str) -> String {
     }
 }
 
-/// What `describeConfiguration` answers, for a program with these plugins.
+/// What `describeConfiguration` answers, for a program with these plugins: a
+/// `Description` of the contract.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the door of the console, which is not here yet, calls it"
+    )
+)]
 pub(crate) fn describe(plugins: &[BuiltIn]) -> Value {
     json!({"settings": file_of(plugins).json()["settings"]})
 }
 
 #[cfg(test)]
 #[path = "settings/tests.rs"]
-mod tests;
+pub(crate) mod tests;

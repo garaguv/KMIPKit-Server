@@ -65,21 +65,6 @@ pub struct Settings {
     pub stream_idle: Duration,
 }
 
-const NAMES: [&str; 12] = [
-    "host",
-    "port",
-    "server_name",
-    "server_ca_file",
-    "certificate_file",
-    "key_file",
-    "profile",
-    "connections",
-    "connect_seconds",
-    "max_message_bytes",
-    "max_streams",
-    "stream_idle_seconds",
-];
-
 pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
     BackendError::new(
         ErrorKind::BadSettings,
@@ -88,6 +73,22 @@ pub(crate) fn wrong(why: impl AsRef<str>) -> BackendError {
 }
 
 impl Settings {
+    /// The names of the settings, as the JSON text writes them.
+    pub const NAMES: [&str; 12] = [
+        "host",
+        "port",
+        "server_name",
+        "server_ca_file",
+        "certificate_file",
+        "key_file",
+        "profile",
+        "connections",
+        "connect_seconds",
+        "max_message_bytes",
+        "max_streams",
+        "stream_idle_seconds",
+    ];
+
     /// Reads the settings from JSON text, and checks them. It opens no file
     /// and no connection.
     ///
@@ -98,7 +99,10 @@ impl Settings {
         let json: serde_json::Value = serde_json::from_str(text)
             .map_err(|error| wrong(format!("not JSON, at column {}", error.column())))?;
         let json = json.as_object().ok_or_else(|| wrong("not a JSON object"))?;
-        if let Some(name) = json.keys().find(|name| !NAMES.contains(&name.as_str())) {
+        if let Some(name) = json
+            .keys()
+            .find(|name| !Self::NAMES.contains(&name.as_str()))
+        {
             return Err(wrong(format!("{name:?} is not a setting")));
         }
         let text = |name: &str| match json.get(name) {

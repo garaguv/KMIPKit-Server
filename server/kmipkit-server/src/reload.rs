@@ -10,7 +10,8 @@ use kmipkit_server_core::core::Core;
 use kmipkit_server_core::door::Door;
 
 use crate::BuiltIn;
-use crate::config::{self, Written};
+use crate::config::{self, Said, Written};
+use crate::configuration::Configuration;
 
 /// How often the log says that the file could not be read again.
 const EVERY: Duration = Duration::from_secs(60);
@@ -34,17 +35,22 @@ pub struct Reload(Mutex<Option<Alarm>>);
 
 impl Reload {
     /// Until `stop` is set, reads the file each time `asked` is. `written` is
-    /// what the clients that are in were written as.
+    /// what the clients that are in were written as, and `configuration` what is
+    /// told of each reading.
     pub fn run(
         &self,
         (file, plugins, mut written): (&Path, &[BuiltIn], Written),
+        configuration: &Configuration,
         (core, door): (&Core, &Door),
         (asked, stop): (&AtomicBool, &AtomicBool),
     ) {
         while !stop.load(Ordering::SeqCst) {
             let asked = asked.swap(false, Ordering::SeqCst);
             let said = self.look(asked, Instant::now(), || {
-                take(file, plugins, &mut written, core, door)
+                configuration.is_read();
+                let said = take(file, plugins, &mut written, core, door)?;
+                configuration.is_taken(said);
+                Ok(())
             });
             if let Some(error) = said {
                 log::error!("{error}");
@@ -87,14 +93,14 @@ impl Reload {
 }
 
 /// Reads the file whole and, if it is valid, takes its clients: first in the
-/// audit trail, and then in the door.
+/// audit trail, and then in the door. It answers what the file said.
 fn take(
     file: &Path,
     plugins: &[BuiltIn],
     written: &mut Written,
     core: &Core,
     door: &Door,
-) -> Result<(), Failure> {
+) -> Result<Said, Failure> {
     let config = config::load(file, plugins).map_err(|why| Failure { why, again: false })?;
     let after = config.written();
     let changes = changes(written, &after);
@@ -115,7 +121,7 @@ fn take(
          {closed} connections closed. Any other setting waits for a restart",
         changes.len()
     );
-    Ok(())
+    Ok(config.said)
 }
 
 /// What is no longer written and what is new. A thing that changed is both.
