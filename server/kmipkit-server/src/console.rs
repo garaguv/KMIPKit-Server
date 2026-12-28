@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
 use kmipkit_server_core::counts::{Done, SUCCESS};
-use kmipkit_server_core::door::console::{Answer, NotIn, Page, SignedIn, Visit};
+use kmipkit_server_core::door::console::{Answer, Body, NotIn, Page, SignedIn, Visit};
 use serde_json::{Value, json};
 
 use frame::{Call, Frame, Refused, may, unaudited};
@@ -118,7 +118,7 @@ struct Told {
     status: u16,
     code: &'static str,
     headers: Vec<(&'static str, Cow<'static, str>)>,
-    body: Cow<'static, [u8]>,
+    body: Body,
 }
 
 impl Told {
@@ -159,6 +159,11 @@ impl Told {
     }
 
     fn json(status: u16, kind: &'static str, body: &Value) -> Told {
+        Told::made(status, kind, body.to_string().into_bytes().into())
+    }
+
+    /// An answer of the API that is written already.
+    fn made(status: u16, kind: &'static str, body: Body) -> Told {
         Told {
             status,
             code: SUCCESS,
@@ -166,7 +171,7 @@ impl Told {
                 ("Content-Type", kind.into()),
                 ("Cache-Control", "no-store".into()),
             ],
-            body: body.to_string().into_bytes().into(),
+            body,
         }
     }
 
@@ -419,7 +424,7 @@ impl<S: Send + Sync> Console<S> {
                 ("Content-Type", file.kind.into()),
                 ("Cache-Control", keep.into()),
             ],
-            body: file.bytes.into(),
+            body: Body::Constant(file.bytes),
         }
     }
 
@@ -450,7 +455,7 @@ impl<S: Send + Sync> Console<S> {
             return self.session(visit, &signed_in);
         }
         match self.frame.answer(visit, &signed_in, request, path) {
-            Ok((status, answer)) => Told::json(status, "application/json", &answer),
+            Ok((status, body)) => Told::made(status, "application/json", body),
             Err(refused) => refused.into(),
         }
     }
@@ -545,7 +550,7 @@ fn sign_out(visit: &Visit<'_>, request: &HttpRequest) -> Told {
         status: 204,
         code: SUCCESS,
         headers: vec![("Cache-Control", "no-store".into())],
-        body: Cow::Borrowed(&[]),
+        body: Body::Constant(&[]),
     }
     .and("Set-Cookie", cookie("") + "; Max-Age=0")
 }

@@ -34,7 +34,7 @@ use kmipkit_server_core::store::Store;
 
 use crate::audit::Trail;
 use crate::configuration::Configuration;
-use crate::console::frame::{self, Call, Line, May};
+use crate::console::frame::{self, Answers, Call, Line, May};
 use crate::reload::Reload;
 
 // By their path, as this file is.
@@ -107,6 +107,6 @@ const fn call(
         line,
         prolongs,
         status: 200,
-        answer,
+        answer: Answers::Json(answer),
     }
 }

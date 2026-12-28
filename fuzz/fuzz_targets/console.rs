@@ -25,7 +25,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use console::frame::{Call, Line, May};
+use console::frame::{Answers, Call, Line, May};
 use console::{Console, File};
 use http::{connect, exchange_http};
 use kmipkit::protocol::operations::ServerInformation;
@@ -76,11 +76,11 @@ static CALLS: [Call<()>; 2] = [
         id: "listThings",
         path: "/things",
         query: &["name", "cursor", "limit"],
-        answer: |ask| {
+        answer: Answers::Json(|ask| {
             let after = ask.after()?.unwrap_or_default();
             let place = format!("{after}{}", ask.limit()?);
             ask.page(Vec::new(), Some(&place[place.len().saturating_sub(64)..]))
-        },
+        }),
         ..THING
     },
 ];
@@ -94,11 +94,11 @@ const THING: Call<()> = Call {
     line: Line::First,
     prolongs: true,
     status: 200,
-    answer: |ask| {
+    answer: Answers::Json(|ask| {
         let (id, name) = (ask.in_path("id"), ask.query("name"));
         assert!(!id.is_empty() && !id.contains('\0') && name != Some(""));
         Ok(serde_json::json!({ "id": id, "name": name }))
-    },
+    }),
 };
 
 struct Server {

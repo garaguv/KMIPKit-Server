@@ -214,6 +214,15 @@ fn what_the_client_may_not_do_is_refused_and_has_its_line() {
     assert_eq!(looks.posts("/kmip").status, 200);
     assert_eq!(done(&lab), 1);
     assert_eq!(lab.trail.lines()[2..], lines);
+    // One that is refused before it gets to KMIP has the line of the call.
+    let more = looks.posts("/kmip?name=a");
+    assert_eq!((more.code(), done(&lab)), ("bad_request".to_owned(), 1));
+    assert_eq!(
+        lab.trail.lines().last().unwrap(),
+        "looks ana sendKmip failed: bad_request"
+    );
+    lab.trail.away.store(true, Ordering::SeqCst);
+    assert_eq!(looks.posts("/kmip?name=a").code(), "catalogue_unavailable");
 }
 
 #[test]

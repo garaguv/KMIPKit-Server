@@ -19,7 +19,7 @@ use kmipkit_server_core::door::{
 use openssl::ssl::{SslConnector, SslMethod, SslStream};
 use openssl::x509::X509;
 
-use super::frame::{Ask, Line as AuditLine, May};
+use super::frame::{Answers, Ask, Line as AuditLine, May};
 use super::*;
 
 /// The password of `ana`: what is searched for where it must not be.
@@ -72,7 +72,7 @@ static CALLS_OF_THINGS: [Call<Things>; 5] = [
         id: "listThings",
         path: "/things",
         query: &["name", "cursor", "limit"],
-        answer: |ask| {
+        answer: Answers::Json(|ask| {
             Things::done(ask);
             let (limit, after) = (ask.limit()?, ask.after()?);
             let first: u32 = after.map_or(0, |after| after.parse().unwrap());
@@ -80,7 +80,7 @@ static CALLS_OF_THINGS: [Call<Things>; 5] = [
             let things = (first..last).map(|number| json!(number)).collect();
             let next = (last < 120).then(|| last.to_string());
             ask.page(things, next.as_deref())
-        },
+        }),
         ..LOOKS_AT_A_THING
     },
     LOOKS_AT_A_THING,
@@ -102,6 +102,7 @@ static CALLS_OF_THINGS: [Call<Things>; 5] = [
         id: "sendKmip",
         method: "POST",
         path: "/kmip",
+        query: &[],
         may: May::Kmip,
         line: AuditLine::OfKmip,
         ..LOOKS_AT_A_THING
@@ -117,7 +118,7 @@ const LOOKS_AT_A_THING: Call<Things> = Call {
     line: AuditLine::First,
     prolongs: true,
     status: 200,
-    answer: |ask| {
+    answer: Answers::Json(|ask| {
         let number = Things::done(ask);
         if ask.in_path("id") == "none" {
             return Err(Refused::not_found("there is no such thing"));
@@ -128,7 +129,7 @@ const LOOKS_AT_A_THING: Call<Things> = Call {
             "name": ask.query("name"),
             "who": [ask.client(), ask.user],
         }))
-    },
+    }),
 };
 
 /// Everything the tests of this package log, at any level.
