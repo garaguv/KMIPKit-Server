@@ -34,7 +34,7 @@ info:
       the session need the certificate alone. **Any other call with no session is 401
       `not_signed_in`**, and so is one with the session of another certificate.
     - Every call has the header `X-KMIPKit-Console: 1`. `Sec-Fetch-Site`, if it comes, is
-      `same-origin`. What is not a `GET` has the `Origin` of the console and
+      `same-origin`. What is neither a `GET` nor a `HEAD` has the `Origin` of the console and
       `Content-Type: application/json`, with a body: `{}` if there is nothing to say, and none in a
       `DELETE`. Otherwise it is 403 `not_from_the_console`, or 415 `not_json`.
 
@@ -48,6 +48,10 @@ info:
     cannot: what cannot be audited is refused. The line has the client and the user, `console json`
     as its door, `console: ` and the `operationId` as its operation, and the object if it is about
     one. A 403 leaves one, and a 401 `not_signed_in` does not.
+
+    **A 403 `not_from_the_console` leaves one a minute at most**, however many there are: a page of
+    somebody else decides how many, and each line stays for ever. The metrics count all of them. It has no
+    user, and its operation is `console: (unknown)` if what was asked is no call.
 
     The calls with `x-audit: false` leave none. They say how the server is, or what whoever asks may do. They
     name no other client, no object and no key, and they answer while the catalogue does not.
@@ -1338,10 +1342,13 @@ components:
       properties:
         product:
           type: object
-          required: [name, version, built_on]
+          required: [name, version, source, built_on]
           properties:
             name: { type: string }
             version: { type: string }
+            source:
+              type: [string, "null"]
+              description: Where the source of this program is. It is shown as text.
             built_on:
               description: >-
                 The core under it, with its licence and where its source is, as the server prints it. It is

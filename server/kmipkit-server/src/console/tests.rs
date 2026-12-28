@@ -400,7 +400,8 @@ impl Said {
         serde_json::from_slice(&self.body).unwrap()
     }
 
-    /// Its code, if it is an error as all are.
+    /// Its code, if it is an error as all are: the one the contract has for that
+    /// code, with other words.
     fn code(&self) -> String {
         assert_eq!(
             self.header("Content-Type"),
@@ -410,8 +411,40 @@ impl Said {
         let problem = self.json();
         assert_eq!(problem["status"], self.status);
         assert_eq!(problem["type"], "about:blank");
-        assert!(problem["title"].is_string() && problem["detail"].is_string());
-        problem["code"].as_str().unwrap().to_owned()
+        assert!(problem["detail"].is_string());
+        let code = problem["code"].as_str().unwrap().to_owned();
+        let example = example(&format!("problems/{code}"));
+        for same in ["title", "status"] {
+            assert_eq!(problem[same], example[same], "{code}");
+        }
+        // `errors` is there when a field is to blame.
+        let names = |of: &Value| {
+            let names = of.as_object().unwrap().keys().cloned();
+            names.filter(|name| name != "errors").collect::<Vec<_>>()
+        };
+        assert_eq!(names(&problem), names(&example), "{code}");
+        code
+    }
+}
+
+/// An example of the contract of the API: what the page is built against.
+fn example(name: &str) -> Value {
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../console/api/examples");
+    let text = std::fs::read_to_string(format!("{examples}/{name}.json"));
+    serde_json::from_str(&text.unwrap_or_else(|error| panic!("{name}: {error}"))).unwrap()
+}
+
+/// The names of everything in a value, and what kind each is.
+fn form(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(name, of)| (name.clone(), form(of)))
+            .collect(),
+        Value::Array(items) => items.first().map(form).into_iter().collect(),
+        Value::String(_) => json!("a text"),
+        Value::Number(_) => json!("a number"),
+        other => other.clone(),
     }
 }
 
@@ -1060,7 +1093,9 @@ fn whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else() 
         "ends_in": { "idle_seconds": 900, "longest_seconds": 28800 },
     });
     assert_eq!(said.json(), session);
+    assert_eq!(form(&session), form(&example("v1/session.POST")));
     let said = browser.session();
+    assert_eq!(form(&said.json()), form(&example("v1/session.GET")));
     assert_eq!(said.header("Content-Type"), Some("application/json"));
     assert_eq!(said.header("Cache-Control"), Some("no-store"));
     assert_eq!(said.json()["user"]["name"], "ana");
@@ -1388,6 +1423,8 @@ fn what_was_asked_is_counted_by_its_call_and_its_result() {
         assert!(CODES.contains(&code), "{code}");
     }
     for code in CODES {
+        // And in the contract.
+        assert_eq!(example(&format!("problems/{code}"))["code"], code);
         requests.count("signIn", code, Duration::ZERO);
     }
     assert!(requests.results().all(|(_, result, _)| result != "other"));

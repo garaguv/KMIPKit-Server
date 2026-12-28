@@ -1653,6 +1653,8 @@ export interface components {
                 /** @description The core under it, with its licence and where its source is, as the server prints it. It is always shown: the licence asks for it. */
                 built_on: components["schemas"]["Sentence"];
                 name: string;
+                /** @description Where the source of this program is. It is shown as text. */
+                source: string | null;
                 version: string;
             };
             user: {

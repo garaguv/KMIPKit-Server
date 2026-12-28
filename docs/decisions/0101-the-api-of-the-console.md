@@ -40,7 +40,9 @@ log. The configuration does not: the settings are in the code that reads the fil
 
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
    KMIP. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
-   goes through the console has the line of any request, with that door.
+   goes through the console has the line of any request, with that door. **A request that the
+   page did not make** (403 `not_from_the_console`) leaves one a minute at most, and the metrics count them all: a page
+   of somebody else decides how many there are, and would fill a trail that only grows.
 7. **The calls that say how the server is, or what whoever asks may do, leave none**: the session, the status, the
    server, the plugin, the metrics, and the descriptions of the settings and of KMIP. They name no other client, no
    object and no key.
