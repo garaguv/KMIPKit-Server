@@ -39,6 +39,112 @@ export const en = {
     unexpected_answer: "What answered is not the server, or something is between them.",
     unreachable: "The server does not answer.",
     wrong_user_or_password: "The user or the password is wrong.",
+    // The Result Reasons of KMIP, each with its name in the standard: it is what is looked up there.
+    ApplicationNamespaceNotSupported:
+      "Application Namespace Not Supported: the server cannot write the data of that Application Namespace.",
+    AttestationFailed:
+      "Attestation Failed: what the client gave to prove what it is does not hold.",
+    AttestationRequired: "Attestation Required: the client has to prove first what it is.",
+    AttributeInstanceNotFound:
+      "Attribute Instance Not Found: the attribute of the object does not have that value.",
+    AttributeNotFound: "Attribute Not Found: the object does not have that attribute.",
+    AttributeReadOnly: "Attribute Read Only: a client does not change this attribute.",
+    AttributeSingleValued:
+      "Attribute Single Valued: the attribute has one value alone, and the object has it.",
+    AuthenticationNotSuccessful: "Authentication Not Successful: KMIP does not accept who asks.",
+    BadCryptographicParameters:
+      "Bad Cryptographic Parameters: the cryptographic parameters are wrong.",
+    BadPassword:
+      "Bad Password: the password that protects the key in PKCS#12 is missing, or cannot be used.",
+    CircularLinkError: "Circular Link Error: with that link an object would be its own parent.",
+    CodecError: "Codec Error: the message is badly written, and cannot be read.",
+    ConstraintViolation:
+      "Constraint Violation: a rule of the server for the attributes of an object does not allow it.",
+    CryptographicFailure: "Cryptographic Failure: the cryptographic operation failed.",
+    DuplicateProcessRequest:
+      "Duplicate Process Request: it was asked for again, and was done already.",
+    EncodingOptionError:
+      "Encoding Option Error: the server does not wrap a key with that Encoding Option.",
+    FeatureNotSupported:
+      "Feature Not Supported: the server does the operation, but not in this way.",
+    GeneralFailure: "General Failure: the server could not do it.",
+    IllegalObjectType: "Illegal Object Type: this is not asked of an object of this type.",
+    IncompatibleCryptographicUsageMask:
+      "Incompatible Cryptographic Usage Mask: the Cryptographic Usage Mask of the key does not have this use.",
+    InternalServerError: "Internal Server Error: the server failed, and its log says why.",
+    InvalidAsynchronousCorrelationValue:
+      "Invalid Asynchronous Correlation Value: nothing is under way with that Asynchronous Correlation Value.",
+    InvalidAttribute:
+      "Invalid Attribute: this attribute does not go in this operation, or in this object.",
+    InvalidAttributeValue: "Invalid Attribute Value: the attribute cannot have that value.",
+    InvalidCorrelationValue:
+      "Invalid Correlation Value: the server has nothing half done with that Correlation Value.",
+    InvalidCSR: "Invalid CSR: the certificate request is not valid.",
+    InvalidDataType: "Invalid Data Type: the value is not of the type that goes there.",
+    InvalidField: "Invalid Field: something in the request cannot have that value.",
+    InvalidMessage: "Invalid Message: KMIP does not understand the request.",
+    InvalidObjectType: "Invalid Object Type: this operation is not for an object of this type.",
+    InvalidTicket: "Invalid Ticket: the ticket is not good, or is not any more.",
+    ItemNotFound: "Item Not Found: the server does not have it.",
+    KeyCompressionTypeNotSupported:
+      "Key Compression Type Not Supported: the server does not give this key compressed in that way.",
+    KeyFormatTypeNotSupported:
+      "Key Format Type Not Supported: the server does not give this object in that format.",
+    KeyValueNotPresent: "Key Value Not Present: the server has the object, and not its key.",
+    KeyWrapTypeNotSupported:
+      "Key Wrap Type Not Supported: the server does not give a key wrapped in that way.",
+    MissingData: "Missing Data: the request lacks something that the operation needs.",
+    MissingInitializationVector:
+      "Missing Initialization Vector: the operation needs an initialization vector, and there is none.",
+    MultiValuedAttribute:
+      "Multi Valued Attribute: the attribute has several values, and which one is not said.",
+    NonUniqueNameAttribute:
+      "Non Unique Name Attribute: another object of the server has that name.",
+    NotAuthorised: "Not Authorised: who asks may not do this.",
+    NotExtractable: "Not Extractable: the key does not leave the server.",
+    NumericRange: "Numeric Range: the number does not fit in its type.",
+    ObjectAlreadyExists: "Object Already Exists: another object has that identifier.",
+    ObjectArchived: "Object Archived: the object is archived, and has to be recovered first.",
+    ObjectDestroyed: "Object Destroyed: the object is destroyed, and its key does not come back.",
+    ObjectNotFound: "Object Not Found: there is no such object, or it is of another client.",
+    OperationCanceledByRequester:
+      "Operation Canceled By Requester: whoever asked for it canceled it.",
+    OperationNotSupported: "Operation Not Supported: this server does not do this operation here.",
+    PermissionDenied: "Permission Denied: this may not be done by who asks, or here.",
+    PKCS_11CodecError:
+      "PKCS#11 Codec Error: what is given to the PKCS#11 function is badly written.",
+    PKCS_11InvalidFunction: "PKCS#11 Invalid Function: PKCS#11 does not have that function.",
+    PKCS_11InvalidInterface:
+      "PKCS#11 Invalid Interface: the server does not have that interface of PKCS#11.",
+    PrivateProtectionStorageUnavailable:
+      "Private Protection Storage Unavailable: the server cannot keep the private key where it is asked to.",
+    ProtectionStorageUnavailable:
+      "Protection Storage Unavailable: the server cannot keep the key where it is asked to.",
+    PublicProtectionStorageUnavailable:
+      "Public Protection Storage Unavailable: the server cannot keep the public key where it is asked to.",
+    ReadOnlyAttribute: "Read Only Attribute: a client does not set this attribute.",
+    ResponseTooLarge:
+      "Response Too Large: the answer is larger than what may be given, and nothing was done.",
+    Sensitive: "Sensitive: the key does not leave the server in the clear.",
+    ServerLimitExceeded: "Server Limit Exceeded: it is more than what the server allows.",
+    UnknownEnumeration:
+      "Unknown Enumeration: the server does not know one of the names of the request.",
+    UnknownMessageExtension:
+      "Unknown Message Extension: the server does not know the extension that comes with the request.",
+    UnknownObjectGroup: "Unknown Object Group: the server does not have that Object Group.",
+    UnknownTag: "Unknown Tag: the server does not know one of the tags of the request.",
+    UnsupportedAttribute:
+      "Unsupported Attribute: the standard has this attribute, and this server does not.",
+    UnsupportedCryptographicParameters:
+      "Unsupported Cryptographic Parameters: the standard has these cryptographic parameters, and this server does not.",
+    UnsupportedProtocolVersion:
+      "Unsupported Protocol Version: the server does not do this in that version of KMIP.",
+    UsageLimitExceeded: "Usage Limit Exceeded: the key has not that many uses left.",
+    WrappingObjectArchived: "Wrapping Object Archived: the key that wraps is archived.",
+    WrappingObjectDestroyed: "Wrapping Object Destroyed: the key that wraps is destroyed.",
+    WrappingObjectNotFound:
+      "Wrapping Object Not Found: there is no such key to wrap with, or it is of another client.",
+    WrongKeyLifecycleState: "Wrong Key Lifecycle State: the state of the object does not allow it.",
   },
   metric: {},
   node: {
