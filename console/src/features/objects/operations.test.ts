@@ -2,7 +2,14 @@ import { expect, test } from "vitest";
 
 import { example } from "#test";
 
-import { addable, isChangeable, isDangerous, type ObjectDetail, offered } from "./operations";
+import {
+  addable,
+  isChangeable,
+  isDangerous,
+  type ObjectDetail,
+  offered,
+  usable,
+} from "./operations";
 
 const kmip = example("getKmip");
 const description = example("describeKmip");
@@ -58,6 +65,24 @@ test("a secret leaves only if the server says it may, and never one that is Sens
   }
   expect(isDangerous("Get", object({ object_type: "PublicKey" }))).toBe(false);
 });
+
+test.each([
+  ["PreActive", []],
+  ["Active", ["Encrypt", "Decrypt", "MACVerify"]],
+  ["Deactivated", ["Decrypt", "MACVerify"]],
+  ["Compromised", ["Decrypt", "MACVerify"]],
+  ["Destroyed", []],
+] as const)(
+  "a key that is %s protects only if it is active, and is used as its mask says",
+  (state, can) => {
+    const attributes = [
+      { tag: "CryptographicUsageMask", type: "Integer", value: "Encrypt|Decrypt|MACVerify" },
+    ];
+    expect(usable(object({ state, attributes }), kmip)).toEqual(can);
+    expect(usable(object({ state, attributes: [] }), kmip)).toEqual([]);
+    expect(usable(object({ state, attributes }), { ...kmip, operations: [] })).toEqual([]);
+  },
+);
 
 test("an attribute is added if the client gives it, the object lacks it or may have several, and it is in time", () => {
   const tags = (more: Partial<ObjectDetail>) =>

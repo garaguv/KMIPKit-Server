@@ -255,8 +255,11 @@ test("a public key is downloaded as a file that any program reads", async () => 
   });
 });
 
-test("a secret is taken out only if the server lets it, and its name is typed", async () => {
+test("a secret is taken out only if the server lets it and its name is typed, and nothing else is saved", async () => {
+  const saved = vi.spyOn(HTMLAnchorElement.prototype, "click");
   serve({
+    // It answers with a public key, which is not what was asked for.
+    [kmip]: { json: exampleKmip("Get") },
     [one]: mine({ object_type: "SymmetricKey", attributes: [], links: [] }),
     ...forKmip,
     "GET /api/v1/kmip": { json: { ...example("getKmip"), secret_material: true } },
@@ -265,6 +268,10 @@ test("a secret is taken out only if the server lets it, and its name is typed", 
   const dialog = await choose("Take the key out");
   expect(dialog).toHaveTextContent("Whoever has the file has the key");
   expect(within(dialog).getByRole("button", { name: "Take the key out" })).toBeDisabled();
+  await userEvent.type(within(dialog).getByRole("textbox"), "invoices 2026");
+  await press(dialog, "Take the key out");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^.*is not the server/);
+  expect(saved).not.toHaveBeenCalled();
 });
 
 test("a pair that is replaced leads to the new one", async () => {
