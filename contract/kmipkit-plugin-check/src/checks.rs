@@ -1642,14 +1642,14 @@ fn crypt_round_trip(run: &mut Run<'_>) -> Checked {
             if run.capabilities.makes_iv_of(&mode.parameters) {
                 request.iv = None;
             }
-            let answer = run.backend.crypt(&run.ctx(), id, &created.key, &request);
-            let refused = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
-            ensure!(
-                !answer.is_err_and(|error| refused(&error)),
-                "a key is refused when it encrypts with {}, another is not, and the facts of the \
-                 key do not say for which way of use the backend made it: {ways:?}",
-                mode.name
-            );
+            if let Err(error) = run.backend.crypt(&run.ctx(), id, &created.key, &request) {
+                return fail(format!(
+                    "a key is refused when it encrypts with {}, another is not, and the facts of \
+                     the key do not say for which way of use the backend made it: {error}; they \
+                     say {ways:?}",
+                    mode.name
+                ));
+            }
         }
     }
 

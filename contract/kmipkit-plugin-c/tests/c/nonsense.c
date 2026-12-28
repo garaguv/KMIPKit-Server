@@ -2,7 +2,10 @@
  *
  * A library that gives what makes no sense, for tests/nonsense.rs. What it does
  * wrong is said by -DWRONG_TABLE when it is built, by the settings when it is
- * opened, and by the identifier of the key in a call. */
+ * opened, and by the identifier of the key in a call.
+ *
+ * With -DOF_0_3 it is as one built with the header of the contract 0.3: its
+ * structures end where those did, and what is after is no pointer. */
 #include "kmipkit_plugin.h"
 
 #include <stddef.h>
@@ -41,6 +44,10 @@ static uint32_t answer(kmipkit_call *call, const char *id, bool creates)
     facts->spec.key_class = KMIPKIT_CLASS_SYMMETRIC;
     facts->spec.length_bits = 8;
     facts->extractable = true;
+#ifdef OF_0_3
+    facts->size = offsetof(kmipkit_facts, parameters);
+    memset(&facts->parameters, 0x5a, sizeof(*facts) - facts->size);
+#endif
 
     if (is(id, "ok, and no answer"))
         return KMIPKIT_OK;
@@ -180,6 +187,10 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.max_message_bytes = 16;
     can.supports = supports;
     can.supports_count = 5;
+#ifdef OF_0_3
+    can.size = offsetof(kmipkit_capabilities, oaep);
+    memset(&can.oaep, 0x5a, sizeof(can) - can.size);
+#endif
     if (is(wrong, "no answer"))
         return KMIPKIT_OK;
     if (is(wrong, "an error"))
@@ -239,6 +250,13 @@ static uint32_t describe_key(void *backend, kmipkit_call *call, const char *id, 
 static uint32_t create_key(void *backend, kmipkit_call *call, const kmipkit_new_key *request)
 {
     kmipkit_facts facts;
+#ifdef OF_0_3
+    /* All that it knows of the request. */
+    kmipkit_new_key known;
+    memset(&known, 0, sizeof(known));
+    memcpy(&known, request, offsetof(kmipkit_new_key, parameters));
+    request = &known;
+#endif
     (void)backend;
     KMIPKIT_INIT(facts);
     facts.spec = request->spec;

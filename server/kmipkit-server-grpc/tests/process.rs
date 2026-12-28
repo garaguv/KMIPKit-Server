@@ -561,9 +561,8 @@ fn a_connection_cut_while_a_key_is_made_leaves_its_outcome_unknown() {
     fails(verified, ErrorKind::Unavailable, "");
 }
 
-/// A plugin written with an older contract, 0.1 or 0.2: it says so, takes no
-/// other from the server, and declares none of the calls it has never heard
-/// of.
+/// A plugin written with an older contract, 0.1, 0.2 or 0.3: it says so, takes
+/// no other from the server, and declares nothing it has never heard of.
 struct Old(FakePlugin, ContractVersion);
 
 impl Plugin for Old {
@@ -592,6 +591,7 @@ fn a_plugin_of_an_older_contract_works_and_is_asked_for_nothing_new() {
     ];
     old_plugin(1, &[&of_0_2[..], &of_0_3].concat());
     old_plugin(2, &of_0_3);
+    old_plugin(3, &[]);
 }
 
 fn old_plugin(minor: u16, new: &[Call]) {
@@ -600,11 +600,19 @@ fn old_plugin(minor: u16, new: &[Call]) {
     capabilities
         .supports
         .retain(|support| !new.contains(&support.call));
+    capabilities.identity = None;
     let old = Old(FakePlugin::new().with_capabilities(capabilities), version);
     let place = Place::new();
     let served = Served::new(Arc::new(old), &place.socket()).unwrap();
     let backend = place.open();
-    assert!(backend.create_key(&ctx(), &aes("old")).is_ok());
+    // What 0.4 says of a new key is passed over.
+    let mut asked = aes("old");
+    asked.parameters = vec![CryptographicParameters::default()];
+    let created = backend.create_key(&ctx(), &asked).unwrap();
+    assert!(created.facts.parameters.is_empty());
+    let can = backend.capabilities();
+    assert!(can.oaep.is_empty() && can.limits.is_empty() && can.makes_iv.is_empty());
+    assert_eq!(can.identity, None);
     served.calls();
 
     let parameters = CryptographicParameters::default();
@@ -615,9 +623,11 @@ fn old_plugin(minor: u16, new: &[Call]) {
         let pair = backend.create_key_pair(&ctx(), &aes("pair"));
         fails(pair, ErrorKind::NotSupported, "does not declare");
     }
-    let request = Encapsulate::new(aes("secret"), &parameters, b"key");
-    let made = backend.encapsulate(&ctx(), &request);
-    fails(made, ErrorKind::NotSupported, "does not declare");
+    if new.contains(&Call::Encapsulate) {
+        let request = Encapsulate::new(aes("secret"), &parameters, b"key");
+        let made = backend.encapsulate(&ctx(), &request);
+        fails(made, ErrorKind::NotSupported, "does not declare");
+    }
     // The plugin process did not hear of it.
     assert_eq!(served.calls(), Vec::<String>::new());
 

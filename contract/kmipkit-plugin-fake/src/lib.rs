@@ -300,6 +300,8 @@ pub enum Fault {
     /// A key is good for one way alone, and its facts do not say it (6, 12).
     /// With this fault the fake makes each key for one way.
     HidesItsWay,
+    /// The same, and the refusal is that of a rule of the backend (6, 12).
+    DeniesAnotherWay,
     /// The backend says which one it is with a text that is empty (1).
     HasNoName,
     /// The place where a page ended has more than 16 KiB (10).
@@ -329,7 +331,7 @@ impl Fault {
     /// Every fault the first fifteen checks see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 77] = [
+    pub const ALL: [Fault; 78] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -399,6 +401,7 @@ impl Fault {
         Fault::RefusesItsParameters,
         Fault::MakesAnotherWay,
         Fault::HidesItsWay,
+        Fault::DeniesAnotherWay,
         Fault::HasNoName,
         Fault::HugeCursor,
         Fault::HidesItsOaep,
@@ -474,7 +477,7 @@ impl FakePlugin {
             Fault::RefusesItsParameters => self.fixes = Some(Vec::new()),
             // In pieces it would decrypt.
             Fault::CountsTheTag => self.pieces = Some(BlockCipherMode::Cbc),
-            Fault::HidesItsWay => {
+            Fault::HidesItsWay | Fault::DeniesAnotherWay => {
                 self.fixes = Some(Vec::new());
                 self.cbc = true;
             }
@@ -1225,7 +1228,7 @@ impl FakeBackend {
             false => format!("fake-{number}"),
         });
         facts.public_key = key.public.clone();
-        if !self.has(Fault::HidesItsWay) {
+        if !self.has(Fault::HidesItsWay) && !self.has(Fault::DeniesAnotherWay) {
             facts.parameters.clone_from(&key.ways);
         }
         if self.has(Fault::PairWithoutPublic) {
@@ -1298,10 +1301,11 @@ impl FakeBackend {
         let refused = self.has(Fault::RefusesItsParameters);
         let is = |way| is_the_way(way, used);
         if !key.ways.is_empty() && (refused || !key.ways.iter().any(is)) {
-            return Err(error(
-                ErrorKind::UnsupportedParameters,
-                "the key was not made to be used so",
-            ));
+            let kind = match self.has(Fault::DeniesAnotherWay) {
+                true => ErrorKind::Denied,
+                false => ErrorKind::UnsupportedParameters,
+            };
+            return Err(error(kind, "the key was not made to be used so"));
         }
         Ok(())
     }

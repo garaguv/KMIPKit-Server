@@ -433,6 +433,12 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         12,
         "do not say for which way of use the backend made it",
     ),
+    (
+        Fault::DeniesAnotherWay,
+        6,
+        "do not say for which way of use the backend made it",
+    ),
+    (Fault::DeniesAnotherWay, 12, "failed: Denied"),
     (Fault::SignsAnyDigest, 12, "a digest of 20 bytes"),
     (Fault::HashesADigest, 12, "the signature of a digest"),
     (Fault::FailsOnADigest, 12, "sign, a digest, with"),

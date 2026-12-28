@@ -104,7 +104,7 @@ Nothing looks at these:
 | `kept` has the usage mask, when the backend keeps it | 1, 2 | `HidesKept` |
 | `kept` has the state, when the backend keeps it | 9 | `HidesKept` |
 | A key is never made for another way of use than the one that was asked | 2, 6, 12 | `MakesAnotherWay` |
-| A key that is good for one way of use alone says it in its facts, whoever chose it. The checker makes one with no *Cryptographic Parameters* too | 6, 12 | `HidesItsWay` |
+| A key that is good for one way of use alone says it in its facts, whoever chose it. The checker makes one with no *Cryptographic Parameters* too, and any refusal of another way is one | 6, 12 | `HidesItsWay`, `DeniesAnotherWay` |
 | A key that was made for one way is good for it | 6, 12 | `RefusesItsParameters` |
 
 Nothing looks at these:
