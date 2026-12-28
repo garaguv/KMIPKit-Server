@@ -5,7 +5,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
 use kmipkit::spec::Operation;
@@ -83,6 +83,8 @@ struct Trail {
     goes_away: AtomicBool,
     /// How many times it was asked while it was away.
     in_vain: AtomicUsize,
+    /// How many seconds each write takes that has a line.
+    slow: AtomicU64,
     makes_users: AtomicBool,
 }
 
@@ -133,6 +135,9 @@ impl Operations for Kept {
         if self.0.away.load(Ordering::SeqCst) {
             self.0.in_vain.fetch_add(1, Ordering::SeqCst);
             return Err("away".to_owned());
+        }
+        if !lines.is_empty() {
+            std::thread::sleep(Duration::from_secs(self.0.slow.load(Ordering::SeqCst)));
         }
         let goes = self.0.goes_away.swap(false, Ordering::SeqCst);
         self.0.away.fetch_or(goes, Ordering::SeqCst);
@@ -1334,6 +1339,50 @@ fn a_session_that_ends_with_the_catalogue_down_waits_for_its_line() {
     assert_eq!(lab.trail.in_vain.load(Ordering::SeqCst), 1);
     lab.trail.away.store(false, Ordering::SeqCst);
     lab.trail.waits_for("admin ana endSession idle_too_long");
+}
+
+/// Neither door waits for the last lines of the console before it stops
+/// answering, and the server waits for them no longer than for a request.
+#[test]
+fn a_server_told_to_stop_answers_nobody_while_its_last_lines_wait() {
+    let lab = Lab::with(
+        |limits| limits.shutdown_timeout = Duration::from_secs(1),
+        |_| {},
+    );
+    let mut browser = lab.signed_in(&lab.admin);
+    let kmip = lab.door.address().unwrap().port();
+    let mut app = lab.connect_to(kmip, Some(&lab.app)).unwrap();
+    let mut is_answered = || {
+        // A Request Message with nothing in it: the answer is an error.
+        let sent = app.stream.write_all(&[0x42, 0, 0x78, 1, 0, 0, 0, 0]);
+        let mut head = [0; 8];
+        if sent.is_err() || app.stream.read_exact(&mut head).is_err() {
+            return false;
+        }
+        let length = u32::from_be_bytes(head[4..].try_into().unwrap());
+        let mut rest = vec![0; length as usize];
+        app.stream.read_exact(&mut rest).is_ok()
+    };
+    assert!(is_answered() && is_answered(), "and the connection goes on");
+
+    // Longer than the test has.
+    lab.trail.slow.store(600, Ordering::SeqCst);
+    let told = Instant::now();
+    lab.stop.store(true, Ordering::SeqCst);
+    let soon = || assert!(told.elapsed() < Duration::from_secs(20), "it goes on");
+    while is_answered() {
+        soon();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let page = ["Host: localhost"];
+    assert!(browser.asks("GET", "/", &page, "").is_none());
+    while !lab.running.as_ref().unwrap().is_finished() {
+        soon();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let left = "the audit trail has not in time the end of 1 sessions of the console";
+    assert!(log.contains(left), "{log}");
 }
 
 #[test]

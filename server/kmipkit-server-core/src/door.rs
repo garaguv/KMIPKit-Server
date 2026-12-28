@@ -549,28 +549,39 @@ impl Door {
     }
 
     /// Serves clients until `stop` is set. Then it accepts no connection
-    /// and answers no new request, waits for the requests being answered,
-    /// for [`Limits::shutdown_timeout`] at most, and returns: the program
-    /// ends, and the connections with it.
+    /// and answers no new request, waits for the requests being answered and
+    /// for the last lines of the console, for [`Limits::shutdown_timeout`] at
+    /// most, and returns: the program ends, and the connections with it.
     pub fn run(&self, stop: &AtomicBool) {
+        // Not in the scope, which waits for all it has: a catalogue that does
+        // not answer would keep the server from stopping.
+        let tends = self.console.as_ref().map(|(_, console)| {
+            let (console, shared) = (Arc::clone(console), Arc::clone(&self.shared));
+            std::thread::spawn(move || console.tend(&shared))
+        });
         std::thread::scope(|scope| {
             if let Some(https) = &self.https {
                 scope.spawn(|| self.accept(https, &By::Https, stop));
             }
             if let Some((listener, console)) = &self.console {
                 scope.spawn(|| self.accept(listener, &By::Console(Arc::clone(console)), stop));
-                scope.spawn(|| console.tend(&self.shared, stop));
             }
             self.accept(&self.listener, &By::Tls, stop);
+            // Before anything is waited for.
+            self.shared.stopping.store(true, Ordering::SeqCst);
         });
-        self.shared.stopping.store(true, Ordering::SeqCst);
         let until = Instant::now() + self.shared.limits.shutdown_timeout;
-        while self.shared.answering.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+        let answering = || self.shared.answering.load(Ordering::SeqCst);
+        let tending = || tends.as_ref().is_some_and(|tends| !tends.is_finished());
+        while (answering() > 0 || tending()) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
-        let left = self.shared.answering.load(Ordering::SeqCst);
+        let left = answering();
         if left > 0 {
             log::warn!("stopping with {left} requests not answered in time");
+        }
+        if let Some((_, console)) = self.console.as_ref().filter(|_| tending()) {
+            console.stops_without_its_lines(&self.shared);
         }
     }
 

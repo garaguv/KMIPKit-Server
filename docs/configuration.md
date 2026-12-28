@@ -1198,6 +1198,9 @@ new request, answers the requests under way, for
 `shutdown_timeout_seconds` at most, and ends. The other connections end
 with it.
 
+The sessions of the [web console](console.md) end with it too. It waits for their lines of
+the audit trail within that same time. If PostgreSQL does not take them by then, they are only in the log.
+
 The task of the journal ends too. If it is in the middle of a call to the
 plugin it waits for that one, `plugin.timeout_seconds` at most, and leaves
 the rest for the next start. The lines of the audit trail the last requests

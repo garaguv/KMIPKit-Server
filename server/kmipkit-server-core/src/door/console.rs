@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,7 +19,7 @@ use openssl::memcmp;
 use openssl::rand::rand_bytes;
 use openssl::sha::sha256;
 
-use super::clients::{UNKNOWN_USER, hex};
+use super::clients::{Clients, UNKNOWN_USER, hex};
 use super::passwords::{Proven, User};
 use super::{Answering, Door, Known, Limits, Places, Shared, listen, locked, machine};
 use crate::counts::SUCCESS;
@@ -112,6 +112,9 @@ pub(super) struct Console {
     pub(super) places: Places,
     page: Box<dyn Page>,
     sessions: Sessions,
+    /// What the audit trail has still to be told, the oldest first.
+    /// [`tend`](Console::tend) tells it, and nobody else takes out of here.
+    owed: Mutex<Vec<Ended>>,
 }
 
 impl Door {
@@ -136,6 +139,7 @@ impl Door {
             places: Places::new(&limits),
             page,
             sessions: Sessions::new(settings),
+            owed: Mutex::default(),
         };
         self.console = Some((listener, Arc::new(console)));
         Ok(address)
@@ -150,42 +154,70 @@ impl Door {
 }
 
 impl Console {
-    /// Until `stop` is set, and once more then, ends the sessions that are
-    /// over and says so in the audit trail.
-    pub(super) fn tend(&self, shared: &Shared, stop: &AtomicBool) {
-        let mut ended = Vec::new();
+    /// Until the server stops, and once more then, ends the sessions that are over
+    /// and says so in the audit trail.
+    pub(super) fn tend(&self, shared: &Shared) {
         let mut looked: Option<Arc<Known>> = None;
         let mut next = Instant::now();
         loop {
-            let stopping = stop.load(Ordering::SeqCst);
+            // The last request may be one that signs in.
+            let stopping = shared.stopping.load(Ordering::SeqCst)
+                && shared.answering.load(Ordering::SeqCst) == 0;
             let known = Arc::clone(&locked(&shared.inside).known);
             // Who each certificate is of takes a signature to know: it is asked
             // when the clients are others.
             let others = looked
                 .as_ref()
                 .is_none_or(|before| !Arc::ptr_eq(before, &known));
-            let now = Instant::now();
-            // One that is over for a reason of its own has that one, also at the
-            // end: the file may have been read again just before.
-            ended.extend(self.sessions.take_over(|session| {
-                let over = self.sessions.over(session, now, &known);
-                let over = over.or_else(|| others.then(|| gone(session, &known)).flatten());
-                over.or_else(|| stopping.then_some("server_stopped"))
-            }));
+            self.end(&known.clients, others, stopping);
             looked = Some(known);
-            if !ended.is_empty() && (now >= next || stopping) {
-                let lines: Vec<_> = ended.iter().map(line_of_the_end).collect();
-                match shared.responder.operations.audit_console(&lines) {
-                    Ok(()) => ended.clear(),
-                    // It said why in the log.
-                    Err(_) => next = Instant::now() + AGAIN,
-                }
+            // One that fails said why in the log.
+            if (Instant::now() >= next || stopping) && !self.tells(shared) {
+                next = Instant::now() + AGAIN;
             }
             if stopping {
                 return;
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+    }
+
+    /// Ends the sessions that are over with these clients, or all of them if the
+    /// server stops. `others`: the clients may not be those of the last time.
+    fn end(&self, clients: &Clients, others: bool, stopping: bool) {
+        let now = Instant::now();
+        // One that is over for a reason of its own has that one, also at the end:
+        // the file may have been read again just before.
+        let ended = self.sessions.take_over(|session| {
+            let over = self.sessions.over(session, now, clients);
+            let over = over.or_else(|| others.then(|| gone(session, clients)).flatten());
+            over.or_else(|| stopping.then_some("server_stopped"))
+        });
+        locked(&self.owed).extend(ended);
+    }
+
+    /// Writes in the audit trail what it is owed, or `false`.
+    fn tells(&self, shared: &Shared) -> bool {
+        // With no lock while it is written: whoever ends a session does not wait.
+        let owed = locked(&self.owed).clone();
+        let lines: Vec<_> = owed.iter().map(line_of_the_end).collect();
+        let told = lines.is_empty() || shared.responder.operations.audit_console(&lines).is_ok();
+        if told {
+            locked(&self.owed).drain(..owed.len());
+        }
+        told
+    }
+
+    /// The server stops, and the catalogue did not take the last lines in time:
+    /// the log is where they are.
+    pub(super) fn stops_without_its_lines(&self, shared: &Shared) {
+        let known = Arc::clone(&locked(&shared.inside).known);
+        self.end(&known.clients, true, true);
+        let left = locked(&self.owed).len();
+        log::warn!(
+            "stopping, and the audit trail has not in time the end of {left} sessions of the \
+             console: the log has each"
+        );
     }
 
     /// The requests of a connection of `identity`, until it ends. `known`: who
@@ -408,11 +440,10 @@ impl Session {
 
 /// Why the client of a session is no longer who may come in, if it is not: its
 /// certificate was denied or taken out, or it has no console.
-fn gone(session: &Session, known: &Known) -> Option<&'static str> {
-    let (found, _) = known.clients.of_certificate(&session.certificate, None);
-    let has_it = |client: &Client| {
-        client.name == session.client && known.clients.console(&client.name).is_some()
-    };
+fn gone(session: &Session, clients: &Clients) -> Option<&'static str> {
+    let (found, _) = clients.of_certificate(&session.certificate, None);
+    let has_it =
+        |client: &Client| client.name == session.client && clients.console(&client.name).is_some();
     (!found.is_ok_and(|client| has_it(&client))).then_some("client_changed")
 }
 
@@ -459,17 +490,13 @@ impl Sessions {
 
     /// Why a session is over, if it is. The user has to be there still, with
     /// the password that let it in.
-    fn over(&self, session: &Session, now: Instant, known: &Known) -> Option<&'static str> {
+    fn over(&self, session: &Session, now: Instant, clients: &Clients) -> Option<&'static str> {
         let left = self.left(session, now);
         if left.longest_left.is_zero() {
             Some("lasted_too_long")
         } else if left.idle_left.is_zero() {
             Some("idle_too_long")
-        } else if !known
-            .clients
-            .users_of(&session.client)
-            .contains(&session.user)
-        {
+        } else if !clients.users_of(&session.client).contains(&session.user) {
             Some("user_changed")
         } else {
             None
@@ -521,7 +548,7 @@ impl Sessions {
         let session = found?;
         let is_good = session.certificate == visit.certificate
             && session.client == visit.client()
-            && self.over(session, now, visit.known).is_none();
+            && self.over(session, now, &visit.known.clients).is_none();
         is_good.then(|| act(session, now))
     }
 
@@ -544,6 +571,7 @@ impl Sessions {
 }
 
 /// A session the server ended, and why.
+#[derive(Clone)]
 struct Ended {
     client: String,
     user: String,
