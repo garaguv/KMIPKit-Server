@@ -55,6 +55,7 @@ use kmipkit_server_core::gate::Gate;
 use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
+use crate::console::{Console, File};
 use crate::lab::Lab;
 use crate::metrics::{Endpoint, Metrics};
 use crate::reload::Reload;
@@ -64,6 +65,7 @@ mod adopt;
 mod audit;
 mod compare;
 mod config;
+mod console;
 mod lab;
 mod metrics;
 mod password;
@@ -108,6 +110,10 @@ const NOT_COVERED: &str = "It does not cover: a stolen certificate, which is the
                            whoever administers this machine or its database, who can use or \
                            change what is in them.";
 
+/// The files of the page of the console, which `build.rs` found: none without
+/// the feature `console`.
+static FILES: &[File] = include!(concat!(env!("OUT_DIR"), "/console.rs"));
+
 /// Does what the command line asks for, as `product`, and answers what the
 /// program ends with. It is all that the `main` of a program has to do:
 ///
@@ -141,12 +147,12 @@ pub fn main(product: &Product) -> ExitCode {
     let plugins = product.plugins;
     let done = match arguments.as_slice() {
         ["run", file] => {
-            say_what_it_is(product, None);
+            say_what_it_is(product, false);
             let file = Path::new(file);
             config::load(file, plugins).and_then(|config| run(product, config, Some(file)))
         }
         ["lab", file, folder] => {
-            say_what_it_is(product, Some(lab::NOTICE));
+            say_what_it_is(product, true);
             lab(product, Path::new(file), Path::new(folder))
         }
         ["health", address] => health(address),
@@ -200,14 +206,20 @@ fn complain(why: impl std::fmt::Display) {
     eprintln!("{}: {why}", called());
 }
 
-/// The first lines of each start, whatever the level of the log. The notice is
-/// for the maker of the program to leave; what it is built on, and `lab`, are not.
-fn say_what_it_is(product: &Product, lab: Option<&str>) {
-    let (notice, not_covered) = match product.notice {
-        true => (Some(NOTICE), Some(NOT_COVERED)),
-        false => (None, None),
-    };
-    for line in [notice, lab, not_covered].into_iter().flatten() {
+/// What a server, or a lab, warns of each time it starts, here and in its
+/// console. The notice is for the maker of the program to leave; that of a lab is
+/// not.
+fn notices(product: &Product, in_lab: bool) -> Vec<&'static str> {
+    let lab = in_lab.then_some(lab::NOTICE);
+    let ours = |notice| product.notice.then_some(notice);
+    let all = [ours(NOTICE), lab, ours(NOT_COVERED)];
+    all.into_iter().flatten().collect()
+}
+
+/// The first lines of each start, whatever the level of the log: the
+/// [`notices`], and what the program is built on, which nobody takes away.
+fn say_what_it_is(product: &Product, in_lab: bool) {
+    for line in notices(product, in_lab) {
         eprintln!("{line}");
     }
     eprintln!("{}", product.about().join("\n"));
@@ -215,7 +227,11 @@ fn say_what_it_is(product: &Product, lab: Option<&str>) {
 
 /// A laboratory: what is not in its folder is made, and it serves.
 fn lab(product: &Product, file: &Path, folder: &Path) -> Result<(), String> {
-    let config = config::load_lab(file, &Lab::make(folder)?, product.plugins)?;
+    let lab = Lab::make(folder)?;
+    let config = config::load_lab(file, &lab, product.plugins)?;
+    if config.console.is_some() {
+        eprintln!("{}", lab.how_to_open_the_console());
+    }
     run(product, config, None)
 }
 
@@ -381,7 +397,7 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let permissions = Box::new(config.permissions);
     let operations = Box::new(Arc::clone(&core));
     let known_as = (product.vendor, product.information());
-    let door = Door::open(
+    let mut door = Door::open(
         &config.door,
         known_as,
         config.clients,
@@ -390,7 +406,17 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     )?;
     let address = door.address()?;
     let https = door.https_address()?;
-    for address in https.iter().chain([&address]) {
+    let mut requests = None;
+    let console = match &config.console {
+        None => None,
+        Some(settings) => {
+            let console = Console::new(product, notices(product, in_lab), FILES);
+            requests = Some(console.requests());
+            let opened = door.open_console(&config.door, settings, Box::new(console));
+            Some(opened.map_err(|error| format!("console.address: {error}"))?)
+        }
+    };
+    for address in https.iter().chain(&console).chain([&address]) {
         if in_lab && !address.ip().is_loopback() {
             log::warn!("the lab was asked to listen beyond this machine: {address}");
         }
@@ -403,10 +429,14 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     if let Some(https) = https {
         log::info!("HTTPS on {https}");
     }
+    if let Some(console) = console {
+        log::info!("the console is at https://{console}/");
+    }
     log::info!("listening on {address}");
     let version = plugin.info().version;
     let sent_out = config.audit.is_some();
-    let metrics = Metrics::new(&core, &door, (name, version), sent_out);
+    let mut metrics = Metrics::new(&core, &door, (name, version), sent_out);
+    metrics.console = requests;
     let trail = audit::Trail::new(&*catalogue, config.audit);
     let measured = || metrics.text(trail.failed().is_some(), reload.failed().is_some());
     std::thread::scope(|scope| {

@@ -109,6 +109,11 @@ clients:
     issuer_and_subject_of: clients/app.pem
     operations: [DiscoverVersions, Query, Interop, Log]
     process_with_keys: []
+  # Only for a program built with the web console, with its block below:
+  # - name: operations
+  #   certificate_sha256: "..."
+  #   console: look
+  #   users: [...]
   - name: reports
     issuer_and_serial_number:
       issuer_file: clients-ca.pem
@@ -207,6 +212,15 @@ metrics:
   address: 127.0.0.1:9464
   beyond_this_machine: false
 
+# Only for a program built with the web console:
+# console:
+#   address: 127.0.0.1:9443
+#   session_idle_seconds: 900
+#   session_longest_seconds: 28800
+#   sessions_per_user: 4
+#   max_sessions: 64
+#   allow_changes: false
+
 log_level: info
 ```
 
@@ -249,7 +263,8 @@ log_level: info
 | `tls13_cipher_suites` | the three | The cipher suites of TLS 1.3, one or more of `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256`, the preferred first |
 
 Messages are TTLV, straight over TLS. Every client must show a
-certificate.
+certificate. **Every connection is a whole handshake**: the server gives no session of TLS to
+take up later, so the certificate, its dates and its authority are looked at each time.
 
 ### The profiles of KMIP
 
@@ -391,6 +406,7 @@ key, nobody gets in.
 | `process_with_keys` | Special permissions, none unless they are written: `Deactivated` and `Compromised`, the states other than *Active* in which the client may still decrypt with its keys. Never encrypt. See below |
 | `users` | The users of the client, each with a `name` and a `password_hash`. None unless they are written, and then each request has to give one. See [below](#users-and-passwords) |
 | `kmip_users` | Users of the client can be made with KMIP 3.0. Off unless it is written. See [below](#users-made-by-kmip) |
+| `console` | Whether the users of the client may sign in to the [web console](#console-the-web-console): `look`, or `change`, which looks too. None unless it is written. It needs `users` and the block `console`. **It is of the whole server**, and not of what is of this client |
 
 Each client has `certificate_sha256`, `issuer_and_serial_number` or
 `issuer_and_subject_of`, one of the three.
@@ -1082,6 +1098,27 @@ alarms worth having.
 | `address` | | The IP address and the port where the server gives its metrics, over plain HTTP, at `/metrics`. Not a name. It is another port than that of `listen` |
 | `beyond_this_machine` | `false` | Whether the address may be one that other machines reach. **Who asks for the metrics proves nothing**, so with `false` the server does not start with an address that is not of the loopback. Say `true` only if the address is in a network of its own |
 
+## `console`: the web console
+
+Without this block it is closed. [`console.md`](console.md) says what it is, how it is opened and what it
+refuses. Only a program that was built with it takes the block: any other refuses the file.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `address` | none | The address and port, which no other door of the server has. Its TLS, its certificate and its authorities are those of [`listen`](#listen-where-and-as-whom) |
+| `session_idle_seconds` | 900 | How long a session lasts with no request. 86400 at most, and no more than the next |
+| `session_longest_seconds` | 28800 | How long it lasts in any case. 86400 at most |
+| `sessions_per_user` | 4 | Sessions of one user at once. One more ends the one that was used the longest ago. 100 at most |
+| `max_sessions` | 64 | The same, of all the users. 10000 at most |
+| `allow_changes` | `false` | Whether a client with `console: change` may change things in it. There is nothing to change yet |
+
+Who may sign in is in [`clients`](#clients-who-gets-in-and-what-each-may-do). It has 64 connections of its own, which
+are not counted in `limits.max_connections`; the other [limits](#limits-how-much-a-client-may-take) are the same.
+
+> [!WARNING]
+> **The console is of the whole server, and not of one client.** Give `console` to a client that is for that alone, and open
+> `address` only to those who operate the server.
+
 ## Stopping
 
 `SIGTERM` and `SIGINT` stop the server: it accepts no connection and no
@@ -1106,7 +1143,7 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
 - **Over HTTPS the server answers and never asks.** What a server sends to a client goes
   straight over TLS alone: *Set Endpoint Role* is refused there.
 - No encrypted private key, and no PKCS#12.
-- Only the clients and the denied certificates are read again: any other change
+- Only the clients, the denied certificates and `console.allow_changes` are read again: any other change
   to the file needs a restart.
 - **No list of revoked certificates (CRL) and no OCSP.** What an authority revoked
   still gets in, until the file denies it.

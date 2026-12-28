@@ -37,6 +37,7 @@ use kmipkit_plugin::{Client, RequestId};
 
 use super::Known;
 use super::clients::{Permissions, UNKNOWN_USER};
+use super::console::Line;
 use super::passwords::{Guard, Proven, User};
 use super::tickets::{Holder, Not, Tickets};
 use super::turned::{Of, Turned};
@@ -112,6 +113,14 @@ pub trait Operations: Send + Sync {
         Ok(None)
     }
 
+    /// Writes these lines of the audit trail, of the console: all or none. An
+    /// error is that they are not written. With no line, it says whether one
+    /// could be.
+    fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {
+        let _ = lines;
+        Ok(())
+    }
+
     /// The user made by KMIP that is this one, among those of `clients`. An
     /// error is that the catalogue could not be asked: then it is nobody.
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
@@ -178,6 +187,8 @@ pub enum Way {
     HttpsJson,
     /// XML, over HTTPS.
     HttpsXml,
+    /// The console, whose messages are JSON and not of KMIP.
+    Console,
 }
 
 impl Way {
@@ -188,6 +199,7 @@ impl Way {
             Way::HttpsTtlv => "https ttlv",
             Way::HttpsJson => "https json",
             Way::HttpsXml => "https xml",
+            Way::Console => "console json",
         }
     }
 }
@@ -225,6 +237,10 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         change: &Change,
     ) -> Result<Option<Vec<Ttlv>>, Refusal> {
         (**self).tell(call, changes, change)
+    }
+
+    fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {
+        (**self).audit_console(lines)
     }
 
     fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {

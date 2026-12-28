@@ -9,6 +9,12 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# As the package `kmipkit-server` has it: with it `config` reads the block of
+# the web console.
+[features]
+default = ["console"]
+console = []
+
 [dependencies]
 libfuzzer-sys = "0.4"
 
@@ -51,6 +57,13 @@ bench = false
 [[bin]]
 name = "https"
 path = "fuzz_targets/https.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "console"
+path = "fuzz_targets/console.rs"
 test = false
 doc = false
 bench = false

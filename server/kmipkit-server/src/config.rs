@@ -5,7 +5,7 @@
 //! that others than its owner can read. No error quotes a value of the
 //! file: it names the key.
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,6 +13,7 @@ use std::time::Duration;
 use kmipkit::spec::{Enumeration, Operation, State};
 use kmipkit::transport::tls::TlsVersion;
 use kmipkit_server_core::core;
+use kmipkit_server_core::door::console;
 use kmipkit_server_core::door::users::{SERVER_OWNER, USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
     Clients, Enrolment, Https, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
@@ -48,6 +49,8 @@ pub struct Config {
     pub status_socket: Option<PathBuf>,
     /// Where it gives its metrics over HTTP, if it does.
     pub metrics: Option<SocketAddr>,
+    /// Where its web console is, if it is open.
+    pub console: Option<console::Settings>,
     /// How much the server logs.
     pub log_level: log::LevelFilter,
 }
@@ -213,12 +216,25 @@ fn with_lab(file: Node, lab: &Lab, plugins: &[BuiltIn]) -> Result<Node, String> 
             ("operations", Node::List(operations.collect())),
         ];
         if name == lab::ADMINISTRATOR {
+            if HAS_CONSOLE {
+                client.push(("console", text("change")));
+            }
             let hash = PasswordHash::of(lab::PASSWORD)?.text();
-            let user = map(vec![("name", text(name)), ("password_hash", text(&hash))]);
-            client.push(("users", Node::List(vec![user])));
+            let user =
+                |name, hash: &str| map(vec![("name", text(name)), ("password_hash", text(hash))]);
+            let mut users = vec![user(name, &hash)];
+            if HAS_CONSOLE {
+                let hash = PasswordHash::of(&lab.for_a_browser()?)?.text();
+                users.push(user(lab::OPERATOR, &hash));
+            }
+            client.push(("users", Node::List(users)));
             client.push(("kmip_users", map(Vec::new())));
         }
         clients.push(map(client));
+    }
+    if HAS_CONSOLE && !file.has("console") {
+        let console = map(vec![("address", text(lab::CONSOLE))]);
+        file.fields.push(("console".to_owned(), console));
     }
     let master_key = map(vec![
         ("number", number("1")),
@@ -431,6 +447,79 @@ fn metrics(file: &mut Section) -> Result<Option<SocketAddr>, String> {
     Ok(Some(address))
 }
 
+/// Whether this program has the console in it: the feature `console` of the
+/// package, which puts the built page in the executable.
+pub const HAS_CONSOLE: bool = cfg!(feature = "console");
+
+/// The block `console`, and whether its clients may change things
+/// (`docs/decisions/0100-the-console-and-who-may-use-it.md`).
+fn console(file: &mut Section) -> Result<Option<(console::Settings, bool)>, String> {
+    let Some(mut section) = file.section("console")? else {
+        return Ok(None);
+    };
+    if !HAS_CONSOLE {
+        return Err(
+            "console: this program was built without it (the feature `console`): docs/console.md"
+                .to_owned(),
+        );
+    }
+    let address = section.required("address")?;
+    let resolved = address.to_socket_addrs();
+    resolved.map_err(|error| section.wrong("address", &error.to_string()))?;
+    let mut settings = console::Settings {
+        address,
+        session_idle: Duration::from_secs(15 * 60),
+        session_longest: Duration::from_secs(8 * 60 * 60),
+        sessions_per_user: 4,
+        max_sessions: 64,
+    };
+    if let Some(seconds) = section.number("session_idle_seconds", DAY)? {
+        settings.session_idle = Duration::from_secs(seconds);
+    }
+    if let Some(seconds) = section.number("session_longest_seconds", DAY)? {
+        settings.session_longest = Duration::from_secs(seconds);
+    }
+    if settings.session_idle > settings.session_longest {
+        let why = "is longer than session_longest_seconds";
+        return Err(section.wrong("session_idle_seconds", why));
+    }
+    if let Some(most) = section.number("sessions_per_user", 100)? {
+        settings.sessions_per_user = most as usize;
+    }
+    if let Some(most) = section.number("max_sessions", 10_000)? {
+        settings.max_sessions = most as usize;
+    }
+    let changes = section.flag("allow_changes")?.unwrap_or(false);
+    section.end()?;
+    Ok(Some((settings, changes)))
+}
+
+/// Refuses for the console an address that another door has: one port has one
+/// of them. A port of 0 is of nobody until it is open.
+fn apart(console: &str, others: &[(&str, Option<String>)]) -> Result<(), String> {
+    let at = |address: &str| -> Vec<SocketAddr> {
+        let all = address.to_socket_addrs();
+        all.map(Iterator::collect).unwrap_or_default()
+    };
+    let meet = |one: &SocketAddr, other: &SocketAddr| {
+        let (one_ip, other_ip) = (one.ip().to_canonical(), other.ip().to_canonical());
+        let every = one_ip.is_unspecified() || other_ip.is_unspecified();
+        one.port() != 0 && one.port() == other.port() && (every || one_ip == other_ip)
+    };
+    for (name, address) in others {
+        let address = address.as_deref().map(at).unwrap_or_default();
+        if at(console)
+            .iter()
+            .any(|one| address.iter().any(|other| meet(one, other)))
+        {
+            return Err(format!(
+                "console.address: it is that of {name}: give it another port"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Config, String> {
     let mut file = Section::of(String::new(), file)?;
 
@@ -528,6 +617,7 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         limits.end()?;
     }
 
+    let console = console(&mut file)?;
     let authorities = std::fs::read(&door.client_ca_file);
     let authorities = authorities.map_err(|e| format!("listen.client_ca_file: {e}"))?;
     let (mut clients, mut permissions) = (Clients::default(), WrittenPermissions::default());
@@ -595,6 +685,23 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
             }
             name_fits(&users_owner(&name)).map_err(|why| client.wrong("name", &why))?;
             clients.allow_made_users(&name, groups(made, &operations)?);
+        }
+        if let Some(may) = client.text("console")? {
+            let change = match may.as_str() {
+                "look" => false,
+                "change" => true,
+                _ => return Err(client.wrong("console", "is look or change")),
+            };
+            if console.is_none() {
+                return Err(client.wrong("console", "needs the block console"));
+            }
+            // Its certificate is half of what lets somebody in.
+            if !client_has_users {
+                let why = "the client has no users, and the console asks for the password of one: \
+                           nobody could get in";
+                return Err(client.wrong("console", why));
+            }
+            clients.give_console(&name, change);
         }
         client.end()?;
         clients.enrol(&name, enrolment);
@@ -723,6 +830,27 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
     }
 
     let metrics = metrics(&mut file)?;
+    let console = match console {
+        None => None,
+        Some((settings, changes)) => {
+            let others = [
+                ("listen.address", Some(door.address.clone())),
+                (
+                    "listen.https.address",
+                    door.https.as_ref().map(|https| https.address.clone()),
+                ),
+                (
+                    "metrics.address",
+                    metrics.map(|address| address.to_string()),
+                ),
+            ];
+            apart(&settings.address, &others)?;
+            if changes {
+                clients.allow_console_changes();
+            }
+            Some(settings)
+        }
+    };
     let status_socket = match file.has("status_socket") {
         true => Some(file.file("status_socket", folder)?),
         false => None,
@@ -744,6 +872,7 @@ fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result<Con
         core,
         status_socket,
         metrics,
+        console,
         log_level,
     })
 }

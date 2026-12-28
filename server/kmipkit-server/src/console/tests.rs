@@ -1,0 +1,1394 @@
+//! The door of the console over TLS, on this machine, with a page of three
+//! files: who gets in, what is checked of each request, the sessions and the
+//! limits. What a client writes is written here by hand, right or wrong.
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread::JoinHandle;
+
+use kmipkit::spec::Operation;
+use kmipkit::transport::tls::TlsVersion;
+use kmipkit::ttlv::Ttlv;
+use kmipkit_server_core::door::console::{Line, Settings};
+use kmipkit_server_core::door::testing::{Authority, Identity, cheap_hash};
+use kmipkit_server_core::door::{
+    self, Call, Clients, Door, Enrolment, Limits, MadeUser, Operations, Refusal, Who,
+    WrittenPermissions,
+};
+use openssl::ssl::{SslConnector, SslMethod, SslStream};
+use openssl::x509::X509;
+
+use super::*;
+
+/// The password of `ana`: what is searched for where it must not be.
+const PASSWORD: &str = "a password nobody else has";
+const HASHED: &str = "/assets/index-B1x2Yz_9.js";
+
+static FILES: [File; 3] = [
+    File {
+        path: HASHED,
+        kind: "text/javascript; charset=utf-8",
+        hashed: true,
+        bytes: b"the script",
+    },
+    File {
+        path: "/icon.svg",
+        kind: "image/svg+xml",
+        hashed: false,
+        bytes: b"the icon",
+    },
+    File {
+        path: "/index.html",
+        kind: "text/html; charset=utf-8",
+        hashed: false,
+        bytes: b"the page",
+    },
+];
+
+static PRODUCT: Product = Product {
+    vendor: "Acme",
+    name: "Acme KMS",
+    version: "7.1",
+    source: Some("https://example.com/acme-kms"),
+    notice: true,
+    plugins: &[],
+};
+
+/// Everything the tests of this package log, at any level.
+struct Logged;
+
+static LOG: Mutex<String> = Mutex::new(String::new());
+
+impl log::Log for Logged {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        let mut log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
+        *log += &format!("{} {}\n", record.target(), record.args());
+    }
+
+    fn flush(&self) {}
+}
+
+/// The audit trail, as a list of texts, and a catalogue that can go away.
+#[derive(Default)]
+struct Trail {
+    lines: Mutex<Vec<String>>,
+    away: AtomicBool,
+    /// It goes away after it has been asked once more.
+    goes_away: AtomicBool,
+    makes_users: AtomicBool,
+}
+
+impl Trail {
+    fn lines(&self) -> Vec<String> {
+        self.lines.lock().unwrap().clone()
+    }
+
+    /// Waits for this line, which the door writes by itself.
+    fn waits_for(&self, line: &str) {
+        let began = Instant::now();
+        while !self.lines().iter().any(|written| written == line) {
+            assert!(
+                began.elapsed() < Duration::from_secs(10),
+                "{line}: {:?}",
+                self.lines()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+struct Kept(Arc<Trail>);
+
+impl Operations for Kept {
+    fn list(&self) -> &[Operation] {
+        &[]
+    }
+
+    fn perform(&self, _: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        Ok(Vec::new())
+    }
+
+    /// Any certificate that is not enrolled is that of a user of `admin`, as long
+    /// as the test says so.
+    fn made_user(&self, _: &[&str], _: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+        let made = self.0.makes_users.load(Ordering::SeqCst).then(|| MadeUser {
+            client: "admin".to_owned(),
+            name: "made".to_owned(),
+            password: None,
+            has_certificate: true,
+            groups: Vec::new(),
+        });
+        Ok(made)
+    }
+
+    fn audit_console(&self, lines: &[Line<'_>]) -> Result<(), String> {
+        if self.0.away.load(Ordering::SeqCst) {
+            return Err("away".to_owned());
+        }
+        let goes = self.0.goes_away.swap(false, Ordering::SeqCst);
+        self.0.away.fetch_or(goes, Ordering::SeqCst);
+        let text = |line: &Line<'_>| {
+            let user = line.user.unwrap_or("-");
+            format!("{} {user} {} {}", line.client, line.call, line.outcome)
+        };
+        self.0.lines.lock().unwrap().extend(lines.iter().map(text));
+        Ok(())
+    }
+}
+
+/// A door with its console on a port of this machine.
+///
+/// - `admin` may change things, and has the users `ana` and `bo`; `looks` may
+///   look, and has the user `ana` too, with the same password.
+/// - `app` is a client of KMIP with no console, and `stranger` of no client.
+struct Lab {
+    door: Arc<Door>,
+    trail: Arc<Trail>,
+    stop: Arc<AtomicBool>,
+    running: Option<JoinHandle<()>>,
+    port: u16,
+    authority: Authority,
+    admin: Identity,
+    looks: Identity,
+    app: Identity,
+    late: Identity,
+    /// A second certificate of `admin`.
+    renewed: Identity,
+    /// The certificate of a user of `admin` made by KMIP.
+    made: Identity,
+}
+
+/// What a file of settings would say of the clients of a [`Lab`].
+struct Written<'a> {
+    admin: Option<bool>,
+    changes: bool,
+    password: &'a str,
+    denied: bool,
+}
+
+const WRITTEN: Written<'static> = Written {
+    admin: Some(true),
+    changes: true,
+    password: PASSWORD,
+    denied: false,
+};
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl Lab {
+    fn start() -> Lab {
+        Lab::with(|_| {}, |_| {})
+    }
+
+    fn with(limits: impl FnOnce(&mut Limits), sessions: impl FnOnce(&mut Settings)) -> Lab {
+        // Another test may have been first.
+        if log::set_logger(&Logged).is_ok() {
+            log::set_max_level(log::LevelFilter::Trace);
+        }
+        static NUMBER: AtomicUsize = AtomicUsize::new(0);
+        let number = NUMBER.fetch_add(1, Ordering::SeqCst);
+        let program = std::env::current_exe().unwrap();
+        let folder: PathBuf =
+            program.with_file_name(format!("console-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let authority = Authority::new("the authority");
+        let [admin, looks, app] = ["admin", "looks", "app"].map(|name| authority.issue(name));
+        let late = authority.issue_for("late", (-3, -2));
+        let [renewed, made] = ["admin", "made"].map(|name| authority.issue(name));
+        let (certificate_file, key_file) = authority.issue("the server").write(&folder, "server");
+        std::fs::write(folder.join("ca.pem"), authority.pem()).unwrap();
+        let mut all = Limits::default();
+        limits(&mut all);
+        let settings = door::Settings {
+            address: "127.0.0.1:0".to_owned(),
+            certificate_file,
+            key_file,
+            client_ca_file: folder.join("ca.pem"),
+            https: None,
+            minimum_tls: TlsVersion::Tls12,
+            tls13_suites: Vec::new(),
+            limits: all,
+        };
+        let mut of_console = Settings {
+            address: "127.0.0.1:0".to_owned(),
+            session_idle: Duration::from_secs(900),
+            session_longest: Duration::from_secs(28800),
+            sessions_per_user: 4,
+            max_sessions: 64,
+        };
+        sessions(&mut of_console);
+        let trail = Arc::new(Trail::default());
+        let clients = clients(&[&admin, &looks, &app, &late, &renewed], &WRITTEN);
+        let mut door = Door::open(
+            &settings,
+            ("Acme", Default::default()),
+            clients,
+            Box::new(WrittenPermissions::default()),
+            Box::new(Kept(Arc::clone(&trail))),
+        )
+        .unwrap();
+        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES);
+        let opened = door.open_console(&settings, &of_console, Box::new(page));
+        let port = opened.unwrap().port();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let (door, stop) = (Arc::new(door), Arc::new(AtomicBool::new(false)));
+        let running = {
+            let (door, stop) = (Arc::clone(&door), Arc::clone(&stop));
+            Some(std::thread::spawn(move || door.run(&stop)))
+        };
+        Lab {
+            door,
+            trail,
+            stop,
+            running,
+            port,
+            authority,
+            admin,
+            looks,
+            app,
+            late,
+            renewed,
+            made,
+        }
+    }
+
+    fn stop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(running) = self.running.take() {
+            running.join().ok();
+        }
+    }
+
+    /// The file is read again, and says this.
+    fn reads_again(&self, written: &Written<'_>) -> usize {
+        let clients = clients(
+            &[
+                &self.admin,
+                &self.looks,
+                &self.app,
+                &self.late,
+                &self.renewed,
+            ],
+            written,
+        );
+        self.door
+            .replace(clients, Box::new(WrittenPermissions::default()))
+    }
+
+    /// A connection with this certificate, or with none.
+    fn connect(&self, identity: Option<&Identity>) -> Result<Browser, String> {
+        self.connect_to(self.port, identity)
+    }
+
+    fn connect_to(&self, port: u16, identity: Option<&Identity>) -> Result<Browser, String> {
+        let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
+        let authority = X509::from_pem(&self.authority.pem()).unwrap();
+        tls.cert_store_mut().add_cert(authority).unwrap();
+        if let Some(identity) = identity {
+            let certificate = X509::from_pem(&identity.certificate_pem()).unwrap();
+            tls.set_certificate(&certificate).unwrap();
+            let key = openssl::pkey::PKey::private_key_from_pem(&identity.key_pem()).unwrap();
+            tls.set_private_key(&key).unwrap();
+        }
+        let tcp = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+        tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        tcp.set_nodelay(true).unwrap();
+        let tls = tls.build().connect("localhost", tcp);
+        let stream = tls.map_err(|error| error.to_string())?;
+        Ok(Browser {
+            stream,
+            cookie: None,
+        })
+    }
+
+    fn browser(&self, identity: &Identity) -> Browser {
+        self.connect(Some(identity)).unwrap()
+    }
+
+    /// One whose user `ana` signed in.
+    fn signed_in(&self, identity: &Identity) -> Browser {
+        let mut browser = self.browser(identity);
+        let said = browser.signs_in("ana", PASSWORD);
+        assert_eq!(said.status, 200, "{}", said.text());
+        browser
+    }
+}
+
+fn clients([admin, looks, app, late, renewed]: &[&Identity; 5], written: &Written<'_>) -> Clients {
+    let mut clients = Clients::default();
+    let of = |identity: &Identity| Enrolment::fingerprint(&identity.fingerprint()).unwrap();
+    for (name, identity) in [
+        ("admin", admin),
+        ("looks", looks),
+        ("app", app),
+        ("late", late),
+        ("admin", renewed),
+    ] {
+        clients.enrol(name, of(identity));
+    }
+    for (client, user, password) in [
+        ("admin", "ana", written.password),
+        ("admin", "bo", "the password of bo"),
+        ("looks", "ana", PASSWORD),
+        ("late", "ana", PASSWORD),
+    ] {
+        clients.add_user(client, user, hash(password)).unwrap();
+    }
+    if let Some(change) = written.admin {
+        clients.give_console("admin", change);
+    }
+    clients.allow_made_users("admin", Vec::new());
+    clients.give_console("looks", false);
+    clients.give_console("late", false);
+    if written.changes {
+        clients.allow_console_changes();
+    }
+    if written.denied {
+        clients.deny(of(admin));
+    }
+    clients
+}
+
+/// The same one each time: a hash of the same password with another salt is
+/// another, as it is in a file.
+fn hash(password: &str) -> door::PasswordHash {
+    static MADE: Mutex<Vec<(String, door::PasswordHash)>> = Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, hash)) = made.iter().find(|(of, _)| of == password) {
+        return hash.clone();
+    }
+    let hash = cheap_hash(password);
+    made.push((password.to_owned(), hash.clone()));
+    hash
+}
+
+/// What a browser with the page does, unless it is told otherwise.
+struct Browser {
+    stream: SslStream<TcpStream>,
+    cookie: Option<String>,
+}
+
+struct Said {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Said {
+    fn header(&self, name: &str) -> Option<&str> {
+        let mut all = self.headers.iter().filter(|(called, _)| called == name);
+        let found = all.next().map(|(_, value)| value.as_str());
+        assert!(all.next().is_none(), "{name} is there twice");
+        found
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.body.clone()).unwrap()
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap()
+    }
+
+    /// Its code, if it is an error as all are.
+    fn code(&self) -> String {
+        assert_eq!(
+            self.header("Content-Type"),
+            Some("application/problem+json")
+        );
+        assert_eq!(self.header("Cache-Control"), Some("no-store"));
+        let problem = self.json();
+        assert_eq!(problem["status"], self.status);
+        assert_eq!(problem["type"], "about:blank");
+        assert!(problem["title"].is_string() && problem["detail"].is_string());
+        problem["code"].as_str().unwrap().to_owned()
+    }
+}
+
+/// The headers of a request the page makes of the API, to look or to change.
+const LOOKS: [&str; 3] = [
+    "Host: localhost",
+    "Sec-Fetch-Site: same-origin",
+    "X-KMIPKit-Console: 1",
+];
+const CHANGES: [&str; 5] = [
+    "Host: localhost",
+    "Sec-Fetch-Site: same-origin",
+    "X-KMIPKit-Console: 1",
+    "Origin: https://localhost",
+    "Content-Type: application/json",
+];
+
+impl Browser {
+    fn sends(&mut self, bytes: &[u8]) -> Option<Said> {
+        self.stream.write_all(bytes).ok()?;
+        self.reads(bytes.starts_with(b"HEAD "))
+    }
+
+    fn reads(&mut self, head_alone: bool) -> Option<Said> {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            self.stream.read_exact(&mut byte).ok()?;
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8(head).unwrap();
+        let status = head["HTTP/1.1 ".len()..][..3].parse().unwrap();
+        let headers = head
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.split_once(": "));
+        let headers = headers.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let mut said = Said {
+            status,
+            headers: headers.collect(),
+            body: Vec::new(),
+        };
+        let length = said
+            .header("Content-Length")
+            .map_or(0, |n| n.parse().unwrap());
+        if !head_alone {
+            said.body = vec![0; length];
+            self.stream.read_exact(&mut said.body).ok()?;
+        }
+        Some(said)
+    }
+
+    /// A request with these headers, and the cookie it has.
+    fn asks(&mut self, method: &str, path: &str, headers: &[&str], body: &str) -> Option<Said> {
+        let mut request = format!("{method} {path} HTTP/1.1\r\n");
+        for header in headers {
+            request += &format!("{header}\r\n");
+        }
+        if let Some(cookie) = &self.cookie {
+            request += &format!("Cookie: {cookie}\r\n");
+        }
+        if !body.is_empty() {
+            request += &format!("Content-Length: {}\r\n", body.len());
+        }
+        self.sends(format!("{request}\r\n{body}").as_bytes())
+    }
+
+    fn session(&mut self) -> Said {
+        self.asks("GET", SESSION, &LOOKS, "").expect("an answer")
+    }
+
+    fn signs_in(&mut self, user: &str, password: &str) -> Said {
+        let body = json!({ "user": user, "password": password }).to_string();
+        let said = self.asks("POST", SESSION, &CHANGES, &body);
+        let said = said.expect("an answer");
+        if let Some(cookie) = said.header("Set-Cookie") {
+            self.cookie = Some(cookie.split(';').next().unwrap().to_owned());
+        }
+        said
+    }
+
+    fn signs_out(&mut self) -> Said {
+        self.asks("DELETE", SESSION, &CHANGES, "")
+            .expect("an answer")
+    }
+
+    /// Whether the door ended the connection, and said nothing.
+    fn is_closed(&mut self) -> bool {
+        matches!(self.stream.read(&mut [0]), Ok(0) | Err(_))
+    }
+}
+
+#[test]
+fn only_the_certificate_of_a_client_with_the_console_is_heard() {
+    let lab = Lab::start();
+    let elsewhere = Authority::new("the authority");
+    let (forged, stranger) = (elsewhere.issue("admin"), lab.authority.issue("stranger"));
+    for (who, why) in [
+        (None, "tls"),
+        (Some(&forged), "tls"),
+        (Some(&lab.late), "tls"),
+        (Some(&stranger), "not_enrolled"),
+        (Some(&lab.app), "no_console"),
+    ] {
+        let count = || {
+            let counts = lab.door.console().unwrap().0.counts();
+            let of = match why {
+                "tls" => &counts.tls,
+                "not_enrolled" => &counts.not_enrolled,
+                "denied" => &counts.denied,
+                _ => &counts.no_console,
+            };
+            of.load(Ordering::SeqCst)
+        };
+        let before = count();
+        // Not one byte, not even that a page is there.
+        let heard = lab
+            .connect(who)
+            .ok()
+            .and_then(|mut browser| browser.asks("GET", "/", &["Host: localhost"], ""));
+        assert!(heard.is_none(), "{why}");
+        assert_eq!(count(), before + 1, "{why}");
+    }
+    lab.reads_again(&Written {
+        denied: true,
+        ..WRITTEN
+    });
+    let heard = lab.connect(Some(&lab.admin)).ok();
+    let heard = heard.and_then(|mut one| one.asks("GET", "/", &["Host: localhost"], ""));
+    assert!(heard.is_none());
+    let (places, _) = lab.door.console().unwrap();
+    assert_eq!(places.counts().denied.load(Ordering::SeqCst), 1);
+    // The log has who it was, by its fingerprint.
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let fingerprint = lab.app.fingerprint().to_lowercase();
+    let line = format!("SHA-256 {fingerprint}, is of a client that has not the console: closed");
+    assert!(log.contains(&line), "{line}");
+    // None of them is counted with those of KMIP.
+    assert_eq!(lab.door.counts().not_enrolled.load(Ordering::SeqCst), 0);
+    assert_eq!(lab.door.counts().tls.load(Ordering::SeqCst), 0);
+    // And who has it is heard.
+    assert_eq!(lab.browser(&lab.looks).session().status, 401);
+}
+
+/// It can do less than its client in KMIP, and the console asks nobody what a
+/// user of the catalogue may. The door of KMIP does let it in.
+#[test]
+fn the_certificate_of_a_user_made_by_kmip_is_not_heard() {
+    let lab = Lab::start();
+    lab.trail.makes_users.store(true, Ordering::SeqCst);
+    let heard = lab.connect(Some(&lab.made)).ok();
+    let heard = heard.and_then(|mut one| one.asks("GET", "/", &["Host: localhost"], ""));
+    assert!(heard.is_none());
+    let (places, _) = lab.door.console().unwrap();
+    assert_eq!(places.counts().not_enrolled.load(Ordering::SeqCst), 1);
+    let kmip = lab.door.address().unwrap().port();
+    let _open = lab.connect_to(kmip, Some(&lab.made)).unwrap();
+    let began = Instant::now();
+    while lab.door.counts().accepted.load(Ordering::SeqCst) == 0 {
+        assert!(began.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_connection_ends_when_the_console_is_taken_from_its_client() {
+    let lab = Lab::start();
+    let mut admin = lab.signed_in(&lab.admin);
+    let mut looks = lab.signed_in(&lab.looks);
+    assert_eq!(admin.session().json()["may"], json!(["look", "change"]));
+    assert_eq!(looks.session().json()["may"], json!(["look"]));
+    // Less of it: the connection and the session stay, with less.
+    for less in [
+        Written {
+            admin: Some(false),
+            ..WRITTEN
+        },
+        Written {
+            changes: false,
+            ..WRITTEN
+        },
+    ] {
+        assert_eq!(lab.reads_again(&less), 0);
+        assert_eq!(admin.session().json()["may"], json!(["look"]));
+    }
+    // None of it, while the connection waits.
+    assert_eq!(
+        lab.reads_again(&Written {
+            admin: None,
+            ..WRITTEN
+        }),
+        1
+    );
+    assert!(admin.is_closed());
+    lab.trail.waits_for("admin ana endSession client_changed");
+    // Given back, its old session is not.
+    lab.reads_again(&WRITTEN);
+    let mut again = lab.browser(&lab.admin);
+    again.cookie = admin.cookie.clone();
+    assert_eq!(again.session().code(), "not_signed_in");
+    // The other never noticed.
+    assert_eq!(looks.session().status, 200);
+}
+
+/// Each check by itself: everything else of the request is right, and somebody
+/// signed in sends it.
+#[test]
+fn what_the_page_did_not_ask_is_refused() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let without = |all: &[&'static str], gone: &str| -> Vec<&'static str> {
+        let kept = all.iter().filter(|header| !header.starts_with(gone));
+        kept.copied().collect()
+    };
+    let with = |all: &[&'static str], gone: &str, new: &'static str| {
+        let mut all = without(all, gone);
+        all.push(new);
+        all
+    };
+    let twice = |all: &[&'static str], new: &'static str| [all, &[new]].concat();
+
+    let body = r#"{"user":"ana","password":"x"}"#;
+    let changing = |headers| ("POST", SESSION, headers, body);
+    let looking = |headers| ("GET", SESSION, headers, "");
+    for ((method, path, headers, body), status, code) in [
+        (looking(without(&LOOKS, "Host")), 400, "bad_request"),
+        (looking(with(&LOOKS, "Host", "Host:")), 400, "bad_request"),
+        (
+            looking(twice(&LOOKS, "Host: localhost")),
+            400,
+            "bad_request",
+        ),
+        (
+            looking(without(&LOOKS, "X-KMIPKit")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            looking(with(&LOOKS, "X-KMIPKit", "X-KMIPKit-Console: 2")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            looking(twice(&LOOKS, "X-KMIPKit-Console: 1")),
+            400,
+            "bad_request",
+        ),
+        (
+            looking(with(&LOOKS, "Sec-Fetch", "Sec-Fetch-Site: cross-site")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            looking(with(&LOOKS, "Sec-Fetch", "Sec-Fetch-Site: same-site")),
+            403,
+            "not_from_the_console",
+        ),
+        // Written in the address bar: not the API.
+        (
+            looking(with(&LOOKS, "Sec-Fetch", "Sec-Fetch-Site: none")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            looking(twice(&LOOKS, "Sec-Fetch-Site: same-origin")),
+            400,
+            "bad_request",
+        ),
+        (
+            changing(without(&CHANGES, "X-KMIPKit")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(without(&CHANGES, "Origin")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(with(&CHANGES, "Origin", "Origin: https://evil.example")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(with(&CHANGES, "Origin", "Origin: http://localhost")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(with(&CHANGES, "Origin", "Origin: https://localhost:8443")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(with(
+                &CHANGES,
+                "Origin",
+                "Origin: https://localhost.evil.example",
+            )),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(with(&CHANGES, "Origin", "Origin: null")),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            changing(twice(&CHANGES, "Origin: https://localhost")),
+            400,
+            "bad_request",
+        ),
+        (changing(without(&CHANGES, "Content-Type")), 415, "not_json"),
+        (
+            changing(with(&CHANGES, "Content-Type", "Content-Type: text/plain")),
+            415,
+            "not_json",
+        ),
+        (
+            changing(with(
+                &CHANGES,
+                "Content-Type",
+                "Content-Type: application/jsonp",
+            )),
+            415,
+            "not_json",
+        ),
+        (
+            changing(twice(&CHANGES, "Content-Type: application/json")),
+            400,
+            "bad_request",
+        ),
+        // To sign out is to change something too.
+        (
+            ("DELETE", SESSION, without(&CHANGES, "Origin"), ""),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            ("DELETE", SESSION, LOOKS.to_vec(), ""),
+            403,
+            "not_from_the_console",
+        ),
+        // And the page is not for a frame, a script or a link of another site.
+        (
+            (
+                "GET",
+                "/",
+                vec!["Host: localhost", "Sec-Fetch-Site: cross-site"],
+                "",
+            ),
+            403,
+            "not_from_the_console",
+        ),
+        (
+            (
+                "GET",
+                HASHED,
+                vec!["Host: localhost", "Sec-Fetch-Site: same-site"],
+                "",
+            ),
+            403,
+            "not_from_the_console",
+        ),
+    ] {
+        let said = browser.asks(method, path, &headers, body);
+        let said = said.expect("an answer");
+        assert_eq!(
+            (said.status, said.code().as_str()),
+            (status, code),
+            "{method} {headers:?}"
+        );
+        assert!(said.header("Set-Cookie").is_none());
+    }
+    // Not one of them was a try, nor ended the session. That somebody asked from
+    // elsewhere is said once, however many there were.
+    let lines = [
+        "admin ana signIn success",
+        "admin - getSession failed: not_from_the_console",
+    ];
+    assert_eq!(lab.trail.lines(), lines);
+    assert_eq!(browser.session().status, 200);
+    // What a browser writes when its address is written, or it is an old one.
+    for headers in [
+        vec!["Host: localhost", "Sec-Fetch-Site: none"],
+        vec!["Host: localhost", "Sec-Fetch-Site: same-origin"],
+        vec!["Host: localhost"],
+    ] {
+        assert_eq!(browser.asks("GET", "/", &headers, "").unwrap().status, 200);
+    }
+    let kind = with(
+        &CHANGES,
+        "Content-Type",
+        "Content-Type: Application/JSON; charset=utf-8",
+    );
+    let said = browser.asks("POST", SESSION, &kind, body).unwrap();
+    assert_eq!(said.code(), "wrong_user_or_password");
+    // The origin is that of the address it was opened by, with its port.
+    let other = [
+        "Host: kms.example:9443",
+        LOOKS[1],
+        LOOKS[2],
+        "Origin: https://kms.example:9443",
+        CHANGES[4],
+    ];
+    let said = browser.asks("POST", SESSION, &other, body).unwrap();
+    assert_eq!(said.code(), "wrong_user_or_password");
+}
+
+#[test]
+fn every_answer_has_the_same_headers_and_none_of_cors() {
+    let lab = Lab::start();
+    let policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+                  font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; \
+                  frame-ancestors 'none'";
+    let good = |said: &Said, what: &str| {
+        for (name, value) in [
+            ("Content-Security-Policy", policy),
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Cross-Origin-Opener-Policy", "same-origin"),
+            ("Cross-Origin-Resource-Policy", "same-origin"),
+            ("Strict-Transport-Security", "max-age=31536000"),
+        ] {
+            assert_eq!(said.header(name), Some(value), "{what}: {name}");
+        }
+        assert!(said.header("Cache-Control").is_some(), "{what}");
+        for (name, _) in &said.headers {
+            let name = name.to_lowercase();
+            assert!(
+                !name.starts_with("access-control-") && name != "server",
+                "{what}: {name}"
+            );
+        }
+    };
+    let mut browser = lab.signed_in(&lab.admin);
+    let asks_first = [
+        "Host: localhost",
+        "Origin: https://evil.example",
+        "Access-Control-Request-Method: POST",
+    ];
+    for (method, path, headers, status) in [
+        ("GET", "/", &LOOKS[..], 200),
+        ("HEAD", "/", &LOOKS, 200),
+        ("GET", HASHED, &LOOKS, 200),
+        ("GET", "/assets/none.js", &LOOKS, 404),
+        ("GET", SESSION, &LOOKS, 200),
+        ("GET", "/api/v1/none", &LOOKS, 404),
+        ("GET", SESSION, &LOOKS[..2], 403),
+        ("GET", "/", &LOOKS[1..], 400),
+        ("OPTIONS", SESSION, &asks_first, 405),
+        ("OPTIONS", "/", &asks_first, 405),
+        ("POST", "/", &CHANGES, 405),
+        ("POST", SESSION, &CHANGES[..4], 415),
+        ("POST", SESSION, &CHANGES, 400),
+        ("DELETE", SESSION, &CHANGES, 204),
+        ("GET", SESSION, &LOOKS, 401),
+    ] {
+        let said = browser.asks(method, path, headers, "").unwrap();
+        assert_eq!(said.status, status, "{method} {path}");
+        good(&said, &format!("{method} {path}"));
+    }
+    good(&browser.signs_in("ana", "wrong"), "a wrong password");
+    good(&browser.signs_in("ana", PASSWORD), "a right one");
+    lab.trail.away.store(true, Ordering::SeqCst);
+    good(&browser.signs_in("ana", PASSWORD), "with no catalogue");
+    // What is not a request at all, each on a connection of its own.
+    for (sent, status) in [
+        ("GET /\r\n\r\n", 400),
+        ("POST / HTTP/1.1\r\nContent-Length: 9999999\r\n\r\n", 413),
+    ] {
+        let mut browser = lab.browser(&lab.admin);
+        let said = browser.sends(sent.as_bytes()).unwrap();
+        assert_eq!(said.status, status);
+        good(&said, sent);
+        assert!(browser.is_closed());
+    }
+}
+
+#[test]
+fn a_file_is_one_of_the_table_and_any_other_path_is_the_page() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.looks);
+    let mut get = |path: &str| browser.asks("GET", path, &["Host: localhost"], "").unwrap();
+    let script = get(HASHED);
+    assert_eq!(script.body, b"the script");
+    assert_eq!(
+        script.header("Content-Type"),
+        Some("text/javascript; charset=utf-8")
+    );
+    assert_eq!(
+        script.header("Cache-Control"),
+        Some("public, max-age=31536000, immutable")
+    );
+    let icon = get("/icon.svg?v=2");
+    assert_eq!(
+        (icon.body.as_slice(), icon.header("Content-Type")),
+        (&b"the icon"[..], Some("image/svg+xml"))
+    );
+    assert_eq!(icon.header("Cache-Control"), Some("no-cache"));
+    // The routes of the page, and whatever tries to be something else: nothing
+    // is decoded, joined or looked for, so all of them are the page.
+    for path in [
+        "/",
+        "/index.html",
+        "/objects/a%2Fb",
+        "/../../../../etc/passwd",
+        "/..%2f..%2f..%2fetc%2fpasswd",
+        "/%2e%2e/%2e%2e/etc/passwd",
+        "/..\\..\\windows",
+        "//etc/passwd",
+        "//api/v1/session",
+        "/%61pi/v1/session",
+        "/API/v1/session",
+        "/apis",
+        "/index.html%00.js",
+        "/?/api/v1/session",
+    ] {
+        let said = get(path);
+        assert_eq!(
+            (said.status, said.body.as_slice()),
+            (200, &b"the page"[..]),
+            "{path}"
+        );
+        assert_eq!(
+            said.header("Content-Type"),
+            Some("text/html; charset=utf-8")
+        );
+        assert_eq!(said.header("Cache-Control"), Some("no-cache"));
+    }
+    // One that is missing among the files is missing, and is not the page.
+    for path in [
+        "/assets/",
+        "/assets/old-00000000.js",
+        "/assets/../index.html",
+        "/assets//index-B1x2Yz_9.js",
+    ] {
+        assert_eq!(get(path).code(), "not_found", "{path}");
+    }
+    // A path has no such characters, and one that is too long is not read.
+    for target in [
+        "index.html",
+        "*",
+        "https://localhost/",
+        "/a\0b",
+        "/a\u{7f}",
+        "/\u{e9}",
+    ] {
+        assert_eq!(get(target).code(), "bad_request", "{target:?}");
+    }
+    let long = format!(
+        "GET /{} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        "a".repeat(9000)
+    );
+    assert_eq!(
+        browser.sends(long.as_bytes()).unwrap().code(),
+        "bad_request"
+    );
+    assert!(browser.is_closed());
+}
+
+#[test]
+fn a_method_does_what_it_is_for_and_no_other_is_there() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    for path in ["/", HASHED] {
+        let get = browser.asks("GET", path, &LOOKS, "").unwrap();
+        let head = browser.asks("HEAD", path, &LOOKS, "").unwrap();
+        // The next answer starts where it should: no body was sent.
+        assert_eq!(get.headers, head.headers);
+        assert!(head.body.is_empty());
+        for method in [
+            "POST", "DELETE", "PUT", "PATCH", "OPTIONS", "TRACE", "CONNECT", "get", "X",
+        ] {
+            let said = browser.asks(method, path, &CHANGES, "").unwrap();
+            assert_eq!(said.code(), "method_not_allowed", "{method} {path}");
+            assert_eq!(said.header("Allow"), Some("GET, HEAD"));
+        }
+    }
+    for method in ["PUT", "PATCH", "OPTIONS", "TRACE", "PROPFIND"] {
+        let said = browser.asks(method, SESSION, &CHANGES, "").unwrap();
+        assert_eq!(said.code(), "method_not_allowed", "{method}");
+        assert_eq!(said.header("Allow"), Some("GET, HEAD, POST, DELETE"));
+    }
+    let head = browser.asks("HEAD", SESSION, &LOOKS, "").unwrap();
+    assert_eq!(
+        (head.status, head.header("Content-Type")),
+        (200, Some("application/json"))
+    );
+    assert_eq!(browser.session().status, 200);
+}
+
+#[test]
+fn whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.admin);
+    // Every path of the API, there or not: what is there is not said.
+    for (method, path) in [
+        ("GET", SESSION),
+        ("GET", "/api"),
+        ("GET", "/api/"),
+        ("GET", "/api/v1/objects"),
+        ("GET", "/api/v1/session/"),
+        ("GET", "/api/../index.html"),
+        ("POST", "/api/v1/objects"),
+        ("DELETE", "/api/v1/objects"),
+    ] {
+        let headers = if method == "GET" {
+            &LOOKS[..]
+        } else {
+            &CHANGES
+        };
+        let said = browser.asks(method, path, headers, "").unwrap();
+        assert_eq!(
+            (said.status, said.code().as_str()),
+            (401, "not_signed_in"),
+            "{method} {path}"
+        );
+        let problem = said.json();
+        assert_eq!(problem["product"], json!({ "name": "Acme KMS" }));
+        assert_eq!(problem.as_object().unwrap().len(), 6);
+        let detail = "nobody has signed in, or the session ended";
+        assert_eq!(problem["detail"], detail);
+    }
+    // A page that finds its session over does this by itself.
+    assert!(lab.trail.lines().is_empty());
+
+    let said = browser.signs_in("ana", PASSWORD);
+    let cookie = said.header("Set-Cookie").unwrap();
+    let token = cookie.strip_prefix("__Host-console=").unwrap();
+    let (token, how) = token.split_once(';').unwrap();
+    assert!(token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(how, " Path=/; Secure; HttpOnly; SameSite=Strict");
+    let session = json!({
+        "product": {
+            "name": "Acme KMS",
+            "version": "7.1",
+            "built_on": PRODUCT.about()[1],
+            "source": "https://example.com/acme-kms",
+        },
+        "client": { "name": "admin" },
+        "user": { "name": "ana" },
+        "may": ["look", "change"],
+        "notices": ["a notice"],
+        "ends_in": { "idle_seconds": 900, "longest_seconds": 28800 },
+    });
+    assert_eq!(said.json(), session);
+    let said = browser.session();
+    assert_eq!(said.header("Content-Type"), Some("application/json"));
+    assert_eq!(said.header("Cache-Control"), Some("no-store"));
+    assert_eq!(said.json()["user"]["name"], "ana");
+    // The token is in no answer but that header.
+    assert!(!said.text().contains(token));
+    assert_eq!(
+        browser
+            .asks("GET", "/api/v1/none", &LOOKS, "")
+            .unwrap()
+            .code(),
+        "not_found"
+    );
+}
+
+#[test]
+fn a_session_is_of_the_certificate_that_made_it_until_it_is_signed_out() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let cookie = browser.cookie.clone();
+    // The same, in another connection of the same certificate.
+    let mut same = lab.browser(&lab.admin);
+    same.cookie = cookie.clone();
+    assert_eq!(same.session().status, 200);
+    // With another certificate it is nobody's, though its client has a user of
+    // that name and password; and it goes on being good for its own.
+    let mut other = lab.browser(&lab.looks);
+    other.cookie = cookie.clone();
+    assert_eq!(other.session().code(), "not_signed_in");
+    // To sign out leaves no session, and there was none here: that of the
+    // other goes on.
+    assert_eq!(other.signs_out().status, 204);
+    assert_eq!(browser.session().status, 200);
+    // Nor with another certificate of the same client, which has the same users.
+    let mut renewed = lab.browser(&lab.renewed);
+    renewed.cookie = cookie.clone();
+    assert_eq!(renewed.session().code(), "not_signed_in");
+    assert_eq!(renewed.signs_in("ana", PASSWORD).status, 200);
+    assert_eq!(renewed.signs_out().status, 204);
+    // A token nobody gave, none, and two of them.
+    let own = cookie.clone().unwrap();
+    for wrong in [
+        format!("{COOKIE}={}", "0".repeat(64)),
+        format!("{COOKIE}="),
+        own.replace("__Host-console", "console"),
+        format!("{own}; {COOKIE}=0"),
+        format!("{own}; {own}"),
+    ] {
+        same.cookie = Some(wrong.clone());
+        assert_eq!(same.session().code(), "not_signed_in", "{wrong}");
+    }
+    same.cookie = Some(format!("theme=dark; {own}"));
+    assert_eq!(same.session().status, 200);
+
+    let said = browser.signs_out();
+    assert_eq!((said.status, said.body.len()), (204, 0));
+    let cleared = "__Host-console=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0";
+    assert_eq!(said.header("Set-Cookie"), Some(cleared));
+    // In every connection, though the browser still sends it.
+    for browser in [&mut browser, &mut same] {
+        browser.cookie = cookie.clone();
+        assert_eq!(browser.session().code(), "not_signed_in");
+        assert_eq!(browser.signs_out().status, 204);
+    }
+    // The second pair is of the other certificate.
+    let both = ["admin ana signIn success", "admin ana signOut success"];
+    let mut lines = lab.trail.lines();
+    lines.sort_unstable();
+    assert_eq!(lines, [both[0], both[0], both[1], both[1]]);
+}
+
+#[test]
+fn a_wrong_user_and_a_wrong_password_are_one_answer_and_who_guesses_waits() {
+    let lab = Lab::with(|limits| limits.password_failures = 2, |_| {});
+    let mut browser = lab.browser(&lab.admin);
+    let user = browser.signs_in("nobody", PASSWORD);
+    let password = browser.signs_in("ana", "wrong");
+    assert_eq!(
+        (user.status, user.code().as_str()),
+        (401, "wrong_user_or_password")
+    );
+    assert_eq!((user.status, user.body), (password.status, password.body));
+    assert_eq!(user.headers, password.headers);
+    // Which field is wrong, and nothing of what was sent.
+    let (missing, text) = ("is missing", "must be a text, and not empty");
+    for (wrong, errors) in [
+        ("x", json!([])),
+        ("[]", json!([])),
+        ("{}", json!([["user", missing], ["password", missing]])),
+        (r#"{"user":"ana"}"#, json!([["password", missing]])),
+        (
+            r#"{"user":"","password":1}"#,
+            json!([["user", text], ["password", text]]),
+        ),
+        (
+            r#"{"user":"ana","password":"x","sent":1}"#,
+            json!([[null, "has another field"]]),
+        ),
+    ] {
+        let said = browser.asks("POST", SESSION, &CHANGES, wrong).unwrap();
+        assert_eq!(said.code(), "bad_request", "{wrong}");
+        let found = said.json()["errors"].clone();
+        let found = found.as_array().unwrap().iter();
+        let found: Vec<_> = found.map(|one| json!([one["path"], one["why"]])).collect();
+        assert_eq!(json!(found), errors, "{wrong}");
+        assert!(!said.text().contains("sent"), "{wrong}");
+    }
+    // Two are free. The third brings a wait, in which the right one is not
+    // looked at, by this browser nor by another.
+    assert_eq!(browser.signs_in("ana", "wrong").status, 401);
+    assert_eq!(browser.signs_in("ana", "wrong").status, 401);
+    let said = lab.browser(&lab.admin).signs_in("ana", PASSWORD);
+    assert_eq!(
+        (said.status, said.code().as_str()),
+        (429, "too_many_attempts")
+    );
+    assert_eq!(said.header("Retry-After"), Some("1"));
+    let detail = "too many wrong passwords: try again in 1 s";
+    assert_eq!(said.json()["detail"], detail);
+    // The others do not wait for it.
+    assert_eq!(browser.signs_in("bo", "the password of bo").status, 200);
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(browser.signs_in("ana", PASSWORD).status, 200);
+    let lines = [
+        "admin (unknown) signIn failed: wrong_user_or_password",
+        "admin ana signIn failed: wrong_user_or_password",
+        "admin ana signIn failed: wrong_user_or_password",
+        "admin ana signIn failed: wrong_user_or_password",
+        "admin ana signIn failed: too_many_attempts",
+        "admin bo signIn success",
+        "admin ana signIn success",
+    ];
+    assert_eq!(lab.trail.lines(), lines);
+    // A wrong one with a text that would be searched for, and the right one: in
+    // no line and in no log.
+    browser.signs_in("ana", "a wrong password somebody typed");
+    browser.signs_in("a password typed as a name", "x");
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let everywhere = log + &lab.trail.lines().join("\n");
+    for secret in [PASSWORD, "somebody typed", "typed as a name"] {
+        assert!(!everywhere.contains(secret), "{secret}");
+    }
+}
+
+#[test]
+fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
+    let second = Duration::from_secs(1);
+    let lab = Lab::with(|_| {}, |sessions| sessions.session_idle = 2 * second);
+    let mut browser = lab.signed_in(&lab.admin);
+    // The page asks for it by itself: that keeps nobody in.
+    for _ in 0..4 {
+        std::thread::sleep(second / 4);
+        assert_eq!(browser.session().status, 200);
+    }
+    let left = browser.session().json()["ends_in"]["idle_seconds"].as_u64();
+    assert_eq!(left, Some(0), "less than a second is left");
+    std::thread::sleep(second + second / 4);
+    assert_eq!(browser.session().code(), "not_signed_in");
+    lab.trail.waits_for("admin ana endSession idle_too_long");
+
+    // Whoever uses it goes on, and no longer than its longest.
+    let lab = Lab::with(
+        |_| {},
+        |sessions| {
+            sessions.session_idle = 2 * second;
+            sessions.session_longest = 4 * second;
+        },
+    );
+    let mut browser = lab.signed_in(&lab.admin);
+    let began = Instant::now();
+    while began.elapsed() < 3 * second {
+        let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
+        assert_eq!(said.code(), "not_found");
+        std::thread::sleep(second / 4);
+    }
+    std::thread::sleep(second + second / 2);
+    let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
+    assert_eq!(said.code(), "not_signed_in");
+    lab.trail.waits_for("admin ana endSession lasted_too_long");
+}
+
+#[test]
+fn a_session_ends_with_its_user_and_with_its_password() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let mut bo = lab.browser(&lab.admin);
+    assert_eq!(bo.signs_in("bo", "the password of bo").status, 200);
+    // The certificate is the same client still, so the connection stays.
+    let changed = Written {
+        password: "another password",
+        ..WRITTEN
+    };
+    assert_eq!(lab.reads_again(&changed), 0);
+    assert_eq!(browser.session().code(), "not_signed_in");
+    lab.trail.waits_for("admin ana endSession user_changed");
+    assert_eq!(browser.signs_in("ana", PASSWORD).status, 401);
+    assert_eq!(browser.signs_in("ana", "another password").status, 200);
+    assert_eq!(bo.session().status, 200);
+}
+
+#[test]
+fn there_are_so_many_sessions_and_no_more() {
+    let lab = Lab::with(
+        |_| {},
+        |sessions| {
+            sessions.sessions_per_user = 2;
+            sessions.max_sessions = 3;
+        },
+    );
+    let mut first = lab.signed_in(&lab.admin);
+    let mut second = lab.signed_in(&lab.admin);
+    // One more of the same user takes the place of the one used the longest
+    // ago, which is not the first.
+    assert_eq!(
+        first
+            .asks("GET", "/api/v1/none", &LOOKS, "")
+            .unwrap()
+            .status,
+        404
+    );
+    let mut third = lab.signed_in(&lab.admin);
+    assert_eq!(second.session().code(), "not_signed_in");
+    assert_eq!((first.session().status, third.session().status), (200, 200));
+    lab.trail
+        .waits_for("admin ana endSession replaced_by_another");
+    // And of all of them, whoever they are of.
+    let mut bo = lab.browser(&lab.admin);
+    assert_eq!(bo.signs_in("bo", "the password of bo").status, 200);
+    let mut looks = lab.signed_in(&lab.looks);
+    assert_eq!(first.session().code(), "not_signed_in");
+    for one in [&mut third, &mut bo, &mut looks] {
+        assert_eq!(one.session().status, 200);
+    }
+    assert_eq!(lab.door.console().unwrap().1, 3);
+}
+
+/// Nobody signs in with no line of the audit trail, and it costs no try. Who
+/// was in goes on: it is then that somebody has to look.
+#[test]
+fn with_the_catalogue_down_nobody_signs_in_and_who_was_in_stays() {
+    let lab = Lab::with(|limits| limits.password_failures = 1, |_| {});
+    let mut browser = lab.signed_in(&lab.admin);
+    lab.trail.away.store(true, Ordering::SeqCst);
+    let mut other = lab.browser(&lab.admin);
+    for password in ["wrong", "wrong", "wrong", PASSWORD] {
+        let said = other.signs_in("ana", password);
+        assert_eq!(
+            (said.status, said.code().as_str()),
+            (503, "catalogue_unavailable")
+        );
+        // Why, for whoever cannot get in.
+        let detail = "the catalogue is not available, and what cannot be audited is refused: away";
+        assert_eq!(said.json()["detail"], detail);
+    }
+    assert_eq!(browser.session().status, 200);
+    // Nor if it falls while the password, which is right, is looked at.
+    lab.trail.away.store(false, Ordering::SeqCst);
+    lab.trail.goes_away.store(true, Ordering::SeqCst);
+    let said = other.signs_in("ana", PASSWORD);
+    assert_eq!(said.code(), "catalogue_unavailable");
+    assert!(said.header("Set-Cookie").is_none());
+    assert_eq!(lab.door.console().unwrap().1, 1);
+    // Nor out: the session goes on, and says so.
+    assert_eq!(browser.signs_out().code(), "catalogue_unavailable");
+    assert_eq!(browser.session().status, 200);
+    lab.trail.away.store(false, Ordering::SeqCst);
+    assert_eq!(other.signs_in("ana", PASSWORD).status, 200);
+    assert_eq!(browser.signs_out().status, 204);
+}
+
+#[test]
+fn a_connection_has_the_limits_of_the_others_and_places_of_its_own() {
+    let lab = Lab::with(
+        |limits| {
+            limits.max_connections = 1;
+            limits.max_connections_per_client = 2;
+            limits.max_request_bytes = 200;
+            limits.idle_timeout = Duration::from_secs(1);
+        },
+        |_| {},
+    );
+    // The one place of KMIP says nothing of those of the console.
+    let mut one = lab.browser(&lab.admin);
+    let mut two = lab.browser(&lab.admin);
+    assert_eq!((one.session().status, two.session().status), (401, 401));
+    let mut three = lab.connect(Some(&lab.admin)).unwrap();
+    assert!(three.is_closed());
+    let (places, _) = lab.door.console().unwrap();
+    assert_eq!(
+        places
+            .counts()
+            .too_many_of_the_client
+            .load(Ordering::SeqCst),
+        1
+    );
+    assert_eq!(lab.door.connections(), 0);
+    // Too large, or with no end to its headers.
+    let large = "x".repeat(201);
+    assert_eq!(
+        one.asks("POST", SESSION, &CHANGES, &large).unwrap().code(),
+        "too_large"
+    );
+    assert!(one.is_closed());
+    let many = format!("GET / HTTP/1.1\r\n{}\r\n", "X: y\r\n".repeat(200));
+    assert_eq!(two.sends(many.as_bytes()).unwrap().code(), "bad_request");
+    assert!(two.is_closed());
+    // Who falls silent, before a request or in the middle of one.
+    for begins in ["", "GET / HTTP/1.1\r\nHost: loc"] {
+        let mut silent = lab.browser(&lab.admin);
+        silent.stream.write_all(begins.as_bytes()).unwrap();
+        let began = Instant::now();
+        assert!(silent.is_closed(), "{begins:?}");
+        assert!(began.elapsed() < Duration::from_secs(10));
+    }
+}
+
+#[test]
+fn what_was_asked_is_counted_by_its_call_and_its_result() {
+    let console = Console::new(&PRODUCT, Vec::new(), &FILES);
+    let requests = console.requests();
+    // Every code an error has is in the list: one that is not would be `other`.
+    let source = include_str!("../console.rs");
+    let written = source.split("\n#[cfg(test)]").next().unwrap();
+    for part in written.split("Told::problem(").skip(1) {
+        let code = part.split('"').nth(1).unwrap_or_default();
+        assert!(CODES.contains(&code), "{code}");
+    }
+    for code in CODES {
+        requests.count("signIn", code, Duration::ZERO);
+    }
+    assert!(requests.results().all(|(_, result, _)| result != "other"));
+}

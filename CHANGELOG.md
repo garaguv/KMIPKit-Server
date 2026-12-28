@@ -859,3 +859,13 @@ released yet.
   object that has it already is as it was, but a *Re-key* of an AES-128 key that has it is refused
   until the attribute is taken away.
 - *Application Specific Information* is kept, and *Group Link* on any object in KMIP 3.0.
+- **The door of a web console**, for whoever operates the server
+  ([`docs/console.md`](docs/console.md), decision 0100). It is in a program that is built
+  with the feature `console`, and closed unless the file has the block `console`. To get in
+  takes the certificate of a client with `console: look` or `console: change`, and a user of
+  that client with its password. A session ends after 15 minutes with no request and after 8
+  hours in any case (`console.session_idle_seconds`, `console.session_longest_seconds`). The audit
+  trail has who signed in and out, and the metrics count its requests. A lab makes the file a
+  browser imports. What the console shows comes next.
+- Every connection is a whole TLS handshake. A client that came back with a ticket of its last
+  session was refused.

@@ -198,6 +198,46 @@ fn files() {
 
 #[test]
 #[ignore = "writes the seeds of the fuzzers"]
+fn to_the_console() {
+    let mut corpus = Corpus::of("console");
+    let page = "GET / HTTP/1.1\r\nHost: localhost\r\nSec-Fetch-Site: none\r\n\r\n";
+    let cookie = "0".repeat(64);
+    let session = format!(
+        "GET /api/v1/session HTTP/1.1\r\nHost: localhost\r\nX-KMIPKit-Console: 1\r\n\
+         Sec-Fetch-Site: same-origin\r\nCookie: __Host-console={cookie}\r\n\r\n"
+    );
+    let out = session.replace("GET", "DELETE").replace(
+        "\r\n\r\n",
+        "\r\nOrigin: https://localhost\r\nContent-Type: application/json\r\n\r\n",
+    );
+    for all in [
+        page,
+        &session,
+        &out,
+        &format!("{page}{session}"),
+        &page.replace("GET", "HEAD"),
+    ] {
+        corpus.add(&[&[0][..], all.as_bytes()].concat());
+    }
+    for path in [
+        "/",
+        "/assets/index-B1x2Yz_9.js",
+        "/objects/a%2Fb?x=1",
+        "/api/v1/session",
+        "/../x",
+    ] {
+        corpus.add(&[&[1][..], path.as_bytes()].concat());
+    }
+    for body in [
+        r#"{"user":"ana","password":"x"}"#,
+        r#"{"user":"","password":"\u0000\""}"#,
+    ] {
+        corpus.add(&[&[2][..], body.as_bytes()].concat());
+    }
+}
+
+#[test]
+#[ignore = "writes the seeds of the fuzzers"]
 fn over_https() {
     let mut corpus = Corpus::of("https");
     let encodings = [Encoding::Ttlv, Encoding::Json, Encoding::Xml];

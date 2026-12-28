@@ -268,10 +268,21 @@ impl Guard {
         (self.clock)()
     }
 
+    /// How long this user has to wait at this address before a password is
+    /// looked at, if it has to. One that is not there waits as one that is.
+    pub(super) fn wait(&self, client: &str, user: &str, from: Option<IpAddr>) -> Option<Duration> {
+        self.left(&key(client, user, from))
+    }
+
     fn waits(&self, key: &[u8; 32]) -> bool {
+        self.left(key).is_some()
+    }
+
+    fn left(&self, key: &[u8; 32]) -> Option<Duration> {
         let now = (self.clock)();
         let all = locked(&self.failures);
-        all.get(key).is_some_and(|failures| now < failures.until)
+        let left = all.get(key)?.until.saturating_duration_since(now);
+        (!left.is_zero()).then_some(left)
     }
 
     fn proof(&self, hash: &PasswordHash, password: &str) -> [u8; 32] {

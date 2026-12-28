@@ -52,6 +52,7 @@ guide, with Docker and without it.
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |
 | Transport | TTLV over TLS 1.2 or later; and, if the configuration opens that door, TTLV, JSON and XML over HTTPS |
+| Web console | The door of one, in a program that is built with it: a certificate, and a user with its password ([`docs/console.md`](docs/console.md)). What it shows comes next |
 
 **What it does not do**, among others: it does not encrypt with RSA, does
 not wrap keys and does not replace a key by itself when a date comes; it asks

@@ -117,6 +117,7 @@ kmipkit-server lab <lab file> <folder>
    | `clients/test-ca.pem` | The authority that signed the certificates. **Its key is written nowhere**: nothing else can be signed with it |
    | `clients/test-client-1.pem` and `.key`, to `test-client-4` | Four clients |
    | `clients/test-administrator.pem` and `.key` | A fifth, which has to give a user and a password too: `administrator` and `password`, those of the OASIS test cases. It may [make users](configuration.md#users-made-by-kmip) |
+   | `clients/test-administrator.p12` and `clients/test-console-password` | Only in a program built with the [web console](console.md#in-a-lab): the same certificate and key, for a browser, and the password of that file and of a second user, `operator`. It is made for each lab |
    | `test-server.pem` and `.key` | The certificate of the server, for `localhost` and `127.0.0.1` |
    | `test-master.key` | The master key of the software plugin |
 

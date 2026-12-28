@@ -29,6 +29,7 @@ use crate::counts::Done;
 #[cfg(feature = "lab")]
 pub mod certificates;
 pub mod clients;
+pub mod console;
 pub mod passwords;
 pub mod request;
 #[cfg(feature = "testing")]
@@ -36,6 +37,8 @@ pub mod testing;
 mod tickets;
 mod turned;
 pub mod users;
+
+use console::Console;
 
 pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
 pub use kmipkit::s2c::Refusal;
@@ -212,7 +215,16 @@ impl Default for Limits {
 pub struct Door {
     listener: Listener,
     https: Option<Listener>,
+    console: Option<(Listener, Arc<Console>)>,
     shared: Arc<Shared>,
+}
+
+/// Which of its doors a connection came by.
+#[derive(Clone)]
+enum By {
+    Tls,
+    Https,
+    Console(Arc<Console>),
 }
 
 /// The connections the door has counted, for the metrics of the server: those
@@ -236,6 +248,8 @@ pub struct Counts {
     pub not_enrolled: AtomicU64,
     /// Its certificate is denied.
     pub denied: AtomicU64,
+    /// It came to the door of the console, which its client has not.
+    pub no_console: AtomicU64,
     /// The system had no file or no thread for it.
     pub system: AtomicU64,
 }
@@ -243,6 +257,49 @@ pub struct Counts {
 /// One more.
 fn count(counter: &AtomicU64) {
     counter.fetch_add(1, Ordering::Relaxed);
+}
+
+/// How many connections may be open, and those that are.
+pub struct Places {
+    /// [`Limits::max_connections`].
+    most: usize,
+    /// [`Limits::max_connections_per_client`].
+    most_of_a_client: usize,
+    /// Connections open, the ones still in their handshake too.
+    connections: AtomicUsize,
+    counts: Counts,
+    /// Connections open of each client.
+    of_client: Mutex<HashMap<String, usize>>,
+    /// Connections of each [`machine`] that are still in their handshake.
+    handshakes: Mutex<HashMap<IpAddr, usize>>,
+}
+
+impl Places {
+    fn new(limits: &Limits) -> Places {
+        Places {
+            most: limits.max_connections,
+            most_of_a_client: limits.max_connections_per_client,
+            connections: AtomicUsize::new(0),
+            counts: Counts::default(),
+            of_client: Mutex::default(),
+            handshakes: Mutex::default(),
+        }
+    }
+
+    /// The most there may be.
+    pub fn most(&self) -> usize {
+        self.most
+    }
+
+    /// How many are open now.
+    pub fn open(&self) -> usize {
+        self.connections.load(Ordering::SeqCst)
+    }
+
+    /// How many were let in and closed since the door opened.
+    pub fn counts(&self) -> &Counts {
+        &self.counts
+    }
 }
 
 /// What every connection has of the door.
@@ -253,13 +310,8 @@ struct Shared {
     /// missed by the look at those that are open.
     inside: Mutex<Inside>,
     responder: request::Responder,
-    /// Connections open, the ones still in their handshake too.
-    connections: AtomicUsize,
-    counts: Counts,
-    /// Connections open of each client.
-    of_client: Mutex<HashMap<String, usize>>,
-    /// Connections of each [`machine`] that are still in their handshake.
-    handshakes: Mutex<HashMap<IpAddr, usize>>,
+    /// Those of the two doors of KMIP together.
+    places: Places,
     /// Requests being answered.
     answering: AtomicUsize,
     /// Set when the server stops: no request is answered from then on.
@@ -267,6 +319,14 @@ struct Shared {
 }
 
 impl Shared {
+    /// The places a connection by this door is one of.
+    fn places_of<'a>(&'a self, by: &'a By) -> &'a Places {
+        match by {
+            By::Tls | By::Https => &self.places,
+            By::Console(console) => &console.places,
+        }
+    }
+
     /// The client of the user made by KMIP this certificate is a credential
     /// of. The catalogue is asked with no lock taken, and only about one that
     /// is neither enrolled nor denied.
@@ -307,7 +367,36 @@ struct Open {
     /// The client of the user made by KMIP its certificate is of, if it is.
     made: Option<String>,
     peer: String,
+    /// Whether it is of the console.
+    console: bool,
     closer: Closer,
+}
+
+/// The settings of a listener: the TLS, the limits and the times of every door.
+fn listen(settings: &Settings) -> ListenerConfig {
+    let limits = &settings.limits;
+    // Of TLS 1.2, the cipher suites `kmipkit` chooses.
+    let config = ListenerConfig::new()
+        .identity_files(&settings.certificate_file, &settings.key_file)
+        .ca_file(&settings.client_ca_file)
+        .limits(sizes(limits))
+        .handshake_timeout(Some(limits.handshake_timeout))
+        .timeout(Some(limits.idle_timeout))
+        // How often `run` looks at whether to stop.
+        .accept_timeout(Some(Duration::from_millis(50)))
+        .minimum_version(settings.minimum_tls);
+    match settings.tls13_suites.is_empty() {
+        true => config,
+        false => config.cipher_suites(settings.tls13_suites.join(":")),
+    }
+}
+
+/// The largest request, and its deepest nesting.
+fn sizes(limits: &Limits) -> kmipkit::ttlv::Limits {
+    let mut sizes = kmipkit::ttlv::Limits::default();
+    sizes.max_message_size = limits.max_request_bytes;
+    sizes.max_depth = limits.max_depth;
+    sizes
 }
 
 impl Door {
@@ -322,22 +411,7 @@ impl Door {
         operations: Box<dyn Operations>,
     ) -> Result<Door, String> {
         let limits = settings.limits.clone();
-        let mut sizes = kmipkit::ttlv::Limits::default();
-        sizes.max_message_size = limits.max_request_bytes;
-        sizes.max_depth = limits.max_depth;
-        // Of TLS 1.2, the cipher suites `kmipkit` chooses.
-        let mut config = ListenerConfig::new()
-            .identity_files(&settings.certificate_file, &settings.key_file)
-            .ca_file(&settings.client_ca_file)
-            .limits(sizes)
-            .handshake_timeout(Some(limits.handshake_timeout))
-            .timeout(Some(limits.idle_timeout))
-            // How often `run` looks at whether to stop.
-            .accept_timeout(Some(Duration::from_millis(50)))
-            .minimum_version(settings.minimum_tls);
-        if !settings.tls13_suites.is_empty() {
-            config = config.cipher_suites(settings.tls13_suites.join(":"));
-        }
+        let config = listen(settings);
         let listen = |address: &str, config: &ListenerConfig| {
             Listener::bind(address, config)
                 .map_err(|error| format!("cannot listen on {address}: {error}"))
@@ -359,7 +433,7 @@ impl Door {
         let mut run = [0; 8];
         openssl::rand::rand_bytes(&mut run).map_err(|error| error.to_string())?;
         let responder = request::Responder {
-            limits: sizes,
+            limits: sizes(&limits),
             max_batch_items: limits.max_batch_items,
             max_response_bytes: limits.max_response_bytes,
             guard: passwords::Guard::new(limits.password_failures, limits.password_longest_wait)?,
@@ -374,6 +448,7 @@ impl Door {
             items: request::items(),
         };
         let shared = Shared {
+            places: Places::new(&limits),
             limits,
             inside: Mutex::new(Inside {
                 known: Arc::new(Known {
@@ -384,16 +459,13 @@ impl Door {
                 count: 0,
             }),
             responder,
-            connections: AtomicUsize::new(0),
-            counts: Counts::default(),
-            of_client: Mutex::default(),
-            handshakes: Mutex::default(),
             answering: AtomicUsize::new(0),
             stopping: AtomicBool::new(false),
         };
         Ok(Door {
             listener,
             https,
+            console: None,
             shared: Arc::new(shared),
         })
     }
@@ -409,14 +481,14 @@ impl Door {
         address.map_err(|e| e.to_string())
     }
 
-    /// How many connections are open now.
+    /// How many connections of KMIP are open now.
     pub fn connections(&self) -> usize {
-        self.shared.connections.load(Ordering::SeqCst)
+        self.shared.places.open()
     }
 
     /// How many connections it let in and closed since it opened.
     pub fn counts(&self) -> &Counts {
-        &self.shared.counts
+        &self.shared.places.counts
     }
 
     /// The items of the requests that were answered, by operation and by
@@ -451,8 +523,13 @@ impl Door {
                 .clients
                 .of_certificate(&connection.certificate, connection.made.as_deref());
             let why = match found {
-                Ok(client) if client.name == connection.client => return true,
-                Ok(_) => "is of another client now",
+                Ok(client) if client.name != connection.client => "is of another client now",
+                Ok(client)
+                    if connection.console && known.clients.console(&client.name).is_none() =>
+                {
+                    clients::NO_CONSOLE
+                }
+                Ok(_) => return true,
                 Err(why) => why,
             };
             let (peer, client) = (&connection.peer, &connection.client);
@@ -470,9 +547,13 @@ impl Door {
     pub fn run(&self, stop: &AtomicBool) {
         std::thread::scope(|scope| {
             if let Some(https) = &self.https {
-                scope.spawn(|| self.accept(https, true, stop));
+                scope.spawn(|| self.accept(https, &By::Https, stop));
             }
-            self.accept(&self.listener, false, stop);
+            if let Some((listener, console)) = &self.console {
+                scope.spawn(|| self.accept(listener, &By::Console(Arc::clone(console)), stop));
+                scope.spawn(|| console.tend(&self.shared, stop));
+            }
+            self.accept(&self.listener, &By::Tls, stop);
         });
         self.shared.stopping.store(true, Ordering::SeqCst);
         let until = Instant::now() + self.shared.limits.shutdown_timeout;
@@ -486,14 +567,14 @@ impl Door {
     }
 
     /// Accepts connections until `stop` is set.
-    fn accept(&self, listener: &Listener, https: bool, stop: &AtomicBool) {
+    fn accept(&self, listener: &Listener, by: &By, stop: &AtomicBool) {
         while !stop.load(Ordering::SeqCst) {
             match listener.incoming() {
-                Ok(incoming) => self.admit(incoming, https),
+                Ok(incoming) => self.admit(incoming, by.clone()),
                 Err(error) if is_accept_timeout(&error) => {}
                 Err(error) => {
                     // Out of file descriptors, for one: wait for some.
-                    count(&self.shared.counts.system);
+                    count(&self.shared.places_of(by).counts.system);
                     log::warn!("a connection could not be accepted: {error}");
                     std::thread::sleep(Duration::from_millis(50));
                 }
@@ -503,18 +584,19 @@ impl Door {
     }
 
     /// Gives a connection its thread, if there is room for one more.
-    fn admit(&self, incoming: Incoming, https: bool) {
-        let most = self.shared.limits.max_connections;
+    fn admit(&self, incoming: Incoming, by: By) {
+        let places = self.shared.places_of(&by);
+        let most = places.most;
         let mut place = Place {
             shared: Arc::clone(&self.shared),
             client: None,
             handshake: None,
             open: None,
-            https,
+            by: by.clone(),
         };
         // Counted before it is compared: two cannot take the last place.
-        if self.shared.connections.fetch_add(1, Ordering::SeqCst) >= most {
-            count(&self.shared.counts.too_many);
+        if places.connections.fetch_add(1, Ordering::SeqCst) >= most {
+            count(&places.counts.too_many);
             log::warn!("{most} connections are open: one more was closed");
             return;
         }
@@ -524,10 +606,10 @@ impl Door {
         if let Some(peer) = incoming.peer_addr() {
             let from = machine(peer.ip());
             let most = most.div_ceil(2);
-            let mut handshakes = locked(&self.shared.handshakes);
+            let mut handshakes = locked(&places.handshakes);
             let open = handshakes.entry(from).or_default();
             if *open >= most {
-                count(&self.shared.counts.too_many_handshakes);
+                count(&places.counts.too_many_handshakes);
                 log::warn!("{peer}: {most} handshakes of {from} are open: one more was closed");
                 return;
             }
@@ -536,7 +618,7 @@ impl Door {
         }
         let serve = move || place.serve(incoming);
         if let Err(error) = std::thread::Builder::new().name("door".into()).spawn(serve) {
-            count(&self.shared.counts.system);
+            count(&places.counts.system);
             log::warn!("no thread for a connection, which was closed: {error}");
         }
     }
@@ -552,8 +634,7 @@ struct Place {
     handshake: Option<IpAddr>,
     /// Its number among the connections of [`Inside`].
     open: Option<u64>,
-    /// Whether it came by the door over HTTPS.
-    https: bool,
+    by: By,
 }
 
 impl Drop for Place {
@@ -563,13 +644,13 @@ impl Drop for Place {
             locked(&self.shared.inside).open.remove(&open);
         }
         if let Some(client) = &self.client {
-            let mut of_client = locked(&self.shared.of_client);
+            let mut of_client = locked(&self.places().of_client);
             if let Some(count) = of_client.get_mut(client) {
                 *count -= 1;
             }
         }
         // The last: what is not counted has nothing left here.
-        self.shared.connections.fetch_sub(1, Ordering::SeqCst);
+        self.places().connections.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -588,11 +669,16 @@ fn machine(address: IpAddr) -> IpAddr {
 }
 
 impl Place {
+    /// Those it is one of.
+    fn places(&self) -> &Places {
+        self.shared.places_of(&self.by)
+    }
+
     fn handshake_is_over(&mut self) {
         let Some(from) = self.handshake.take() else {
             return;
         };
-        let mut handshakes = locked(&self.shared.handshakes);
+        let mut handshakes = locked(&self.places().handshakes);
         if let Some(count) = handshakes.get_mut(&from) {
             *count -= 1;
             // Anybody can add an address: none stays that has nothing.
@@ -604,7 +690,12 @@ impl Place {
 
     /// The life of a connection, on its thread.
     fn serve(mut self, incoming: Incoming) {
-        let shared = Arc::clone(&self.shared);
+        let (shared, by) = (Arc::clone(&self.shared), self.by.clone());
+        let places = shared.places_of(&by);
+        let console = match &by {
+            By::Console(console) => Some(console),
+            By::Tls | By::Https => None,
+        };
         let address = incoming.peer_addr();
         let peer = address.map_or_else(|| "an unknown address".to_owned(), |peer| peer.to_string());
         // A certificate no authority of the listener signed, or one that
@@ -616,8 +707,8 @@ impl Place {
                 // health, every few seconds: not worth a line each.
                 let silent = says_nothing(&error);
                 count(match silent {
-                    true => &shared.counts.silent,
-                    false => &shared.counts.tls,
+                    true => &places.counts.silent,
+                    false => &places.counts.tls,
                 });
                 let probe =
                     silent && address.is_some_and(|peer| peer.ip().to_canonical().is_loopback());
@@ -632,20 +723,29 @@ impl Place {
         self.handshake_is_over();
         let certificate = connection.peer_certificate().unwrap_or_default();
         let read = X509::from_der(&certificate);
-        let made = shared.made(&certificate);
+        // A user made by KMIP can do less than its client, and has no console.
+        let made = match console {
+            None => shared.made(&certificate),
+            Some(_) => None,
+        };
         // From here on the connection is of that user and of nobody else.
         let of_user = made.is_some().then(|| openssl::sha::sha256(&certificate));
         let (identity, fingerprint, number) = {
             let mut inside = locked(&shared.inside);
             let clients = &inside.known.clients;
             let (found, fingerprint) = clients.of_certificate(&certificate, made.as_deref());
+            let found = found.and_then(|client| match console {
+                Some(_) if clients.console(&client.name).is_none() => Err(clients::NO_CONSOLE),
+                _ => Ok(client),
+            });
             let identity = match found {
                 Ok(identity) => identity,
                 Err(why) => {
                     drop(inside);
                     count(match why {
-                        clients::DENIED => &shared.counts.denied,
-                        _ => &shared.counts.not_enrolled,
+                        clients::DENIED => &places.counts.denied,
+                        clients::NO_CONSOLE => &places.counts.no_console,
+                        _ => &places.counts.not_enrolled,
                     });
                     // Nothing is read from it, and nothing is said to it.
                     log::warn!("{peer}: its certificate, SHA-256 {fingerprint}, {why}: closed");
@@ -655,10 +755,11 @@ impl Place {
             let number = inside.count;
             inside.count += 1;
             let open = Open {
-                certificate,
+                certificate: certificate.clone(),
                 client: identity.name.clone(),
                 made,
                 peer: peer.clone(),
+                console: console.is_some(),
                 closer: connection.closer(),
             };
             inside.open.insert(number, open);
@@ -667,20 +768,40 @@ impl Place {
         self.open = Some(number);
         let client = identity.name.as_str();
         {
-            let most = shared.limits.max_connections_per_client;
-            let mut of_client = locked(&shared.of_client);
+            let most = places.most_of_a_client;
+            let mut of_client = locked(&places.of_client);
             let open = of_client.entry(client.to_owned()).or_default();
             if *open >= most {
-                count(&shared.counts.too_many_of_the_client);
+                count(&places.counts.too_many_of_the_client);
                 log::warn!("{peer}: {client:?} has {most} connections open: one more was closed");
                 return;
             }
             *open += 1;
             self.client = Some(client.to_owned());
         }
-        count(&shared.counts.accepted);
-        let over = if self.https { " over HTTPS" } else { "" };
+        count(&places.counts.accepted);
+        let over = match by {
+            By::Tls => "",
+            By::Https => " over HTTPS",
+            By::Console(_) => " to the console",
+        };
         log::debug!("{peer}: {client:?} connected{over}, certificate SHA-256 {fingerprint}");
+        // A request that had arrived when its certificate was denied is not
+        // performed.
+        let known = || {
+            let inside = locked(&shared.inside);
+            let is_open = inside.open.contains_key(&number);
+            is_open.then(|| Arc::clone(&inside.known))
+        };
+        // The handshake looked at its dates once, and a connection may stay
+        // open for months.
+        let is_valid = || read.as_deref().is_ok_and(is_still_valid);
+        if let Some(console) = console {
+            let whose = (&identity, &*certificate);
+            let end = (&*peer, address);
+            console.serve(&shared, &mut connection, whose, end, known, is_valid);
+            return log::debug!("{peer}: {client:?} left the console");
+        }
         let mut session = request::Session::new(address.map(|peer| machine(peer.ip())), of_user);
         loop {
             let request = match connection.receive() {
@@ -716,21 +837,11 @@ impl Place {
             if shared.stopping.load(Ordering::SeqCst) {
                 break;
             }
-            // A request that had arrived when its certificate was denied is
-            // not performed.
-            let known = || {
-                let inside = locked(&shared.inside);
-                let is_open = inside.open.contains_key(&number);
-                is_open.then(|| Arc::clone(&inside.known))
-            };
             let Some(now) = known() else { break };
-            // The handshake looked at its dates once, and a connection may
-            // stay open for months.
-            let is_valid = || read.as_deref().is_ok_and(is_still_valid);
             if !is_valid() {
                 break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
             }
-            session.door = way(self.https, connection.encoding());
+            session.door = way(matches!(by, By::Https), connection.encoding());
             let response = shared
                 .responder
                 .respond(&now, &identity, &mut session, &request);

@@ -1,0 +1,562 @@
+//! The door of the web console: who gets in, and the sessions of its users
+//! (`docs/decisions/0100-the-console-and-who-may-use-it.md`).
+//!
+//! A connection comes in as one of KMIP does, by the same code, and only if
+//! its client has the console. From there on it is HTTP: what each request is
+//! answered is of the program ([`Page`]), which has the page and its API. Who
+//! the user is, and until when, is decided here.
+
+use std::borrow::Cow;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use kmipkit::Secret;
+use kmipkit::transport::listener::{Connection, HttpRequest, Listener};
+use kmipkit_plugin::Client;
+use openssl::memcmp;
+use openssl::rand::rand_bytes;
+use openssl::sha::sha256;
+
+use super::clients::{UNKNOWN_USER, hex};
+use super::passwords::{Proven, User};
+use super::{Answering, Door, Known, Limits, Places, Shared, listen, locked, machine};
+use crate::counts::SUCCESS;
+
+/// Where the console listens, and its sessions.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// The address and port, such as `127.0.0.1:9443`.
+    pub address: String,
+    /// How long a session lasts with no request. 15 minutes.
+    pub session_idle: Duration,
+    /// How long it lasts at most. 8 hours.
+    pub session_longest: Duration,
+    /// Sessions of one user at once. 4.
+    pub sessions_per_user: usize,
+    /// Sessions at once in all. 64.
+    pub max_sessions: usize,
+}
+
+/// Connections of the console at once. They are not counted with those of
+/// KMIP: whoever fills one door does not close the other, and it is when the
+/// clients cannot get in that somebody has to look. A browser opens six at most.
+const MOST_CONNECTIONS: usize = 64;
+
+/// After how many requests a connection is closed, and the browser opens
+/// another.
+const MOST_REQUESTS: usize = 1000;
+
+/// What a request of the console is answered.
+pub struct Answer {
+    /// The status of HTTP.
+    pub status: u16,
+    /// Every header but those that say how the answer ends.
+    pub headers: Vec<(&'static str, Cow<'static, str>)>,
+    /// The body.
+    pub body: Cow<'static, [u8]>,
+}
+
+/// What answers the requests of the console: the program, which has the page.
+pub trait Page: Send + Sync {
+    /// What `request` is answered, or a request that cannot be read, which
+    /// has the status that says so.
+    fn answer(&self, visit: &Visit<'_>, request: Result<&HttpRequest, u16>) -> Answer;
+}
+
+/// Something of the console, for the audit trail.
+pub struct Line<'a> {
+    /// The client.
+    pub client: &'a str,
+    /// The user, or [`UNKNOWN_USER`]: never what was sent for its name. `None`
+    /// if none was asked for yet.
+    pub user: Option<&'a str>,
+    /// What was asked, by its name in the API: `signIn`.
+    pub call: &'a str,
+    /// How it went: a word of ours.
+    pub outcome: &'a str,
+}
+
+/// Why somebody is not let in.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotIn {
+    /// The user or the password is wrong: which of the two is not said.
+    Wrong,
+    /// There were too many wrong ones, and nothing is looked at for this long.
+    Wait(Duration),
+    /// The catalogue does not answer, and why. What cannot be audited is
+    /// refused.
+    Away(String),
+    /// The server failed: its log says why.
+    Failed,
+}
+
+/// A user that signed in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    /// Its name.
+    pub user: String,
+    /// How much is left of its session if it asks for nothing.
+    pub idle_left: Duration,
+    /// How much is left of it, whatever it asks for.
+    pub longest_left: Duration,
+}
+
+/// The console, for its connections.
+pub(super) struct Console {
+    pub(super) places: Places,
+    page: Box<dyn Page>,
+    sessions: Sessions,
+}
+
+impl Door {
+    /// Opens the door of the console too, whose requests `page` answers. Its
+    /// TLS, its certificate and its authorities are those of `door`, and so
+    /// are the times of a connection and the largest request.
+    pub fn open_console(
+        &mut self,
+        door: &super::Settings,
+        settings: &Settings,
+        page: Box<dyn Page>,
+    ) -> Result<SocketAddr, String> {
+        let config = listen(door).https();
+        let listener = Listener::bind(&settings.address, &config)
+            .map_err(|error| format!("cannot listen on {}: {error}", settings.address))?;
+        let address = listener.local_addr().map_err(|error| error.to_string())?;
+        let limits = Limits {
+            max_connections: MOST_CONNECTIONS,
+            ..door.limits.clone()
+        };
+        let console = Console {
+            places: Places::new(&limits),
+            page,
+            sessions: Sessions::new(settings),
+        };
+        self.console = Some((listener, Arc::new(console)));
+        Ok(address)
+    }
+
+    /// The counts of the connections of the console, if it is open, and its
+    /// sessions.
+    pub fn console(&self) -> Option<(&Places, usize)> {
+        let (_, console) = self.console.as_ref()?;
+        Some((&console.places, locked(&console.sessions.all).len()))
+    }
+}
+
+impl Console {
+    /// Until `stop` is set, and once more then, ends the sessions that are
+    /// over and says so in the audit trail.
+    pub(super) fn tend(&self, shared: &Shared, stop: &AtomicBool) {
+        let mut ended = Vec::new();
+        let mut looked: Option<Arc<Known>> = None;
+        loop {
+            let stopping = stop.load(Ordering::SeqCst);
+            let known = Arc::clone(&locked(&shared.inside).known);
+            // Who each certificate is of takes a signature to know: it is asked
+            // when the clients are others.
+            let others = looked
+                .as_ref()
+                .is_none_or(|before| !Arc::ptr_eq(before, &known));
+            let now = Instant::now();
+            // One that is over for a reason of its own has that one, also at the
+            // end: the file may have been read again just before.
+            ended.extend(self.sessions.take_over(|session| {
+                let over = self.sessions.over(session, now, &known);
+                let over = over.or_else(|| others.then(|| gone(session, &known)).flatten());
+                over.or_else(|| stopping.then_some("server_stopped"))
+            }));
+            looked = Some(known);
+            if !ended.is_empty() {
+                let lines: Vec<_> = ended.iter().map(line_of_the_end).collect();
+                // The log of the catalogue has why not: they are tried again.
+                if shared.responder.operations.audit_console(&lines).is_ok() {
+                    ended.clear();
+                }
+            }
+            if stopping {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// The requests of a connection of `identity`, until it ends. `known`: who
+    /// may come in now, while the connection is one of them; `is_valid`:
+    /// whether its certificate has not expired.
+    pub(super) fn serve(
+        &self,
+        shared: &Shared,
+        connection: &mut Connection,
+        (identity, certificate): (&Client, &[u8]),
+        (peer, address): (&str, Option<SocketAddr>),
+        known: impl Fn() -> Option<Arc<Known>>,
+        is_valid: impl Fn() -> bool,
+    ) {
+        let client = identity.name.as_str();
+        for number in 1..=MOST_REQUESTS {
+            let request = match connection.receive_http() {
+                Ok(Some(request)) => request,
+                Ok(None) => return,
+                // Silence for too long, or a connection cut.
+                Err(error) => return log::debug!("{peer}: {client:?}: {error}"),
+            };
+            let _answering = Answering::start(shared);
+            if shared.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            // A request that had arrived when the console was taken from its
+            // client is not answered.
+            let Some(known) = known() else { return };
+            if !is_valid() {
+                return log::warn!("{peer}: {client:?}: its certificate has expired: closed");
+            }
+            let request = request.map_err(|unreadable| {
+                // It quotes what was sent, which may be a password.
+                log::info!("{peer}: {client:?} sent what is not a request of HTTP");
+                unreadable.status
+            });
+            let visit = Visit {
+                console: self,
+                shared,
+                known: &known,
+                identity,
+                certificate,
+                peer,
+                from: address.map(|address| machine(address.ip())),
+            };
+            let answer = self.page.answer(&visit, request.as_ref().map_err(|s| *s));
+            let headers: Vec<_> = answer.headers.iter().map(|(n, v)| (*n, &**v)).collect();
+            let more = number < MOST_REQUESTS;
+            let sent = connection.reply_http(answer.status, &headers, &answer.body, more);
+            if let Err(error) = sent {
+                return log::debug!("{peer}: {client:?}: {error}");
+            }
+        }
+    }
+}
+
+/// A request of the console: whom its connection is of, and what it can ask
+/// about who signed in.
+pub struct Visit<'a> {
+    console: &'a Console,
+    shared: &'a Shared,
+    known: &'a Known,
+    identity: &'a Client,
+    /// The certificate of the connection, in DER.
+    certificate: &'a [u8],
+    peer: &'a str,
+    from: Option<IpAddr>,
+}
+
+impl Visit<'_> {
+    /// The name of the client the certificate of the connection is of.
+    pub fn client(&self) -> &str {
+        &self.identity.name
+    }
+
+    /// The other end, for the log.
+    pub fn peer(&self) -> &str {
+        self.peer
+    }
+
+    /// Whether what the console asks for may change something: the client may,
+    /// and the server lets its console.
+    pub fn may_change(&self) -> bool {
+        self.known.clients.console(self.client()) == Some(true)
+    }
+
+    /// Lets a user of the client in, with its password: what its browser has to
+    /// send from then on, in hexadecimal. It is checked as in a request of KMIP,
+    /// and who fails waits by the same count (decision 0062, points 6 to 9).
+    pub fn sign_in(
+        &self,
+        name: &str,
+        password: &Secret<String>,
+    ) -> Result<(Secret<String>, SignedIn), NotIn> {
+        let (client, responder) = (self.client(), &self.shared.responder);
+        // Before a try is spent, or a password looked at.
+        let attends = responder.operations.audit_console(&[]);
+        attends.map_err(NotIn::Away)?;
+        let token = new_token().ok_or(NotIn::Failed)?;
+        let users = self.known.clients.users_of(client);
+        let user = users.iter().find(|user| user.name == name);
+        let audit = |outcome: &str| {
+            let line = Line {
+                client,
+                user: Some(user.map_or(UNKNOWN_USER, |user| &user.name)),
+                call: "signIn",
+                outcome,
+            };
+            let written = responder.operations.audit_console(&[line]);
+            written.map_err(NotIn::Away)
+        };
+        if let Some(wait) = responder.guard.wait(client, name, self.from) {
+            audit("failed: too_many_attempts")?;
+            return Err(NotIn::Wait(wait));
+        }
+        let proven = &mut Proven::default();
+        let right = responder
+            .guard
+            .check(client, users, self.from, (name, password), proven);
+        let Some(user) = user.filter(|_| right) else {
+            audit("failed: wrong_user_or_password")?;
+            return Err(NotIn::Wrong);
+        };
+        audit(SUCCESS)?;
+        log::info!(
+            "{}: {client:?}: {name:?} signed in to the console",
+            self.peer
+        );
+        let signed_in = self.console.sessions.begin(Session::of(self, user, &token));
+        Ok((token, signed_in))
+    }
+
+    /// Writes in the audit trail that a request was refused before anybody asked
+    /// who its user is. If it cannot, the log says it.
+    pub fn refused(&self, call: &str, why: &str) {
+        let line = Line {
+            client: self.client(),
+            user: None,
+            call,
+            outcome: &format!("failed: {why}"),
+        };
+        let _ = self.shared.responder.operations.audit_console(&[line]);
+    }
+
+    /// Who signed in with this token on the certificate of this connection, if
+    /// the session is not over. It lasts longer for it only if `prolong`.
+    pub fn signed_in(&self, token: &str, prolong: bool) -> Option<SignedIn> {
+        let sessions = &self.console.sessions;
+        sessions.with(self, token, |session, now| {
+            if prolong {
+                session.used = now;
+            }
+            sessions.left(session, now)
+        })
+    }
+
+    /// Ends the session of this token, if there is one. It goes on if its line
+    /// of the audit trail cannot be written.
+    pub fn sign_out(&self, token: &str) -> Result<(), NotIn> {
+        let sessions = &self.console.sessions;
+        let Some(user) = sessions.with(self, token, |session, _| session.user.name.clone()) else {
+            return Ok(());
+        };
+        let line = Line {
+            client: self.client(),
+            user: Some(&user),
+            call: "signOut",
+            outcome: SUCCESS,
+        };
+        let operations = &self.shared.responder.operations;
+        operations.audit_console(&[line]).map_err(NotIn::Away)?;
+        let digest = sha256(token.as_bytes());
+        locked(&sessions.all).retain(|session| session.token != digest);
+        Ok(())
+    }
+}
+
+/// What the browser of a new session sends from then on. `None` if OpenSSL has
+/// no random bytes.
+fn new_token() -> Option<Secret<String>> {
+    let mut token = [0; 32];
+    if let Err(error) = rand_bytes(&mut token) {
+        log::error!("a session of the console: {error}");
+        return None;
+    }
+    Some(Secret::new(hex(&token)))
+}
+
+/// A user that signed in, in one browser.
+struct Session {
+    /// The SHA-256 of its token, as the browser sends it.
+    token: [u8; 32],
+    /// The certificate it was made with, in DER: with another it is nobody's.
+    certificate: Vec<u8>,
+    client: String,
+    /// The user, with the password it had.
+    user: User,
+    began: Instant,
+    used: Instant,
+}
+
+impl Session {
+    fn of(visit: &Visit<'_>, user: &User, token: &str) -> Session {
+        let now = Instant::now();
+        Session {
+            token: sha256(token.as_bytes()),
+            certificate: visit.certificate.to_vec(),
+            client: visit.client().to_owned(),
+            user: user.clone(),
+            began: now,
+            used: now,
+        }
+    }
+
+    fn is_of_the_same_user(&self, other: &Session) -> bool {
+        self.client == other.client && self.user.name == other.user.name
+    }
+}
+
+/// Why the client of a session is no longer who may come in, if it is not: its
+/// certificate was denied or taken out, or it has no console.
+fn gone(session: &Session, known: &Known) -> Option<&'static str> {
+    let (found, _) = known.clients.of_certificate(&session.certificate, None);
+    let has_it = |client: &Client| {
+        client.name == session.client && known.clients.console(&client.name).is_some()
+    };
+    (!found.is_ok_and(|client| has_it(&client))).then_some("client_changed")
+}
+
+/// The sessions of the console.
+//
+// shortcut: they are in the memory of one process. A restart ends them, and with
+// several nodes each one asks for the password again; in the catalogue, as the
+// tickets of Login, they would not let who signed in look while PostgreSQL is
+// down, which is when somebody has to.
+struct Sessions {
+    idle: Duration,
+    longest: Duration,
+    per_user: usize,
+    most: usize,
+    all: Mutex<Vec<Session>>,
+    /// Those that lost their place to another, for [`Console::tend`].
+    replaced: Mutex<Vec<Session>>,
+}
+
+impl Sessions {
+    fn new(settings: &Settings) -> Sessions {
+        Sessions {
+            idle: settings.session_idle,
+            longest: settings.session_longest,
+            per_user: settings.sessions_per_user,
+            most: settings.max_sessions,
+            all: Mutex::default(),
+            replaced: Mutex::default(),
+        }
+    }
+
+    /// How much is left of a session.
+    fn left(&self, session: &Session, now: Instant) -> SignedIn {
+        let left = |since: Instant, most: Duration| {
+            most.saturating_sub(now.saturating_duration_since(since))
+        };
+        let longest_left = left(session.began, self.longest);
+        SignedIn {
+            user: session.user.name.clone(),
+            idle_left: left(session.used, self.idle).min(longest_left),
+            longest_left,
+        }
+    }
+
+    /// Why a session is over, if it is. The user has to be there still, with
+    /// the password that let it in.
+    fn over(&self, session: &Session, now: Instant, known: &Known) -> Option<&'static str> {
+        let left = self.left(session, now);
+        if left.longest_left.is_zero() {
+            Some("lasted_too_long")
+        } else if left.idle_left.is_zero() {
+            Some("idle_too_long")
+        } else if !known
+            .clients
+            .users_of(&session.client)
+            .contains(&session.user)
+        {
+            Some("user_changed")
+        } else {
+            None
+        }
+    }
+
+    /// Begins it: how long it has. One more than a user may have, or than there
+    /// may be, takes the place of the one that has been idle the longest: of the
+    /// same user in the first case.
+    fn begin(&self, new: Session) -> SignedIn {
+        let signed_in = self.left(&new, new.began);
+        let mut all = locked(&self.all);
+        let mut make_room = |most: usize, counts: &dyn Fn(&Session) -> bool| {
+            while all.iter().filter(|session| counts(session)).count() >= most {
+                let these = all
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, session)| counts(session));
+                let Some((oldest, _)) = these.min_by_key(|(_, session)| session.used) else {
+                    break;
+                };
+                locked(&self.replaced).push(all.remove(oldest));
+            }
+        };
+        make_room(self.per_user, &|session| session.is_of_the_same_user(&new));
+        make_room(self.most, &|_| true);
+        all.push(new);
+        signed_in
+    }
+
+    /// What `act` makes of the session of this token, if it is of the
+    /// certificate of the visit, of its client, and not over.
+    fn with<T>(
+        &self,
+        visit: &Visit<'_>,
+        token: &str,
+        act: impl FnOnce(&mut Session, Instant) -> T,
+    ) -> Option<T> {
+        let digest = sha256(token.as_bytes());
+        let now = Instant::now();
+        let mut all = locked(&self.all);
+        // Every one is compared, in the same time.
+        let mut found = None;
+        for session in all.iter_mut() {
+            if memcmp::eq(&session.token, &digest) {
+                found = Some(session);
+            }
+        }
+        let session = found?;
+        let is_good = session.certificate == visit.certificate
+            && session.client == visit.client()
+            && self.over(session, now, visit.known).is_none();
+        is_good.then(|| act(session, now))
+    }
+
+    /// Takes out those that `over` says why are over, and those that lost their
+    /// place.
+    fn take_over(&self, over: impl Fn(&Session) -> Option<&'static str>) -> Vec<Ended> {
+        let mut ended = Vec::new();
+        for session in locked(&self.replaced).drain(..) {
+            ended.push(Ended::new(session, "replaced_by_another"));
+        }
+        let mut all = locked(&self.all);
+        for session in std::mem::take(&mut *all) {
+            match over(&session) {
+                Some(why) => ended.push(Ended::new(session, why)),
+                None => all.push(session),
+            }
+        }
+        ended
+    }
+}
+
+/// A session the server ended, and why.
+struct Ended {
+    client: String,
+    user: String,
+    why: &'static str,
+}
+
+impl Ended {
+    fn new(session: Session, why: &'static str) -> Ended {
+        let (client, user) = (session.client, session.user.name);
+        log::info!("{client:?}: the session of {user:?} in the console is over: {why}");
+        Ended { client, user, why }
+    }
+}
+
+fn line_of_the_end(ended: &Ended) -> Line<'_> {
+    Line {
+        client: &ended.client,
+        user: Some(&ended.user),
+        call: "endSession",
+        outcome: ended.why,
+    }
+}
