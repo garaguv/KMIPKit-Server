@@ -17,7 +17,12 @@ export { render as renderAlone } from "@testing-library/react";
 
 /** Who is here in a test that says nothing else: may look, and change nothing. */
 export const session: Session = {
-  product: { name: "Example KMS", version: "1.2.3", built_on: "an example" as Sentence },
+  product: {
+    name: "Example KMS",
+    version: "1.2.3",
+    source: null,
+    built_on: "an example" as Sentence,
+  },
   client: { name: "operations" },
   user: { name: "ana" },
   may: ["look"],
