@@ -5,8 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
-    Node, Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
+    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood, KeptTicket,
+    KeyRef, News, Node, Object, ObjectId, Place, Search, Store, StoreError, Stored, TicketPlace,
+    Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -360,6 +361,16 @@ impl Transaction for FailingTransaction<'_> {
         longest: Duration,
     ) -> Result<bool, StoreError> {
         self.write()?.end_ticket(tenant, value, longest)
+    }
+
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.read()?.good_tickets(tenant, client, after, most)
     }
 
     fn counted(

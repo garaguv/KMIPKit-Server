@@ -56,6 +56,7 @@ macro_rules! store_battery {
             a_ticket_is_the_same_for_every_server_until_it_is_over,
             a_user_has_no_more_tickets_than_its_most,
             the_last_use_of_a_ticket_is_of_one,
+            the_good_tickets_of_a_client_come_in_the_order_they_end,
             audit_lines_stay_as_written,
             the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
@@ -840,6 +841,32 @@ pub fn a_search_is_of_its_owners_and_in_pages(opener: &Opener<'_>) {
     assert_eq!(page(7, 3), [""; 0]);
     assert_eq!(page(u64::from(u32::MAX), 3), [""; 0]);
     assert_eq!(page(0, 0), [""; 0]);
+    // Or from the last object of the page before, whatever happened since.
+    let after = |id: &str, limit| {
+        let after = Some(ObjectId(id.to_owned()));
+        let search = Search {
+            after,
+            limit,
+            ..alice.clone()
+        };
+        found(store, &search)
+    };
+    let mut newer = key("a7");
+    newer.attributes = vec![text("Label", "shared")];
+    insert(store, TENANT, &newer);
+    assert_eq!(after("a4", 3), ["a3", "a2", "a1"]);
+    assert_eq!(after("a1", 3), ["a0"]);
+    // One of another owner is a place too, and one that is not there is none; nor
+    // is one of another tenant.
+    assert_eq!(after("b1", 3), ["a1", "a0"]);
+    for nowhere in ["a0", "nobody", "' OR true --"] {
+        assert_eq!(after(nowhere, 3), [""; 0]);
+    }
+    insert(store, OTHER_TENANT, &key("theirs"));
+    assert_eq!(after("theirs", 3), [""; 0]);
+    let read = read(store, TENANT, &newer.id).expect("it is there");
+    let removed = change(store, |t| t.delete_object(TENANT, read.version, &newer.id));
+    assert_eq!(removed, Ok(()));
     // The count is of the whole search, whatever the page, up to where
     // the caller stops it.
     let paged = Search {
@@ -1753,6 +1780,57 @@ pub fn the_last_use_of_a_ticket_is_of_one(opener: &Opener<'_>) {
     assert_eq!(kept, Ok(true));
     let used = change(servers[0].as_ref(), |t| t.use_ticket(TENANT, &[2; 32]));
     assert_eq!(used, Ok(false));
+}
+
+/// Those that would be taken, of that client and no other, with what each needs
+/// to be: and never what finds one.
+pub fn the_good_tickets_of_a_client_come_in_the_order_they_end(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let keep = |tenant, ticket: &KeptTicket, lasts| {
+        let kept = change(store, |t| t.keep_ticket(tenant, ticket, lasts, HOUR, 9));
+        assert_eq!(kept, Ok(true));
+    };
+    let good = |tenant, client, after, most| {
+        change(store, |t| t.good_tickets(tenant, client, after, most)).expect("the tickets")
+    };
+    assert_eq!(good(TENANT, "lab", None, 9), []);
+    keep(TENANT, &ticket(1, Some("ana"), None), 3 * HOUR);
+    keep(TENANT, &ticket(2, None, Some(3)), HOUR);
+    keep(TENANT, &ticket(3, Some("bo"), Some(1)), 2 * HOUR);
+    // Over, used, of another client and of another tenant.
+    keep(TENANT, &ticket(4, None, None), Duration::ZERO);
+    keep(TENANT, &ticket(5, None, Some(0)), HOUR);
+    let of_another = KeptTicket {
+        client: "another".to_owned(),
+        ..ticket(6, None, None)
+    };
+    keep(TENANT, &of_another, HOUR);
+    keep(OTHER_TENANT, &ticket(7, None, None), HOUR);
+
+    let all = good(TENANT, "lab", None, 9);
+    let said: Vec<_> = all
+        .iter()
+        .map(|(one, verifier)| (one.user.as_deref(), one.uses_left, *verifier))
+        .collect();
+    let (ana, bo) = (Some("ana"), Some("bo"));
+    assert_eq!(
+        said,
+        [
+            (None, Some(3), None),
+            (bo, Some(1), Some([8; 32])),
+            (ana, None, Some([8; 32]))
+        ]
+    );
+    assert!(all.iter().all(|(one, _)| one.certificate == [7; 32]));
+    // A page, and those that are over at the moment of the last one but past as
+    // many as were read.
+    assert_eq!(good(TENANT, "lab", None, 2), all[..2]);
+    let last = all[1].0.until;
+    assert_eq!(good(TENANT, "lab", Some((last, 1)), 9), all[2..]);
+    assert_eq!(good(TENANT, "lab", Some((last, 0)), 1), all[1..2]);
+    assert_eq!(good(TENANT, "lab", Some((last, 9)), 9), []);
+    assert_eq!(good(TENANT, "LAB", None, 9), []);
 }
 
 /// Two servers add to one counter at once: the second waits for the first, and

@@ -130,6 +130,29 @@ pub struct KeptTicket {
     pub uses_left: Option<u32>,
 }
 
+/// A ticket that is good, for who looks at them: with nothing that finds it or
+/// that somebody could send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoodTicket {
+    /// The SHA-256 of the certificate of the connection that logged in.
+    pub certificate: [u8; 32],
+    /// The user. `None`: its client has none.
+    pub user: Option<String>,
+    /// When it is over, by the clock of the catalogue.
+    pub until: SystemTime,
+    /// How many requests it is still good for, if there is a limit.
+    pub uses_left: Option<u32>,
+}
+
+/// The same, with its [`verifier`](KeptTicket::verifier), which is for the core and
+/// not for who looks.
+pub type KeptGood = (GoodTicket, Option<[u8; 32]>);
+
+/// A place among the good tickets of a client: when the last one that was read is
+/// over, and how many of those that are over at that very moment were read. It
+/// names no ticket: whoever pages through them is told it.
+pub type TicketPlace = (SystemTime, u32);
+
 /// The catalogue. One per server; every thread of the server uses the same.
 pub trait Store: Send + Sync {
     /// Starts a change. Reading goes through a transaction too: what it
@@ -513,6 +536,16 @@ pub trait Transaction {
         longest: Duration,
     ) -> Result<bool, StoreError>;
 
+    /// The tickets of a client that are not over and have a use left, those that
+    /// end first before: `most` at most, after a place.
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError>;
+
     // --- The audit trail -------------------------------------------------------
 
     /// Adds lines to the audit trail, in this order. The catalogue writes
@@ -671,6 +704,10 @@ pub struct Search {
     pub usage: Option<i64>,
     /// With an attribute for each of these.
     pub conditions: Vec<Condition>,
+    /// Created before this one, which is there still: a page goes on from the
+    /// last object of the one before, whatever was created or changed since. If it
+    /// was removed, nothing is.
+    pub after: Option<ObjectId>,
     /// How many of the first to leave out.
     pub offset: u64,
     /// The most to answer. Every search has one: the catalogue is never

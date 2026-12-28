@@ -129,6 +129,10 @@ pub(crate) const FIND_NUMBER: &str = " AND a.number_key = $";
 pub(crate) const FIND_FROM: &str = " AND a.number_key >= $";
 pub(crate) const FIND_TO: &str = " AND a.number_key <= $";
 pub(crate) const FIND_WHOLE: &str = " AND a.value = $";
+/// Followed by the number of its parameter, and by `)`.
+pub(crate) const FIND_AFTER: &str = "\
+    \x20AND o.seq < (SELECT last.seq FROM objects last \
+    WHERE last.tenant = $1 AND last.id = $";
 /// The most recently created first. `seq` is of one object alone, so the
 /// order is whole, and the pages of a search do not overlap.
 pub(crate) const FIND_ORDER: &str = " ORDER BY o.seq DESC";
@@ -443,6 +447,20 @@ pub(crate) const INSERT_TICKET: &str = "\
 pub(crate) const TICKET: &str = "\
     SELECT client, certificate, user_name, verifier, uses_left, until <= clock_timestamp() \
     FROM tickets WHERE tenant = $1 AND value = $2";
+
+/// Those of a client that are good, the first to be over before: from the moment
+/// of a place, and past as many as were read of that moment.
+//
+// shortcut: it reads the tickets of every client of the tenant, as `GOOD_TICKETS`
+// does at each Login: they have no index but by their value. There are twice
+// `limits.tickets_per_user` for each user at most. An index by the client and the
+// time if a server has hundreds of thousands.
+pub(crate) const GOOD_TICKETS_OF: &str = "\
+    SELECT certificate, user_name, until, uses_left, verifier FROM tickets \
+    WHERE tenant = $1 AND client = $2 \
+        AND until > clock_timestamp() AND uses_left IS DISTINCT FROM 0 \
+        AND ($3::timestamptz IS NULL OR until >= $3) \
+    ORDER BY until, value LIMIT $4 OFFSET $5";
 
 /// It looks and it takes in one statement: of two nodes at the last use, the
 /// second waits for the first and finds none.
