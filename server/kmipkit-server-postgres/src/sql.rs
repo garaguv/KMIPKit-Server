@@ -271,6 +271,19 @@ pub(crate) const NODES_ALL_TENANTS: &str = "\
         AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
         AND classid = current_schema()::regnamespace::oid";
 
+/// The second lock of each connection says whose it is, and its backend, since
+/// when and from where. PostgreSQL tells it of the connections of one's own role,
+/// which is that of all the nodes.
+pub(crate) const NODES_OF_THE_CATALOGUE_ALL_TENANTS: &str = "\
+    SELECT mine.objid::bigint, min(host(activity.client_addr)), \
+        min(activity.backend_start) AS since \
+    FROM pg_locks AS mine JOIN pg_stat_activity AS activity ON activity.pid = mine.pid \
+    WHERE mine.locktype = 'advisory' AND mine.objsubid = 2 AND mine.granted \
+        AND mine.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+        AND mine.classid = current_schema()::regnamespace::oid \
+        AND activity.backend_start IS NOT NULL \
+    GROUP BY mine.objid ORDER BY since, mine.objid LIMIT 1000";
+
 // The chain of the audit trail. Its transactions, and those of the two
 // statements above, are not serializable: they
 // take the lock of the one row of `audit_chain`, and a request that writes

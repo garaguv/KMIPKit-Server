@@ -218,6 +218,21 @@ pub trait Store: Send + Sync {
     /// as sent ([`audit_sent`](Store::audit_sent)), and not until it has its
     /// place in the chain.
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError>;
+
+    /// The nodes that have the catalogue open, by their connections, the oldest
+    /// first and 1000 at most. One that vanished is here until PostgreSQL knows it.
+    fn nodes(&self) -> Result<Vec<Node>, StoreError>;
+}
+
+/// A server that has the catalogue open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// The number it took when it started, in 8 hexadecimal digits.
+    pub id: String,
+    /// From where it connects. `None` if it is by a Unix socket.
+    pub address: Option<String>,
+    /// Since when its oldest connection is open, by the clock of the catalogue.
+    pub since: SystemTime,
 }
 
 /// What waits in the catalogue: how much, and for how long the oldest has, by
@@ -292,6 +307,10 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         (**self).waiting(sent_out)
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        (**self).nodes()
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {

@@ -10,8 +10,8 @@ use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
     Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyClass, KeyRef, Match, News, Object, ObjectId, Place, Search, SearchKey, Store, StoreError,
-    Stored, Told, Transaction, Waiting,
+    KeyClass, KeyRef, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store,
+    StoreError, Stored, Told, Transaction, Waiting,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -89,6 +89,12 @@ impl PgStore {
         let node = a_number()?;
         schema::look(&mut client, &config.audit_key, node)?;
         Ok(PgStore::on(connection, client, config, node))
+    }
+
+    /// The number this node took when it opened the catalogue, as
+    /// [`Store::nodes`] has it.
+    pub fn node(&self) -> String {
+        node_id(self.node.cast_unsigned())
     }
 
     /// Notes that the catalogue was restored from a copy, for the restores
@@ -302,6 +308,21 @@ impl Store for PgStore {
         })
     }
 
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.chain(|client| {
+            let rows = client.query(sql::NODES_OF_THE_CATALOGUE_ALL_TENANTS, &[]);
+            let node = |row: &Row| {
+                let number = u32::try_from(get::<i64>(row, 0)?).map_err(|_| shape())?;
+                Ok(Node {
+                    id: node_id(number),
+                    address: get(row, 1)?,
+                    since: get(row, 2)?,
+                })
+            };
+            rows.map_err(error)?.iter().map(node).collect()
+        })
+    }
+
     fn restored(&self) -> Result<Option<String>, StoreError> {
         let (home, here) = self.chain(|client| {
             let row = client.query_one(sql::HOME_ALL_TENANTS, &[]);
@@ -310,6 +331,10 @@ impl Store for PgStore {
         })?;
         Ok(moved(&home, &here, self.new_timeline_is_a_restore))
     }
+}
+
+fn node_id(number: u32) -> String {
+    format!("{number:08x}")
 }
 
 fn a_number() -> Result<i32, StoreError> {

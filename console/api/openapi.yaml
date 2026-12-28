@@ -202,7 +202,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: false
-      x-needs: Nothing beyond decision 0100, which builds it.
       security:
         - certificate: []
       responses:
@@ -234,7 +233,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: Nothing beyond decision 0100, which builds it.
       security:
         - certificate: []
       requestBody:
@@ -275,7 +273,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: false
-      x-needs: Nothing beyond decision 0100, which builds it.
       security:
         - certificate: []
       responses:
@@ -294,10 +291,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: false
-      x-needs: >-
-        A small thing. `status::Now` has all of it but the node (`PgStore::node` is private, and nobody
-        keeps when the process started) and whether a restored catalogue was compared (`Held::compared`
-        is private).
       responses:
         "200":
           description: How it is now.
@@ -358,9 +351,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. A statement that joins the locks of `NODES_ALL_TENANTS` (`sql.rs`) with
-        `pg_stat_activity`, and a method of `Store` for it.
       responses:
         "200":
           description: This node, and the others.

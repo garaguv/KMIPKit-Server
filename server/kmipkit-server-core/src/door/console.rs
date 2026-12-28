@@ -81,6 +81,8 @@ pub struct Line<'a> {
     pub user: Option<&'a str>,
     /// What was asked, by its name in the API: `signIn`.
     pub call: &'a str,
+    /// The object it was about.
+    pub object: Option<&'a str>,
     /// How it went: a word of ours.
     pub outcome: &'a str,
 }
@@ -310,10 +312,25 @@ impl Visit<'_> {
         self.peer
     }
 
-    /// Whether what the console asks for may change something: the client may,
-    /// and the server lets its console.
-    pub fn may_change(&self) -> bool {
-        self.known.clients.console(self.client()) == Some(true)
+    /// The clients, their users and what each may do, as the file was last read.
+    pub fn clients(&self) -> &Clients {
+        &self.known.clients
+    }
+
+    /// Whether the client is written as one that may change things: `console:
+    /// change`.
+    pub fn is_to_change(&self) -> bool {
+        self.clients().console(self.client()) == Some(true)
+    }
+
+    /// Whether the server lets its console change things, whoever asks.
+    pub fn changes_are_on(&self) -> bool {
+        self.clients().console_may().0
+    }
+
+    /// Whether the server lets its console ask for operations of KMIP.
+    pub fn kmip_is_on(&self) -> bool {
+        self.clients().console_may().1
     }
 
     /// Lets a user of the client in, with its password: what its browser has to
@@ -338,6 +355,7 @@ impl Visit<'_> {
                 client,
                 user: Some(user.map_or(UNKNOWN_USER, |user| &user.name)),
                 call: "signIn",
+                object: None,
                 outcome,
             };
             let written = responder.operations.audit_console(&[line]);
@@ -369,6 +387,14 @@ impl Visit<'_> {
         Ok((token, signed_in))
     }
 
+    /// Writes in the audit trail what a user that signed in asks for. An error is
+    /// that it is not written, and then nothing is done.
+    pub fn audit(&self, line: &Line<'_>) -> Result<(), NotIn> {
+        let operations = &self.shared.responder.operations;
+        let written = operations.audit_console(std::slice::from_ref(line));
+        written.map_err(NotIn::Away)
+    }
+
     /// Writes in the audit trail that a request was refused before anybody asked
     /// who its user is. If it cannot, the log says it.
     pub fn refused(&self, call: &str, why: &str) {
@@ -376,6 +402,7 @@ impl Visit<'_> {
             client: self.client(),
             user: None,
             call,
+            object: None,
             outcome: &format!("failed: {why}"),
         };
         let _ = self.shared.responder.operations.audit_console(&[line]);
@@ -666,6 +693,7 @@ fn line_of_the_end(ended: &Ended) -> Line<'_> {
         client: &ended.client,
         user: Some(&ended.user),
         call: ended.call,
+        object: None,
         outcome: ended.outcome,
     }
 }

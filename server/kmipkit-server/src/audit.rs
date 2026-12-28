@@ -9,7 +9,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kmipkit_server_core::core::restored::RESTORE;
@@ -112,8 +112,8 @@ fn rewritten(place: u64) -> String {
 }
 
 /// The task of the audit trail.
-pub struct Trail<'a> {
-    store: &'a dyn Store,
+pub struct Trail {
+    store: Arc<dyn Store>,
     outside: Option<Outside>,
     /// The last line this server sent: its place and its hash. In memory,
     /// where who writes in the catalogue does not reach.
@@ -122,8 +122,8 @@ pub struct Trail<'a> {
     failure: Mutex<Option<String>>,
 }
 
-impl<'a> Trail<'a> {
-    pub fn new(store: &'a dyn Store, outside: Option<Outside>) -> Trail<'a> {
+impl Trail {
+    pub fn new(store: Arc<dyn Store>, outside: Option<Outside>) -> Trail {
         Trail {
             store,
             outside,
@@ -433,7 +433,7 @@ mod tests {
     /// A catalogue, and a folder outside it.
     struct Lab {
         catalogue: TestCatalogue,
-        store: PgStore,
+        store: Arc<PgStore>,
         folder: PathBuf,
     }
 
@@ -444,7 +444,7 @@ mod tests {
             let folder = program.with_file_name(&catalogue.config().schema);
             std::fs::create_dir(&folder).unwrap();
             Lab {
-                store: catalogue.open("software").unwrap(),
+                store: Arc::new(catalogue.open("software").unwrap()),
                 catalogue,
                 folder,
             }
@@ -474,8 +474,11 @@ mod tests {
             self.folder.join(name).to_str().unwrap().to_owned()
         }
 
-        fn trail(&self) -> Trail<'_> {
-            Trail::new(&self.store, Some(Outside::File(self.path("audit").into())))
+        fn trail(&self) -> Trail {
+            Trail::new(
+                self.store.clone(),
+                Some(Outside::File(self.path("audit").into())),
+            )
         }
 
         /// Writes lines, and sends them to the file `audit`.
@@ -535,7 +538,7 @@ mod tests {
     fn what_the_outside_does_not_take_waits_for_it() {
         let lab = Lab::new();
         let folder = PathBuf::from(lab.path("later"));
-        let trail = Trail::new(&lab.store, Some(Outside::File(folder.join("audit"))));
+        let trail = Trail::new(lab.store.clone(), Some(Outside::File(folder.join("audit"))));
         lab.write(3);
         let sent = std::cell::Cell::new(0);
         let told = || sent.set(sent.get() + 1);
@@ -655,11 +658,11 @@ mod tests {
     #[test]
     fn the_files_of_two_nodes_are_one_trail() {
         let lab = Lab::new();
-        let other = lab.catalogue.open("software").unwrap();
+        let other = Arc::new(lab.catalogue.open("software").unwrap());
         let to = |name: &str| Some(Outside::File(lab.path(name).into()));
         let nodes = [
-            Trail::new(&lab.store, to("one")),
-            Trail::new(&other, to("two")),
+            Trail::new(lab.store.clone(), to("one")),
+            Trail::new(other, to("two")),
         ];
         for _ in 0..70 {
             for node in &nodes {

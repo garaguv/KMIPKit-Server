@@ -22,7 +22,7 @@ mod program;
 mod settings;
 
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use kmipkit_server_core::store::{AuditLine, RequestId, Store};
 use kmipkit_server_postgres::PgStore;
@@ -36,7 +36,7 @@ fn complain(why: impl std::fmt::Display) {
 }
 
 struct Sent {
-    store: PgStore,
+    store: Arc<PgStore>,
     /// Keeps the catalogue there.
     _catalogue: TestCatalogue,
     file: PathBuf,
@@ -62,7 +62,7 @@ impl Sent {
         let lines: Vec<_> = (1..=9).map(line).collect();
         transaction.audit("default", &lines).unwrap();
         transaction.commit().unwrap();
-        let trail = audit::Trail::new(&store, Some(audit::Outside::File(file.clone())));
+        let trail = audit::Trail::new(store.clone(), Some(audit::Outside::File(file.clone())));
         while trail.pass(|| ()) {}
         assert_eq!(trail.failed(), None);
         let lines: Vec<_> = std::fs::read_to_string(&file)

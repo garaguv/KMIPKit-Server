@@ -24,14 +24,14 @@ use crate::this_program::PRODUCT;
 /// 0103. Whoever brings one takes it out of here:
 /// `the_reader_takes_what_is_described_and_nothing_else` fails until then. A
 /// program that was built without the console refuses all of it (decision 0100).
-const NOT_READ_YET: [&str; 2] = match config::HAS_CONSOLE {
-    true => ["console.kmip", "console.kmip_secret_material"],
-    false => ["console", "clients[].console"],
+const NOT_READ_YET: &[&str] = match config::HAS_CONSOLE {
+    true => &["console.kmip_secret_material"],
+    false => &["console", "clients[].console"],
 };
 
 fn is_read(setting: &Setting) -> bool {
     let is_of = |id: &str| setting.id() == id || setting.id().starts_with(&format!("{id}."));
-    !NOT_READ_YET.into_iter().any(is_of)
+    !NOT_READ_YET.iter().copied().any(is_of)
 }
 
 /// The plugins of this program, and one that does not describe its settings.

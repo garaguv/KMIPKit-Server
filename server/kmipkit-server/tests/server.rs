@@ -4495,6 +4495,12 @@ mod console {
         let notices = session["notices"].to_string();
         assert!(notices.contains("NOT FOR PRODUCTION") && notices.contains("THIS IS A LAB"));
         assert_eq!(session["product"]["name"], "KMIPKit-Server");
+        // How it is: with no line, as the next lines say.
+        let status = ("GET", "/api/v1/status");
+        let (_, status) = ask(&mut connection, status, &cookie, "").unwrap();
+        let status: Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["can_serve"], true, "{status}");
+        assert_eq!(status["restored"], json!(null));
         let signed = trail(&catalogue);
         assert_eq!(signed, ["administrator operator console: signIn success"]);
         stop(server, said, &mut log);
@@ -4549,6 +4555,13 @@ mod console {
         // With it open the page of the metrics has every one, and no other.
         assert_eq!(documented_metrics(), metric_types(&numbers));
 
+        // The one node there is, and its line.
+        let nodes = ("GET", "/api/v1/nodes");
+        let (_, nodes) = ask(&mut connection, nodes, &cookie, "").unwrap();
+        let nodes: Value = serde_json::from_str(&nodes).unwrap();
+        assert_eq!(nodes["items"].as_array().unwrap().len(), 1, "{nodes}");
+        assert_eq!(nodes["items"][0]["id"], nodes["this"]);
+
         // Read again: first no changes, and then no console.
         let less = file.replace("  allow_changes: true\n", "");
         folder.write("server.yaml", &less, 0o600);
@@ -4586,6 +4599,7 @@ mod console {
         let lines = trail(&catalogue);
         let ended = [
             "lab ana console: signIn success",
+            "lab ana console: listNodes success",
             "lab ana console: endSession client_changed",
         ];
         assert_eq!(lines, ended);

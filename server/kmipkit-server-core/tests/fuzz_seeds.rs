@@ -274,7 +274,14 @@ fn to_the_console() {
         corpus.add(&[&[2][..], body.as_bytes()].concat());
     }
     // With a session, whose cookie the fuzzer adds.
-    for path in ["/api/v1/session", "/api/v1/objects?limit=1", "/api", "/"] {
+    for path in [
+        "/api/v1/session",
+        "/api/v1/things?limit=1&name=a%20b",
+        "/api/v1/things?cursor=00",
+        "/api/v1/things/a%2Fb?name=%C3%B1",
+        "/api",
+        "/",
+    ] {
         corpus.add(&[&[3][..], path.as_bytes()].concat());
     }
     for all in [&session, &out] {

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::chain::{AuditHead, Chained};
 use super::{
     AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
-    Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
+    Node, Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -272,6 +272,10 @@ impl Store for WatchedStore {
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         self.inner.waiting(sent_out)
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.inner.nodes()
     }
 }
 

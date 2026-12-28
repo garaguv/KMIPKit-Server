@@ -22,9 +22,10 @@ mod product;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::AtomicBool;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use console::frame::{Call, Line, May};
 use console::{Console, File};
 use http::{connect, exchange_http};
 use kmipkit::protocol::operations::ServerInformation;
@@ -66,6 +67,38 @@ static PRODUCT: Product = Product {
     source: None,
     notice: true,
     plugins: &[],
+};
+
+/// A call that gives back what the frame read of the path and of the query.
+static CALLS: [Call<()>; 2] = [
+    THING,
+    Call {
+        id: "listThings",
+        path: "/things",
+        query: &["name", "cursor", "limit"],
+        answer: |ask| {
+            let after = ask.after()?.unwrap_or_default();
+            let place = format!("{after}{}", ask.limit()?);
+            ask.page(Vec::new(), Some(&place[place.len().saturating_sub(64)..]))
+        },
+        ..THING
+    },
+];
+
+const THING: Call<()> = Call {
+    id: "getThing",
+    method: "GET",
+    path: "/things/{id}",
+    query: &["name"],
+    may: May::Look,
+    line: Line::First,
+    prolongs: true,
+    status: 200,
+    answer: |ask| {
+        let (id, name) = (ask.in_path("id"), ask.query("name"));
+        assert!(!id.is_empty() && !id.contains('\0') && name != Some(""));
+        Ok(serde_json::json!({ "id": id, "name": name }))
+    },
 };
 
 struct Server {
@@ -132,7 +165,7 @@ impl Server {
             sessions_per_user: 4,
             max_sessions: 64,
         };
-        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES);
+        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES, &CALLS, Arc::new(()));
         let port = door.open_console(&settings, &sessions, Box::new(page));
         let port = port.unwrap().port();
         std::fs::remove_dir_all(&folder).unwrap();

@@ -3,8 +3,13 @@
 A page, served by the server itself, for whoever operates it.
 [Decision 0100](decisions/0100-the-console-and-who-may-use-it.md) has the reasons.
 
-**Today it is a door and little more**: it can be opened, signed in to and signed out of. The page has its
-screens, and the server does not answer yet what they ask for: each says that the server does not have it.
+**The page has all its screens, and the server does not answer yet all that they ask for.** What it does not
+answer, a screen says that the server does not have it. It answers:
+
+| What | Its calls | A line in the audit trail |
+|---|---|---|
+| Whether the server can serve and what is wrong, as [`status`](configuration.md#status_socket-whether-it-can-serve) says it | `getStatus` | No: it answers with PostgreSQL down too |
+| The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.
@@ -162,6 +167,11 @@ From an empty checkout:
 | A request to the API without `X-KMIPKit-Console: 1`; and a `POST` or a `DELETE` without the `Origin` of the console | 403, `not_from_the_console` |
 | A `POST` or a `DELETE` that does not say `Content-Type: application/json` | 415, `not_json` |
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
+| A call that is not there, for who has signed in | 404, `not_found` |
+| What the client may not do: to change things with `console: look`, or while `console.allow_changes` is not `true`; operations of KMIP while `console.kmip` is not | 403, `not_allowed`, `changes_off` or `kmip_off` |
+| A call that leaves a line in the audit trail, with PostgreSQL down | 503, `catalogue_unavailable` |
+| A parameter that the call does not have, that is there twice, that is empty or that cannot be read | 400, `bad_request` |
+| The next page of a list, asked of another server, after a restart or with other filters | 400, `bad_cursor` |
 | A request with no `Host`, or with two of a header that is looked at; what is not a path; or a sign-in without its user or its password | 400, `bad_request` |
 | A line over 8 KiB, more than 100 headers, or a length that can be read in two ways | 400, and the connection ends |
 | A sign-in over 8 KiB, which is not looked at | 413, `too_large` |

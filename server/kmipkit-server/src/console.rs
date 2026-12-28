@@ -19,6 +19,8 @@ use kmipkit_server_core::counts::{Done, SUCCESS};
 use kmipkit_server_core::door::console::{Answer, NotIn, Page, SignedIn, Visit};
 use serde_json::{Value, json};
 
+use frame::{Call, Frame, Refused, may, unaudited};
+
 use crate::product::Product;
 
 /// A file of the page, put in the program when it was built (`build.rs`). A
@@ -55,30 +57,39 @@ const ALWAYS: [(&str, &str); 7] = [
 const INDEX: &str = "/index.html";
 /// The folder of the files with a hash. What is missing in it is missing.
 const ASSETS: &str = "/assets/";
-/// The one resource of the API there is yet.
+/// The one resource of the API that is of this file. The others are the calls of
+/// the [`frame`].
 const SESSION: &str = "/api/v1/session";
-/// What the page asks for by itself, now and then, as the contract says
-/// (`x-prolongs-the-session: false`): that is not somebody who uses it.
-const WATCHED: [&str; 3] = [SESSION, "/api/v1/status", "/api/v1/metrics"];
 
 const COOKIE: &str = "__Host-console";
 
-/// What the calls are counted as, and the reasons one is refused: the `code` of
-/// each error.
+/// What is counted besides the calls of the [`frame`], and the reasons one is
+/// refused: every `code` of the contract.
 const CALLS: [&str; 4] = ["page", "getSession", "signIn", "signOut"];
-const CODES: [&str; 12] = [
+const CODES: [&str; 23] = [
     "bad_request",
-    "too_large",
-    "method_not_allowed",
-    "not_from_the_console",
-    "not_json",
-    "not_found",
+    "bad_cursor",
     "not_signed_in",
     "wrong_user_or_password",
-    "too_many_attempts",
-    "catalogue_unavailable",
+    "not_from_the_console",
     "not_allowed",
+    "changes_off",
+    "kmip_off",
+    "not_found",
+    "method_not_allowed",
+    "busy",
+    "configuration_changed",
+    "file_not_writable",
+    "file_not_editable",
+    "not_restored",
+    "not_compared",
+    "too_large",
+    "not_json",
+    "configuration_invalid",
+    "adoption_refused",
+    "too_many_attempts",
     "internal",
+    "catalogue_unavailable",
 ];
 
 /// The largest body of a sign-in, which anybody with the certificate can send: a
@@ -89,9 +100,11 @@ const LARGEST_SIGN_IN: usize = 8 * 1024;
 /// elsewhere: a page of somebody else decides how many there are.
 const EVERY: Duration = Duration::from_secs(60);
 
-/// What answers the requests of the console.
-pub struct Console {
+/// What answers the requests of the console. `S` is the server that its calls look
+/// at ([`frame`]).
+pub struct Console<S: 'static> {
     files: &'static [File],
+    frame: Frame<S>,
     product: Value,
     notices: Vec<&'static str>,
     requests: Arc<Done>,
@@ -199,6 +212,8 @@ fn path_of(request: &HttpRequest) -> &str {
 fn methods(path: &str) -> &'static str {
     match path {
         SESSION => "GET, HEAD, POST, DELETE",
+        // Which calls there are is for who has signed in.
+        _ if is_of_the_api(path) => "GET, HEAD, POST, DELETE",
         _ => "GET, HEAD",
     }
 }
@@ -250,16 +265,6 @@ fn check(request: &HttpRequest) -> Result<&str, Told> {
         }
     }
     Ok(path)
-}
-
-/// What the API calls a request, for the audit trail.
-fn call_of(request: &HttpRequest) -> &'static str {
-    match (request.method.as_str(), path_of(request)) {
-        ("GET" | "HEAD", SESSION) => "getSession",
-        ("POST", SESSION) => "signIn",
-        ("DELETE", SESSION) => "signOut",
-        _ => "(unknown)",
-    }
 }
 
 /// The token of the session the browser sends, if it sends one.
@@ -315,11 +320,34 @@ fn cookie(token: &str) -> String {
     format!("{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict")
 }
 
-impl Console {
-    /// The console of this program, with these files. `notices`: what the
-    /// server says each time it starts.
-    pub fn new(product: &Product, notices: Vec<&'static str>, files: &'static [File]) -> Console {
+impl From<Refused> for Told {
+    fn from(refused: Refused) -> Told {
+        let more = match refused.errors.is_empty() {
+            true => json!({}),
+            false => json!({ "errors": refused.errors }),
+        };
+        let told = Told::with(refused.status, refused.code, &refused.detail, more);
+        match refused.allow {
+            Some(allow) => told.and("Allow", allow),
+            None => told,
+        }
+    }
+}
+
+impl<S: Send + Sync> Console<S> {
+    /// The console of this program, with these files, and these calls, which look
+    /// at `server`. `notices`: what the server says each time it starts.
+    pub fn new(
+        product: &Product,
+        notices: Vec<&'static str>,
+        files: &'static [File],
+        calls: &'static [Call<S>],
+        server: Arc<S>,
+    ) -> Console<S> {
+        let frame = Frame::new(calls, server);
         Console {
+            requests: Arc::new(Done::new(CALLS.into_iter().chain(frame.names()), CODES)),
+            frame,
             files,
             product: json!({
                 "name": product.name,
@@ -328,7 +356,6 @@ impl Console {
                 "source": product.source,
             }),
             notices,
-            requests: Arc::new(Done::new(CALLS, CODES)),
             said: Mutex::default(),
         }
     }
@@ -336,6 +363,20 @@ impl Console {
     /// The requests that were answered, for the metrics.
     pub fn requests(&self) -> Arc<Done> {
         Arc::clone(&self.requests)
+    }
+
+    /// What the API calls a request, for the audit trail.
+    fn call_of(&self, request: &HttpRequest) -> &'static str {
+        let path = path_of(request);
+        match (request.method.as_str(), path) {
+            ("GET" | "HEAD", SESSION) => "getSession",
+            ("POST", SESSION) => "signIn",
+            ("DELETE", SESSION) => "signOut",
+            _ => self
+                .frame
+                .called(request, path)
+                .map_or("(unknown)", |call| call.id),
+        }
     }
 
     /// The answer to a request.
@@ -383,7 +424,8 @@ impl Console {
     }
 
     /// The API. Whoever has not signed in gets no further than its first lines,
-    /// whatever it asks for: no call looks at that by itself.
+    /// whatever it asks for: no call looks at that by itself. The rest is of the
+    /// [`frame`].
     fn api(&self, visit: &Visit<'_>, request: &HttpRequest, path: &str) -> Told {
         // The two that need no session: to begin one, and to have none.
         match (request.method.as_str(), path) {
@@ -391,32 +433,35 @@ impl Console {
             ("DELETE", SESSION) => return sign_out(visit, request),
             _ => {}
         }
-        let watches = only_looks(request) && WATCHED.contains(&path);
+        // What the page asks for by itself, now and then, is not somebody who uses
+        // it; nor is what is no call.
+        let called = self.frame.called(request, path);
+        let prolongs = called.is_some_and(|call| call.prolongs);
         let token = match token(request) {
             Ok(token) => token,
             Err(refused) => return refused,
         };
-        let signed_in = token.and_then(|token| visit.signed_in(token, call_of(request), !watches));
+        let signed_in =
+            token.and_then(|token| visit.signed_in(token, self.call_of(request), prolongs));
         let Some(signed_in) = signed_in else {
             return self.not_signed_in();
         };
-        match (request.method.as_str(), path) {
-            ("GET" | "HEAD", SESSION) => self.session(visit, &signed_in),
-            _ => Told::problem(404, "not_found", "there is no such call"),
+        if path == SESSION {
+            return self.session(visit, &signed_in);
+        }
+        match self.frame.answer(visit, &signed_in, request, path) {
+            Ok((status, answer)) => Told::json(status, "application/json", &answer),
+            Err(refused) => refused.into(),
         }
     }
 
     /// What the page needs to know to show what its user may see.
     fn session(&self, visit: &Visit<'_>, signed_in: &SignedIn) -> Told {
-        let may: &[&str] = match visit.may_change() {
-            true => &["look", "change"],
-            false => &["look"],
-        };
         let session = json!({
             "product": self.product,
             "client": { "name": visit.client() },
             "user": { "name": signed_in.user },
-            "may": may,
+            "may": may(visit),
             "notices": self.notices,
             "ends_in": {
                 "idle_seconds": signed_in.idle_left.as_secs(),
@@ -470,7 +515,7 @@ impl Console {
     fn say(&self, visit: &Visit<'_>, request: &HttpRequest) {
         let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
         said.retain(|_, at| at.elapsed() < EVERY);
-        let call = call_of(request);
+        let call = self.call_of(request);
         let key = (visit.client().to_owned(), call);
         if said.contains_key(&key) {
             return;
@@ -508,23 +553,18 @@ fn sign_out(visit: &Visit<'_>, request: &HttpRequest) -> Told {
 /// Why somebody was not let in, when it is not for what they sent.
 fn not_done(why: &NotIn) -> Told {
     match why {
-        NotIn::Away(why) => {
-            let detail = format!(
-                "the catalogue is not available, and what cannot be audited is refused: {why}"
-            );
-            Told::problem(503, "catalogue_unavailable", &detail)
-        }
+        NotIn::Away(why) => Told::problem(503, "catalogue_unavailable", &unaudited(why)),
         _ => Told::problem(500, "internal", "the server failed"),
     }
 }
 
-impl Page for Console {
+impl<S: Send + Sync> Page for Console<S> {
     fn answer(&self, visit: &Visit<'_>, request: Result<&HttpRequest, u16>) -> Answer {
         let began = Instant::now();
         let (call, told) = match request {
             Ok(request) => {
                 let call = match is_of_the_api(path_of(request)) {
-                    true => call_of(request),
+                    true => self.call_of(request),
                     false => "page",
                 };
                 (call, self.told(visit, request))
@@ -548,7 +588,9 @@ impl Page for Console {
     }
 }
 
-// By its path: a fuzzer has this file as a module of its own.
+// By their path: a fuzzer has this file as a module of its own.
+#[path = "console/frame.rs"]
+pub mod frame;
 #[cfg(test)]
 #[path = "console/tests.rs"]
-mod tests;
+pub(crate) mod tests;

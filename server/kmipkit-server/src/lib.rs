@@ -43,15 +43,16 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use kmipkit_plugin::Health;
 use kmipkit_plugin_check::{Options, Process, check_with};
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::door::Door;
 use kmipkit_server_core::gate::Gate;
+use kmipkit_server_core::store::Store;
 use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
@@ -64,6 +65,10 @@ use crate::status::{Asked, Now, Status};
 
 mod adopt;
 mod audit;
+// By its path: `console.rs` is a module of a fuzzer too, which has no server for
+// them.
+#[path = "console/calls.rs"]
+mod calls;
 mod compare;
 mod config;
 #[cfg_attr(
@@ -350,6 +355,7 @@ fn log_from(level: log::LevelFilter) -> Result<(), String> {
 /// told to; a lab has none, and ends with its terminal.
 fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), String> {
     log_from(config.log_level)?;
+    let started_at = SystemTime::now();
     let in_lab = file.is_none();
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -402,6 +408,11 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     }
     let written = config.written();
     let configuration = Configuration::new(product.plugins, file, config.said)?;
+    let configuration = Arc::new(configuration);
+    let sent_out = config.audit.is_some();
+    let store: Arc<dyn Store> = catalogue.clone();
+    let trail = Arc::new(audit::Trail::new(Arc::clone(&store), config.audit));
+    let reload = Arc::new(Reload::default());
     let core = Arc::new(Core::new(
         Box::new(Arc::clone(&catalogue)),
         gate,
@@ -432,7 +443,17 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let console = match &config.console {
         None => None,
         Some(settings) => {
-            let console = Console::new(product, notices(product, in_lab), FILES);
+            let looked_at = Arc::new(calls::Server {
+                core: Arc::clone(&core),
+                store,
+                configuration: Arc::clone(&configuration),
+                reload: Arc::clone(&reload),
+                trail: Arc::clone(&trail),
+                node: (catalogue.node(), started_at),
+                under_way: Mutex::default(),
+            });
+            let notices = notices(product, in_lab);
+            let console = Console::new(product, notices, FILES, calls::TABLE, looked_at);
             requests = Some(console.requests());
             let opened = door.open_console(&config.door, settings, Box::new(console));
             Some(opened.map_err(|error| format!("console.address: {error}"))?)
@@ -446,7 +467,6 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let status = config.status_socket.as_deref().map(Status::open);
     let status = status.transpose()?;
     let endpoint = config.metrics.map(Endpoint::open).transpose()?;
-    let reload = Reload::default();
     // First the other: `listening on` alone says that the server attends.
     if let Some(https) = https {
         log::info!("HTTPS on {https}");
@@ -456,10 +476,8 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     }
     log::info!("listening on {address}");
     let version = plugin.info().version;
-    let sent_out = config.audit.is_some();
     let mut metrics = Metrics::new(&core, &door, (name, version), sent_out);
     metrics.console = requests;
-    let trail = audit::Trail::new(&*catalogue, config.audit);
     let measured = || metrics.text(trail.failed().is_some(), reload.failed().is_some());
     std::thread::scope(|scope| {
         if let Some(file) = file {
@@ -476,18 +494,8 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         }
         if let Some(status) = &status {
             scope.spawn(|| {
-                let how = || {
-                    status::text(Now {
-                        catalogue: core.catalogue_attends(),
-                        restored: core.held(),
-                        backend: core.backend(),
-                        backend_used: core.gate().is_open(),
-                        configuration: reload.failed(),
-                        audit: trail.failed(),
-                        audit_stops: core.audit_is_stuck(),
-                        comparison: compare::last(&core.last_comparison()),
-                    }) + &product.status()
-                };
+                let now = || Now::ask(&core, &reload, &trail);
+                let how = || status::text(now()) + &product.status();
                 status.run(&stop, how, measured, |asked, asks| match asked {
                     Asked::Compare => compare::tell(&core, &stop, asks),
                     Asked::Adopt => {

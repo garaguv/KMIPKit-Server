@@ -223,6 +223,7 @@ metrics:
 #   sessions_per_user: 4
 #   max_sessions: 64
 #   allow_changes: false
+#   kmip: false
 
 log_level: info
 ```
@@ -1183,6 +1184,7 @@ refuses. Only a program that was built with it takes the block: any other refuse
 | `sessions_per_user` | 4 | Sessions of one user at once. One more ends the one that was used the longest ago. 100 at most, and less than the next |
 | `max_sessions` | 64 | The same, of all the users. From 2 to 10000 |
 | `allow_changes` | `false` | Whether a client with `console: change` may change things in it. There is nothing to change yet |
+| `kmip` | `false` | Whether the console may ask for operations of KMIP, each client for those of its `operations`. Nothing asks for one yet |
 
 Who may sign in is in [`clients`](#clients-who-gets-in-and-what-each-may-do). It has 64 connections of its own, which
 are not counted in `limits.max_connections`; the other [limits](#limits-how-much-a-client-may-take) are the same.
@@ -1218,8 +1220,8 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
 - **Over HTTPS the server answers and never asks.** What a server sends to a client goes
   straight over TLS alone: *Set Endpoint Role* is refused there.
 - No encrypted private key, and no PKCS#12.
-- Only the clients, the denied certificates and `console.allow_changes` are read again: any other change
-  to the file needs a restart.
+- Only the clients, the denied certificates, `console.allow_changes` and `console.kmip` are read again: any other
+  change to the file needs a restart.
 - **No list of revoked certificates (CRL) and no OCSP.** What an authority revoked
   still gets in, until the file denies it.
 - One certificate, or one issuer and subject, per client.

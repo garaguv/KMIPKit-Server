@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use super::chain::{AuditHead, Chained};
 use super::{
     AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
-    Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
+    Node, Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -162,6 +162,10 @@ impl Store for FailingStore {
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         self.there()?.waiting(sent_out)
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.there()?.nodes()
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {

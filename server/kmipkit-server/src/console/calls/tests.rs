@@ -1,0 +1,133 @@
+//! The table against the contract, and every call that is built, asked.
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use super::testing::{CALLS, Lab};
+use super::*;
+
+/// The calls of the contract that are not built yet. One that is built goes out of
+/// here, and nothing comes in but with a new call of the contract.
+const NOT_BUILT: &[&str] = &[
+    // server
+    "getServer",
+    "getPlugin",
+    "getMetrics",
+    // configuration
+    "getConfiguration",
+    "describeConfiguration",
+    "validateConfiguration",
+    // clients
+    "listClients",
+    "getClient",
+    "listKmipUsers",
+    "listTickets",
+    "listDeniedCertificates",
+    // objects
+    "listObjects",
+    "getObject",
+    "listJournal",
+    // audit
+    "listAuditLines",
+    "getAuditChain",
+    "getAuditVerification",
+    "verifyAudit",
+    "getComparison",
+    // kmip
+    "getKmip",
+    "sendKmip",
+    "describeKmip",
+    // Those that change something, which come after.
+    "changeConfiguration",
+    "readConfigurationAgain",
+    "getComparisonRun",
+    "runComparison",
+    "stopComparison",
+    "getAdoption",
+    "adoptKeys",
+    "stopAdoption",
+    "acceptRestored",
+];
+
+/// Those of `console.rs`.
+const OF_THE_SESSION: [&str; 3] = ["getSession", "signIn", "signOut"];
+
+#[test]
+fn the_table_is_what_the_contract_says() {
+    let built: BTreeSet<_> = TABLE.iter().map(|call| call.id).collect();
+    assert_eq!(built.len(), TABLE.len(), "one is there twice");
+    let not_built: BTreeSet<_> = NOT_BUILT.iter().copied().collect();
+    let both: Vec<_> = built.intersection(&not_built).collect();
+    assert!(both.is_empty(), "built, and still in NOT_BUILT: {both:?}");
+    let known = built.iter().chain(&not_built).chain(&OF_THE_SESSION);
+    let known: BTreeSet<_> = known.copied().collect();
+    let written: BTreeSet<_> = CALLS.keys().copied().collect();
+    assert_eq!(known, written);
+
+    for (id, call) in CALLS.iter() {
+        let needs = call.says.get("x-needs");
+        let is_built = !not_built.contains(id);
+        assert_eq!(
+            needs.is_none(),
+            is_built,
+            "{id}: `x-needs` says what one that is not built lacks"
+        );
+    }
+    for call in TABLE {
+        let (id, written) = (call.id, &CALLS[call.id]);
+        let says = written.says;
+        assert_eq!(
+            (call.method, call.path),
+            (&*written.method, written.path),
+            "{id}"
+        );
+        let may = match call.may {
+            May::Look => "look",
+            May::Change => "change",
+            May::Kmip => "kmip",
+        };
+        assert_eq!(says["x-permission"], may, "{id}");
+        assert_eq!(says["x-audit"], call.line != Line::None, "{id}");
+        assert_eq!(says["x-prolongs-the-session"], call.prolongs, "{id}");
+        assert!(
+            says["responses"].get(call.status.to_string()).is_some(),
+            "{id}"
+        );
+        let parameters = says["parameters"].as_array().into_iter().flatten();
+        let parameters = parameters.map(testing::pointed);
+        // What is built after is refused until then.
+        let query = parameters.filter(|one| one["in"] == "query" && one["x-stage"].is_null());
+        let query: BTreeSet<_> = query.map(|one| one["name"].as_str().unwrap()).collect();
+        assert_eq!(
+            call.query.iter().copied().collect::<BTreeSet<_>>(),
+            query,
+            "{id}"
+        );
+    }
+}
+
+/// Each call of the table once, with what it needs to be asked: the lab compares the
+/// answer with its schema.
+#[test]
+fn every_call_answers_as_the_contract_says() {
+    let lab = Lab::new();
+    let asked: [(&str, &str, &str, Value); 2] = [
+        ("getStatus", "GET", "/status", Value::Null),
+        ("listNodes", "GET", "/nodes", Value::Null),
+    ];
+    let mut seen = BTreeSet::new();
+    for (id, method, path, body) in asked {
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        let call = TABLE.iter().find(|call| call.id == id).expect(id);
+        let said = lab.asks_with(method, path, &body);
+        assert_eq!(said.status, call.status, "{id}: {}", said.json());
+        seen.insert(id);
+    }
+    let table: BTreeSet<_> = TABLE.iter().map(|call| call.id).collect();
+    assert_eq!(seen, table, "ask here each call of the table");
+}

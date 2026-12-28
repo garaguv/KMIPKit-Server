@@ -19,7 +19,7 @@ log. The configuration does not: the settings are in the code that reads the fil
 
 1. **A document of OpenAPI 3.1 is the contract**, with an example of each answer. The types of the
    page are generated from it, and the examples are what it is tried with. In each call, `x-needs` says
-   what the server lacked to answer it when this was written.
+   what the server lacks to answer it. One that it answers has none, and a test holds which are.
 2. **Two stages.** The first only looks. The second changes things, and is there only with
    `console.allow_changes: true`, for a client whose `console` is `change`: the configuration, and what
    is done today through the [status socket](../configuration.md#status_socket-whether-it-can-serve)
@@ -39,7 +39,8 @@ log. The configuration does not: the settings are in the code that reads the fil
 ### The audit trail
 
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
-   KMIP. Signing out alone is not refused: it only takes away, and its line is written after. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
+   KMIP. Signing out alone is not refused: it only takes away, and its line is written after. Its door is `console json` and its operation `console: ` and the name of the call. It is written before anything is done, so its
+   `success` says that whoever asked may ask, and not what the answer was. A request of KMIP that
    goes through the console has the line of any request, with that door. **A request that the
    page did not make** (403 `not_from_the_console`) leaves one a minute at most for each client and call, and the metrics count them all: a page
    of somebody else decides how many there are, and would fill a trail that only grows.

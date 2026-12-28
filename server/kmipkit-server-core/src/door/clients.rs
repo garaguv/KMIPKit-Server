@@ -236,6 +236,8 @@ pub struct Clients {
     console: HashMap<String, bool>,
     /// Whether anybody may.
     console_changes: bool,
+    /// Whether the console may ask for operations of KMIP.
+    console_kmip: bool,
 }
 
 impl Clients {
@@ -295,10 +297,21 @@ impl Clients {
         self.console_changes = true;
     }
 
-    /// Whether the client may change things in the console, if it has it.
+    /// Lets the console ask for operations of KMIP, each client for its own.
+    pub fn allow_kmip_in_the_console(&mut self) {
+        self.console_kmip = true;
+    }
+
+    /// Whether the client is written as one that may change things in the
+    /// console, if it has it.
     pub(super) fn console(&self, client: &str) -> Option<bool> {
-        let change = self.console.get(client)?;
-        Some(*change && self.console_changes)
+        self.console.get(client).copied()
+    }
+
+    /// Whether the console may change things, and whether it may ask for
+    /// operations of KMIP.
+    pub(super) fn console_may(&self) -> (bool, bool) {
+        (self.console_changes, self.console_kmip)
     }
 
     /// The clients that may have users made by KMIP.
@@ -389,6 +402,10 @@ impl Clients {
         }
         if self.console_changes {
             all.push(("the console may change things".to_owned(), String::new()));
+        }
+        if self.console_kmip {
+            let may = "the console may ask for operations of KMIP".to_owned();
+            all.push((may, String::new()));
         }
         let denied = self.denied.iter();
         all.extend(denied.map(|denied| (format!("denied: {}", denied.text()), String::new())));

@@ -377,6 +377,11 @@ impl Core {
         most.is_some_and(|most| sent.elapsed() > most)
     }
 
+    /// What it was made with.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// The plugin of the server.
     pub fn gate(&self) -> &Gate {
         &self.gate
@@ -872,7 +877,7 @@ impl Operations for Core {
             user: line.user.map(str::to_owned),
             door: Some(Way::Console.text().to_owned()),
             operation: format!("console: {}", line.call),
-            object: None,
+            object: line.object.map(|object| ObjectId(object.to_owned())),
             outcome: Some(line.outcome.to_owned()),
         };
         let lines: Vec<_> = lines.iter().map(line).collect();

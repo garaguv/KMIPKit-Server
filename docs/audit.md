@@ -112,6 +112,9 @@ Each line is a JSON object:
 
 - **The lines of the [web console](console.md)** have an `operation` that starts with `console: `, and its user:
   - `console: signIn`, with `success`, `failed: wrong_user_or_password` or `failed: too_many_attempts`;
+  - `console: ` and the name of [each other call](console.md), as `console: listNodes`, but those that only say how the
+    server is. It is written **before** anything is done, so `success` says that whoever asked may ask, and not what the answer
+    was; `failed: not_allowed`, `failed: changes_off` and `failed: kmip_off` say that they may not. `object` is the one it is about;
   - `console: signOut`, which is written after the session ended: later, if PostgreSQL was down;
   - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
     `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or

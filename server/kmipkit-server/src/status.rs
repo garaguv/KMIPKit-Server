@@ -11,9 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kmipkit_plugin::Health;
+use kmipkit_server_core::core::Core;
 use rustix::fs::Mode;
 use rustix::process::umask;
 
+use crate::audit::Trail;
+use crate::reload::Reload;
 use crate::{adopt, compare, complain, restored};
 
 const CAN_SERVE: &str = "can serve";
@@ -41,60 +44,120 @@ pub struct Now {
     /// Whether the server performs nothing for it.
     pub audit_stops: bool,
     /// The last comparison with the backend ([`compare::last`]).
-    pub comparison: (String, Option<String>),
+    pub comparison: (String, Vec<Reason>),
+}
+
+/// Something that is wrong: a name that does not change, which is a `Reason` of
+/// `console/api/openapi.yaml`, and what is said of it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Reason {
+    pub code: &'static str,
+    pub text: String,
+}
+
+/// What is wrong, and how much.
+pub struct Wrong {
+    /// Why the server cannot serve. Empty if it can.
+    pub cannot_serve: Vec<Reason>,
+    /// What is wrong though it serves.
+    pub degraded: Vec<Reason>,
+    /// How the backend is, in a word: `ok`, `settling`, `degraded` or `down`; and
+    /// why, if it is not well.
+    pub backend: (&'static str, Option<String>),
+}
+
+impl Now {
+    /// Asks each part. The catalogue is asked now: one that is away takes what it
+    /// takes to connect.
+    pub fn ask(core: &Core, reload: &Reload, trail: &Trail) -> Now {
+        Now {
+            catalogue: core.catalogue_attends(),
+            restored: core.held(),
+            backend: core.backend(),
+            backend_used: core.gate().is_open(),
+            configuration: reload.failed(),
+            audit: trail.failed(),
+            audit_stops: core.audit_is_stuck(),
+            comparison: compare::last(&core.last_comparison()),
+        }
+    }
+
+    /// What is wrong. A server whose backend is down serves: it answers what the
+    /// catalogue knows. What needs a key fails.
+    pub fn wrong(self) -> (Wrong, String) {
+        let (mut cannot, mut degraded) = (Vec::new(), Vec::new());
+        let is = |code, text| Reason { code, text };
+        if let Err(why) = self.catalogue {
+            cannot.push(is("catalogue", format!("the catalogue: {why}")));
+        }
+        if let Some(why) = self.restored {
+            let text = format!(
+                "the catalogue was restored from a copy, and waits to be compared and accepted: \
+                 {why}"
+            );
+            cannot.push(is("restored", text));
+        }
+        let backend = match self.backend {
+            Health::Ok if !self.backend_used => {
+                let why = "not used yet: what it left half done is settled first";
+                degraded.push(is("backend", format!("the backend: {why}")));
+                ("settling", Some(why.to_owned()))
+            }
+            Health::Ok => ("ok", None),
+            Health::Degraded(why) => {
+                degraded.push(is("backend", format!("the backend: {why}")));
+                ("degraded", Some(why))
+            }
+            Health::Down(why) => {
+                let text = format!("the backend is down, and what needs a key fails: {why}");
+                degraded.push(is("backend", text));
+                ("down", Some(why))
+            }
+        };
+        if let Some(why) = self.configuration {
+            let text = format!("the configuration was not read again: {why}");
+            degraded.push(is("configuration", text));
+        }
+        let waits = self.audit;
+        let waits = waits.map(|why| format!("the audit trail waits in the catalogue: {why}"));
+        match waits {
+            Some(why) if self.audit_stops => cannot.push(is("audit", why)),
+            None if self.audit_stops => {
+                cannot.push(is("audit", "the audit trail is not sent out".to_owned()));
+            }
+            why => degraded.extend(why.map(|why| is("audit", why))),
+        }
+        let (comparison, wrong) = self.comparison;
+        degraded.extend(wrong);
+        let wrong = Wrong {
+            cannot_serve: cannot,
+            degraded,
+            backend,
+        };
+        (wrong, comparison)
+    }
 }
 
 /// The text: that it is alive, whether it can serve, whether something is
 /// wrong, its backend apart, and how the two were when last compared.
-///
-/// A server whose backend is down serves: it answers what the catalogue
-/// knows. What needs a key fails.
 pub fn text(now: Now) -> String {
-    let (mut cannot, mut degraded) = (Vec::new(), Vec::new());
-    if let Err(why) = now.catalogue {
-        cannot.push(format!("the catalogue: {why}"));
-    }
-    if let Some(why) = now.restored {
-        cannot.push(format!(
-            "the catalogue was restored from a copy, and waits to be compared and accepted: {why}"
-        ));
-    }
-    let backend = match now.backend {
-        Health::Ok if !now.backend_used => {
-            let why = "not used yet: what it left half done is settled first";
-            degraded.push(format!("the backend: {why}"));
-            why.to_owned()
-        }
-        Health::Ok => "ok".to_owned(),
-        Health::Degraded(why) => {
-            degraded.push(format!("the backend: {why}"));
-            format!("degraded: {why}")
-        }
-        Health::Down(why) => {
-            degraded.push(format!(
-                "the backend is down, and what needs a key fails: {why}"
-            ));
-            format!("{DOWN}{why}")
-        }
+    let (wrong, comparison) = now.wrong();
+    let all = |reasons: Vec<Reason>| {
+        let texts: Vec<_> = reasons.into_iter().map(|reason| reason.text).collect();
+        texts.join("; ")
     };
-    if let Some(why) = now.configuration {
-        degraded.push(format!("the configuration was not read again: {why}"));
-    }
-    let waits = now.audit;
-    match waits.map(|why| format!("the audit trail waits in the catalogue: {why}")) {
-        Some(why) if now.audit_stops => cannot.push(why),
-        None if now.audit_stops => cannot.push("the audit trail is not sent out".to_owned()),
-        why => degraded.extend(why),
-    }
-    let (comparison, wrong) = now.comparison;
-    degraded.extend(wrong);
-    let serves = match cannot.is_empty() {
+    let serves = match wrong.cannot_serve.is_empty() {
         true => CAN_SERVE.to_owned(),
-        false => format!("cannot serve: {}", cannot.join("; ")),
+        false => format!("cannot serve: {}", all(wrong.cannot_serve)),
     };
-    let state = match degraded.is_empty() {
+    let state = match wrong.degraded.is_empty() {
         true => "nothing is degraded".to_owned(),
-        false => format!("degraded: {}", degraded.join("; ")),
+        false => format!("degraded: {}", all(wrong.degraded)),
+    };
+    let backend = match wrong.backend {
+        ("down", Some(why)) => format!("{DOWN}{why}"),
+        ("degraded", Some(why)) => format!("degraded: {why}"),
+        (state, why) => why.unwrap_or_else(|| state.to_owned()),
     };
     let lines = [
         "alive".to_owned(),
@@ -285,7 +348,7 @@ mod tests {
             configuration: None,
             audit: None,
             audit_stops: false,
-            comparison: ("none has ended yet".to_owned(), None),
+            comparison: ("none has ended yet".to_owned(), Vec::new()),
         }
     }
 
