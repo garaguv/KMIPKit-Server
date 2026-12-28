@@ -1,0 +1,65 @@
+{
+  "tag": "ResponseMessage",
+  "value": [
+    {
+      "tag": "ResponseHeader",
+      "value": [
+        {
+          "tag": "ProtocolVersion",
+          "value": [
+            {
+              "tag": "ProtocolVersionMajor",
+              "type": "Integer",
+              "value": 3
+            },
+            {
+              "tag": "ProtocolVersionMinor",
+              "type": "Integer",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "tag": "TimeStamp",
+          "type": "DateTime",
+          "value": "2026-12-27T18:20:33+00:00"
+        },
+        {
+          "tag": "ServerCorrelationValue",
+          "type": "TextString",
+          "value": "4C1F7A20B95E3D68-5127"
+        }
+      ]
+    },
+    {
+      "tag": "BatchItem",
+      "value": [
+        {
+          "tag": "Operation",
+          "type": "Enumeration",
+          "value": "Sign"
+        },
+        {
+          "tag": "ResultStatus",
+          "type": "Enumeration",
+          "value": "Success"
+        },
+        {
+          "tag": "ResponsePayload",
+          "value": [
+            {
+              "tag": "UniqueIdentifier",
+              "type": "Identifier",
+              "value": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13"
+            },
+            {
+              "tag": "SignatureData",
+              "type": "ByteString",
+              "value": "1473d4beff584ae421d4a0733fba33efa12fbc8ef67daf53510d8bc015e667a967245024246d60780603f56a3994f251ae2c653c64813f7c1513a09bed6876fa5ee393d1e4a9be7a424f20ebbb0c5ea0a2b2f63f3d5a61725d554171ad317ccce9710aa9f10a03a825f83785f80ae128c9ab94db01d84c14c885479c6646a1cbcd9bee37d6895129b8d194c6673bad08cfe5ba910d7c2b3d6a23ac41c9ebdc6a674b1e8e3bc2f1e7536257f02ab372c5aefee25b7bc94201403194c4d9236466bf45418cc0967e1596d280f8857a6c635bdc7828e8d8f92a75fba0944df4c85fb162533198b5868cb3fb99c60c7eeca8b696b4eeb2cdfd868434a0abeae2893538a3f7052006a5e79e9fddb98150c3fcebda592606f7d1f09932c67a8e6215898daaf1f6808e6fbcfe27a6ea7a0be5d7734e94105c0d572facd7bb72ddb6b4ab303bc5babeab960dd7dcd7a467e253624f1fbc3310071d30d1764f33b431feaf930a21ade6bf7dd29b05c1793f79f7e8fb2d01adbf42bebe85e4bda7a2717f67"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

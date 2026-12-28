@@ -1,0 +1,145 @@
+{
+  "tag": "ResponseMessage",
+  "value": [
+    {
+      "tag": "ResponseHeader",
+      "value": [
+        {
+          "tag": "ProtocolVersion",
+          "value": [
+            {
+              "tag": "ProtocolVersionMajor",
+              "type": "Integer",
+              "value": 3
+            },
+            {
+              "tag": "ProtocolVersionMinor",
+              "type": "Integer",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "tag": "TimeStamp",
+          "type": "DateTime",
+          "value": "2026-12-27T18:20:33+00:00"
+        },
+        {
+          "tag": "ServerCorrelationValue",
+          "type": "TextString",
+          "value": "4C1F7A20B95E3D68-5127"
+        }
+      ]
+    },
+    {
+      "tag": "BatchItem",
+      "value": [
+        {
+          "tag": "Operation",
+          "type": "Enumeration",
+          "value": "Export"
+        },
+        {
+          "tag": "ResultStatus",
+          "type": "Enumeration",
+          "value": "Success"
+        },
+        {
+          "tag": "ResponsePayload",
+          "value": [
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "PublicKey"
+            },
+            {
+              "tag": "UniqueIdentifier",
+              "type": "Identifier",
+              "value": "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3"
+            },
+            {
+              "tag": "Attributes",
+              "value": [
+                {
+                  "tag": "UniqueIdentifier",
+                  "type": "Identifier",
+                  "value": "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3"
+                },
+                {
+                  "tag": "ObjectType",
+                  "type": "Enumeration",
+                  "value": "PublicKey"
+                },
+                {
+                  "tag": "State",
+                  "type": "Enumeration",
+                  "value": "Active"
+                },
+                {
+                  "tag": "CryptographicAlgorithm",
+                  "type": "Enumeration",
+                  "value": "RSA"
+                },
+                {
+                  "tag": "CryptographicLength",
+                  "type": "Integer",
+                  "value": 3072
+                },
+                {
+                  "tag": "CryptographicUsageMask",
+                  "type": "Integer",
+                  "value": "Verify"
+                },
+                {
+                  "tag": "Name",
+                  "type": "TextString",
+                  "value": "invoices 2026 (public)"
+                },
+                {
+                  "tag": "PrivateKeyLink",
+                  "type": "Reference",
+                  "value": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13"
+                }
+              ]
+            },
+            {
+              "tag": "PublicKey",
+              "value": [
+                {
+                  "tag": "KeyBlock",
+                  "value": [
+                    {
+                      "tag": "KeyFormatType",
+                      "type": "Enumeration",
+                      "value": "PKCS_1"
+                    },
+                    {
+                      "tag": "KeyValue",
+                      "value": [
+                        {
+                          "tag": "KeyMaterial",
+                          "type": "ByteString",
+                          "value": "3082018a02820181009d754356bbfe2f248c9ccddc9017751af131c5786ded28a7e88fcd28214ade23a415001b8e43a655d2c16d1adfbef613d74414ba1b6617834366ebd738ce22063c568ac36ba7822ec2fdf40c31dd7496231e9d040792b27bd3510079687d42bcb421fad9d94c7d255d431de56a383aa3e2604e8733873a6f93576f5b5d6780ccb1e32a806c89922f99f4d8374031d7d614742dd1586a76464b6a8c9adaa307b6e811ed875e92a0e2cea70ef20f99d3e316105abfd007a2f0a6f34f23f2a6000c8e4e1b9f0cb465bd4ed6edaeecb590725a43d190ac33c3847a7834e240cab799024881f0312914872742e85d5e79bb90875f13e2de79d2cf1e3e1c125c290850534a3da18d1cb76c7cf8b81f6c733a3bb4bdb11513e6e6b708943e131566ef596fbed8f181ea62f2cb097d90cbc4dc35cfe6af587d2e1cc87d33e2e6584fb050cbe39c2dd510b8ae2d71baa0e723d81d6ec70d839c53643f6bbe9b44dbadc1fd208492bf76e58c8b91791cc442020c0e81f0acbf9d7536efef411e5cc575ff110203010001"
+                        }
+                      ]
+                    },
+                    {
+                      "tag": "CryptographicAlgorithm",
+                      "type": "Enumeration",
+                      "value": "RSA"
+                    },
+                    {
+                      "tag": "CryptographicLength",
+                      "type": "Integer",
+                      "value": 3072
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

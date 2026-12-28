@@ -1,0 +1,75 @@
+{
+  "tag": "ResponseMessage",
+  "value": [
+    {
+      "tag": "ResponseHeader",
+      "value": [
+        {
+          "tag": "ProtocolVersion",
+          "value": [
+            {
+              "tag": "ProtocolVersionMajor",
+              "type": "Integer",
+              "value": 3
+            },
+            {
+              "tag": "ProtocolVersionMinor",
+              "type": "Integer",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "tag": "TimeStamp",
+          "type": "DateTime",
+          "value": "2026-12-27T18:20:33+00:00"
+        },
+        {
+          "tag": "ServerCorrelationValue",
+          "type": "TextString",
+          "value": "4C1F7A20B95E3D68-5127"
+        }
+      ]
+    },
+    {
+      "tag": "BatchItem",
+      "value": [
+        {
+          "tag": "Operation",
+          "type": "Enumeration",
+          "value": "Encrypt"
+        },
+        {
+          "tag": "ResultStatus",
+          "type": "Enumeration",
+          "value": "Success"
+        },
+        {
+          "tag": "ResponsePayload",
+          "value": [
+            {
+              "tag": "UniqueIdentifier",
+              "type": "Identifier",
+              "value": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960"
+            },
+            {
+              "tag": "Data",
+              "type": "ByteString",
+              "value": "88fda558c925f0a9da27d07fe1aa"
+            },
+            {
+              "tag": "IVCounterNonce",
+              "type": "ByteString",
+              "value": "78377b525757b494427f8901"
+            },
+            {
+              "tag": "AuthenticatedEncryptionTag",
+              "type": "ByteString",
+              "value": "2a1073a6e67f0e5f09a5957c659503c6"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
