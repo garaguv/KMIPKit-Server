@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "file_not_editable",
+  "detail": "the change cannot be made without touching the rest of the file: make it by hand"
+}

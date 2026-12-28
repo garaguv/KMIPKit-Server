@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "code": "adoption_refused",
+  "detail": "the backend does not know the state of its keys: it has to be given"
+}

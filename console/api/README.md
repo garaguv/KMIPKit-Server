@@ -17,8 +17,14 @@ The examples were made once by a script that is not here, and are edited by hand
 every setting, which the server has to give, and changes with
 [`configuration.md`](../../docs/configuration.md).
 
-`v1/kmip/description.GET.json` has nine operations of KMIP 3.0 and all they are made of. It was read out of the source of
-`kmipkit`, at the commit that `Cargo.toml` names. The server gives every operation it performs.
+`v1/kmip/description.GET.json` has the 44 operations of KMIP 3.0 that this server performs through the console, and all they
+are made of. It was read out of the source of `kmipkit`, at the commit that `Cargo.toml` names, and it reads the messages of
+the test cases of OASIS for KMIP 3.0 that have them. The answers in `examples/kmip/` have the shape of one of those cases each,
+and values that fit the other examples. *Get Usage Allocation*, *Encapsulate* and *Decapsulate* are in no case, and have
+that of the specification.
+
+`examples/problems/` has an error for each `code` of the table in the head of `openapi.yaml`, with a `detail` as the server
+writes it.
 
 **For the page in other languages**: what is translated is found by a name (the `code`, the `id` of a setting, a value of
 an `enum`), and what is a `Sentence` is not translated. The head of `openapi.yaml` says which is which.

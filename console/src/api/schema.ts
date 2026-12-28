@@ -168,7 +168,7 @@ export interface paths {
         };
         /**
          * The tickets of the client that are good now
-         * @description Those that *Login* gave. Never a ticket, nor its hash. They are of this node alone.
+         * @description Those that *Login* gave. Never a ticket, nor its hash. They are in the catalogue, and good in every node.
          */
         get: operations["listTickets"];
         put?: never;
@@ -438,8 +438,9 @@ export interface paths {
         };
         /**
          * The operations of KMIP, field by field
-         * @description For a page to draw a form for any operation, and to read any answer, knowing none. It has the operations
-         *     that this server performs through the console, in one version, and everything they are made of.
+         * @description For a page to draw a form for any operation, and to read any answer, knowing none. It has every operation
+         *     that this server performs through the console, in one version, and everything they are made of: none that
+         *     `getKmip` offers is missing.
          *
          *     It says what the standard has, and not what the server takes of it: a field that the server does not
          *     do is refused when it comes, with its reason.

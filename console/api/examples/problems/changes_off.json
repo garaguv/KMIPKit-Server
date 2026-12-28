@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "code": "changes_off",
+  "detail": "the configuration does not let the console change anything: console.allow_changes"
+}

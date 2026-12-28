@@ -1,0 +1,320 @@
+{
+  "tag": "ResponseMessage",
+  "value": [
+    {
+      "tag": "ResponseHeader",
+      "value": [
+        {
+          "tag": "ProtocolVersion",
+          "value": [
+            {
+              "tag": "ProtocolVersionMajor",
+              "type": "Integer",
+              "value": 3
+            },
+            {
+              "tag": "ProtocolVersionMinor",
+              "type": "Integer",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "tag": "TimeStamp",
+          "type": "DateTime",
+          "value": "2026-12-27T18:20:33+00:00"
+        },
+        {
+          "tag": "ServerCorrelationValue",
+          "type": "TextString",
+          "value": "4C1F7A20B95E3D68-5127"
+        }
+      ]
+    },
+    {
+      "tag": "BatchItem",
+      "value": [
+        {
+          "tag": "Operation",
+          "type": "Enumeration",
+          "value": "Query"
+        },
+        {
+          "tag": "ResultStatus",
+          "type": "Enumeration",
+          "value": "Success"
+        },
+        {
+          "tag": "ResponsePayload",
+          "value": [
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Create"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "CreateKeyPair"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Register"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "ReKey"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Locate"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Check"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Get"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "GetAttributes"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "GetAttributeList"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "AddAttribute"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "ModifyAttribute"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "DeleteAttribute"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "GetUsageAllocation"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Activate"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Revoke"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Destroy"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Query"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "ReKeyKeyPair"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "DiscoverVersions"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Encrypt"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Decrypt"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Sign"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "SignatureVerify"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "MAC"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "MACVerify"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "RNGRetrieve"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "RNGSeed"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Hash"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Import"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Export"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Log"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Login"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Logout"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "AdjustAttribute"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "SetAttribute"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Interop"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "GetConstraints"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Ping"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Obliterate"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Deactivate"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Encapsulate"
+            },
+            {
+              "tag": "Operation",
+              "type": "Enumeration",
+              "value": "Decapsulate"
+            },
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "Certificate"
+            },
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "SymmetricKey"
+            },
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "PublicKey"
+            },
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "PrivateKey"
+            },
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "SecretData"
+            },
+            {
+              "tag": "ObjectType",
+              "type": "Enumeration",
+              "value": "OpaqueObject"
+            },
+            {
+              "tag": "VendorIdentification",
+              "type": "TextString",
+              "value": "KMIPKit"
+            },
+            {
+              "tag": "ServerInformation",
+              "value": [
+                {
+                  "tag": "ServerVersion",
+                  "type": "TextString",
+                  "value": "0.1.0"
+                },
+                {
+                  "tag": "ProductName",
+                  "type": "TextString",
+                  "value": "KMIPKit-Server"
+                },
+                {
+                  "tag": "BuildLevel",
+                  "type": "TextString",
+                  "value": "KMIPKit-Server 0.1.0, of KMIPKit. Its source: https://github.com/garaguv/KMIPKit-Server. It is built on KMIPKit-Server 0.1.0 (AGPL-3.0-only). Its source: https://github.com/garaguv/KMIPKit-Server"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
