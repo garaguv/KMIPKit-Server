@@ -1,7 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import type { Sentence } from "#lib/sentence";
-import { render, screen, userEvent } from "#test";
+import { render, screen, userEvent, waitFor } from "#test";
 
 import { FormContext } from "../Form/findings";
 import { TextInput } from "../TextInput/TextInput";
@@ -44,4 +44,24 @@ test("its head says what the server found inside, and what is of the whole is sa
   // They are drawn though it is closed, so that one can go to them.
   expect(screen.getByText("has no certificate")).toBeInTheDocument();
   expect(screen.getAllByText("is missing")).toHaveLength(1);
+});
+
+test("it says when it is opened, and not that something inside of it was", async () => {
+  const onOpen = vi.fn();
+  render(
+    <Disclosure title="Limits" onOpen={onOpen}>
+      <Disclosure title="Tickets">
+        <TextInput label="Name" value="" onChange={nothing} />
+      </Disclosure>
+    </Disclosure>,
+  );
+  await userEvent.click(screen.getByText("Limits"));
+  await userEvent.click(await screen.findByText("Tickets"));
+  expect(await screen.findByLabelText("Name")).toBeVisible();
+  expect(onOpen).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByText("Limits"));
+  await waitFor(() => {
+    expect(screen.getByText("Tickets")).not.toBeVisible();
+  });
+  expect(onOpen).toHaveBeenCalledOnce();
 });

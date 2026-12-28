@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { Sentence } from "#lib/sentence";
 
 import { Form } from "../Form/Form";
@@ -11,6 +13,26 @@ const nothing = () => undefined;
 const errors = [
   { path: "limits.max_depth", why: "must be a whole number from 1 to 128" as Sentence },
 ];
+
+function Last() {
+  const [last, setLast] = useState("none");
+  return (
+    <Stack>
+      <Text>The last one that was opened: {last}</Text>
+      {["Limits", "Search"].map((title) => (
+        <Disclosure
+          key={title}
+          title={title}
+          onOpen={() => {
+            setLast(title);
+          }}
+        >
+          <Text>What it has.</Text>
+        </Disclosure>
+      ))}
+    </Stack>
+  );
+}
 
 export const gallery: GalleryEntry = {
   component: "Disclosure",
@@ -30,6 +52,7 @@ export const gallery: GalleryEntry = {
         </Stack>
       ),
     },
+    { title: "It says when it is opened, for a screen to keep it", show: () => <Last /> },
     {
       title: "In a form, with something wrong inside: its head says it",
       show: () => (
