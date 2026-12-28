@@ -48,6 +48,8 @@ export interface FieldProps extends FieldOptions {
   beside?: boolean | undefined;
   /** As wide as a line of a text: what has several. */
   wide?: boolean | undefined;
+  /** What goes with it has places of its own, and what the server says of them is there. */
+  onlyHere?: boolean | undefined;
   children: (control: FieldControl) => ReactNode;
 }
 
@@ -64,12 +66,13 @@ export function Field({
   labelHidden = false,
   beside = false,
   wide = false,
+  onlyHere = false,
   path,
   actions,
   children,
 }: FieldProps) {
   const id = useId();
-  const { invalid, describedBy, under } = useUnder({ hint, error, path });
+  const { invalid, describedBy, under } = useUnder({ hint, error, path, onlyHere });
   const name = (
     <label
       htmlFor={id}

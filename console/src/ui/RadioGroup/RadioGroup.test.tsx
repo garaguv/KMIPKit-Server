@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { expect, test } from "vitest";
 
+import type { Sentence } from "#lib/sentence";
 import { render, screen, userEvent } from "#test";
 
+import { FormContext } from "../Form/findings";
 import { TextInput } from "../TextInput/TextInput";
 import { RadioGroup } from "./RadioGroup";
 
@@ -44,4 +46,33 @@ test("the arrows choose, and only what the chosen one needs is there", async () 
   expect(screen.getByRole("group", { name: "By its number" })).toContainElement(
     screen.getByRole("textbox", { name: "Number" }),
   );
+});
+
+test("what the server says of what the chosen one needs is said there, and not twice", () => {
+  const nothing = () => undefined;
+  const errors = [{ path: "certificate.number", why: "is not a number" as Sentence }];
+  const options = [
+    { value: "file", label: "By a file" },
+    {
+      value: "number",
+      label: "By its number",
+      children: <TextInput label="Number" path="certificate.number" value="x" onChange={nothing} />,
+    },
+  ];
+  const draw = (value: string) => (
+    <FormContext value={{ errors, forget: nothing, ask: nothing }}>
+      <RadioGroup
+        label="By"
+        path="certificate"
+        options={options}
+        value={value}
+        onChange={nothing}
+      />
+    </FormContext>
+  );
+  const { rerender } = render(draw("number"));
+  expect(screen.getByRole("radiogroup")).toBeValid();
+  expect(screen.getByRole("textbox")).toHaveAccessibleDescription("is not a number");
+  rerender(draw("file"));
+  expect(screen.getByRole("radiogroup")).toHaveAccessibleDescription(".number: is not a number");
 });
