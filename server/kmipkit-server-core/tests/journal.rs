@@ -1327,6 +1327,33 @@ fn an_object_with_an_operation_open_makes_the_others_wait_and_then_fail() {
     lab.settled();
 }
 
+#[test]
+fn a_catalogue_slower_than_a_call_may_take_refuses_an_active_key_and_leaves_nothing() {
+    let mut lab = Lab::keeping();
+    let slow = "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS \
+                $$ BEGIN PERFORM pg_sleep(0.3); RETURN NULL; END $$; \
+                CREATE TRIGGER slow AFTER UPDATE ON journal \
+                FOR EACH STATEMENT EXECUTE FUNCTION slow()";
+    let run = |lab: &Lab, sql: &str| lab.catalogue.look(|client| client.batch_execute(sql));
+    run(&lab, slow).unwrap();
+
+    // The lab of the fuzzer `request` is made all the same.
+    lab::asks::slots_then(&mut lab, Duration::from_millis(200));
+
+    // The key is made, the row says so, and no time is left to activate it.
+    let active = || vec![Attribute::ActivationDate(lab::makings::COME)];
+    let (keys, objects) = (lab.keys(), lab.objects());
+    let refused = lab::makings::pair_with(&lab, active(), active()).unwrap_err();
+    assert_eq!(refused, ResultReason::PrivateProtectionStorageUnavailable);
+    assert_eq!((lab.keys(), lab.objects()), (keys, objects));
+    lab.settled();
+
+    // Nothing of it stays: the next one is made.
+    run(&lab, "DROP TRIGGER slow ON journal").unwrap();
+    lab::makings::pair_with(&lab, active(), active()).unwrap();
+    lab.settled();
+}
+
 // --- The backend, and the audit trail ----------------------------------------------
 
 #[test]

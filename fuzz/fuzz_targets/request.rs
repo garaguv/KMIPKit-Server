@@ -21,7 +21,7 @@ use kmipkit::protocol::objects::Certificate;
 use kmipkit::protocol::operations::CreateCredentialRequest;
 use kmipkit::spec::{CertificateType, CredentialType};
 use kmipkit_server_core::door::certificates::Identity;
-use lab::asks::{each_text, group, made, slot_name, slots, user};
+use lab::asks::{each_text, group, made, slot_name, slots_then, user};
 use lab::*;
 use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 
@@ -39,11 +39,9 @@ struct Server {
 impl Server {
     fn new() -> Server {
         let mut lab = Lab::keeping();
-        // A request waits this long for an object whose row is open.
-        lab.settings.call_timeout = Duration::from_millis(200);
-        lab.restart();
-        let slots = slots(&lab);
         let certificate = with_a_certificate(&lab);
+        // A request waits this long for an object whose row is open.
+        let slots = slots_then(&mut lab, Duration::from_millis(200));
         let before = slots.iter().map(|id| lab.stored(id)).collect();
         Server {
             lab,
