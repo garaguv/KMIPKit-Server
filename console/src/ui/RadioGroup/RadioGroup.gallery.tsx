@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { FingerprintInput } from "../FingerprintInput/FingerprintInput";
 import type { GalleryEntry } from "../gallery";
+import { KeyMark } from "../KeyMark/KeyMark";
 import { Stack } from "../Stack/Stack";
 import { TextInput } from "../TextInput/TextInput";
 import { RadioGroup } from "./RadioGroup";
@@ -54,6 +55,29 @@ function WithFields() {
   );
 }
 
+const keys = [
+  { id: "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960", label: "payroll 2026", state: "Active" },
+  { id: "e07a5b19-c28d-4d36-a6f1-83c05e9b7d24", label: "payroll 2027", state: "PreActive" },
+];
+
+function Keys() {
+  const [value, setValue] = useState<string>();
+  return (
+    <RadioGroup
+      label="The key"
+      required
+      options={keys.map(({ id, label, state }) => ({
+        value: id,
+        label,
+        mark: <KeyMark identifier={id} state={state} />,
+        hint: `AES · ${state}`,
+      }))}
+      value={value}
+      onChange={setValue}
+    />
+  );
+}
+
 export const gallery: GalleryEntry = {
   component: "RadioGroup",
   about:
@@ -61,5 +85,6 @@ export const gallery: GalleryEntry = {
   samples: [
     { title: "With an explanation, and disabled", show: () => <Samples /> },
     { title: "Each with its fields", show: () => <WithFields /> },
+    { title: "Of objects, each with its mark", show: () => <Keys /> },
   ],
 };

@@ -5,7 +5,7 @@ import { type Schemas, useSendKmip } from "#api";
 import { kmipText, type KmipValues } from "#lib/kmip";
 import { useNamed } from "#i18n";
 import {
-  Alert,
+  Button,
   ConfirmDialog,
   Disclosure,
   KmipFields,
@@ -23,6 +23,8 @@ import {
   type ObjectDetail,
   offered,
   type Operation,
+  operations,
+  refusalOf,
   stateAfter,
 } from "./operations";
 import { useTexts } from "./texts";
@@ -39,26 +41,40 @@ export function ObjectActions({ object, kmip, description }: OfferedProps) {
   // The one that was asked for last stays while its dialog closes.
   const [asked, setAsked] = useState<Operation>();
   const [open, setOpen] = useState(false);
-  const operations = offered(object, kmip);
+  const can = offered(object, kmip);
+  const ask = (operation: Operation) => () => {
+    setAsked(operation);
+    setOpen(true);
+  };
+  const items = operations.flatMap((operation) => {
+    const { action: label } = saysOf(t, operation, object);
+    if (can.includes(operation))
+      // What it waits for is a button of its own.
+      return operation === "Activate"
+        ? []
+        : {
+            label,
+            tone: isDangerous(operation, object) ? ("danger" as const) : ("neutral" as const),
+            onPress: ask(operation),
+          };
+    const why = refusalOf(operation, object, kmip);
+    return why === undefined
+      ? []
+      : {
+          label,
+          why: why === "otherTenant" ? t.otherTenant.refusal(object.tenant) : t.refusals[why],
+        };
+  });
   return (
     <>
-      {operations.length > 0 && (
-        <Menu
-          label={t.actions}
-          items={operations.map((operation) => ({
-            label: saysOf(t, operation, object).action,
-            tone: isDangerous(operation, object) ? "danger" : "neutral",
-            onPress: () => {
-              setAsked(operation);
-              setOpen(true);
-            },
-          }))}
-        />
+      {items.length > 0 && <Menu label={t.actions} items={items} />}
+      {can.includes("Activate") && (
+        <Button label={t.operations.Activate.action} tone="accent" onPress={ask("Activate")} />
       )}
       {asked !== undefined && (
         <OperationDialog
           key={asked}
-          {...{ object, kmip, description, open }}
+          {...{ object, description, open }}
           operation={asked}
           onClose={() => {
             setOpen(false);
@@ -76,7 +92,7 @@ const saysOf = (
 ): { action: string; title: string; what: string } =>
   operation === "Get" && isSecret(object) ? t.getSecret : t.operations[operation];
 
-interface OperationDialogProps extends OfferedProps {
+interface OperationDialogProps extends Omit<OfferedProps, "kmip"> {
   operation: Operation;
   open: boolean;
   onClose: () => void;
@@ -87,14 +103,7 @@ const begins: Readonly<Partial<Record<Operation, KmipValues>>> = {
   Revoke: { RevocationReason: {} },
 };
 
-function OperationDialog({
-  object,
-  kmip,
-  description,
-  operation,
-  open,
-  onClose,
-}: OperationDialogProps) {
+function OperationDialog({ object, description, operation, open, onClose }: OperationDialogProps) {
   const t = useTexts();
   const named = useNamed();
   const send = useSendKmip();
@@ -149,7 +158,6 @@ function OperationDialog({
       {...(isDangerous(operation, object) && { tone: "danger", name })}
     >
       <Stack gap="medium">
-        <NotTheirs object={object} client={kmip.client} />
         <Text>{what}</Text>
         {isGet && <Text>{t.file(fileOf(object))}</Text>}
         {isRekey && form !== false ? <Disclosure title={t.different}>{form}</Disclosure> : form}
@@ -158,16 +166,5 @@ function OperationDialog({
         </Text>
       </Stack>
     </ConfirmDialog>
-  );
-}
-
-/** That an object is of another client, and what comes of it: KMIP is asked as who is signed in (decision 0103). */
-export function NotTheirs({ object: { owner }, client }: { object: ObjectDetail; client: string }) {
-  const t = useTexts();
-  if (owner === client) return null;
-  return (
-    <Alert tone="warning" title={t.notTheirs.title(owner)}>
-      <Text>{t.notTheirs.description(client)}</Text>
-    </Alert>
   );
 }

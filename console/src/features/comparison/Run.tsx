@@ -1,6 +1,6 @@
 import {
   type Schemas,
-  useComparisonRun,
+  type useComparisonRun,
   useMay,
   useRunComparison,
   useStopComparison,
@@ -13,7 +13,6 @@ import {
   DataView,
   ErrorState,
   Inline,
-  KeyValueList,
   Moment,
   Progress,
   RefreshButton,
@@ -22,23 +21,29 @@ import {
   Text,
 } from "#ui";
 
-import { Counts } from "./Counts";
 import { Differences } from "./Differences";
 import { useTexts } from "./texts";
+import { FoundQuietly } from "./Verdict";
 
 /** The comparison that somebody asks for here, which says each difference and not only how many. */
-export function Run({ onAdopt }: { onAdopt: (key: string) => void }) {
+export function Run({
+  run,
+  onAdopt,
+}: {
+  run: ReturnType<typeof useComparisonRun>;
+  /** Chooses a key of the backend to make an object of it. Without it, who is here may only look, and nothing over this said what it found. */
+  onAdopt?: (key: string) => void;
+}) {
   const t = useTexts();
   const named = useNamed();
   const may = useMay("change");
-  const run = useComparisonRun();
   const begin = useRunComparison();
   const stop = useStopComparison();
   const adopting = useUnderWay("adoption");
   return (
     <Section
       title={t.run.title}
-      description={t.run.description}
+      description={may ? t.run.description : t.run.does}
       actions={
         <Inline>
           <RefreshButton answer={run} />
@@ -86,13 +91,17 @@ export function Run({ onAdopt }: { onAdopt: (key: string) => void }) {
         >
           {(last) => (
             <Stack gap="medium">
-              {run.underWay ? <Comparing last={last} /> : <Ended last={last} />}
+              {run.underWay ? (
+                <Comparing last={last} />
+              ) : (
+                <Ended last={last} saysFound={onAdopt === undefined} />
+              )}
               {/* If somebody else began this one, what is known is of the one before. */}
               {!(run.underWay && last.state !== "running") && (
                 <Differences
                   found={last.differences}
                   leftOut={last.differences_left_out}
-                  onAdopt={may ? onAdopt : undefined}
+                  onAdopt={onAdopt}
                 />
               )}
             </Stack>
@@ -112,9 +121,38 @@ function Comparing({ last }: { last: Last }) {
   return <Progress label={t.run.goes} hint={found === 0 ? t.wait : t.run.soFar(found)} />;
 }
 
-function Ended({ last }: { last: Last }) {
+/** Who asked for it, when it began and when it ended. */
+export function RunFacts({ run }: { run: Last | undefined }) {
   const t = useTexts();
-  const { state, by, why, found } = last;
+  if (run === undefined) return null;
+  const { by, started_at, ended_at } = run;
+  return (
+    <Inline gap="large">
+      {by !== null && <Text inline>{t.run.by(t.who(by.client, by.user))}</Text>}
+      {started_at !== null && (
+        <Inline gap="tiny">
+          <Text inline muted>
+            {t.began}
+          </Text>
+          <Moment at={started_at} />
+        </Inline>
+      )}
+      {ended_at !== null && (
+        <Inline gap="tiny">
+          <Text inline muted>
+            {t.ended}
+          </Text>
+          <Moment at={ended_at} />
+        </Inline>
+      )}
+    </Inline>
+  );
+}
+
+function Ended({ last, saysFound }: { last: Last; saysFound: boolean }) {
+  const t = useTexts();
+  const { state, why, found, differences, differences_left_out } = last;
+  const isWithout = found !== null && differences.length + differences_left_out === 0;
   return (
     <Stack gap="medium">
       {(state === "failed" || state === "stopped") && (
@@ -129,16 +167,11 @@ function Ended({ last }: { last: Last }) {
           </Stack>
         </Alert>
       )}
-      {found !== null && <Counts found={found} announce />}
-      <KeyValueList
-        items={[
-          { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
-          {
-            label: t.ended,
-            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
-          },
-        ]}
-      />
+      <RunFacts run={last} />
+      {saysFound && found !== null && <FoundQuietly found={found} />}
+      {isWithout && (
+        <Text>{found.changing === 0 ? t.run.nothing : t.run.nothingBut(found.changing)}</Text>
+      )}
     </Stack>
   );
 }

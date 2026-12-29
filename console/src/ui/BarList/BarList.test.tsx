@@ -32,3 +32,27 @@ test("with nothing counted there is no bar", () => {
   expect(widths(container)).toEqual(["0%"]);
   expect(screen.getByRole("listitem")).toHaveTextContent("0 s");
 });
+
+test("bars that stand have the same words, and their height is that of the number", () => {
+  const { container } = render(
+    <BarList
+      upright
+      label="How long"
+      items={[
+        { label: "Up to 1 second", short: "≤ 1 s", value: 4 },
+        { label: "Longer", value: 1 },
+      ]}
+    />,
+  );
+  expect(screen.getByRole("list", { name: "How long" })).toBeInTheDocument();
+  expect(screen.getByText("Up to 1 second")).toBeInTheDocument();
+  expect(screen.getByText("≤ 1 s")).toHaveAttribute("aria-hidden", "true");
+  const standing = Array.from(container.querySelectorAll("rect[y]"), (it) => [
+    it.getAttribute("y"),
+    it.getAttribute("height"),
+  ]);
+  expect(standing).toEqual([
+    ["0%", "100%"],
+    ["75%", "25%"],
+  ]);
+});

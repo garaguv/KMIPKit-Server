@@ -5,6 +5,16 @@ import { ConfirmDialog } from "../ConfirmDialog/ConfirmDialog";
 import { Text } from "../Text/Text";
 import { useTexts } from "../texts";
 
+/**
+ * Whether some Form has something that is not saved, for what takes the whole page away and is no address: signing out. It
+ * asks what the browser asks before it closes the window.
+ */
+export function hasUnsaved(): boolean {
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  return leaving.defaultPrevented;
+}
+
 /** Asks before the page goes to another with what was changed and not sent. Only for Form. */
 export function LeaveGuard({ sending }: { sending: RefObject<boolean> }) {
   const t = useTexts();

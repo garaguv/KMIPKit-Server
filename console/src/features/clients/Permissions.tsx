@@ -6,6 +6,7 @@ import {
   type KeyValue,
   KeyValueList,
   Section,
+  Split,
   Stack,
   StatusBadge,
   Text,
@@ -13,6 +14,7 @@ import {
 
 import { opensSomething } from "./groups";
 import { OperationsTable } from "./Operations";
+import { hasSpecial } from "./Special";
 import { useTexts } from "./texts";
 import { ToConfiguration } from "./ToConfiguration";
 
@@ -24,28 +26,93 @@ interface PermissionsProps {
 export function Permissions({ client }: PermissionsProps) {
   const t = useTexts();
   const { name, certificate, console, operations, process_with_keys } = client;
+  const special = (
+    <Section title={t.special.title} description={t.special.about}>
+      <KeyValueList
+        items={[
+          {
+            label: t.special.console.title,
+            value: (
+              <Stack gap="tiny">
+                {console === null ? (
+                  <Text>{t.special.console.none}</Text>
+                ) : (
+                  <>
+                    <StatusBadge
+                      tone={console === "change" ? "info" : "neutral"}
+                      label={t.special.console[console].short}
+                    />
+                    <Text muted>{t.special.console[console].means}</Text>
+                  </>
+                )}
+                <ToConfiguration
+                  setting="clients[].console"
+                  client={name}
+                  what={t.special.console.title}
+                />
+              </Stack>
+            ),
+          },
+          {
+            label: t.special.keys.title,
+            value: (
+              <Stack gap="tiny">
+                {process_with_keys.length === 0 ? (
+                  <Text>{t.special.keys.none}</Text>
+                ) : (
+                  <>
+                    <Inline>
+                      {process_with_keys.map((state) => (
+                        <StatusBadge key={state} kind="state" name={state} />
+                      ))}
+                    </Inline>
+                    <Text muted>
+                      {opensSomething(operations) ? t.special.keys.means : t.special.keys.idle}
+                    </Text>
+                    {process_with_keys.includes("Compromised") && (
+                      <Text muted>{t.special.keys.compromised}</Text>
+                    )}
+                  </>
+                )}
+                <ToConfiguration
+                  setting="clients[].process_with_keys"
+                  client={name}
+                  what={t.special.keys.title}
+                />
+              </Stack>
+            ),
+          },
+        ]}
+      />
+    </Section>
+  );
+  // What few clients have goes first when this one has it, for nobody to miss it.
+  const isUnusual = hasSpecial(client);
   return (
-    <Stack>
-      <Section
-        title={t.certificate.title}
-        description={t.certificate.about}
-        actions={<ToConfiguration setting="clients[]" client={name} what={t.certificate.title} />}
-      >
-        <KeyValueList
-          items={[
-            {
-              label: t.certificate.how,
-              value: (
-                <Stack gap="none">
-                  <Text>{t.enrolled[certificate.by].how}</Text>
-                  <Text muted>{t.enrolled[certificate.by].means}</Text>
-                </Stack>
-              ),
-            },
-            ...partsOf(certificate, t),
-          ]}
-        />
-      </Section>
+    <Split
+      asideFirst
+      aside={
+        <Section title={t.certificate.title} description={t.certificate.about}>
+          <KeyValueList
+            aside
+            items={[
+              {
+                label: t.certificate.how,
+                value: (
+                  <Stack gap="none">
+                    <Text>{t.enrolled[certificate.by].how}</Text>
+                    <Text muted>{t.enrolled[certificate.by].means}</Text>
+                  </Stack>
+                ),
+              },
+              ...partsOf(certificate, t),
+            ]}
+          />
+          <ToConfiguration setting="clients[]" client={name} what={t.certificate.title} />
+        </Section>
+      }
+    >
+      {isUnusual && special}
       <Section
         title={t.operations.title}
         description={t.operations.about}
@@ -59,65 +126,8 @@ export function Permissions({ client }: PermissionsProps) {
           <OperationsTable operations={operations} />
         )}
       </Section>
-      <Section title={t.special.title} description={t.special.about}>
-        <KeyValueList
-          items={[
-            {
-              label: t.special.console.title,
-              value: (
-                <Stack gap="tiny">
-                  {console === null ? (
-                    <Text>{t.special.console.none}</Text>
-                  ) : (
-                    <>
-                      <StatusBadge
-                        tone={console === "change" ? "info" : "neutral"}
-                        label={t.special.console[console].short}
-                      />
-                      <Text muted>{t.special.console[console].means}</Text>
-                    </>
-                  )}
-                  <ToConfiguration
-                    setting="clients[].console"
-                    client={name}
-                    what={t.special.console.title}
-                  />
-                </Stack>
-              ),
-            },
-            {
-              label: t.special.keys.title,
-              value: (
-                <Stack gap="tiny">
-                  {process_with_keys.length === 0 ? (
-                    <Text>{t.special.keys.none}</Text>
-                  ) : (
-                    <>
-                      <Inline>
-                        {process_with_keys.map((state) => (
-                          <StatusBadge key={state} kind="state" name={state} />
-                        ))}
-                      </Inline>
-                      <Text muted>
-                        {opensSomething(operations) ? t.special.keys.means : t.special.keys.idle}
-                      </Text>
-                      {process_with_keys.includes("Compromised") && (
-                        <Text muted>{t.special.keys.compromised}</Text>
-                      )}
-                    </>
-                  )}
-                  <ToConfiguration
-                    setting="clients[].process_with_keys"
-                    client={name}
-                    what={t.special.keys.title}
-                  />
-                </Stack>
-              ),
-            },
-          ]}
-        />
-      </Section>
-    </Stack>
+      {!isUnusual && special}
+    </Split>
   );
 }
 

@@ -1,10 +1,33 @@
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import react from "@vitejs/plugin-react";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 import { mock } from "./scripts/mock.ts";
 
+/** Vite gathers the licences of the scripts alone: these are those of the letters, which go in the page too. */
+const licencesOfTheLetters = (): Plugin => ({
+  name: "licences-of-the-letters",
+  apply: "build",
+  writeBundle({ dir = "dist" }) {
+    for (const name of ["jetbrains-mono", "sofia-sans"]) {
+      const folder = join(import.meta.dirname, "node_modules/@fontsource-variable", name);
+      const { version, license } = JSON.parse(
+        readFileSync(join(folder, "package.json"), "utf8"),
+      ) as { version: string; license: string };
+      const text = readFileSync(join(folder, "LICENSE"), "utf8").trim();
+      appendFileSync(
+        join(dir, "licenses.md"),
+        `\n## @fontsource-variable/${name} - ${version} (${license})\n\n${text}\n`,
+      );
+    }
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), mock()],
+  plugins: [react(), mock(), licencesOfTheLetters()],
   build: {
     // The first of each that has light-dark(), <dialog> and :focus-visible: nothing is rewritten for older ones.
     target: ["chrome125", "edge125", "firefox128", "safari18"],

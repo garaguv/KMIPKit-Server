@@ -47,6 +47,15 @@ test("a length of time under a second is said in milliseconds", () => {
   ]);
 });
 
+test("in a chart a length of time is short", () => {
+  expect([0.0005, 0.25, 10].map((it) => plain(en.brief(it)))).toEqual([
+    "0.5 ms",
+    "250 ms",
+    "10 sec",
+  ]);
+  expect(plain(es.brief(0.0025))).toBe("2,5 ms");
+});
+
 test("how far an instant is, before and after", () => {
   const now = Date.parse("2026-12-27T18:20:33Z");
   const ago = (seconds: number) => en.ago(new Date(now - seconds * 1000).toISOString(), now);
@@ -101,4 +110,17 @@ test("an instant says its zone, and a number is that of the language", () => {
   expect(en.dateTime("2026-12-27T18:20:33Z")).toMatch(/2026.*(GMT|UTC|[A-Z]{3,4})/);
   expect(es.dateTime("2026-12-27T18:20:33Z")).toMatch(/dic.*2026/);
   expect([en.number(1234567), es.number(1234567)]).toEqual(["1,234,567", "1.234.567"]);
+});
+
+test("the day of an instant says in whose time it is, and its time is alone", () => {
+  const instant = "2026-12-27T12:20:32.904417Z";
+  expect(en.day(instant)).toMatch(/^Sunday, December 27, 2026 \(.+\)$/);
+  expect(es.day(instant)).toMatch(/^domingo, 27 de diciembre de 2026 \(.+\)$/);
+  expect(plain(en.time(instant))).toMatch(/^\d{1,2}:\d0:32 [AP]M$/);
+});
+
+test("some words go one after another, as each language joins them", () => {
+  expect(en.list(["read", "use"])).toBe("read and use");
+  expect(es.list(["leer", "usar", "destruir"])).toBe("leer, usar y destruir");
+  expect(es.list(["leer", "importar"])).toBe("leer e importar");
 });

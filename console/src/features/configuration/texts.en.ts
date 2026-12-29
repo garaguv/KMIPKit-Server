@@ -1,6 +1,6 @@
 import { formats } from "#i18n";
 
-const { count } = formats.en;
+const { count, number } = formats.en;
 
 const settings = { one: "setting", other: "settings" };
 
@@ -18,11 +18,21 @@ export const en = {
     file: (value: string) => `The file says: ${value}`,
     label: "Not saved",
   },
+  changes: (things: number) =>
+    `${count(Math.max(things, 1), { one: "change", other: "changes" })} not saved`,
+  check: {
+    begin: "Check what the file says",
+    notChecked: "It was not checked",
+    notValid: "What the file says is not valid",
+    valid: (isPart: boolean): string =>
+      isPart ? "What was checked of the file is valid" : "What the file says is valid",
+  },
   confirm: {
     apply: "Write it in the file",
     dangers: "It can shut somebody out, or stop the server from starting",
     diff: "What changes in the file",
     fine: "The change is valid. This is what it does.",
+    how: { added: "is put in", changed: "is changed", removed: "is taken out" },
     nothing: "Nothing changes in the file: it says this already.",
     notApplied: "The server did not write the file.",
     stays: "The file there was stays beside it, with `.before` at the end of its name.",
@@ -49,12 +59,19 @@ export const en = {
     missing: "Not written, and the file is not valid without it.",
     none: "Not written.",
     other: (value: string) => `Its default is ${value}.`,
+    marked: "* The file is not valid without it.",
     required: "The file is not valid without it.",
     same: "It is the default.",
     unwritten: (what: string) => `Not written: ${what}`,
     without: (what: string) => `Without it: ${what}`,
   },
-  description: "Every setting of the server: what it does, its value, and what it would be.",
+  description: "Every setting of the server: what it does, its value and its default.",
+  difference: {
+    here: "Here",
+    newSecret: "another one, which is not shown",
+    open: "See the difference",
+    title: "What is changed here and not saved",
+  },
   discard: {
     confirm: "Discard",
     label: "Discard the changes",
@@ -62,8 +79,11 @@ export const en = {
     title: "Discard the changes?",
   },
   effect: {
-    read_again: "Takes effect when it is saved here, or when the file is read again.",
-    restart: "Takes effect at a restart.",
+    ofAll: {
+      read_again: "What is changed here needs no restart.",
+      restart: "What is changed here needs a restart.",
+    },
+    ofOne: { read_again: "It needs no restart.", restart: "It needs a restart." },
   },
   file: {
     changed: {
@@ -74,13 +94,13 @@ export const en = {
       does: "It makes a part of its configuration by itself and does not read it again, so nothing can be changed from here.",
       title: "This server is a lab, and has no file of its own",
     },
-    path: "File",
     readAt: "Read",
     refused: {
       another: "The file is another now than the one that was refused.",
       still: "The file is still the one that was refused.",
       title: "The file was refused when it was read again, and the server goes on with what it had",
     },
+    same: "The server runs with what its file says",
     waits: {
       caption: "What waits for a restart",
       does: "The file says one thing and the server runs with another until it starts again.",
@@ -94,15 +114,7 @@ export const en = {
         }),
     },
   },
-  head: {
-    changed: (things: number) => `${count(things, settings)} changed here, not saved.`,
-    differs: (things: number) => `${count(things, settings)} not at the default.`,
-    has: (things: number) => `It has ${count(things, { one: "block", other: "blocks" })}.`,
-    is: (value: string) => `Now: ${value}.`,
-    off: "Off.",
-    same: "All of it at its default.",
-    waits: (things: number) => `${count(things, settings)} waiting for a restart.`,
-  },
+  groups: "Groups of settings",
   leaveOut: (name: string) => `Take out ${name}`,
   limits: {
     atLeast: (least: string) => `At least ${least}.`,
@@ -123,6 +135,12 @@ export const en = {
       "It goes with all that it has inside, once the change is written. Until then it can be discarded.",
   },
   look: "To change something, the client needs `console: change` and the server `console.allow_changes: true`.",
+  marks: {
+    changed: (things: number) => `${number(things)} changed`,
+    has: (things: number) => count(things, { one: "entry", other: "entries" }),
+    set: (things: number) => `${number(things)} not default`,
+    waits: (things: number) => count(things, { one: "waits", other: "wait" }),
+  },
   moved: {
     kept: "The file changed while this was being written. What was changed here is kept, on what the file says now: look at it before it is checked again.",
     lost: "The file changed in the same places, and there it has what the file says now:",
@@ -141,8 +159,10 @@ export const en = {
     does: "It may have been taken out of the file, or be of another plugin.",
     title: (place: string) => `There is no ${place} in this configuration`,
   },
+  off: "Off",
   ofAnother:
     "This was set for something else, such as another plugin, and it is not shown: take it out to write what goes here.",
+  on: "On",
   page: (page: string) => `Explained in ${page}`,
   readAgain: {
     confirm: "Read it again",
@@ -157,15 +177,17 @@ export const en = {
       found === shown
         ? count(found, { one: "setting has it", other: "settings have it" })
         : `${count(found, { one: "setting has it", other: "settings have it" })}: these are the first ${shown}`,
-    hint: "Its name, its place in the file, or a word of what it does.",
+    captionSet: (found: number) => `${count(found, settings)} not at the default`,
     label: "Find a setting",
     none: {
       description: "Every word has to be in the setting. Fewer words find more.",
       title: "No setting has that",
     },
     of: "Of",
+    onlySet: "Only what is not the default",
+    otherwise: "Its default",
     setting: "Setting",
-    what: "What it is",
+    value: "Its value",
   },
   secret: "a secret, which is not shown",
   settings: "the description of the settings",

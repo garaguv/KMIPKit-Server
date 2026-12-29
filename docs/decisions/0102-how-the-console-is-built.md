@@ -19,7 +19,9 @@ at once, with the keyboard too.
    React Router and TanStack Query. The built page is only files, and the server gives them:
    there is no other program to run.
 2. **Four packages go in the page, and no other**: `react`, `react-dom`, `react-router` and
-   `@tanstack/react-query`. A package more is a decision. These were looked at and left out:
+   `@tanstack/react-query`. Two more have no code: `@fontsource-variable/sofia-sans` and
+   `@fontsource-variable/jetbrains-mono`, the letters, which the server itself gives. A page in English
+   or in Spanish asks for some 80 kB of them, once. A package more is a decision. These were looked at and left out:
 
    | What | Why not |
    |---|---|

@@ -1,28 +1,31 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { useObjects } from "#api";
+import { useObjects, useTenants } from "#api";
 import { useNamed } from "#i18n";
 import {
   Checkbox,
-  CopyButton,
   DataView,
   Filters,
-  Identifier,
-  Inline,
   ListFoot,
-  Moment,
   NumberInput,
+  ObjectTable,
   PageHeader,
   RefreshButton,
   SearchInput,
   Select,
-  StatusBadge,
-  Table,
   TextInput,
 } from "#ui";
 
-import { applied, filtersIn, type ObjectFilters, states, types, withFilters } from "./filters";
+import {
+  applied,
+  filtersIn,
+  inSight,
+  type ObjectFilters,
+  states,
+  types,
+  withFilters,
+} from "./filters";
 import { useTexts } from "./texts";
 
 /** Every object of the server, whoever owns it. What is looked for is in the address. */
@@ -31,6 +34,7 @@ export function ObjectsScreen() {
   const [address, setAddress] = useSearchParams();
   const asked = filtersIn(address);
   const objects = useObjects(asked);
+  const tenants = useTenants();
   const isFiltered = applied(asked).length > 0;
   return (
     <>
@@ -56,52 +60,10 @@ export function ObjectsScreen() {
       >
         {({ items, pages }) => (
           <>
-            <Table
+            <ObjectTable
               caption={t.title}
-              captionHidden
-              rows={items}
-              rowKey={({ id }) => id}
-              rowTo={({ id }) => `/objects/${encodeURIComponent(id)}`}
-              rowActions={({ id }) => <CopyButton label={t.copy(id)} text={id} />}
-              columns={[
-                {
-                  key: "name",
-                  label: t.name,
-                  cell: ({ id, names }) =>
-                    names.length === 0 ? <Identifier>{id}</Identifier> : names.join(", "),
-                },
-                { key: "type", label: t.type, cell: ({ object_type }) => object_type },
-                {
-                  key: "state",
-                  label: t.state,
-                  cell: ({ state, key_gone }) => (
-                    <Inline gap="tiny">
-                      <StatusBadge kind="state" name={state} />
-                      {key_gone && <StatusBadge tone="warning" label={t.keyGone.short} />}
-                    </Inline>
-                  ),
-                },
-                { key: "owner", label: t.owner, cell: ({ owner }) => owner },
-                {
-                  key: "algorithm",
-                  label: t.algorithm,
-                  hideNarrow: true,
-                  cell: ({ algorithm }) => algorithm,
-                },
-                {
-                  key: "length",
-                  label: t.bits,
-                  align: "end",
-                  hideNarrow: true,
-                  cell: ({ length }) => length,
-                },
-                {
-                  key: "made",
-                  label: t.made,
-                  hideNarrow: true,
-                  cell: ({ initial_date }) => initial_date && <Moment at={initial_date} />,
-                },
-              ]}
+              ofTenants={tenants.all.length > 0}
+              objects={items.map((known) => ({ id: known.id, tenant: known.tenant, known }))}
             />
             <ListFoot {...objects.foot} found={pages[0]?.found} />
           </>
@@ -120,6 +82,7 @@ interface ObjectsFiltersProps {
 function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
   const t = useTexts();
   const named = useNamed();
+  const tenants = useTenants();
   const [written, setWritten] = useState(asked);
   // Another address, as when one goes back, is another question: the controls say what it asks.
   const now = JSON.stringify(asked);
@@ -144,12 +107,55 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
             : name === "state"
               ? named("state", asked[name] ?? "", "")
               : String(value),
+        onRemove: () => {
+          onAsk({ ...asked, [name]: undefined });
+        },
       }))}
       onClear={() => {
         onAsk({});
       }}
       onSubmit={() => {
         onAsk(written);
+      }}
+      more={{
+        inUse: applied(asked).filter(({ name }) => !inSight.includes(name)).length,
+        controls: (
+          <>
+            <TextInput
+              label={t.filters.algorithm}
+              hint={t.like("AES")}
+              code
+              value={written.algorithm ?? ""}
+              onChange={(algorithm) => {
+                write({ algorithm });
+              }}
+            />
+            <NumberInput
+              label={t.filters.length}
+              minimum={0}
+              value={written.length}
+              onChange={(length) => {
+                write({ length });
+              }}
+            />
+            <TextInput
+              label={t.filters.usage}
+              hint={t.like("Encrypt|Decrypt")}
+              code
+              value={written.usage ?? ""}
+              onChange={(usage) => {
+                write({ usage });
+              }}
+            />
+            <Checkbox
+              label={t.filters.key_gone}
+              checked={written.key_gone ?? false}
+              onChange={(gone) => {
+                write({ key_gone: gone ? true : undefined });
+              }}
+            />
+          </>
+        ),
       }}
     >
       <SearchInput
@@ -184,39 +190,17 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
           write({ owner });
         }}
       />
-      <TextInput
-        label={t.filters.algorithm}
-        hint={t.like("AES")}
-        code
-        value={written.algorithm ?? ""}
-        onChange={(algorithm) => {
-          write({ algorithm });
-        }}
-      />
-      <NumberInput
-        label={t.filters.length}
-        minimum={0}
-        value={written.length}
-        onChange={(length) => {
-          write({ length });
-        }}
-      />
-      <TextInput
-        label={t.filters.usage}
-        hint={t.like("Encrypt|Decrypt")}
-        code
-        value={written.usage ?? ""}
-        onChange={(usage) => {
-          write({ usage });
-        }}
-      />
-      <Checkbox
-        label={t.filters.key_gone}
-        checked={written.key_gone ?? false}
-        onChange={(gone) => {
-          write({ key_gone: gone ? true : undefined });
-        }}
-      />
+      {/* In a server with one there is nothing to choose, but what the address asks for is always said. */}
+      {(tenants.all.length > 0 || asked.tenant !== undefined) && (
+        <TextInput
+          label={t.filters.tenant}
+          known={tenants.all.map((value) => ({ value }))}
+          value={written.tenant ?? ""}
+          onChange={(tenant) => {
+            write({ tenant });
+          }}
+        />
+      )}
     </Filters>
   );
 }

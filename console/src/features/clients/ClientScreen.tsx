@@ -1,10 +1,21 @@
 import { useParams } from "react-router";
 
-import { useClient, useSession } from "#api";
-import { Breadcrumbs, DataView, Inline, Link, PageHeader, RefreshButton, Tabs } from "#ui";
+import { useClient, useSession, useTenants } from "#api";
+import {
+  Breadcrumbs,
+  DataView,
+  Inline,
+  Link,
+  PageHeader,
+  RefreshButton,
+  Stack,
+  Tabs,
+  TenantName,
+} from "#ui";
 
 import { Connections } from "./Connections";
 import { Permissions } from "./Permissions";
+import { Connected, hasSpecial, Special } from "./Special";
 import { useTexts } from "./texts";
 import { usePart } from "./usePart";
 import { Users } from "./Users";
@@ -15,6 +26,8 @@ export function ClientScreen() {
   const { name = "" } = useParams();
   const client = useClient(name);
   const { client: here } = useSession();
+  const tenants = useTenants();
+  const tenant = client.data && tenants.of(client.data.tenant);
   const [part, choose] = usePart(["permissions", "users", "connections"]);
   const inAddress = encodeURIComponent(name);
   return (
@@ -23,6 +36,7 @@ export function ClientScreen() {
       <PageHeader
         title={name}
         description={name === here.name ? t.client.yours : t.client.description}
+        facts={tenant && <TenantName>{tenant}</TenantName>}
         actions={
           <Inline gap="medium">
             <Link to={`/objects?owner=${inAddress}`}>{t.client.objects}</Link>
@@ -33,24 +47,30 @@ export function ClientScreen() {
       />
       <DataView answer={client} what={t.client.what} empty="never">
         {(it) => (
-          <Tabs
-            label={t.client.parts}
-            value={part}
-            onChange={choose}
-            tabs={[
-              {
-                value: "permissions",
-                label: t.client.permissions,
-                content: <Permissions client={it} />,
-              },
-              { value: "users", label: t.users.title, content: <Users client={it} /> },
-              {
-                value: "connections",
-                label: t.connections.tab,
-                content: <Connections client={it} />,
-              },
-            ]}
-          />
+          <Stack>
+            <Inline gap="large">
+              <Connected connections={it.open.length} />
+              {hasSpecial(it) && <Special client={it} />}
+            </Inline>
+            <Tabs
+              label={t.client.parts}
+              value={part}
+              onChange={choose}
+              tabs={[
+                {
+                  value: "permissions",
+                  label: t.client.permissions,
+                  content: <Permissions client={it} />,
+                },
+                { value: "users", label: t.users.title, content: <Users client={it} /> },
+                {
+                  value: "connections",
+                  label: t.connections.tab,
+                  content: <Connections client={it} />,
+                },
+              ]}
+            />
+          </Stack>
         )}
       </DataView>
     </>

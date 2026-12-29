@@ -15,6 +15,8 @@ test("it comes into view with the focus, once", async () => {
   const { container, rerender } = render(page("one"));
   const arrived = screen.getByRole("group", { name: "The key is made" });
   expect(arrived).toHaveFocus();
+  // It shows it with a line at its side, and not as what is pressed.
+  expect(arrived).toHaveClass(/arrived/);
   expect(seen.mock.contexts).toEqual([arrived]);
   await expectAccessible(container);
 

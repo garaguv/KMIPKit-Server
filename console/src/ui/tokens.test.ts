@@ -27,12 +27,17 @@ const states = ["success", "warning", "danger", "info"];
 const pairs: [text: string, surface: string, least: number][] = [
   ...surfaces.flatMap((surface): [string, string, number][] => [
     ["text", surface, 4.5],
+    ["text-soft", surface, 4.5],
     ["text-muted", surface, 4.5],
     ["accent", surface, 4.5],
     ["accent-strong", surface, 4.5],
-    // What is not text: the line of a control, and the focus.
+    // What is not text: the line of a control, the focus, and the metals of a key.
     ["line-control", surface, 3],
     ["focus", surface, 3],
+    ["brass", surface, 3],
+    ["brass-edge", surface, 3],
+    ["steel", surface, 3],
+    ["steel-edge", surface, 3],
   ]),
   ...states.flatMap((state): [string, string, number][] => [
     [state, `${state}-soft`, 4.5],
@@ -40,8 +45,8 @@ const pairs: [text: string, surface: string, least: number][] = [
     ["text", `${state}-soft`, 4.5],
     ["text-muted", `${state}-soft`, 4.5],
   ]),
-  ["on-accent", "accent", 4.5],
-  ["on-accent", "accent-strong", 4.5],
+  ["on-ink", "ink", 4.5],
+  ["on-ink", "ink-strong", 4.5],
   ["on-danger", "danger", 4.5],
   ["on-danger", "danger-strong", 4.5],
   ["accent-strong", "accent-soft", 4.5],

@@ -33,7 +33,7 @@ export function StatusBadge({ kind, name, label, tone }: StatusBadgeProps) {
   return (
     <span className={classes(styles.badge, styles[shown])}>
       <Icon name={stateIcons[shown]} />
-      {kind === undefined ? label : named(kind, name, name)}
+      <span className={styles.word}>{kind === undefined ? label : named(kind, name, name)}</span>
     </span>
   );
 }

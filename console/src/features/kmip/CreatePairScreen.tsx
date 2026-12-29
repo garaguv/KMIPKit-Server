@@ -1,13 +1,16 @@
 import { useState } from "react";
 
-import { kmipText } from "#lib/kmip";
-import { Checkbox, Form, RadioGroup, Stack } from "#ui";
+import { type KmipValues, kmipText } from "#lib/kmip";
+import type { KmipAnswer } from "#api";
+import { Checkbox, Form, Grid, RadioGroup, Section, Stack } from "#ui";
 
-import { Answer } from "./Answer";
-import { Described, type Description, type Kmip, KmipPage, Owner, Tag } from "./KmipPage";
+import { Fate } from "./Fate";
+import { Described, type Description, type Kmip, KmipPage, Tag } from "./KmipPage";
+import { Made } from "./Made";
 import {
   type Algorithm,
   activationOf,
+  differs,
   lengthFor,
   parametersOf,
   type Purpose,
@@ -27,6 +30,7 @@ import {
 } from "./NewObjectFields";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
+import { textOf, WillBe } from "./WillBe";
 
 /** Makes a private key and its public one. */
 export function CreatePairScreen() {
@@ -80,9 +84,28 @@ const withAlgorithm = (algorithm: Algorithm | undefined) => ({
   purpose: purposesOf(algorithm?.name ?? "")[0] ?? "sign",
 });
 
+/** What both keys have. */
+const commonOf = (pair: NewPair): KmipValues => ({
+  CryptographicAlgorithm: said(pair.algorithm),
+  CryptographicLength: saysItsLength(pair.algorithm) ? undefined : pair.length,
+  CryptographicParameters: pair.written
+    ? parametersOf(pair.algorithm, pair.length, pair.purpose)
+    : undefined,
+  ActivationDate: activationOf(pair.when),
+});
+const privateOf = (pair: NewPair): KmipValues => ({
+  Name: said(pair.privateName),
+  CryptographicUsageMask: purposes[pair.purpose].private,
+  Extractable: pair.leaves ? undefined : false,
+});
+const publicOf = (pair: NewPair): KmipValues => ({
+  Name: said(pair.publicName),
+  CryptographicUsageMask: purposes[pair.purpose].public,
+});
+
 function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
   const t = useTexts();
-  const { ask, answer } = useOperation();
+  const { ask, outcome } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewPair>(() => ({
     privateName: "",
@@ -93,115 +116,159 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
     when: { kind: "later" },
   }));
   const [pair, setPair] = useState(start);
-  const [waits, setWaits] = useState(false);
+  const [made, setMade] = useState<{
+    answer: KmipAnswer;
+    privateKey: KmipValues;
+    publicKey: KmipValues;
+  }>();
+  const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewPair>) => {
     setPair({ ...pair, ...part });
   };
   const chosen = algorithms.find(({ name }) => name === pair.algorithm);
   const parameters = parametersOf(pair.algorithm, pair.length, pair.purpose);
-  const uses = purposes[pair.purpose];
 
+  if (made !== undefined)
+    return (
+      <Made
+        {...{ kmip, description }}
+        answer={made.answer}
+        title={t.pair.done}
+        objects={[
+          {
+            id: kmipText(made.answer.values.PrivateKeyUniqueIdentifier),
+            type: "PrivateKey",
+            what: t.pair.privateKey,
+            attributes: made.privateKey,
+          },
+          {
+            id: kmipText(made.answer.values.PublicKeyUniqueIdentifier),
+            type: "PublicKey",
+            what: t.pair.publicKey,
+            attributes: made.publicKey,
+          },
+        ]}
+        againLabel={t.pair.again}
+        onAgain={() => {
+          setMade(undefined);
+          setIsAgain(true);
+        }}
+      />
+    );
+
+  const common = commonOf(pair);
   return (
-    <Stack>
+    <WillBe
+      {...{ kmip, isAgain }}
+      of="pair"
+      title={t.will.made}
+      what={t.will.pair(
+        textOf(common.CryptographicAlgorithm),
+        textOf(common.CryptographicLength),
+        pair.purpose,
+      )}
+      when={pair.when}
+      secret={privateOf(pair)}
+    >
       <Form
         submitLabel={t.pair.submit}
-        changed={pair !== start}
+        changed={differs(pair, start)}
         onSubmit={async () => {
-          await ask("CreateKeyPair", {
-            CommonAttributes: {
-              CryptographicAlgorithm: said(pair.algorithm),
-              CryptographicLength: saysItsLength(pair.algorithm) ? undefined : pair.length,
-              CryptographicParameters: pair.written ? parameters : undefined,
-              ActivationDate: activationOf(pair.when),
-            },
-            PrivateKeyAttributes: {
-              Name: said(pair.privateName),
-              CryptographicUsageMask: uses.private,
-              Extractable: pair.leaves ? undefined : false,
-            },
-            PublicKeyAttributes: {
-              Name: said(pair.publicName),
-              CryptographicUsageMask: uses.public,
-            },
+          const [both, privateKey, publicKey] = [commonOf(pair), privateOf(pair), publicOf(pair)];
+          const answer = await ask("CreateKeyPair", {
+            CommonAttributes: both,
+            PrivateKeyAttributes: privateKey,
+            PublicKeyAttributes: publicKey,
           });
-          setWaits(pair.when.kind === "later");
+          if (answer === undefined) return;
+          setMade({
+            answer,
+            privateKey: { ...both, ...privateKey },
+            publicKey: { ...both, ...publicKey },
+          });
           setPair(start);
         }}
       >
-        <Owner kmip={kmip} />
-        <NameInput
-          label={t.pair.privateName}
-          value={pair.privateName}
-          onChange={(privateName) => {
-            change({ privateName });
-          }}
-        />
-        <NameInput
-          label={t.pair.publicName}
-          value={pair.publicName}
-          onChange={(publicName) => {
-            change({ publicName });
-          }}
-        />
-        <AlgorithmSelect
-          names={algorithms.map(({ name }) => name)}
-          optional={optional}
-          value={pair.algorithm}
-          onChange={(name) => {
-            change(withAlgorithm(algorithms.find((it) => it.name === name)));
-          }}
-        />
-        {chosen !== undefined && !saysItsLength(chosen.name) && (
-          <LengthInput
-            key={chosen.name}
-            lengths={chosen.lengths}
-            value={pair.length}
-            onChange={(length) => {
-              change({ length });
-            }}
-          />
-        )}
-        <RadioGroup
-          label={t.pair.purpose}
-          actions={<Tag name="CryptographicUsageMask" />}
-          options={purposesOf(pair.algorithm).map((it) => ({ value: it, ...t.pair.purposes[it] }))}
-          value={pair.purpose}
-          onChange={(purpose) => {
-            change({ purpose });
-          }}
-        />
-        {parameters !== undefined && (
-          <Checkbox
-            label={t.pair.written}
-            hint={t.pair.writes(kmipText(parameters))}
-            actions={<Tag name="CryptographicParameters" />}
-            checked={pair.written}
-            onChange={(written) => {
-              change({ written });
-            }}
-          />
-        )}
-        <LeavesCheckbox
-          value={pair.leaves}
-          onChange={(leaves) => {
-            change({ leaves });
-          }}
-        />
-        <WhenInput
-          value={pair.when}
-          onChange={(when) => {
-            change({ when });
-          }}
-        />
+        <Stack gap="vast">
+          <Section title={t.groups.what}>
+            <Grid>
+              <NameInput
+                label={t.pair.privateName}
+                value={pair.privateName}
+                onChange={(privateName) => {
+                  change({ privateName });
+                }}
+              />
+              <NameInput
+                label={t.pair.publicName}
+                value={pair.publicName}
+                onChange={(publicName) => {
+                  change({ publicName });
+                }}
+              />
+              <AlgorithmSelect
+                names={algorithms.map(({ name }) => name)}
+                optional={optional}
+                value={pair.algorithm}
+                onChange={(name) => {
+                  change(withAlgorithm(algorithms.find((it) => it.name === name)));
+                }}
+              />
+              {chosen !== undefined && !saysItsLength(chosen.name) && (
+                <LengthInput
+                  key={chosen.name}
+                  lengths={chosen.lengths}
+                  value={pair.length}
+                  onChange={(length) => {
+                    change({ length });
+                  }}
+                />
+              )}
+            </Grid>
+          </Section>
+          <Section title={t.groups.uses}>
+            <RadioGroup
+              label={t.pair.purpose}
+              actions={<Tag name="CryptographicUsageMask" />}
+              options={purposesOf(pair.algorithm).map((it) => ({
+                value: it,
+                ...t.pair.purposes[it],
+              }))}
+              value={pair.purpose}
+              onChange={(purpose) => {
+                change({ purpose });
+              }}
+            />
+            {parameters !== undefined && (
+              <Checkbox
+                label={t.pair.written}
+                hint={t.pair.writes(kmipText(parameters))}
+                actions={<Tag name="CryptographicParameters" />}
+                checked={pair.written}
+                onChange={(written) => {
+                  change({ written });
+                }}
+              />
+            )}
+          </Section>
+          <Section title={t.groups.when}>
+            <WhenInput
+              value={pair.when}
+              onChange={(when) => {
+                change({ when });
+              }}
+            />
+            <LeavesCheckbox
+              of="pair"
+              value={pair.leaves}
+              onChange={(leaves) => {
+                change({ leaves });
+              }}
+            />
+          </Section>
+        </Stack>
       </Form>
-      {answer !== undefined && (
-        <Answer
-          {...{ description, answer, waits }}
-          operation="CreateKeyPair"
-          title={t.pair.done}
-          words={t.pair.answer}
-        />
-      )}
-    </Stack>
+      <Fate operation="CreateKeyPair" client={kmip.client} outcome={outcome} />
+    </WillBe>
   );
 }

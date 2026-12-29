@@ -4,6 +4,7 @@ import { classes } from "../classes";
 import hidden from "../VisuallyHidden.module.css";
 import type { FieldOptions } from "./Field";
 import styles from "./Field.module.css";
+import { useRefused } from "./refused";
 import { useUnder } from "./under";
 
 export interface FieldGroupProps extends Omit<FieldOptions, "unfinished"> {
@@ -30,7 +31,8 @@ export function FieldGroup({
   children,
 }: FieldGroupProps) {
   const id = useId();
-  const { invalid, describedBy, under } = useUnder({ hint, error, path, onlyHere });
+  const { why, onInvalidCapture } = useRefused("group");
+  const { invalid, describedBy, under } = useUnder({ hint, error: error ?? why, path, onlyHere });
   return (
     <div
       ref={ref}
@@ -42,6 +44,7 @@ export function FieldGroup({
       // The summary of what is wrong takes the focus here, and so does what changes what it shows.
       tabIndex={path === undefined && ref === undefined ? undefined : -1}
       className={classes(styles.field, styles.group)}
+      onInvalidCapture={onInvalidCapture}
     >
       <div className={styles.head}>
         <span

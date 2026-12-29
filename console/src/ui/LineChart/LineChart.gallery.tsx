@@ -1,4 +1,5 @@
 import type { GalleryEntry } from "../gallery";
+import { Grid } from "../Grid/Grid";
 import { LineChart } from "./LineChart";
 
 const points = [12, 14, 13, 18, 25, 22, 19, 21, 20, 34, 31, 28].map((value, at) => ({
@@ -14,6 +15,24 @@ export const gallery: GalleryEntry = {
     {
       title: "A number that is asked for every 15 seconds",
       show: () => <LineChart label="Requests in 15 seconds" points={points} />,
+    },
+    {
+      title: "The one that leads its screen",
+      show: () => <LineChart size="large" label="Requests in a minute" points={points} />,
+    },
+    {
+      title: "Beside others, quiet; and one that says what is known before its line comes",
+      show: () => (
+        <Grid>
+          <LineChart size="small" label="Calls in the plugin" points={points} />
+          <LineChart
+            size="small"
+            label="Connections let in, in a minute"
+            points={[]}
+            waiting="1,834 since it started"
+          />
+        </Grid>
+      ),
     },
     {
       title: "The first one came, and there is no line yet",

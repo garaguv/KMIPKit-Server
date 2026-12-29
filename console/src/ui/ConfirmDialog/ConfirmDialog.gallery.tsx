@@ -32,6 +32,34 @@ function Plain() {
   );
 }
 
+function Lasting() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        label="Adopt these keys"
+        tone="accent"
+        onPress={() => {
+          setOpen(true);
+        }}
+      />
+      <ConfirmDialog
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        title="Adopt these keys for app?"
+        tone="accent"
+        name="app"
+        confirmLabel="Adopt these keys"
+        onConfirm={wait}
+      >
+        <Text>They will be objects of app. Nothing here undoes it.</Text>
+      </ConfirmDialog>
+    </>
+  );
+}
+
 function Dangerous({ failure }: { failure?: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -66,9 +94,10 @@ function Dangerous({ failure }: { failure?: string }) {
 export const gallery: GalleryEntry = {
   component: "ConfirmDialog",
   about:
-    "The one way of asking before something is done. With the tone `danger`, for what destroys or opens something, the name of the thing has to be typed.",
+    "The one way of asking before something is done. With the tone `danger`, for what destroys or opens something, the name of the thing has to be typed. What destroys nothing, and nobody can undo, may ask for a name without being red.",
   samples: [
     { title: "Something that can be undone", show: () => <Plain /> },
+    { title: "Something that lasts, and destroys nothing", show: () => <Lasting /> },
     { title: "Something that destroys", show: () => <Dangerous /> },
     { title: "The server refuses it", show: () => <Dangerous failure="The key is Active." /> },
   ],

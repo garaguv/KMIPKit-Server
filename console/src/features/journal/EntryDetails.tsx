@@ -1,6 +1,7 @@
-import type { Schemas } from "#api";
+import { type Schemas, useTenants } from "#api";
+import { objectPath } from "#lib/tenant";
 import { useFormats } from "#i18n";
-import { Code, Identifier, KeyValueList, Link, Moment, Prose, Stack, Text } from "#ui";
+import { Code, Identifier, KeyValueList, Link, Moment, ObjectName, Prose, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -12,7 +13,10 @@ export function EntryDetails({ entry }: { entry: Schemas["JournalEntry"] }) {
   const t = useTexts();
   const { number } = useFormats();
   const { object, kind, last_error: why } = entry;
-  const id = encodeURIComponent(object);
+  const tenant = useTenants().of(entry.tenant);
+  const trail = `/audit?object=${encodeURIComponent(object)}${
+    tenant === undefined ? "" : `&tenant=${encodeURIComponent(tenant)}`
+  }` as const;
   return (
     <KeyValueList
       items={[
@@ -29,16 +33,17 @@ export function EntryDetails({ entry }: { entry: Schemas["JournalEntry"] }) {
           label: t.entry.object,
           value: (
             <Stack gap="tiny">
-              <Identifier to={makesTheObject.includes(kind) ? undefined : `/objects/${id}`}>
-                {object}
-              </Identifier>
-              <Link to={`/audit?object=${id}`}>{t.entry.trail}</Link>
+              <ObjectName
+                id={object}
+                to={makesTheObject.includes(kind) ? undefined : objectPath(object, entry.tenant)}
+              />
+              <Link to={trail}>{t.entry.trail}</Link>
             </Stack>
           ),
         },
         { label: t.entry.label, value: <Identifier>{entry.label}</Identifier> },
         { label: t.entry.number, value: number(entry.id) },
-        { label: t.entry.tenant, value: <Code>{entry.tenant}</Code> },
+        ...(tenant === undefined ? [] : [{ label: t.entry.tenant, value: <Code>{tenant}</Code> }]),
       ]}
     />
   );

@@ -168,8 +168,14 @@ export function mockServer(contract = readContract()) {
   }
 
   /** An example with what is not always the same. */
-  function ofNow(id: string, example: unknown, asked: unknown): unknown {
+  function ofNow(id: string, example: unknown, asked: unknown, query: URLSearchParams): unknown {
     switch (id) {
+      // The same identifier may be of an object in each tenant.
+      case "getObject":
+        return {
+          ...(example as Schemas["ObjectDetail"]),
+          tenant: query.get("tenant") ?? "default",
+        };
       case "changeConfiguration":
         return {
           ...(example as Schemas["ConfigurationChanged"]),
@@ -187,7 +193,8 @@ export function mockServer(contract = readContract()) {
     }
   }
 
-  return (method: string, path: string, body?: unknown, screen?: string): Answer => {
+  return (method: string, target: string, body?: unknown, screen?: string): Answer => {
+    const [path = "", query] = target.split("?");
     if (path === "/api/v1/session") return session(method, body);
     if (user === undefined) return problem("not_signed_in");
     const call = calls.find((it) => it.method === method && it.fits.test(path));
@@ -223,7 +230,7 @@ export function mockServer(contract = readContract()) {
         return problem("bad_request", mine(`The mock has no answer of KMIP to ${name}.`));
       file = own;
     }
-    const answer = ofNow(call.id, read(file), body);
+    const answer = ofNow(call.id, read(file), body, new URLSearchParams(query));
     const nothing = () => ({
       ...(least(contract, call.schema ?? {}, answer) as object),
       ...(call.id === "validateConfiguration" && { valid: true }),
@@ -251,12 +258,7 @@ async function answer(
   const refusal = refuse({ method, target, headers, text });
   const said: Answer =
     refusal === undefined
-      ? server(
-          method,
-          target.split("?")[0] ?? "",
-          text === "" ? undefined : JSON.parse(text),
-          headers.referer,
-        )
+      ? server(method, target, text === "" ? undefined : JSON.parse(text), headers.referer)
       : problem(refusal.code, mine(refusal.detail));
   if (said.after !== undefined) await setTimeout(said.after * 1000);
   response.statusCode = said.status;

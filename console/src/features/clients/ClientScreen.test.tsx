@@ -40,8 +40,12 @@ test("what a client is and may do, with one question", async () => {
   expect(row(/^Take out/)).toHaveTextContent(/Get$/);
   expect(row(/^Destroy/)).toHaveTextContent(/Destroy$/);
   expect(row(/^Let in/)).toHaveTextContent(/CreateUserCreateGroupCreateCredential$/);
-  // What it may not do is said too.
-  expect(row(/^Use a key/)).toHaveTextContent(/None$/);
+  // What it may not do is said too, in one line.
+  expect(screen.queryByRole("row", { name: /^Use a key/ })).toBeNull();
+  expect(
+    screen.getByText("Nothing of this: make, change, use a key, rules for all."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Connected to this node: 2")).toBeInTheDocument();
   expect(screen.queryByRole("row", { name: /^Others/ })).toBeNull();
 
   expect(screen.getByText("It has not the console.")).toBeInTheDocument();
@@ -70,7 +74,18 @@ test("the client one is signed in with is marked, and its special permissions ar
   });
   render(<ClientScreen />, { ...permissions, as: { client: { name: "reports" } } });
   expect(screen.getByText("It is the client you are signed in with.")).toBeInTheDocument();
-  expect(await screen.findByText("Console: change")).toBeInTheDocument();
+  // Over the parts, whichever is seen, and first among the permissions.
+  expect(await screen.findAllByText("Console: change")).toHaveLength(2);
+  expect(screen.getByText("Uses keys that are not active")).toBeInTheDocument();
+  expect(
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((it) => it.textContent)
+      .slice(0, 3),
+  ).toEqual(["Certificate", "Special permissions", "What it may ask for"]);
+  // What it has not says what it would let it do.
+  await userEvent.click(screen.getByText(/^Nothing of this: /));
+  expect(await screen.findByText(/^Ends the key of an object, for ever/)).toBeInTheDocument();
   expect(screen.getByText("Deactivated")).toBeInTheDocument();
   expect(screen.getByText("Compromised")).toBeInTheDocument();
   expect(screen.getByText(/^It may still decrypt/)).toBeInTheDocument();
@@ -237,6 +252,6 @@ test("in Spanish", async () => {
   language.choose("es");
   serve({ [one]: { json: example("getClient") } });
   render(<ClientScreen />, permissions);
-  expect(await screen.findByRole("row", { name: /^Usar una clave/ })).toHaveTextContent(/No hay$/);
+  expect(await screen.findByText(/^Nada de esto: crear, .*usar una clave/)).toBeInTheDocument();
   expect(screen.getByText("No tiene la consola.")).toBeInTheDocument();
 });

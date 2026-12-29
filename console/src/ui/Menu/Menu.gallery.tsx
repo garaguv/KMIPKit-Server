@@ -6,6 +6,7 @@ const items: MenuItem[] = [
   { label: "Activate", icon: "check", onPress: () => undefined },
   { label: "Change its attributes", onPress: () => undefined },
   { label: "Destroy", tone: "danger", icon: "danger", onPress: () => undefined },
+  { label: "Take the key out", icon: "download", why: "This key never leaves the server." },
 ];
 
 export const gallery: GalleryEntry = {

@@ -8,7 +8,7 @@ export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "in
 export type StateTone = Exclude<Tone, "accent">;
 
 /** The space between things. */
-export type Gap = "none" | "tiny" | "small" | "medium" | "large" | "huge";
+export type Gap = "none" | "tiny" | "small" | "medium" | "large" | "huge" | "vast";
 
 /** How deep a heading is. The 1 is that of the page, and PageHeader has it. */
 export type HeadingLevel = 1 | 2 | 3 | 4;

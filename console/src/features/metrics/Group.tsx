@@ -2,17 +2,22 @@ import { useState } from "react";
 
 import type { Schemas } from "#api";
 import { useFormats, useNamed } from "#i18n";
-import { BarList, Card, Grid, LineChart, Section, Select, Stack, Text } from "#ui";
-
+import { lineOf, nowOf, type Seen } from "#lib/metrics";
 import {
-  type Histogram,
-  lineOf,
-  type Metrics,
-  nowOf,
-  type Plain,
-  type Seen,
-  tookOf,
-} from "./history";
+  BarList,
+  Card,
+  Disclosure,
+  Grid,
+  LineChart,
+  Section,
+  Select,
+  Stack,
+  StatList,
+  Table,
+  Text,
+} from "#ui";
+
+import { type Histogram, type Metrics, type Plain, tookOf, within } from "./history";
 import { useTexts } from "./texts";
 
 /** They have no line: their value is said beside another number, or in words by an alarm; the versions are always 1. */
@@ -47,9 +52,7 @@ export interface GroupProps {
 /** The metrics of one thing: a line for each number, and bars for what has labels and for how long things took. */
 export function Group({ title, metrics, now, history }: GroupProps) {
   const lines = metrics.filter((it) => it.type !== "histogram").filter(isDrawn);
-  const byLabel = lines.filter(({ samples }) =>
-    samples.some(({ labels }) => Object.keys(labels).length > 0),
-  );
+  const byLabel = lines.filter(hasLabels);
   const histograms = metrics.filter((it) => it.type === "histogram");
   if (metrics.length === 0) return null;
   return (
@@ -75,9 +78,16 @@ export function Group({ title, metrics, now, history }: GroupProps) {
   );
 }
 
+export const hasLabels = ({ samples }: Plain) =>
+  samples.some(({ labels }) => Object.keys(labels).length > 0);
+
 const isDrawn = ({ name }: Plain) => !elsewhere.has(name);
 
-function Line({ metric, now, history }: { metric: Plain } & Pick<GroupProps, "now" | "history">) {
+export function Line({
+  metric,
+  now,
+  history,
+}: { metric: Plain } & Pick<GroupProps, "now" | "history">) {
   const t = useTexts();
   const named = useNamed();
   const { number, duration } = useFormats();
@@ -92,9 +102,11 @@ function Line({ metric, now, history }: { metric: Plain } & Pick<GroupProps, "no
   const label = type === "counter" ? t.perMinute(title) : title;
   return (
     <LineChart
+      size="small"
       label={limit === undefined ? label : t.atMost(label, limit)}
       points={lineOf(history, metric)}
       format={format}
+      waiting={type === "counter" ? t.soFar(nowOf(now, name) ?? 0) : undefined}
     />
   );
 }
@@ -109,14 +121,20 @@ function useLabelled(metric: string) {
       .join(" · ");
 }
 
-function ByLabel({ metric: { name, type, help, samples } }: { metric: Plain }) {
+/** `level` is that of its title: one more than that of what it is inside. */
+interface OneProps<Metric> {
+  metric: Metric;
+  level?: 2 | 3;
+}
+
+export function ByLabel({ metric: { name, type, help, samples }, level = 3 }: OneProps<Plain>) {
   const t = useTexts();
   const named = useNamed();
   const labelled = useLabelled(name);
   const title = named("metric", name, help);
   const label = type === "counter" ? t.sinceItStarted(title) : title;
   return (
-    <Card level={3} title={label}>
+    <Card level={level} title={label}>
       <BarList
         label={label}
         items={samples
@@ -127,21 +145,36 @@ function ByLabel({ metric: { name, type, help, samples } }: { metric: Plain }) {
   );
 }
 
-function HowLong({ metric: { name, help, samples } }: { metric: Histogram }) {
+/** How long things took: in how long half of them ended and in how long nearly all, and the shape of the rest. */
+export function HowLong({ metric: { name, help, samples }, level = 3 }: OneProps<Histogram>) {
   const t = useTexts();
   const named = useNamed();
   const labelled = useLabelled(name);
-  const { duration } = useFormats();
+  const { brief, duration, number, percent } = useFormats();
   /** Of which: an operation, a function of the plugin. An empty text is all of them. */
   const [of, setOf] = useState("");
   const title = named("metric", name, help);
   const label = t.sinceItStarted(title);
   const each = samples.map((sample) => ({ sample, label: labelled(sample.labels) }));
-  const { count, sum, bars } = tookOf(
+  const took = tookOf(
     each.filter((it) => of === "" || it.label === of).map(({ sample }) => sample),
   );
+  const { count, sum, bars } = took;
+  const ended = (part: number) => {
+    const bound = within(took, part);
+    // The last bar has no end: the bound is where it begins.
+    return typeof bound === "number"
+      ? t.took.upTo(duration(bound))
+      : t.took.longer(duration(bars.at(-1)?.after ?? 0));
+  };
+  const rows = bars.map((bar, at) => ({
+    label: bar.upTo === null ? t.took.longer(duration(bar.after)) : t.took.upTo(duration(bar.upTo)),
+    short: bar.upTo === null ? `> ${brief(bar.after)}` : `≤ ${brief(bar.upTo)}`,
+    value: bar.count,
+    soFar: bars.slice(0, at + 1).reduce((all, it) => all + it.count, 0) / count,
+  }));
   return (
-    <Card level={3} title={label}>
+    <Card level={level} title={label}>
       <Select
         label={t.took.of}
         value={of}
@@ -155,17 +188,39 @@ function HowLong({ metric: { name, help, samples } }: { metric: Histogram }) {
         <Text>{t.took.none}</Text>
       ) : (
         <>
-          <Text>{t.took.average(count, sum / count)}</Text>
-          <BarList
-            label={label}
-            items={bars.map((bar) => ({
-              label:
-                bar.upTo === null
-                  ? t.took.longer(duration(bar.after))
-                  : t.took.upTo(duration(bar.upTo)),
-              value: bar.count,
-            }))}
+          <StatList
+            plain
+            items={[
+              { label: t.took.half, value: ended(0.5), lead: true },
+              { label: t.took.nearly, value: ended(0.95) },
+              { label: t.took.mean, value: duration(sum / count) },
+              { label: t.took.times, value: number(count) },
+            ]}
           />
+          <BarList upright label={label} items={rows} />
+          <Disclosure title={t.took.values}>
+            <Table
+              caption={label}
+              captionHidden
+              columns={[
+                { key: "took", label: t.took.took, cell: (it) => it.label },
+                {
+                  key: "times",
+                  label: t.took.times,
+                  align: "end",
+                  cell: ({ value }) => number(value),
+                },
+                {
+                  key: "soFar",
+                  label: t.took.soFar,
+                  align: "end",
+                  cell: ({ soFar }) => percent(soFar),
+                },
+              ]}
+              rows={rows}
+              rowKey={(it) => it.label}
+            />
+          </Disclosure>
         </>
       )}
     </Card>

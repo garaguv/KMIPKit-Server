@@ -27,10 +27,11 @@ export const gallery: GalleryEntry = {
     "What happened, in time: the audit trail, or what is open in the journal. Things that are there, and did not happen, are a Table. `outcomeOf` of #lib/outcome takes apart how a line ended.",
   samples: [
     {
-      title: "Lines of the audit trail",
+      title: "Lines of the audit trail, each day with its title",
       show: () => (
         <EventList
           label="The audit trail"
+          byDay
           items={[
             {
               key: "4",
@@ -60,12 +61,12 @@ export const gallery: GalleryEntry = {
             },
             {
               key: "1",
-              at: "2026-12-27T18:02:10.226001Z",
+              at: "2026-12-25T18:02:10.226001Z",
               title: "journal: Destroy",
               who: "The server",
               about: id,
               status: <StatusBadge kind="outcome" name="unknown" />,
-              details: details("2026-12-27T18:02:10.226001Z"),
+              details: details("2026-12-25T18:02:10.226001Z"),
             },
           ]}
         />

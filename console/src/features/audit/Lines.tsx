@@ -1,8 +1,7 @@
 import { useSearchParams } from "react-router";
 
-import { type Schemas, useAuditLines } from "#api";
+import { type Schemas, useAuditLines, useTenants } from "#api";
 import { useFormats, useNamed } from "#i18n";
-import { outcomeOf } from "#lib/outcome";
 import {
   DataView,
   DateTimeInput,
@@ -10,16 +9,23 @@ import {
   Filters,
   Inline,
   ListFoot,
+  Outcome,
   RefreshButton,
-  Section,
   Select,
   Stack,
-  StatusBadge,
   Text,
   TextInput,
 } from "#ui";
 
-import { addressWith, type Asked, askedIn, type FilterName, filterNames, results } from "./asked";
+import {
+  addressWith,
+  type Asked,
+  askedIn,
+  type FilterName,
+  filterNames,
+  inSight,
+  results,
+} from "./asked";
 import { LineDetails } from "./LineDetails";
 import { useTexts } from "./texts";
 
@@ -52,6 +58,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
   const [address, setAddress] = useSearchParams();
   const asked = askedIn(address);
   const lines = useAuditLines(asked);
+  const tenants = useTenants();
   const items = lines.data?.items ?? [];
 
   // An address with other filters writes them in the controls.
@@ -67,6 +74,10 @@ export function Lines({ draft, onDraft }: LinesProps) {
     else setAddress(next);
   };
 
+  const applied = filterNames.flatMap((name) => {
+    const value = asked[name] ?? "";
+    return value === "" ? [] : { name, value };
+  });
   const said = (name: FilterName, value: string) => {
     if (name === "result") return named("outcome", value, value);
     const isMoment = name === "from" || name === "to";
@@ -74,150 +85,155 @@ export function Lines({ draft, onDraft }: LinesProps) {
   };
 
   return (
-    <Section
-      title={t.lines.title}
-      description={t.lines.description}
-      actions={<RefreshButton answer={lines} />}
-    >
-      <Stack gap="medium">
-        <Filters
-          applied={filterNames.flatMap((name) => {
-            const value = asked[name] ?? "";
-            return value === "" ? [] : { label: t.filters[name], value: said(name, value) };
-          })}
-          onSubmit={() => {
-            search(written);
+    <Stack>
+      <Filters
+        applied={applied.map(({ name, value }) => ({
+          label: t.filters[name],
+          value: said(name, value),
+          onRemove: () => {
+            search({ ...asked, [name]: undefined });
+          },
+        }))}
+        onSubmit={() => {
+          // What was pasted may have a space at its ends, and no identifier does.
+          search({ ...written, object: written.object?.trim() });
+        }}
+        onClear={() => {
+          search({});
+        }}
+        more={{
+          inUse: applied.filter(({ name }) => !inSight.includes(name)).length,
+          controls: (
+            <>
+              <TextInput
+                label={t.filters.user}
+                known={namesIn(items, "user")}
+                value={written.user ?? ""}
+                onChange={(user) => {
+                  write({ user });
+                }}
+              />
+              <TextInput
+                label={t.filters.request}
+                code
+                pattern="[0-9a-f]{32}"
+                value={written.request ?? ""}
+                onChange={(request) => {
+                  // Pasted, it may come in groups.
+                  write({ request: request.replace(/[\s-]/g, "") });
+                }}
+              />
+              <DateTimeInput
+                label={t.filters.to}
+                value={written.to}
+                onChange={(to) => {
+                  write({ to });
+                }}
+              />
+            </>
+          ),
+        }}
+      >
+        <TextInput
+          label={t.filters.object}
+          code
+          value={written.object ?? ""}
+          onChange={(object) => {
+            write({ object });
           }}
-          onClear={() => {
-            search({});
+        />
+        <TextInput
+          label={t.filters.client}
+          known={namesIn(items, "client")}
+          value={written.client ?? ""}
+          onChange={(client) => {
+            write({ client });
           }}
-        >
+        />
+        {(tenants.all.length > 0 || asked.tenant !== undefined) && (
           <TextInput
-            label={t.filters.object}
-            code
-            value={written.object ?? ""}
-            onChange={(object) => {
-              write({ object });
+            label={t.filters.tenant}
+            known={tenants.all.map((value) => ({ value }))}
+            value={written.tenant ?? ""}
+            onChange={(tenant) => {
+              write({ tenant });
             }}
           />
-          <TextInput
-            label={t.filters.client}
-            known={namesIn(items, "client")}
-            value={written.client ?? ""}
-            onChange={(client) => {
-              write({ client });
-            }}
-          />
-          <TextInput
-            label={t.filters.user}
-            known={namesIn(items, "user")}
-            value={written.user ?? ""}
-            onChange={(user) => {
-              write({ user });
-            }}
-          />
-          <TextInput
-            label={t.filters.operation}
-            hint={t.operationHint}
-            known={namesIn(items, "operation")}
-            value={written.operation ?? ""}
-            onChange={(operation) => {
-              write({ operation });
-            }}
-          />
-          <Select
-            label={t.filters.result}
-            options={[
-              { value: "", label: t.any },
-              ...results.map((value) => ({ value, label: named("outcome", value, value) })),
-            ]}
-            value={written.result ?? ""}
-            onChange={(result) => {
-              write({ result: result === "" ? undefined : result });
-            }}
-          />
-          <TextInput
-            label={t.filters.request}
-            code
-            pattern="[0-9a-f]{32}"
-            value={written.request ?? ""}
-            onChange={(request) => {
-              write({ request });
-            }}
-          />
-          <DateTimeInput
-            label={t.filters.from}
-            value={written.from}
-            onChange={(from) => {
-              write({ from });
-            }}
-          />
-          <DateTimeInput
-            label={t.filters.to}
-            value={written.to}
-            onChange={(to) => {
-              write({ to });
-            }}
-          />
-        </Filters>
+        )}
+        <TextInput
+          label={t.filters.operation}
+          hint={t.operationHint}
+          known={namesIn(items, "operation")}
+          value={written.operation ?? ""}
+          onChange={(operation) => {
+            write({ operation });
+          }}
+        />
+        <Select
+          label={t.filters.result}
+          options={[
+            { value: "", label: t.any },
+            ...results.map((value) => ({ value, label: named("outcome", value, value) })),
+          ]}
+          value={written.result ?? ""}
+          onChange={(result) => {
+            write({ result: result === "" ? undefined : result });
+          }}
+        />
+        <DateTimeInput
+          label={t.filters.from}
+          value={written.from}
+          onChange={(from) => {
+            write({ from });
+          }}
+        />
+      </Filters>
+      <Inline justify="between" gap="large">
         <Text size="small" muted>
           {t.cost}
         </Text>
-        <DataView
-          answer={lines}
-          what={t.lines.what}
-          skeleton="table"
-          empty={{
-            when: ({ items: all, whole }) => whole && all.length === 0,
-            title: t.lines.none.title,
-            description: t.lines.none.description,
-          }}
-        >
-          {({ items: all, pages }) => (
-            <Stack gap="medium">
-              {all.length === 0 ? (
-                <Text>{t.lines.noneYet}</Text>
-              ) : (
-                <EventList
-                  label={t.title}
-                  items={all.map((line) => ({
-                    key: String(line.number),
-                    at: line.at,
-                    title: line.operation,
-                    who: t.lines.who(line.client, line.user, line.door),
-                    about: line.object,
-                    status: <Ended outcome={line.outcome} />,
-                    details: <LineDetails line={line} />,
-                  }))}
-                />
-              )}
-              <ListFoot
-                {...lines.foot}
-                hint={t.lines.lookedAt(
-                  pages.reduce((sum, page) => sum + page.looked_at, 0),
-                  pages.findLast((page) => page.back_to !== null)?.back_to ?? null,
-                )}
+        <RefreshButton answer={lines} />
+      </Inline>
+      <DataView
+        answer={lines}
+        what={t.lines.what}
+        skeleton="table"
+        empty={{
+          when: ({ items: all, whole }) => whole && all.length === 0,
+          title: t.lines.none.title,
+          description: t.lines.none.description,
+        }}
+      >
+        {({ items: all, pages }) => (
+          <Stack gap="medium">
+            {all.length === 0 ? (
+              <Text>{t.lines.noneYet}</Text>
+            ) : (
+              <EventList
+                label={t.title}
+                byDay
+                items={all.map((line) => ({
+                  key: String(line.number),
+                  at: line.at,
+                  title: line.operation,
+                  tenant: tenants.of(line.tenant),
+                  who: t.lines.who(line.client, line.user, line.door),
+                  about: line.object,
+                  status: <Outcome>{line.outcome}</Outcome>,
+                  details: <LineDetails line={line} />,
+                }))}
               />
-            </Stack>
-          )}
-        </DataView>
-      </Stack>
-    </Section>
-  );
-}
-
-/** How a line ended, and why if it did not go well. All that it says is in its details. */
-function Ended({ outcome }: { outcome: string | null }) {
-  const { name, why } = outcomeOf(outcome);
-  if (name === undefined) return null;
-  return (
-    <Inline gap="tiny">
-      <StatusBadge kind="outcome" name={name} />
-      {why !== undefined && name !== "success" && (
-        <Text size="small" muted inline fromServer>
-          {why}
-        </Text>
-      )}
-    </Inline>
+            )}
+            <ListFoot
+              {...lines.foot}
+              hint={t.lines.lookedAt(
+                pages.reduce((sum, page) => sum + page.looked_at, 0),
+                pages.findLast((page) => page.back_to !== null)?.back_to ?? null,
+              )}
+            />
+          </Stack>
+        )}
+      </DataView>
+    </Stack>
   );
 }

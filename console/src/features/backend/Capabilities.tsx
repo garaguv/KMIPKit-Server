@@ -3,6 +3,7 @@ import { useFormats, useNamed } from "#i18n";
 import {
   Badge,
   Code,
+  Grid,
   Identifier,
   Inline,
   type KeyValue,
@@ -18,7 +19,7 @@ import { useTexts } from "./texts";
 
 type Of = Schemas["Plugin"]["capabilities"];
 
-/** What the plugin says it can do: each thing with what it means. */
+/** What the plugin says it can do, by what it is about, and then its calls and the libraries it loaded. */
 export function Capabilities({ capabilities }: { capabilities: Of }) {
   const t = useTexts();
   const named = useNamed();
@@ -47,18 +48,37 @@ export function Capabilities({ capabilities }: { capabilities: Of }) {
   return (
     <>
       <Section title={t.can.title} description={t.can.description}>
-        <KeyValueList
-          items={[
-            { label: t.can.storage, value: means("storage", storage) },
-            names(t.can.protection, t.can.protectionMeans, protection),
-            { label: t.can.destroy, value: means("destroy", destroy) },
-            { label: t.can.listing, value: means("listing", listing) },
-            { label: t.can.labels, value: means("labels", String(labels)) },
-            names(t.can.keeps, t.can.keepsMeans, keeps),
-            { label: t.can.largest, value: exact(capabilities.max_message_bytes, "size") },
-            names(t.can.understands, t.can.understandsMeans, understands),
-          ]}
-        />
+        <Grid gap="vast">
+          <Section title={t.can.keys} level={3}>
+            <KeyValueList
+              aside
+              items={[
+                { label: t.can.storage, value: means("storage", storage) },
+                names(t.can.protection, t.can.protectionMeans, protection),
+                { label: t.can.destroy, value: means("destroy", destroy) },
+              ]}
+            />
+          </Section>
+          <Section title={t.can.finding} level={3}>
+            <KeyValueList
+              aside
+              items={[
+                { label: t.can.listing, value: means("listing", listing) },
+                { label: t.can.labels, value: means("labels", String(labels)) },
+                names(t.can.keeps, t.can.keepsMeans, keeps),
+              ]}
+            />
+          </Section>
+          <Section title={t.can.talking} level={3}>
+            <KeyValueList
+              aside
+              items={[
+                { label: t.can.largest, value: exact(capabilities.max_message_bytes, "size") },
+                names(t.can.understands, t.can.understandsMeans, understands),
+              ]}
+            />
+          </Section>
+        </Grid>
       </Section>
       <Section title={t.supports.title} description={t.supports.description}>
         {capabilities.supports.length === 0 ? (

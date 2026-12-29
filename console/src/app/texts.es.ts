@@ -5,7 +5,16 @@ import type { en } from "./texts.en";
 const { duration } = formats.es;
 
 export const es: typeof en = {
+  about: {
+    open: "Licencia y código",
+    source: "Código fuente:",
+    title: "Qué es este servidor",
+  },
   account: {
+    leave: {
+      lost: "Lo que se ha cambiado en esta pantalla no se ha guardado, y se pierde.",
+      title: "¿Cerrar sesión sin guardar?",
+    },
     signOut: "Cerrar sesión",
     signOutFailed: (why) => `No se ha podido cerrar la sesión: ${why}`,
     who: (user, client) => `${user}, de ${client}`,
@@ -19,6 +28,20 @@ export const es: typeof en = {
     asking: "Preguntando al servidor quién hay aquí",
     failed: "No se ha podido preguntar al servidor quién hay aquí",
     title: "Consola",
+  },
+  groups: {
+    access: "Acceso",
+    backend: "Backend",
+    keys: "Claves",
+    server: "Servidor",
+  },
+  jump: {
+    byId: (id) => `El objeto con el identificador ${id}`,
+    byIdIn: (id, tenant) => `El objeto con el identificador ${id} en la organización ${tenant}`,
+    byName: (name) => `Los objetos con el nombre ${name}`,
+    hintOfTenants:
+      "Una pantalla por su nombre, o un objeto por su identificador o por uno de sus nombres, entero. Un identificador se busca en la organización default, y hay una línea para cada una de las demás.",
+    hint: "Una pantalla por su nombre, o un objeto por su identificador o por uno de sus nombres, entero.",
   },
   mayNot: {
     title: "Sin acceso a la consola",

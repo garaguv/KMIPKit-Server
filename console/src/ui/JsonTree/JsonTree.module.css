@@ -1,28 +1,28 @@
 .tree {
   background: var(--color-surface);
   border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-large);
   min-inline-size: 0;
 }
 
 .head {
   align-items: center;
-  background: var(--color-sunken);
+  border-block-end: var(--line) solid var(--color-line);
   display: flex;
   gap: var(--space-medium);
   justify-content: space-between;
   min-block-size: var(--size-control);
-  padding: 0 var(--space-medium);
+  padding: 0 var(--space-large);
 }
 
 .label {
   color: var(--color-text-muted);
   font-size: var(--text-small);
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
 }
 
 .root {
-  padding: var(--space-small) var(--space-medium);
+  padding: var(--space-small) var(--space-large);
 }
 
 .inside {
@@ -57,7 +57,7 @@
 .opens > svg {
   align-self: center;
   color: var(--color-text-muted);
-  transition: transform var(--time-fast);
+  transition: transform var(--time-fast) var(--ease);
 }
 
 [open] > .opens > svg {
@@ -65,7 +65,7 @@
 }
 
 .name {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
 }
 
 .value {

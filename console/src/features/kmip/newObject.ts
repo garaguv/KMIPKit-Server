@@ -83,6 +83,11 @@ export function parametersOf(
 export const bitsOf = (algorithm: string, hexadecimal: string) =>
   (hexadecimal.length / 2) * (/^DES3?$/.test(algorithm) ? 7 : 8);
 
+/** What an object is for who reads: a language says each in its own words. */
+export type Kind = "certificate" | "key" | "secret";
+export const kindOf = (objectType: string): Kind =>
+  objectType === "Certificate" ? "certificate" : objectType === "SecretData" ? "secret" : "key";
+
 /** When an object may begin to be used. */
 export interface When {
   /** `later`, when somebody activates it, is how KMIP makes it if nothing is said, and what a form begins with. */
@@ -97,3 +102,7 @@ export const activationOf = ({ kind, date }: When) =>
 
 /** An empty text is that nothing is said. */
 export const said = (text: string) => (text === "" ? undefined : text);
+
+/** Whether something that is written is not what there was before, though it was changed and changed back. */
+export const differs = (now: unknown, before: unknown) =>
+  JSON.stringify(now) !== JSON.stringify(before);

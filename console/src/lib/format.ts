@@ -11,15 +11,20 @@ export function formatsIn(language: string) {
   const numbers = new Intl.NumberFormat(language);
   const plurals = new Intl.PluralRules(language);
   const instants = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "long" });
+  const dates = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
+  const days = new Intl.DateTimeFormat(language, { dateStyle: "full" });
+  const zones = new Intl.DateTimeFormat(language, { timeZoneName: "short" });
+  const times = new Intl.DateTimeFormat(language, { timeStyle: "medium" });
   const parts = new Intl.NumberFormat(language, { style: "percent" });
+  const lists = new Intl.ListFormat(language);
   // In numbers, and not "yesterday": 30 hours ago may be of another day.
   const relative = new Intl.RelativeTimeFormat(language);
   const justNow = new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(0, "second");
-  const inUnit = (unit: string, maximumFractionDigits: number) =>
+  const inUnit = (unit: string, maximumFractionDigits: number, short = false) =>
     new Intl.NumberFormat(language, {
       style: "unit",
       unit,
-      unitDisplay: unit.endsWith("byte") && unit !== "byte" ? "short" : "long",
+      unitDisplay: short || (unit.endsWith("byte") && unit !== "byte") ? "short" : "long",
       maximumFractionDigits,
     });
 
@@ -30,6 +35,9 @@ export function formatsIn(language: string) {
     /** A number and its thing, in the form that goes with it: `count(3, { one: "key", other: "keys" })`. */
     count: (value: number, forms: Forms) =>
       `${numbers.format(value)} ${forms[plurals.select(value)] ?? forms.other}`,
+
+    /** Some words, one after another: "read, use and destroy". */
+    list: (words: readonly string[]) => lists.format(words),
 
     /** A part of the whole, from 0 to 1: 0.37 → "37%". */
     percent: (part: number) => parts.format(part),
@@ -53,6 +61,12 @@ export function formatsIn(language: string) {
       return inUnit("day", 0).format(seconds / 86_400);
     },
 
+    /** The same of less than a minute and in a few letters, for the scale of a chart: "2.5 ms", "10 sec". */
+    brief: (seconds: number) =>
+      seconds > 0 && seconds < 1
+        ? inUnit("millisecond", 1, true).format(seconds * 1000)
+        : inUnit("second", 1, true).format(seconds),
+
     /**
      * The value of a setting, whole, in the largest unit in which it is exact: 90 seconds are "90 seconds" and 1048576
      * bytes "1 MiB". `duration` and `size` round, which is for what is measured.
@@ -68,6 +82,19 @@ export function formatsIn(language: string) {
 
     /** An instant as the server writes it (RFC 3339), in the time of whoever looks, which it says. */
     dateTime: (instant: string) => instants.format(new Date(instant)),
+
+    /** The day alone of an instant, for a row of a list: "Dec 27, 2026". */
+    date: (instant: string) => dates.format(new Date(instant)),
+
+    /** The day of an instant, for the title of what happened in it, and in whose time: "Sunday, December 27, 2026 (UTC)". */
+    day: (instant: string) => {
+      const date = new Date(instant);
+      const zone = zones.formatToParts(date).find(({ type }) => type === "timeZoneName");
+      return `${days.format(date)} (${zone?.value ?? ""})`;
+    },
+
+    /** The time alone of an instant, under the title of its day. */
+    time: (instant: string) => times.format(new Date(instant)),
 
     /** How far an instant is from `now`, which is that of `Date.now()`: "3 minutes ago", "in 2 hours". */
     ago: (instant: string, now: number) => {

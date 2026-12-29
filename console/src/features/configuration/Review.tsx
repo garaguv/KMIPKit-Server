@@ -99,6 +99,42 @@ export function Review({ file, checked, onClose, onDone, onFailed }: ReviewProps
   );
 }
 
+/** What the server warns of, and what it did not look at because the client may only look. */
+export function Checks({
+  warnings,
+  unchecked,
+}: {
+  warnings: Schemas["Finding"][];
+  unchecked: string[];
+}) {
+  const t = useTexts();
+  return (
+    <>
+      {warnings.length > 0 && (
+        <Alert tone="warning" title={t.confirm.warnings(warnings.length)}>
+          <Findings of={warnings} />
+        </Alert>
+      )}
+      {unchecked.length > 0 && <Places title={t.confirm.unchecked} paths={unchecked} />}
+    </>
+  );
+}
+
+/** What the server says of some places of the file. */
+export function Findings({ of }: { of: Schemas["Finding"][] }) {
+  return (
+    <Stack gap="small">
+      {of.map(({ path, why }) => (
+        <Said key={`${path ?? ""} ${why}`} path={path}>
+          <Text inline fromServer>
+            {why}
+          </Text>
+        </Said>
+      ))}
+    </Stack>
+  );
+}
+
 /** What was found when it was checked, the difference of the file, and when each part of it takes effect. */
 function What({ validation, would, label }: Checked & { label: string }) {
   const t = useTexts();
@@ -107,28 +143,21 @@ function What({ validation, would, label }: Checked & { label: string }) {
     (it, at, all) => all.findIndex(({ path, why }) => path === it.path && why === it.why) === at,
   );
   const when = (effect: Schemas["TakesEffect"], title: string) => {
-    const paths = would.changes.filter((it) => it.takes_effect === effect).map(({ path }) => path);
-    return paths.length === 0 ? null : <Places title={title} paths={paths} />;
+    const some = would.changes.filter((it) => it.takes_effect === effect);
+    return (
+      some.length > 0 && (
+        <Places
+          title={title}
+          paths={some.map(({ path }) => path)}
+          notes={some.map(({ how }) => t.confirm.how[how])}
+        />
+      )
+    );
   };
   return (
     <Stack gap="medium">
       <Text>{would.diff === "" ? t.confirm.nothing : t.confirm.fine}</Text>
-      {warnings.length > 0 && (
-        <Alert tone="warning" title={t.confirm.warnings(warnings.length)}>
-          <Stack gap="small">
-            {warnings.map(({ path, why }) => (
-              <Said key={`${path ?? ""} ${why}`} path={path}>
-                <Text inline fromServer>
-                  {why}
-                </Text>
-              </Said>
-            ))}
-          </Stack>
-        </Alert>
-      )}
-      {validation.not_checked.length > 0 && (
-        <Places title={t.confirm.unchecked} paths={validation.not_checked} />
-      )}
+      <Checks warnings={warnings} unchecked={validation.not_checked} />
       {would.diff !== "" && <Diff label={label} diff={would.diff} />}
       {when("read_again", t.confirm.whenReadAgain)}
       {when("restart", t.confirm.whenRestart)}
@@ -136,13 +165,22 @@ function What({ validation, would, label }: Checked & { label: string }) {
   );
 }
 
-function Places({ title, paths }: { title: string; paths: readonly string[] }) {
+function Places({
+  title,
+  paths,
+  notes = [],
+}: {
+  title: string;
+  paths: readonly string[];
+  /** What is said of each, beside it. */
+  notes?: readonly string[];
+}) {
   return (
     <Stack gap="tiny">
       <Text strong>{title}</Text>
-      {paths.map((path) => (
+      {paths.map((path, at) => (
         <Text key={path}>
-          <Code>{path}</Code>
+          <Code>{path}</Code> {notes[at]}
         </Text>
       ))}
     </Stack>

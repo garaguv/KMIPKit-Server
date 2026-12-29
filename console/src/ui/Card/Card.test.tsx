@@ -13,3 +13,9 @@ test("its title is a heading of the level it is told", () => {
   expect(screen.getByRole("heading", { level: 3, name: "Backend" })).toBeInTheDocument();
   expect(screen.getByText("Software")).toBeInTheDocument();
 });
+
+test("one that goes to a screen has one link, which is its title", () => {
+  render(<Card title="Make a key" icon="plus" to="/kmip/create" description="A key to encrypt." />);
+  expect(screen.getByRole("link", { name: "Make a key" })).toHaveAttribute("href", "/kmip/create");
+  expect(screen.getByRole("heading", { name: "Make a key" })).toBeInTheDocument();
+});

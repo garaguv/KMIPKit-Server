@@ -1,7 +1,7 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-medium);
+  gap: var(--space-large);
   min-inline-size: 0;
 }
 
@@ -11,6 +11,15 @@
   flex-wrap: wrap;
   gap: var(--space-small) var(--space-large);
   justify-content: space-between;
+}
+
+/* What it is known by, as the KeyMark of an object, and its name. The name goes under it when it has no room. */
+.named {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small) var(--space-huge);
+  min-inline-size: 0;
 }
 
 .titles {

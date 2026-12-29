@@ -48,3 +48,19 @@ test("a number that is always 0 is a line at the foot", () => {
   );
   expect(container.querySelector("path")).toHaveAttribute("d", "M0 100L25 100L100 100");
 });
+
+test("until there is a line it may say what is known already", () => {
+  render(<LineChart label="Requests" points={[]} waiting="12 since it started" />);
+  expect(screen.getByRole("figure")).toHaveTextContent("Requests12 since it started");
+  expect(screen.queryByText(/The line begins/)).toBeNull();
+});
+
+test("the one that leads has the half of its scale too", () => {
+  render(<LineChart size="large" label="Requests" points={points} />);
+  expect(screen.getAllByText(/^(40|20|0)$/).map((it) => it.textContent)).toEqual([
+    "20",
+    "40",
+    "20",
+    "0",
+  ]);
+});

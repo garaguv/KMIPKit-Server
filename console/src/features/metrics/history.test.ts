@@ -1,19 +1,10 @@
 import { expect, test } from "vitest";
 
+import { lineOf, nowOf, refusedWithAlarm, remember, type Seen } from "#lib/metrics";
 import type { Sentence } from "#lib/sentence";
 import { example } from "#test";
 
-import {
-  grown,
-  lineOf,
-  type Metrics,
-  nowOf,
-  type Plain,
-  refusedWithAlarm,
-  remember,
-  type Seen,
-  tookOf,
-} from "./history";
+import { grown, type Metrics, type Plain, tookOf, within } from "./history";
 
 const metrics = example("getMetrics");
 const help = "what it counts" as Sentence;
@@ -104,4 +95,20 @@ test("the bars are what is between two bounds, of all the samples together, with
   });
   expect(tookOf([sample([0, 0, 0, 0, 1], 40)]).bars).toEqual([{ after: 1, upTo: null, count: 1 }]);
   expect(tookOf([])).toEqual({ count: 0, sum: 0, bars: [] });
+});
+
+test("in how long half of them ended is the bound where it falls", () => {
+  const bars = [
+    { after: 0, upTo: 0.001, count: 50 },
+    { after: 0.001, upTo: 0.01, count: 45 },
+    { after: 0.01, upTo: null, count: 5 },
+  ];
+  const took = { count: 100, sum: 1, bars };
+  expect([0.5, 0.51, 0.95, 0.99].map((part) => within(took, part))).toEqual([
+    0.001,
+    0.01,
+    0.01,
+    null,
+  ]);
+  expect(within({ count: 0, sum: 0, bars: [] }, 0.5)).toBeUndefined();
 });

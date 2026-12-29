@@ -1,6 +1,8 @@
 // A hook for each call of the contract, but those of the session (session.ts) and the one that sends KMIP (kmip.ts).
 import { useEffect, useRef } from "react";
 
+import { defaultTenant } from "#lib/tenant";
+
 import type { Call, Input, Schemas } from "./calls";
 import { type Filters, useAction, useAnswer, useAskAgain, usePages, useWatched } from "./queries";
 
@@ -48,7 +50,12 @@ export const useDeniedCertificates = () => useAnswer("listDeniedCertificates", {
 // The objects.
 export const useObjects = (filters: Filters<"listObjects"> = {}) =>
   usePages("listObjects", filters);
-export const useObject = (id: string | undefined) => useAnswer("getObject", of({ id }));
+/** Two tenants may have the same identifier. Nothing is said of `default`, which is what the server takes without one. */
+export const useObject = (id: string | undefined, tenant: string = defaultTenant) =>
+  useAnswer(
+    "getObject",
+    id === undefined ? undefined : { id, ...(tenant !== defaultTenant && { tenant }) },
+  );
 
 // KMIP.
 export const useKmip = () => useAnswer("getKmip", {});
@@ -64,7 +71,8 @@ export const useVerifyAudit = () =>
   useAction("verifyAudit", { is: "getAuditVerification", makesOld: ["getStatus"] });
 
 // The catalogue and the backend.
-export const useJournal = () => usePages("listJournal", {});
+export const useJournal = (filters: Filters<"listJournal"> = {}) =>
+  usePages("listJournal", filters);
 export const useComparison = () => useAnswer("getComparison", {});
 export const useComparisonRun = () => useRun("getComparisonRun", "comparison");
 export const useRunComparison = () =>

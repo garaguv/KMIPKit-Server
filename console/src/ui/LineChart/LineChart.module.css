@@ -17,15 +17,28 @@
 }
 
 .last {
-  font-size: var(--text-large);
+  font-size: var(--text-huge);
   font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+}
+
+.large .last {
+  font-size: var(--text-figure);
   font-weight: var(--weight-strong);
+}
+
+.small .label {
+  font-size: var(--text-small);
+}
+
+.small .last {
+  font-size: var(--text-large);
 }
 
 .plot {
   color: var(--color-text-muted);
   display: grid;
-  font-size: var(--text-small);
+  font-size: var(--text-tiny);
   font-variant-numeric: tabular-nums;
   gap: var(--space-tiny) var(--space-small);
   grid-template-columns: auto minmax(0, 1fr);
@@ -40,10 +53,33 @@
 }
 
 .drawing {
-  block-size: calc(2 * var(--size-row));
+  block-size: calc(3 * var(--size-row));
   border-block: var(--line) solid var(--color-line);
   inline-size: 100%;
   overflow: visible;
+}
+
+.large .drawing {
+  block-size: var(--size-chart);
+}
+
+.small .drawing {
+  block-size: calc(2 * var(--size-row));
+}
+
+/* The place of the line, while there is none. */
+.waiting {
+  align-content: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+/* Half of the most. */
+.middle {
+  stroke: var(--color-line);
+  stroke-width: var(--line);
+  vector-effect: non-scaling-stroke;
 }
 
 .line {
@@ -54,6 +90,20 @@
   stroke-width: var(--line-strong);
   /* The drawing is stretched, and the line is not. */
   vector-effect: non-scaling-stroke;
+}
+
+/* From the line to the 0. */
+.area {
+  fill: var(--color-accent-soft);
+}
+
+/* The accent is of the one that leads. */
+.small .line {
+  stroke: var(--color-text-muted);
+}
+
+.small .area {
+  fill: var(--color-sunken);
 }
 
 .found {

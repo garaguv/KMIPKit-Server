@@ -1,14 +1,26 @@
 import { useState } from "react";
 
 import { fromHex } from "#lib/bytes";
-import type { KmipValues } from "#lib/kmip";
+import { type KmipValues, kmipText } from "#lib/kmip";
 import { keyOf, kmipObject, pemsOf } from "#lib/pem";
-import { BytesInput, Form, type Pem, PemInput, RadioGroup, Select, Stack, Text } from "#ui";
+import type { KmipAnswer } from "#api";
+import {
+  BytesInput,
+  Form,
+  type Pem,
+  PemInput,
+  RadioGroup,
+  Section,
+  Select,
+  Stack,
+  Text,
+} from "#ui";
 
-import { Answer } from "./Answer";
 import { usesOfASymmetricKey } from "./CreateKeyScreen";
-import { Described, type Description, type Kmip, KmipPage, Owner, Tag } from "./KmipPage";
-import { activationOf, bitsOf, said, usesFor, type When } from "./newObject";
+import { Fate } from "./Fate";
+import { Described, type Description, type Kmip, KmipPage, Tag } from "./KmipPage";
+import { Made } from "./Made";
+import { activationOf, differs, bitsOf, kindOf, said, usesFor, type When } from "./newObject";
 import {
   Algorithms,
   AlgorithmSelect,
@@ -21,6 +33,7 @@ import {
 } from "./NewObjectFields";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
+import { bitsOfMask, textOf, WillBe } from "./WillBe";
 
 /** What has a form here, with what each may be used for and what it is used for most often. */
 const types = {
@@ -116,13 +129,33 @@ function objectOf({ type, pem, bytes, algorithm, length, secret }: NewObject): K
   };
 }
 
+/** What is said of the object, whatever it is. */
+const attributesOf = (object: NewObject): KmipValues => ({
+  Name: said(object.name),
+  CryptographicUsageMask: object.uses.length === 0 ? undefined : object.uses,
+  CryptographicParameters:
+    object.type === "SymmetricKey" && object.gcm ? { BlockCipherMode: "GCM" } : undefined,
+  Extractable: object.leaves ? undefined : false,
+  ActivationDate: activationOf(object.when),
+});
+
+/** The algorithm and the bits of what is written, as far as they are known. */
+function sizeOf({ type, pem, bytes, algorithm, length }: NewObject) {
+  if (type === "Certificate" || type === "SecretData") return undefined;
+  const facts = pem && factsOf(pem);
+  const bits = type === "SymmetricKey" ? bitsOf(algorithm, bytes ?? "") : length;
+  const found = facts ?? { algorithm, length: bits };
+  return found.algorithm === "" || !found.length ? undefined : found;
+}
+
 function Register({ kmip, description }: { kmip: Kmip; description: Description }) {
   const t = useTexts();
-  const { ask, answer } = useOperation();
+  const { ask, outcome } = useOperation();
   const [object, setObject] = useState(start);
-  const [waits, setWaits] = useState(false);
+  const [made, setMade] = useState<{ type: Type; answer: KmipAnswer; attributes: KmipValues }>();
   // The controls that had a secret are drawn again, with nothing of it.
   const [round, setRound] = useState(0);
+  const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewObject>) => {
     setObject({ ...object, ...part });
   };
@@ -200,99 +233,130 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
       </>
     );
 
+  if (made !== undefined)
+    return (
+      <Made
+        {...{ kmip, description }}
+        answer={made.answer}
+        title={t.register.done[kindOf(made.type)]}
+        objects={[
+          {
+            id: kmipText(made.answer.values.UniqueIdentifier),
+            type: made.type,
+            what: t.register.types[made.type],
+            attributes: made.attributes,
+          },
+        ]}
+        againLabel={t.register.again}
+        onAgain={() => {
+          setMade(undefined);
+          setIsAgain(true);
+        }}
+      />
+    );
+
+  const size = sizeOf(object);
+  const attributes = attributesOf(object);
+  const isSecret = type !== "Certificate" && type !== "PublicKey";
   return (
-    <Stack>
+    <WillBe
+      {...{ kmip, isAgain }}
+      of={kindOf(type)}
+      title={t.will.registered}
+      what={t.will.register[type](
+        size?.algorithm,
+        textOf(size?.length),
+        bitsOfMask(attributes.CryptographicUsageMask),
+      )}
+      when={object.when}
+      secret={isSecret ? attributes : undefined}
+    >
       <Form
         key={round}
         submitLabel={t.register.submit}
-        submitDisabled={among.length > 0 && object.uses.length === 0}
-        changed={object !== start}
+        changed={differs(object, start)}
         onSubmit={async () => {
-          const gcm = type === "SymmetricKey" && object.gcm;
-          await ask("Register", {
+          const sent = attributesOf(object);
+          const answer = await ask("Register", {
             ObjectType: type,
-            Attributes: {
-              Name: said(object.name),
-              CryptographicUsageMask: object.uses.length === 0 ? undefined : object.uses,
-              CryptographicParameters: gcm ? { BlockCipherMode: "GCM" } : undefined,
-              Extractable: object.leaves ? undefined : false,
-              ActivationDate: activationOf(object.when),
-            },
+            Attributes: sent,
             ...objectOf(object),
           });
-          setWaits(object.when.kind === "later");
+          if (answer === undefined) return;
+          setMade({ type, answer, attributes: sent });
           setObject(start);
           setRound(round + 1);
         }}
       >
-        <Owner kmip={kmip} />
-        <RadioGroup
-          label={t.register.what}
-          actions={<Tag name="ObjectType" />}
-          options={described.map((it) => ({ value: it, label: t.register.types[it] }))}
-          value={type}
-          onChange={(chosen) => {
-            change({
-              type: chosen,
-              pem: undefined,
-              bytes: undefined,
-              algorithm: "",
-              length: undefined,
-              uses: types[chosen].usual,
-              gcm: false,
-              leaves: true,
-            });
-          }}
-        />
-        {material}
-        <NameInput
-          value={object.name}
-          onChange={(name) => {
-            change({ name });
-          }}
-        />
-        {among.length > 0 && (
-          <UsesInput
-            description={description}
-            among={among}
-            value={object.uses}
-            onChange={(uses) => {
-              change({ uses });
-            }}
-          />
-        )}
-        {type === "SymmetricKey" && object.algorithm === "AES" && (
-          <GcmCheckbox
-            value={object.gcm}
-            onChange={(gcm) => {
-              change({ gcm });
-            }}
-          />
-        )}
-        {type !== "Certificate" && type !== "PublicKey" && (
-          <LeavesCheckbox
-            value={object.leaves}
-            onChange={(leaves) => {
-              change({ leaves });
-            }}
-          />
-        )}
-        <WhenInput
-          value={object.when}
-          onChange={(when) => {
-            change({ when });
-          }}
-        />
+        <Stack gap="vast">
+          <Section title={t.groups.what}>
+            <RadioGroup
+              label={t.register.what}
+              actions={<Tag name="ObjectType" />}
+              options={described.map((it) => ({ value: it, label: t.register.types[it] }))}
+              value={type}
+              onChange={(chosen) => {
+                change({
+                  type: chosen,
+                  pem: undefined,
+                  bytes: undefined,
+                  algorithm: "",
+                  length: undefined,
+                  uses: types[chosen].usual,
+                  gcm: false,
+                  leaves: true,
+                });
+              }}
+            />
+            {material}
+            <NameInput
+              value={object.name}
+              onChange={(name) => {
+                change({ name });
+              }}
+            />
+          </Section>
+          {among.length > 0 && (
+            <Section title={t.groups.uses}>
+              <UsesInput
+                description={description}
+                among={among}
+                value={object.uses}
+                onChange={(uses) => {
+                  change({ uses });
+                }}
+              />
+              {type === "SymmetricKey" && object.algorithm === "AES" && (
+                <GcmCheckbox
+                  value={object.gcm}
+                  onChange={(gcm) => {
+                    change({ gcm });
+                  }}
+                />
+              )}
+            </Section>
+          )}
+          <Section title={t.groups.when}>
+            <WhenInput
+              value={object.when}
+              onChange={(when) => {
+                change({ when });
+              }}
+            />
+            {isSecret && (
+              <LeavesCheckbox
+                of={type === "SecretData" ? "secret" : "key"}
+                value={object.leaves}
+                onChange={(leaves) => {
+                  change({ leaves });
+                }}
+              />
+            )}
+          </Section>
+        </Stack>
       </Form>
-      {answer !== undefined && (
-        <Answer
-          {...{ description, answer, waits }}
-          operation="Register"
-          title={t.register.done}
-          words={t.register.answer}
-        />
-      )}
-    </Stack>
+      <Fate operation="Register" client={kmip.client} outcome={outcome} />
+    </WillBe>
   );
 }
 

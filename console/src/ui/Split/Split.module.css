@@ -1,0 +1,59 @@
+/* It looks at its own room, and not at the window: the navigation takes a part of it. */
+.around {
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.split {
+  display: grid;
+  gap: var(--space-vast);
+}
+
+.main,
+.aside,
+.after {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-vast);
+  min-inline-size: 0;
+}
+
+/* In a window of 1280 px there is room for both: 640 for what one works with, and 280 beside it. */
+@container (width >= 944px) {
+  .two {
+    gap: clamp(var(--space-huge), 2.5%, var(--space-page));
+    grid-template-columns:
+      minmax(0, 1fr)
+      clamp(var(--size-aside-narrow), 29%, var(--size-aside));
+  }
+
+  .main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .aside {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* The aside goes by the side of both, and what it has over them is left under the last. */
+  .long {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .long > .aside {
+    grid-row: 1 / span 2;
+  }
+
+  .after {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .follows {
+    align-self: start;
+    inset-block-start: calc(var(--size-bar) + var(--space-vast));
+    position: sticky;
+  }
+}

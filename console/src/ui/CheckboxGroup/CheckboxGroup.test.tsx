@@ -32,3 +32,21 @@ test("one that nobody foresaw is seen, and is not lost", async () => {
   await userEvent.click(screen.getByRole("checkbox", { name: "Get" }));
   expect(onChange).toHaveBeenLastCalledWith(["Other", "Get"]);
 });
+
+test("while it is unfinished the browser does not send it, though nothing is said to be wrong", () => {
+  const draw = (unfinished?: string) => (
+    <CheckboxGroup
+      label="Operations"
+      options={options}
+      unfinished={unfinished}
+      value={[]}
+      onChange={() => undefined}
+    />
+  );
+  const { rerender } = render(draw("One is needed."));
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Create" });
+  expect(box.validationMessage).toBe("One is needed.");
+  expect(box).not.toHaveAttribute("aria-invalid");
+  rerender(draw());
+  expect(box.validity.valid).toBe(true);
+});

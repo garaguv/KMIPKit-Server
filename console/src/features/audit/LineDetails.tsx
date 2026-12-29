@@ -1,6 +1,7 @@
-import type { Schemas } from "#api";
+import { type Schemas, useTenants } from "#api";
+import { objectPath } from "#lib/tenant";
 import { useFormats } from "#i18n";
-import { Code, Identifier, KeyValueList, Link, Moment, Stack, Text } from "#ui";
+import { Code, Identifier, KeyValueList, Link, Moment, ObjectName, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -11,6 +12,7 @@ const nobody = "(unknown)";
 export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
   const t = useTexts();
   const { number } = useFormats();
+  const tenant = useTenants().of(line.tenant);
   const { object, client, user, door, outcome, place, hash } = line;
   return (
     <KeyValueList
@@ -25,7 +27,7 @@ export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
           label: t.line.object,
           value:
             object === null ? null : (
-              <Identifier to={`/objects/${encodeURIComponent(object)}`}>{object}</Identifier>
+              <ObjectName id={object} to={objectPath(object, line.tenant)} />
             ),
         },
         { label: t.line.client, value: client === null ? t.line.server : <Code>{client}</Code> },
@@ -57,7 +59,7 @@ export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
         { label: t.line.place, value: place === null ? t.line.waits : number(place) },
         { label: t.line.lineHash, value: <Identifier>{line.line_hash}</Identifier> },
         { label: t.line.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
-        { label: t.line.tenant, value: <Code>{line.tenant}</Code> },
+        ...(tenant === undefined ? [] : [{ label: t.line.tenant, value: <Code>{tenant}</Code> }]),
       ]}
     />
   );

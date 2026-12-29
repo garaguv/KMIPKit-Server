@@ -2,16 +2,12 @@ import { useState } from "react";
 import { useParams } from "react-router";
 
 import { type KmipItem, kmipPayload, kmipSecrets, kmipText, type KmipValues } from "#lib/kmip";
-import { useFailureText } from "#i18n";
-import { type KmipAnswer, KmipError, useSendKmip } from "#api";
+import type { KmipAnswer } from "#api";
 import {
-  Alert,
-  Arrival,
-  Code,
   ConfirmDialog,
+  Disclosure,
   DownloadButton,
   Form,
-  KeyValueList,
   KmipFields,
   saveFile,
   Stack,
@@ -19,8 +15,11 @@ import {
 } from "#ui";
 
 import { Answer } from "./Answer";
+import { Fate } from "./Fate";
 import { Described, type Description, type Kmip, KmipPage, NoSuch, type Version } from "./KmipPage";
 import { useTexts } from "./texts";
+import { useOperation } from "./useOperation";
+import { identifierOf } from "./uses";
 import { useVersion } from "./version";
 
 /** Any operation, with the form that its description makes: `/kmip/operations/Query?version=2.1`. */
@@ -68,17 +67,11 @@ const noWayBack = new Set(["Deactivate", "Destroy", "Obliterate", "Revoke"]);
 
 const nothing: KmipValues = {};
 
-type Result =
-  /** `saved`: what it had of a secret went to a file, and is not in it. */
-  { answer: KmipAnswer; saved: boolean; refused?: undefined } | { refused: KmipError };
-
 function General({ kmip, description, version, operation }: GeneralProps) {
   const t = useTexts();
-  const send = useSendKmip();
   const [value, setValue] = useState(nothing);
   const [round, setRound] = useState(0);
   const [asking, setAsking] = useState(false);
-  const [result, setResult] = useState<Result>();
   const described = description.operations.find(({ name }) => name === operation);
   const { request = [], response = [], summary } = described ?? {};
   // An Import may take the place of an object, which is gone then.
@@ -86,24 +79,26 @@ function General({ kmip, description, version, operation }: GeneralProps) {
   // The server lets a secret out, and which object has one nobody knows until it is here.
   const mayBeSecret = kmip.secret_material && response.some(({ tag }) => tag === null);
 
-  async function ask() {
-    setResult(undefined);
-    try {
-      const answer = await send(operation, value, version);
-      if (mayBeSecret) saveFile(`${operation}.json`, JSON.stringify(answer.payload, null, 2));
-      setResult({
-        answer: mayBeSecret ? withNoSecret(description, operation, answer) : answer,
-        saved: mayBeSecret,
-      });
-      // What was sent is not kept, nor what the controls had of it.
-      setValue(nothing);
-      setRound(round + 1);
-    } catch (error) {
-      if (!(error instanceof KmipError)) throw error;
-      setResult({ refused: error });
-    }
+  const { ask, outcome } = useOperation((answer) => {
+    if (!mayBeSecret) return answer;
+    saveFile(`${operation}.json`, JSON.stringify(answer.payload, null, 2));
+    return withNoSecret(description, operation, answer);
+  });
+
+  const { UniqueIdentifier: id } = value;
+  const asked = typeof id === "string" ? { ...value, UniqueIdentifier: identifierOf(id) } : value;
+
+  async function send() {
+    if ((await ask(operation, asked, version)) === undefined) return;
+    // What was sent is not kept, nor what the controls had of it.
+    setValue(nothing);
+    setRound(round + 1);
   }
 
+  const needed = request.filter(({ required }) => required);
+  const others = request.filter(({ required }) => !required);
+  const filled = others.filter(({ tag }) => tag !== null && value[tag] !== undefined).length;
+  const fields = { kmip: description, value, onChange: setValue };
   return (
     <Stack>
       {summary !== undefined && <Text fromServer>{summary}</Text>}
@@ -111,22 +106,32 @@ function General({ kmip, description, version, operation }: GeneralProps) {
       <Form
         key={round}
         submitLabel={t.operation.send(operation)}
+        submitTone={isLast ? "danger" : undefined}
         changed={Object.keys(value).length > 0}
         onSubmit={async () => {
           if (isLast || mayBeSecret) setAsking(true);
-          else await ask();
+          else await send();
         }}
       >
         {request.length === 0 && <Text muted>{t.operation.asksNothing}</Text>}
-        <KmipFields kmip={description} fields={request} value={value} onChange={setValue} />
+        {needed.length > 0 && <KmipFields {...fields} fields={needed} />}
+        {others.length > 0 && (
+          <Disclosure
+            title={needed.length > 0 ? t.operation.others : t.operation.allOthers}
+            description={t.operation.filled(filled, others.length)}
+            open={needed.length === 0}
+          >
+            <KmipFields {...fields} fields={others} />
+          </Disclosure>
+        )}
       </Form>
       <ConfirmDialog
         open={asking}
         tone="danger"
-        name={kmipText(value.UniqueIdentifier) || operation}
+        name={kmipText(asked.UniqueIdentifier) || operation}
         title={t.operation.sure(operation)}
         confirmLabel={t.operation.send(operation)}
-        onConfirm={ask}
+        onConfirm={send}
         onClose={() => {
           setAsking(false);
         }}
@@ -136,60 +141,28 @@ function General({ kmip, description, version, operation }: GeneralProps) {
           {mayBeSecret && <Text>{t.operation.toAFile(`${operation}.json`)}</Text>}
         </Stack>
       </ConfirmDialog>
-      {result?.refused !== undefined && <Refused operation={operation} error={result.refused} />}
-      {result !== undefined && result.refused === undefined && (
+      <Fate operation={operation} client={kmip.client} outcome={outcome} />
+      {outcome?.kind === "done" && (
         <>
           <Answer
             {...{ description, operation }}
-            answer={result.answer}
+            answer={outcome.answer}
             title={t.operation.done(operation)}
             whole
           />
-          {result.saved ? (
+          {mayBeSecret ? (
             <Text>{t.operation.saved(`${operation}.json`)}</Text>
           ) : (
             // What is hidden in the tree is what may be a secret. The server let it come, so it is none.
             <DownloadButton
               label={t.operation.save}
               file={`${operation}.json`}
-              content={JSON.stringify(result.answer.payload, null, 2)}
+              content={JSON.stringify(outcome.answer.payload, null, 2)}
             />
           )}
         </>
       )}
     </Stack>
-  );
-}
-
-/** Why KMIP did not do it, by its three fields. */
-function Refused({ operation, error }: { operation: string; error: KmipError }) {
-  const t = useTexts();
-  const { text, detail } = useFailureText()(error);
-  return (
-    <Arrival label={t.operation.refused(operation)}>
-      <Alert tone="danger" title={t.operation.refused(operation)} announce>
-        <KeyValueList
-          items={[
-            { key: "status", label: t.operation.status, value: <Code>{error.status}</Code> },
-            {
-              key: "reason",
-              label: t.operation.reason,
-              value: (
-                <Stack gap="tiny">
-                  <Code>{error.code}</Code>
-                  <Text>{text}</Text>
-                </Stack>
-              ),
-            },
-            {
-              key: "message",
-              label: t.operation.message,
-              value: detail === undefined ? null : <Text fromServer>{detail}</Text>,
-            },
-          ]}
-        />
-      </Alert>
-    </Arrival>
   );
 }
 

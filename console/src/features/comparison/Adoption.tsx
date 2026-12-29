@@ -85,17 +85,15 @@ export function Adoption({ draft, onDraft }: Drafted) {
             {(last) =>
               run.underWay ? (
                 <Going last={last} />
-              ) : (
-                <AdoptionWent
+              ) : may ? (
+                <ToApply
                   last={last}
-                  onApply={
-                    may
-                      ? (request, count) => {
-                          setAsking({ request, count });
-                        }
-                      : undefined
-                  }
+                  onApply={(request, count) => {
+                    setAsking({ request, count });
+                  }}
                 />
+              ) : (
+                <AdoptionWent last={last} />
               )
             }
           </DataView>
@@ -108,7 +106,7 @@ export function Adoption({ draft, onDraft }: Drafted) {
         }}
         title={t.adopt.question(asking?.request.owner ?? "")}
         confirmLabel={t.adopt.apply}
-        tone="danger"
+        tone="accent"
         name={asking?.request.owner ?? ""}
         onConfirm={async () => {
           if (asking !== undefined) await adopt.mutateAsync({ ...asking.request, apply: true });
@@ -121,6 +119,34 @@ export function Adoption({ draft, onDraft }: Drafted) {
         )}
       </ConfirmDialog>
     </Stack>
+  );
+}
+
+/** How the last one went and the way to do it, unless the server would refuse it now: then, why. */
+function ToApply({
+  last,
+  onApply,
+}: {
+  last: Schemas["Adoption"];
+  onApply: (request: Request, count: number) => void;
+}) {
+  const t = useTexts();
+  const listing = usePlugin().data?.capabilities.listing;
+  const status = useStatus().data;
+  const cannot =
+    listing === "No"
+      ? t.adopt.cannot
+      : (status?.restored ?? null) === null
+        ? undefined
+        : t.adopt.held.title;
+  // Until the backend says that it lists them it is not known whether it can be done.
+  const isKnown = listing !== undefined && status !== undefined;
+  return (
+    <AdoptionWent
+      last={last}
+      onApply={isKnown && cannot === undefined ? onApply : undefined}
+      cannot={cannot}
+    />
   );
 }
 

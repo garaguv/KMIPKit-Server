@@ -1,0 +1,22 @@
+.object {
+  align-items: center;
+  display: flex;
+  gap: var(--space-medium);
+  min-inline-size: 0;
+}
+
+.object > svg {
+  flex: none;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The name is what is read, and the identifier what tells two of the same name apart. */
+.under {
+  color: var(--color-text-muted);
+}

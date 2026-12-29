@@ -1,7 +1,9 @@
 import { useParams, useSearchParams } from "react-router";
 
-import { type Schemas, useDescribeKmip, useKmip, useMay, useObject } from "#api";
+import { type Schemas, useDescribeKmip, useKmip, useMay, useObject, useTenants } from "#api";
+import { cipherOf } from "#lib/cipher";
 import { kmipSecrets } from "#lib/kmip";
+import { defaultTenant } from "#lib/tenant";
 import { useFormats } from "#i18n";
 import {
   Alert,
@@ -10,31 +12,43 @@ import {
   DataView,
   Identifier,
   Inline,
+  KeyMark,
   KeyValueList,
   Link,
-  Moment,
   PageHeader,
   RefreshButton,
   Section,
+  Split,
   Stack,
   StatusBadge,
   Tabs,
+  TenantName,
   Text,
 } from "#ui";
 
 import { Attributes } from "./Attributes";
+import { Life } from "./Life";
 import { Links } from "./Links";
-import { NotTheirs, ObjectActions } from "./ObjectActions";
-import { type ObjectDetail, usable } from "./operations";
+import { ObjectActions } from "./ObjectActions";
+import type { ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 import { Trail } from "./Trail";
+import { Uses } from "./Uses";
 
 /** One object. Who may ask for operations of KMIP does them from here. */
 export function ObjectScreen() {
   const { id = "" } = useParams();
+  const [address] = useSearchParams();
+  const tenant = address.get("tenant") ?? defaultTenant;
   const Screen = useMay("kmip") ? WithKmip : OneObject;
   // From an object one goes to another by its links, and nothing of the first is of the second.
-  return <Screen key={id} id={id} />;
+  return <Screen key={`${tenant} ${id}`} {...{ id, tenant }} />;
+}
+
+/** Two tenants may have an object with the same identifier. */
+interface Which {
+  id: string;
+  tenant: string;
 }
 
 interface Asks {
@@ -42,10 +56,10 @@ interface Asks {
   description: Answer<Schemas["KmipDescription"]>;
 }
 
-function WithKmip({ id }: { id: string }) {
+function WithKmip(which: Which) {
   const kmip = useKmip();
   const description = useDescribeKmip();
-  return <OneObject id={id} asks={{ kmip, description }} />;
+  return <OneObject {...which} asks={{ kmip, description }} />;
 }
 
 /** What KMIP calls a secret and an attribute may have: for who may not ask for its description, or while it comes. */
@@ -53,9 +67,9 @@ const secretsOfAttributes: ReadonlySet<string> = new Set(["InputKeyMaterial", "R
 
 const parts = ["attributes", "links", "trail"] as const;
 
-function OneObject({ id, asks }: { id: string; asks?: Asks }) {
+function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
   const t = useTexts();
-  const object = useObject(id);
+  const object = useObject(id, tenant);
   const [address, setAddress] = useSearchParams();
   const name = object.data?.names[0] ?? id;
   const kmip = asks?.kmip.data;
@@ -73,7 +87,10 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
       <Breadcrumbs items={[{ label: t.title, to: "/objects" }]} here={name} />
       <PageHeader
         title={name}
-        description={t.one}
+        description={object.data && whatItIs(object.data)}
+        facts={object.data && <Whose object={object.data} />}
+        mark={<KeyMark identifier={id} state={object.data?.state} size="large" />}
+        status={object.data && <StatusBadge kind="state" name={object.data.state} />}
         actions={
           <>
             <RefreshButton answer={object} />
@@ -85,42 +102,53 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
       />
       <DataView answer={object} what={t.theObject} empty="never">
         {(it) => (
-          <Stack>
-            {waits !== undefined && (
-              <DataView answer={waits} what={t.whatCanBeDone} empty="never">
-                {() => null}
-              </DataView>
-            )}
-            {kmip !== undefined && <NotTheirs object={it} client={kmip.client} />}
+          <Stack gap="vast">
+            <Life object={it} />
             <Notes object={it} />
-            <AtAGlance object={it} />
-            {kmip !== undefined && <Uses id={id} operations={usable(it, kmip)} />}
-            {it.state === "Active" && kmip?.operations.includes("Destroy") === true && (
-              <Text muted>{t.destroyLater}</Text>
-            )}
-            <Tabs
-              label={t.parts}
-              value={parts.find((part) => part === address.get("part")) ?? "attributes"}
-              onChange={(part) => {
-                setAddress(
-                  (now) => {
-                    const next = new URLSearchParams(now);
-                    next.set("part", part);
-                    return next;
-                  },
-                  { replace: true },
-                );
-              }}
-              tabs={[
-                {
-                  value: "attributes",
-                  label: t.attributes,
-                  content: <Attributes object={it} secrets={secrets} offers={offers} />,
-                },
-                { value: "links", label: t.links, content: <Links links={it.links} /> },
-                { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
-              ]}
-            />
+            {/* The parts are long, so what is beside is seen before them in any window. */}
+            <Split
+              aside={<Facts object={it} />}
+              after={
+                <Tabs
+                  label={t.parts}
+                  value={parts.find((part) => part === address.get("part")) ?? "attributes"}
+                  onChange={(part) => {
+                    setAddress(
+                      (now) => {
+                        const next = new URLSearchParams(now);
+                        next.set("part", part);
+                        return next;
+                      },
+                      { replace: true },
+                    );
+                  }}
+                  tabs={[
+                    {
+                      value: "attributes",
+                      label: t.attributes,
+                      content: <Attributes object={it} secrets={secrets} offers={offers} />,
+                    },
+                    {
+                      value: "links",
+                      label: t.links,
+                      content: <Links links={it.links} tenant={it.tenant} />,
+                    },
+                    {
+                      value: "trail",
+                      label: t.trail,
+                      content: <Trail id={it.id} tenant={it.tenant} />,
+                    },
+                  ]}
+                />
+              }
+            >
+              {waits !== undefined && (
+                <DataView answer={waits} what={t.whatCanBeDone} empty="never">
+                  {() => null}
+                </DataView>
+              )}
+              {(asks === undefined || kmip !== undefined) && <Uses object={it} kmip={kmip} />}
+            </Split>
           </Stack>
         )}
       </DataView>
@@ -128,21 +156,9 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
   );
 }
 
-/** The ways to the screens where a key is used, which have it chosen. */
-function Uses({ id, operations }: { id: string; operations: readonly string[] }) {
-  const t = useTexts();
-  if (operations.length === 0) return null;
-  return (
-    <Inline gap="medium">
-      <Text inline>{t.use}</Text>
-      {operations.map((operation) => (
-        <Link key={operation} to={`/kmip/use/${operation}?object=${encodeURIComponent(id)}`}>
-          {operation}
-        </Link>
-      ))}
-    </Inline>
-  );
-}
+/** Its type and its cipher, by the names of KMIP: "SymmetricKey, AES 256". */
+const whatItIs = (object: ObjectDetail) =>
+  [object.object_type, cipherOf(object)].filter((it) => it !== null).join(", ");
 
 /** What is out of the ordinary in it. */
 function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
@@ -172,29 +188,43 @@ function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
   );
 }
 
-function AtAGlance({ object }: { object: ObjectDetail }) {
+/** Whose it is and its identifier, which are what one comes with: in its head, in any window. */
+function Whose({ object: { id, owner, tenant } }: { object: ObjectDetail }) {
+  const t = useTexts();
+  const tenants = useTenants();
+  return (
+    <Inline gap="large">
+      <Inline gap="tiny">
+        <Text inline muted>
+          {t.of}
+        </Text>
+        <Link to={`/clients/${encodeURIComponent(owner)}`}>{owner}</Link>
+      </Inline>
+      <TenantName>{tenants.of(tenant)}</TenantName>
+      <Identifier>{id}</Identifier>
+    </Inline>
+  );
+}
+
+/** Its other names, and what its key is in the backend. What it is, whose, and its dates are over it. */
+function Facts({ object }: { object: ObjectDetail }) {
   const t = useTexts();
   const { number } = useFormats();
+  const { key, names } = object;
   return (
     <Section title={t.glance}>
       <KeyValueList
+        aside
         items={[
-          { label: t.state, value: <StatusBadge kind="state" name={object.state} /> },
-          { label: t.type, value: object.object_type },
-          { label: t.algorithm, value: object.algorithm },
-          { label: t.bits, value: object.length },
-          { label: t.names, value: object.names.length === 0 ? null : object.names.join(", ") },
-          {
-            label: t.owner,
-            value: <Link to={`/clients/${encodeURIComponent(object.owner)}`}>{object.owner}</Link>,
-          },
-          { label: t.identifier, value: <Identifier>{object.id}</Identifier> },
-          { label: t.made, value: object.initial_date && <Moment at={object.initial_date} /> },
-          { label: t.version, value: number(object.version) },
-          { label: t.keyClass, value: object.key?.class ?? t.noKey },
-          ...(object.key === null
+          // One alone is the title.
+          ...(names.length === 1
             ? []
-            : [{ label: t.keyLabel, value: <Identifier>{object.key.label}</Identifier> }]),
+            : [{ label: t.names, value: names.length === 0 ? null : names.join(", ") }]),
+          { label: t.version, value: number(object.version) },
+          { label: t.keyClass, value: key?.class ?? t.noKey },
+          ...(key === null
+            ? []
+            : [{ label: t.keyLabel, value: <Identifier>{key.label}</Identifier> }]),
         ]}
       />
     </Section>

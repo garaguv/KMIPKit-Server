@@ -27,11 +27,21 @@ const names = [
   "object_type",
   "state",
   "owner",
+  "tenant",
   "algorithm",
   "length",
   "usage",
   "key_gone",
 ] as const satisfies (keyof ObjectFilters)[];
+
+/** Those that are always seen. The others open apart. */
+export const inSight: readonly (typeof names)[number][] = [
+  "name",
+  "object_type",
+  "state",
+  "owner",
+  "tenant",
+];
 
 /** The filters that an address has. What cannot be one is as if it were not there, and the page says which it took. */
 export function filtersIn(address: URLSearchParams): ObjectFilters {
@@ -42,6 +52,7 @@ export function filtersIn(address: URLSearchParams): ObjectFilters {
     object_type: types.find((it) => it === text("object_type")),
     state: states.find((it) => it === text("state")),
     owner: text("owner"),
+    tenant: text("tenant"),
     algorithm: text("algorithm"),
     length: /^\d+$/.test(length) ? Number(length) : undefined,
     usage: text("usage"),

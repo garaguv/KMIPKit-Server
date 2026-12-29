@@ -1,0 +1,53 @@
+.mark {
+  block-size: var(--high);
+  fill: none;
+  fill-rule: evenodd;
+  flex: none;
+  /* That of its drawing. */
+  inline-size: calc(var(--high) * 46 / 16);
+  stroke-linejoin: round;
+  /* In the units of the drawing, which has 16 of height. */
+  stroke-width: 1;
+}
+
+.medium {
+  --high: var(--size-icon);
+}
+
+.large {
+  --high: var(--space-page);
+}
+
+.large > path {
+  /* As fine as the small one, whatever its size. */
+  stroke-width: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+
+.brass {
+  fill: var(--color-brass);
+  stroke: var(--color-brass-edge);
+}
+
+.waiting {
+  stroke: var(--color-brass);
+}
+
+.steel,
+.broken {
+  fill: var(--color-steel);
+  stroke: var(--color-steel-edge);
+}
+
+.destroyed {
+  stroke: var(--color-steel-edge);
+  stroke-dasharray: 2 1.5;
+}
+
+.large.destroyed {
+  stroke-dasharray: 5 4;
+}
+
+.unknown {
+  stroke: var(--color-steel);
+}

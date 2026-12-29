@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import arrival from "../arrived.module.css";
 import { ConfirmDialog } from "../ConfirmDialog/ConfirmDialog";
 import { useTexts } from "../texts";
 import { FindingList } from "./FindingList";
@@ -95,7 +96,7 @@ export function Form({
     <>
       <div ref={around} className={styles.form}>
         {wrong.length > 0 && (
-          <div ref={summary} tabIndex={-1}>
+          <div ref={summary} tabIndex={-1} className={arrival.arrived}>
             <FindingList
               tone="danger"
               title={t.form.errors(wrong.length)}

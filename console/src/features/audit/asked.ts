@@ -4,6 +4,7 @@ import type { Filters } from "#api";
 export const filterNames = [
   "object",
   "client",
+  "tenant",
   "user",
   "operation",
   "result",
@@ -14,6 +15,16 @@ export const filterNames = [
 
 export type FilterName = (typeof filterNames)[number];
 
+/** Those that are always seen. The others open apart. */
+export const inSight: readonly FilterName[] = [
+  "object",
+  "client",
+  "tenant",
+  "operation",
+  "result",
+  "from",
+];
+
 /** How a line may have ended, as the contract names it. */
 export const results = ["success", "failed", "unknown", "intention"] as const;
 
@@ -23,6 +34,7 @@ export function askedIn(address: URLSearchParams) {
   return {
     object: of("object"),
     client: of("client"),
+    tenant: of("tenant"),
     user: of("user"),
     operation: of("operation"),
     result: results.find((it) => it === of("result")),

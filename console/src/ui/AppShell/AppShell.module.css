@@ -9,6 +9,7 @@
 .skip {
   background: var(--color-raised);
   border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-raised);
   color: var(--color-accent);
   inset-block-start: var(--space-small);
   inset-inline-start: var(--space-small);
@@ -22,22 +23,22 @@
   transform: none;
 }
 
+/* The bar and the navigation are of the page, with a line between: what is in front is the screen. */
 .bar {
   align-items: center;
-  background: var(--color-surface);
+  background: var(--color-page);
   border-block-end: var(--line) solid var(--color-line);
   display: flex;
-  gap: var(--space-medium);
+  gap: var(--space-large);
   grid-column: 1 / -1;
   inset-block-start: 0;
   min-block-size: var(--size-bar);
-  padding: 0 var(--space-large);
+  padding-inline: calc(var(--space-medium) + var(--space-small)) var(--space-vast);
   position: sticky;
   z-index: var(--layer-bar);
 }
 
 .product {
-  font-size: var(--text-large);
   font-weight: var(--weight-strong);
   min-inline-size: 0;
   overflow: hidden;
@@ -45,10 +46,17 @@
   white-space: nowrap;
 }
 
+/* It gives its room to the rest. */
+.jump {
+  flex: 0 1 var(--size-column);
+  min-inline-size: 0;
+}
+
 .end {
   align-items: center;
   display: flex;
-  gap: var(--space-medium);
+  flex: none;
+  gap: var(--space-large);
   margin-inline-start: auto;
 }
 
@@ -57,60 +65,109 @@
   gap: var(--space-small);
 }
 
+/* They are seldom chosen: their boxes are seen when one goes to them. */
+.bar .choices select:not(:hover, :focus-visible) {
+  background: transparent;
+  border-color: transparent;
+}
+
 .menu {
   display: none;
 }
 
 .side {
   align-self: start;
-  background: var(--color-surface);
   block-size: calc(100dvh - var(--size-bar));
   border-inline-end: var(--line) solid var(--color-line);
   display: flex;
   flex-direction: column;
   inset-block-start: var(--size-bar);
-  overflow-y: auto;
   position: sticky;
 }
 
+/* In a low window the screens scroll, and what is under them stays. */
 .nav {
+  display: flex;
   flex: 1;
-  padding: var(--space-small);
+  flex-direction: column;
+  gap: var(--space-huge);
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-large) var(--space-medium);
+}
+
+.group {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  padding: 0 var(--space-small) var(--space-tiny);
 }
 
 .item {
   align-items: center;
+  border: var(--line) solid transparent;
   border-radius: var(--radius-medium);
-  color: var(--color-text);
+  color: var(--color-text-soft);
   display: flex;
-  gap: var(--space-small);
-  min-block-size: var(--size-control);
-  padding: 0 var(--space-small);
+  gap: var(--space-medium);
+  min-block-size: var(--size-row);
+  /* With its line, as far in as the title of the group. */
+  padding: 0 calc(var(--space-small) - var(--line));
   text-decoration: none;
+  transition:
+    background-color var(--time-fast) var(--ease),
+    color var(--time-fast) var(--ease);
+}
+
+.item > svg {
+  color: var(--color-text-muted);
 }
 
 .item:hover {
   background: var(--color-sunken);
+  color: var(--color-text);
 }
 
 .item[aria-current="page"] {
-  background: var(--color-accent-soft);
-  color: var(--color-accent-strong);
-  font-weight: var(--weight-strong);
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.item[aria-current="page"] > svg {
+  color: var(--color-accent);
 }
 
 .foot {
-  padding: var(--space-medium) var(--space-large);
+  padding: var(--space-medium) var(--space-large) 0;
+}
+
+/* Small and quiet, and always there: the licence asks for it. */
+.built,
+.page {
+  color: var(--color-text-muted);
+  font-size: var(--text-tiny);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}
+
+.built {
+  padding: var(--space-tiny) var(--space-large) var(--space-large);
+}
+
+.page {
+  display: none;
 }
 
 .content {
   min-inline-size: 0;
 }
 
+/* Always seen, and one quiet line: the icon has the colour. */
 .notices {
-  background: var(--color-warning-soft);
   border-block-end: var(--line) solid var(--color-line);
-  color: var(--color-warning);
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
 }
 
 .notice {
@@ -118,13 +175,33 @@
   cursor: pointer;
   display: flex;
   gap: var(--space-small);
+  list-style: none;
   min-block-size: var(--size-control);
-  padding: 0 var(--space-huge);
+  padding: 0 var(--space-vast);
 }
 
-/* One line until it is opened. */
+.notice::-webkit-details-marker {
+  display: none;
+}
+
+.notice:hover {
+  color: var(--color-text);
+}
+
+.notice > svg:first-child {
+  color: var(--color-warning);
+}
+
+.notice > svg:last-child {
+  transition: transform var(--time-fast) var(--ease);
+}
+
+.notices [open] > .notice > svg:last-child {
+  transform: rotate(180deg);
+}
+
+/* One line until it is opened, and what opens it is beside it. */
 .first {
-  flex: 1;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -135,31 +212,41 @@
   white-space: normal;
 }
 
+/* Under the first, after its icon. */
 .other {
-  color: var(--color-text);
   max-inline-size: var(--size-line);
-  padding: 0 var(--space-huge) var(--space-small);
+  padding: 0 0 var(--space-small);
+  margin-inline: calc(var(--space-vast) + var(--size-icon) + var(--space-small)) var(--space-vast);
 }
 
 .main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-huge);
+  gap: var(--space-vast);
   max-inline-size: var(--size-page);
-  padding: var(--space-huge);
+  padding: var(--space-vast);
+}
+
+/* Where a page is goes with its title, and not apart from it. */
+.main > nav:first-child {
+  margin-block-end: calc(-1 * var(--space-huge));
 }
 
 .inside {
   display: flex;
   flex-direction: column;
-  gap: var(--space-small);
+  gap: var(--space-large);
   min-block-size: 100%;
-  padding: var(--space-small);
+  padding: var(--space-medium);
+}
+
+.inside > .nav {
+  padding: 0;
 }
 
 /*
  * A narrow window: the navigation has its icons, and a screen reader and the mouse still say the names. Who is
- * here, the language and the theme do not fit in the bar, and are in the menu with the whole navigation.
+ * here, the language, the theme and the foot do not fit, and are in the menu with the whole navigation.
  */
 @media (width < 960px) {
   .menu {
@@ -170,12 +257,20 @@
     display: none;
   }
 
+  .jump {
+    margin-inline-start: auto;
+  }
+
+  .bar {
+    padding-inline: calc((var(--size-nav-narrow) - var(--size-control)) / 2) var(--space-large);
+  }
+
   .shell {
     grid-template-columns: var(--size-nav-narrow) minmax(0, 1fr);
   }
 
   .side .label,
-  .side .foot {
+  .side .group {
     block-size: var(--line);
     clip-path: inset(50%);
     inline-size: var(--line);
@@ -185,8 +280,48 @@
     white-space: nowrap;
   }
 
+  .side .foot,
+  .side .built {
+    display: none;
+  }
+
+  /* It stays at the foot of the window, and what the keyboard goes to is not left under it: base.css. */
+  .page {
+    align-self: end;
+    background: var(--color-page);
+    border-block-start: var(--line) solid var(--color-line);
+    display: block;
+    grid-column: 1 / -1;
+    inset-block-end: 0;
+    padding: var(--space-tiny) var(--space-large);
+    position: sticky;
+    z-index: var(--layer-bar);
+  }
+
+  .side {
+    /* The navigation ends over the foot. */
+    block-size: calc(100dvh - var(--size-bar) - var(--size-foot));
+  }
+
+  .side .nav {
+    gap: var(--space-large);
+    padding-inline: var(--space-small);
+  }
+
   .side .item {
     justify-content: center;
+  }
+
+  .main {
+    padding: var(--space-huge);
+  }
+
+  .notice {
+    padding-inline: var(--space-huge);
+  }
+
+  .other {
+    margin-inline: calc(var(--space-huge) + var(--size-icon) + var(--space-small)) var(--space-huge);
   }
 }
 
@@ -200,17 +335,31 @@
     display: none;
   }
 
+  .jump {
+    flex: none;
+    inline-size: var(--size-control);
+  }
+
   .bar {
     gap: var(--space-small);
     padding: 0 var(--space-small);
   }
 
   .main {
+    gap: var(--space-huge);
     padding: var(--space-large);
   }
 
-  .notice,
-  .other {
+  .main > nav:first-child {
+    margin-block-end: calc(-1 * var(--space-large));
+  }
+
+  .notice {
     padding-inline: var(--space-large);
+  }
+
+  .other {
+    margin-inline: calc(var(--space-large) + var(--size-icon) + var(--space-small))
+      var(--space-large);
   }
 }

@@ -1,26 +1,47 @@
 .page {
+  display: grid;
+  /* That of the window, or that of its frame in the gallery. */
+  min-block-size: 100cqb;
+}
+
+.place {
   align-items: center;
   display: flex;
   justify-content: center;
-  /* That of the window, or that of its frame in the gallery. */
-  min-block-size: 100cqb;
-  padding: var(--space-large);
+  min-inline-size: 0;
+  padding: var(--space-vast) var(--space-large);
 }
 
 .box {
-  background: var(--color-surface);
-  border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
   display: flex;
   flex-direction: column;
-  gap: var(--space-large);
+  gap: var(--space-huge);
   inline-size: 100%;
   max-inline-size: var(--size-field);
-  padding: var(--space-huge);
 }
 
 .product {
-  color: var(--color-text-muted);
-  font-weight: var(--weight-strong);
+  color: var(--color-text-soft);
+  font-size: var(--text-large);
+  font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
+}
+
+.rack {
+  display: none;
+}
+
+/* Where there is no room beside the form, there is no cabinet. */
+@media (width >= 960px) {
+  .withRack {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .rack {
+    block-size: 100cqb;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    inset-block-start: 0;
+    position: sticky;
+  }
 }

@@ -44,3 +44,10 @@ test("disabled, the keyboard passes by", async () => {
   await userEvent.tab();
   expect(screen.getByRole("button")).not.toHaveFocus();
 });
+
+test("what shows and hides something says which of the two", () => {
+  const { rerender } = render(<Button label="More" expanded={false} />);
+  expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
+  rerender(<Button label="More" expanded />);
+  expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
+});

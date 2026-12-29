@@ -16,6 +16,15 @@ export const gallery: GalleryEntry = {
         </Text>
       ),
     },
+    { title: "Quiet, under a name", show: () => <Code quiet>console.address</Code> },
+    {
+      title: "Quiet, for the name in KMIP of what has a word beside it",
+      show: () => (
+        <Text>
+          What it may be used for <Code quiet>CryptographicUsageMask</Code>
+        </Text>
+      ),
+    },
     {
       title: "A block",
       show: () => (

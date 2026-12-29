@@ -375,7 +375,7 @@ export const es: Names & typeof en = {
       summary: "Su nombre, el que se quiera.",
     },
     "clients[].tenant": {
-      summary: "El tenant al que pertenece: no ve nada de otro.",
+      summary: "La organización a la que pertenece: no ve nada de otro.",
     },
     "clients[](certificate)": {
       summary: "Cuál es su certificado.",

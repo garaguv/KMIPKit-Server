@@ -49,6 +49,22 @@ export const gallery: GalleryEntry = {
         />
       ),
     },
+    {
+      title: "Beside something: each value under its label",
+      show: () => (
+        <KeyValueList
+          aside
+          items={[
+            { label: "Type", value: "SymmetricKey" },
+            { label: "Algorithm", value: "AES" },
+            {
+              label: "Unique Identifier",
+              value: <Identifier>7f1c7f0e-2f0e-4b53-9d1c-1d5a0c3e8a11</Identifier>,
+            },
+          ]}
+        />
+      ),
+    },
     { title: "Each in a place that a search or an address goes to", show: () => <Places /> },
   ],
 };

@@ -1,18 +1,27 @@
+/* One surface for all: they are read together. */
 .list {
-  display: grid;
-  gap: var(--space-medium);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-nav)), 1fr));
+  align-items: flex-end;
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-large);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-huge) var(--space-page);
+  padding: var(--space-huge);
+}
+
+.plain {
+  background: none;
+  border: 0;
+  gap: var(--space-large) var(--space-vast);
+  padding: 0;
 }
 
 .stat {
-  background: var(--color-surface);
-  border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
   display: flex;
   flex-direction: column;
   gap: var(--space-tiny);
   min-inline-size: 0;
-  padding: var(--space-medium) var(--space-large);
 }
 
 .label,
@@ -25,9 +34,21 @@
   align-items: center;
   display: flex;
   font-size: var(--text-huge);
-  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
   gap: var(--space-small);
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
+}
+
+/* When one leads, the others are quiet. */
+.list:has(.lead) .value {
+  font-size: var(--text-large);
+}
+
+.list .lead .value {
+  font-size: var(--text-figure);
+  font-weight: var(--weight-strong);
 }
 
 .icon {

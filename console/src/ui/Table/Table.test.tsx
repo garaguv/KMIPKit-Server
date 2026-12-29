@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { expectAccessible, render, screen, userEvent, where, within } from "#test";
 
@@ -16,6 +16,7 @@ const rows = [
 ];
 
 test("it is a table with its caption, its columns and a header in each row", () => {
+  const said = vi.spyOn(console, "error");
   render(<Table caption="The keys" columns={columns} rows={rows} rowKey={({ id }) => id} />);
   const table = screen.getByRole("table", { name: "The keys" });
   expect(
@@ -26,6 +27,8 @@ test("it is a table with its caption, its columns and a header in each row", () 
   const row = within(table).getByRole("row", { name: "two 256" });
   expect(within(row).getByRole("rowheader")).toHaveTextContent("two");
   expect(within(row).getByRole("cell")).toHaveTextContent("256");
+  // React says here what it cannot tell apart.
+  expect(said).not.toHaveBeenCalled();
 });
 
 test("the keyboard reaches it, to scroll", async () => {
@@ -84,4 +87,24 @@ test("what there is none of is said, and a 0 is a number", () => {
   const [none, zero] = screen.getAllByRole("cell");
   expect(within(none ?? document.body).getByText("None")).toBeInTheDocument();
   expect(zero?.textContent).toBe("0");
+});
+
+test("rows go under the title of their group, which is said once", () => {
+  render(
+    <Table
+      caption="The keys"
+      columns={columns}
+      rows={[...rows, { id: "three", bits: 256 }]}
+      rowKey={({ id }) => id}
+      groupOf={({ bits }) => `Of ${bits} bits`}
+    />,
+  );
+  expect(screen.getAllByRole("row").map((it) => it.textContent)).toEqual([
+    "ObjectBits",
+    "Of 128 bits",
+    "one128",
+    "Of 256 bits",
+    "two256",
+    "three256",
+  ]);
 });
