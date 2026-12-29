@@ -66,6 +66,9 @@ the page gets into the program. What the API gives is in decisions 0101 and 0103
    `Origin` is compared with `Host`, and there is no setting with the address of the console. A
    browser writes both and a page can write neither; and nothing can stand between that reads HTTP,
    because the TLS and its client certificate end in this server.
+   **A person who opens the console from another page is refused with a page**, and not with JSON: a browser says that
+   of who goes on from its own warning about the certificate, too. It has one link, to `/`, and nothing of the
+   request, so another site still chooses neither the screen nor a word of it.
    An `Origin` that is `null` is refused: the page asks with `referrerPolicy: "same-origin"`, or a browser would
    write that in every request that is not a look, for the policy `no-referrer` the page is given with (point 11).
 10. **One place asks whether somebody signed in**, before it looks at what is asked. So a call that is

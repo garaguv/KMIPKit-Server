@@ -122,7 +122,8 @@ From an empty checkout:
    is in *Settings*, *Privacy & Security*, *View Certificates*, *Your Certificates*, *Import*. Chrome and Edge use the certificates of the
    system: in Windows, open the file and say *Current User*.
 5. **Import `lab/clients/test-ca.pem` as an authority**, trusted to identify websites. Without it the browser warns that it does not know who
-   signed the certificate of the server.
+   signed the certificate of the server. If you go on from that warning, the console says that it was opened from another page, which is that
+   one: press *Open the console*.
 6. **Open `https://127.0.0.1:9443/`.** The browser asks which certificate to show: *TEST administrator of a KMIPKit-Server lab*.
    Imported after the browser had tried that address, it may need to be closed and opened again.
 7. **Sign in as `operator`**, with the password of step 3.
@@ -166,7 +167,8 @@ From an empty checkout:
 | A wrong user or a wrong password, with the same words | 401, `wrong_user_or_password` |
 | Any password after too many wrong ones: the [same wait](configuration.md#users-and-passwords) as in KMIP, and one count for both | 429, `too_many_attempts` |
 | To sign in with PostgreSQL down | 503, `catalogue_unavailable` |
-| What a page of another site asks, or a link in it: open the console by writing its address | 403, `not_from_the_console` |
+| What a page of another site asks | 403, `not_from_the_console` |
+| To open the console by a link of another site, or straight after a warning of the browser about its certificate | 403, with a page that says so and has a link that opens it. It opens at its first screen, whatever the other page asked for |
 | A request to the API without `X-KMIPKit-Console: 1`; and a `POST` or a `DELETE` without the `Origin` of the console | 403, `not_from_the_console` |
 | A `POST` or a `DELETE` that does not say `Content-Type: application/json` | 415, `not_json` |
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
@@ -180,7 +182,7 @@ From an empty checkout:
 | A sign-in over 8 KiB, which is not looked at | 413, `too_large` |
 | A body over `limits.max_request_bytes` | 413, `too_large`, and the connection ends |
 
-An error is JSON as RFC 9457 writes it, with a `code`. To sign out with no session is not one: it is 204, as with it.
+An error is JSON as RFC 9457 writes it, with a `code`, but for that page. To sign out with no session is not one: it is 204, as with it.
 
 **A request whose `Origin` is `null` is refused as one from elsewhere.** A browser writes that for a page that tells nobody where
 it is. The page of the console is given with `Referrer-Policy: no-referrer`, so that a link in it tells nothing to another site. But
@@ -217,6 +219,10 @@ fuzzer sends its door anything ([`fuzz/README.md`](../fuzz/README.md)).
 Tried by hand, on 2026-12-28: a lab with the page of `console/` built in, opened with `curl` as above. Each file came as
 it was built, and the sign-in and the sign-out are those of this page.
 
-**Not tried**: a browser. What this page says of browsers is what they document, and a test sends what the Fetch standard says
+Tried in a browser, on 2026-12-28, Chrome on Windows with a lab whose authority it did not trust: the page loads and works under its
+policy; a user signs in, signs out, and signs in again where it was. The page that says that the console was opened from another one was made
+after that, and has been tried by the tests alone.
+
+**Not tried**: any other browser. What this page says of them is what they document, and a test sends what the Fetch standard says
 that one adds to what the page writes. Nor a balancer in front of it, which has to pass the
 TLS on as it comes: a test sends the header that one would.

@@ -96,6 +96,28 @@ const CODES: [&str; 23] = [
 /// few bytes of JSON can be many values in the memory.
 const LARGEST_SIGN_IN: usize = 8 * 1024;
 
+/// What somebody sees who opened the console from another page: a link of another
+/// site, or the warning of a browser about the certificate. The link is a navigation
+/// of the console itself, which is let in. Nothing of the request is in it: another
+/// site chooses neither what it says nor what is opened.
+const OPENED_FROM_ELSEWHERE: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The console was opened from another page</title>
+</head>
+<body>
+<main>
+<h1>The console was opened from another page</h1>
+<p>It does not open by a link of another site, nor straight after a warning of the browser about its certificate. Nothing was done.</p>
+<p>If you were opening it, go on from here. If you were not, close this page.</p>
+<p><a href="/">Open the console</a></p>
+</main>
+</body>
+</html>
+"#;
+
 /// How often it is said that requests of one client for one call come from
 /// elsewhere: a page of somebody else decides how many there are.
 const EVERY: Duration = Duration::from_secs(60);
@@ -175,6 +197,19 @@ impl Told {
         self
     }
 
+    /// The refusal of `not_from_the_console`, for a person.
+    fn opened_from_elsewhere() -> Told {
+        Told {
+            status: 403,
+            code: "not_from_the_console",
+            headers: vec![
+                ("Content-Type", "text/html; charset=utf-8".into()),
+                ("Cache-Control", "no-store".into()),
+            ],
+            body: OPENED_FROM_ELSEWHERE.as_bytes().into(),
+        }
+    }
+
     fn method_not_allowed(allowed: &'static str) -> Told {
         let detail = "this is not asked for by this method";
         Told::problem(405, "method_not_allowed", detail).and("Allow", allowed)
@@ -197,6 +232,16 @@ fn one<'a>(request: &'a HttpRequest, name: &str) -> Result<Option<&'a str>, Told
 /// Whether nothing is changed by asking.
 fn only_looks(request: &HttpRequest) -> bool {
     matches!(request.method.as_str(), "GET" | "HEAD")
+}
+
+/// Whether a browser asks for this to show it to a person, in a tab of its own: not
+/// for a frame, nor for a script.
+fn is_opened(request: &HttpRequest) -> bool {
+    let says =
+        |name: &str, what: &str| matches!(one(request, name), Ok(Some(said)) if said == what);
+    request.method == "GET"
+        && says("sec-fetch-mode", "navigate")
+        && says("sec-fetch-dest", "document")
 }
 
 fn is_of_the_api(path: &str) -> bool {
@@ -243,6 +288,7 @@ fn check(request: &HttpRequest) -> Result<&str, Told> {
         None | Some("same-origin") => {}
         // Written in the address bar: the page, and never the API.
         Some("none") if !api => {}
+        Some(_) if !api && is_opened(request) => return Err(Told::opened_from_elsewhere()),
         Some(_) => {
             let detail = "another site asked for this: open the console by writing its address";
             return elsewhere(detail);

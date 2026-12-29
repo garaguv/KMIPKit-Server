@@ -1072,6 +1072,104 @@ fn what_the_page_did_not_ask_is_refused() {
     assert_eq!(said.code(), "wrong_user_or_password");
 }
 
+/// Whoever comes from the warning of a browser, or by a link of another site, is told
+/// so in a page, and goes on by its link. No other site gets anything else by it.
+#[test]
+fn who_opens_the_console_from_another_page_is_shown_the_way_in() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.admin);
+    let opens = |from: &'static str| {
+        [
+            "Host: localhost",
+            from,
+            "Sec-Fetch-Mode: navigate",
+            "Sec-Fetch-Dest: document",
+            "Sec-Fetch-User: ?1",
+        ]
+    };
+    let (cross, same) = ("Sec-Fetch-Site: cross-site", "Sec-Fetch-Site: same-origin");
+    // It says the same whatever was asked for, and whatever else was sent.
+    let markup = "/objects/<img%20src=x>\"'?client=<script>alert(1)</script>&a=marker";
+    for (path, from) in [
+        ("/", cross),
+        ("/", "Sec-Fetch-Site: same-site"),
+        (markup, cross),
+        (HASHED, cross),
+        ("/assets/none.js", cross),
+    ] {
+        let mut headers = opens(from).to_vec();
+        headers.push("Referer: https://evil.example/marker");
+        let said = browser.asks("GET", path, &headers, "").unwrap();
+        assert_eq!(said.status, 403, "{path}");
+        assert_eq!(
+            said.header("Content-Type"),
+            Some("text/html; charset=utf-8")
+        );
+        assert_eq!(said.header("Cache-Control"), Some("no-store"));
+        assert!(said.header("Content-Security-Policy").is_some());
+        assert!(said.header("Set-Cookie").is_none());
+        assert_eq!(said.text(), OPENED_FROM_ELSEWHERE, "{path}");
+    }
+    // One link, to the console, and nothing that its policy would refuse.
+    let page = OPENED_FROM_ELSEWHERE;
+    assert_eq!(page.matches("href=").count(), 1);
+    assert!(page.contains("<a href=\"/\">Open the console</a>"));
+    for refused in ["<script", "<style", "style=", "src=", "<form", "http"] {
+        assert!(!page.contains(refused), "{refused}");
+    }
+    let handler = |word: &str| word.starts_with("on") && word.contains('=');
+    assert!(!page.split_whitespace().any(handler));
+    // What the link asks for.
+    let said = browser.asks("GET", "/", &opens(same), "").unwrap();
+    assert_eq!((said.status, said.text().as_str()), (200, "the page"));
+
+    // A script, a frame or a form of another site is answered as it was; and so is
+    // whatever asks for the API, or is not sure of what it is.
+    let with = |mode: &'static str, dest: &'static str| ["Host: localhost", cross, mode, dest];
+    let (navigates, document) = ("Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: document");
+    for (method, path, headers) in [
+        (
+            "GET",
+            "/",
+            with("Sec-Fetch-Mode: cors", "Sec-Fetch-Dest: empty"),
+        ),
+        (
+            "GET",
+            "/",
+            with("Sec-Fetch-Mode: no-cors", "Sec-Fetch-Dest: empty"),
+        ),
+        (
+            "GET",
+            "/",
+            with("Sec-Fetch-Mode: no-cors", "Sec-Fetch-Dest: script"),
+        ),
+        ("GET", "/", with(navigates, "Sec-Fetch-Dest: iframe")),
+        ("GET", "/", with(navigates, "X: y")),
+        ("GET", "/", with("X: y", document)),
+        ("POST", "/", with(navigates, document)),
+        ("GET", SESSION, with(navigates, document)),
+        ("GET", "/api/v1/things", with(navigates, document)),
+        ("GET", "/api", with(navigates, document)),
+    ] {
+        let said = browser.asks(method, path, &headers, "").unwrap();
+        assert_eq!(
+            said.code(),
+            "not_from_the_console",
+            "{method} {path} {headers:?}"
+        );
+    }
+    // It is counted and said as any other.
+    let counted: Vec<_> = lab.requests.results().collect();
+    let refused = ("page", "not_from_the_console", 12);
+    assert!(counted.contains(&refused), "{counted:?}");
+    let lines = [
+        "admin - (unknown) failed: not_from_the_console",
+        "admin - getSession failed: not_from_the_console",
+        "admin - listThings failed: not_from_the_console",
+    ];
+    assert_eq!(lab.trail.lines(), lines);
+}
+
 /// What is said once a minute is of one client and one call, and what is counted
 /// says which call it was.
 #[test]
