@@ -1066,6 +1066,9 @@ released yet.
   0103): a request in the JSON of the standard, asked as the client and the user that signed in, with what they may at the door of
   KMIP. A key that is secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material`
   (false) is `true`.
+- **The web console is told what KMIP is made of** (`describeKmip`): for a version, each operation that the server performs, with
+  its fields and what they are made of, and who may write each attribute. The forms of KMIP are drawn from it. An answer with a key
+  is now written as JSON with no copy of the key left in memory.
 - **The web console is told the configuration**: what the server runs with, what of the file waits for a restart, why the file
   was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
   nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only

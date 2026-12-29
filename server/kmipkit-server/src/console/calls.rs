@@ -127,6 +127,7 @@ pub static TABLE: &[Call<Server>] = &[
     // kmip
     call("getKmip", "GET", "/kmip", &[], May::Kmip, Line::None, true, kmip::get_kmip),
     kmip::SEND_KMIP,
+    call("describeKmip", "GET", "/kmip/description", &["version"], May::Kmip, Line::None, true, kmip::describe_kmip),
 ];
 
 #[expect(clippy::too_many_arguments, reason = "each is a column of the table")]

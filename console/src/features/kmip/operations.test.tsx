@@ -184,7 +184,7 @@ describe("one operation", () => {
   test("is asked for in Spanish, with the names of the standard and what the server says as it says it", async () => {
     language.choose("es");
     open("Destroy", { "POST /api/v1/kmip": { json: refusedKmip("refused_not_allowed") } });
-    const summary = await screen.findByText(/^Destroy: asks the server to destroy/);
+    const summary = await screen.findByText(/^Destroys the key of an object/);
     expect(summary).toHaveAttribute("lang", "en");
     await userEvent.type(screen.getByRole("textbox", { name: "UniqueIdentifier" }), "a1");
     await userEvent.click(screen.getByRole("button", { name: "Enviar Destroy" }));
