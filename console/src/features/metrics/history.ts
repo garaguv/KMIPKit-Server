@@ -105,3 +105,15 @@ export function tookOf(samples: Histogram["samples"]): Took {
     bars: bars.slice(Math.max(0, bars.findIndex(some)), bars.findLastIndex(some) + 1),
   };
 }
+
+/**
+ * In how long a part of them ended, as far as the bars say it: the bound of the bar where it falls. `null` is that it is
+ * longer than the last bound there is, and `undefined` that there is none.
+ */
+export function within({ count, bars }: Took, part: number): number | null | undefined {
+  let sum = 0;
+  return bars.find((bar) => {
+    sum += bar.count;
+    return sum >= count * part;
+  })?.upTo;
+}

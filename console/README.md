@@ -98,6 +98,8 @@ The same thing has the same name in every component.
   control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
+- **`size`** of a `LineChart` says its weight too: `large` is the one for which the screen is opened, and `small` those that are only there.
+- **`marks`** are what the list of `Panes` says of a part, each in two or three words: "1 waits".
 - **`lead`** and **`filled`** are for one thing of a view: the number for which it is opened, and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
@@ -326,6 +328,11 @@ Besides:
 - **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
   with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
   meanwhile and says why it failed, and what the file has is never in a state.
+- **Many parts of one thing** are `Panes`, with their list at the side; two to five are `Tabs`. What is half written in one
+  stays while another is looked at, and going to a `path` that is inside chooses it.
+- **From anywhere to a screen or to an object** one goes with the `Jump` of the bar (Ctrl+K, or `/`). A new screen is in it by its
+  line in `screens.tsx`.
+- **What the server is built on** (`product.built_on`) is always in sight, at the foot: its licence asks for it.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
