@@ -12,12 +12,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const t = useTexts();
   const { data: state, error, isFetching, refetch } = useSessionState();
 
-  // The form that signed in is gone, and the focus was in it: it goes where a change of route takes it.
+  // The form that signed in is gone, or the button that signed out, and the focus was in it: it goes where a change of route
+  // takes it.
   const signedIn = state?.signedIn;
-  const signing = useRef(false);
+  const before = useRef(signedIn);
   useEffect(() => {
-    if (signedIn === true && signing.current) document.querySelector("h1")?.focus();
-    signing.current = signedIn === false;
+    if (before.current === signedIn) return;
+    if (before.current !== undefined) document.querySelector("h1")?.focus();
+    before.current = signedIn;
   }, [signedIn]);
 
   if (state === undefined) {

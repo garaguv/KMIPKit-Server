@@ -340,3 +340,20 @@ test("with nothing to send there is no button that sends, and Enter does nothing
   await userEvent.type(screen.getByLabelText("Name"), "{Enter}");
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+test("while what it asked for goes on its button waits, keeps the focus and sends nothing", async () => {
+  const onSubmit = vi.fn();
+  const form = (busy: boolean) => (
+    <Form submitLabel="Compare" busy={busy} onSubmit={onSubmit}>
+      <p>Everything</p>
+    </Form>
+  );
+  const { rerender } = render(form(false));
+  const button = screen.getByRole("button", { name: "Compare" });
+  await userEvent.click(button);
+  rerender(form(true));
+  expect(button).toHaveFocus();
+  expect(button).toBeEnabled();
+  await userEvent.keyboard("{Enter}");
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});

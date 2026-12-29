@@ -144,7 +144,7 @@ test("signing out goes back to signing in, and does not say that the session end
   serve({ "GET /api/v1/session": { json: session }, "DELETE /api/v1/session": { status: 204 } });
   open();
   await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toHaveFocus();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

@@ -58,7 +58,8 @@ export function AdoptionForm({
       {({ items }) => (
         <Form
           submitLabel={t.adopt.try}
-          submitDisabled={busy || comparing}
+          busy={busy}
+          submitDisabled={comparing}
           onSubmit={async () => {
             setTried(nothingChosen);
             if (nothingChosen) return;

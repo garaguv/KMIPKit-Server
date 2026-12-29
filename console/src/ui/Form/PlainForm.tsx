@@ -17,6 +17,8 @@ export interface PlainFormProps {
   submitLabel: string;
   submitTone?: "accent" | "danger" | undefined;
   submitDisabled?: boolean | undefined;
+  /** What it asked for goes on after it was sent: the button waits, and keeps the focus. */
+  busy?: boolean | undefined;
   /** While the promise it gives is pending the button is busy. If it fails, why is under the form. */
   onSubmit: (() => void) | (() => Promise<unknown>);
   /** Other buttons, before the one that sends it: "Cancel". */
@@ -43,6 +45,7 @@ export function PlainForm({
   submitLabel,
   submitTone = "accent",
   submitDisabled = false,
+  busy = false,
   onSubmit,
   actions,
   long = false,
@@ -120,7 +123,7 @@ export function PlainForm({
           submit
           label={submitLabel}
           tone={submitTone}
-          busy={pending}
+          busy={pending || busy}
           disabled={submitDisabled}
         />
       )}
@@ -134,7 +137,7 @@ export function PlainForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!pending && !idle && look(event.currentTarget)) void send();
+        if (!pending && !busy && !idle && look(event.currentTarget)) void send();
       }}
     >
       {refused.length > 0 && (

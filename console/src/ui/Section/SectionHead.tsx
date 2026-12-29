@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { useFocusAmong } from "../focus";
 import { Text } from "../Text/Text";
 import styles from "./Section.module.css";
 
@@ -16,6 +17,7 @@ export interface SectionHeadProps {
 
 /** The title of a page, of a section or of a card, with its line and its actions. Only for ui/. */
 export function SectionHead({ description, facts, actions, mark, children }: SectionHeadProps) {
+  const buttons = useFocusAmong();
   return (
     <div className={styles.head}>
       <div className={styles.named}>
@@ -26,7 +28,11 @@ export function SectionHead({ description, facts, actions, mark, children }: Sec
           {facts}
         </div>
       </div>
-      {actions !== undefined && <div className={styles.actions}>{actions}</div>}
+      {actions !== undefined && (
+        <div ref={buttons} className={styles.actions}>
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
