@@ -9,6 +9,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-small);
+  min-block-size: var(--size-control);
 }
 
 /* Under the bar of the shell, while there is room for it: in a narrow window the buttons may take two lines. */

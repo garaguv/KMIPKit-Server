@@ -274,3 +274,16 @@ test("it asks nothing when nothing changed, nor when what was sent goes to anoth
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("The other page")).toBeInTheDocument();
 });
+
+test("with nothing to send there is no button that sends, and Enter does nothing", async () => {
+  const onSubmit = vi.fn();
+  render(
+    <Form submitLabel="Save" idle onSubmit={onSubmit} actions={<p>Nothing is changed.</p>}>
+      <TextInput label="Name" value="" onChange={nothing} />
+    </Form>,
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("Nothing is changed.")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Name"), "{Enter}");
+  expect(onSubmit).not.toHaveBeenCalled();
+});

@@ -39,19 +39,16 @@
 }
 
 .tab {
-  align-items: start;
   background: transparent;
   border: var(--line) solid transparent;
   border-radius: var(--radius-medium);
   color: var(--color-text-soft);
   cursor: pointer;
-  display: flex;
   flex: none;
-  flex-direction: column;
   font-size: var(--text-small);
   inline-size: 100%;
   line-height: var(--leading-tight);
-  padding: var(--space-small);
+  padding: var(--space-tiny) var(--space-small);
   text-align: start;
   transition:
     background-color var(--time-fast) var(--ease),
@@ -76,13 +73,11 @@
   font-weight: var(--weight-medium);
 }
 
+/* It goes on from the name, in the same line where there is room. */
 .more {
   color: var(--color-text-muted);
-  display: flex;
-  flex-wrap: wrap;
   font-size: var(--text-tiny);
   font-weight: var(--weight-normal);
-  gap: 0 var(--space-small);
 }
 
 .note {
@@ -94,6 +89,8 @@
 .mark {
   color: var(--color-text);
   font-weight: var(--weight-medium);
+  margin-inline-start: var(--space-tiny);
+  white-space: nowrap;
 }
 
 @container (width >= 600px) {
@@ -104,11 +101,11 @@
 
   /* Under the bar of the page and the buttons of a long Form, with a scroll of its own. */
   .side {
-    --top: calc(var(--size-bar) + var(--size-control) + var(--space-huge));
+    --top: calc(var(--size-bar) + var(--size-control) + 2 * var(--space-small));
 
     align-self: start;
     inset-block-start: var(--top);
-    max-block-size: calc(100dvh - var(--top) - var(--space-large));
+    max-block-size: calc(100dvh - var(--top));
     position: sticky;
   }
 
@@ -121,5 +118,12 @@
 
   .choice {
     display: none;
+  }
+}
+
+/* Room for most names in one line. */
+@container (width >= 960px) {
+  .panes {
+    grid-template-columns: var(--size-aside) minmax(0, 1fr);
   }
 }

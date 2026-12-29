@@ -222,7 +222,8 @@ its own controls.
 - **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
   `errors` and `warnings`. Each is put at its `path`, and together at the top.
 - **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
-  buttons first, and keeps them in sight: for one that is more than a screen.
+  buttons first, and keeps them in sight: for one that is more than a screen. **`idle`** is that there is nothing to send
+  yet: then there is no button that sends.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
   audit trail.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of

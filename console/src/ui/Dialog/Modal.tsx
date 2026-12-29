@@ -25,6 +25,9 @@ export function Modal({ open, onClose, place, children, ...name }: ModalProps) {
     element.showModal();
     return () => {
       element.close();
+      // What opened it may be gone, as the button of a change that is done: one goes on from the title of the page.
+      if (document.activeElement === document.body)
+        document.querySelector("h1")?.focus({ preventScroll: true });
     };
   }, [open]);
   return (
