@@ -16,10 +16,18 @@ th .identifier {
 }
 
 /* The room is that of the frame of the table. */
-@container (width < 944px) {
+@container (width < 960px) {
   td .identifier,
   th .identifier {
     max-inline-size: var(--size-column);
+  }
+}
+
+/* In a phone, where a column is as wide as a short line, with the KeyMark that goes before it. */
+@media (width < 600px) {
+  td .identifier,
+  th .identifier {
+    max-inline-size: var(--size-cell);
   }
 }
 

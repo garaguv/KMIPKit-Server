@@ -43,6 +43,8 @@ test("no column of a table is so narrow that a word is broken: in a phone the ta
   expect(rulesOf("Table", ".table .cell :not(code)")).toContain("overflow-wrap: break-word");
   expect(rulesOf("Table", ".cell:has(code)")).toContain("min-inline-size: var(--size-cell)");
   expect(rulesOf("Table", ".table")).toContain("inline-size: max-content");
+  // With its mark it would be wider than the widest column, and go over the next one.
+  expect(rulesOf("Identifier", "td .identifier")).toContain("max-inline-size: var(--size-cell)");
 });
 
 test("cards with bars or a chart are as high as what they have", () => {
