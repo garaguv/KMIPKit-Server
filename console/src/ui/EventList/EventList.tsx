@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Icon } from "../Icon/Icon";
 import { Identifier } from "../Identifier/Identifier";
 import { InsideLinkContext } from "../insideLink";
+import { KeyMark } from "../KeyMark/KeyMark";
 import { Moment } from "../Moment/Moment";
 import styles from "./EventList.module.css";
 
@@ -14,7 +15,7 @@ export interface EventItem {
   title: string;
   /** Who did it: the client and its user, or the server by itself. In a list where nobody is known, as what is open in the journal, no room is kept for it. */
   who?: string | null | undefined;
-  /** The identifier of what it was done to, if it was to something. In a list of one thing nobody has it, and there is no room kept for it. */
+  /** The identifier of the object it was done to, if it was to one: it goes after its KeyMark. In a list of one thing nobody has it, and there is no room kept for it. */
   about?: string | null | undefined;
   /** How it ended: a StatusBadge. */
   status?: ReactNode;
@@ -69,7 +70,12 @@ function Event({
           <span className={styles.title}>{title}</span>
           {ofMany && (
             <span className={styles.about}>
-              {typeof about === "string" && <Identifier>{about}</Identifier>}
+              {typeof about === "string" && (
+                <>
+                  <KeyMark identifier={about} />
+                  <Identifier>{about}</Identifier>
+                </>
+              )}
             </span>
           )}
           {bySomebody && <span className={styles.who}>{who}</span>}

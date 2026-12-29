@@ -57,7 +57,9 @@
 }
 
 .about {
+  align-items: center;
   display: flex;
+  gap: var(--space-small);
   min-inline-size: 0;
 }
 

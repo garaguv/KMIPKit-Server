@@ -7,8 +7,8 @@ import styles from "./KeyMark.module.css";
 export interface KeyMarkProps {
   /** The Unique Identifier of the object, which cuts the blade: never a part of the key. */
   identifier: string;
-  /** Its state, as the server gives it: the metal. A StatusBadge says it in words, near. */
-  state: StableName;
+  /** Its state, as the server gives it: the metal. A StatusBadge says it in words, near. Without it, it is not known here. */
+  state?: StableName | undefined;
   /** `large` is that of its own page. */
   size?: "medium" | "large" | undefined;
 }
@@ -18,7 +18,7 @@ export interface KeyMarkProps {
  * identifier has always the same one. A screen reader says nothing of it: the identifier and the state are said.
  */
 export function KeyMark({ identifier, state, size = "medium" }: KeyMarkProps) {
-  const material = materialOf(state);
+  const material = state === undefined ? "unknown" : materialOf(state);
   return (
     <svg
       aria-hidden

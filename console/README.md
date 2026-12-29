@@ -98,7 +98,7 @@ The same thing has the same name in every component.
   control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
-- **`lead`** and **`filled`** are for one thing of a view: the number for which it is opened, and what stops the server.
+- **`lead`** and **`filled`** are for one thing of a view: the number, or the answer in an `Alert`, for which it is opened; and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
   of that place is shown there by itself, and `GoTo` takes the page there, with a `Form` or without one.
