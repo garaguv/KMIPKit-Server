@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { canBeTyped } from "#lib/visible";
 import { useFailureText } from "#i18n";
 
 import { Button } from "../Button/Button";
@@ -21,6 +22,8 @@ export type ConfirmDialogProps = {
   confirmLabel: string;
   /** Does it. The dialog closes when it ends well; if it fails, it says why and stays. Closed before the end, a toast says it. */
   onConfirm: (() => void) | (() => Promise<unknown>);
+  /** The identifier of what is named: its end is typed when the name is one that nobody can type. */
+  id?: string | undefined;
 } & (
   | { tone?: "accent" | undefined; name?: undefined }
   /** What destroys nothing and cannot be undone either asks to type a name too. */
@@ -47,6 +50,7 @@ function Question({
   onConfirm,
   tone = "accent",
   name,
+  id = "",
 }: Omit<ConfirmDialogProps, "open" | "tone" | "name"> & {
   tone?: "accent" | "danger" | undefined;
   name?: string | undefined;
@@ -54,6 +58,10 @@ function Question({
   const t = useTexts();
   const say = useFailureText();
   const [typed, setTyped] = useState("");
+  /** What is asked for is what is seen: of a name with something that is not, the end of its identifier or what is done. */
+  const isName = name !== undefined && canBeTyped(name);
+  const end = canBeTyped(id) ? id.slice(-8) : undefined;
+  const asked = name === undefined ? undefined : isName ? name : (end ?? confirmLabel);
   const toast = useToast();
   const here = useRef(false);
   useEffect(() => {
@@ -80,14 +88,21 @@ function Question({
     <PlainForm
       submitLabel={confirmLabel}
       submitTone={tone}
-      submitDisabled={name !== undefined && typed !== name}
+      submitDisabled={
+        // The same letters may be written by the keyboard in another way than in the name.
+        asked !== undefined && typed.normalize("NFC") !== asked.normalize("NFC")
+      }
       actions={<Button label={t.confirmDialog.cancel} onPress={onClose} />}
       onSubmit={confirm}
     >
       {children}
-      {name !== undefined && (
+      {asked !== undefined && (
         <TextInput
-          label={t.confirmDialog.type(name)}
+          label={
+            isName || end === undefined
+              ? t.confirmDialog.type(asked)
+              : t.confirmDialog.typeEnd(asked)
+          }
           code
           required
           value={typed}

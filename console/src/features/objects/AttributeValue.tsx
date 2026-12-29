@@ -1,6 +1,6 @@
 import type { KmipItem } from "#lib/kmip";
 import { useFormats } from "#i18n";
-import { Badge, Identifier, Inline, KeyValueList, Moment, Secret, Text } from "#ui";
+import { Badge, Identifier, Inline, KeyValueList, Moment, Name, Secret, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -39,7 +39,7 @@ export function AttributeValue({ item: { tag, type, value }, secrets }: Attribut
     );
   if (type !== undefined && readByLetters.has(type))
     return <Identifier>{String(value)}</Identifier>;
-  return <Text inline>{String(value)}</Text>;
+  return <Name whole>{String(value)}</Name>;
 }
 
 /** What is copied and compared, and not read. */

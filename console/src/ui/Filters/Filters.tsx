@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { cut, visible } from "#lib/visible";
+
 import { Button } from "../Button/Button";
 import { Icon } from "../Icon/Icon";
 import { useTexts } from "../texts";
@@ -33,7 +35,7 @@ export function Filters({ applied, onClear, onSubmit, more, children }: FiltersP
   const isUsed = more !== undefined && more.inUse > 0;
   const [rest, setRest] = useState({ open: isUsed, isUsed });
   if (rest.isUsed !== isUsed) setRest({ open: isUsed || rest.open, isUsed });
-  const said = applied.map(({ label, value }) => `${label}: ${value}`);
+  const said = applied.map(({ label, value }) => `${label}: ${cut(visible(value))}`);
   useEffect(() => {
     // What was pressed goes away with its filter, and takes the focus of who pressed it.
     if (pressed.current && document.activeElement === document.body)

@@ -236,7 +236,7 @@ test("the chain is asked for only in its part, and the lines are not", async () 
   expect(verdict).not.toHaveClass(/filled/);
   expect(screen.getByText("vera, of operators")).toBeInTheDocument();
   expect(screen.getByText("Began").parentElement).toHaveTextContent(/2026/);
-  expect(screen.getByText("48,213")).toBeInTheDocument();
+  expect(screen.getByText("48213")).toBeInTheDocument();
   expect(screen.getByText("All of them")).toBeInTheDocument();
   expect(asked.map(({ path }) => path)).not.toContain("/api/v1/audit");
   await expectAccessible(container);

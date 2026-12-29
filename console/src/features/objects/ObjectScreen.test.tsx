@@ -642,3 +642,19 @@ test("in a server with one tenant nothing says so", async () => {
   await screen.findByRole("button", { name: "Actions" });
   expect(screen.queryByText(/tenant/i)).toBeNull();
 });
+
+test("a name that would be read as another shows what it has, and its dialog asks for what can be typed", async () => {
+  const names = ["abc\u202Egnp.exe"];
+  serve({ [one]: mine({ names, state: "Active" }), ...forKmip });
+  open();
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "abc‹U+202E›gnp.exe" }),
+  ).toBeInTheDocument();
+  const dialog = await choose("Deactivate");
+  expect(
+    within(dialog).getByRole("textbox", {
+      name: "Type 9a604f13, the end of its identifier, to go on",
+    }),
+  ).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("\u202E");
+});

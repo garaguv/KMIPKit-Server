@@ -1,3 +1,5 @@
+import { cut, visible } from "#lib/visible";
+
 import { Text } from "../Text/Text";
 import { useTexts } from "../texts";
 
@@ -12,7 +14,7 @@ export function TenantName({ children }: TenantNameProps) {
   if (children === undefined) return null;
   return (
     <Text inline size="small" muted>
-      {t.tenant(children)}
+      {t.tenant(cut(visible(children)))}
     </Text>
   );
 }

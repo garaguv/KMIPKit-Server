@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 
 import { type Schemas, useSendKmip } from "#api";
 import { kmipText, type KmipValues } from "#lib/kmip";
+import { cut, visible } from "#lib/visible";
 import { useNamed } from "#i18n";
 import {
   Button,
@@ -111,7 +112,8 @@ function OperationDialog({ object, description, operation, open, onClose }: Oper
   const navigate = useNavigate();
   const [values, setValues] = useState(begins[operation] ?? {});
   const { action, title, what } = saysOf(t, operation, object);
-  const name = object.names[0] ?? object.id;
+  const own = object.names[0] ?? object.id;
+  const name = cut(visible(own));
   const isGet = operation === "Get";
   const isRekey = operation === "ReKey" || operation === "ReKeyKeyPair";
 
@@ -155,7 +157,7 @@ function OperationDialog({ object, description, operation, open, onClose }: Oper
       title={title}
       confirmLabel={action}
       onConfirm={confirm}
-      {...(isDangerous(operation, object) && { tone: "danger", name })}
+      {...(isDangerous(operation, object) && { tone: "danger", name: own, id: object.id })}
     >
       <Stack gap="medium">
         <Text>{what}</Text>

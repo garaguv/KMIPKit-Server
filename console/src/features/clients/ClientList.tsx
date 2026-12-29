@@ -4,6 +4,7 @@ import {
   Badge,
   DataView,
   Inline,
+  Name,
   RefreshButton,
   Stack,
   Table,
@@ -34,11 +35,13 @@ export function ClientList() {
         <Stack gap="none">
           {name === here.name ? (
             <Inline>
-              <Text inline>{name}</Text>
+              <Name>{name}</Name>
               <Badge label={t.you} tone="accent" />
             </Inline>
           ) : (
-            <Text inline>{name}</Text>
+            <Text>
+              <Name>{name}</Name>
+            </Text>
           )}
           <TenantName>{tenants.of(tenant)}</TenantName>
         </Stack>

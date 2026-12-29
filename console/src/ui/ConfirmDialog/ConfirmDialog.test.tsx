@@ -100,3 +100,53 @@ test("what a call answers may be given as it comes: it is waited for, and its fa
   expect(await screen.findByRole("alert")).toHaveTextContent("Another is under way.");
   expect(onClose).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["a mark of direction", "abc\u202Egnp.exe"],
+  ["a new line", "one\ntwo"],
+  ["a space at its end", "payments "],
+  ["300 letters", "k".repeat(300)],
+])("of a name with %s, the end of its identifier is typed", async (_, name) => {
+  const onConfirm = vi.fn();
+  render(
+    <ConfirmDialog
+      open
+      onClose={vi.fn()}
+      title="Destroy this key?"
+      tone="danger"
+      name={name}
+      id="91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13"
+      confirmLabel="Destroy"
+      onConfirm={onConfirm}
+    >
+      <p>It cannot be undone.</p>
+    </ConfirmDialog>,
+  );
+  const box = screen.getByRole("textbox", {
+    name: "Type 9a604f13, the end of its identifier, to go on",
+  });
+  await userEvent.type(box, "9a604f13{Enter}");
+  expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+test("what has neither a name to be typed nor an identifier asks for what is done", async () => {
+  const onConfirm = vi.fn();
+  render(
+    <ConfirmDialog
+      open
+      onClose={vi.fn()}
+      title="Adopt?"
+      tone="accent"
+      name={"app\u200B"}
+      confirmLabel="Adopt"
+      onConfirm={onConfirm}
+    >
+      <p>They will be of the client.</p>
+    </ConfirmDialog>,
+  );
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Type Adopt to go on" }),
+    "Adopt{Enter}",
+  );
+  expect(onConfirm).toHaveBeenCalledOnce();
+});

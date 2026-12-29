@@ -42,7 +42,7 @@ export function EntryDetails({ entry }: { entry: Schemas["JournalEntry"] }) {
           ),
         },
         { label: t.entry.label, value: <Identifier>{entry.label}</Identifier> },
-        { label: t.entry.number, value: number(entry.id) },
+        { label: t.entry.number, value: String(entry.id) },
         ...(tenant === undefined ? [] : [{ label: t.entry.tenant, value: <Code>{tenant}</Code> }]),
       ]}
     />

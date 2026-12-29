@@ -1,6 +1,7 @@
 import { use } from "react";
 
 import type { ConsolePath } from "#lib/path";
+import { visible } from "#lib/visible";
 
 import { CopyButton } from "../CopyButton/CopyButton";
 import { InsideLinkContext } from "../insideLink";
@@ -26,12 +27,13 @@ const end = 12;
 export function Identifier({ to, children }: IdentifierProps) {
   const t = useTexts();
   const inside = use(InsideLinkContext);
-  const letters = Array.from(children);
+  const seen = visible(children);
+  const letters = Array.from(seen);
   const cut = Math.max(Math.ceil(letters.length / 2), letters.length - end);
   const drawn = (
     <>
-      <VisuallyHidden>{children}</VisuallyHidden>
-      <code aria-hidden title={children} className={styles.text}>
+      <VisuallyHidden>{seen}</VisuallyHidden>
+      <code aria-hidden title={seen} className={styles.text}>
         <span className={styles.start}>{letters.slice(0, cut).join("")}</span>
         <span className={styles.end}>{letters.slice(cut).join("")}</span>
       </code>

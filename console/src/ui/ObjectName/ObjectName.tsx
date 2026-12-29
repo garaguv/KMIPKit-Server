@@ -4,6 +4,7 @@ import type { StableName } from "#lib/sentence";
 import { classes } from "../classes";
 import { Identifier } from "../Identifier/Identifier";
 import { KeyMark } from "../KeyMark/KeyMark";
+import { Name } from "../Name/Name";
 import { TenantName } from "../TenantName/TenantName";
 import styles from "./ObjectName.module.css";
 
@@ -27,7 +28,7 @@ export function ObjectName({ id, names = [], state, tenant, to }: ObjectNameProp
     <span className={styles.object}>
       <KeyMark identifier={id} state={state} />
       <span className={styles.names}>
-        {hasName && <span>{names.join(", ")}</span>}
+        {hasName && <Name>{names.join(", ")}</Name>}
         <span className={classes(hasName && styles.under)}>
           <Identifier to={to}>{id}</Identifier>
         </span>

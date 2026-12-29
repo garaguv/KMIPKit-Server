@@ -36,6 +36,7 @@ export const en = {
     /** After it was closed. `title` is the question that was asked. */
     failed: (title: string, why: string) => `${title} It was not done: ${why}`,
     type: (name: string) => `Type ${name} to go on`,
+    typeEnd: (end: string) => `Type ${end}, the end of its identifier, to go on`,
   },
   copyButton: {
     copied: "Copied",

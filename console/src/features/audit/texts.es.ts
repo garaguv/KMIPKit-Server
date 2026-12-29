@@ -65,7 +65,7 @@ export const es: typeof en = {
       `Pasado este tiempo, el servidor no hace nada hasta que se vuelvan a enviar: ${time}`,
     sent: "Se envían a",
     sentUpTo: (upTo: number, last: number) =>
-      upTo >= last ? "Todas" : `Hasta el lugar ${number(upTo)}, de ${number(last)}`,
+      upTo >= last ? "Todas" : `Hasta el lugar ${upTo}, de ${last}`,
     stops: "El servidor no hace nada, por culpa de la auditoría",
     title: "Dónde termina",
     upTo: "Enviadas hasta ahora",

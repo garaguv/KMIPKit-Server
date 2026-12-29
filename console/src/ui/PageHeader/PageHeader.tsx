@@ -1,6 +1,9 @@
 import { type ReactNode, use } from "react";
 
+import { visible } from "#lib/visible";
+
 import { Heading } from "../Heading/Heading";
+import { Name } from "../Name/Name";
 import { ProductContext, WindowTitleContext } from "../product";
 import { SectionHead } from "../Section/SectionHead";
 import styles from "./PageHeader.module.css";
@@ -29,10 +32,14 @@ export function PageHeader({ title, description, facts, actions, mark, status }:
   const isPage = use(WindowTitleContext);
   return (
     <>
-      {isPage && <title>{product === "" ? title : `${title} · ${product}`}</title>}
+      {isPage && (
+        <title>{product === "" ? visible(title) : `${visible(title)} · ${product}`}</title>
+      )}
       <SectionHead description={description} facts={facts} actions={actions} mark={mark}>
         <div className={styles.title}>
-          <Heading level={1}>{title}</Heading>
+          <Heading level={1}>
+            <Name whole>{title}</Name>
+          </Heading>
           {status}
         </div>
       </SectionHead>

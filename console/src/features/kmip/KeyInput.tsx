@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useFailureText, useNamed } from "#i18n";
 import { cipherOf } from "#lib/cipher";
+import { cut, visible } from "#lib/visible";
 import type { List, Schemas } from "#api";
 import {
   Alert,
@@ -128,7 +129,9 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
         <Inline>
           <KeyMark identifier={one.id} state={one.state} />
           <Text inline>
-            {one.names.length === 0 ? t.key.isUnnamed : t.key.is(one.names.join(", "))}
+            {one.names.length === 0
+              ? t.key.isUnnamed
+              : t.key.is(cut(visible(one.names.join(", "))))}
           </Text>
           <StatusBadge kind="state" name={one.state} />
         </Inline>
@@ -157,7 +160,7 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
         required
         options={shown.map(({ id: own, names, state, algorithm, length }) => ({
           value: own,
-          label: names.length === 0 ? own : names.join(", "),
+          label: names.length === 0 ? own : cut(visible(names.join(", "))),
           mark: <KeyMark identifier={own} state={state} />,
           hint: [cipherOf({ algorithm, length }), named("state", state, state)]
             .filter((part) => part !== null)

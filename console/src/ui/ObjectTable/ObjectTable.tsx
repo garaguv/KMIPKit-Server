@@ -5,6 +5,7 @@ import { objectPath } from "#lib/tenant";
 import { CopyButton } from "../CopyButton/CopyButton";
 import { Inline } from "../Inline/Inline";
 import { Moment } from "../Moment/Moment";
+import { Name } from "../Name/Name";
 import { ObjectName } from "../ObjectName/ObjectName";
 import { Stack } from "../Stack/Stack";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
@@ -102,7 +103,9 @@ export function ObjectTable({
           : [
               column("owner", t.objectTable.owner, ({ owner }, tenant) => (
                 <Stack gap="none">
-                  <Text>{owner}</Text>
+                  <Text>
+                    <Name>{owner}</Name>
+                  </Text>
                   {ofTenants && <TenantName>{tenant}</TenantName>}
                 </Stack>
               )),

@@ -35,6 +35,7 @@ export const es: typeof en = {
     cancel: "Cancelar",
     failed: (title, why) => `${title} No se ha hecho: ${why}`,
     type: (name) => `Escribir ${name} para continuar`,
+    typeEnd: (end) => `Escribir ${end}, el final de su identificador, para continuar`,
   },
   copyButton: {
     copied: "Copiado",

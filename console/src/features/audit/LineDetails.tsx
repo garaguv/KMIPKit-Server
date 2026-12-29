@@ -1,6 +1,5 @@
 import { type Schemas, useTenants } from "#api";
 import { objectPath } from "#lib/tenant";
-import { useFormats } from "#i18n";
 import { Code, Identifier, KeyValueList, Link, Moment, ObjectName, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
@@ -11,7 +10,6 @@ const nobody = "(unknown)";
 /** Everything that a line of the trail says, letter by letter, because its hashes are of that text. */
 export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
   const t = useTexts();
-  const { number } = useFormats();
   const tenant = useTenants().of(line.tenant);
   const { object, client, user, door, outcome, place, hash } = line;
   return (
@@ -55,8 +53,8 @@ export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
             </Stack>
           ),
         },
-        { label: t.line.number, value: number(line.number) },
-        { label: t.line.place, value: place === null ? t.line.waits : number(place) },
+        { label: t.line.number, value: String(line.number) },
+        { label: t.line.place, value: place === null ? t.line.waits : String(place) },
         { label: t.line.lineHash, value: <Identifier>{line.line_hash}</Identifier> },
         { label: t.line.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
         ...(tenant === undefined ? [] : [{ label: t.line.tenant, value: <Code>{tenant}</Code> }]),
