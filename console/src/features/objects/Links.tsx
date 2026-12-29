@@ -1,4 +1,4 @@
-import { EmptyState, Identifier, Inline, KeyMark, Stack, StatusBadge, Table, Text } from "#ui";
+import { CopyButton, EmptyState, ObjectName, Stack, StatusBadge, Table, Text } from "#ui";
 
 import type { ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
@@ -15,20 +15,16 @@ export function Links({ links }: Pick<ObjectDetail, "links">) {
         captionHidden
         rows={links}
         rowKey={({ type, id }) => `${type} ${id}`}
+        rowTo={({ id, exists }) => (exists ? `/objects/${encodeURIComponent(id)}` : undefined)}
+        rowActions={({ id }) => <CopyButton label={t.copy(id)} text={id} />}
         columns={[
+          { key: "id", label: t.object, cell: ({ id }) => <ObjectName id={id} /> },
           { key: "type", label: t.link, cell: ({ type }) => type },
           {
-            key: "id",
-            label: t.object,
-            cell: ({ id, exists }) => (
-              <Inline gap="medium">
-                <KeyMark identifier={id} />
-                <Identifier to={exists ? `/objects/${encodeURIComponent(id)}` : undefined}>
-                  {id}
-                </Identifier>
-                {!exists && <StatusBadge tone="warning" label={t.notThere} />}
-              </Inline>
-            ),
+            key: "exists",
+            label: t.state,
+            cell: ({ exists }) =>
+              exists ? t.isThere : <StatusBadge tone="warning" label={t.notThere} />,
           },
         ]}
       />

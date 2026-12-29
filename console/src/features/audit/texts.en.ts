@@ -6,6 +6,7 @@ export const en = {
   any: "Any",
   chain: "The chain",
   check: {
+    began: "Began",
     begin: "Check the whole chain",
     broken: {
       title: "The chain is broken",

@@ -87,8 +87,16 @@ test("what the object is, with each attribute as it is read, and nothing to do f
   expect(active).toHaveTextContent(/^Active.*Dec 20, 2026/);
   expect(deactivated).toHaveTextContent(/^Deactivated$/);
   expect(screen.getByRole("region", { name: "What it may be used for" })).toHaveTextContent("Sign");
+  // Whose it is and its identifier are in its head, before anything else.
+  const owner = screen.getByRole("link", { name: "app" });
+  expect(owner).toHaveAttribute("href", "/clients/app");
+  expect(owner.compareDocumentPosition(life)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.getAllByRole("button", { name: `Copy ${id}` }).length).toBeGreaterThan(0);
+  // What its key is in the backend goes before its attributes, which are long.
   const glance = screen.getByRole("region", { name: "At a glance" });
-  expect(within(glance).getByRole("link", { name: "app" })).toHaveAttribute("href", "/clients/app");
+  expect(glance.compareDocumentPosition(screen.getByRole("tablist"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 
   const value = (tag: string) =>
     within(screen.getByRole("table", { name: /^What KMIP says/ })).getByRole("row", {
@@ -126,7 +134,7 @@ test("what is secret in an attribute is not drawn, whether KMIP may be asked for
   }
 });
 
-test("of the object of another client it is said that the server will refuse, before and when it is asked", async () => {
+test("of the object of another client each thing that could be asked says beforehand that the server would refuse it", async () => {
   serve({ [one]: { json: example("getObject") }, ...forKmip });
   open();
   const uses = await screen.findByRole("region", { name: "What it may be used for" });
@@ -134,9 +142,28 @@ test("of the object of another client it is said that the server will refuse, be
   expect(within(uses).getByRole("button", { name: "Sign" })).toBeDisabled();
   expect(within(uses).queryByRole("link")).toBeNull();
   expect(uses).toHaveTextContent(/Sign.*This object is of another client: app/);
-  const dialog = await choose("Deactivate");
-  expect(dialog).toHaveTextContent("KMIP is asked here as the client operators.");
-  expect(dialog).toHaveTextContent("the server will refuse what is asked of this object.");
+  expect(uses).toHaveTextContent("KMIP is asked here as the client operators.");
+  const why = "The object is of another client, and the server would refuse it.";
+  await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  const deactivate = screen.getByRole("menuitem", { name: "Deactivate" });
+  expect(deactivate).toHaveAttribute("aria-disabled", "true");
+  expect(deactivate).toHaveAccessibleDescription(why);
+  await userEvent.click(deactivate);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Add an attribute" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Actions of Name" }));
+  expect(screen.getByRole("menuitem", { name: "Change" })).toHaveAccessibleDescription(why);
+});
+
+test("one of another client that waits to be active says it of Activate too", async () => {
+  serve({ [one]: { json: { ...example("getObject"), state: "PreActive" } }, ...forKmip });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  expect(screen.queryByRole("button", { name: "Activate" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Activate" })).toHaveAccessibleDescription(
+    "The object is of another client, and the server would refuse it.",
+  );
 });
 
 test("an object is activated, it is asked for again, and what changed is said", async () => {
@@ -472,6 +499,9 @@ test("the links go to what is there, and the part that is seen is in the address
     "href",
     `/objects/${publicId}`,
   );
+  expect(within(table).getByRole("row", { name: /PublicKeyLink/ })).toHaveTextContent(
+    "It is there",
+  );
   const gone = within(table).getByRole("row", { name: /CertificateLink/ });
   expect(gone).toHaveTextContent("It is not there");
   expect(within(gone).queryByRole("link")).toBeNull();
@@ -498,7 +528,7 @@ test("its lines of the audit trail are asked for when they are looked at", async
   await userEvent.click(tab);
   const list = await screen.findByRole("list", { name: "Audit trail" });
   expect(list).toHaveTextContent("console: getObject");
-  expect(list).toHaveTextContent("operators, vera");
+  expect(list).toHaveTextContent("vera, of operators");
   expect(list).toHaveTextContent("Failed");
   expect(list).toHaveTextContent("About to be tried");
   expect(screen.getByRole("link", { name: "See it in the audit trail" })).toHaveAttribute(

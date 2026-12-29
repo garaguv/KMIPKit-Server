@@ -51,8 +51,8 @@ test("what the address asks for is what the server is asked, and what the filter
   });
   await screen.findByRole("table");
   expect(asked).toHaveLength(1);
-  // Three of them are not in sight, so what has them is open.
-  expect(screen.getByText("More filters: 3 in use")).toBeInTheDocument();
+  // Two of them are not in sight, so what has them is open.
+  expect(screen.getByText("More filters: 2 in use")).toBeInTheDocument();
   expect(await screen.findByRole("searchbox", { name: "Owner" })).toHaveValue("a + b");
   expect(screen.getByRole("combobox", { name: "State" })).toHaveValue("Active");
   expect(screen.getByRole("textbox", { name: "Length, in bits" })).toHaveValue("3072");

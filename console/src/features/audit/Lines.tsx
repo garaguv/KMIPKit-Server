@@ -2,7 +2,6 @@ import { useSearchParams } from "react-router";
 
 import { type Schemas, useAuditLines } from "#api";
 import { useFormats, useNamed } from "#i18n";
-import { outcomeOf } from "#lib/outcome";
 import {
   DataView,
   DateTimeInput,
@@ -10,10 +9,10 @@ import {
   Filters,
   Inline,
   ListFoot,
+  Outcome,
   RefreshButton,
   Select,
   Stack,
-  StatusBadge,
   Text,
   TextInput,
 } from "#ui";
@@ -124,13 +123,6 @@ export function Lines({ draft, onDraft }: LinesProps) {
                 }}
               />
               <DateTimeInput
-                label={t.filters.from}
-                value={written.from}
-                onChange={(from) => {
-                  write({ from });
-                }}
-              />
-              <DateTimeInput
                 label={t.filters.to}
                 value={written.to}
                 onChange={(to) => {
@@ -177,6 +169,13 @@ export function Lines({ draft, onDraft }: LinesProps) {
             write({ result: result === "" ? undefined : result });
           }}
         />
+        <DateTimeInput
+          label={t.filters.from}
+          value={written.from}
+          onChange={(from) => {
+            write({ from });
+          }}
+        />
       </Filters>
       <Inline justify="between" gap="large">
         <Text size="small" muted>
@@ -208,7 +207,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
                   title: line.operation,
                   who: t.lines.who(line.client, line.user, line.door),
                   about: line.object,
-                  status: <Ended outcome={line.outcome} />,
+                  status: <Outcome>{line.outcome}</Outcome>,
                   details: <LineDetails line={line} />,
                 }))}
               />
@@ -224,28 +223,5 @@ export function Lines({ draft, onDraft }: LinesProps) {
         )}
       </DataView>
     </Stack>
-  );
-}
-
-/** How a line ended, and why if it did not go well, which is what stands out. All that it says is in its details. */
-function Ended({ outcome }: { outcome: string | null }) {
-  const named = useNamed();
-  const { name, why } = outcomeOf(outcome);
-  if (name === undefined) return null;
-  if (name === "success")
-    return (
-      <Text inline muted>
-        {named("outcome", name, name)}
-      </Text>
-    );
-  return (
-    <Inline gap="tiny">
-      <StatusBadge kind="outcome" name={name} />
-      {why !== undefined && (
-        <Text size="small" inline fromServer>
-          {why}
-        </Text>
-      )}
-    </Inline>
   );
 }

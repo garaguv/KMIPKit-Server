@@ -18,7 +18,7 @@ import {
 
 import { AttributeValue } from "./AttributeValue";
 import { groupOf, groups, has } from "./groups";
-import { NotTheirs, type OfferedProps } from "./ObjectActions";
+import type { OfferedProps } from "./ObjectActions";
 import { addable, isChangeable, type ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 
@@ -53,6 +53,8 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
     setOpen(true);
   };
   const may = (change: Change) => offers?.kmip.operations.includes(change) === true;
+  // The server refuses what is asked of an object of another client, as if it were not there.
+  const isTheirs = offers !== undefined && offers.kmip.client !== object.owner;
   const isAddable =
     offers !== undefined && may("AddAttribute") && addable(object, offers.description).length > 0;
 
@@ -66,12 +68,16 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
       ...(may("DeleteAttribute") && described.delete
         ? [{ label: t.attribute.remove.action, change: "DeleteAttribute" as const }]
         : []),
-    ].map(({ label, change }) => ({
-      label,
-      onPress: () => {
-        ask({ change, item });
-      },
-    }));
+    ].map(({ label, change }) =>
+      isTheirs
+        ? { label, why: t.refusals.notTheirs }
+        : {
+            label,
+            onPress: () => {
+              ask({ change, item });
+            },
+          },
+    );
   }
 
   return (
@@ -82,6 +88,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
           <Button
             label={t.attribute.add.action}
             icon="plus"
+            disabled={isTheirs}
             onPress={() => {
               ask({ change: "AddAttribute" });
             }}
@@ -121,7 +128,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
         <AttributeDialog
           key={asked.time}
           {...{ object, secrets, asked, open }}
-          {...offers}
+          description={offers.description}
           onClose={() => {
             setOpen(false);
           }}
@@ -131,7 +138,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
   );
 }
 
-interface AttributeDialogProps extends OfferedProps {
+interface AttributeDialogProps extends Omit<OfferedProps, "kmip"> {
   secrets: ReadonlySet<string>;
   asked: Asked;
   open: boolean;
@@ -147,7 +154,6 @@ function currentOf(description: OfferedProps["description"], item: KmipItem): Km
 
 function AttributeDialog({
   object,
-  kmip,
   description,
   secrets,
   asked: { change, item },
@@ -192,7 +198,6 @@ function AttributeDialog({
       }}
     >
       <Stack gap="medium">
-        <NotTheirs object={object} client={kmip.client} />
         {change === "DeleteAttribute" && item !== undefined && (
           <>
             <AttributeValue item={item} secrets={secrets} />

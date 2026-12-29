@@ -1,6 +1,7 @@
 import { useParams, useSearchParams } from "react-router";
 
 import { type Schemas, useDescribeKmip, useKmip, useMay, useObject } from "#api";
+import { cipherOf } from "#lib/cipher";
 import { kmipSecrets } from "#lib/kmip";
 import { useFormats } from "#i18n";
 import {
@@ -9,6 +10,7 @@ import {
   Breadcrumbs,
   DataView,
   Identifier,
+  Inline,
   KeyMark,
   KeyValueList,
   Link,
@@ -26,7 +28,7 @@ import { Attributes } from "./Attributes";
 import { Life } from "./Life";
 import { Links } from "./Links";
 import { ObjectActions } from "./ObjectActions";
-import { cipherOf, type ObjectDetail } from "./operations";
+import type { ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 import { Trail } from "./Trail";
 import { Uses } from "./Uses";
@@ -76,6 +78,7 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
       <PageHeader
         title={name}
         description={object.data && whatItIs(object.data)}
+        facts={object.data && <Whose object={object.data} />}
         mark={<KeyMark identifier={id} state={object.data?.state} size="large" />}
         status={object.data && <StatusBadge kind="state" name={object.data.state} />}
         actions={
@@ -92,6 +95,7 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
           <Stack gap="vast">
             <Life object={it} />
             <Notes object={it} />
+            {/* The parts go under both columns: they are long, and what is beside is seen before them in any window. */}
             <Split aside={<Facts object={it} />}>
               {waits !== undefined && (
                 <DataView answer={waits} what={t.whatCanBeDone} empty="never">
@@ -99,30 +103,30 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
                 </DataView>
               )}
               {(asks === undefined || kmip !== undefined) && <Uses object={it} kmip={kmip} />}
-              <Tabs
-                label={t.parts}
-                value={parts.find((part) => part === address.get("part")) ?? "attributes"}
-                onChange={(part) => {
-                  setAddress(
-                    (now) => {
-                      const next = new URLSearchParams(now);
-                      next.set("part", part);
-                      return next;
-                    },
-                    { replace: true },
-                  );
-                }}
-                tabs={[
-                  {
-                    value: "attributes",
-                    label: t.attributes,
-                    content: <Attributes object={it} secrets={secrets} offers={offers} />,
-                  },
-                  { value: "links", label: t.links, content: <Links links={it.links} /> },
-                  { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
-                ]}
-              />
             </Split>
+            <Tabs
+              label={t.parts}
+              value={parts.find((part) => part === address.get("part")) ?? "attributes"}
+              onChange={(part) => {
+                setAddress(
+                  (now) => {
+                    const next = new URLSearchParams(now);
+                    next.set("part", part);
+                    return next;
+                  },
+                  { replace: true },
+                );
+              }}
+              tabs={[
+                {
+                  value: "attributes",
+                  label: t.attributes,
+                  content: <Attributes object={it} secrets={secrets} offers={offers} />,
+                },
+                { value: "links", label: t.links, content: <Links links={it.links} /> },
+                { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
+              ]}
+            />
           </Stack>
         )}
       </DataView>
@@ -162,21 +166,32 @@ function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
   );
 }
 
-/** Whose it is, and what it is called here and in the backend. What it is and its dates are over it. */
+/** Whose it is and its identifier, which are what one comes with: in its head, in any window. */
+function Whose({ object: { id, owner } }: { object: ObjectDetail }) {
+  const t = useTexts();
+  return (
+    <Inline gap="large">
+      <Inline gap="tiny">
+        <Text inline muted>
+          {t.of}
+        </Text>
+        <Link to={`/clients/${encodeURIComponent(owner)}`}>{owner}</Link>
+      </Inline>
+      <Identifier>{id}</Identifier>
+    </Inline>
+  );
+}
+
+/** Its other names, and what its key is in the backend. What it is, whose, and its dates are over it. */
 function Facts({ object }: { object: ObjectDetail }) {
   const t = useTexts();
   const { number } = useFormats();
-  const { id, key, names, owner } = object;
+  const { key, names } = object;
   return (
     <Section title={t.glance}>
       <KeyValueList
         aside
         items={[
-          {
-            label: t.owner,
-            value: <Link to={`/clients/${encodeURIComponent(owner)}`}>{owner}</Link>,
-          },
-          { label: t.identifier, value: <Identifier>{id}</Identifier> },
           // One alone is the title.
           ...(names.length === 1
             ? []

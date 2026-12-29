@@ -68,7 +68,8 @@ test("a line opens, with all that its hashes are of and the way to its object an
 
   const changed = await lineOf("Configuration");
   await userEvent.click(changed.getByText("Configuration"));
-  expect(await changed.findByText('in: user "tomas" of client "operators"')).toBeInTheDocument();
+  // In the line, and in all that it says.
+  expect(await changed.findAllByText('in: user "tomas" of client "operators"')).toHaveLength(2);
 
   const nobody = await lineOf("(unknown)");
   await userEvent.click(nobody.getByText("reports", { exact: false }));
@@ -89,9 +90,9 @@ test("what the address asks for is asked, said and written in the controls", asy
   ).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Client" })).toHaveValue("app one");
   expect(screen.getByRole("combobox", { name: "How it ended" })).toHaveValue("failed");
-  // The date is not one of those in sight.
-  expect(screen.getByText("More filters: 1 in use")).toBeInTheDocument();
-  expect(await screen.findByRole("combobox", { name: "User" })).toBeInTheDocument();
+  // All of them are in sight, since when too.
+  expect(screen.getByText("More filters")).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "User" })).toBeNull();
 });
 
 test("one filter is taken away, and the rest stay", async () => {
@@ -230,6 +231,7 @@ test("the chain is asked for only in its part, and the lines are not", async () 
   const { asked, container } = drawChain();
   expect(await screen.findByText("The whole chain fits")).toBeInTheDocument();
   expect(screen.getByText("vera, of operators")).toBeInTheDocument();
+  expect(screen.getByText("Began").parentElement).toHaveTextContent(/2026/);
   expect(screen.getByText("48,213")).toBeInTheDocument();
   expect(screen.getByText("All of them")).toBeInTheDocument();
   expect(asked.map(({ path }) => path)).not.toContain("/api/v1/audit");
@@ -264,6 +266,17 @@ test("lines that cannot be sent are said, and that the server stops for it", asy
   drawChain({ chain: { json: { ...chain, failing, stops_the_server: true } } });
   expect(await screen.findByText(failing)).toBeInTheDocument();
   expect(screen.getByText("The server performs nothing, because of the audit trail")).toBeVisible();
+});
+
+test("a server that stops for the trail says so before any line has its place", async () => {
+  drawChain({
+    chain: { json: { ...chain, place: 0, waiting: 9, failing: null, stops_the_server: true } },
+  });
+  expect(
+    await screen.findByText("The server performs nothing, because of the audit trail"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("9 lines")).toBeInTheDocument();
+  expect(screen.queryByText(/^Write the last place/)).toBeNull();
 });
 
 test("a check that is refused says why", async () => {

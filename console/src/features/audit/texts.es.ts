@@ -8,6 +8,7 @@ export const es: typeof en = {
   any: "Cualquiera",
   chain: "La cadena",
   check: {
+    began: "Empezó",
     begin: "Comprobar toda la cadena",
     broken: {
       title: "La cadena está rota",

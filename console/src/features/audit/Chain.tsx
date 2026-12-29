@@ -74,7 +74,9 @@ export function Chain() {
           answer={chain}
           what={t.end.what}
           empty={{
-            when: ({ place }) => place === 0,
+            // With no line in its place yet it may be stopped already, and that is what has to be said.
+            when: ({ place, failing, stops_the_server: stops }) =>
+              place === 0 && failing === null && !stops,
             title: t.end.none.title,
             description: t.end.none.description,
           }}
@@ -113,6 +115,10 @@ function Checked({ last }: { last: Verification }) {
         <KeyValueList
           aside
           items={[
+            {
+              label: t.check.began,
+              value: last.started_at === null ? null : <Moment at={last.started_at} />,
+            },
             {
               label: t.check.ended,
               value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
@@ -153,19 +159,21 @@ function End({ end }: { end: Schemas["AuditChain"] }) {
   const { failing, sent, stops_the_server: stops, refuse_after_seconds: refuses } = end;
   return (
     <Stack gap="medium">
-      {failing !== null && (
+      {(failing !== null || stops) && (
         <Alert
           tone={stops ? "danger" : "warning"}
           filled={stops}
           title={stops ? t.end.stops : t.end.failing}
         >
-          <Text fromServer>{failing}</Text>
+          {failing !== null && <Text fromServer>{failing}</Text>}
         </Alert>
       )}
       <KeyValueList
         items={[
-          { label: t.end.place, value: number(end.place) },
-          { label: t.hash, value: <Identifier>{end.hash}</Identifier> },
+          { label: t.end.place, value: end.place === 0 ? t.end.none.title : number(end.place) },
+          ...(end.place === 0
+            ? []
+            : [{ label: t.hash, value: <Identifier>{end.hash}</Identifier> }]),
           { label: t.end.waiting, value: t.end.lines(end.waiting) },
           { label: t.end.key, value: end.has_key ? t.withKey : t.withoutKey },
           { label: t.end.sent, value: sent === null ? null : <Code>{sent.to}</Code> },
@@ -181,7 +189,7 @@ function End({ end }: { end: Schemas["AuditChain"] }) {
               ]),
         ]}
       />
-      <Text muted>{t.end.writeDown}</Text>
+      {end.place > 0 && <Text muted>{t.end.writeDown}</Text>}
     </Stack>
   );
 }

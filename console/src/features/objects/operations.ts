@@ -69,29 +69,42 @@ const fits: Record<Operation, (object: ObjectDetail, kmip: Schemas["Kmip"]) => b
 /** Every operation that changes an object or takes it out, in the order in which they are offered. */
 export const operations = Object.keys(fits) as Operation[];
 
-/** What can be done to an object now: what this client may ask for, and its type and its state allow. */
+/** What its type and its state allow, and this client may ask for of an object of its own. */
+const allowed = (operation: Operation, object: ObjectDetail, kmip: Schemas["Kmip"]) =>
+  kmip.operations.includes(operation) && fits[operation](object, kmip);
+
+/** What can be done to an object now. Of one of another client the server refuses it all, as if it were not there. */
 export const offered = (object: ObjectDetail, kmip: Schemas["Kmip"]): Operation[] =>
-  operations.filter(
-    (operation) => kmip.operations.includes(operation) && fits[operation](object, kmip),
-  );
+  object.owner === kmip.client
+    ? operations.filter((operation) => allowed(operation, object, kmip))
+    : [];
 
 export type Refusal =
-  "active" | "keyGone" | "noPublicKey" | "noSecrets" | "notExtractable" | "replaced" | "sensitive";
+  | "active"
+  | "keyGone"
+  | "noPublicKey"
+  | "noSecrets"
+  | "notExtractable"
+  | "notTheirs"
+  | "replaced"
+  | "sensitive";
 
 /** Why one that is not offered is not, if who looks for it may wonder: what its state makes plain is not said. */
 export function refusalOf(
   operation: Operation,
   object: ObjectDetail,
-  { secret_material }: Schemas["Kmip"],
+  kmip: Schemas["Kmip"],
 ): Refusal | undefined {
-  const { object_type, state } = object;
+  const { object_type, state, owner } = object;
+  if (!kmip.operations.includes(operation)) return undefined;
+  if (owner !== kmip.client && allowed(operation, object, kmip)) return "notTheirs";
   if (operation === "Destroy") return state === "Active" ? "active" : undefined;
   if (isDestroyed(object)) return undefined;
   if (operation === "Get") {
     if (object.key_gone) return "keyGone";
     if (attribute(object, "Sensitive") === true) return "sensitive";
     if (attribute(object, "Extractable") === false) return "notExtractable";
-    return isSecret(object) && !secret_material ? "noSecrets" : undefined;
+    return isSecret(object) && !kmip.secret_material ? "noSecrets" : undefined;
   }
   const isReplaced =
     (operation === "ReKey" && object_type === "SymmetricKey") ||
@@ -177,7 +190,3 @@ export const isChangeable = (
   inTime(described, object) &&
   noWayBack[tag] !== value &&
   !(described.change === "in_use" && typeof value === "string" && Date.parse(value) <= Date.now());
-
-/** An algorithm and its bits, as they are read together: "AES 256". `null` if neither is known. */
-export const cipherOf = ({ algorithm, length }: Schemas["ObjectSummary"]) =>
-  [algorithm, length].filter((it) => it !== null).join(" ") || null;

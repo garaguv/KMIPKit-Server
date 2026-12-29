@@ -2,7 +2,6 @@ export const en = {
   actions: "Actions",
   /** `what` is the attribute. */
   actionsOf: (what: string) => `Actions of ${what}`,
-  algorithm: "Algorithm",
   any: "Any",
   at: "When",
   attribute: {
@@ -68,7 +67,6 @@ export const en = {
     /** The kind is the name that the journal gives it: "Destroy". */
     title: (kind: string) => `An operation on it is half done: ${kind}`,
   },
-  identifier: "Unique Identifier",
   inAudit: "See it in the audit trail",
   isNow: (name: string, state: string) => `${name}. Its state is now: ${state}`,
   keyClass: "Class of its key in the backend",
@@ -76,7 +74,6 @@ export const en = {
     comparison: "See the comparison",
     description:
       "The object is in the catalogue, and nothing can be done with it that needs the key.",
-    short: "Without its key",
     title: "The backend no longer has its key",
   },
   keyLabel: "Name of its key in the backend",
@@ -113,6 +110,7 @@ export const en = {
     description: "An object has to be all that is asked for. With fewer filters there may be some.",
     title: "No object is like that",
   },
+  isThere: "It is there",
   notThere: "It is not there",
   notTheirs: {
     description: (client: string) =>
@@ -122,6 +120,7 @@ export const en = {
   number: "Number of the line",
   object: "Object",
   objects: "the objects",
+  of: "Of the client",
   operations: {
     Activate: {
       action: "Activate",
@@ -159,7 +158,6 @@ export const en = {
       what: "It is said that the key may be in the hands of somebody else, whatever the reason: in KMIP 3.0 every Revoke compromises. It protects nothing more, and there is no way back. To retire a key that nobody else has, deactivate it.",
     },
   },
-  owner: "Owner",
   parts: "Parts of the object",
   refusals: {
     active: "An object that is active is not destroyed: it has to be deactivated or revoked first.",
@@ -168,6 +166,7 @@ export const en = {
     noSecrets:
       "The configuration does not let the console take keys out (console.kmip_secret_material).",
     notExtractable: "It does not leave the server: its attribute Extractable is false.",
+    notTheirs: "The object is of another client, and the server would refuse it.",
     replaced: "It was replaced already: the new one is among its links.",
     sensitive: "It does not leave the server in the clear: its attribute Sensitive is true.",
   },
@@ -179,7 +178,6 @@ export const en = {
   title: "Objects",
   trail: "Audit trail",
   trailIs: "What was done to it and who did it, the newest first.",
-  type: "Type",
   uses: {
     destroyed: "It is destroyed: there is nothing left to use.",
     noMask: "It has no Cryptographic Usage Mask.",
@@ -194,8 +192,11 @@ export const en = {
   value: "Value",
   version: "Version of the object",
   whatCanBeDone: "what can be done to it",
-  who: (client: string | null, user: string | null) =>
-    client === null ? "The server by itself" : user === null ? client : `${client}, ${user}`,
+  who: (client: string | null, user: string | null, door: string | null) => {
+    if (client === null) return "The server by itself";
+    const somebody = user === null ? client : `${user}, of ${client}`;
+    return door === null ? somebody : `${somebody}, by ${door}`;
+  },
   whole: "The whole name.",
   why: "Why",
   yes: "Yes",

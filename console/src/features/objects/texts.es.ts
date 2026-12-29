@@ -3,7 +3,6 @@ import type { en } from "./texts.en";
 export const es: typeof en = {
   actions: "Acciones",
   actionsOf: (what) => `Acciones de ${what}`,
-  algorithm: "Algoritmo",
   any: "Cualquiera",
   at: "Cuándo",
   attribute: {
@@ -69,7 +68,6 @@ export const es: typeof en = {
     journal: "Ver el diario",
     title: (kind) => `Hay una operación a medias sobre él: ${kind}`,
   },
-  identifier: "Unique Identifier",
   inAudit: "Verlo en el registro de auditoría",
   isNow: (name, state) => `${name}. Ahora su estado es: ${state}`,
   keyClass: "Clase de su clave en el backend",
@@ -77,7 +75,6 @@ export const es: typeof en = {
     comparison: "Ver la comparación",
     description:
       "El objeto está en el catálogo, pero no se puede hacer con él nada que necesite la clave.",
-    short: "Sin su clave",
     title: "El backend ya no tiene su clave",
   },
   keyLabel: "Nombre de su clave en el backend",
@@ -114,6 +111,7 @@ export const es: typeof en = {
       "Un objeto tiene que cumplir todo lo que se pide. Con menos filtros puede haber alguno.",
     title: "Ningún objeto es así",
   },
+  isThere: "Existe",
   notThere: "No existe",
   notTheirs: {
     description: (client) =>
@@ -123,6 +121,7 @@ export const es: typeof en = {
   number: "Número de la línea",
   object: "Objeto",
   objects: "los objetos",
+  of: "Del cliente",
   operations: {
     Activate: {
       action: "Activar",
@@ -160,7 +159,6 @@ export const es: typeof en = {
       what: "Se dice que la clave puede estar en manos de otro, sea cual sea el motivo: en KMIP 3.0 todo Revoke la da por comprometida. Ya no protege nada, y no se puede volver atrás. Para retirar una clave que no tiene nadie más, hay que desactivarla.",
     },
   },
-  owner: "Propietario",
   parts: "Partes del objeto",
   refusals: {
     active: "Un objeto que está activo no se destruye: antes hay que desactivarlo o revocarlo.",
@@ -169,6 +167,7 @@ export const es: typeof en = {
     noSecrets:
       "La configuración no deja que la consola saque claves (console.kmip_secret_material).",
     notExtractable: "No sale del servidor: su atributo Extractable es false.",
+    notTheirs: "El objeto es de otro cliente, y el servidor lo rechazaría.",
     replaced: "Ya se ha sustituido: el objeto nuevo está entre sus enlaces.",
     sensitive: "No sale del servidor en claro: su atributo Sensitive es true.",
   },
@@ -180,7 +179,6 @@ export const es: typeof en = {
   title: "Objetos",
   trail: "Registro de auditoría",
   trailIs: "Lo que se le ha hecho y quién lo ha hecho. Primero lo más reciente.",
-  type: "Tipo",
   uses: {
     destroyed: "Está destruido: no queda nada que usar.",
     noMask: "No tiene Cryptographic Usage Mask.",
@@ -195,8 +193,11 @@ export const es: typeof en = {
   value: "Valor",
   version: "Versión del objeto",
   whatCanBeDone: "lo que se puede hacer con él",
-  who: (client, user) =>
-    client === null ? "El servidor por sí mismo" : user === null ? client : `${client}, ${user}`,
+  who: (client, user, door) => {
+    if (client === null) return "El servidor por sí mismo";
+    const somebody = user === null ? client : `${user}, de ${client}`;
+    return door === null ? somebody : `${somebody}, por ${door}`;
+  },
   whole: "El nombre entero.",
   why: "Por qué",
   yes: "Sí",

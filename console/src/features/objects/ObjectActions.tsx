@@ -5,7 +5,6 @@ import { type Schemas, useSendKmip } from "#api";
 import { kmipText, type KmipValues } from "#lib/kmip";
 import { useNamed } from "#i18n";
 import {
-  Alert,
   Button,
   ConfirmDialog,
   Disclosure,
@@ -58,9 +57,7 @@ export function ObjectActions({ object, kmip, description }: OfferedProps) {
             tone: isDangerous(operation, object) ? ("danger" as const) : ("neutral" as const),
             onPress: ask(operation),
           };
-    const why = kmip.operations.includes(operation)
-      ? refusalOf(operation, object, kmip)
-      : undefined;
+    const why = refusalOf(operation, object, kmip);
     return why === undefined ? [] : { label, why: t.refusals[why] };
   });
   return (
@@ -72,7 +69,7 @@ export function ObjectActions({ object, kmip, description }: OfferedProps) {
       {asked !== undefined && (
         <OperationDialog
           key={asked}
-          {...{ object, kmip, description, open }}
+          {...{ object, description, open }}
           operation={asked}
           onClose={() => {
             setOpen(false);
@@ -90,7 +87,7 @@ const saysOf = (
 ): { action: string; title: string; what: string } =>
   operation === "Get" && isSecret(object) ? t.getSecret : t.operations[operation];
 
-interface OperationDialogProps extends OfferedProps {
+interface OperationDialogProps extends Omit<OfferedProps, "kmip"> {
   operation: Operation;
   open: boolean;
   onClose: () => void;
@@ -101,14 +98,7 @@ const begins: Readonly<Partial<Record<Operation, KmipValues>>> = {
   Revoke: { RevocationReason: {} },
 };
 
-function OperationDialog({
-  object,
-  kmip,
-  description,
-  operation,
-  open,
-  onClose,
-}: OperationDialogProps) {
+function OperationDialog({ object, description, operation, open, onClose }: OperationDialogProps) {
   const t = useTexts();
   const named = useNamed();
   const send = useSendKmip();
@@ -163,7 +153,6 @@ function OperationDialog({
       {...(isDangerous(operation, object) && { tone: "danger", name })}
     >
       <Stack gap="medium">
-        <NotTheirs object={object} client={kmip.client} />
         <Text>{what}</Text>
         {isGet && <Text>{t.file(fileOf(object))}</Text>}
         {isRekey && form !== false ? <Disclosure title={t.different}>{form}</Disclosure> : form}
@@ -172,16 +161,5 @@ function OperationDialog({
         </Text>
       </Stack>
     </ConfirmDialog>
-  );
-}
-
-/** That an object is of another client, and what comes of it: KMIP is asked as who is signed in (decision 0103). */
-export function NotTheirs({ object: { owner }, client }: { object: ObjectDetail; client: string }) {
-  const t = useTexts();
-  if (owner === client) return null;
-  return (
-    <Alert tone="warning" title={t.notTheirs.title(owner)}>
-      <Text>{t.notTheirs.description(client)}</Text>
-    </Alert>
   );
 }

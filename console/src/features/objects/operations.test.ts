@@ -15,9 +15,10 @@ import {
 
 const kmip = example("getKmip");
 const description = example("describeKmip");
-/** An object that is as the example but for what is said: a private key, which is Sensitive. */
+/** An object of the client who is here, that is as the example but for what is said: a private key, which is Sensitive. */
 const object = (more: Partial<ObjectDetail> = {}): ObjectDetail => ({
   ...example("getObject"),
+  owner: kmip.client,
   ...more,
 });
 const symmetric = { object_type: "SymmetricKey", links: [], attributes: [] } as const;
@@ -68,6 +69,10 @@ test("why what is not offered is not, where who looks for it may wonder", () => 
   expect(why("ReKeyKeyPair", { links: [link("ReplacementObjectLink")] })).toBe("replaced");
   expect(why("ReKey")).toBeUndefined();
   expect(why("Activate")).toBeUndefined();
+  // Of an object of another client nothing is offered, and that is why; but what could not be done in any case has its own.
+  expect(why("Deactivate", { owner: "another" })).toBe("notTheirs");
+  expect(why("Destroy", { owner: "another" })).toBe("active");
+  expect(why("Activate", { owner: "another" })).toBeUndefined();
 });
 
 test("a secret leaves only if the server says it may, and never one that is Sensitive or not Extractable", () => {

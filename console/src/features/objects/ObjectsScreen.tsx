@@ -5,22 +5,15 @@ import { useObjects } from "#api";
 import { useNamed } from "#i18n";
 import {
   Checkbox,
-  CopyButton,
   DataView,
   Filters,
-  Identifier,
-  Inline,
-  KeyMark,
   ListFoot,
-  Moment,
   NumberInput,
+  ObjectTable,
   PageHeader,
   RefreshButton,
   SearchInput,
   Select,
-  StatusBadge,
-  Table,
-  Text,
   TextInput,
 } from "#ui";
 
@@ -33,7 +26,6 @@ import {
   types,
   withFilters,
 } from "./filters";
-import { cipherOf } from "./operations";
 import { useTexts } from "./texts";
 
 /** Every object of the server, whoever owns it. What is looked for is in the address. */
@@ -67,58 +59,9 @@ export function ObjectsScreen() {
       >
         {({ items, pages }) => (
           <>
-            <Table
+            <ObjectTable
               caption={t.title}
-              captionHidden
-              rows={items}
-              rowKey={({ id }) => id}
-              rowTo={({ id }) => `/objects/${encodeURIComponent(id)}`}
-              rowActions={({ id }) => <CopyButton label={t.copy(id)} text={id} />}
-              columns={[
-                {
-                  key: "name",
-                  label: t.name,
-                  cell: ({ id, names, state }) => (
-                    <>
-                      <KeyMark identifier={id} state={state} />
-                      {names.length === 0 ? (
-                        <Identifier>{id}</Identifier>
-                      ) : (
-                        <Text inline>{names.join(", ")}</Text>
-                      )}
-                    </>
-                  ),
-                },
-                {
-                  key: "state",
-                  label: t.state,
-                  cell: ({ state, key_gone }) => (
-                    <Inline gap="medium">
-                      <StatusBadge kind="state" name={state} />
-                      {key_gone && <StatusBadge tone="warning" label={t.keyGone.short} />}
-                    </Inline>
-                  ),
-                },
-                { key: "type", label: t.type, cell: ({ object_type }) => object_type },
-                {
-                  key: "algorithm",
-                  label: t.algorithm,
-                  hideNarrow: true,
-                  cell: cipherOf,
-                },
-                { key: "owner", label: t.owner, cell: ({ owner }) => owner },
-                {
-                  key: "made",
-                  label: t.made,
-                  hideNarrow: true,
-                  cell: ({ initial_date }) =>
-                    initial_date && (
-                      <Text inline size="small" muted>
-                        <Moment at={initial_date} />
-                      </Text>
-                    ),
-                },
-              ]}
+              objects={items.map((known) => ({ id: known.id, known }))}
             />
             <ListFoot {...objects.foot} found={pages[0]?.found} />
           </>
@@ -175,14 +118,6 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
         inUse: applied(asked).filter(({ name }) => !inSight.includes(name)).length,
         controls: (
           <>
-            <SearchInput
-              label={t.filters.owner}
-              hint={t.whole}
-              value={written.owner ?? ""}
-              onChange={(owner) => {
-                write({ owner });
-              }}
-            />
             <TextInput
               label={t.filters.algorithm}
               hint={t.like("AES")}
@@ -242,6 +177,14 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
         value={written.state ?? ""}
         onChange={(state) => {
           write({ state: state === "" ? undefined : state });
+        }}
+      />
+      <SearchInput
+        label={t.filters.owner}
+        hint={t.whole}
+        value={written.owner ?? ""}
+        onChange={(owner) => {
+          write({ owner });
         }}
       />
     </Filters>

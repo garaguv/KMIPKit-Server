@@ -1,8 +1,7 @@
 import type { Schemas } from "#api";
-import { Button, Inline, Link, Section, Text } from "#ui";
+import { Alert, Button, Inline, Link, Section, Text } from "#ui";
 
 import { AttributeValue } from "./AttributeValue";
-import { NotTheirs } from "./ObjectActions";
 import { attribute, type ObjectDetail, usable, usesOf } from "./operations";
 import { useTexts } from "./texts";
 
@@ -63,7 +62,12 @@ function UsesByKmip({ object, kmip }: { object: ObjectDetail; kmip: Schemas["Kmi
           )}
         </Inline>
       )}
-      <NotTheirs object={object} client={kmip.client} />
+      {/* KMIP is asked as who is signed in (decision 0103). */}
+      {!isOurs && (
+        <Alert tone="warning" title={t.notTheirs.title(owner)}>
+          <Text>{t.notTheirs.description(kmip.client)}</Text>
+        </Alert>
+      )}
       {can.length > 0 && state !== "Active" && <Text muted>{t.uses.onlySome}</Text>}
       {notNow.length > 0 && (
         <Text muted>

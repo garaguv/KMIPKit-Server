@@ -1,5 +1,4 @@
 import { type Schemas, useAuditLines } from "#api";
-import { useNamed } from "#i18n";
 import { outcomeOf } from "#lib/outcome";
 import {
   DataView,
@@ -10,9 +9,9 @@ import {
   Link,
   ListFoot,
   Moment,
+  Outcome,
   RefreshButton,
   Stack,
-  StatusBadge,
   Text,
 } from "#ui";
 
@@ -46,8 +45,8 @@ export function Trail({ id }: { id: string }) {
                 key: String(line.number),
                 at: line.at,
                 title: line.operation,
-                who: t.who(line.client, line.user),
-                status: <Ended outcome={line.outcome} />,
+                who: t.who(line.client, line.user, line.door),
+                status: <Outcome>{line.outcome}</Outcome>,
                 details: <Details line={line} />,
               }))}
             />
@@ -56,25 +55,6 @@ export function Trail({ id }: { id: string }) {
         )}
       </DataView>
     </Stack>
-  );
-}
-
-/** How it ended. That it went well is the usual, and is said quietly. */
-function Ended({ outcome }: Pick<Schemas["AuditLine"], "outcome">) {
-  const named = useNamed();
-  const { name, why } = outcomeOf(outcome);
-  if (name === "success")
-    return (
-      <Text inline muted>
-        {named("outcome", name, name)}
-      </Text>
-    );
-  return name === undefined ? (
-    <Text inline fromServer>
-      {why}
-    </Text>
-  ) : (
-    <StatusBadge kind="outcome" name={name} />
   );
 }
 
