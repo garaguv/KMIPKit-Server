@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Schemas } from "#api";
-import { kmipChild, type KmipItem } from "#lib/kmip";
 import { language } from "#i18n";
 import {
-  type Asked,
   example,
   exampleKmip,
   expectAccessible,
   fireEvent,
+  lastKmip,
   refusedKmip,
   render,
   type Said,
@@ -32,10 +31,6 @@ const looks: Answers = {
 };
 const as = { may: ["look", "kmip"] as ("look" | "kmip")[] };
 
-/** The message of the last operation that was asked for. */
-const lastSent = (asked: readonly Asked[]) =>
-  asked.findLast(({ method }) => method === "POST")?.body as KmipItem | undefined;
-
 function open(operation: string, answers: Answers = {}, query = "") {
   const asked = serve({ ...looks, ...answers });
   const view = render(<OperationScreen />, {
@@ -43,8 +38,7 @@ function open(operation: string, answers: Answers = {}, query = "") {
     route: "/kmip/operations/:operation",
     as,
   });
-  const sent = () => kmipChild(lastSent(asked), "BatchItem");
-  return { ...view, asked, sent };
+  return { ...view, asked, sent: () => lastKmip(asked) };
 }
 
 /** Writes something right in each control that asks for it, by what the control is and nothing else. */
@@ -69,9 +63,6 @@ async function fill(container: HTMLElement) {
   }
 }
 
-const tagsOf = (items: KmipItem["value"] | undefined): string[] =>
-  Array.isArray(items) ? items.flatMap(({ tag, value }) => [tag, ...tagsOf(value)]) : [];
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -80,7 +71,7 @@ test.each(operations.map((it) => [it.name, it] as const))(
   "%s is asked for with the form of its description, and its answer is read",
   async (name, { request }) => {
     const answer = exampleKmip(name);
-    const { container, sent } = open(name, { "POST /api/v1/kmip": { json: answer } });
+    const { container, sent } = open(name, { "POST /api/v1/kmip/operations/*": { json: answer } });
     const send = await screen.findByRole("button", { name: `Send ${name}` });
     await fill(container);
     await userEvent.click(send);
@@ -94,13 +85,13 @@ test.each(operations.map((it) => [it.name, it] as const))(
     expect(["Deactivate", "Destroy", "Obliterate", "Revoke"].includes(name)).toBe(dialog !== null);
     expect(await screen.findByText(`${name}: Success`)).toBeInTheDocument();
 
-    expect(kmipChild(sent(), "Operation")?.value).toBe(name);
-    const payload = tagsOf(kmipChild(sent(), "RequestPayload")?.value);
+    const { operation, version, payload } = sent();
+    expect([operation, version]).toEqual([name, "3.0"]);
     for (const { tag, required } of request)
-      if (required && tag !== null) expect(payload).toContain(tag);
+      if (required && tag !== null) expect(payload).toHaveProperty(tag);
 
     const tree = screen.getByRole("list", { name: "The whole answer, as KMIP gives it" });
-    for (const { tag } of kmipChild(answer, "BatchItem", "ResponsePayload")?.value as KmipItem[])
+    for (const tag of Object.keys(answer))
       expect(within(tree).getAllByText(tag).length).toBeGreaterThan(0);
   },
 );
@@ -156,20 +147,22 @@ test("a version that the server does not describe has no forms, and it says so",
 
 describe("one operation", () => {
   test("goes in the version of the address", async () => {
-    const { sent, asked } = open(
+    const { sent } = open(
       "Query",
       {
         [described("2.1")]: { json: { ...rest, version: "2.1", operations } },
-        "POST /api/v1/kmip": { json: exampleKmip("Query") },
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip("Query") },
       },
       "?version=2.1",
     );
     await userEvent.click(await screen.findByRole("checkbox", { name: "QueryOperations" }));
     await userEvent.click(screen.getByRole("button", { name: "Send Query" }));
     await screen.findByText("Query: Success");
-    expect(sent()).toBeDefined();
-    const version = kmipChild(lastSent(asked), "RequestHeader", "ProtocolVersion");
-    expect((version?.value as KmipItem[]).map(({ value }) => value)).toEqual([2, 1]);
+    expect(sent()).toEqual({
+      operation: "Query",
+      version: "2.1",
+      payload: { QueryFunction: ["QueryOperations"] },
+    });
   });
 
   test("that is not in this version, or that the client may not ask for, has no form", async () => {
@@ -200,7 +193,7 @@ describe("one operation", () => {
 
   test("with no answer may have been done, unless it changes nothing", async () => {
     const silent = {
-      "POST /api/v1/kmip": () => {
+      "POST /api/v1/kmip/operations/*": () => {
         throw new TypeError("the connection was lost");
       },
     };
@@ -216,7 +209,7 @@ describe("one operation", () => {
 
   test("that the server says it did not do is not said to be unknown, whichever of its codes says so", async () => {
     // One more in the contract fails the typecheck until it is here.
-    const codes: Record<Schemas["Problem"]["code"], number> = {
+    const codes: Record<Exclude<Schemas["Problem"]["code"], "kmip_refused">, number> = {
       adoption_refused: 422,
       bad_cursor: 400,
       bad_request: 400,
@@ -231,6 +224,7 @@ describe("one operation", () => {
       kmip_off: 403,
       method_not_allowed: 405,
       no_such_call: 404,
+      no_such_operation: 404,
       not_allowed: 403,
       not_compared: 409,
       not_found: 404,
@@ -243,7 +237,7 @@ describe("one operation", () => {
       wrong_user_or_password: 401,
     };
     let said: Said = { status: 500, code: "internal" };
-    const { asked } = open("Ping", { "POST /api/v1/kmip": () => said });
+    const { asked } = open("Ping", { "POST /api/v1/kmip/operations/*": () => said });
     const send = await screen.findByRole("button", { name: "Send Ping" });
     for (const [code, status] of Object.entries(codes)) {
       said = { status, code };
@@ -254,8 +248,43 @@ describe("one operation", () => {
     expect(asked.filter(({ method }) => method === "POST")).toHaveLength(Object.keys(codes).length);
   });
 
+  test("with nothing chosen sends what has to be there, with nothing in it", async () => {
+    const { sent } = open("Locate", {
+      "POST /api/v1/kmip/operations/Locate?version=3.0": { json: exampleKmip("Locate") },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Send Locate" }));
+    await screen.findByText("Locate: Success");
+    expect(sent().payload).toEqual({ Attributes: {} });
+  });
+
+  test("that the server cannot read says it at the control of the field, and goes to it", async () => {
+    const path = "Attributes.CryptographicLength";
+    const { container } = open("Locate", {
+      "POST /api/v1/kmip/operations/*": {
+        status: 400,
+        code: "bad_request",
+        detail: "a field cannot be",
+        errors: [{ path, why: "is not a number of 32 bits" }],
+      },
+    });
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Add an attribute" }),
+      "CryptographicLength",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add an attribute" }));
+    const box = await screen.findByRole("textbox", { name: "CryptographicLength" });
+    await userEvent.type(box, "5000000000");
+    await userEvent.click(screen.getByRole("button", { name: "Send Locate" }));
+    expect(await screen.findByText("Locate was not done")).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription(/is not a number of 32 bits/);
+    expect(box).toBeInvalid();
+    await userEvent.click(screen.getByRole("button", { name: path }));
+    expect(box).toHaveFocus();
+    await expectAccessible(container);
+  });
+
   test("that is refused says its status, its reason and its message, and what was written stays", async () => {
-    const { container } = open("Get", { "POST /api/v1/kmip": { json: refusedKmip() } });
+    const { container } = open("Get", { "POST /api/v1/kmip/operations/*": refusedKmip() });
     const box = await screen.findByRole("textbox", { name: "UniqueIdentifier" });
     await userEvent.type(box, "a1");
     await userEvent.click(screen.getByRole("button", { name: "Send Get" }));
@@ -271,7 +300,7 @@ describe("one operation", () => {
 
   test("is asked for in Spanish, with the names of the standard and what the server says as it says it", async () => {
     language.choose("es");
-    open("Destroy", { "POST /api/v1/kmip": { json: refusedKmip("refused_not_allowed") } });
+    open("Destroy", { "POST /api/v1/kmip/operations/*": refusedKmip("kmip/refused_not_allowed") });
     const summary = await screen.findByText(/^Destruye la clave de un objeto/);
     expect(summary).not.toHaveAttribute("lang");
     expect(screen.getByRole("group", { name: "UniqueIdentifier" })).toHaveAccessibleDescription(
@@ -289,13 +318,15 @@ describe("one operation", () => {
   });
 
   test("that fails before it gets to KMIP says it as any call", async () => {
-    open("Ping", { "POST /api/v1/kmip": { status: 413, code: "too_large" } });
+    open("Ping", { "POST /api/v1/kmip/operations/*": { status: 413, code: "too_large" } });
     await userEvent.click(await screen.findByRole("button", { name: "Send Ping" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("It is too large for the server.");
   });
 
   test("that is not undone asks for the identifier to be typed, and is not sent until it is", async () => {
-    const { asked } = open("Destroy", { "POST /api/v1/kmip": { json: exampleKmip("Destroy") } });
+    const { asked } = open("Destroy", {
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Destroy") },
+    });
     await userEvent.type(await screen.findByRole("textbox", { name: "UniqueIdentifier" }), "a1");
     await userEvent.click(screen.getByRole("button", { name: "Send Destroy" }));
     const dialog = await screen.findByRole("dialog", { name: "Send Destroy?" });
@@ -316,38 +347,11 @@ describe("one operation", () => {
 describe("a secret in an answer", () => {
   const material = "a5".repeat(32);
   const answer = {
-    tag: "ResponseMessage",
-    value: [
-      {
-        tag: "BatchItem",
-        value: [
-          { tag: "Operation", type: "Enumeration", value: "Get" },
-          { tag: "ResultStatus", type: "Enumeration", value: "Success" },
-          {
-            tag: "ResponsePayload",
-            value: [
-              { tag: "ObjectType", type: "Enumeration", value: "SymmetricKey" },
-              { tag: "UniqueIdentifier", type: "Identifier", value: "a1" },
-              {
-                tag: "SymmetricKey",
-                value: [
-                  {
-                    tag: "KeyBlock",
-                    value: [
-                      { tag: "KeyFormatType", type: "Enumeration", value: "Raw" },
-                      {
-                        tag: "KeyValue",
-                        value: [{ tag: "KeyMaterial", type: "ByteString", value: material }],
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ],
+    ObjectType: "SymmetricKey",
+    UniqueIdentifier: "a1",
+    SymmetricKey: {
+      KeyBlock: { KeyFormatType: "Raw", KeyValue: { KeyMaterial: material } },
+    },
   };
 
   test("goes to a file, and is neither drawn nor kept", async () => {
@@ -372,7 +376,7 @@ describe("a secret in an answer", () => {
       "GET /api/v1/kmip": {
         json: { ...example("getKmip"), operations: all, secret_material: true },
       },
-      "POST /api/v1/kmip": { json: answer },
+      "POST /api/v1/kmip/operations/*": { json: answer },
     });
     await userEvent.type(await screen.findByRole("textbox", { name: "UniqueIdentifier" }), "a1");
     await userEvent.click(screen.getByRole("button", { name: "Send Get" }));
@@ -391,7 +395,7 @@ describe("a secret in an answer", () => {
   });
 
   test("is not foreseen when the server lets none out, and is not drawn if it comes all the same", async () => {
-    const { container } = open("Get", { "POST /api/v1/kmip": { json: answer } });
+    const { container } = open("Get", { "POST /api/v1/kmip/operations/*": { json: answer } });
     await userEvent.type(await screen.findByRole("textbox", { name: "UniqueIdentifier" }), "a1");
     await userEvent.click(screen.getByRole("button", { name: "Send Get" }));
     expect(await screen.findByText("Get: Success")).toBeInTheDocument();

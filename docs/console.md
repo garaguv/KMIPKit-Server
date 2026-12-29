@@ -23,7 +23,7 @@ configuration, nor does it run a comparison, adopt keys or accept a catalogue th
 | The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one. A page ends when its names take 1 MiB, and says how to go on | `listObjects`, `getObject` | Yes |
 | The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | Yes |
 | What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
-| A request of [KMIP](#kmip-from-the-console), and its answer | `sendKmip` | Those of the request, as at the door of KMIP |
+| An operation of [KMIP](#kmip-from-the-console), and its answer | `askKmip` | That of the operation, as at the door of KMIP |
 | What the operations of KMIP are made of, field by field, in one version | `describeKmip` | No |
 | The [configuration](configuration.md) that the server runs with, what of the file waits for a restart, and why the file was refused if it was read again and it was | `getConfiguration` | Yes |
 | Every setting there is, described | `describeConfiguration` | No |
@@ -37,7 +37,7 @@ configuration, nor does it run a comparison, adopt keys or accept a catalogue th
   somebody who should see what is of one client alone. It shows what every [tenant](tenants.md) has, so a file that gives
   it to a client of another tenant than `default` is refused.
 - **This page is about its door**: how it is opened, who gets in, the session and what is refused. What the
-  calls give is in decisions 0101 and 0103.
+  calls give is in decisions 0101, 0103 and 0104.
 - **It is not in a program unless it is built in**, and not open unless the file says so.
 
 > [!WARNING]
@@ -197,16 +197,25 @@ itself every 10 seconds while somebody sees it, and that leaves no line in the a
 
 ## KMIP from the console
 
-With `console.kmip: true` whoever is signed in can ask for operations of KMIP: `POST /api/v1/kmip` takes a request message in the JSON
-of the standard, and answers with its response. [Decision 0103](decisions/0103-kmip-from-the-console.md) has the reasons.
+With `console.kmip: true` whoever is signed in can ask for operations of KMIP. Each has its address,
+`POST /api/v1/kmip/operations/Create`, which takes its fields as plain JSON and answers with those of its answer. The server makes
+the message of KMIP. Decisions [0103](decisions/0103-kmip-from-the-console.md) and
+[0104](decisions/0104-an-address-for-each-operation-of-kmip.md) have the reasons, and there is an example [below](#with-a-program).
 
 - **It is what that client and that user could ask at the door of KMIP**: the same `operations`, their own objects and no other, the
   same limits. That the console shows the objects of every client gives no right on them here: one of another client, or of another
   tenant, is not found.
-- **The message does not say who asks.** One with a credential in its header is *Authentication Not Successful*, whole.
-- **The status is 200 whenever KMIP answers**, also when it refuses: how it went is in the *Result Status*. What is not a message
-  in the JSON of KMIP is 400, `bad_request`, with where it stops being one and none of what it said.
-- *Login* gives no ticket and *Set Endpoint Role* exchanges nothing.
+- **Who asks is who signed in**, and no field says another. One operation is asked for at a time.
+- **`?version=` is `2.0`, `2.1` or `3.0`**, and `3.0` if it is not said.
+- **The status is 200 if it is done.** What KMIP refuses is `kmip_refused`, with the *Result Reason* in `reason` and the *Result
+  Message* in `detail`. Its status is 403 if it is not allowed, 404 if a thing is not there, 500 if the server or a cryptographic
+  operation failed, and 422 for any other reason.
+- **What cannot be is 400, `bad_request`, and KMIP is not asked**: a field that the operation does not have or that is there twice, one that
+  is missing, or a value that is not of its type. `errors` says where, `Attributes.Name[1]`, and none of what was sent.
+- **An operation that is not done here is 404, `no_such_operation`**: one that this server does not have in that version, and *Login*
+  and *Set Endpoint Role*, which have no use in the console.
+- **`limits.max_request_bytes` is of the JSON, and of the message that is made of it.** If only the second is larger, it is
+  `kmip_refused`, *Server Limit Exceeded*. Lists and objects go up to 32 one inside another.
 - **What each operation takes and answers is told by `describeKmip`**, `GET /api/v1/kmip/description?version=3.0`, for a page or a program
   that writes none by hand: the fields, what they are made of, and who may write each attribute. It is what the standard has. A
   field that this server does not do is refused when it comes.
@@ -230,7 +239,27 @@ the server, it is *General Failure* and the log says it.
 > [!WARNING]
 > **A key that is destroyed from a browser does not come back.** The page asks before it does; the server does what it is asked.
 
-An answer that has a key is erased from the memory of the server once it is sent, and leaves no copy of the key in it on the way to JSON.
+What comes and an answer that has a key are erased from the memory of the server once it is sent. Neither leaves a copy of the key in it on the
+way from JSON or to it.
+
+### How the values are written
+
+| In KMIP | In the JSON |
+|---|---|
+| A structure | An object with its fields, in any order |
+| An enumeration, a text, an identifier | A text |
+| A date | A text as RFC 3339 has it, with its time zone: `2026-12-28T10:00:00Z` |
+| Bytes | Hexadecimal digits |
+| A mask, such as *Cryptographic Usage Mask* | The list of its names, `["Encrypt", "Decrypt"]`. `[]` is none |
+| A number | A number. From 2^52 on, which JSON may round, its hexadecimal: `"0x1000000000000000"` |
+| A field that may be there several times | The list of its values. In an answer it is a list with one too |
+| A value that is not of the usual type for its field | `{ "type": "NameReference", "value": "payroll" }` |
+| The dates between which *Locate* looks | The list of both, in the attribute: `"InitialDate": ["2026-12-01T00:00:00Z", "2026-12-28T00:00:00Z"]` |
+
+- The usual type of a field is the first of those that `describeKmip` gives for it that such a JSON can be. An answer says the type only if
+  the value alone would be taken for one of another.
+- A value of an enumeration or a bit that the standard does not name is its number, `"0x80000001"`.
+- A field that is not there is left out: `null` is no value.
 
 ## What is refused
 
@@ -248,7 +277,9 @@ An answer that has a key is erased from the memory of the server once it is sent
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
 | A path that no call has, for who has signed in. It leaves no line in the audit trail | 404, `no_such_call` |
 | What the client may not do: to change things with `console: look`, or while `console.allow_changes` is not `true`; operations of KMIP while `console.kmip` is not | 403, `not_allowed`, `changes_off` or `kmip_off` |
-| A body of `sendKmip` that is not a message in the JSON of KMIP | 400, `bad_request` |
+| An operation of KMIP with a field or a value that cannot be, or without one that it needs | 400, `bad_request` |
+| An operation of KMIP that this server does not do in the console, or not in that version | 404, `no_such_operation` |
+| What KMIP refuses, with its *Result Reason* in `reason` | 403, 404, 422 or 500, `kmip_refused` |
 | A call that leaves a line in the audit trail, with PostgreSQL down | 503, `catalogue_unavailable` |
 | A parameter that the call does not have, that is there twice, that is empty or that cannot be read | 400, `bad_request` |
 | The next page of a list, asked of another server, after a restart or with other filters | 400, `bad_cursor` |
@@ -285,6 +316,29 @@ curl --cacert ca.pem --cert operations.pem --key operations.key --cookie-jar ses
 
 `user.json` is `{"user":"ana","password":"..."}`. The API is not stable before version 1.0.
 
+With that session, a [key is made](#kmip-from-the-console), if the file has `console.kmip: true` and the client `Create` among its `operations`:
+
+```bash
+curl --cacert ca.pem --cert operations.pem --key operations.key --cookie session \
+  -H 'X-KMIPKit-Console: 1' -H 'Origin: https://127.0.0.1:9443' -H 'Content-Type: application/json' \
+  --data '{ "ObjectType": "SymmetricKey",
+            "Attributes": { "Name": ["payroll"], "CryptographicAlgorithm": "AES", "CryptographicLength": 256,
+                            "CryptographicUsageMask": ["Encrypt", "Decrypt"] } }' \
+  https://127.0.0.1:9443/api/v1/kmip/operations/Create
+```
+
+It answers with the identifier of the key, `{"ObjectType":"SymmetricKey","UniqueIdentifier":"..."}`. To ask for that key at
+`.../operations/Get`, with `{"UniqueIdentifier":"..."}`, is refused with the status 403 while no secret may leave:
+
+```json
+{ "type": "about:blank", "title": "Forbidden", "status": 403, "code": "kmip_refused", "reason": "PermissionDenied",
+  "detail": "the console gives no secret that is not wrapped: console.kmip_secret_material" }
+```
+
+**A program does not try again by itself what changes something.** If the connection is lost before the answer, nobody knows whether it was
+done: look for it with *Locate* first. The fields of every operation of KMIP 3.0 are in
+[`console/api/kmip.openapi.json`](../console/api/kmip.openapi.json), a document of OpenAPI from which a client can be made.
+
 ## What was tried, and what was not
 
 Tried, by the tests of this repository: every row of the table above, over TLS, with a client written for it; the
@@ -293,6 +347,9 @@ fuzzer sends its door anything ([`fuzz/README.md`](../fuzz/README.md)).
 
 Tried by hand, on 2026-12-28: a lab with the page of `console/` built in, opened with `curl` as above. Each file came as
 it was built, and the sign-in and the sign-out are those of this page.
+
+Tried by hand, on 2026-12-29: a lab with `console.kmip: true`, and the key of [the example](#with-a-program) made, asked for and activated with
+`curl`.
 
 Tried in a browser, on 2026-12-28, Chrome on Windows with a lab whose authority it did not trust: the page loads and works under its
 policy; a user signs in, signs out, and signs in again where it was. The page that says that the console was opened from another one was made

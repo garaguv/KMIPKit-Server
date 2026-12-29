@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { kmipText, type KmipValue, type KmipValues } from "#lib/kmip";
 import { isInstant } from "#lib/dates";
 import { type Failure, useFailureText, useNamed } from "#i18n";
-import { type Filters, type KmipAnswer, type Schemas, useObjects, useSendKmip } from "#api";
+import { type Filters, type Schemas, useObjects, useAskKmip } from "#api";
 import {
   Alert,
   Arrival,
@@ -31,7 +31,7 @@ import {
 
 import { Fate } from "./Fate";
 import { Described, type Description, type Kmip, KmipPage, Tag } from "./KmipPage";
-import { said } from "./newObject";
+import { one, said } from "./newObject";
 import { UsesInput } from "./NewObjectFields";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
@@ -118,7 +118,7 @@ function searchOf({ destroyed, ...sought }: Sought): KmipValues {
         ? ["OnLineStorage", "DestroyedStorage"]
         : undefined,
     Attributes: {
-      Name: said(sought.name),
+      Name: one(said(sought.name)),
       ObjectType: said(sought.type),
       State: said(state),
       CryptographicAlgorithm: said(sought.algorithm),
@@ -156,7 +156,7 @@ const listOf = (value: KmipValue | undefined) =>
 function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
   const t = useTexts();
   const named = useNamed();
-  const send = useSendKmip();
+  const send = useAskKmip();
   const { ask, outcome } = useOperation();
   const [address, setAddress] = useSearchParams();
   const [sought, setSought] = useState(() => soughtIn(address, description));
@@ -178,9 +178,9 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
   });
 
   function add({ search, like, ids: before }: Pick<Found, "search" | "like" | "ids">) {
-    return ({ values }: KmipAnswer) => {
-      const page = listOf(values.UniqueIdentifier).map(kmipText);
-      const { LocatedItems: all } = values;
+    return (answer: KmipValues) => {
+      const page = listOf(answer.UniqueIdentifier).map(kmipText);
+      const { LocatedItems: all } = answer;
       const count = typeof all === "number" ? all : undefined;
       // One that was made meanwhile moves the others by one place.
       const ids = [...new Set([...before, ...page])];

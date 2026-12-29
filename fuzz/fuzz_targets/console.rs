@@ -1,15 +1,17 @@
 //! What a client with the console sends to its door, over a real TLS connection:
 //! any bytes as all of it, as the path of a request that is right, or as the
 //! body of one that signs in; and, with the cookie of somebody who has signed in,
-//! as a path, as a whole head, as the other cookies, or as a message of KMIP.
+//! as a path, as a whole head, as the other cookies, or as the fields of an operation of
+//! KMIP.
 //!
 //! Nobody can sign in: the passwords are made at the start. So whatever it was, no
 //! call of the API is answered without that cookie, which is in no answer; each one
 //! has every header of the console and none of CORS, a path gives one of the files
-//! of the page or an error, and the door goes on. A message of KMIP is answered by one,
-//! or is a problem, and it never has what the operations of this server leave in it.
+//! of the page or an error, and the door goes on. An operation of KMIP is answered or is a
+//! problem, and it never has what the operations of this server leave in it.
 //!
-//! The input is what it is (`WAYS`) and the bytes.
+//! The input is what it is (`WAYS`) and the bytes. For KMIP the first says which operation,
+//! in which version.
 #![no_main]
 #![allow(dead_code)]
 
@@ -26,7 +28,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use console::frame::{Answers, Call, Line, May, Refused};
+use console::frame::{Answers, Call, Line, May};
+use console::plain;
 use console::{Console, File};
 use http::{connect, exchange_http};
 use kmipkit::protocol::operations::ServerInformation;
@@ -92,16 +95,13 @@ impl Operations for Leaks {
 static CALLS: [Call<()>; 3] = [
     THING,
     Call {
-        id: "sendKmip",
+        id: plain::ASK_KMIP,
         method: "POST",
-        path: "/kmip",
-        query: &[],
+        path: "/kmip/operations/{operation}",
+        query: &["version"],
         may: May::Kmip,
         line: Line::OfKmip,
-        answer: Answers::Kmip(|ask| {
-            let answer = ask.kmip().ask("sendKmip", ask.body());
-            answer.map_err(|at| Refused::bad_request(Some(&at), "is no message"))
-        }),
+        answer: Answers::Kmip(plain::ask_kmip),
         ..THING
     },
     Call {
@@ -346,8 +346,13 @@ fuzz_target!(|input: &[u8]| {
             [&looks[..], bytes, b"; ", own, b"\r\n\r\n"].concat()
         }
         _ => {
+            let (which, bytes) = bytes.split_first().unwrap_or((&0, bytes));
+            let all = Operation::ENTRIES;
+            let (which, version) = (usize::from(*which), ["3.0", "2.1", "2.0"]);
+            let operation = all[which % all.len()].wire_name;
+            let version = version[which / all.len() % version.len()];
             let head = format!(
-                "POST /api/v1/kmip{HEADERS}Origin: https://localhost\r\n\
+                "POST /api/v1/kmip/operations/{operation}?version={version}{HEADERS}Origin: https://localhost\r\n\
                  Content-Type: application/json\r\nCookie: {cookie}\r\nContent-Length: {}\r\n\r\n",
                 bytes.len()
             );

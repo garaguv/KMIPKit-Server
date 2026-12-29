@@ -105,10 +105,10 @@ static CALLS_OF_THINGS: [Call<Things>; 6] = [
         ..LOOKS_AT_A_THING
     },
     Call {
-        id: "sendKmip",
+        id: "askKmip",
         method: "POST",
-        path: "/kmip",
-        query: &[],
+        path: "/kmip/operations/{operation}",
+        query: &["version"],
         may: May::Kmip,
         line: AuditLine::OfKmip,
         ..LOOKS_AT_A_THING
@@ -570,7 +570,11 @@ impl Said {
         assert!(problem["detail"].is_string());
         let code = problem["code"].as_str().unwrap().to_owned();
         let example = example(&format!("problems/{code}"));
-        for same in ["title", "status"] {
+        // What KMIP refuses has the status of its reason.
+        for same in ["title", "status"]
+            .iter()
+            .filter(|_| code != "kmip_refused")
+        {
             assert_eq!(problem[same], example[same], "{code}");
         }
         // `errors` is there when a field is to blame.

@@ -1,11 +1,11 @@
 //! KMIP from the console: the family `kmip` of the calls ([`calls`](super)),
-//! `docs/decisions/0103-kmip-from-the-console.md`.
+//! `docs/decisions/0103-kmip-from-the-console.md`. An operation is asked for by
+//! [`plain`](crate::console::plain).
 //!
 //! What a request may, and what of its answer may leave, is of the core
 //! (`kmipkit_server_core::door::console::Kmip`): here there is no key.
 
 use kmipkit::spec::Enumeration as _;
-use kmipkit_server_core::door::console::KmipAnswer;
 use serde_json::json;
 
 #[path = "kmip/description.rs"]
@@ -13,19 +13,20 @@ mod description;
 
 pub use description::describe_kmip;
 
-use super::{Answered, Answers, Ask, Call, Line, May, Refused, Server};
+use super::{Answered, Answers, Ask, Call, Line, May, Server};
+use crate::console::plain;
 
-/// `sendKmip`: the one call whose answer may have a key.
-pub const SEND_KMIP: Call<Server> = Call {
-    id: "sendKmip",
+/// `askKmip`: the one call whose answer may have a key.
+pub const ASK_KMIP: Call<Server> = Call {
+    id: plain::ASK_KMIP,
     method: "POST",
-    path: "/kmip",
-    query: &[],
+    path: "/kmip/operations/{operation}",
+    query: &["version"],
     may: May::Kmip,
     line: Line::OfKmip,
     prolongs: true,
     status: 200,
-    answer: Answers::Kmip(send_kmip),
+    answer: Answers::Kmip(plain::ask_kmip),
 };
 
 /// `getKmip`: what whoever signed in may ask of KMIP here.
@@ -48,14 +49,6 @@ pub fn get_kmip(ask: &Ask<'_>) -> Answered {
             "random_bytes": settings.random_most_bytes,
         },
     }))
-}
-
-/// `sendKmip`: a message of KMIP, answered whatever KMIP makes of it.
-fn send_kmip(ask: &Ask<'_>) -> Result<KmipAnswer, Refused> {
-    ask.kmip().ask(SEND_KMIP.id, ask.body()).map_err(|at| {
-        let at = Some(at.as_str()).filter(|at| !at.is_empty());
-        Refused::bad_request(at, "is not a message in the JSON of KMIP")
-    })
 }
 
 #[cfg(test)]

@@ -56,6 +56,7 @@ export const es: Names & typeof en = {
     internal: "El servidor ha fallado. El motivo está en su registro.",
     kmip_off:
       "La configuración del servidor no permite pedir operaciones de KMIP desde la consola.",
+    kmip_refused: "KMIP lo ha rechazado.",
     method_not_allowed: "El servidor no hace esto aquí.",
     not_allowed: "Este cliente puede mirar, pero no hacer esto.",
     not_compared: "No ha terminado ninguna comparación desde que se restauró el catálogo.",
@@ -64,6 +65,7 @@ export const es: Names & typeof en = {
     not_json: "El servidor no entiende lo que se le ha enviado.",
     not_restored: "El catálogo no viene de una copia, o ya se había aceptado.",
     no_such_call: "Este servidor todavía no hace esto.",
+    no_such_operation: "Este servidor no hace esa operación de KMIP aquí.",
     not_signed_in: "No hay ninguna sesión iniciada.",
     timeout: "El servidor no ha respondido a tiempo.",
     too_large: "Es demasiado grande para el servidor.",

@@ -32,8 +32,10 @@
     "check:dist": "node scripts/check-dist.ts",
     "check:api": "node scripts/api-types.ts --check",
     "check:contract": "node scripts/check-contract.ts",
+    "check:kmip": "node scripts/kmip-openapi.ts --check",
     "api:types": "node scripts/api-types.ts",
-    "check": "npm run format:check && npm run typecheck && npm run lint && npm run lint:selftest && npm run check:tokens && npm run check:ui && npm run check:contract && npm run check:api && npm run test && npm run build && npm run check:dist"
+    "kmip:openapi": "node scripts/kmip-openapi.ts",
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm run lint:selftest && npm run check:tokens && npm run check:ui && npm run check:contract && npm run check:api && npm run check:kmip && npm run test && npm run build && npm run check:dist"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "6.0.1",

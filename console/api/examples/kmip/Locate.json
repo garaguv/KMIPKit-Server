@@ -1,70 +1,7 @@
 {
-  "tag": "ResponseMessage",
-  "value": [
-    {
-      "tag": "ResponseHeader",
-      "value": [
-        {
-          "tag": "ProtocolVersion",
-          "value": [
-            {
-              "tag": "ProtocolVersionMajor",
-              "type": "Integer",
-              "value": 3
-            },
-            {
-              "tag": "ProtocolVersionMinor",
-              "type": "Integer",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "tag": "TimeStamp",
-          "type": "DateTime",
-          "value": "2026-12-27T18:20:33+00:00"
-        },
-        {
-          "tag": "ServerCorrelationValue",
-          "type": "TextString",
-          "value": "4C1F7A20B95E3D68-5127"
-        }
-      ]
-    },
-    {
-      "tag": "BatchItem",
-      "value": [
-        {
-          "tag": "Operation",
-          "type": "Enumeration",
-          "value": "Locate"
-        },
-        {
-          "tag": "ResultStatus",
-          "type": "Enumeration",
-          "value": "Success"
-        },
-        {
-          "tag": "ResponsePayload",
-          "value": [
-            {
-              "tag": "LocatedItems",
-              "type": "Integer",
-              "value": 2
-            },
-            {
-              "tag": "UniqueIdentifier",
-              "type": "Identifier",
-              "value": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960"
-            },
-            {
-              "tag": "UniqueIdentifier",
-              "type": "Identifier",
-              "value": "e07a5b19-c28d-4d36-a6f1-83c05e9b7d24"
-            }
-          ]
-        }
-      ]
-    }
+  "LocatedItems": 2,
+  "UniqueIdentifier": [
+    "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
+    "e07a5b19-c28d-4d36-a6f1-83c05e9b7d24"
   ]
 }

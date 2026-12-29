@@ -1,215 +1,37 @@
 {
-  "tag": "ResponseMessage",
-  "value": [
+  "UniqueIdentifier": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13",
+  "AttributeReference": [
+    "UniqueIdentifier",
+    "ObjectType",
+    "State",
+    "ActivationDate",
+    "AlwaysSensitive",
+    "CryptographicAlgorithm",
+    "CryptographicLength",
+    "CryptographicUsageMask",
+    "Extractable",
+    "Fresh",
+    "InitialDate",
+    "KeyFormatType",
+    "LastChangeDate",
+    "LeaseTime",
+    "Name",
+    "NeverExtractable",
+    "ObjectClass",
+    "OriginalCreationDate",
+    "ProtectionStorageMask",
+    "PublicKeyLink",
+    "RandomNumberGenerator",
+    "Sensitive",
+    "ShortUniqueIdentifier",
     {
-      "tag": "ResponseHeader",
-      "value": [
-        {
-          "tag": "ProtocolVersion",
-          "value": [
-            {
-              "tag": "ProtocolVersionMajor",
-              "type": "Integer",
-              "value": 3
-            },
-            {
-              "tag": "ProtocolVersionMinor",
-              "type": "Integer",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "tag": "TimeStamp",
-          "type": "DateTime",
-          "value": "2026-12-27T18:20:33+00:00"
-        },
-        {
-          "tag": "ServerCorrelationValue",
-          "type": "TextString",
-          "value": "4C1F7A20B95E3D68-5127"
-        }
-      ]
+      "VendorIdentification": "example",
+      "AttributeName": "department"
     },
-    {
-      "tag": "BatchItem",
-      "value": [
-        {
-          "tag": "Operation",
-          "type": "Enumeration",
-          "value": "GetAttributeList"
-        },
-        {
-          "tag": "ResultStatus",
-          "type": "Enumeration",
-          "value": "Success"
-        },
-        {
-          "tag": "ResponsePayload",
-          "value": [
-            {
-              "tag": "UniqueIdentifier",
-              "type": "Identifier",
-              "value": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "UniqueIdentifier"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "ObjectType"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "State"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "ActivationDate"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "AlwaysSensitive"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "CryptographicAlgorithm"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "CryptographicLength"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "CryptographicUsageMask"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "Extractable"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "Fresh"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "InitialDate"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "KeyFormatType"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "LastChangeDate"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "LeaseTime"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "Name"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "NeverExtractable"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "ObjectClass"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "OriginalCreationDate"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "ProtectionStorageMask"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "PublicKeyLink"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "RandomNumberGenerator"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "Sensitive"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "ShortUniqueIdentifier"
-            },
-            {
-              "tag": "AttributeReference",
-              "value": [
-                {
-                  "tag": "VendorIdentification",
-                  "type": "TextString",
-                  "value": "example"
-                },
-                {
-                  "tag": "AttributeName",
-                  "type": "TextString",
-                  "value": "department"
-                }
-              ]
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "CertifyCounter"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "DecryptCounter"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "EncryptCounter"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "SignCounter"
-            },
-            {
-              "tag": "AttributeReference",
-              "type": "Enumeration",
-              "value": "SignatureVerifyCounter"
-            }
-          ]
-        }
-      ]
-    }
+    "CertifyCounter",
+    "DecryptCounter",
+    "EncryptCounter",
+    "SignCounter",
+    "SignatureVerifyCounter"
   ]
 }

@@ -120,7 +120,12 @@ fn every_call_answers_as_the_contract_says() {
         ("getObject", "GET", "/objects/an-object", Value::Null),
         ("listJournal", "GET", "/journal", Value::Null),
         ("getKmip", "GET", "/kmip", Value::Null),
-        ("sendKmip", "POST", "/kmip", kmip::tests::a_message()),
+        (
+            "askKmip",
+            "POST",
+            "/kmip/operations/Ping",
+            serde_json::json!({}),
+        ),
         (
             "describeKmip",
             "GET",
@@ -200,6 +205,8 @@ fn every_call_answers_as_the_contract_says() {
             let call = TABLE.iter().find(|call| call.id == id).expect(id);
             if away && matches!(call.line, Line::First | Line::WhenFound) {
                 assert_eq!(said.code(), "catalogue_unavailable", "{id}");
+            } else if away && call.line == Line::OfKmip {
+                assert_eq!(said.json()["reason"], "GeneralFailure", "{id}");
             } else {
                 assert_eq!(said.status, call.status, "{id}: {}", said.json());
             }

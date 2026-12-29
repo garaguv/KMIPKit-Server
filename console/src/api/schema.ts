@@ -416,33 +416,7 @@ export interface paths {
          */
         get: operations["getKmip"];
         put?: never;
-        /**
-         * Send a request of KMIP, as who is signed in
-         * @description The body is a *Request Message* of KMIP 2.0, 2.1 or 3.0 in the JSON of the standard (KMIP Profiles, "JSON
-         *     Profile"), as at the door over HTTPS, and the answer is its *Response Message*. It is the same core: the same
-         *     permissions, objects, limits and audit trail.
-         *
-         *     **The status is 200 whenever KMIP has an answer, a refusal too.** Whether it was done is in the *Result
-         *     Status* of each item. The problems of this API are only for what does not get to KMIP.
-         *
-         *     **Who asks is who is signed in**, and the message does not say it. One with a credential in its header is
-         *     *Authentication Not Successful*, whole.
-         *
-         *     **It carries no secret out unless the configuration has `console.kmip_secret_material: true`:**
-         *
-         *     - An object leaves in the answer of a *Get* or an *Export* only if it is a certificate, a certificate request or
-         *       a public key, or if it is wrapped. Any other is *Permission Denied*, before the backend is asked for it.
-         *     - *Wrapped* is a *Key Block* whose *Key Wrapping Data* has a method that encrypts. *MAC/sign* does not. An
-         *       opaque object has no *Key Block*, and cannot be.
-         *     - The *Digest* of what may not leave is left out of the attributes.
-         *     - *Login* gives no ticket here, with the setting or without it.
-         *
-         *     What *Decrypt* and *RNG Retrieve* answer is data and no object, and is given: the server does not know what it is.
-         *
-         *     *Set Endpoint Role* is *Operation Not Supported*, as over HTTPS. A batch is taken, with
-         *     `limits.max_batch_items`, and a page does not need one: it sends an operation at a time.
-         */
-        post: operations["sendKmip"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -458,7 +432,7 @@ export interface paths {
         };
         /**
          * The operations of KMIP, field by field
-         * @description For a page to draw a form for any operation, and to read any answer, knowing none. It has every operation
+         * @description For a page to draw a form for any operation, and to show any answer, knowing none. It has every operation
          *     that this server performs through the console, in one version, and everything they are made of: none that
          *     `getKmip` offers is missing.
          *
@@ -468,6 +442,70 @@ export interface paths {
         get: operations["describeKmip"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kmip/operations/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Do an operation of KMIP, as who is signed in
+         * @description The body has the fields of the operation as plain JSON, by their names and in any order, and the answer has
+         *     those of its answer: `{}` if it has none. The server makes the message of KMIP. `describeKmip` says which fields
+         *     each operation has, and `kmip.openapi.json` has the schemas of those of KMIP 3.0.
+         *
+         *     | In KMIP | In the JSON |
+         *     |---|---|
+         *     | A structure | An object with its fields |
+         *     | An enumeration, a text, an identifier | A text |
+         *     | A date | RFC 3339, with its time zone |
+         *     | Bytes | Hexadecimal digits |
+         *     | A mask | The list of its names |
+         *     | A number that JSON may round: 2^52 or more | Its hexadecimal, `"0x…"`, as in the JSON of KMIP |
+         *     | A field that may be there several times | The list of its values, with one too |
+         *     | A value that is not of the usual type for its field | `{ "type": "NameReference", "value": "payroll" }` |
+         *
+         *     **The usual type** is the first of the `values` that `describeKmip` gives for the field that the JSON can be: a type is
+         *     said only where the value alone would be taken for one of another. An attribute that an object has once may be a
+         *     list of two dates in a *Locate*: from one to the other.
+         *
+         *     **What cannot be is 400 `bad_request`, and KMIP is not asked**: a field that the operation does not have, one that is
+         *     missing, or a value that is not of its type. `errors` says where: `Attributes.CryptographicLength`, `Attributes.Name[1]`.
+         *
+         *     **What KMIP does not do is `kmip_refused`**, with the *Result Reason* in `reason` and the *Result Message* in `detail`:
+         *
+         *     | *Result Reason* | Status |
+         *     |---|---|
+         *     | `PermissionDenied`, `AuthenticationNotSuccessful` | 403 |
+         *     | `ItemNotFound`, `ObjectNotFound`, and any other whose name ends in `NotFound` | 404 |
+         *     | `GeneralFailure`, `CryptographicFailure` | 500 |
+         *     | Any other | 422 |
+         *
+         *     It is the same core as at the doors of KMIP: the same permissions, objects, limits and audit trail. An operation that the
+         *     client may not ask for is `kmip_refused`, *Permission Denied*. `limits.max_request_bytes` is of this JSON, and of
+         *     the message that is made of it. **The server does not try an operation again**: if no answer comes, nobody knows whether it was done.
+         *
+         *     **It carries no secret out unless the configuration has `console.kmip_secret_material: true`:**
+         *
+         *     - An object leaves in the answer of a *Get* or an *Export* only if it is a certificate, a certificate request or
+         *       a public key, or if it is wrapped. Any other is *Permission Denied*, before the backend is asked for it.
+         *     - *Wrapped* is a *Key Block* whose *Key Wrapping Data* has a method that encrypts. *MAC/sign* does not. An
+         *       opaque object has no *Key Block*, and cannot be.
+         *     - The *Digest* of what may not leave is left out of the attributes.
+         *     - *Login* gives no ticket here, with the setting or without it.
+         *
+         *     What *Decrypt* and *RNG Retrieve* answer is data and no object, and is given: the server does not know what it is.
+         */
+        post: operations["askKmip"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1151,7 +1189,7 @@ export interface components {
         };
         /** @description Something that is wrong, and where. */
         Finding: {
-            /** @description The place, as the errors of the server write it: `clients[1].name`. `null` if it is of the whole. */
+            /** @description The place, as the errors of the server write it: `clients[1].name`, `Attributes.CryptographicLength`. `null` if it is of the whole. */
             path: string | null;
             why: components["schemas"]["Sentence"];
         };
@@ -1355,7 +1393,7 @@ export interface components {
             enumerations: {
                 [key: string]: string[];
             };
-            /** @description The names of the bits of each. In a message they go joined: `Encrypt|Decrypt`. */
+            /** @description The names of the bits of each. In `attributes` of `getObject` they are joined: `Encrypt|Decrypt`. */
             masks: {
                 [key: string]: string[];
             };
@@ -1429,6 +1467,10 @@ export interface components {
              * @enum {string}
              */
             type: "Structure" | "Integer" | "LongInteger" | "BigInteger" | "Enumeration" | "Boolean" | "TextString" | "ByteString" | "DateTime" | "Interval" | "DateTimeExtended" | "Identifier" | "Reference" | "NameReference";
+        };
+        /** @description The fields of an operation or of its answer, by their names, as plain values. `askKmip` says how each is written. */
+        KmipValues: {
+            [key: string]: unknown;
         };
         /** @enum {string} */
         KmipVersion: "2.0" | "2.1" | "3.0";
@@ -1648,11 +1690,13 @@ export interface components {
              * @description The table at the top says when each is given.
              * @enum {string}
              */
-            code: "bad_request" | "bad_cursor" | "not_signed_in" | "wrong_user_or_password" | "not_from_the_console" | "not_allowed" | "changes_off" | "kmip_off" | "not_found" | "no_such_call" | "method_not_allowed" | "busy" | "configuration_changed" | "file_not_writable" | "file_not_editable" | "not_restored" | "not_compared" | "too_large" | "not_json" | "configuration_invalid" | "adoption_refused" | "too_many_attempts" | "internal" | "catalogue_unavailable";
+            code: "bad_request" | "bad_cursor" | "not_signed_in" | "wrong_user_or_password" | "not_from_the_console" | "not_allowed" | "changes_off" | "kmip_off" | "kmip_refused" | "not_found" | "no_such_operation" | "no_such_call" | "method_not_allowed" | "busy" | "configuration_changed" | "file_not_writable" | "file_not_editable" | "not_restored" | "not_compared" | "too_large" | "not_json" | "configuration_invalid" | "adoption_refused" | "too_many_attempts" | "internal" | "catalogue_unavailable";
             /** @description What happened. It quotes no value that was sent. */
             detail: components["schemas"]["Sentence"];
             /** @description Only with `bad_request` and `configuration_invalid`. */
             errors?: components["schemas"]["Finding"][];
+            /** @description Only with `kmip_refused`: the *Result Reason*, as the JSON of KMIP writes it, `PermissionDenied`. */
+            reason?: string;
             status: number;
             /** @description What the status means, in English. The page has its own by the `code`. */
             title: string;
@@ -2563,39 +2607,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    sendKmip: {
-        parameters: {
-            query?: {
-                /**
-                 * @description **Built after: until then it is `bad_request`.** The client whose objects the request is about, and who
-                 *     owns what it makes, for a client whose block has that name in `acts_for`. The operations are those of who asks.
-                 *     Never the material of a secret, whatever the configuration says.
-                 */
-                owner?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description It may have a secret, in a *Register*, an *Import* or a *Create Credential*. The server erases it once it is answered, and the page keeps none of it. */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KmipItem"];
-            };
-        };
-        responses: {
-            /** @description What KMIP answers. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KmipItem"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     describeKmip: {
         parameters: {
             query: {
@@ -2614,6 +2625,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KmipDescription"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    askKmip: {
+        parameters: {
+            query?: {
+                /**
+                 * @description **Built after: until then it is `bad_request`.** The client whose objects the request is about, and who
+                 *     owns what it makes, for a client whose block has that name in `acts_for`. The operations are those of who asks.
+                 *     Never the material of a secret, whatever the configuration says.
+                 */
+                owner?: string;
+                /** @description The version of KMIP that it is asked in. */
+                version?: components["schemas"]["KmipVersion"];
+            };
+            header?: never;
+            path: {
+                /** @description Its name in the JSON of KMIP: `CreateKeyPair`. One that is not done here is `no_such_operation`. */
+                operation: string;
+            };
+            cookie?: never;
+        };
+        /** @description It may have a secret, in a *Register*, an *Import* or a *Create Credential*. The server erases it once it is answered, and the page keeps none of it. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KmipValues"];
+            };
+        };
+        responses: {
+            /** @description It is done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KmipValues"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2928,6 +2977,7 @@ export interface operations {
 export const calls = {
     acceptRestored: ["POST", "/restored/accept"],
     adoptKeys: ["POST", "/adoption"],
+    askKmip: ["POST", "/kmip/operations/{operation}"],
     changeConfiguration: ["POST", "/configuration/change"],
     describeConfiguration: ["GET", "/configuration/description"],
     describeKmip: ["GET", "/kmip/description"],
@@ -2957,7 +3007,6 @@ export const calls = {
     listTickets: ["GET", "/clients/{name}/tickets"],
     readConfigurationAgain: ["POST", "/configuration/read-again"],
     runComparison: ["POST", "/comparison/run"],
-    sendKmip: ["POST", "/kmip"],
     signIn: ["POST", "/session"],
     signOut: ["DELETE", "/session"],
     stopAdoption: ["DELETE", "/adoption"],

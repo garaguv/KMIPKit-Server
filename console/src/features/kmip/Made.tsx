@@ -1,7 +1,6 @@
 import type { KmipValues } from "#lib/kmip";
 import { kmipSecrets, kmipText } from "#lib/kmip";
 import { visible } from "#lib/visible";
-import type { KmipAnswer } from "#api";
 import {
   Alert,
   Arrival,
@@ -40,7 +39,7 @@ export interface NewObject {
 export interface MadeProps {
   kmip: Kmip;
   description: Description;
-  answer: KmipAnswer;
+  answer: KmipValues;
   /** What was done: "The key is made". */
   title: string;
   objects: readonly NewObject[];
@@ -71,11 +70,7 @@ export function Made({
           <Button label={againLabel} icon="plus" onPress={onAgain} />
         </Inline>
         <Disclosure title={t.answer.whole}>
-          <JsonTree
-            label={t.answer.whole}
-            value={answer.payload}
-            secrets={kmipSecrets(description)}
-          />
+          <JsonTree label={t.answer.whole} value={answer} secrets={kmipSecrets(description)} />
         </Disclosure>
       </Stack>
     </Arrival>

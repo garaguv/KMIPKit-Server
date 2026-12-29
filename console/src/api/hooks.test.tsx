@@ -23,8 +23,8 @@ test("every call of the contract has its hook", () => {
   expect(Object.keys(hooks)).toEqual(expect.arrayContaining(ids.map(hookOf)));
 });
 
-// The session has its own tests, and so has what sends KMIP.
-const elsewhere = new Set<Call>(["getSession", "signIn", "signOut", "sendKmip"]);
+// The session has its own tests, and so has what asks KMIP.
+const elsewhere = new Set<Call>(["getSession", "signIn", "signOut", "askKmip"]);
 
 test.each(ids.filter((id) => !elsewhere.has(id)))("the hook of %s asks for it", async (id) => {
   const [method, path] = calls[id];

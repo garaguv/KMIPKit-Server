@@ -58,6 +58,7 @@ export const en = {
     internal: "The server failed, and its log says why.",
     kmip_off:
       "The configuration of the server does not let the console ask for operations of KMIP.",
+    kmip_refused: "KMIP refused it.",
     method_not_allowed: "The server does not do this here.",
     not_allowed: "This client may look, and not do this.",
     not_compared: "No comparison has ended since the catalogue was restored.",
@@ -67,6 +68,7 @@ export const en = {
     not_restored: "The catalogue does not come from a copy, or was accepted already.",
     not_signed_in: "Nobody is signed in.",
     no_such_call: "This server does not do this yet.",
+    no_such_operation: "This server does not do that operation of KMIP here.",
     timeout: "The server did not answer in time.",
     too_large: "It is too large for the server.",
     too_many_attempts: "Too many attempts.",

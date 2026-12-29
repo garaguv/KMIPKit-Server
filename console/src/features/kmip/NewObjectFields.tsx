@@ -46,6 +46,8 @@ export function Algorithms({ kmip, description, call, keyClass, children }: Algo
 interface ControlProps<Value> {
   value: Value;
   onChange: (value: Value) => void;
+  /** Its place in what is sent, for what the server says of it: `Attributes.Name`. */
+  path?: string | undefined;
 }
 
 interface NameInputProps extends ControlProps<string> {
@@ -104,6 +106,7 @@ export function LengthInput({
   refused = false,
   value,
   onChange,
+  path,
 }: LengthInputProps) {
   const t = useTexts();
   const [isOther, setIsOther] = useState(value !== undefined && !usual.includes(value));
@@ -112,6 +115,7 @@ export function LengthInput({
     label: t.length.label,
     required: true,
     actions: <Tag name="CryptographicLength" />,
+    path,
   };
   const other = (
     <NumberInput
@@ -129,7 +133,7 @@ export function LengthInput({
       <Stack gap="small">
         <Select
           {...about}
-          error={isOther ? undefined : about.error}
+          {...(isOther && { error: undefined, path: undefined })}
           label={isOther ? t.length.which : about.label}
           options={[
             ...usual.map((it) => ({ value: String(it), label: t.length.bits(it) })),
@@ -170,12 +174,14 @@ export function UsesInput({
   optional = false,
   value,
   onChange,
+  path,
 }: UsesInputProps) {
   const t = useTexts();
   const bits = description.masks.CryptographicUsageMask ?? [];
   return (
     <MaskInput
       label={t.uses.label}
+      path={path}
       hint={optional ? t.uses.optional : t.uses.hint}
       error={value.length === 0 && !optional ? t.uses.none : undefined}
       unfinished={value.length === 0 && !optional ? t.uses.none : undefined}
@@ -248,11 +254,12 @@ export function ModeInput({ modes, value, onChange }: ModeInputProps) {
   );
 }
 
-export function WhenInput({ value, onChange }: ControlProps<When>) {
+export function WhenInput({ value, onChange, path }: ControlProps<When>) {
   const t = useTexts();
   return (
     <RadioGroup
       label={t.when.label}
+      path={path}
       actions={<Tag name="ActivationDate" />}
       options={[
         { value: "later", ...t.when.later },

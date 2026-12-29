@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 
 import { whenForgotten } from "#lib/forgotten";
+import type { KmipValues } from "#lib/kmip";
 
-import { ApiError, type KmipAnswer, KmipError, type SendKmip, useSendKmip } from "#api";
+import { ApiError, KmipError, type AskKmip, useAskKmip } from "#api";
 
 /** What became of what was asked. They are different things, and `Fate` draws them. */
 export type Outcome =
   | { kind: "waiting" }
-  | { kind: "done"; answer: KmipAnswer }
+  | { kind: "done"; answer: KmipValues }
   /** KMIP answered, and did not do it. */
   | { kind: "refused"; error: KmipError }
   /** The server says that it did not do it, before KMIP had it; or it never went out. */
@@ -28,8 +29,8 @@ export const isSilence = (error: unknown): error is ApiError =>
  *
  * `read` takes the answer before it is kept here, for what of it may not be kept.
  */
-export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer) => answer) {
-  const send = useSendKmip();
+export function useOperation(read: (answer: KmipValues) => KmipValues = (answer) => answer) {
+  const send = useAskKmip();
   const [outcome, setOutcome] = useState<Outcome>();
   // What came back may be a key, or what one protects.
   useEffect(
@@ -41,6 +42,11 @@ export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer)
   );
   return {
     outcome,
+    /** What of it the server could not read, and where: for the form to say it at each control. */
+    wrong:
+      outcome?.kind === "notDone" && outcome.error instanceof ApiError
+        ? outcome.error.problem?.errors
+        : undefined,
     /**
      * Something of the form was changed: that it was not done goes away if it was for that, or if nobody knows for what. That
      * it is not known whether it was done stays, because it has to be looked at.
@@ -50,7 +56,7 @@ export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer)
       const fields = fieldsOf(outcome);
       if (fields === undefined || fields.some((it) => it in changed)) setOutcome(undefined);
     },
-    ask: async (...asked: Parameters<SendKmip>) => {
+    ask: async (...asked: Parameters<AskKmip>) => {
       setOutcome({ kind: "waiting" });
       try {
         const answer = read(await send(...asked));

@@ -44,13 +44,15 @@ export interface Call {
 const methods = ["get", "post", "put", "patch", "delete"] as const;
 
 export interface Contract {
-  info: { description: string };
+  info: { description: string; [other: string]: unknown };
   paths: Record<string, Partial<Record<(typeof methods)[number], Call>> & Pick<Call, "parameters">>;
   components: {
     schemas: Record<string, Schema>;
     parameters: Record<string, Parameter>;
     requestBodies: Record<string, Body>;
+    [other: string]: unknown;
   };
+  [other: string]: unknown;
 }
 
 export const readContract = (text = readFileSync(join(api, "openapi.yaml"), "utf8")): Contract =>
@@ -77,13 +79,13 @@ export const callsOf = ({ paths }: Contract) =>
     }),
   );
 
-/** The codes of the errors with the status of each, from the table at the top. */
+/** The codes of the errors with the status that each may have, from the table at the top. */
 export const codesOf = ({ info }: Contract) =>
   new Map(
-    Array.from(info.description.matchAll(/^\| (\d{3}) \| `(\w+)` \|/gm), ([, status, code]) => [
-      code ?? "",
-      Number(status),
-    ]),
+    Array.from(
+      info.description.matchAll(/^\| (\d{3}(?:, \d{3})*) \| `(\w+)` \|/gm),
+      ([, statuses = "", code = ""]) => [code, statuses.split(", ").map(Number)],
+    ),
   );
 
 /** The parameters that the query of a call may have. The page does not count on what is built after (`x-stage: 4`). */

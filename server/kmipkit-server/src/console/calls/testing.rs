@@ -421,7 +421,7 @@ fn every_example_of_the_contract_fits_it() {
         fits(method, &path, good.parse().unwrap(), example);
     }
     let problems = examples("problems");
-    assert_eq!(problems.len(), 24);
+    assert_eq!(problems.len(), 26);
     for (name, problem) in &problems {
         let status = problem["status"].as_u64().unwrap();
         // The one that signs in may be answered any of them.

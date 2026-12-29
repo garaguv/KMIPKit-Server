@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { type KmipValues, kmipText } from "#lib/kmip";
-import type { KmipAnswer } from "#api";
 import { Checkbox, Form, Grid, RadioGroup, Section, Stack } from "#ui";
 
 import { Fate } from "./Fate";
@@ -16,6 +15,7 @@ import {
   type Purpose,
   purposes,
   purposesOf,
+  one,
   said,
   saysItsLength,
   type When,
@@ -89,23 +89,23 @@ const commonOf = (pair: NewPair): KmipValues => ({
   CryptographicAlgorithm: said(pair.algorithm),
   CryptographicLength: saysItsLength(pair.algorithm) ? undefined : pair.length,
   CryptographicParameters: pair.written
-    ? parametersOf(pair.algorithm, pair.length, pair.purpose)
+    ? one(parametersOf(pair.algorithm, pair.length, pair.purpose))
     : undefined,
   ActivationDate: activationOf(pair.when),
 });
 const privateOf = (pair: NewPair): KmipValues => ({
-  Name: said(pair.privateName),
+  Name: one(said(pair.privateName)),
   CryptographicUsageMask: purposes[pair.purpose].private,
   Extractable: pair.leaves ? undefined : false,
 });
 const publicOf = (pair: NewPair): KmipValues => ({
-  Name: said(pair.publicName),
+  Name: one(said(pair.publicName)),
   CryptographicUsageMask: purposes[pair.purpose].public,
 });
 
 function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
   const t = useTexts();
-  const { ask, outcome, mended } = useOperation();
+  const { ask, outcome, wrong, mended } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewPair>(() => ({
     privateName: "",
@@ -117,7 +117,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
   }));
   const [pair, setPair] = useState(start);
   const [made, setMade] = useState<{
-    answer: KmipAnswer;
+    answer: KmipValues;
     privateKey: KmipValues;
     publicKey: KmipValues;
   }>();
@@ -137,13 +137,13 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
         title={t.pair.done}
         objects={[
           {
-            id: kmipText(made.answer.values.PrivateKeyUniqueIdentifier),
+            id: kmipText(made.answer.PrivateKeyUniqueIdentifier),
             type: "PrivateKey",
             what: t.pair.privateKey,
             attributes: made.privateKey,
           },
           {
-            id: kmipText(made.answer.values.PublicKeyUniqueIdentifier),
+            id: kmipText(made.answer.PublicKeyUniqueIdentifier),
             type: "PublicKey",
             what: t.pair.publicKey,
             attributes: made.publicKey,
@@ -173,6 +173,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
     >
       <Form
         submitLabel={t.pair.submit}
+        errors={wrong}
         changed={differs(pair, start)}
         onSubmit={async () => {
           const [both, privateKey, publicKey] = [commonOf(pair), privateOf(pair), publicOf(pair)];
@@ -195,6 +196,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
             <Grid>
               <NameInput
                 label={t.pair.privateName}
+                path="PrivateKeyAttributes.Name"
                 value={pair.privateName}
                 onChange={(privateName) => {
                   change({ privateName });
@@ -202,12 +204,14 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
               />
               <NameInput
                 label={t.pair.publicName}
+                path="PublicKeyAttributes.Name"
                 value={pair.publicName}
                 onChange={(publicName) => {
                   change({ publicName });
                 }}
               />
               <AlgorithmSelect
+                path="CommonAttributes.CryptographicAlgorithm"
                 names={algorithms.map(({ name }) => name)}
                 optional={optional}
                 value={pair.algorithm}
@@ -217,6 +221,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
               />
               {chosen !== undefined && !saysItsLength(chosen.name) && (
                 <LengthInput
+                  path="CommonAttributes.CryptographicLength"
                   key={chosen.name}
                   lengths={chosen.lengths}
                   value={pair.length}
@@ -254,6 +259,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
           </Section>
           <Section title={t.groups.when}>
             <WhenInput
+              path="CommonAttributes.ActivationDate"
               value={pair.when}
               onChange={(when) => {
                 change({ when });
