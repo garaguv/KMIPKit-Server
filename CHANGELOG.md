@@ -909,9 +909,9 @@ released yet.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens,
-  which are below, were tried with the examples of its contract. **The server gives the page, and does not answer yet
-  all that it asks for**: [`docs/console.md`](docs/console.md) says what it answers, and a screen says that the server does
-  not have the rest.
+  which are below, were tried with the examples of its contract. **The server answers what the page looks at, and
+  requests of KMIP; it changes nothing of its own from there yet**: [`docs/console.md`](docs/console.md) says what it answers, and
+  a screen says that the server does not have the rest.
   - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
     said as it is written, and what the server refuses is put at the place it is about. The password of a user
     is hashed in the browser, and only its hash leaves it.
@@ -1070,6 +1070,11 @@ released yet.
   was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
   nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only
   look, no file is opened and no name is looked up that the configuration of the server does not have in the same setting.
+- **The web console shows the audit trail**, the newest line first and as it was written, of every tenant, looked for by tenant, object, client,
+  user, operation, result, request and time. A page goes through 100,000 lines at most and says until when it looked,
+  so a search for something rare ends soon and goes on from there. It says where the chain ends and whether it is sent
+  out, checks the whole chain while the server goes on, one check at a time in each node, and has the last comparison
+  with the backend.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

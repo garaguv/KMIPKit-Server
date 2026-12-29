@@ -15,9 +15,10 @@ use kmipkit::spec::{KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, Change, Condition, FailingStore, JournalEnd, JournalKind, KeptTicket,
-    KeyClass, KeyRef, Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store,
-    StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting, WatchedStore, watched::Changes,
+    Attribute, AuditLine, AuditSearch, Change, Condition, FailingStore, JournalEnd, JournalKind,
+    KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId, RequestId, Search,
+    SearchKey, StateAt, Store, StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting,
+    WatchedStore, watched::Changes,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -65,6 +66,7 @@ macro_rules! store_battery {
             audit_lines_stay_as_written,
             the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
+            the_audit_is_gone_back_through_by_what_is_asked,
             a_catalogue_belongs_to_one_plugin,
             opened_at_once_it_is_made_once,
             the_objects_with_a_key_come_in_pages_and_their_keys_are_known,
@@ -2442,6 +2444,272 @@ pub fn the_audit_is_one_chain_whoever_writes_it(opener: &Opener<'_>) {
     for (sent, noted) in [(9, 9), (4, 9)] {
         store.audit_sent(sent).expect("noted");
         assert_eq!(store.audit_head().expect("the head").sent, noted);
+    }
+}
+
+/// Every line is found by each of its fields and by all of them, letter by letter,
+/// and by nothing else. A page goes on from the last one, and says what it went
+/// through when it found nothing.
+pub fn the_audit_is_gone_back_through_by_what_is_asked(opener: &Opener<'_>) {
+    let store = open(opener);
+    let some = |text: &str| Some(text.to_owned());
+    let of = |number: u8, client: Option<&str>, operation: &str, outcome: Option<&str>| AuditLine {
+        request: RequestId([number; 16]),
+        client: client.map(str::to_owned),
+        user: (number == 2).then(|| "ana".to_owned()),
+        door: None,
+        operation: operation.to_owned(),
+        object: match number {
+            2 => Some(id("object 10")),
+            4 => None,
+            _ => Some(id("object 1")),
+        },
+        outcome: outcome.map(str::to_owned),
+    };
+    let lines = [
+        of(1, Some("app"), "Create", None),
+        of(1, Some("app"), "Create", Some("success")),
+        of(2, Some("app_"), "Get", Some("failed: ItemNotFound")),
+        of(
+            3,
+            None,
+            "journal: Create",
+            Some("unknown: left to the journal"),
+        ),
+        of(4, None, "Configuration", Some("in: success")),
+        of(5, Some("app"), "get", Some("success")),
+    ];
+    for line in &lines {
+        change(store.as_ref(), |t| {
+            t.audit(TENANT, std::slice::from_ref(line))
+        })
+        .expect("a line");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // The last two wait for their place.
+    assert_eq!(store.chain_audit(4), Ok(4));
+    let all = AuditSearch::default();
+    let back = |search: &AuditSearch, before, most, look_at| -> LookedBack {
+        store
+            .audit_back(search, before, most, look_at)
+            .expect("the lines")
+    };
+    let whole = back(&all, None, 100, 100);
+    let read: Vec<_> = whole
+        .lines
+        .iter()
+        .rev()
+        .map(|one| &one.audited.line)
+        .collect();
+    assert_eq!(read, lines.iter().collect::<Vec<_>>());
+    assert_eq!((whole.looked_at, whole.more), (6, false));
+    assert!(whole.lines[..2].iter().all(|line| line.chained.is_none()));
+    let chained = store.audit_chained((0, 0), 10).expect("the chain");
+    for (one, same) in whole.lines[2..].iter().rev().zip(&chained) {
+        assert_eq!(one.chained, Some((same.place, same.hash)));
+        assert_eq!((one.number, &one.tenant), (same.number, &same.tenant));
+        assert_eq!(
+            (&one.audited, one.line_hash),
+            (&same.audited, same.line_hash)
+        );
+    }
+
+    let at = |number: usize| Some(whole.lines[6 - number].audited.at);
+    // Each with the lines it finds, counted from 1.
+    let asked: [(AuditSearch, &[usize]); 19] = [
+        (
+            AuditSearch {
+                object: some("object 1"),
+                ..all.clone()
+            },
+            &[6, 4, 2, 1],
+        ),
+        (
+            AuditSearch {
+                object: some("object"),
+                ..all.clone()
+            },
+            &[],
+        ),
+        (
+            AuditSearch {
+                client: some("app"),
+                ..all.clone()
+            },
+            &[6, 2, 1],
+        ),
+        (
+            AuditSearch {
+                client: some("app_"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                client: some("%"),
+                ..all.clone()
+            },
+            &[],
+        ),
+        (
+            AuditSearch {
+                client: some("' OR true --"),
+                ..all.clone()
+            },
+            &[],
+        ),
+        (
+            AuditSearch {
+                user: some("ana"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                operation: some("Get"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                operation: some("Create"),
+                ..all.clone()
+            },
+            &[2, 1],
+        ),
+        (
+            AuditSearch {
+                result: some("success"),
+                ..all.clone()
+            },
+            &[6, 2],
+        ),
+        (
+            AuditSearch {
+                result: some("failed"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                result: some("unknown"),
+                ..all.clone()
+            },
+            &[4],
+        ),
+        (
+            AuditSearch {
+                result: some("intention"),
+                ..all.clone()
+            },
+            &[1],
+        ),
+        (
+            AuditSearch {
+                request: Some(RequestId([1; 16])),
+                ..all.clone()
+            },
+            &[2, 1],
+        ),
+        (
+            AuditSearch {
+                from: at(3),
+                ..all.clone()
+            },
+            &[6, 5, 4, 3],
+        ),
+        (
+            AuditSearch {
+                to: at(3),
+                ..all.clone()
+            },
+            &[2, 1],
+        ),
+        (
+            AuditSearch {
+                from: at(2),
+                to: at(4),
+                ..all.clone()
+            },
+            &[3, 2],
+        ),
+        (
+            AuditSearch {
+                client: some("app"),
+                operation: some("get"),
+                ..all.clone()
+            },
+            &[6],
+        ),
+        (
+            AuditSearch {
+                object: some("object 1"),
+                user: some("ana"),
+                ..all.clone()
+            },
+            &[],
+        ),
+    ];
+    for (search, expected) in &asked {
+        let numbers: Vec<_> = expected
+            .iter()
+            .map(|one| whole.lines[6 - one].number)
+            .collect();
+        let found = back(search, None, 100, 100);
+        let read: Vec<_> = found.lines.iter().map(|line| line.number).collect();
+        assert_eq!((read, found.more), (numbers.clone(), false), "{search:?}");
+        // One at a time, and going through two at most: each once.
+        for (most, look_at) in [(1, 100), (100, 2), (1, 1)] {
+            let (mut read, mut before, mut looked_at) = (Vec::new(), None, 0);
+            loop {
+                let page = back(search, before, most, look_at);
+                assert!(page.lines.len() <= most as usize && page.looked_at <= look_at.into());
+                read.extend(page.lines.iter().map(|line| line.number));
+                looked_at += page.looked_at;
+                if !page.more {
+                    break;
+                }
+                before = page.back_to.map(|(number, _)| number);
+            }
+            assert_eq!(read, numbers, "{search:?}, {most} of {look_at}");
+            assert!(looked_at <= 6);
+        }
+    }
+    // Nothing yet, and where it stopped.
+    let nothing = back(&asked[12].0, None, 100, 3);
+    let third = &whole.lines[2];
+    let expected = LookedBack {
+        lines: Vec::new(),
+        looked_at: 3,
+        back_to: Some((third.number, third.audited.at)),
+        more: true,
+    };
+    assert_eq!(nothing, expected);
+
+    // Another tenant has an object with the same identifier: both, or that of one.
+    change(store.as_ref(), |t| t.audit(OTHER_TENANT, &lines[..1])).expect("a line");
+    for (tenant, object, expected) in [
+        (None, some("object 1"), [1, 4]),
+        (some(OTHER_TENANT), some("object 1"), [1, 0]),
+        (some(TENANT), some("object 1"), [0, 4]),
+        (some(OTHER_TENANT), some("object 10"), [0, 0]),
+        (some(OTHER_TENANT), None, [1, 0]),
+        (some(TENANT), None, [0, 6]),
+        (some("nobody"), None, [0, 0]),
+    ] {
+        let search = AuditSearch {
+            tenant,
+            object,
+            ..all.clone()
+        };
+        let found = back(&search, None, 100, 100).lines;
+        let of = |tenant| found.iter().filter(|line| line.tenant == tenant).count();
+        assert_eq!([of(OTHER_TENANT), of(TENANT)], expected, "{search:?}");
+        assert_eq!(found.len(), expected.iter().sum::<usize>());
     }
 }
 

@@ -132,6 +132,14 @@ impl Trail {
         }
     }
 
+    /// Where the lines are sent, if they are: a file, or `stdout`.
+    pub fn sends_to(&self) -> Option<String> {
+        self.outside.as_ref().map(|outside| match outside {
+            Outside::Stdout => "stdout".to_owned(),
+            Outside::File(path) => path.display().to_string(),
+        })
+    }
+
     /// Why the lines wait in the catalogue, if they do.
     pub fn failed(&self) -> Option<String> {
         let failure = self.failure.lock();

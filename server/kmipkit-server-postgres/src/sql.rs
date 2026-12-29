@@ -403,6 +403,51 @@ pub(crate) const CHAIN_LINES_ALL_TENANTS: &str = audit_line!(
      ORDER BY place, seq LIMIT $3::bigint"
 );
 
+/// The lines that are found in a piece of the trail, going back, and the last line of
+/// the piece whether it is or not. `nth` counts all that the piece has.
+macro_rules! audit_back {
+    ($piece:literal) => {
+        concat!(
+            audit_line!(
+                ", place, line_hash, hash, nth, fits FROM ( \
+                 SELECT *, row_number() OVER back AS nth, \
+                    lead(seq) OVER back IS NULL AS ends_it, \
+                    COALESCE(($4::text IS NULL OR object_id = $4) \
+                        AND ($5::text IS NULL OR client = $5) \
+                        AND ($6::text IS NULL OR user_name = $6) \
+                        AND ($7::text IS NULL OR operation = $7) \
+                        AND ($8::text IS NULL \
+                            OR COALESCE(split_part(outcome, ': ', 1), 'intention') = $8) \
+                        AND ($9::bytea IS NULL OR request = $9) \
+                        AND ($10::timestamptz IS NULL OR at >= $10) \
+                        AND ($11::timestamptz IS NULL OR at < $11) \
+                        AND COALESCE($12::text, tenant) = tenant, false) AS fits \
+                 FROM ("
+            ),
+            $piece,
+            " ORDER BY seq DESC LIMIT $2::bigint) AS piece \
+              WINDOW back AS (ORDER BY seq DESC)) AS looked_at \
+              WHERE fits OR ends_it ORDER BY seq DESC LIMIT $3::bigint"
+        )
+    };
+}
+
+pub(crate) const CHAIN_BACK_ALL_TENANTS: &str =
+    audit_back!("SELECT * FROM audit WHERE seq < $1::bigint");
+
+/// The same through the lines of one object alone, by the index that has them, which
+/// begins with the tenant: of the one of `$12`, or of each. Only for one with few lines ([`CHAIN_OF_OBJECT_ALL_TENANTS`]): it may read all of them.
+pub(crate) const CHAIN_BACK_OF_OBJECT_ALL_TENANTS: &str = audit_back!(
+    "SELECT a.* FROM tenants t JOIN audit a ON t.name = a.tenant AND a.object_id = $4 \
+         WHERE COALESCE($12::text, t.name) = t.name AND a.seq < $1::bigint"
+);
+
+/// How many lines an object has, counted up to `$2`.
+pub(crate) const CHAIN_OF_OBJECT_ALL_TENANTS: &str = "\
+    SELECT count(*) FROM (SELECT FROM tenants t \
+        JOIN audit a ON t.name = a.tenant AND a.object_id = $1 \
+        WHERE COALESCE($3::text, t.name) = t.name LIMIT $2::bigint) AS of_it";
+
 pub(crate) const CHAIN_SENT_ALL_TENANTS: &str =
     "UPDATE audit_chain SET sent = greatest(sent, $1::bigint)";
 
@@ -662,5 +707,122 @@ mod tests {
                 "store.rs or chain.rs has {word:?}: a statement belongs in sql.rs, as a constant"
             );
         }
+    }
+}
+
+#[cfg(all(test, feature = "testing"))]
+mod plans {
+    use std::time::{Duration, Instant, SystemTime};
+
+    use kmipkit_server_core::store::{AuditSearch, Store};
+
+    use crate::chain::PIECE_BACK;
+    use crate::testing::TestCatalogue;
+
+    /// On a long trail: going back is by the number of the lines, and through those of
+    /// one object by the index of the objects. Neither reads the table whole nor
+    /// sorts it. `--nocapture` shows the plans and what each took.
+    #[test]
+    fn going_back_reads_no_more_than_a_piece() {
+        const LINES: u32 = 60_000;
+        let catalogue = TestCatalogue::new();
+        let store = catalogue.open("fake").unwrap();
+        // Lines enough for the plans to be those of a real one. Their hashes are of
+        // nothing, which nobody checks here.
+        let made = format!(
+            "INSERT INTO tenants (name) SELECT 't' || n FROM generate_series(0, 40) AS n; \
+             INSERT INTO audit (tenant, at, request, client, operation, object_id, outcome, \
+                 line_hash, place, hash) \
+             SELECT 't' || n / 5000, now() - interval '1 second' * ({LINES} - n), \
+                 decode(repeat('07', 16), 'hex'), 'app', 'Get', 'object ' || n % 5000, 'success', \
+                 decode(repeat('00', 32), 'hex'), n, decode(repeat('00', 32), 'hex') \
+             FROM generate_series(1, {LINES}) AS n; ANALYZE audit; ANALYZE tenants"
+        );
+        catalogue.client().batch_execute(&made).unwrap();
+
+        let none: Option<String> = None;
+        let nobody = Some("nobody".to_owned());
+        let object = Some("object 7".to_owned());
+        let third = Some("t3".to_owned());
+        let (whole, of_object) = (
+            super::CHAIN_BACK_ALL_TENANTS,
+            super::CHAIN_BACK_OF_OBJECT_ALL_TENANTS,
+        );
+        for (statement, tenant, object, client, index) in [
+            (whole, &none, &none, &none, "audit_seq"),
+            (whole, &none, &none, &nobody, "audit_seq"),
+            (whole, &third, &none, &none, "audit_seq"),
+            (of_object, &none, &object, &none, "audit_by_object"),
+            (of_object, &third, &object, &none, "audit_by_object"),
+        ] {
+            let explained = format!("EXPLAIN (ANALYZE, BUFFERS) {statement}");
+            let (request, time) = (None::<Vec<u8>>, None::<SystemTime>);
+            let rows = catalogue.look(|on| {
+                let piece = i64::from(PIECE_BACK);
+                on.query(
+                    &explained,
+                    &[
+                        &i64::MAX,
+                        &piece,
+                        &50_i64,
+                        object,
+                        client,
+                        &none,
+                        &none,
+                        &none,
+                        &request,
+                        &time,
+                        &time,
+                        tenant,
+                    ],
+                )
+            });
+            let plan: Vec<String> = rows.unwrap().iter().map(|row| row.get(0)).collect();
+            let plan = plan.join("\n");
+            println!("{plan}\n");
+            assert!(
+                plan.contains(index) && !plan.contains("Seq Scan on audit"),
+                "{plan}"
+            );
+        }
+
+        let search = |object: &Option<String>, client: &Option<String>| AuditSearch {
+            object: object.clone(),
+            client: client.clone(),
+            ..AuditSearch::default()
+        };
+        let back = |search: &AuditSearch, look_at: u32| {
+            let began = Instant::now();
+            let found = store.audit_back(search, None, 50, look_at).unwrap();
+            println!(
+                "{} lines, {} looked at: {:?}",
+                found.lines.len(),
+                found.looked_at,
+                began.elapsed()
+            );
+            (found.lines.len(), found.looked_at, found.more)
+        };
+        assert_eq!(back(&search(&none, &none), 100_000), (50, 50, true));
+        assert_eq!(
+            back(&search(&none, &nobody), 100_000),
+            (0, LINES.into(), false)
+        );
+        assert_eq!(back(&search(&none, &nobody), 25_000), (0, 25_000, true));
+        // Of a tenant, the one it has.
+        let of_third = AuditSearch {
+            tenant: third,
+            ..search(&object, &none)
+        };
+        assert_eq!(back(&of_third, 25_000), (1, 1, false));
+        // Its twelve, each of a tenant, the oldest far beyond what is looked at. One that has too many
+        // for that is looked for as the rest.
+        assert_eq!(back(&search(&object, &none), 25_000), (12, 12, false));
+        assert_eq!(back(&search(&object, &none), 11), (0, 11, true));
+        // Nobody goes back to the beginning for what is of today.
+        let late = AuditSearch {
+            from: Some(SystemTime::now() - Duration::from_secs(20)),
+            ..search(&none, &nobody)
+        };
+        assert_eq!(back(&late, 100_000), (0, PIECE_BACK.into(), false));
     }
 }

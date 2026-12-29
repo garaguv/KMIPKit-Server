@@ -7,16 +7,11 @@ use serde_json::Value;
 
 use super::testing::{CALLS, Lab};
 use super::*;
+use crate::console::tests::{CHANGES, LOOKS};
 
 /// The calls of the contract that are not built yet. One that is built goes out of
 /// here, and nothing comes in but with a new call of the contract.
 const NOT_BUILT: &[&str] = &[
-    // audit
-    "listAuditLines",
-    "getAuditChain",
-    "getAuditVerification",
-    "verifyAudit",
-    "getComparison",
     // kmip
     "describeKmip",
     // Those that change something, which come after.
@@ -139,19 +134,44 @@ fn every_call_answers_as_the_contract_says() {
             "/configuration/validate",
             proposal,
         ),
+        ("listAuditLines", "GET", "/audit", Value::Null),
+        ("getAuditChain", "GET", "/audit/chain", Value::Null),
+        (
+            "getAuditVerification",
+            "GET",
+            "/audit/verification",
+            Value::Null,
+        ),
+        (
+            "verifyAudit",
+            "POST",
+            "/audit/verification",
+            serde_json::json!({}),
+        ),
+        ("getComparison", "GET", "/comparison", Value::Null),
     ];
-    let mut seen = BTreeSet::new();
-    for &(id, method, path, ref body) in asked {
-        let body = if body.is_null() {
-            String::new()
-        } else {
-            body.to_string()
-        };
-        let call = TABLE.iter().find(|call| call.id == id).expect(id);
-        let said = lab.asks_with(method, path, &body);
-        assert_eq!(said.status, call.status, "{id}: {}", said.json());
-        seen.insert(id);
-    }
+    let asked_for: BTreeSet<_> = asked.iter().map(|(id, ..)| *id).collect();
     let table: BTreeSet<_> = TABLE.iter().map(|call| call.id).collect();
-    assert_eq!(seen, table, "ask here each call of the table");
+    assert_eq!(asked_for, table, "ask here each call of the table");
+    // One after another in one session, with the catalogue there and then away: what
+    // leaves a line is not done, and the rest is answered as before.
+    let mut browser = lab.console.signed_in(&lab.console.admin);
+    for away in [false, true] {
+        lab.store.away(away);
+        for &(id, method, path, ref body) in asked {
+            let (headers, body) = match body {
+                Value::Null => (&LOOKS[..], String::new()),
+                body => (&CHANGES[..], body.to_string()),
+            };
+            let said = browser.asks(method, &format!("/api/v1{path}"), headers, &body);
+            let said = said.expect("an answer");
+            testing::fits(method, path, said.status, &said.json());
+            let call = TABLE.iter().find(|call| call.id == id).expect(id);
+            if away && call.line == Line::First {
+                assert_eq!(said.code(), "catalogue_unavailable", "{id}");
+            } else {
+                assert_eq!(said.status, call.status, "{id}: {}", said.json());
+            }
+        }
+    }
 }

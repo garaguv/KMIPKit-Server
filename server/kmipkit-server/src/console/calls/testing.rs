@@ -55,7 +55,8 @@ impl Lab {
             metrics: Arc::new(Metrics::new(Arc::clone(&core), named, false)),
             plugin: (info, None),
             what: OnceLock::new(),
-            under_way: Mutex::default(),
+            under_way: Arc::default(),
+            verification: Arc::default(),
             core: Arc::clone(&core),
             node,
         });

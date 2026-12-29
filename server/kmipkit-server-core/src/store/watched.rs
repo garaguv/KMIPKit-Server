@@ -13,9 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood,
-    KeptTicket, KeyRef, News, Node, Object, ObjectId, Place, Search, Store, StoreError, Stored,
-    Tenant, TicketPlace, Told, Transaction, Waiting,
+    AuditLine, AuditSearch, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
+    KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId, Place, Search, Store,
+    StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -258,6 +258,16 @@ impl Store for WatchedStore {
 
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError> {
         self.inner.audit_chained(after, most)
+    }
+
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        self.inner.audit_back(search, before, most, look_at)
     }
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {

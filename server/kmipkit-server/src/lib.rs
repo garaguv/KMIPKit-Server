@@ -46,7 +46,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use kmipkit_plugin::{Context, Health};
@@ -511,7 +511,11 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
                 plugin: (plugin.info(), process.map(|process| process.socket.clone())),
                 what: OnceLock::new(),
                 node: (catalogue.node(), started_at),
-                under_way: Mutex::default(),
+                under_way: Arc::default(),
+                verification: Arc::new(calls::Verification::new(
+                    config.catalogue.audit_key,
+                    Arc::clone(&stop),
+                )),
             });
             looked_at = Some(Arc::clone(&server));
             let console = Console::new(product, says.clone(), FILES, calls::TABLE, server);

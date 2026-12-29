@@ -5,9 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood,
-    KeptTicket, KeyRef, News, Node, Object, ObjectId, Place, Search, Store, StoreError, Stored,
-    Tenant, TicketPlace, Told, Transaction, Waiting,
+    AuditLine, AuditSearch, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
+    KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId, Place, Search, Store,
+    StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -26,6 +26,8 @@ pub struct FailingStore {
     away: AtomicBool,
     /// Whether the catalogue goes away with the write that fails.
     then_away: AtomicBool,
+    /// How many pieces of the chain are read before the next one waits.
+    pieces: AtomicU64,
 }
 
 impl FailingStore {
@@ -38,6 +40,7 @@ impl FailingStore {
             saved_first: AtomicBool::new(false),
             away: AtomicBool::new(false),
             then_away: AtomicBool::new(false),
+            pieces: AtomicU64::new(u64::MAX),
         }
     }
 
@@ -77,6 +80,12 @@ impl FailingStore {
             self.away(true);
         }
         StoreError::Unavailable(format!("write {number} failed on purpose"))
+    }
+
+    /// After so many pieces of the chain ([`Store::audit_chained`]) the next one
+    /// waits, until this is said again.
+    pub fn pieces_of_the_chain(&self, pieces: u64) {
+        self.pieces.store(pieces, Ordering::SeqCst);
     }
 
     /// How many writes there have been since the last
@@ -145,7 +154,21 @@ impl Store for FailingStore {
     }
 
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError> {
+        while self.pieces.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.pieces.fetch_sub(1, Ordering::SeqCst);
         self.there()?.audit_chained(after, most)
+    }
+
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        self.there()?.audit_back(search, before, most, look_at)
     }
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {

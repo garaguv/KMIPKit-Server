@@ -3,8 +3,9 @@
 A page, served by the server itself, for whoever operates it.
 [Decision 0100](decisions/0100-the-console-and-who-may-use-it.md) has the reasons.
 
-**The page has all its screens, and the server does not answer yet all that they ask for.** What it does not
-answer, a screen says that the server does not have it. It answers:
+**The server answers all that the screens look at, and the requests of KMIP. It does not change anything of its own yet**: not the
+configuration, nor does it run a comparison, adopt keys or accept a catalogue that was restored. Nor does it describe the
+operations of KMIP to the page (`describeKmip`), whose forms need it. A screen says what the server does not have. It answers:
 
 | What | Its calls | A line in the audit trail |
 |---|---|---|
@@ -25,6 +26,10 @@ answer, a screen says that the server does not have it. It answers:
 | The [configuration](configuration.md) that the server runs with, what of the file waits for a restart, and why the file was refused if it was read again and it was | `getConfiguration` | Yes |
 | Every setting there is, described | `describeConfiguration` | No |
 | Whether another configuration would be valid. It changes nothing. For a client that may only look, a file or a name that the configuration of the server does not have in the same setting is not looked at, and the answer says which. One is looked at at a time: another meanwhile is told that the server is busy | `validateConfiguration` | Yes |
+| The [audit trail](audit.md), of every tenant, the newest line first, by its tenant, object, client, user, operation, result, request and time | `listAuditLines` | Yes |
+| Where its chain ends, and whether it is sent out | `getAuditChain` | Yes |
+| A check of the whole chain, which this node does while the page goes on, and how the last one went | `verifyAudit`, `getAuditVerification` | Yes |
+| The last [comparison](compare.md) with the backend that the server did by itself | `getComparison` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone. It shows what every [tenant](tenants.md) has, so a file that gives

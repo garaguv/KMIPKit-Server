@@ -7,9 +7,6 @@
 //! It knows nothing of the server that is looked at, which is `S`: a test and a
 //! fuzzer have one of their own.
 
-// The families that are being built use all of it.
-#![allow(dead_code)]
-
 use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
 use kmipkit_server_core::counts::SUCCESS;

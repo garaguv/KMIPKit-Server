@@ -780,4 +780,12 @@ fn a_lab_has_no_file_and_is_valid_as_it_is() {
 fn a_time_is_written_as_the_contract_says() {
     let at = |seconds| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(seconds);
     assert_eq!(rfc3339(at(1_798_393_233_999)), "2026-12-27T17:40:33Z");
+    assert_eq!(
+        rfc3339_exact(at(1_798_393_233_009)),
+        "2026-12-27T17:40:33.009000Z"
+    );
+    assert_eq!(
+        rfc3339_exact(at(1_798_393_233_000)),
+        "2026-12-27T17:40:33.000000Z"
+    );
 }

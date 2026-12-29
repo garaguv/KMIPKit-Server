@@ -37,7 +37,8 @@ fn started(test: &str, largest: usize, make: impl FnOnce(&Files) -> Value) -> (L
         plugin: lab.server.plugin.clone(),
         what: lab.server.what.clone(),
         node: lab.server.node.clone(),
-        under_way: Mutex::default(),
+        under_way: Arc::default(),
+        verification: Arc::default(),
     });
     let limits = |limits: &mut kmipkit_server_core::door::Limits| {
         limits.max_request_bytes = largest;
