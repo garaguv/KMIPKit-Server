@@ -51,7 +51,8 @@ log. The configuration does not: the settings are in the code that reads the fil
    - With PostgreSQL gone no line can be written, and that is when somebody has to see the status.
    - A page asks for the status by itself. Each time would be a line, in a trail that only grows.
    - `kmipkit-server status` and the [metrics](../metrics.md) leave none either.
-8. **What the page asks by itself does not prolong a session**: the session, the status and the metrics. If
+8. **What the page asks by itself does not prolong a session**: the session, the status and the metrics, and since
+   [decision 0105](0105-the-overview-of-the-server.md) the summary and the infrastructure. If
    they did, a page left open would never sign out.
 
 ### The configuration
