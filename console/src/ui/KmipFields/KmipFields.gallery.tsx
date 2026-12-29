@@ -85,15 +85,16 @@ const several = [
 ];
 
 interface SampleProps {
+  of: string;
   fields: typeof register | typeof revoke | typeof several;
   start?: KmipValues;
 }
 
-function Sample({ fields, start = {} }: SampleProps) {
+function Sample({ of, fields, start = {} }: SampleProps) {
   const [value, setValue] = useState(start);
   return (
     <Form submitLabel="Send" onSubmit={() => undefined}>
-      <KmipFields kmip={kmip} fields={fields} value={value} onChange={setValue} />
+      <KmipFields kmip={kmip} fields={fields} of={of} value={value} onChange={setValue} />
     </Form>
   );
 }
@@ -105,12 +106,13 @@ export const gallery: GalleryEntry = {
   samples: [
     {
       title: "A value of several types, a structure that may be left out and a date",
-      show: () => <Sample fields={revoke} />,
+      show: () => <Sample of="Revoke.request" fields={revoke} />,
     },
     {
       title: "Some attributes, and an object with a secret in it",
       show: () => (
         <Sample
+          of="Register.request"
           fields={register}
           start={{
             ObjectType: "SymmetricKey",
@@ -126,12 +128,15 @@ export const gallery: GalleryEntry = {
     },
     {
       title: "A certificate, which may come from a PEM",
-      show: () => <Sample fields={register} start={{ ObjectType: "Certificate" }} />,
+      show: () => (
+        <Sample of="Register.request" fields={register} start={{ ObjectType: "Certificate" }} />
+      ),
     },
     {
       title: "What may be there several times",
       show: () => (
         <Sample
+          of="Query.request"
           fields={several}
           start={{ ProtocolVersion: [{ ProtocolVersionMajor: 2, ProtocolVersionMinor: 1 }] }}
         />

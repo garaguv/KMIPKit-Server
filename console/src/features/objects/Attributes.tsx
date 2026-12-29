@@ -215,6 +215,7 @@ function AttributeDialog({
         <KmipFields
           kmip={{ ...description, attributes }}
           fields={fields ?? []}
+          of={`${change}.request`}
           value={values}
           onChange={setValues}
         />

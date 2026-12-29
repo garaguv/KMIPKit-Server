@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 
 import { type KmipItem, kmipPayload, kmipSecrets, kmipText, type KmipValues } from "#lib/kmip";
 import type { KmipAnswer } from "#api";
+import { useNamed } from "#i18n";
 import {
   ConfirmDialog,
   Disclosure,
@@ -69,11 +70,13 @@ const nothing: KmipValues = {};
 
 function General({ kmip, description, version, operation }: GeneralProps) {
   const t = useTexts();
+  const named = useNamed();
   const [value, setValue] = useState(nothing);
   const [round, setRound] = useState(0);
   const [asking, setAsking] = useState(false);
   const described = description.operations.find(({ name }) => name === operation);
   const { request = [], response = [], summary } = described ?? {};
+  const does = summary && named("kmip", operation, summary);
   // An Import may take the place of an object, which is gone then.
   const isLast = noWayBack.has(operation) || value.ReplaceExisting === true;
   // The server lets a secret out, and which object has one nobody knows until it is here.
@@ -98,10 +101,10 @@ function General({ kmip, description, version, operation }: GeneralProps) {
   const needed = request.filter(({ required }) => required);
   const others = request.filter(({ required }) => !required);
   const filled = others.filter(({ tag }) => tag !== null && value[tag] !== undefined).length;
-  const fields = { kmip: description, value, onChange: setValue };
+  const fields = { kmip: description, of: `${operation}.request`, value, onChange: setValue };
   return (
     <Stack>
-      {summary !== undefined && <Text fromServer>{summary}</Text>}
+      {does !== undefined && <Text fromServer={does === summary}>{does}</Text>}
       <Text muted>{t.operation.asTheClient(kmip.client)}</Text>
       <Form
         key={round}
