@@ -230,6 +230,10 @@ const chain = example("getAuditChain");
 test("the chain is asked for only in its part, and the lines are not", async () => {
   const { asked, container } = drawChain();
   expect(await screen.findByText("The whole chain fits")).toBeInTheDocument();
+  // In large letters and in no box: that is of what stops the server.
+  const verdict = screen.getByText("The whole chain fits").closest("[role=alert]");
+  expect(verdict).toHaveClass(/lead/);
+  expect(verdict).not.toHaveClass(/filled/);
   expect(screen.getByText("vera, of operators")).toBeInTheDocument();
   expect(screen.getByText("Began").parentElement).toHaveTextContent(/2026/);
   expect(screen.getByText("48,213")).toBeInTheDocument();

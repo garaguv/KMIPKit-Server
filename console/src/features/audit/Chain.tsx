@@ -28,63 +28,70 @@ export function Chain() {
   const check = useAuditVerification();
   const begin = useVerifyAudit();
   const chain = useAuditChain();
-  return (
-    <Stack gap="vast">
-      <Section
-        title={t.check.title}
-        description={t.check.description}
-        actions={
-          <Inline>
-            <RefreshButton answer={check} />
-            <Button
-              label={t.check.begin}
-              tone="accent"
-              busy={begin.isPending || check.underWay}
-              onPress={() => {
-                begin.mutate({});
-              }}
-            />
-          </Inline>
-        }
+  const last = check.data;
+  const isEnded = !check.underWay && last !== undefined && last.state !== "never";
+  const end = (
+    <Section
+      title={t.end.title}
+      description={t.end.description}
+      actions={<RefreshButton answer={chain} />}
+    >
+      <DataView
+        answer={chain}
+        what={t.end.what}
+        empty={{
+          // With no line in its place yet it may be stopped already, and that is what has to be said.
+          when: ({ place, failing, stops_the_server: stops }) =>
+            place === 0 && failing === null && !stops,
+          title: t.end.none.title,
+          description: t.end.none.description,
+        }}
       >
-        <Stack gap="medium">
-          {begin.error !== null && <ErrorState title={t.check.notBegun} error={begin.error} />}
-          <DataView
-            answer={check}
-            what={t.check.what}
-            empty={{
-              when: ({ state }) => state === "never" && !check.underWay,
-              title: t.check.never.title,
-              description: t.check.never.description,
+        {(end) => <End end={end} />}
+      </DataView>
+    </Section>
+  );
+  const verdict = (
+    <Section
+      title={t.check.title}
+      description={t.check.description}
+      actions={
+        <Inline>
+          <RefreshButton answer={check} />
+          <Button
+            label={t.check.begin}
+            tone="accent"
+            busy={begin.isPending || check.underWay}
+            onPress={() => {
+              begin.mutate({});
             }}
-          >
-            {(last) => (check.underWay ? <Checking last={last} /> : <Checked last={last} />)}
-          </DataView>
-          <Disclosure title={t.check.limits.title} description={t.check.limits.description}>
-            <Prose>{t.check.limits.why}</Prose>
-          </Disclosure>
-        </Stack>
-      </Section>
-      <Section
-        title={t.end.title}
-        description={t.end.description}
-        actions={<RefreshButton answer={chain} />}
-      >
+          />
+        </Inline>
+      }
+    >
+      <Stack gap="medium">
+        {begin.error !== null && <ErrorState title={t.check.notBegun} error={begin.error} />}
         <DataView
-          answer={chain}
-          what={t.end.what}
+          answer={check}
+          what={t.check.what}
           empty={{
-            // With no line in its place yet it may be stopped already, and that is what has to be said.
-            when: ({ place, failing, stops_the_server: stops }) =>
-              place === 0 && failing === null && !stops,
-            title: t.end.none.title,
-            description: t.end.none.description,
+            when: ({ state }) => state === "never" && !check.underWay,
+            title: t.check.never.title,
+            description: t.check.never.description,
           }}
         >
-          {(end) => <End end={end} />}
+          {(last) => (check.underWay ? <Checking last={last} /> : <Verdict last={last} />)}
         </DataView>
-      </Section>
-    </Stack>
+        <Disclosure title={t.check.limits.title} description={t.check.limits.description}>
+          <Prose>{t.check.limits.why}</Prose>
+        </Disclosure>
+      </Stack>
+    </Section>
+  );
+  return (
+    <Split aside={isEnded ? <Facts last={last} /> : undefined} after={end}>
+      {verdict}
+    </Split>
   );
 }
 
@@ -105,42 +112,49 @@ function Checking({ last }: { last: Verification }) {
   );
 }
 
-function Checked({ last }: { last: Verification }) {
+/** Who asked for it, when, and how far it went. */
+function Facts({ last }: { last: Verification }) {
   const t = useTexts();
   const { number } = useFormats();
-  const { state, by, why, place, hash } = last;
+  const { by, place, hash } = last;
   return (
-    <Split
-      aside={
-        <KeyValueList
-          aside
-          items={[
-            {
-              label: t.check.began,
-              value: last.started_at === null ? null : <Moment at={last.started_at} />,
-            },
-            {
-              label: t.check.ended,
-              value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
-            },
-            { label: t.check.by, value: by === null ? null : t.check.who(by.client, by.user) },
-            { label: t.check.lines, value: number(last.lines) },
-            { label: t.check.place, value: place === null ? null : number(place) },
-            { label: t.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
-          ]}
-        />
-      }
-    >
+    <Section title={t.check.last}>
+      <KeyValueList
+        aside
+        items={[
+          {
+            label: t.check.began,
+            value: last.started_at === null ? null : <Moment at={last.started_at} />,
+          },
+          {
+            label: t.check.ended,
+            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
+          },
+          { label: t.check.by, value: by === null ? null : t.check.who(by.client, by.user) },
+          { label: t.check.lines, value: number(last.lines) },
+          { label: t.check.place, value: place === null ? null : number(place) },
+          { label: t.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+/** What it found, which is what the screen is opened for. */
+function Verdict({ last: { state, why, has_key: hasKey } }: { last: Verification }) {
+  const t = useTexts();
+  return (
+    <>
       {state === "fits" && (
-        <Alert tone="success" title={t.check.fits} filled announce>
-          <Text>{last.has_key ? t.withKey : t.withoutKey}</Text>
+        <Alert lead tone="success" title={t.check.fits} announce>
+          <Text>{hasKey ? t.withKey : t.withoutKey}</Text>
         </Alert>
       )}
       {(state === "broken" || state === "unread") && (
         <Alert
+          lead
           tone={state === "broken" ? "danger" : "warning"}
           title={t.check[state].title}
-          filled
           announce
         >
           <Stack gap="small">
@@ -149,7 +163,7 @@ function Checked({ last }: { last: Verification }) {
           </Stack>
         </Alert>
       )}
-    </Split>
+    </>
   );
 }
 

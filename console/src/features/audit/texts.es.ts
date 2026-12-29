@@ -20,6 +20,7 @@ export const es: typeof en = {
     ended: "Terminó",
     fits: "Toda la cadena encaja",
     goes: "Comprobando la cadena",
+    last: "Esta comprobación",
     limits: {
       description:
         "Esto lo dice el servidor de sí mismo. Una cadena a la que se le cortó el final puede encajar aquí, y la orden audit verify lo ve desde fuera.",

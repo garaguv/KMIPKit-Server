@@ -18,6 +18,7 @@ export const en = {
     ended: "Ended",
     fits: "The whole chain fits",
     goes: "Checking the chain",
+    last: "This check",
     limits: {
       description:
         "The server says this of itself. A chain whose end was cut may fit here, and the command audit verify sees it from outside.",
