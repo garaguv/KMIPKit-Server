@@ -18,6 +18,11 @@
   padding: var(--space-large);
 }
 
+/* What closes it is at its end, however short what it says is. */
+.toast > div > :last-child {
+  margin-inline-start: auto;
+}
+
 /* Over what is at the foot of a narrow window. */
 @media (width < 960px) {
   .toasts {

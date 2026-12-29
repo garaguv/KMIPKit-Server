@@ -864,6 +864,20 @@ describe("a key on a small text", () => {
       expect(sent().payload[tag]).toBe(kmipChild(answered, tag)?.value);
   });
 
+  test("says that how many bytes were asked for is another number now", async () => {
+    draw(
+      <UseScreen />,
+      { "POST /api/v1/kmip": { json: exampleKmip("RNGRetrieve") } },
+      at("RNGRetrieve"),
+    );
+    await screen.findByRole("textbox", { name: "How many" });
+    await press("Ask for them");
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/^Something was changed after/)).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "How many" }), "0");
+    expect(screen.getByText(/^Something was changed after/)).toBeInTheDocument();
+  });
+
   test("of a pair takes no key with it: the other half is another object", async () => {
     draw(
       <UseScreen />,

@@ -48,3 +48,7 @@ test("no column of a table is so narrow that a word is broken: in a phone the ta
 test("cards with bars or a chart are as high as what they have", () => {
   expect(rulesOf("Grid", ".large")).toContain("align-items: start");
 });
+
+test("a control beside one with a longer hint is not stretched", () => {
+  expect(rulesOf("Field", ".field")).toContain("align-content: start");
+});

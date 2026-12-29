@@ -123,9 +123,12 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
   const [bytes, setBytes] = useState(begins.bytes);
   const [how, setHow] = useState(begins.how);
   /** What the answer that is seen is of. */
-  const [sent, setSent] = useState(begins);
+  const [sent, setSent] = useState({ ...begins, length });
   const said = Object.entries(how).filter(([, value]) => value !== "");
-  const isOld = differs({ id, bytes, how }, { id: sent.id, bytes: sent.bytes, how: sent.how });
+  const isOld = differs(
+    { id, bytes, how, length },
+    { id: sent.id, bytes: sent.bytes, how: sent.how, length: sent.length },
+  );
 
   const bytesOf = (tag: string, required: boolean) => (
     <BytesInput
@@ -195,7 +198,7 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
             ...(said.length > 0 && { CryptographicParameters: Object.fromEntries(said) }),
             ...bytes,
           };
-          if ((await ask(name, values)) !== undefined) setSent({ id, bytes, how });
+          if ((await ask(name, values)) !== undefined) setSent({ id, bytes, how, length });
         }}
       >
         {keys !== undefined && (

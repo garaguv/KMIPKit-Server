@@ -95,7 +95,7 @@ export function Table<Row>({
           </tr>
         </thead>
         {groups.map(({ title, rows: inGroup }) => (
-          <tbody key={title}>
+          <tbody key={title ?? ""}>
             {title !== undefined && (
               <tr>
                 <th
