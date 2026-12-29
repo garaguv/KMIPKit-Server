@@ -97,6 +97,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
           rows={groups.flatMap((it) => rows.filter(({ group }) => group === it))}
           rowKey={({ key }) => key}
           groupOf={({ group }) => t.groups[group]}
+          whole
           columns={[
             { key: "tag", label: t.name, cell: ({ item }) => item.tag },
             {

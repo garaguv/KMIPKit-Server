@@ -129,7 +129,11 @@ test("what is secret in an attribute is not drawn, whether KMIP may be asked for
 test("of the object of another client it is said that the server will refuse, before and when it is asked", async () => {
   serve({ [one]: { json: example("getObject") }, ...forKmip });
   open();
-  expect(await screen.findByText("This object is of another client: app")).toBeInTheDocument();
+  const uses = await screen.findByRole("region", { name: "What it may be used for" });
+  // First what it is for, which cannot be pressed, and then why.
+  expect(within(uses).getByRole("button", { name: "Sign" })).toBeDisabled();
+  expect(within(uses).queryByRole("link")).toBeNull();
+  expect(uses).toHaveTextContent(/Sign.*This object is of another client: app/);
   const dialog = await choose("Deactivate");
   expect(dialog).toHaveTextContent("KMIP is asked here as the client operators.");
   expect(dialog).toHaveTextContent("the server will refuse what is asked of this object.");

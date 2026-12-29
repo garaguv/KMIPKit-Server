@@ -151,7 +151,11 @@ test("from an object to its lines of the audit trail", async () => {
 });
 
 test("from an object to the screen where its key is used, which has it chosen", async () => {
-  open(`/objects/${id}`, answers);
+  // Asked as the client that owns it: of the key of another there is no way to use it.
+  open(`/objects/${id}`, {
+    ...answers,
+    "GET /api/v1/kmip": { json: { ...example("getKmip"), client } },
+  });
   await follow(`/kmip/use/Encrypt?object=${id}`);
   await heading("Encrypt");
   expect(await screen.findByRole("combobox", { name: /key/i })).toHaveValue(id);

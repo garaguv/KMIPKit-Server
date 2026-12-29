@@ -1,5 +1,5 @@
 import type { Schemas } from "#api";
-import { Inline, Link, Section, Text } from "#ui";
+import { Button, Inline, Link, Section, Text } from "#ui";
 
 import { AttributeValue } from "./AttributeValue";
 import { NotTheirs } from "./ObjectActions";
@@ -34,30 +34,36 @@ export function Uses({ object, kmip }: UsesProps) {
 
 function UsesByKmip({ object, kmip }: { object: ObjectDetail; kmip: Schemas["Kmip"] }) {
   const t = useTexts();
-  const { id, state } = object;
-  const can = usable(object, kmip);
-  const cannot = usesOf(object)
-    .map(({ operation }) => operation)
-    .filter((operation) => !can.includes(operation));
+  const { id, owner, state } = object;
+  const all = usesOf(object).map(({ operation }) => operation);
+  const isOurs = owner === kmip.client;
+  // Of an object of another client the server refuses them all, and no other reason matters.
+  const can = isOurs ? usable(object, kmip) : [];
+  const cannot = isOurs ? all.filter((operation) => !can.includes(operation)) : [];
   const notForClient = cannot.filter((operation) => !kmip.operations.includes(operation));
   const notNow = cannot.filter((operation) => kmip.operations.includes(operation));
   return (
     <>
-      <NotTheirs object={object} client={kmip.client} />
-      {can.length > 0 && (
+      {all.length === 0 ? (
+        <Text muted>{t.uses.none}</Text>
+      ) : (
         <Inline>
-          {can.map((operation) => (
-            <Link
-              key={operation}
-              asButton
-              to={`/kmip/use/${operation}?object=${encodeURIComponent(id)}`}
-            >
-              {operation}
-            </Link>
-          ))}
+          {all.map((operation) =>
+            can.includes(operation) ? (
+              <Link
+                key={operation}
+                asButton
+                to={`/kmip/use/${operation}?object=${encodeURIComponent(id)}`}
+              >
+                {operation}
+              </Link>
+            ) : (
+              <Button key={operation} label={operation} disabled />
+            ),
+          )}
         </Inline>
       )}
-      {can.length === 0 && cannot.length === 0 && <Text muted>{t.uses.none}</Text>}
+      <NotTheirs object={object} client={kmip.client} />
       {can.length > 0 && state !== "Active" && <Text muted>{t.uses.onlySome}</Text>}
       {notNow.length > 0 && (
         <Text muted>
