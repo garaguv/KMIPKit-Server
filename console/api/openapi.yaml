@@ -2265,7 +2265,7 @@ components:
         length: { type: [integer, "null"], description: "In bits." }
         curve: { type: [string, "null"], description: "That of its *Cryptographic Domain Parameters*: `P_256`." }
         certificate_type: { type: [string, "null"], description: "Of a certificate: `X_509`." }
-        secret_data_type: { type: [string, "null"], description: "Of a secret datum that is not destroyed: `Password`." }
+        secret_data_type: { type: [string, "null"], description: "Of a secret datum: `Password`." }
         initial_date: { type: [string, "null"], description: "As KMIP writes it." }
         key_gone: { type: boolean, description: "Whether the backend no longer has its key." }
     Objects:

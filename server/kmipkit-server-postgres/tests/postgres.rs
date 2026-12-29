@@ -346,15 +346,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (16, '0016_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (17, '0017_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 16,
-            program: 15
+            catalogue: 17,
+            program: 16
         }
     );
     // And it was not touched.
@@ -362,7 +362,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 16);
+    assert_eq!(changes, 17);
 }
 
 #[test]
@@ -720,14 +720,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (16, '0016_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (17, '0017_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 16,
-        program: 15,
+        catalogue: 17,
+        program: 16,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));

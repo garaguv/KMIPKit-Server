@@ -1457,7 +1457,7 @@ export interface components {
             object_type: components["schemas"]["ObjectType"];
             /** @description The name of a client, which may no longer be in the file. */
             owner: string;
-            /** @description Of a secret datum that is not destroyed: `Password`. */
+            /** @description Of a secret datum: `Password`. */
             secret_data_type: string | null;
             state: components["schemas"]["State"];
             /** @description The tenant of its owner. `getObject` is asked with it. */

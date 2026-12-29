@@ -1549,7 +1549,9 @@ fn the_list_says_the_kind_of_a_certificate_of_a_secret_datum_and_the_curve_of_a_
         ]);
         assert_eq!(said, kinds, "{id}");
     }
+    // What it was is known once it is destroyed too, and is no secret.
     assert!(kmip.destroy("app", &secret));
     let gone = lab.looks(&format!("/objects/{secret}"));
-    assert_eq!(gone["secret_data_type"], Value::Null);
+    assert_eq!(gone["state"], "Destroyed");
+    assert_eq!(gone["secret_data_type"], "Password");
 }

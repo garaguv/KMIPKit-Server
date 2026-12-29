@@ -40,7 +40,7 @@ pub struct Seen {
     pub key: Option<(KeyClass, ObjectId)>,
     /// The curve of its *Cryptographic Domain Parameters*.
     pub curve: Option<Enumerated<RecommendedCurve>>,
-    /// What kind of secret datum it is, while it is not destroyed.
+    /// What kind of secret datum it is, if the catalogue has it.
     pub secret_data_type: Option<Enumerated<SecretDataType>>,
     /// What a client of KMIP 3.0 would be told, then what only 2.x can write,
     /// with nothing secret.
