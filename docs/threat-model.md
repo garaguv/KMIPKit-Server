@@ -129,6 +129,8 @@ browser of somebody who signed in.
 | Reading a file of the machine by a path | `console.rs`: the files are a table in the program | `a_file_is_one_of_the_table_and_any_other_path_is_the_page` |
 | Staying in after the file took away the user, its password, the console or the certificate, also with PostgreSQL down | `door.rs`, `door/console.rs`, `reload.rs` | `a_connection_ends_when_the_console_is_taken_from_its_client`, `a_session_ends_with_its_user_and_with_its_password`, `a_change_that_waits_for_the_catalogue_ends_the_sessions_it_would_end` |
 | Keeping a session open that its user wants to end, by having PostgreSQL down | `door/console.rs` | `with_the_catalogue_down_nobody_signs_in_and_who_was_in_stays` |
+| Taking a key out by an operation of KMIP, unless `console.kmip_secret_material` says so: the core refuses it before the backend is asked, and the whole answer is looked at again before it is written | `core/material.rs`, [`door/withheld.rs`](../server/kmipkit-server-core/src/door/withheld.rs) | `what_is_secret_leaves_only_with_the_setting_and_what_is_public_always`, `no_operation_gives_a_secret_without_the_setting`, `the_whole_answer_is_looked_at_again_before_it_is_written` |
+| Reaching by KMIP what is of another client, or asking as another user | `door/request.rs` | `it_is_asked_as_who_signed_in_and_an_object_of_another_client_is_not_there`, `a_message_that_says_who_asks_is_refused_whole_and_no_ticket_is_given` |
 | Keeping the clients of KMIP out by filling this door, or the other way round | `door.rs` | `a_connection_has_the_limits_of_the_others_and_places_of_its_own` |
 
 **What is not stopped:**

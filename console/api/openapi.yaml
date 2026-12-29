@@ -722,7 +722,6 @@ paths:
       x-permission: kmip
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: A small thing. The permissions of the client, the operations of the core and its settings have all of it.
       responses:
         "200":
           description: It changes when the configuration is read again.
@@ -762,11 +761,6 @@ paths:
       x-permission: kmip
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Responder::respond` takes a message in TTLV and looks for the user in its header: it needs a way in
-        with the user known already (`Asker`), and with no ticket to give. The JSON is read and written by `codec::json` of
-        `kmipkit`. New: the rule of the material, in *Get*, *Export* and what tells the attributes, and once more over the
-        whole answer before it is written.
       parameters:
         - name: owner
           in: query

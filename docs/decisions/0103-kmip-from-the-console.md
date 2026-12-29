@@ -66,7 +66,9 @@ twice, and always one operation behind.
     | Operation | What it answers | Here |
     |---|---|---|
     | *Get*, *Export* | The object | Point 8 |
-    | *Get Attributes*, *Export* | The attributes, and among them the *Digest* | Without the *Digest* of what may not leave, for the reason of decision 0101 |
+    | *Get Attributes*, *Export* | The attributes, and among them the *Digest* | Without the *Digest* of what may not leave, for the reason of decision 0101, nor the *Input Key Material* and the *Random* of *Cryptographic Parameters* |
+    | *Query* | The defaults of the server, which may have *Cryptographic Parameters* | Without the same two fields |
+    | *Locate* | Which objects have what is asked for | Refused by *Digest*, and by *Cryptographic Parameters* with one of those two: to find the object would confirm a guess |
     | *Login*, *Delegated Login* | A ticket | Never |
     | *Decrypt*, *Signature Verify*, *RNG Retrieve*, *Hash*, *Encapsulate* | Data | Given |
     | *Derive Key*, *Create Split Key*, *Join Split Key*, *Decapsulate*, *Re-key* | Identifiers of new objects | Given |

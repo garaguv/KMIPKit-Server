@@ -559,6 +559,7 @@ impl Core {
         };
         let found = self.look(call, &id).and_then(|stored| {
             let object = &stored.object;
+            material::may_leave(call, object.object_type)?;
             let gone = matches!(
                 object.state.known(),
                 Some(State::Destroyed | State::DestroyedCompromised)
@@ -588,7 +589,7 @@ impl Core {
             let response = ExportResponse {
                 object_type: object.object_type,
                 unique_identifier: Identifier::Id(id.0.clone()),
-                attributes: self.said_of(object, call.version)?,
+                attributes: self.said_of(call, object)?,
                 object: whole,
                 raw_ttlv: Raw::default(),
                 raw_json: Raw::default(),

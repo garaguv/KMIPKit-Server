@@ -21,8 +21,6 @@ const NOT_BUILT: &[&str] = &[
     "verifyAudit",
     "getComparison",
     // kmip
-    "getKmip",
-    "sendKmip",
     "describeKmip",
     // Those that change something, which come after.
     "changeConfiguration",
@@ -98,6 +96,7 @@ fn the_table_is_what_the_contract_says() {
 #[test]
 fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
+    kmip::tests::lets_in(&lab.console, false);
     super::objects::tests::plant(&lab, "an-object", "app", &[]);
     let asked: &[(&str, &str, &str, Value)] = &[
         ("getStatus", "GET", "/status", Value::Null),
@@ -123,6 +122,8 @@ fn every_call_answers_as_the_contract_says() {
         ("listObjects", "GET", "/objects", Value::Null),
         ("getObject", "GET", "/objects/an-object", Value::Null),
         ("listJournal", "GET", "/journal", Value::Null),
+        ("getKmip", "GET", "/kmip", Value::Null),
+        ("sendKmip", "POST", "/kmip", kmip::tests::a_message()),
     ];
     let mut seen = BTreeSet::new();
     for &(id, method, path, ref body) in asked {

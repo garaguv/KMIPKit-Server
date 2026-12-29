@@ -485,10 +485,10 @@ fn metrics(file: &mut Section) -> Result<Option<SocketAddr>, String> {
 /// package, which puts the built page in the executable.
 pub const HAS_CONSOLE: bool = cfg!(feature = "console");
 
-/// The block `console`, whether its clients may change things, and whether they may
-/// ask for operations of KMIP
-/// (`docs/decisions/0100-the-console-and-who-may-use-it.md`).
-fn console(file: &mut Section) -> Result<Option<(console::Settings, bool, bool)>, String> {
+/// The block `console`, whether its clients may change things, whether they may
+/// ask for operations of KMIP, and whether those may give them a secret
+/// (`docs/decisions/0100-the-console-and-who-may-use-it.md` and 0103).
+fn console(file: &mut Section) -> Result<Option<(console::Settings, [bool; 3])>, String> {
     let Some(mut section) = file.section("console")? else {
         return Ok(None);
     };
@@ -533,9 +533,14 @@ fn console(file: &mut Section) -> Result<Option<(console::Settings, bool, bool)>
         return Err(section.wrong("sessions_per_user", why));
     }
     let changes = section.flag("allow_changes")?.unwrap_or(false);
-    let kmip = section.flag("kmip")?.unwrap_or(false);
+    let kmip = section.flag("kmip")?;
+    let secrets = section.flag("kmip_secret_material")?;
+    if secrets.is_some() && kmip.is_none() {
+        return Err(section.wrong("kmip_secret_material", "needs kmip"));
+    }
     section.end()?;
-    Ok(Some((settings, changes, kmip)))
+    let may = [Some(changes), kmip, secrets].map(|flag| flag.unwrap_or(false));
+    Ok(Some((settings, may)))
 }
 
 /// Refuses for the console an address that another door has: one port has one
@@ -888,7 +893,7 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
     let metrics = metrics(&mut file)?;
     let console = match console {
         None => None,
-        Some((settings, changes, kmip)) => {
+        Some((settings, [changes, kmip, secrets])) => {
             let others = [
                 ("listen.address", Some(door.address.clone())),
                 (
@@ -906,6 +911,9 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
             }
             if kmip {
                 clients.allow_kmip_in_the_console();
+            }
+            if secrets {
+                clients.allow_secrets_in_the_console();
             }
             Some(settings)
         }

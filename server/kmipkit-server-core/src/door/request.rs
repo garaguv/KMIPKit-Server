@@ -42,7 +42,7 @@ use super::passwords::{Guard, Proven, User};
 use super::tickets::{Holder, Not, TicketKeeper, Tickets, verifier};
 use super::turned::{Of, Turned};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
-use crate::core::attributes::unknown_generator;
+use crate::core::attributes::{unknown_generator, without_secrets};
 use crate::counts::{Done, SUCCESS};
 use crate::store::{Changes, Object, Told};
 
@@ -326,6 +326,10 @@ pub struct Call<'a> {
     /// Where an operation writes what it changed in the catalogue, when
     /// the batch is to be undone if an item fails.
     pub undo: Option<&'a RefCell<Vec<Step>>>,
+    /// Whether the material of an object that is secret may be in the answer, not
+    /// wrapped. It may at every door but that of the console, where the
+    /// configuration says it (decision 0103, point 8).
+    pub(crate) gives_secrets: bool,
     /// Whether the client is asked for a user and its password.
     pub(super) has_users: bool,
     /// Who a *Login* of this request gives a ticket to.
@@ -476,44 +480,81 @@ impl Responder {
         session: &mut Session,
         request: &[u8],
     ) -> Secret<Vec<u8>> {
-        let began = Instant::now();
         let client = identity.name.as_str();
+        self.responded(client, request, |request, number| {
+            let mut asked = Asker {
+                door: session.door,
+                ..self.authenticate(known, identity, session, request)
+            };
+            let mut users = known.clients.users_of(client).iter();
+            let of = match (asked.made.take(), &asked.user) {
+                (Some(user), _) => Of::Made(user, session.certificate),
+                (None, Some(name)) => {
+                    let user = users.find(|user| user.name == *name).cloned();
+                    user.map_or(Of::Client, Of::User)
+                }
+                (None, None) => Of::Client,
+            };
+            let response = self.answer(known, identity, session.from, asked, request, number);
+            let turns = |item: &ResponseBatchItem| {
+                item.is_success() && item.operation == Some(Operation::SetEndpointRole.into())
+            };
+            // Before the client hears of it: from then on it misses
+            // nothing.
+            session.turned = response.batch_items.iter().any(turns).then(|| Turned {
+                version: response.header.version,
+                of,
+                changes: self.operations.listen(),
+            });
+            response
+        })
+    }
+
+    /// The response to a message that came by the console, of a user of `identity`
+    /// that signed in there: the session says who asks, and the message does not
+    /// (decision 0103, point 3).
+    pub(super) fn respond_in_the_console(
+        &self,
+        known: &Known,
+        identity: &Client,
+        (user, from): (&str, Option<IpAddr>),
+        request: &[u8],
+    ) -> Secret<Vec<u8>> {
+        self.responded(&identity.name, request, |request, number| {
+            let user = Some(user.to_owned());
+            let asked = match request.header.credentials.is_empty() {
+                true => Asker {
+                    user,
+                    ..Asker::default()
+                },
+                // To pass over it would answer as one user what was asked as
+                // another.
+                false => Asker::refused(
+                    user,
+                    "a message in the console has no credential: it is of who signed in",
+                ),
+            };
+            // It is given no ticket, as whoever comes with one is not.
+            let asked = Asker {
+                door: Way::Console,
+                ..asked
+            };
+            self.answer(known, identity, from, asked, request, number)
+        })
+    }
+
+    /// The response to `request`, a message in TTLV, which `answer` answers if it
+    /// can be read.
+    fn responded(
+        &self,
+        client: &str,
+        request: &[u8],
+        answer: impl FnOnce(&RequestMessage, (&str, RequestId)) -> ResponseMessage,
+    ) -> Secret<Vec<u8>> {
+        let began = Instant::now();
         let (correlation, number) = self.correlation();
         let response = match self.read(request) {
-            Ok(request) => {
-                let mut asked = Asker {
-                    door: session.door,
-                    ..self.authenticate(known, identity, session, &request)
-                };
-                let mut users = known.clients.users_of(client).iter();
-                let of = match (asked.made.take(), &asked.user) {
-                    (Some(user), _) => Of::Made(user, session.certificate),
-                    (None, Some(name)) => {
-                        let user = users.find(|user| user.name == *name).cloned();
-                        user.map_or(Of::Client, Of::User)
-                    }
-                    (None, None) => Of::Client,
-                };
-                let response = self.answer(
-                    known,
-                    identity,
-                    session.from,
-                    asked,
-                    &request,
-                    (&correlation, number),
-                );
-                let turns = |item: &ResponseBatchItem| {
-                    item.is_success() && item.operation == Some(Operation::SetEndpointRole.into())
-                };
-                // Before the client hears of it: from then on it misses
-                // nothing.
-                session.turned = response.batch_items.iter().any(turns).then(|| Turned {
-                    version: response.header.version,
-                    of,
-                    changes: self.operations.listen(),
-                });
-                response
-            }
+            Ok(request) => answer(&request, (&correlation, number)),
             Err((version, refusal)) => {
                 log::info!(
                     "request {correlation} of {client:?} refused: {}",
@@ -548,6 +589,27 @@ impl Responder {
             ResultReason::InvalidMessage,
             error.to_string().replace(unwritable, " "),
         ))
+    }
+
+    /// The answer in the place of one that is not given for what it has: whoever
+    /// found it says it in the log.
+    pub(super) fn refuse_untold(&self) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::GeneralFailure,
+            "the server failed: its answer is not given; what was asked may be done",
+        ))
+    }
+
+    /// The operations somebody can ask for by the console, whoever it is: what a
+    /// ticket or another role is asked with does nothing there (decision 0103,
+    /// point 7). `makes_users`: whether the client may have users made by KMIP.
+    pub(super) fn performed_in_the_console(&self, makes_users: bool) -> Vec<Operation> {
+        let nothing = [Operation::Login, Operation::SetEndpointRole];
+        let all = Operation::ENTRIES.iter().map(|entry| entry.item);
+        all.filter(|one| OPERATIONS.contains(one) || self.operations.list().contains(one))
+            .filter(|one| !nothing.contains(one))
+            .filter(|one| makes_users || !MAKE_USERS.contains(one))
+            .collect()
     }
 
     /// The answer in the place of one that the encoding cannot write.
@@ -862,6 +924,7 @@ impl Responder {
             Some(of_groups) => of_groups,
             None => &*known.permissions,
         };
+        let gives_secrets = asker.door != Way::Console || known.clients.console_has_secrets();
         let header = &request.header;
         let version = header.version;
         log::debug!(
@@ -904,6 +967,7 @@ impl Responder {
                     item,
                     placeholder: &mut None,
                     undo: None,
+                    gives_secrets,
                     has_users,
                     login,
                     from,
@@ -976,6 +1040,7 @@ impl Responder {
                 item,
                 placeholder: &mut placeholder,
                 undo: undo.then_some(&steps),
+                gives_secrets,
                 has_users,
                 login,
                 from,
@@ -1139,7 +1204,10 @@ impl Responder {
                 .map_err(invalid)
                 .and_then(|request| {
                     let holder = call.login.ok_or_else(|| {
-                        let why = "a ticket gives no other ticket";
+                        let why = match call.door {
+                            Way::Console => "the console gives no ticket",
+                            _ => "a ticket gives no other ticket",
+                        };
                         Refusal::new(ResultReason::PermissionDenied, why)
                     })?;
                     self.guard.logged_in(call.client, call.from);
@@ -1285,10 +1353,16 @@ impl Responder {
                     });
                 }
                 Some(QueryFunction::QueryDefaultsInformation) => {
+                    // Empty, and not left out, when there are none
+                    // (TC-MD-1).
+                    let mut defaults = self.operations.defaults()?.unwrap_or_default();
+                    if !call.gives_secrets {
+                        for of_type in &mut defaults.object_defaults {
+                            without_secrets(&mut of_type.attributes);
+                        }
+                    }
                     let request = SetDefaultsRequest {
-                        // Empty, and not left out, when there are none
-                        // (TC-MD-1).
-                        defaults_information: Some(self.operations.defaults()?.unwrap_or_default()),
+                        defaults_information: Some(defaults),
                     };
                     // What this version cannot write is left out, as an
                     // attribute is.

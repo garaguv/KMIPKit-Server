@@ -110,6 +110,13 @@ impl Core {
             let why = format!("a search names at most {most} attributes here");
             return Err(refusal(ResultReason::ServerLimitExceeded, why));
         }
+        // Finding an object by it says whether a guess of its secret is right, as
+        // reading it does.
+        if !call.gives_secrets && request.attributes.iter().any(attributes::tells_of_a_secret) {
+            let why = "the console does not search by Digest, Input Key Material nor Random: \
+                       console.kmip_secret_material";
+            return Err(refusal(ResultReason::PermissionDenied, why));
+        }
         let mut possible = asked(&request.attributes, &mut search, call.version, now)?;
 
         // "If omitted, then only on-line objects SHALL be returned."

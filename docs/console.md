@@ -20,6 +20,8 @@ answer, a screen says that the server does not have it. It answers:
 | The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
 | The objects of every client, by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
 | The operations that are open in the [journal](journal.md) | `listJournal` | Yes |
+| What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
+| A request of [KMIP](#kmip-from-the-console), and its answer | `sendKmip` | Those of the request, as at the door of KMIP |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.
@@ -165,6 +167,40 @@ From an empty checkout:
   back. The server tries the file again each minute, so **for a minute after that the old file still says who may sign in**: send the
   `SIGHUP` again when PostgreSQL is back.
 
+## KMIP from the console
+
+With `console.kmip: true` whoever is signed in can ask for operations of KMIP: `POST /api/v1/kmip` takes a request message in the JSON
+of the standard, and answers with its response. [Decision 0103](decisions/0103-kmip-from-the-console.md) has the reasons.
+
+- **It is what that client and that user could ask at the door of KMIP**: the same `operations`, their own objects and no other, the
+  same limits. That the console shows the objects of every client gives no right on them here: one of another client is not found.
+- **The message does not say who asks.** One with a credential in its header is *Authentication Not Successful*, whole.
+- **The status is 200 whenever KMIP answers**, also when it refuses: how it went is in the *Result Status*. What is not a message
+  in the JSON of KMIP is 400, `bad_request`, with where it stops being one and none of what it said.
+- *Login* gives no ticket and *Set Endpoint Role* exchanges nothing.
+
+**No secret leaves by it, unless `console.kmip_secret_material` is `true`:**
+
+| What an answer has | Without the setting |
+|---|---|
+| A certificate, a certificate request or a public key | It is given |
+| A symmetric key, a private key, a secret datum, an opaque object | *Permission Denied*, before the backend is asked for it. This server wraps no key |
+| The *Digest* of one of those, against which it can be guessed | It is left out, and *Locate* does not search by it |
+| The *Input Key Material* and the *Random* of *Cryptographic Parameters* | They are left out, and *Locate* does not search by them |
+| What *Decrypt* answers, random bytes, a signature, a MAC | It is given: it is data, and the server does not know what it is. Whoever does not want it leaves `Decrypt` out of the `operations` of that client |
+
+**A known limit**: *Modify Attribute* and *Delete Attribute* take the value that an attribute has now, and say if it is not that one. So
+a client can still try guesses of the *Input Key Material* and the *Random* that are written in an object **of its own**.
+
+Then the whole answer is looked at once more, whatever was asked for. If it still has a secret, which would be a fault of
+the server, it is *General Failure* and the log says it.
+
+> [!WARNING]
+> **A key that is destroyed from a browser does not come back.** The page asks before it does; the server does what it is asked.
+
+An answer that has a key is erased from the memory of the server once it is sent. The library that writes it as JSON makes copies while
+it does, which are freed and not erased, as at the door over HTTPS.
+
 ## What is refused
 
 | What | The answer |
@@ -181,6 +217,7 @@ From an empty checkout:
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
 | A call that is not there, for who has signed in | 404, `not_found` |
 | What the client may not do: to change things with `console: look`, or while `console.allow_changes` is not `true`; operations of KMIP while `console.kmip` is not | 403, `not_allowed`, `changes_off` or `kmip_off` |
+| A body of `sendKmip` that is not a message in the JSON of KMIP | 400, `bad_request` |
 | A call that leaves a line in the audit trail, with PostgreSQL down | 503, `catalogue_unavailable` |
 | A parameter that the call does not have, that is there twice, that is empty or that cannot be read | 400, `bad_request` |
 | The next page of a list, asked of another server, after a restart or with other filters | 400, `bad_cursor` |

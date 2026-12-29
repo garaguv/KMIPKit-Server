@@ -753,7 +753,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
-            let mut said = self.said_of(&stored.object, call.version)?;
+            let mut said = self.said_of(call, &stored.object)?;
             if !references.is_empty() {
                 let named = |attribute: &Given| {
                     let names = |reference| attributes::names(reference, attribute);
@@ -1162,6 +1162,7 @@ impl Core {
             Option<Enumerated<KeyCompressionType>>,
         ),
     ) -> Result<(Vec<Ttlv>, bool), Refusal> {
+        material::may_leave(call, object.object_type)?;
         let kept = retrievable(object, call.version)?;
         let response = GetResponse {
             object_type: object.object_type,

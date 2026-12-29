@@ -13,7 +13,9 @@
 use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
 use kmipkit_server_core::counts::SUCCESS;
-use kmipkit_server_core::door::console::{Connected, Line as Written, NotIn, SignedIn, Visit};
+use kmipkit_server_core::door::console::{
+    Body, Connected, Kmip, KmipAnswer, Line as Written, NotIn, SignedIn, Visit,
+};
 use kmipkit_server_core::door::{Clients, Numbers, Permissions};
 use kmipkit_server_core::store::StoreError;
 use openssl::hash::MessageDigest;
@@ -70,7 +72,16 @@ pub struct Call<S: 'static> {
     /// The status of an answer that goes well.
     pub status: u16,
     /// What answers it.
-    pub answer: fn(&Ask<'_, S>) -> Answered,
+    pub answer: Answers<S>,
+}
+
+/// What answers a call, by what it gives.
+pub enum Answers<S: 'static> {
+    /// JSON, which the frame writes.
+    Json(fn(&Ask<'_, S>) -> Answered),
+    /// What KMIP answered. It is written already and may have a key: nothing but
+    /// [`Kmip::ask`] makes one, and it is erased wherever it ends.
+    Kmip(fn(&Ask<'_, S>) -> Result<KmipAnswer, Refused>),
 }
 
 impl<S> Call<S> {
@@ -186,6 +197,12 @@ impl<S> Ask<'_, S> {
         self.visit.connections()
     }
 
+    /// KMIP, asked as the client and the user of this session. For a call that asks for
+    /// [`May::Kmip`]: it is the frame that looks at whether the console has it.
+    pub fn kmip(&self) -> Kmip<'_> {
+        self.visit.kmip(self.user)
+    }
+
     /// Whether the client may change things, for a call that tells more to who may.
     pub fn may_change(&self) -> bool {
         may(self.visit).contains(&"change")
@@ -280,6 +297,10 @@ fn refusal(visit: &Visit<'_>, asks: May) -> Option<Refused> {
     Some(Refused::new(403, code, detail))
 }
 
+/// Writes the line of a call in the audit trail: the object it is about, and how it
+/// went.
+type Lines<'a> = dyn Fn(Option<&str>, &str) -> Result<(), Refused> + 'a;
+
 /// The calls of a console, and the server they look at.
 pub(super) struct Frame<S: 'static> {
     calls: &'static [Call<S>],
@@ -317,7 +338,7 @@ impl<S> Frame<S> {
         signed_in: &SignedIn,
         request: &HttpRequest,
         path: &str,
-    ) -> Result<(u16, Value), Refused> {
+    ) -> Result<(u16, Body), Refused> {
         let Some(call) = self.called(request, path) else {
             return Err(self.no_such_call(path));
         };
@@ -338,6 +359,24 @@ impl<S> Frame<S> {
             }
             return Err(refused);
         }
+        let answered = self.asked(call, visit, signed_in, request, path, &line);
+        // What does not get to KMIP has no line of KMIP.
+        if let (Line::OfKmip, Err(refused)) = (call.line, &answered) {
+            line(None, &format!("failed: {}", refused.code))?;
+        }
+        answered.map(|body| (call.status, body))
+    }
+
+    /// What a call that the client may ask for is answered.
+    fn asked(
+        &self,
+        call: &'static Call<S>,
+        visit: &Visit<'_>,
+        signed_in: &SignedIn,
+        request: &HttpRequest,
+        path: &str,
+        line: &Lines<'_>,
+    ) -> Result<Body, Refused> {
         let in_path = in_place(call, path).unwrap_or_default().into_iter();
         let in_path = in_path.map(|(name, raw)| {
             let text = decoded(raw).filter(|text| !text.is_empty() && text.len() <= LONGEST);
@@ -369,7 +408,10 @@ impl<S> Frame<S> {
         if call.line == Line::First {
             line(value(&ask.path, "id"), &ask.may_be_asked())?;
         }
-        (call.answer)(&ask).map(|answer| (call.status, answer))
+        match call.answer {
+            Answers::Json(answer) => answer(&ask).map(|json| json.to_string().into_bytes().into()),
+            Answers::Kmip(answer) => answer(&ask).map(Body::from),
+        }
     }
 
     fn no_such_call(&self, path: &str) -> Refused {

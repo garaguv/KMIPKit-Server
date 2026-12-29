@@ -37,13 +37,15 @@ use serde_json::Value;
 
 use crate::audit::Trail;
 use crate::configuration::Configuration;
-use crate::console::frame::{self, Call, Line, May};
+use crate::console::frame::{self, Answers, Call, Line, May};
 use crate::metrics::Metrics;
 use crate::reload::Reload;
 
 // By their path, as this file is.
 #[path = "calls/clients.rs"]
 mod clients;
+#[path = "calls/kmip.rs"]
+mod kmip;
 #[path = "calls/objects.rs"]
 mod objects;
 #[path = "calls/server.rs"]
@@ -109,6 +111,8 @@ pub static TABLE: &[Call<Server>] = &[
     call("listJournal", "GET", "/journal", &["cursor", "limit"], LOOK, Line::First, true, objects::list_journal),
     // audit
     // kmip
+    call("getKmip", "GET", "/kmip", &[], May::Kmip, Line::None, true, kmip::get_kmip),
+    kmip::SEND_KMIP,
 ];
 
 #[expect(clippy::too_many_arguments, reason = "each is a column of the table")]
@@ -131,6 +135,6 @@ const fn call(
         line,
         prolongs,
         status: 200,
-        answer,
+        answer: Answers::Json(answer),
     }
 }

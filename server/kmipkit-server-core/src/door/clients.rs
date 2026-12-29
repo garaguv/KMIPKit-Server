@@ -237,6 +237,8 @@ pub struct Clients {
     console_changes: bool,
     /// Whether the console may ask for operations of KMIP.
     console_kmip: bool,
+    /// Whether it may be given a key that is secret, not wrapped.
+    console_secrets: bool,
 }
 
 impl Clients {
@@ -323,6 +325,12 @@ impl Clients {
         self.groups.get(client).map(Vec::as_slice)
     }
 
+    /// Lets the console be given the material of a key that is secret, not
+    /// wrapped (decision 0103, point 8).
+    pub fn allow_secrets_in_the_console(&mut self) {
+        self.console_secrets = true;
+    }
+
     /// Whether the client is written as one that may change things in the
     /// console, if it has it.
     pub fn console(&self, client: &str) -> Option<bool> {
@@ -333,6 +341,11 @@ impl Clients {
     /// operations of KMIP.
     pub(super) fn console_may(&self) -> (bool, bool) {
         (self.console_changes, self.console_kmip)
+    }
+
+    /// Whether the console may be given a key that is secret, not wrapped.
+    pub(super) fn console_has_secrets(&self) -> bool {
+        self.console_secrets
     }
 
     /// The clients that may have users made by KMIP.
@@ -434,6 +447,10 @@ impl Clients {
         }
         if self.console_kmip {
             let may = "the console may ask for operations of KMIP".to_owned();
+            all.push((may, String::new()));
+        }
+        if self.console_secrets {
+            let may = "the console may be given keys that are secret, not wrapped".to_owned();
             all.push((may, String::new()));
         }
         let denied = self.denied.iter();

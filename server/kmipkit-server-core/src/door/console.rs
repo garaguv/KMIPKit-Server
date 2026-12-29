@@ -8,12 +8,16 @@
 
 use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
+use std::ops::Deref;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kmipkit::Secret;
+use kmipkit::codec::{Naming, json};
+use kmipkit::spec::{Enumeration, Operation};
 use kmipkit::transport::listener::{Connection, HttpRequest, Listener};
+use kmipkit::ttlv;
 use kmipkit_plugin::Client;
 use openssl::memcmp;
 use openssl::rand::rand_bytes;
@@ -23,6 +27,7 @@ use super::clients::{Clients, Permissions, UNKNOWN_USER, hex};
 use super::passwords::{Proven, User};
 use super::{
     Answering, Door, Known, Limits, Numbers, Open, Places, Shared, listen, locked, machine,
+    withheld,
 };
 use crate::counts::SUCCESS;
 
@@ -64,7 +69,44 @@ pub struct Answer {
     /// Every header but those that say how the answer ends.
     pub headers: Vec<(&'static str, Cow<'static, str>)>,
     /// The body.
-    pub body: Cow<'static, [u8]>,
+    pub body: Body,
+}
+
+/// The body of an answer.
+pub enum Body {
+    /// Bytes of the program, such as a file of the page.
+    Constant(&'static [u8]),
+    /// What was made for this answer. It may have a secret, so it is erased when it
+    /// is dropped, whatever became of the answer.
+    Made(Secret<Vec<u8>>),
+}
+
+impl Deref for Body {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Body::Constant(bytes) => bytes,
+            Body::Made(bytes) => bytes,
+        }
+    }
+}
+
+impl From<Vec<u8>> for Body {
+    fn from(bytes: Vec<u8>) -> Body {
+        Body::Made(Secret::new(bytes))
+    }
+}
+
+/// What KMIP answered, in its JSON, ready to be sent: only [`Kmip::ask`] makes one.
+/// It may have a key, so it is erased when it is dropped, and it can become the
+/// [`Body`] of an answer and nothing else.
+pub struct KmipAnswer(Secret<Vec<u8>>);
+
+impl From<KmipAnswer> for Body {
+    fn from(answer: KmipAnswer) -> Body {
+        Body::Made(answer.0)
+    }
 }
 
 /// What answers the requests of the console: the program, which has the page.
@@ -385,6 +427,11 @@ impl Visit<'_> {
         self.clients().console_may().1
     }
 
+    /// KMIP, for this user of the client, who signed in.
+    pub fn kmip<'a>(&'a self, user: &'a str) -> Kmip<'a> {
+        Kmip { visit: self, user }
+    }
+
     /// Lets a user of the client in, with its password: what its browser has to
     /// send from then on, in hexadecimal. It is checked as in a request of KMIP,
     /// and who fails waits by the same count (decision 0062, points 6 to 9).
@@ -521,6 +568,94 @@ impl Visit<'_> {
         drop(all);
         let ended = session.map(|session| Ended::new(session, call, outcome));
         locked(&self.console.owed).extend(ended);
+    }
+}
+
+/// KMIP, asked by a user that signed in to the console: what it may there, and no
+/// more of the door (`docs/decisions/0103-kmip-from-the-console.md`).
+pub struct Kmip<'a> {
+    visit: &'a Visit<'a>,
+    user: &'a str,
+}
+
+impl Kmip<'_> {
+    /// What a message is answered, asked as the client and the user of the session: it
+    /// is the request that they could have sent by another door. There is an answer
+    /// whatever KMIP makes of it. The error is that it is not a message in the JSON of
+    /// KMIP: the names of the items where it stops being one, or nothing if it is of the
+    /// whole. It quotes nothing of what was sent.
+    pub fn ask(&self, message: &[u8]) -> Result<KmipAnswer, String> {
+        let Kmip { visit, user } = self;
+        let responder = &visit.shared.responder;
+        let request = self.read(message)?;
+        let whose = (*user, visit.from);
+        let response =
+            responder.respond_in_the_console(visit.known, visit.identity, whose, &request);
+        let secrets = self.gives_secrets();
+        // What is looked at is what is written, and nothing is before.
+        //
+        // shortcut: `json::encode` grows its text and leaves the copies that it outgrew in
+        // memory that is freed and not erased, as at the door over HTTPS. What is here is
+        // erased. When the library has one that writes in a buffer it is given, use it.
+        let written = |response: &[u8]| {
+            let mut limits = ttlv::Limits::default();
+            limits.max_message_size = response.len();
+            let answer = ttlv::decode_with(response, &limits).map_err(|e| e.to_string())?;
+            match withheld::found(&answer, secrets) {
+                Some(tag) => Err(format!("it has a secret, in its {}", tag.name())),
+                None => json::encode(&answer).map_err(|error| error.to_string()),
+            }
+        };
+        let text = written(&response).or_else(|why| {
+            log::error!(
+                "{}: {:?}: an answer of KMIP was stopped before it went to the console: {why}. This \
+                 is a fault of the server: report it. What was asked may be done",
+                visit.peer,
+                visit.client()
+            );
+            written(&responder.refuse_untold())
+        });
+        let text = Secret::new(text.unwrap_or_default().into_bytes());
+        Ok(KmipAnswer(text))
+    }
+
+    /// A message in JSON, as its bytes in TTLV. The library reads it, with the limits
+    /// of the other doors, and in the forms that the Profiles define alone.
+    fn read(&self, message: &[u8]) -> Result<Secret<Vec<u8>>, String> {
+        let limits = &self.visit.shared.responder.limits;
+        let unread = |at: String| {
+            // As at the door over HTTPS: where, and not what.
+            let (peer, client) = (self.visit.peer, self.visit.client());
+            log::info!("{peer}: {client:?} sent what is not a message of KMIP: at {at:?}");
+            at
+        };
+        let text = std::str::from_utf8(message).map_err(|_| unread(String::new()))?;
+        let mut naming = Naming::default();
+        naming.strict_reading = true;
+        let tree =
+            json::decode_naming(text, limits, &naming).map_err(|error| unread(error.path))?;
+        let request = ttlv::encode(&tree).map_err(|_| unread(String::new()))?;
+        Ok(Secret::new(request))
+    }
+
+    /// The operations the client may ask for that this server performs in the console.
+    pub fn operations(&self) -> Vec<Operation> {
+        let (client, known) = (self.visit.client(), self.visit.known);
+        let makes_users = known.clients.makes_users(client);
+        let responder = &self.visit.shared.responder;
+        let mut all = responder.performed_in_the_console(makes_users);
+        all.retain(|operation| known.permissions.may(client, *operation));
+        all
+    }
+
+    /// Whether an answer may have the material of a key that is secret, not wrapped.
+    pub fn gives_secrets(&self) -> bool {
+        self.visit.clients().console_has_secrets()
+    }
+
+    /// The limits of the door, which are those of every door.
+    pub fn limits(&self) -> &Limits {
+        &self.visit.shared.limits
     }
 }
 

@@ -18,14 +18,10 @@ use crate::configuration::tests::node;
 use crate::lab::Lab;
 use crate::this_program::PRODUCT;
 
-/// What the reader does not take yet, with everything inside.
-///
-/// shortcut: `console.kmip` and `console.kmip_secret_material` come with decision
-/// 0103. Whoever brings one takes it out of here:
-/// `the_reader_takes_what_is_described_and_nothing_else` fails until then. A
-/// program that was built without the console refuses all of it (decision 0100).
+/// What the reader does not take, with everything inside: a program that was built
+/// without the console refuses all of it (decision 0100).
 const NOT_READ_YET: &[&str] = match config::HAS_CONSOLE {
-    true => &["console.kmip_secret_material"],
+    true => &[],
     false => &["console", "clients[].console"],
 };
 
@@ -547,8 +543,16 @@ fn a_default_is_what_there_is_without_the_setting() {
         let Some(default) = setting.said.get("default") else {
             return;
         };
+        // What needs it to be written goes with it.
+        let mut file = file.clone();
+        for other in all(&files.table) {
+            let its = other.path().replace("[]", "[0]");
+            if needs(other, setting.path()) && file.pointer(&pointer(&its)).is_some() {
+                file = with(&file, &its, None);
+            }
+        }
         let is_done = |value: Option<Value>| {
-            let read = files.read(&with(file, place, value));
+            let read = files.read(&with(&file, place, value));
             done(read.unwrap_or_else(|error| panic!("{place}: {error}")))
         };
         let without = is_done(None);
@@ -559,7 +563,8 @@ fn a_default_is_what_there_is_without_the_setting() {
             // One that goes with the rest of the file as it is: a session does not
             // last less than with no request.
             Value::Number(_) => {
-                let takes = |one: &Value| files.read(&with(file, place, Some(one.clone()))).is_ok();
+                let takes =
+                    |one: &Value| files.read(&with(&file, place, Some(one.clone()))).is_ok();
                 let found = edges(setting).0.into_iter().find(takes);
                 found.unwrap_or_else(|| panic!("{place}: no other value"))
             }
