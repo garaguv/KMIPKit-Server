@@ -146,6 +146,8 @@ export const es: typeof en = {
     label: "Clave",
     leftOut: (lost) => `No están en la lista, porque ya no se pueden usar: ${lostIn(lost)}.`,
     none: (client, usage) => `Ninguna clave de ${client} tiene ${usage} entre sus usos.`,
+    noneActive: (keys) =>
+      `Ahora no puede hacerlo ninguna, porque solo lo hace una activa: ${count(keys, { one: "no está activa", other: "no están activas" })}.`,
     noneNow: (client, usage, lost) =>
       `Las claves de ${client} que tienen ${usage} entre sus usos ya no se pueden usar: ${lostIn(lost)}.`,
     missing:

@@ -791,6 +791,15 @@ describe("a key on a small text", () => {
       );
     });
     unmount();
+    // Those that wait to be active are there, and it is said that none of them can yet.
+    const idle = dead.map((it) => ({ ...it, state: "PreActive" }));
+    draw(
+      <UseScreen />,
+      { [objects("Encrypt")]: { json: { ...example("listObjects"), items: idle } } },
+      at("Encrypt"),
+    );
+    expect(await screen.findAllByRole("radio")).toHaveLength(2);
+    expect(screen.getByText(/^None can do it now.*2 are not active\.$/)).toBeInTheDocument();
   });
 
   test("leaves what was given beside what came back, and nowhere else: not in the address nor in the browser", async () => {

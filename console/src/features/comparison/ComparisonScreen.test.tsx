@@ -101,6 +101,14 @@ test("the answer is that of the comparison that ended last, and says which it is
   const last = await section("The server compares by itself");
   expect(last.getByText("The catalogue and the backend agree")).toBeInTheDocument();
   expect(last.getByText("1 day")).toBeInTheDocument();
+  // What asks for it again is by its title, and before the differences, which may be a thousand.
+  expect(
+    last
+      .getByRole("button", { name: "Refresh" })
+      .compareDocumentPosition(
+        screen.getByRole("region", { name: "Objects that do not agree with the backend" }),
+      ),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   const names = ["Gone", "Different", "Unknown", "Back", "Not compared"];
   for (const name of names) expect(last.getByText(name)).toBeInTheDocument();
   unmount();

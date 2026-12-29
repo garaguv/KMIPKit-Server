@@ -81,6 +81,8 @@ test("the server is asked when it is pressed, and it is written in the address",
   await screen.findByRole("table");
   await userEvent.type(screen.getByRole("searchbox", { name: "Name" }), "payroll 2026");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "State" }), "Active");
+  // Whose they are is in sight with the name, the type and the state, and the rest is not.
+  expect(screen.getByRole("searchbox", { name: "Owner" })).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "What it may be used for" })).toBeNull();
   await userEvent.click(screen.getByText("More filters"));
   await userEvent.type(

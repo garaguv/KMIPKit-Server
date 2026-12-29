@@ -154,6 +154,8 @@ export const en = {
     leftOut: (lost: { destroyed: number; gone: number }) =>
       `Not in the list, because they cannot be used any more: ${lostIn(lost)}.`,
     none: (client: string, usage: string) => `No key of ${client} has ${usage} among its uses.`,
+    noneActive: (keys: number) =>
+      `None can do it now, because only an active key does: ${count(keys, { one: "is not active", other: "are not active" })}.`,
     noneNow: (client: string, usage: string, lost: { destroyed: number; gone: number }) =>
       `The keys of ${client} that have ${usage} among their uses cannot be used any more: ${lostIn(lost)}.`,
     missing: "No key is chosen yet. Wait for them to come, or write its identifier.",

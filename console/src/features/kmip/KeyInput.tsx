@@ -171,6 +171,11 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
           {t.key.shown(shown.length, all.length)}
         </Text>
       )}
+      {protects && !keys.foot.more && all.every(({ state }) => state !== "Active") && (
+        <Text size="small" muted>
+          {t.key.noneActive(all.length)}
+        </Text>
+      )}
       {keys.foot.more && <ListFoot {...keys.foot} />}
       {isLost && (
         <Text size="small" muted>
