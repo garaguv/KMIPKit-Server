@@ -85,7 +85,7 @@ function AtOnce() {
 export const gallery: GalleryEntry = {
   component: "Filters",
   about:
-    "The filters of a list, in a row, and what is filtered, to take it away. Three or four are always seen, and the rest are in `more`. With `onSubmit` the server is asked when it is pressed, because each time leaves a line in the audit trail; without it they count as they are changed.",
+    "The filters of a list, in a row, and what is filtered, to take it away. Three or four are always seen, and the rest are in `more`. With `onSubmit` the server is asked when it is pressed; without it they count as they are changed.",
   samples: [
     { title: "The server looks", show: () => <Asked /> },
     { title: "The page looks", show: () => <AtOnce /> },

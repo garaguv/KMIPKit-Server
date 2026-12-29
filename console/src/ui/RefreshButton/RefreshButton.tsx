@@ -7,7 +7,7 @@ export interface RefreshButtonProps {
   answer: Pick<Answer<unknown>, "isFetching" | "refetch">;
 }
 
-/** Asks for the data of a view again. The page never does it by itself: each question is written in the audit trail. */
+/** Asks for the data of a view again. The page does not do it by itself, but for a list that has a `Live` in the place of this. */
 export function RefreshButton({ answer }: RefreshButtonProps) {
   const t = useTexts();
   return (

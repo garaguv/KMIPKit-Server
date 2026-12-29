@@ -23,7 +23,7 @@ import { calls } from "./schema";
 /*
  * Who asks the server, and when.
  *
- * Almost every call leaves a line in the audit trail and prolongs the session, so the page asks when the
+ * Almost every call prolongs the session, and those of one thing leave a line in the audit trail, so the page asks when the
  * user goes to a screen or presses "Refresh", and never by itself: nothing is tried again, nor asked again
  * because the window has the focus. Three calls say only how the server is, leave no line and prolong
  * nothing. They, and no other, are asked on a timer: `everySeconds` is the whole list.
@@ -187,7 +187,7 @@ const firstPage = (data: InfiniteData<unknown> | undefined) =>
 
 /**
  * Asks again for what some calls said, if it is on the screen. If it is not, it is asked for when somebody goes
- * there. A list begins again by its first page, because each one is a line of the audit trail.
+ * there. A list begins again by its first page, because what is after it may be another.
  */
 export function askAgain(client: QueryClient, calls: readonly Call[]) {
   for (const id of calls) {
