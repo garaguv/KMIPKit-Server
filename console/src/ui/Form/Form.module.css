@@ -5,6 +5,7 @@
 }
 
 .actions {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-small);
@@ -33,7 +34,13 @@
     }
   }
 
-  /* What the keyboard goes to is not left under them. */
+  /* What the keyboard goes to is not left under them, which may take two lines while the window is not wide. */
+  .long * {
+    scroll-margin-block-start: calc(2 * var(--size-control) + 3 * var(--space-small));
+  }
+}
+
+@media (width >= 960px) {
   .long * {
     scroll-margin-block-start: calc(var(--size-control) + 2 * var(--space-small));
   }

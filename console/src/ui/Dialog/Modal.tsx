@@ -7,14 +7,14 @@ export type ModalProps = {
   open: boolean;
   /** The browser closed it, with Escape. */
   onClose: () => void;
-  /** In the middle of the page, or at its left from top to bottom. */
-  place: "middle" | "side";
+  /** In the middle of the page; near its top, for what grows and shrinks while one writes; or at its left, from top to bottom. */
+  place: "middle" | "top" | "side";
   children: ReactNode;
 } & ({ "aria-label": string } | { "aria-labelledby": string });
 
 /**
  * A <dialog> of the browser over the page: it keeps the focus inside, gives it back to what had it, and
- * Escape closes it. Only for ui/: Dialog, and the navigation of a phone.
+ * Escape closes it. Only for ui/: Dialog, Jump, and the navigation of a phone.
  */
 export function Modal({ open, onClose, place, children, ...name }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);

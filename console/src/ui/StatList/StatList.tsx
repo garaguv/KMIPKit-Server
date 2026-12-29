@@ -22,13 +22,15 @@ export interface Stat {
 
 export interface StatListProps {
   items: readonly Stat[];
+  /** With no box, for one that is inside of a Card. */
+  plain?: boolean | undefined;
 }
 
 /** A few numbers that matter, large and side by side. The rest are a KeyValueList or a Table. */
-export function StatList({ items }: StatListProps) {
+export function StatList({ items, plain = false }: StatListProps) {
   const t = useTexts();
   return (
-    <dl className={styles.list}>
+    <dl className={classes(styles.list, plain && styles.plain)}>
       {items.map(({ label, value, hint, tone, lead = false }) => (
         <div key={label} className={classes(styles.stat, lead && styles.lead)}>
           <dt className={styles.label}>{label}</dt>

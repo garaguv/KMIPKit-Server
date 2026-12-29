@@ -5,6 +5,7 @@ import { useErrorsIn } from "../Form/findings";
 import { Icon } from "../Icon/Icon";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { useTexts } from "../texts";
+import { wrongIn } from "../wrongIn";
 import styles from "./Disclosure.module.css";
 
 export interface DisclosureProps {
@@ -19,14 +20,6 @@ export interface DisclosureProps {
   onOpen?: (() => void) | undefined;
   children: ReactNode;
 }
-
-/** What is wrong with what is written in a part, by what the browser knows. */
-const wrongIn = (part: Element) =>
-  Array.from(
-    part.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-      "input, select, textarea",
-    ),
-  ).filter((it) => !it.validity.valid).length;
 
 /** A part that opens and closes, for what is not always looked at. Its head says if something inside is wrong. */
 export function Disclosure({

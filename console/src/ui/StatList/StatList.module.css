@@ -10,6 +10,13 @@
   padding: var(--space-huge);
 }
 
+.plain {
+  background: none;
+  border: 0;
+  gap: var(--space-large) var(--space-vast);
+  padding: 0;
+}
+
 .stat {
   display: flex;
   flex-direction: column;

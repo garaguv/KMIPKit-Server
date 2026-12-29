@@ -28,13 +28,18 @@
   }
 }
 
-.middle {
+.middle,
+.top {
   animation: rise var(--time-open) var(--ease);
   border: var(--line) solid var(--color-line);
   border-radius: var(--radius-large);
   box-shadow: var(--shadow-raised);
   inline-size: min(var(--size-dialog), calc(100% - 2 * var(--space-large)));
   margin: auto;
+}
+
+.top {
+  margin-block-start: var(--size-bar);
 }
 
 .side {

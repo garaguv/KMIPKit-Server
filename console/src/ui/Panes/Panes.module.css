@@ -1,0 +1,125 @@
+/* It looks at its own room, as Split does. */
+.around {
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.panes {
+  display: grid;
+  gap: var(--space-huge);
+}
+
+.side,
+.shown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-large);
+  min-inline-size: 0;
+}
+
+.list {
+  display: none;
+}
+
+.part,
+.part > .panel {
+  min-inline-size: 0;
+}
+
+/* What is seen is in the list. */
+.part:not([open]),
+.part > summary {
+  display: none;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-huge);
+}
+
+.tab {
+  align-items: start;
+  background: transparent;
+  border: var(--line) solid transparent;
+  border-radius: var(--radius-medium);
+  color: var(--color-text-soft);
+  cursor: pointer;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  font-size: var(--text-small);
+  inline-size: 100%;
+  line-height: var(--leading-tight);
+  padding: var(--space-small);
+  text-align: start;
+  transition:
+    background-color var(--time-fast) var(--ease),
+    color var(--time-fast) var(--ease);
+}
+
+.tab:hover {
+  background: var(--color-sunken);
+  color: var(--color-text);
+}
+
+/* The focus is inside: the list cuts what goes out of it. */
+.tab:focus-visible {
+  outline-offset: calc(-1 * var(--line-strong));
+}
+
+.chosen,
+.chosen:hover {
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.more {
+  color: var(--color-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-tiny);
+  font-weight: var(--weight-normal);
+  gap: 0 var(--space-small);
+}
+
+.note {
+  font-family: var(--font-code);
+  overflow-wrap: anywhere;
+}
+
+/* The one thing of the list that is looked for. */
+.mark {
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+@container (width >= 600px) {
+  .panes {
+    gap: var(--space-vast);
+    grid-template-columns: var(--size-column) minmax(0, 1fr);
+  }
+
+  /* Under the bar of the page and the buttons of a long Form, with a scroll of its own. */
+  .side {
+    --top: calc(var(--size-bar) + var(--size-control) + var(--space-huge));
+
+    align-self: start;
+    inset-block-start: var(--top);
+    max-block-size: calc(100dvh - var(--top) - var(--space-large));
+    position: sticky;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow-y: auto;
+  }
+
+  .choice {
+    display: none;
+  }
+}

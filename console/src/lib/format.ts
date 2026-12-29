@@ -15,11 +15,11 @@ export function formatsIn(language: string) {
   // In numbers, and not "yesterday": 30 hours ago may be of another day.
   const relative = new Intl.RelativeTimeFormat(language);
   const justNow = new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(0, "second");
-  const inUnit = (unit: string, maximumFractionDigits: number) =>
+  const inUnit = (unit: string, maximumFractionDigits: number, short = false) =>
     new Intl.NumberFormat(language, {
       style: "unit",
       unit,
-      unitDisplay: unit.endsWith("byte") && unit !== "byte" ? "short" : "long",
+      unitDisplay: short || (unit.endsWith("byte") && unit !== "byte") ? "short" : "long",
       maximumFractionDigits,
     });
 
@@ -52,6 +52,12 @@ export function formatsIn(language: string) {
       if (seconds < 36 * 3600) return inUnit("hour", 0).format(seconds / 3600);
       return inUnit("day", 0).format(seconds / 86_400);
     },
+
+    /** The same of less than a minute and in a few letters, for the scale of a chart: "2.5 ms", "10 sec". */
+    brief: (seconds: number) =>
+      seconds > 0 && seconds < 1
+        ? inUnit("millisecond", 1, true).format(seconds * 1000)
+        : inUnit("second", 1, true).format(seconds),
 
     /**
      * The value of a setting, whole, in the largest unit in which it is exact: 90 seconds are "90 seconds" and 1048576

@@ -16,6 +16,7 @@ export const gallery: GalleryEntry = {
         </Text>
       ),
     },
+    { title: "Quiet, under a name", show: () => <Code quiet>console.address</Code> },
     {
       title: "A block",
       show: () => (

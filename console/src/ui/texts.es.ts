@@ -87,6 +87,12 @@ export const es: typeof en = {
     inside: (parts) => `${number(parts)} dentro`,
     secret: "un secreto, que no se muestra",
   },
+  jump: {
+    first: (label) => `Intro va a: ${label}`,
+    keys: "Ctrl K",
+    label: "Ir a",
+    none: "Nada tiene eso.",
+  },
   kmipFields: {
     add: (tag) => `Añadir: ${tag}`,
     addAttribute: "Añadir un atributo",
@@ -142,6 +148,7 @@ export const es: typeof en = {
       second: "segundos",
     },
   },
+  panes: { choose: "Elegir uno" },
   pemInput: {
     another: "Elegir otro",
     failed: "El navegador no ha podido leer el fichero.",

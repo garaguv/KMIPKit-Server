@@ -90,7 +90,9 @@ export function PlainForm({
       }}
       // The browser says what is wrong beside its control, and cannot if that is in a closed part.
       onInvalidCapture={(event) => {
-        if (event.target instanceof Element) openAround(event.target);
+        // It says the first, and one part of Panes is seen at a time.
+        const first = event.currentTarget.querySelector(":is(input, select, textarea):invalid");
+        if (first !== null && first === event.target) openAround(first);
       }}
     >
       {long && buttons}
