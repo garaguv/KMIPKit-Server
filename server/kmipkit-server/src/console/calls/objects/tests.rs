@@ -656,12 +656,16 @@ fn what_is_half_done_is_said_of_its_object_and_in_the_journal() {
     let kmip = Kmip::of(&lab);
     let key = kmip.create("app", vec![]);
     assert_eq!(lab.looks("/journal"), json!({ "items": [], "next": null }));
-    // The backend destroys the key, and the catalogue fails before it knows.
+    // The backend destroys the key, and the catalogue fails before it knows. One session
+    // looks each time: with one for each, the console ends the first ones by itself, and
+    // the line it writes of that would be the write that fails.
+    let mut browser = lab.console.signed_in(&lab.console.admin);
     let open = (1..10).find_map(|write| {
         lab.store.fail_at(write);
         let destroyed = kmip.destroy("app", &key);
         lab.store.fail_at(0);
-        let journal = lab.looks("/journal");
+        let journal = browser.asks("GET", "/api/v1/journal", &LOOKS, "");
+        let journal = journal.expect("an answer").json();
         let open = items(&journal).first().cloned();
         assert!(
             open.is_some() || !destroyed,
