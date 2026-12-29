@@ -260,9 +260,9 @@ export const en = {
     kmipkit_requests_total: "Requests answered",
   },
   node: {
-    degraded: "Serving, and something is wrong",
-    not_serving: "Not serving",
-    serving: "Serving",
+    degraded: "Available, with warnings",
+    not_serving: "Unavailable",
+    serving: "Available",
   },
   outcome: {
     failed: "Failed",

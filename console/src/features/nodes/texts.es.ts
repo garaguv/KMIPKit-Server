@@ -12,9 +12,9 @@ export const es: typeof en = {
   description: "Los servidores que funcionan como uno solo, sobre el mismo catálogo.",
   here: "Este",
   how: {
-    degraded: "Este nodo da servicio, y algo va mal",
-    not_serving: "Este nodo no da servicio",
-    serving: "Este nodo da servicio",
+    degraded: "Este nodo está disponible, con avisos",
+    not_serving: "Este nodo no está disponible",
+    serving: "Este nodo está disponible",
     unknown: "Ahora no se sabe cómo está este nodo",
   },
   node: "Nodo",

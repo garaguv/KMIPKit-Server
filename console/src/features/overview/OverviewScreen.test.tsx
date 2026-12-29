@@ -42,9 +42,7 @@ const texts = (role: string, options = {}) =>
 
 test("whether it serves is said first, and then what is wrong, each with why it is so and where it is mended", async () => {
   const { container } = open({ json: status });
-  expect(
-    await screen.findByText("The server is serving, with 2 things to look at"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("The server is available, with 2 warnings")).toBeInTheDocument();
   expect(screen.getByText("The configuration file could not be read again")).toBeInTheDocument();
   const why = screen.getByText(/^the configuration was not read again: .*name: is missing$/);
   expect(why).toHaveAttribute("lang", "en");
@@ -71,7 +69,7 @@ test("whether it serves is said first, and then what is wrong, each with why it 
 test("when all is well it takes a line, and nothing is said to be wrong", async () => {
   const last = { ...compared, found: { ...found, gone: 0 } };
   open({ json: { ...well, comparison: { ...well.comparison, last } } });
-  expect(await screen.findByText("The server is serving")).toBeInTheDocument();
+  expect(await screen.findByText("The server is available")).toBeInTheDocument();
   expect(screen.getByText(/^Nothing is wrong/)).toBeInTheDocument();
   expect(screen.queryByRole("img", { name: "Warning" })).toBeNull();
   expect(screen.getByText("Working")).toBeInTheDocument();
@@ -100,7 +98,7 @@ test("a server that cannot serve says why before what else is wrong", async () =
       restored: { why: said("the timeline changed"), compared: false },
     },
   });
-  await screen.findByText("The server is not serving");
+  await screen.findByText("The server is unavailable");
   expect(texts("heading", { level: 2 })[0]).toBe("What is wrong besides");
   // PostgreSQL is mended outside of the console.
   expect(screen.getByText(/^It is mended outside of the console: PostgreSQL/)).toBeInTheDocument();
@@ -165,9 +163,7 @@ test("what is under way goes to where one sees it", async () => {
 test("in Spanish, and what the server says stays as it says it", async () => {
   language.choose("es");
   open({ json: status });
-  expect(
-    await screen.findByText("El servidor da servicio, y hay 2 cosas que mirar"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("El servidor está disponible, con 2 avisos")).toBeInTheDocument();
   expect(
     screen.getByText("El fichero de configuración no se ha podido volver a leer"),
   ).toBeInTheDocument();
@@ -188,16 +184,16 @@ test("when it stops answering nobody says that it serves: only what it was, and 
   });
   render(<OverviewScreen />);
   await pass(1);
-  expect(screen.getByText("The server is serving, with 2 things to look at")).toBeInTheDocument();
+  expect(screen.getByText("The server is available, with 2 warnings")).toBeInTheDocument();
   expect(screen.getByText("It is a laboratory")).toBeInTheDocument();
   now = { status: 503, code: "catalogue_unavailable" };
   await pass(16);
-  expect(screen.queryByText(/^The server is serving/)).toBeNull();
+  expect(screen.queryByText(/^The server is available/)).toBeNull();
   expect(
-    screen.getByText("The server does not answer, and nobody knows whether it serves"),
+    screen.getByText("The server is unreachable, and nobody knows whether it serves"),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/^The last time that it answered it was serving, with 2 things to look at:/),
+    screen.getByText(/^The last time that it answered it was available, with 2 warnings:/),
   ).toHaveTextContent(/2026/);
   expect(screen.getByRole("heading", { name: "What was wrong then" })).toBeInTheDocument();
   vi.useRealTimers();
@@ -225,7 +221,7 @@ test("while it comes it says so, and each part fails by itself", async () => {
   const [again] = screen.getAllByRole("button", { name: "Try again" });
   if (again === undefined) throw new Error("There is no button.");
   await userEvent.click(again);
-  expect(await screen.findByText("The server is serving")).toBeInTheDocument();
+  expect(await screen.findByText("The server is available")).toBeInTheDocument();
 });
 
 test("how much it is used: a few numbers, and what was asked for by operation", async () => {

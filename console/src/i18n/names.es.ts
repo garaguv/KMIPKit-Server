@@ -259,9 +259,9 @@ export const es: Names & typeof en = {
     kmipkit_requests_total: "Peticiones respondidas",
   },
   node: {
-    degraded: "Da servicio, pero algo va mal",
-    not_serving: "No da servicio",
-    serving: "Da servicio",
+    degraded: "Disponible, con avisos",
+    not_serving: "No disponible",
+    serving: "Disponible",
   },
   outcome: {
     failed: "Ha fallado",

@@ -10,9 +10,9 @@ export const en = {
   description: "The servers that work as one, over the same catalogue.",
   here: "This one",
   how: {
-    degraded: "This node is serving, and something is wrong",
-    not_serving: "This node is not serving",
-    serving: "This node is serving",
+    degraded: "This node is available, with warnings",
+    not_serving: "This node is unavailable",
+    serving: "This node is available",
     unknown: "How this node is, is not known now",
   },
   node: "Node",

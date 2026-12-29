@@ -14,10 +14,10 @@ interface Found {
 export const en = {
   answer: {
     besides: "What is wrong besides",
-    notServing: "The server is not serving",
-    serving: "The server is serving",
+    notServing: "The server is unavailable",
+    serving: "The server is available",
     servingWith: (things: number) =>
-      `The server is serving, with ${count(things, { one: "thing", other: "things" })} to look at`,
+      `The server is available, with ${count(things, { one: "warning", other: "warnings" })}`,
     well: "Nothing is wrong, as far as the server knows.",
   },
   catalogue:
@@ -88,12 +88,12 @@ export const en = {
   },
   /** While nobody knows how it is. */
   was: {
-    notServing: "The last time that it answered it was not serving:",
+    notServing: "The last time that it answered it was unavailable:",
     serving: (things: number) =>
       things === 0
-        ? "The last time that it answered it was serving, with nothing wrong:"
-        : `The last time that it answered it was serving, with ${count(things, { one: "thing", other: "things" })} to look at:`,
-    title: "The server does not answer, and nobody knows whether it serves",
+        ? "The last time that it answered it was available, with nothing wrong:"
+        : `The last time that it answered it was available, with ${count(things, { one: "warning", other: "warnings" })}:`,
+    title: "The server is unreachable, and nobody knows whether it serves",
     wrong: "What was wrong then",
   },
 };

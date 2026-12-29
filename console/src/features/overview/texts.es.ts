@@ -9,10 +9,10 @@ const objects = { one: "objeto", many: "de objetos", other: "objetos" };
 export const es: typeof en = {
   answer: {
     besides: "Qué más va mal",
-    notServing: "El servidor no da servicio",
-    serving: "El servidor da servicio",
+    notServing: "El servidor no está disponible",
+    serving: "El servidor está disponible",
     servingWith: (things) =>
-      `El servidor da servicio, y hay ${count(things, { one: "cosa", other: "cosas" })} que mirar`,
+      `El servidor está disponible, con ${count(things, { one: "aviso", other: "avisos" })}`,
     well: "Nada va mal, que el servidor sepa.",
   },
   catalogue:
@@ -84,12 +84,12 @@ export const es: typeof en = {
         : count(some, { one: "rechazada o fallida", other: "rechazadas o fallidas" }),
   },
   was: {
-    notServing: "La última vez que respondió no daba servicio:",
+    notServing: "La última vez que respondió no estaba disponible:",
     serving: (things) =>
       things === 0
-        ? "La última vez que respondió daba servicio, y nada iba mal:"
-        : `La última vez que respondió daba servicio, y había ${count(things, { one: "cosa", other: "cosas" })} que mirar:`,
-    title: "El servidor no responde, y no se sabe si da servicio",
+        ? "La última vez que respondió estaba disponible, y nada iba mal:"
+        : `La última vez que respondió estaba disponible, con ${count(things, { one: "aviso", other: "avisos" })}:`,
+    title: "Sin conexión con el servidor: no se sabe si da servicio",
     wrong: "Lo que iba mal entonces",
   },
 };
