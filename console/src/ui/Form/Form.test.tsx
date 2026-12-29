@@ -6,6 +6,7 @@ import type { Sentence } from "#lib/sentence";
 import { expectAccessible, render, renderAlone, screen, userEvent, waitFor } from "#test";
 
 import { Disclosure } from "../Disclosure/Disclosure";
+import { RadioGroup } from "../RadioGroup/RadioGroup";
 import { TextInput } from "../TextInput/TextInput";
 import { type Finding, FormContext } from "./findings";
 import { Form } from "./Form";
@@ -88,7 +89,7 @@ test("a long one has its buttons first, and takes whoever sent it to why it fail
   );
 });
 
-test("the browser does not send it without what is required", async () => {
+test("it is not sent without what is required", async () => {
   const onSubmit = vi.fn();
   render(
     <Form submitLabel="Save" onSubmit={onSubmit}>
@@ -97,6 +98,58 @@ test("the browser does not send it without what is required", async () => {
   );
   await userEvent.click(screen.getByRole("button"));
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+/** Three things that are needed, one of them a choice among several. */
+function Needs({ onSubmit }: { onSubmit: () => void }) {
+  const [name, setName] = useState("");
+  const [owner, setOwner] = useState("");
+  const [kind, setKind] = useState<"a" | "b">();
+  return (
+    <Form submitLabel="Save" onSubmit={onSubmit}>
+      <TextInput label="Name" required value={name} onChange={setName} />
+      <TextInput label="Owner" required value={owner} onChange={setOwner} />
+      <RadioGroup
+        label="Kind"
+        required
+        options={[
+          { value: "a", label: "The first" },
+          { value: "b", label: "The second" },
+        ]}
+        value={kind}
+        onChange={setKind}
+      />
+    </Form>
+  );
+}
+
+test("sent with several things wrong, a summary takes the focus, and each is said at its control until it is mended", async () => {
+  const onSubmit = vi.fn();
+  const { container } = render(<Needs onSubmit={onSubmit} />);
+  expect(screen.queryByText("It is needed, and there is nothing.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const title = screen.getByText("3 things to mend");
+  expect(title.closest("[tabindex='-1']")).toHaveFocus();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  expect(name).toHaveAccessibleDescription("It is needed, and there is nothing.");
+  expect(screen.getByRole("radiogroup")).toHaveAccessibleDescription(
+    "It is needed, and there is nothing.",
+  );
+  await expectAccessible(container);
+  await userEvent.click(screen.getByRole("button", { name: "Kind" }));
+  expect(screen.getByRole("radio", { name: "The first" })).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Name" }));
+  expect(name).toHaveFocus();
+  await userEvent.type(name, "ana");
+  expect(name).not.toHaveAccessibleDescription();
+  expect(screen.getByText("2 things to mend")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "The first" }));
+  // The last one alone has the focus, and needs no summary.
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByRole("textbox", { name: "Owner" })).toHaveFocus();
+  expect(screen.queryByText(/to mend/)).toBeNull();
+  await userEvent.type(screen.getByRole("textbox", { name: "Owner" }), "app{Enter}");
+  expect(onSubmit).toHaveBeenCalledOnce();
 });
 
 test("what a call says of each place is at its control and at the top, which takes to it", async () => {

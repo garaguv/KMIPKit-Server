@@ -20,7 +20,14 @@ test("it is the heading of the page and the title of the window", async () => {
 });
 
 test("how the thing is goes beside the title, and is not a part of it", () => {
-  render(<PageHeader title="payroll" status={<StatusBadge kind="state" name="Active" />} />);
+  render(
+    <PageHeader
+      title="payroll"
+      facts={<p>Of app</p>}
+      status={<StatusBadge kind="state" name="Active" />}
+    />,
+  );
+  expect(screen.getByText("Of app")).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^payroll$/);
   expect(screen.getByText("Active")).toBeInTheDocument();
 });

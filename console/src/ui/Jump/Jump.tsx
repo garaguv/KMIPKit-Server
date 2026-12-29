@@ -35,13 +35,9 @@ const jumped = { jumped: true };
 export const hasJumped = (state: unknown) =>
   typeof state === "object" && state !== null && "jumped" in state;
 
-/** What is being written in, where a `/` is a letter. */
-const isWritten = (target: EventTarget | null) =>
-  target instanceof Element && target.closest("input, textarea, select") !== null;
-
 /**
- * Goes to a screen, or to a thing, by its name: with its button, with Ctrl+K, and with `/` where nobody is writing. What
- * is found are links: Tab and the arrows go through them, and Enter in the box follows the first.
+ * Goes to a screen, or to a thing, by its name: with its button or with Ctrl+K. What is found are links: Tab and the
+ * arrows go through them, and Enter in the box follows the first.
  */
 export function Jump({ hint, places, otherwise }: JumpProps) {
   const t = useTexts();
@@ -62,8 +58,7 @@ export function Jump({ hint, places, otherwise }: JumpProps) {
     const onKey = (event: globalThis.KeyboardEvent) => {
       const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
       const withK = key.toLowerCase() === "k" && (ctrlKey || metaKey) && !altKey && !shiftKey;
-      const slash = key === "/" && !ctrlKey && !metaKey && !altKey && !isWritten(event.target);
-      if (!withK && !slash) return;
+      if (!withK) return;
       // Not to the box of the browser, though a dialog is open and nothing comes of it.
       event.preventDefault();
       if (document.querySelector("dialog[open]") !== null) return;
@@ -97,7 +92,7 @@ export function Jump({ hint, places, otherwise }: JumpProps) {
       <button
         type="button"
         aria-haspopup="dialog"
-        aria-keyshortcuts="Control+K Meta+K /"
+        aria-keyshortcuts="Control+K Meta+K"
         title={t.jump.label}
         className={styles.button}
         onClick={show}

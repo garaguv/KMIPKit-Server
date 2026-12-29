@@ -83,9 +83,6 @@
 }
 
 .about {
-  align-items: center;
-  display: flex;
-  gap: var(--space-medium);
   min-inline-size: 0;
 }
 

@@ -5,6 +5,8 @@ import styles from "./Section.module.css";
 
 export interface SectionHeadProps {
   description?: string | undefined;
+  /** Under its line. */
+  facts?: ReactNode;
   actions?: ReactNode;
   /** Before the heading and its line. */
   mark?: ReactNode;
@@ -13,7 +15,7 @@ export interface SectionHeadProps {
 }
 
 /** The title of a page, of a section or of a card, with its line and its actions. Only for ui/. */
-export function SectionHead({ description, actions, mark, children }: SectionHeadProps) {
+export function SectionHead({ description, facts, actions, mark, children }: SectionHeadProps) {
   return (
     <div className={styles.head}>
       <div className={styles.named}>
@@ -21,6 +23,7 @@ export function SectionHead({ description, actions, mark, children }: SectionHea
         <div className={styles.titles}>
           {children}
           {description !== undefined && <Text muted>{description}</Text>}
+          {facts}
         </div>
       </div>
       {actions !== undefined && <div className={styles.actions}>{actions}</div>}

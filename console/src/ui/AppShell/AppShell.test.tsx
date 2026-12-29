@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   expectAccessible,
@@ -124,7 +124,28 @@ test("the menu has the navigation, who is here and the two choices, and closes w
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });
 
-test("who goes back finds the screen at the height where it was left", async () => {
+test("who goes back finds the screen at the height where it was left, once its rows are drawn again", async () => {
+  const page = document.documentElement;
+  let grow: () => void = () => undefined;
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(onGrown: () => void) {
+        grow = onGrown;
+      }
+      observe = () => undefined;
+      disconnect = disconnect;
+    },
+  );
+  let [highest, at] = [1000, 0];
+  Object.defineProperty(page, "scrollTop", {
+    configurable: true,
+    get: () => at,
+    set: (height: number) => {
+      at = Math.min(height, highest);
+    },
+  });
   function Screens() {
     const navigate = useNavigate();
     return (
@@ -146,9 +167,16 @@ test("who goes back finds the screen at the height where it was left", async () 
   expect(where()).toBe("/objects");
   document.documentElement.scrollTop = 0;
   fireEvent.scroll(window);
+  highest = 100;
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
   await waitFor(() => {
-    expect(document.documentElement.scrollTop).toBe(400);
+    expect(page.scrollTop).toBe(100);
   });
+  expect(disconnect).not.toHaveBeenCalled();
+  highest = 900;
+  grow();
+  expect(page.scrollTop).toBe(400);
+  expect(disconnect).toHaveBeenCalled();
+  Reflect.deleteProperty(page, "scrollTop");
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });

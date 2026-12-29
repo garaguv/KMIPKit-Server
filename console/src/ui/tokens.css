@@ -94,6 +94,7 @@
   --size-column: 16rem;
   --size-column-large: 32rem;
   --size-aside: 20rem;
+  --size-aside-narrow: 17.5rem;
   /* A UUID, whole. */
   --size-identifier: 18.5rem;
   --size-field: 24rem;

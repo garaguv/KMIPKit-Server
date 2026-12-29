@@ -36,8 +36,8 @@ export interface TableProps<Row> {
   groupOf?: ((row: Row) => string) | undefined;
   /** As long as its rows, and the page is what scrolls: for one thing whole, and not for a list that grows. */
   whole?: boolean | undefined;
-  /** The screen of a row. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
-  rowTo?: ((row: Row) => ConsolePath) | undefined;
+  /** The screen of a row, if it has one. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
+  rowTo?: ((row: Row) => ConsolePath | undefined) | undefined;
   /** What can be done with a row, at its end: a CopyButton, a Menu, a small Button. */
   rowActions?: ((row: Row) => ReactNode) | undefined;
 }
@@ -111,6 +111,7 @@ export function Table<Row>({
               <tr key={rowKey(row)} className={styles.row}>
                 {columns.map((column, index) => {
                   const cell = column.cell(row) ?? <Nothing />;
+                  const to = rowTo?.(row);
                   if (index > 0) {
                     return (
                       <td key={column.key} className={classes(styles.cell, look(column))}>
@@ -122,9 +123,9 @@ export function Table<Row>({
                     <th
                       key={column.key}
                       scope="row"
-                      className={classes(styles.cell, look(column), rowTo && styles.goes)}
+                      className={classes(styles.cell, look(column), to && styles.goes)}
                     >
-                      {rowTo === undefined ? cell : <Link to={rowTo(row)}>{cell}</Link>}
+                      {to === undefined ? cell : <Link to={to}>{cell}</Link>}
                     </th>
                   );
                 })}

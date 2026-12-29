@@ -131,7 +131,7 @@ test("what the server finds wrong is said in the list, and takes to its control"
   expect(tab(/All of clients/)).toHaveAttribute("aria-selected", "true");
 });
 
-test("a form that is sent shows the first that the browser finds wrong, and only that one", async () => {
+test("a form that is sent says what is wrong in every part, and each of them takes to its own", async () => {
   render(
     <Form submitLabel="Save" onSubmit={nothing}>
       <Sample />
@@ -141,6 +141,8 @@ test("a form that is sent shows the first that the browser finds wrong, and only
   await userEvent.click(tab(/All of clients/));
   await userEvent.click(tab(/All of hash/));
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByRole("button", { name: "Name of clients" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Name of limits" }));
   await waitFor(() => {
     expect(tab(/All of limits/)).toHaveAttribute("aria-selected", "true");
   });

@@ -61,6 +61,30 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
+/** What whoever uses the page does to move by themselves: the page does not move under them after that. */
+const moves = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
+
+/**
+ * Goes to a height of the page now, and again each time that the page grows until it gets there: the rows of a list are
+ * drawn after its screen. Gives what stops it.
+ */
+function scrollOnceItReaches(height: number, grows: Element | null) {
+  const page = document.documentElement;
+  const stop = () => {
+    watcher.disconnect();
+    for (const it of moves) window.removeEventListener(it, stop);
+  };
+  const watcher = new ResizeObserver(() => {
+    page.scrollTop = height;
+    // Where it stays is some part of a pixel away.
+    if (page.scrollTop >= height - 1) stop();
+  });
+  page.scrollTop = height;
+  if (grows !== null) watcher.observe(grows);
+  for (const it of moves) window.addEventListener(it, stop, { passive: true });
+  return stop;
+}
+
 /** What is around every screen: the navigation, the bar, and the link that skips them. */
 export function AppShell({
   product,
@@ -82,8 +106,7 @@ export function AppShell({
   };
 
   // A page that changes without being loaded says nothing to a screen reader: the focus does.
-  // Who goes back finds it where it was: at that height, as far as what is there already reaches.
-  // shortcut: what comes later than the screen is not waited for, wait for it if a list that is asked for again is long.
+  // Who goes back finds it where it was: at that height, once what is there reaches it.
   const { pathname, key, ...location } = useLocation();
   const state: unknown = location.state;
   const isBack = useNavigationType() === NavigationType.Pop;
@@ -91,19 +114,21 @@ export function AppShell({
   const heights = useRef(new Map<string, number>());
   useEffect(() => {
     const before = shown.current;
+    let stop: (() => void) | undefined;
     shown.current = { pathname, key };
     if (before.key !== key && (before.pathname !== pathname || hasJumped(state))) {
       const height = isBack ? heights.current.get(key) : undefined;
       (main.current?.querySelector("h1") ?? main.current)?.focus({
         preventScroll: height !== undefined,
       });
-      if (height !== undefined) document.documentElement.scrollTop = height;
+      if (height !== undefined) stop = scrollOnceItReaches(height, main.current);
     }
     const keep = () => {
       heights.current.set(key, document.documentElement.scrollTop);
     };
     window.addEventListener("scroll", keep, { passive: true });
     return () => {
+      stop?.();
       window.removeEventListener("scroll", keep);
     };
   }, [pathname, key, state, isBack]);

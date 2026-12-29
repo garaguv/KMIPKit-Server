@@ -4,10 +4,9 @@ import { useFormats } from "#i18n";
 
 import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
-import { Identifier } from "../Identifier/Identifier";
 import { InsideLinkContext } from "../insideLink";
-import { KeyMark } from "../KeyMark/KeyMark";
 import { Moment } from "../Moment/Moment";
+import { ObjectName } from "../ObjectName/ObjectName";
 import styles from "./EventList.module.css";
 
 export interface EventItem {
@@ -84,12 +83,7 @@ function Event({
           <span className={styles.title}>{title}</span>
           {ofMany && (
             <span className={styles.about}>
-              {typeof about === "string" && (
-                <>
-                  <KeyMark identifier={about} />
-                  <Identifier>{about}</Identifier>
-                </>
-              )}
+              {typeof about === "string" && <ObjectName id={about} />}
             </span>
           )}
           <span>{status}</span>

@@ -3,6 +3,7 @@ import { type ReactNode, useId } from "react";
 import { classes } from "../classes";
 import hidden from "../VisuallyHidden.module.css";
 import styles from "./Field.module.css";
+import { type Control, useRefused } from "./refused";
 import { useUnder } from "./under";
 
 /** What every control of a form takes, and passes on to its Field. */
@@ -16,7 +17,7 @@ export interface FieldOptions {
    * `path`, and stops nothing.
    */
   error?: string | undefined;
-  /** Why the form cannot be sent yet though nothing is wrong. The browser says it if it is tried. */
+  /** Why the form cannot be sent yet though nothing is wrong. It is said if it is tried. */
   unfinished?: string | undefined;
   /** The browser does not send the form without it. */
   required?: boolean | undefined;
@@ -30,8 +31,6 @@ export interface FieldOptions {
   /** Small buttons beside the label: to leave out what is written, so that the default holds. */
   actions?: ReactNode;
 }
-
-type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
 /** What Field gives to its control: it goes whole on the HTML element. */
 export interface FieldControl {
@@ -75,7 +74,8 @@ export function Field({
   children,
 }: FieldProps) {
   const id = useId();
-  const { invalid, describedBy, under } = useUnder({ hint, error, path, onlyHere });
+  const { why, onInvalidCapture } = useRefused("field");
+  const { invalid, describedBy, under } = useUnder({ hint, error: error ?? why, path, onlyHere });
   const name = (
     <label
       htmlFor={id}
@@ -90,6 +90,7 @@ export function Field({
   return (
     <div
       className={classes(styles.field, beside ? styles.beside : styles.under, wide && styles.wide)}
+      onInvalidCapture={onInvalidCapture}
     >
       {actions === undefined ? (
         name

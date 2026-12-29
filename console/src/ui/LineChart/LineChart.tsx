@@ -51,9 +51,7 @@ export function LineChart({ label, points, format, size = "medium", waiting }: L
       </figcaption>
       {first === undefined || last === undefined || !(end > start) ? (
         // As high as the line, which comes in its place.
-        <p className={classes(styles.drawing, styles.waiting)}>
-          {waiting ?? (size === "small" ? "" : t.lineChart.waiting)}
-        </p>
+        <p className={classes(styles.drawing, styles.waiting)}>{waiting ?? t.lineChart.waiting}</p>
       ) : (
         <>
           <div aria-hidden className={styles.plot}>

@@ -5,7 +5,9 @@ import { useFailureText } from "#i18n";
 import { Alert } from "../Alert/Alert";
 import { Button } from "../Button/Button";
 import { classes } from "../classes";
+import { afterWriting, type Refused, refusedIn } from "../Field/refused";
 import { Text } from "../Text/Text";
+import { useTexts } from "../texts";
 import { openAround } from "./findings";
 import styles from "./Form.module.css";
 
@@ -28,6 +30,13 @@ export interface PlainFormProps {
   children?: ReactNode;
 }
 
+/** Takes the focus to a control that is wrong, though it is in a closed part. */
+function goToControl({ control }: Refused) {
+  openAround(control);
+  control.focus({ preventScroll: true });
+  control.scrollIntoView({ block: "center" });
+}
+
 /** The form of ConfirmDialog, and what Form is made of. Only for ui/. */
 export function PlainForm({
   submitLabel,
@@ -41,6 +50,11 @@ export function PlainForm({
 }: PlainFormProps) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<{ error: unknown }>();
+  /** What it could not be sent with: one alone is said at its control, where the focus goes. */
+  const [refused, setRefused] = useState<readonly Refused[]>([]);
+  const summary = useRef<HTMLDivElement>(null);
+  const [sent, setSent] = useState(0);
+  const t = useTexts();
   const say = useFailureText();
   const failure = failed && say(failed.error);
   const why = useRef<HTMLDivElement>(null);
@@ -51,6 +65,32 @@ export function PlainForm({
     if (long) why.current?.focus();
     why.current?.scrollIntoView({ block: "nearest" });
   }, [long, failed]);
+
+  useEffect(() => {
+    // It is there only if there are several.
+    if (sent > 0) summary.current?.focus();
+  }, [sent]);
+
+  // What is mended goes away from the summary, once its control has what was written.
+  useEffect(() => {
+    if (refused.length === 0) return;
+    return afterWriting(() => {
+      const left = refused.filter(({ control }) => control.isConnected && !control.validity.valid);
+      if (left.length < refused.length) setRefused(left);
+    });
+  }, [refused]);
+
+  /** Whether it can be sent. If not, it takes whoever sent it to why. */
+  function look(form: HTMLFormElement): boolean {
+    const wrong = refusedIn(form, t.form.missing);
+    setRefused(wrong.length > 1 ? wrong : []);
+    if (wrong.length > 1) setSent(sent + 1);
+    // Each control says its own.
+    form.checkValidity();
+    const [first] = wrong;
+    if (first !== undefined && wrong.length === 1) goToControl(first);
+    return first === undefined;
+  }
 
   async function send() {
     setPending(true);
@@ -89,17 +129,35 @@ export function PlainForm({
   return (
     <form
       className={classes(styles.form, long && styles.long)}
+      // The page says what the browser finds, all of it and in its language.
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!pending && !idle) void send();
-      }}
-      // The browser says what is wrong beside its control, and cannot if that is in a closed part.
-      onInvalidCapture={(event) => {
-        // It says the first, and one part of Panes is seen at a time.
-        const first = event.currentTarget.querySelector(":is(input, select, textarea):invalid");
-        if (first !== null && first === event.target) openAround(first);
+        if (!pending && !idle && look(event.currentTarget)) void send();
       }}
     >
+      {refused.length > 0 && (
+        <div ref={summary} tabIndex={-1}>
+          <Alert tone="danger" title={t.form.errors(refused.length)}>
+            <ul className={styles.findings}>
+              {refused.map((it) => (
+                <li key={it.label}>
+                  <button
+                    type="button"
+                    className={styles.place}
+                    onClick={() => {
+                      goToControl(it);
+                    }}
+                  >
+                    {it.label}
+                  </button>{" "}
+                  <Text inline>{it.why}</Text>
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        </div>
+      )}
       {long && buttons}
       {long && said}
       {children}

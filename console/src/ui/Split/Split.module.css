@@ -17,10 +17,23 @@
   min-inline-size: 0;
 }
 
-@container (width >= 960px) {
+/* In a window of 1280 px there is room for both: 640 for what one works with, and 280 beside it. */
+@container (width >= 944px) {
   .split {
-    gap: var(--space-page);
-    grid-template-columns: minmax(0, 1fr) var(--size-aside);
+    gap: clamp(var(--space-huge), 2.5%, var(--space-page));
+    grid-template-columns:
+      minmax(0, 1fr)
+      clamp(var(--size-aside-narrow), 29%, var(--size-aside));
+  }
+
+  .main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .aside {
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .follows {

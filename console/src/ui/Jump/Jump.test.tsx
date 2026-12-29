@@ -64,7 +64,7 @@ test("the arrows go through what is found, and Escape gives the focus back", asy
   expect(where()).toBe("/objects/a%2Fb%20c");
 });
 
-test("Ctrl+K opens it from anywhere, and a slash where nobody is writing", async () => {
+test("Ctrl+K opens it from anywhere, and a letter alone never does", async () => {
   draw();
   const another = screen.getByRole("textbox", { name: "Another" });
   await userEvent.type(another, "a/b");
@@ -72,11 +72,8 @@ test("Ctrl+K opens it from anywhere, and a slash where nobody is writing", async
   expect(screen.queryByRole("dialog")).toBeNull();
   await userEvent.keyboard("{Control>}k{/Control}");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
-  // In its own box a slash is a letter.
-  await userEvent.keyboard("/");
-  expect(screen.getByRole("searchbox")).toHaveValue("/");
   await userEvent.keyboard("{Escape}");
   another.blur();
-  await userEvent.keyboard("/");
-  expect(screen.getByRole("searchbox")).toHaveValue("");
+  await userEvent.keyboard("/k");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
