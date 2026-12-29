@@ -179,15 +179,20 @@ test.each([
           await waitFor(() => {
             expect(placed(path), `${setting.id} at ${path}`).not.toBeNull();
           });
-          const place = placed(path);
-          const box = place?.localName === "summary" ? place.parentElement : place;
+          const boxOf = (place: Element | null | undefined) =>
+            place?.localName === "summary" ? place.parentElement : place;
           if (as === change) {
             const controls = "input, select, textarea, button";
-            expect(
-              box?.matches(controls) === true || box?.querySelector(controls),
-              path,
-            ).toBeTruthy();
+            // Nor is what a part has inside drawn with the part.
+            await waitFor(() => {
+              const box = boxOf(placed(path));
+              expect(
+                box?.matches(controls) === true || box?.querySelector(controls),
+                path,
+              ).toBeTruthy();
+            });
           } else {
+            const box = boxOf(placed(path));
             expect(box?.querySelector("input:not([type=search]), select, textarea")).toBeNull();
           }
         }
