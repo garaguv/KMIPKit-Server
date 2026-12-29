@@ -24,9 +24,7 @@ function open(has: Said = { json: nodes }, is: Said = { json: status }) {
 
 test("first how this node is, and then each one, this one before the others", async () => {
   const { container, asked } = open({ json: { ...nodes, items: nodes.items.toReversed() } });
-  expect(
-    await screen.findByText("This node is serving, and something is wrong"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("This node is available, with warnings")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "See what is wrong" })).toHaveAttribute("href", "/");
   const here = await screen.findByRole("row", { name: /5f3a91c2/ });
   expect(within(here).getByText("This one")).toBeInTheDocument();
@@ -49,8 +47,8 @@ test("first how this node is, and then each one, this one before the others", as
 });
 
 test.each([
-  [{ ...status, can_serve: false }, "This node is not serving", "Este nodo no da servicio"],
-  [{ ...status, degraded: [] }, "This node is serving", "Este nodo da servicio"],
+  [{ ...status, can_serve: false }, "This node is unavailable", "Este nodo no está disponible"],
+  [{ ...status, degraded: [] }, "This node is available", "Este nodo está disponible"],
 ])("one node alone, in both languages", async (json, english, spanish) => {
   const [first] = nodes.items;
   if (first === undefined) throw new Error("The example has a node.");

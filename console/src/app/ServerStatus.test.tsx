@@ -15,23 +15,26 @@ const status = example("getStatus");
 const [degraded] = status.degraded;
 
 test.each([
-  ["it serves", { ...status, degraded: [] }, "Serving", "En servicio"],
+  ["it serves", { ...status, degraded: [] }, "Available", "Disponible"],
   [
     "it serves, and something is wrong",
     status,
-    "Serving, with problems",
-    "En servicio, con problemas",
+    "Available, with warnings",
+    "Disponible, con avisos",
   ],
   [
     "it cannot serve",
     { ...status, can_serve: false, cannot_serve: [degraded] },
-    "Not serving",
-    "Fuera de servicio",
+    "Unavailable",
+    "No disponible",
   ],
 ])("%s", async (_, json, english, spanish) => {
   serve({ "GET /api/v1/status": { json } });
   render(<ServerStatus />);
-  expect(await screen.findByText(english)).toBeInTheDocument();
+  // It goes to where it is said whole, and says before what it means.
+  const link = await screen.findByRole("link", { name: english });
+  expect(link).toHaveAttribute("href", "/");
+  expect(link).toHaveAccessibleDescription(/^It /);
   act(() => {
     language.choose("es");
   });
@@ -43,11 +46,11 @@ test("when it answers no more, what it said before is not shown", async () => {
   let said: Said = { json: status };
   serve({ "GET /api/v1/status": () => said });
   render(<ServerStatus />);
-  expect(await screen.findByText("Serving, with problems")).toBeInTheDocument();
+  expect(await screen.findByText("Available, with warnings")).toBeInTheDocument();
   said = { status: 500, code: "internal" };
   await act(() => vi.advanceTimersByTimeAsync(15_000));
-  expect(screen.getByText("No answer")).toBeInTheDocument();
-  expect(screen.queryByText("Serving, with problems")).toBeNull();
+  expect(screen.getByText("Unreachable")).toBeInTheDocument();
+  expect(screen.queryByText("Available, with warnings")).toBeNull();
 });
 
 test("the first question that nobody answers is enough, whatever it is", async () => {
@@ -65,8 +68,8 @@ test("the first question that nobody answers is enough, whatever it is", async (
       <Page />
     </>,
   );
-  expect(await screen.findByText("Serving, with problems")).toBeInTheDocument();
+  expect(await screen.findByText("Available, with warnings")).toBeInTheDocument();
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  expect(await screen.findByText("No answer")).toBeInTheDocument();
+  expect(await screen.findByText("Unreachable")).toBeInTheDocument();
 });

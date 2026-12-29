@@ -2,19 +2,34 @@ import { useState } from "react";
 
 import { useSession, useSignOut } from "#api";
 import { useFailureText } from "#i18n";
-import { Button, ConfirmDialog, hasUnsaved, Inline, Text, useToast } from "#ui";
+import {
+  Button,
+  ConfirmDialog,
+  Divider,
+  hasUnsaved,
+  Inline,
+  KeyValueList,
+  LanguageSwitch,
+  Profile,
+  Stack,
+  Text,
+  ThemeSwitch,
+  useToast,
+} from "#ui";
 
+import { About } from "./About";
 import { useTexts } from "./texts";
 
-/** Who is here, and how to leave. */
+/** Who is here, what they may do, their language and their theme, and how to leave. Under it, what this server is. */
 export function Account() {
   const t = useTexts();
   const say = useFailureText();
-  const { user, client } = useSession();
+  const { user, client, product, may, ends_in: left } = useSession();
   const signOut = useSignOut();
   const toast = useToast();
   const [leaving, setLeaving] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [about, setAbout] = useState(false);
 
   async function leave() {
     setLeaving(true);
@@ -28,21 +43,54 @@ export function Account() {
   }
 
   return (
-    <Inline>
-      <Text inline muted>
-        {t.account.who(user.name, client.name)}
-      </Text>
-      <Button
-        label={t.account.signOut}
-        icon="sign-out"
-        tone="quiet"
-        size="small"
-        busy={leaving}
-        onPress={() => {
-          if (hasUnsaved()) setAsking(true);
-          else void leave();
-        }}
-      />
+    <>
+      <Profile name={user.name} of={client.name}>
+        {(close) => (
+          <Stack>
+            <KeyValueList
+              aside
+              items={[
+                { label: t.account.user, value: user.name },
+                { label: t.account.client, value: client.name },
+                { label: t.account.may, value: t.account.mayDo(may) },
+                {
+                  label: t.account.ends,
+                  value: t.account.endsIn(left.idle_seconds, left.longest_seconds),
+                },
+              ]}
+            />
+            <Divider />
+            <LanguageSwitch />
+            <ThemeSwitch />
+            <Divider />
+            <Button
+              label={t.account.signOut}
+              icon="sign-out"
+              busy={leaving}
+              onPress={() => {
+                if (hasUnsaved()) {
+                  close();
+                  setAsking(true);
+                } else void leave();
+              }}
+            />
+            <Inline gap="tiny">
+              <Text inline size="small" muted>
+                {t.version(product.version)}
+              </Text>
+              <Button
+                label={t.about.open}
+                tone="quiet"
+                size="small"
+                onPress={() => {
+                  close();
+                  setAbout(true);
+                }}
+              />
+            </Inline>
+          </Stack>
+        )}
+      </Profile>
       <ConfirmDialog
         open={asking}
         onClose={() => {
@@ -54,6 +102,12 @@ export function Account() {
       >
         <Text>{t.account.leave.lost}</Text>
       </ConfirmDialog>
-    </Inline>
+      <About
+        open={about}
+        onClose={() => {
+          setAbout(false);
+        }}
+      />
+    </>
   );
 }

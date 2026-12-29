@@ -25,7 +25,7 @@ const at = (search: string) => `http://127.0.0.1:5173/objects?${search}`;
 
 test("every call of the contract is answered with what fits it, and so is the least it can say", () => {
   const misfits = fitter(contract);
-  expect(calls).toHaveLength(36);
+  expect(calls).toHaveLength(38);
   for (const { id, method, path, status, schema } of calls) {
     if (ofTheSession.has(id)) continue;
     for (const state of ["", "mock=none"]) {

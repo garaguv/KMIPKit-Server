@@ -2,46 +2,64 @@
   display: grid;
   /* That of the window, or that of its frame in the gallery. */
   min-block-size: 100cqb;
+  padding: var(--space-huge) var(--space-large);
+  place-items: center;
 }
 
-.place {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  min-inline-size: 0;
-  padding: var(--space-vast) var(--space-large);
-}
-
-.box {
-  display: flex;
-  flex-direction: column;
+.pair {
+  display: grid;
   gap: var(--space-huge);
   inline-size: 100%;
   max-inline-size: var(--size-field);
 }
 
-.product {
-  color: var(--color-text-soft);
-  font-size: var(--text-large);
-  font-weight: var(--weight-medium);
-  overflow-wrap: anywhere;
+.card {
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-large);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-huge);
+  min-inline-size: 0;
+  padding: var(--space-vast);
 }
 
-.rack {
-  display: none;
+/* Beside the title, in the middle of its line. */
+.choices {
+  align-self: center;
+  display: flex;
+  gap: var(--space-tiny);
 }
 
-/* Where there is no room beside the form, there is no cabinet. */
+@media (width < 600px) {
+  .card {
+    padding: var(--space-huge);
+  }
+}
+
+/* With room for the two, the plate is as wide as the card and as high, whatever the card comes to say. */
 @media (width >= 960px) {
-  .withRack {
+  .withPlate {
+    gap: var(--space-large);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    max-inline-size: calc(2 * var(--size-card) + var(--space-large));
   }
 
-  .rack {
-    block-size: 100cqb;
-    display: grid;
-    grid-template-rows: minmax(0, 1fr);
-    inset-block-start: 0;
-    position: sticky;
+  .withPlate > * {
+    min-block-size: var(--size-field);
+  }
+
+  .withPlate > .card {
+    justify-content: center;
+  }
+
+  .withPlate > .product {
+    align-items: center;
+    background: var(--color-plate);
+    border-radius: var(--radius-large);
+    color: var(--color-on-plate);
+    display: flex;
+    justify-content: center;
+    padding: var(--space-vast);
   }
 }

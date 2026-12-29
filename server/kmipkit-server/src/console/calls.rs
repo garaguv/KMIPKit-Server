@@ -52,6 +52,8 @@ mod configuration;
 mod kmip;
 #[path = "calls/objects.rs"]
 mod objects;
+#[path = "calls/overview.rs"]
+pub mod overview;
 #[path = "calls/server.rs"]
 pub mod server;
 #[cfg(test)]
@@ -87,6 +89,8 @@ pub struct Server {
     /// What somebody asked for and has not ended, by its name in `under_way` of the
     /// contract.
     pub under_way: Arc<Mutex<Vec<&'static str>>>,
+    /// What the overview keeps between one look and the next.
+    pub overview: Arc<overview::Overview>,
     /// The last check of the audit chain that was asked for.
     pub verification: Arc<Verification>,
 }
@@ -103,23 +107,26 @@ pub static TABLE: &[Call<Server>] = &[
     call("getServer", "GET", "/server", &[], LOOK, Line::None, true, server::get_server),
     call("getPlugin", "GET", "/plugin", &[], LOOK, Line::None, true, server::get_plugin),
     call("getMetrics", "GET", "/metrics", &[], LOOK, Line::None, false, server::get_metrics),
-    call("listNodes", "GET", "/nodes", &[], LOOK, Line::First, true, server::list_nodes),
+    call("listNodes", "GET", "/nodes", &[], LOOK, Line::IfRefused, true, server::list_nodes),
+    // overview
+    call("getSummary", "GET", "/summary", &[], LOOK, Line::None, false, overview::get_summary),
+    call("getInfrastructure", "GET", "/infrastructure", &[], LOOK, Line::None, false, overview::get_infrastructure),
     // configuration
     call("getConfiguration", "GET", "/configuration", &[], LOOK, Line::First, true, configuration::get_configuration),
     call("describeConfiguration", "GET", "/configuration/description", &[], LOOK, Line::None, true, configuration::describe_configuration),
     call("validateConfiguration", "POST", "/configuration/validate", &[], LOOK, Line::First, true, configuration::validate_configuration),
     // clients
-    call("listClients", "GET", "/clients", &[], LOOK, Line::First, true, clients::list_clients),
+    call("listClients", "GET", "/clients", &[], LOOK, Line::IfRefused, true, clients::list_clients),
     call("getClient", "GET", "/clients/{name}", &[], LOOK, Line::First, true, clients::get_client),
-    call("listKmipUsers", "GET", "/clients/{name}/kmip-users", &["cursor", "limit"], LOOK, Line::First, true, clients::list_kmip_users),
-    call("listTickets", "GET", "/clients/{name}/tickets", &["cursor", "limit"], LOOK, Line::First, true, clients::list_tickets),
-    call("listDeniedCertificates", "GET", "/denied-certificates", &[], LOOK, Line::First, true, clients::list_denied_certificates),
+    call("listKmipUsers", "GET", "/clients/{name}/kmip-users", &["cursor", "limit"], LOOK, Line::IfRefused, true, clients::list_kmip_users),
+    call("listTickets", "GET", "/clients/{name}/tickets", &["cursor", "limit"], LOOK, Line::IfRefused, true, clients::list_tickets),
+    call("listDeniedCertificates", "GET", "/denied-certificates", &[], LOOK, Line::IfRefused, true, clients::list_denied_certificates),
     // objects
-    call("listObjects", "GET", "/objects", &["tenant", "owner", "object_type", "state", "name", "algorithm", "length", "usage", "key_gone", "cursor", "limit"], LOOK, Line::First, true, objects::list_objects),
+    call("listObjects", "GET", "/objects", &["tenant", "owner", "object_type", "state", "name", "algorithm", "length", "usage", "key_gone", "filter", "refresh", "cursor", "limit"], LOOK, Line::IfRefused, true, objects::list_objects),
     call("getObject", "GET", "/objects/{id}", &["tenant"], LOOK, Line::WhenFound, true, objects::get_object),
-    call("listJournal", "GET", "/journal", &["tenant", "cursor", "limit"], LOOK, Line::First, true, objects::list_journal),
+    call("listJournal", "GET", "/journal", &["tenant", "cursor", "limit"], LOOK, Line::IfRefused, true, objects::list_journal),
     // audit
-    call("listAuditLines", "GET", "/audit", audit::FILTERS, LOOK, Line::First, true, audit::list_audit_lines),
+    call("listAuditLines", "GET", "/audit", audit::FILTERS, LOOK, Line::IfRefused, true, audit::list_audit_lines),
     call("getAuditChain", "GET", "/audit/chain", &[], LOOK, Line::First, true, audit::get_audit_chain),
     call("getAuditVerification", "GET", "/audit/verification", &[], LOOK, Line::First, true, audit::get_audit_verification),
     call("verifyAudit", "POST", "/audit/verification", &[], LOOK, Line::First, true, audit::verify_audit).answered(202),

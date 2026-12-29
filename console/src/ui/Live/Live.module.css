@@ -1,0 +1,13 @@
+.live {
+  align-items: center;
+  color: var(--color-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-tiny);
+}
+
+.age {
+  margin-inline-end: var(--space-tiny);
+}

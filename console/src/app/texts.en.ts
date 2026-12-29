@@ -13,13 +13,26 @@ export const en = {
       lost: "What was changed in this screen has not been saved, and is lost.",
       title: "Sign out without saving?",
     },
+    client: "Client",
+    ends: "The session ends",
+    endsIn: (idle: number, longest: number) =>
+      idle < longest
+        ? `In ${duration(idle)} if you do nothing here, and in ${duration(longest)} in any case`
+        : `In ${duration(longest)}`,
+    may: "May",
+    mayDo: (what: readonly string[]) =>
+      [
+        what.includes("change") ? "Look and change things" : "Look, and change nothing",
+        ...(what.includes("kmip") ? ["use KMIP"] : []),
+      ].join("; "),
     signOut: "Sign out",
     signOutFailed: (why: string) => `Could not sign out: ${why}`,
-    who: (user: string, client: string) => `${user}, of ${client}`,
+    user: "User",
   },
   /** The gallery, in the development build. It is in English. */
   components: "Components",
   broken: { page: "Could not draw the page: load it again", title: "The console broke" },
+  environment: { notForProduction: "Not for production", notices: "Notices of the server" },
   gate: {
     asking: "Asking the server who is here",
     failed: "Could not ask the server who is here",
@@ -36,10 +49,10 @@ export const en = {
     byId: (id: string) => `The object with the identifier ${id}`,
     byIdIn: (id: string, tenant: string) =>
       `The object with the identifier ${id} in the tenant ${tenant}`,
-    byName: (name: string) => `The objects with the name ${name}`,
+    byName: (name: string) => `The objects whose name has ${name}`,
     hintOfTenants:
-      "A screen or something to do by its name, or an object by its identifier or by one of its names, whole. An identifier is looked for in the tenant default, and there is a line for each other tenant.",
-    hint: "A screen or something to do by its name, or an object by its identifier or by one of its names, whole.",
+      "A screen or something to do by its name, or an object by its identifier or by a part of one of its names. An identifier is looked for in the tenant default, and there is a line for each other tenant.",
+    hint: "A screen or something to do by its name, or an object by its identifier or by a part of one of its names.",
   },
   mayNot: {
     title: "You may not use the console",
@@ -72,10 +85,19 @@ export const en = {
     overview: "Overview",
   },
   server: {
-    noAnswer: "No answer",
-    notServing: "Not serving",
-    serving: "Serving",
-    withProblems: "Serving, with problems",
+    available: { label: "Available", means: "It serves, and nothing is wrong as far as it knows." },
+    unavailable: {
+      label: "Unavailable",
+      means: "It answers, and cannot serve its clients now: the overview says why.",
+    },
+    unreachable: {
+      label: "Unreachable",
+      means: "It does not say how it is: it may be stopped, or the network may not reach it.",
+    },
+    withWarnings: {
+      label: "Available, with warnings",
+      means: "It serves, and something is wrong: the overview says what.",
+    },
   },
   sessionEnds: {
     idle: (seconds: number) => `Your session ends in ${duration(seconds)} if you do nothing here.`,

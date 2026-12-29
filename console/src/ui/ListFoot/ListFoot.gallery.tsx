@@ -25,7 +25,7 @@ function Sample() {
 export const gallery: GalleryEntry = {
   component: "ListFoot",
   about:
-    "Under every list of the server that has a `next`: a Table or an EventList. Nothing asks for the next page by itself, because each question is written in the audit trail.",
+    "Under every list of the server that has a `next`: a Table or an EventList. Nothing asks for the next page by itself.",
   samples: [
     { title: "Press it until there are no more", show: () => <Sample /> },
     {

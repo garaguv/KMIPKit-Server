@@ -124,15 +124,17 @@ what is told to who listens,
 [`0013_backend.sql`](../server/kmipkit-server-postgres/migrations/0013_backend.sql)
 the backend the keys are in,
 [`0014_journal_key.sql`](../server/kmipkit-server-postgres/migrations/0014_journal_key.sql)
-the key that a row of the journal is to destroy, and
+the key that a row of the journal is to destroy,
 [`0015_tenants.sql`](../server/kmipkit-server-postgres/migrations/0015_tenants.sql)
-the tenants, with what makes the identifiers and the texts of each its own.
+the tenants, with what makes the identifiers and the texts of each its own, and
+[`0016_names_to_look_in.sql`](../server/kmipkit-server-postgres/migrations/0016_names_to_look_in.sql)
+the names of an object in its own row, for who looks for a part of one.
 
 | Table | What it holds |
 |---|---|
 | `meta` | One row: the name of the plugin the catalogue was made with, the backend its keys are in, if the plugin says it ([`configuration.md`](configuration.md#the-backend-of-a-catalogue)), and the place it was last accepted in, to know a copy that was restored ([`backup.md`](backup.md)) |
 | `tenants` | One row per [tenant](tenants.md), with `default`: its name, when it was added and, if it is being removed or was, since when. No row is ever taken out |
-| `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
+| `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, its usage mask, and its names in small letters |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
 | `counters` | One row per object and counter that is not zero: how many times a key was used ([`objects.md`](objects.md#the-counters)). It goes with the object |
@@ -235,6 +237,10 @@ A reference is still not shown: no error and no log holds one.
 - **How many.** A limit, always, and how many of the first to leave out.
   The order is that of creation, the most recent first, and no two
   objects share a place in it: pages do not overlap.
+
+**The list of the web console asks for more** ([decision 0106](decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md)): `filters`, each of
+which finds what it says or, denied, all the rest. A part of a name is looked for in `names_lower`, which has the names of the object one after
+another, in small letters: the first 65,536 characters of them. No *Locate* asks for one.
 
 `count_objects` counts what the same search finds, whatever its page, and
 stops at the number it is given.

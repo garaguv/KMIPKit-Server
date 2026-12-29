@@ -492,10 +492,7 @@ impl<S: Send + Sync> Console<S> {
             ("DELETE", SESSION) => return sign_out(visit, request),
             _ => {}
         }
-        // What the page asks for by itself, now and then, is not somebody who uses
-        // it; nor is what is no call.
-        let called = self.frame.called(request, path);
-        let prolongs = called.is_some_and(|call| call.prolongs);
+        let prolongs = self.frame.prolongs(request, path);
         let token = match token(request) {
             Ok(token) => token,
             Err(refused) => return refused,

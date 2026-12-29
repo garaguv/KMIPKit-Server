@@ -4,11 +4,12 @@ import { Outlet, useLocation } from "react-router";
 import { useSession, useTenants, VisitContext } from "#api";
 import { useKmipPlaces } from "#features/kmip";
 import { isUuid, mended } from "#lib/identifier";
+import { quoted } from "#lib/filters";
 import { defaultTenant, objectPath } from "#lib/tenant";
 import { AppShell, Jump, type JumpPlace, type NavItem } from "#ui";
 
 import { Account } from "./Account";
-import { Foot } from "./Foot";
+import { Environment } from "./Environment";
 import { screens } from "./screens";
 import { ServerStatus } from "./ServerStatus";
 import { useTexts } from "./texts";
@@ -39,7 +40,7 @@ function objectsOf(
   const byName: JumpPlace = {
     label: t.jump.byName(text),
     icon: "search",
-    to: `/objects?name=${encodeURIComponent(text)}`,
+    to: `/objects?query=${encodeURIComponent(quoted(text))}`,
   };
   return isUuid(text) || /^[0-9a-f-]*\d[0-9a-f-]*$/i.test(text)
     ? [byId, ...inOthers, byName]
@@ -49,7 +50,7 @@ function objectsOf(
 /** What is around every screen, with what the session says. */
 export function Shell() {
   const t = useTexts();
-  const { product, notices } = useSession();
+  const { product } = useSession();
   const tenants = useTenants().all;
   const { key } = useLocation();
   const [looks, setLooks] = useState(false);
@@ -67,8 +68,12 @@ export function Shell() {
     <AppShell
       product={product.name}
       items={items}
-      notices={notices}
-      status={<ServerStatus />}
+      status={
+        <>
+          <ServerStatus />
+          <Environment />
+        </>
+      }
       jump={
         <Jump
           hint={tenants.length > 0 ? t.jump.hintOfTenants : t.jump.hint}
@@ -80,7 +85,6 @@ export function Shell() {
         />
       }
       account={<Account />}
-      foot={<Foot />}
       builtOn={product.built_on}
     >
       <VisitContext value={key}>

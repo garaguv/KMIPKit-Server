@@ -2,12 +2,11 @@ import { formats } from "#i18n";
 
 import type { en } from "./texts.en";
 
-const { count, exact, number } = formats.es;
+const { count, duration, exact, number } = formats.es;
 
 export const es: typeof en = {
   appShell: {
     menu: "Menú",
-    notices: "Avisos del servidor",
     screens: "Pantallas",
     skip: "Saltar al contenido",
   },
@@ -25,6 +24,10 @@ export const es: typeof en = {
       text: "No es un texto.",
     },
     written: (form) => `Los bytes: ${form}`,
+  },
+  cellFilter: {
+    only: (what) => `Solo ${what}`,
+    without: (what) => `Sin ${what}`,
   },
   checkboxGroup: {
     chosen: (chosen, all) => `${number(chosen)} de ${number(all)} elegidos`,
@@ -60,6 +63,83 @@ export const es: typeof en = {
       count(things, { one: "cosa por corregir dentro", other: "cosas por corregir dentro" }),
   },
   errorState: { code: "Código:", tryAgain: "Volver a intentar" },
+  filterBar: {
+    add: "Añadir un filtro",
+    applied: (by) => (by.length === 0 ? "" : `Filtrado por ${by.join("; ")}.`),
+    apply: "Aplicar",
+    cannotBe: (most, longest) =>
+      `Puede haber ${number(most)} como mucho, de ${number(longest)} caracteres o menos cada uno, y un número solo tiene cifras.`,
+    choose: "Elegir uno",
+    clear: "Quitar todo",
+    edit: "Cambiar el filtro",
+    empty: "Vaciar la búsqueda",
+    exclude: "Excluirlo",
+    field: "Qué se mira",
+    how: "Se cumple todo a la vez, sin paréntesis ni «or». Varios valores, con una coma: state: Active, Deactivated. También: not owner: app, length >= 256.",
+    include: "Incluirlo",
+    isOff: (filter) => `${filter} (sin efecto)`,
+    label: "Filtros",
+    missing: "Hay que elegir algo.",
+    next: "Lo que puede ir después",
+    oneInEach: "Uno en cada línea. Vale cualquiera de ellos.",
+    placeholder: (what) =>
+      `Buscar una parte de ${what}, o bien: state: Active and type: SymmetricKey`,
+    query: "Buscar",
+    quoted: '"…"',
+    remove: "Quitarlo",
+    says: {
+      after: (field, [value]) => `${field}: desde ${value ?? ""}`,
+      at_least: (field, [value]) => `${field}: ${value ?? ""} o más`,
+      before: (field, [value]) => `${field}: antes de ${value ?? ""}`,
+      contains: (field, values) => `${field} tiene ${values.join(" o ")}`,
+      does_not_contain: (field, values) => `${field} no tiene ${values.join(" o ")}`,
+      does_not_exist: (field) => `${field}: no hay`,
+      exists: (field) => `${field}: hay`,
+      is: (field, values) => `${field}: ${values.join(" o ")}`,
+      is_not: (field, values) => `${field}: no ${values.join(" o ")}`,
+      less: (field, [value]) => `${field}: menos de ${value ?? ""}`,
+    },
+    signs: {
+      ":": "Es esto, o lo tiene en cualquier parte",
+      "<=": "Esto o menos",
+      "=": "Es esto, entero",
+      ">=": "Esto o más",
+    },
+    turnOff: "Dejarlo sin efecto",
+    turnOn: "Que vuelva a contar",
+    unread: {
+      field: (what, quoted) =>
+        `No hay ningún campo ${what}. Si es una parte de un nombre, se escribe ${quoted}.`,
+      no_value: (what) => `Después de ${what} falta un valor.`,
+      or: () =>
+        "No hay «or» entre dos campos. Varios valores de uno van con una coma: state: Active, Deactivated.",
+      parenthesis: (_, quoted) =>
+        `No hay paréntesis. Si es una parte de un nombre, se escribe ${quoted}.`,
+      quote: (what) => `Las comillas de ${what} no se cierran.`,
+      sign: (what, quoted) =>
+        `${what} no tiene sentido ahí. Si es una parte de un nombre, se escribe ${quoted}.`,
+      too_long: () => "Es demasiado largo: 256 caracteres como mucho.",
+      too_many: () => "Son demasiadas cosas: 16 filtros como mucho, con 32 valores.",
+      value: (what) => `${what} no es un valor de ese campo.`,
+    },
+    value: "Valor",
+    values: "Valores",
+    way: "Cómo se compara",
+    ways: {
+      after: "es desde entonces",
+      at_least: "es esto o más",
+      before: "es antes de",
+      contains: "contiene",
+      does_not_contain: "no contiene",
+      does_not_exist: "no existe",
+      exists: "existe",
+      is: "es",
+      is_none_of: "no es ninguno de",
+      is_not: "no es",
+      is_one_of: "es uno de",
+      less: "es menos de",
+    },
+  },
   filters: {
     applied: (by) => `Filtrado por ${by.join(", ")}.`,
     clear: "Quitar los filtros",
@@ -118,12 +198,15 @@ export const es: typeof en = {
     yes: "Sí",
   },
   language: "Idioma",
+  languageNow: (name) => `Idioma: ${name}`,
   lineChart: {
     value: "Valor",
     values: "Los valores",
     waiting: "La línea empieza con el segundo valor.",
     when: "Cuándo",
   },
+  /** How full something is, where the colour says it. */
+  meter: { danger: "Casi lleno", warning: "Se está llenando" },
   listFoot: {
     all: (shown) => `${number(shown)} en total.`,
     failed: "No han llegado los siguientes",
@@ -132,6 +215,16 @@ export const es: typeof en = {
       found === undefined
         ? `Se muestran ${number(shown)}.`
         : `Se muestran ${number(shown)} de ${number(found.count)}${found.or_more ? " o más" : ""}.`,
+  },
+  live: {
+    goOn: "Volver a actualizarla sola",
+    pause: "Dejar de actualizarla sola",
+    states: {
+      failing: "El servidor no contesta: se le pregunta menos a menudo.",
+      long: "Con más de 200 en la página no se actualiza sola.",
+      paused: "Parada.",
+    },
+    updated: (seconds) => `Actualizada hace ${duration(seconds)}`,
   },
   messages: "Mensajes",
   nothing: "No hay",
@@ -193,6 +286,7 @@ export const es: typeof en = {
     text: "Su texto, en PEM",
     what: "Qué es",
   },
+  profile: "Perfil",
   refresh: "Actualizar",
   searchInput: { clear: (label) => `Vaciar: ${label}` },
   secret: { notSet: "Sin definir", set: "Definido, y no se muestra" },
@@ -229,5 +323,11 @@ export const es: typeof en = {
     tooLong: (most, bytes) => `Tiene ${exact(bytes, "size")}, y caben ${exact(most, "size")}.`,
     wholePath: "La ruta tiene que empezar en la raíz: /",
   },
-  themes: { dark: "Oscuro", light: "Claro", system: "Sistema", theme: "Tema" },
+  themes: {
+    change: { dark: "Cambiar al tema claro", light: "Cambiar al tema oscuro" },
+    dark: "Oscuro",
+    light: "Claro",
+    system: "Sistema",
+    theme: "Tema",
+  },
 };

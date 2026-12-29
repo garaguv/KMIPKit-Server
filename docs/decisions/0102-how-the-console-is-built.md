@@ -48,8 +48,9 @@ at once, with the keyboard too.
    to write.
 7. **The page asks when the user does.** Almost every call leaves a line in the audit trail and
    prolongs the session, so nothing is tried again by itself, nor asked again on a timer or
-   because the window has the focus: there is a button. The session, the status and the metrics
-   do neither, and are the only ones on a timer. The list is closed: the hook of the others has
+   because the window has the focus: there is a button. The session, the status, the metrics and the two of the
+   overview ([decision 0105](0105-the-overview-of-the-server.md)) do neither, and are the only ones on a timer, with the list of the objects since
+   [decision 0106](0106-a-list-that-is-filtered-and-looks-by-itself.md). The list is closed: the hook of the others has
    no such option, and only one file may use TanStack Query for it.
 8. **The password goes from the form to the request.** It does not go through the mutations of
    TanStack Query, which keep what they are given. When any call says that nobody is signed in,

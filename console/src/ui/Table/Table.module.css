@@ -67,12 +67,12 @@
   overflow-wrap: break-word;
 }
 
-/* What somebody from outside wrote has no words that one may count on. */
+/* What somebody from outside wrote has no words that one may count on: a short one is not broken, and a long one is at this width. */
 .table .cell bdi {
   display: inline-block;
   inline-size: fit-content;
   max-inline-size: var(--size-column);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .cell:has(code) {
@@ -85,6 +85,17 @@
 
 .row:hover {
   background: var(--color-page);
+}
+
+/* It was brought by itself, and is another or new: it is seen for a moment. */
+.marked {
+  animation: marked var(--time-mark) var(--ease);
+}
+
+@keyframes marked {
+  from {
+    background: var(--color-accent-soft);
+  }
 }
 
 .row:first-child > .cell {

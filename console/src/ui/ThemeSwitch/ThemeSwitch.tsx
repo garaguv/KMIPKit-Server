@@ -1,22 +1,40 @@
 import { useSyncExternalStore } from "react";
 
-import { Select } from "../Select/Select";
+import { Icon } from "../Icon/Icon";
+import { IconButton } from "../IconButton/IconButton";
+import { SegmentedControl } from "../SegmentedControl/SegmentedControl";
 import { useTexts } from "../texts";
-import { theme } from "./theme";
+import { theme, turnTheme, useSeenTheme } from "./theme";
+
+export interface ThemeSwitchProps {
+  /** A button alone, with a sun or a moon, that goes from light to dark and back. */
+  compact?: boolean | undefined;
+}
 
 /** Light, dark, or what the system says. */
-export function ThemeSwitch() {
+export function ThemeSwitch({ compact = false }: ThemeSwitchProps) {
   const t = useTexts();
+  const chosen = useSyncExternalStore(theme.subscribe, theme.now);
+  const seen = useSeenTheme();
+  if (compact) {
+    return (
+      <IconButton
+        icon={seen === "dark" ? "moon" : "sun"}
+        label={t.themes.change[seen]}
+        size="small"
+        onPress={turnTheme}
+      />
+    );
+  }
   return (
-    <Select
+    <SegmentedControl
       label={t.themes.theme}
-      labelHidden
       options={[
-        { value: "system", label: t.themes.system },
-        { value: "light", label: t.themes.light },
-        { value: "dark", label: t.themes.dark },
+        { value: "light", label: t.themes.light, mark: <Icon name="sun" /> },
+        { value: "dark", label: t.themes.dark, mark: <Icon name="moon" /> },
+        { value: "system", label: t.themes.system, mark: <Icon name="screen" /> },
       ]}
-      value={useSyncExternalStore(theme.subscribe, theme.now)}
+      value={chosen}
       onChange={theme.choose}
     />
   );

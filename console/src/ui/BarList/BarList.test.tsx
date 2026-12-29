@@ -56,3 +56,8 @@ test("bars that stand have the same words, and their height is that of the numbe
     ["75%", "25%"],
   ]);
 });
+
+test("one that has where its things are is a link to them", () => {
+  render(<BarList label="Objects" items={[{ label: "Active", value: 3, to: "/objects?a=b" }]} />);
+  expect(screen.getByRole("link", { name: "Active" })).toHaveAttribute("href", "/objects?a=b");
+});

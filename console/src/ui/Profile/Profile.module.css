@@ -1,0 +1,102 @@
+.profile {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-medium);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-medium);
+  inline-size: 100%;
+  min-block-size: var(--size-control);
+  padding: var(--space-tiny) var(--space-small);
+  text-align: start;
+  transition: background-color var(--time-fast) var(--ease);
+}
+
+.profile:hover,
+.profile:has(+ .panel:popover-open) {
+  background: var(--color-sunken);
+}
+
+.face {
+  align-items: center;
+  block-size: var(--size-avatar);
+  border-radius: var(--radius-round);
+  color: var(--color-on-face);
+  display: flex;
+  flex: none;
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+  inline-size: var(--size-avatar);
+  justify-content: center;
+}
+
+.one {
+  background: var(--color-face-one);
+}
+
+.two {
+  background: var(--color-face-two);
+}
+
+.three {
+  background: var(--color-face-three);
+}
+
+.four {
+  background: var(--color-face-four);
+}
+
+.five {
+  background: var(--color-face-five);
+}
+
+.who {
+  display: grid;
+  line-height: var(--leading-tight);
+  min-inline-size: 0;
+}
+
+.name,
+.of {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: var(--weight-medium);
+}
+
+.of {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+/* The code puts it over its button: the place that the browser gives it is the middle of the window. */
+.panel {
+  animation: rise var(--time-open) var(--ease);
+  background: var(--color-raised);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-text);
+  inline-size: min(var(--size-aside), 100%);
+  inset: auto;
+  margin: 0;
+  max-block-size: 100%;
+  overflow-y: auto;
+  padding: var(--space-large);
+}
+
+/* It takes the focus because it came, and not to be pressed. */
+.panel:focus-visible {
+  outline-color: transparent;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-tiny));
+  }
+}

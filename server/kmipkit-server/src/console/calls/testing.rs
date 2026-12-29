@@ -44,6 +44,7 @@ impl Lab {
         let core = Arc::new(Core::new(of_the_core, Gate::new(backend), settings));
         let files = Files::new(&catalogue.config().schema);
         let file = files.read(&files.whole(0)).unwrap();
+        let overview = overview::Overview::new(&file);
         let configuration = Configuration::new(files.plugins, None, file.said).unwrap();
         let info = plugin.info();
         let named = [info.name.clone(), info.version.clone()];
@@ -56,6 +57,7 @@ impl Lab {
             plugin: (info, None),
             what: OnceLock::new(),
             under_way: Arc::default(),
+            overview: Arc::new(overview),
             verification: Arc::default(),
             core: Arc::clone(&core),
             node,

@@ -67,14 +67,19 @@ test("what the object is, with each attribute as it is read, and nothing to do f
   const asked = serve({ [one]: { json: example("getObject") } });
   const { container } = open(undefined, ["look"]);
   expect(await screen.findByRole("heading", { level: 1, name: "invoices 2026" })).toBeVisible();
-  expect(screen.getByText("PrivateKey, RSA 3072")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Private key" })).toHaveAccessibleDescription(
+    "PrivateKey",
+  );
+  expect(screen.getByText("· RSA-3072")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Active" })[0]).toHaveAccessibleDescription(
+    /^It is in use/,
+  );
   const life = screen.getByRole("list", { name: "The life of invoices 2026" });
   const [made, active, deactivated] = within(life).getAllByRole("listitem");
   expect(made).toHaveTextContent(/^Made.*Dec 20, 2026/);
   expect(active).toHaveAttribute("aria-current", "step");
   expect(active).toHaveTextContent(/^Active.*Dec 20, 2026/);
   expect(deactivated).toHaveTextContent(/^Deactivated$/);
-  expect(screen.getByRole("region", { name: "What it may be used for" })).toHaveTextContent("Sign");
   // Whose it is and its identifier are in its head, before anything else.
   const owner = screen.getByRole("link", { name: "app" });
   expect(owner).toHaveAttribute("href", "/clients/app");
@@ -125,14 +130,11 @@ test("what is secret in an attribute is not drawn, whether KMIP may be asked for
 test("of the object of another client each thing that could be asked says beforehand that the server would refuse it", async () => {
   serve({ [one]: { json: example("getObject") }, ...forKmip });
   open();
-  const uses = await screen.findByRole("region", { name: "What it may be used for" });
-  // First what it is for, which cannot be pressed, and then why.
-  expect(within(uses).getByRole("button", { name: "Sign" })).toBeDisabled();
-  expect(within(uses).queryByRole("link")).toBeNull();
-  expect(uses).toHaveTextContent(/Sign.*This object is of another client: app/);
-  expect(uses).toHaveTextContent("KMIP is asked here as the client operators.");
+  expect(await screen.findByText("This object is of another client: app")).toBeVisible();
+  expect(screen.getByText(/^KMIP is asked here as the client operators\./)).toBeVisible();
   const why = "The object is of another client, and the server would refuse it.";
   await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  expect(screen.getByRole("menuitem", { name: "Sign" })).toHaveAccessibleDescription(why);
   const deactivate = screen.getByRole("menuitem", { name: "Deactivate" });
   expect(deactivate).toHaveAttribute("aria-disabled", "true");
   expect(deactivate).toHaveAccessibleDescription(why);
@@ -383,46 +385,32 @@ test("an attribute is added, of those that the object may have", async () => {
   });
 });
 
-test("a key goes to the screens where it is used", async () => {
-  serve({ [one]: mine(), ...forKmip });
-  open();
-  expect(await screen.findByRole("link", { name: "Sign" })).toHaveAttribute(
-    "href",
-    `/kmip/use/Sign?object=${id}`,
-  );
-  // Its mask has nothing else.
-  expect(screen.queryByRole("link", { name: "Encrypt" })).toBeNull();
-});
-
 const mask = (value: string) => ({
   attributes: [{ tag: "CryptographicUsageMask", type: "Integer", value }],
 });
 
-test.each<[string, Partial<ObjectDetail>, string[], RegExp]>([
-  [
-    "not active yet",
-    { state: "PreActive", ...mask("Sign|Verify") },
-    [],
-    /^Once it is active: Sign, SignatureVerify$/,
-  ],
-  [
-    "deactivated",
-    { state: "Deactivated", ...mask("Encrypt|Decrypt") },
-    ["Decrypt"],
-    /cannot be used for: Encrypt$/,
-  ],
-  ["destroyed", { state: "Destroyed", ...mask("Encrypt") }, [], /^It is destroyed/],
-  ["of no use here", { attributes: [] }, [], /^Its Cryptographic Usage Mask has none/],
-])("what cannot be done with a key that is %s is said, and why", async (_, more, can, why) => {
-  serve({ [one]: mine(more), ...forKmip });
+test("what a key is used for is in the actions, first and under its title", async () => {
+  serve({ [one]: mine(), ...forKmip });
   open();
-  const uses = await screen.findByRole("region", { name: "What it may be used for" });
-  expect(within(uses).getByText(why)).toBeInTheDocument();
-  expect(
-    within(uses)
-      .queryAllByRole("link")
-      .map((it) => it.textContent),
-  ).toEqual(can);
+  await userEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  const [first] = screen.getAllByRole("menuitem");
+  expect(first).toHaveTextContent("Sign");
+  expect(screen.getByText("Use it")).toBeVisible();
+  // Its mask has nothing else.
+  expect(screen.queryByRole("menuitem", { name: "Encrypt" })).toBeNull();
+});
+
+test.each<[string, Partial<ObjectDetail>, RegExp, boolean]>([
+  ["not active yet", { state: "PreActive" }, /^It is not active yet/, false],
+  ["deactivated", { state: "Deactivated" }, /^It is no longer active: only for/, true],
+  ["destroyed", { state: "Destroyed" }, /^It is destroyed/, false],
+])("a use of a key that is %s says why", async (_, more, why, can) => {
+  serve({ [one]: mine({ ...more, ...mask("Decrypt") }), ...forKmip });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  const decrypt = screen.getByRole("menuitem", { name: "Decrypt" });
+  expect(decrypt).toHaveAccessibleDescription(why);
+  expect(decrypt.getAttribute("aria-disabled")).toBe(can ? null : "true");
 });
 
 test("what the client may not ask for is said beside what it may", async () => {
@@ -433,8 +421,11 @@ test("what the client may not ask for is said beside what it may", async () => {
     "GET /api/v1/kmip": { json: { ...example("getKmip"), operations } },
   });
   open();
-  expect(await screen.findByRole("link", { name: "Decrypt" })).toBeInTheDocument();
-  expect(screen.getByText("The client operators may not ask for: Encrypt")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  expect(screen.getByRole("menuitem", { name: "Encrypt" })).toHaveAccessibleDescription(
+    "The client operators may not ask for it.",
+  );
+  expect(screen.getByRole("menuitem", { name: "Decrypt" })).not.toHaveAttribute("aria-disabled");
 });
 
 test("an action that cannot be done now is in the menu with its reason, and does nothing", async () => {
@@ -556,7 +547,11 @@ test("the object is seen though what can be done to it does not come, or is noth
   await waitFor(() => {
     expect(screen.queryByText("Could not load what can be done to it")).toBeNull();
   });
-  expect(screen.queryByRole("button", { name: /^Actions/ })).toBeNull();
+  // Only what it is for, and that who is here may not.
+  await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  expect(screen.getAllByRole("menuitem").map((it) => it.getAttribute("aria-disabled"))).toEqual([
+    "true",
+  ]);
 });
 
 test("what is out of the ordinary is said first", async () => {
@@ -580,7 +575,7 @@ test("in Spanish", async () => {
   expect(dialog).toHaveAccessibleName("¿Activar el objeto?");
   expect(dialog).toHaveTextContent("Operación de KMIP: Activate");
   await press(dialog, "Activar");
-  expect(await screen.findByText("invoices 2026. Ahora su estado es: Activo")).toBeInTheDocument();
+  expect(await screen.findByText("invoices 2026. Ahora su estado es: Active")).toBeInTheDocument();
 });
 
 /** The same identifier in another tenant. */
@@ -597,7 +592,6 @@ test("one of another tenant is asked for with it, its links keep it, and KMIP is
   // Its owner has the name of who is here, and is not: what one tenant has is not there for another.
   expect(await screen.findByText("This object is of another tenant: acme")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Activate" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Sign" })).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Actions" }));
   expect(screen.getByRole("menuitem", { name: /^Deactivate/ })).toHaveAccessibleDescription(
     "The object is of the tenant acme, and the server would refuse it.",

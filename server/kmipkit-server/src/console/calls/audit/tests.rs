@@ -92,10 +92,11 @@ fn a_line_is_given_as_it_was_written() {
     });
     assert_eq!(page["items"][0], written);
 
-    // The newest is the line of the question itself, which waits for its place.
+    // To read the trail writes nothing in it, and the newest is of who signed in, which waits
+    // for its place.
     let page = lab.looks("/audit?limit=1");
     let newest = &page["items"][0];
-    assert_eq!(newest["operation"], "console: listAuditLines");
+    assert_eq!(newest["operation"], "console: signIn");
     assert_eq!(
         (&newest["client"], &newest["user"]),
         (&json!("admin"), &json!("ana"))

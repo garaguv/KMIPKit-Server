@@ -2,7 +2,6 @@ export const en = {
   actions: "Actions",
   /** `what` is the attribute. */
   actionsOf: (what: string) => `Actions of ${what}`,
-  any: "Any",
   at: "When",
   attribute: {
     add: {
@@ -31,12 +30,16 @@ export const en = {
   attributes: "Attributes",
   attributesAre: "What KMIP says of the object, with the names of the standard.",
   byKmip: (operation: string) => `Operation of KMIP: ${operation}`,
+  changes: "Change it, or take it out",
   copy: (id: string) => `Copy ${id}`,
   description: "Every object the server keeps, of all its clients. The newest first.",
   different: "What is different in the new one",
   door: "Door",
   file: (name: string) => `The file: ${name}`,
   filters: {
+    id: "Identifier",
+    initial_date: "Made",
+    text: "Name or identifier",
     algorithm: "Algorithm",
     key_gone: "The backend no longer has its key",
     length: "Length, in bits",
@@ -84,7 +87,6 @@ export const en = {
     ProtectStopDate: "Encrypts and signs until",
     of: (name: string) => `The life of ${name}`,
   },
-  like: (example: string) => `For example: ${example}`,
   lines: "the lines of the audit trail",
   link: "Link",
   links: "Links",
@@ -92,6 +94,7 @@ export const en = {
   made: "Made",
   name: "Name",
   names: "Names",
+  namesAndIdentifiers: "a name or an identifier",
   no: "No",
   noKey: "None: the catalogue has the object whole, or it was destroyed",
   noLines: {
@@ -188,14 +191,13 @@ export const en = {
   trailIs: "What was done to it and who did it, the newest first.",
   uses: {
     destroyed: "It is destroyed: there is nothing left to use.",
-    noMask: "It has no Cryptographic Usage Mask.",
-    noMore: (uses: string) => `It protects nothing more, so it cannot be used for: ${uses}`,
-    none: "Its Cryptographic Usage Mask has none of the uses that are done from here.",
-    notForClient: (client: string, uses: string) => `The client ${client} may not ask for: ${uses}`,
-    notYet: (uses: string) => `Once it is active: ${uses}`,
+    keyGone: "The backend no longer has its key.",
+    noMore: "It is no longer active, and protects nothing new.",
+    notForClient: (client: string) => `The client ${client} may not ask for it.`,
+    notYet: "It is not active yet: it has to be activated first.",
     onlySome:
       "It is no longer active: only for the clients whose configuration lets them (process_with_keys).",
-    title: "What it may be used for",
+    title: "Use it",
   },
   value: "Value",
   version: "Version of the object",
@@ -205,7 +207,6 @@ export const en = {
     const somebody = user === null ? client : `${user}, of ${client}`;
     return door === null ? somebody : `${somebody}, by ${door}`;
   },
-  whole: "The whole name.",
   why: "Why",
   yes: "Yes",
 };

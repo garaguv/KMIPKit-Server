@@ -1,0 +1,7 @@
+/* The line is over it: a white or a pale flag ends somewhere too. */
+.flag {
+  border-radius: var(--line-strong);
+  flex: none;
+  inline-size: var(--size-flag);
+  outline: var(--line) solid var(--color-line);
+}

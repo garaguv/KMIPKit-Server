@@ -919,6 +919,12 @@ released yet.
     leaves it in the middle of the window.
 - **A new look for the web console**: one graphite with a single accent, its own letters, which the server gives, the
   navigation in groups, and a mark for each key, cut by its identifier, that is the same wherever the key appears.
+  - One signs in beside the logo and the name that the server gives itself, with the language and the theme a press away
+    from the title: a flag, and a sun or a moon.
+  - The bar says how the server is with four words, "Available", "Available, with warnings", "Unavailable" and "Unreachable",
+    each with what it means, and that it is not for production, with the notices of the server behind.
+  - Who is signed in is at the foot of the navigation. There they see what they may do and when the session ends, choose the
+    language and the theme, and sign out.
   - KMIP goes by task, with a search among all its operations. Beside the form of a new object it says in words what will be
     made, and once made what comes next. A key to use is chosen by its mark and its name, and what comes back is beside what
     was given. What KMIP refuses and what nobody answers are told apart: with no answer it may have been done.
@@ -1122,3 +1128,12 @@ released yet.
   - The schema of the catalogue goes from 14 to 15: see the warning of contract 0.4, above.
   - The [web console](docs/console.md) shows what all of them have, so only a client of `default` may have it.
   - A copy is of the whole server, and so is the chain of the audit trail. One tenant alone cannot be taken out.
+- **The first screen of the web console is a dashboard** (decision 0105, [`docs/console.md`](docs/console.md#the-overview)), which comes again by itself:
+  whether the server is available, the requests per second now and in the last hour, how many failed and why, how long each operation takes,
+  the objects by type and by state, the processor, the memory and the disks, PostgreSQL, the backend, and a table of all that listens, with how
+  to turn on what is off. Two calls more give it, `getSummary` and `getInfrastructure`: they leave no line in the audit trail, and the
+  objects are counted once every 30 seconds at most for everybody.
+- **The list of the objects of the web console finds by a part of a name**, whatever the capitals, by one of several values and by what an
+  object is not: the parameter `filter` of `listObjects` (decision 0106). It says the curve of a key, the kind of a certificate and the kind
+  of a secret datum, and the page brings the list up to date by itself. **To read a list of the console no longer leaves a line in the audit trail**; to open
+  what is in it does. The schema of the catalogue goes from 15 to 16, and there is no way back.

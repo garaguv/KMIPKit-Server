@@ -1,0 +1,56 @@
+.logo {
+  align-items: center;
+  display: flex;
+  font-weight: var(--weight-strong);
+  gap: var(--space-small);
+  line-height: var(--leading-tight);
+  min-inline-size: 0;
+}
+
+.mark {
+  block-size: var(--size-icon-large);
+  fill: var(--color-accent);
+  flex: none;
+  inline-size: var(--size-icon-large);
+}
+
+.name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In the bar there is one line. */
+.small .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.medium,
+.large {
+  font-size: var(--text-large);
+  gap: var(--space-medium);
+}
+
+.medium .mark,
+.large .mark {
+  block-size: var(--size-avatar);
+  inline-size: var(--size-avatar);
+}
+
+/* Over the plate of the product, the colour of what is written there. */
+@media (width >= 960px) {
+  .large {
+    flex-direction: column;
+    font-size: var(--text-huge);
+    gap: var(--space-huge);
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .large .mark {
+    block-size: var(--size-logo);
+    fill: currentColor;
+    inline-size: var(--size-logo);
+  }
+}

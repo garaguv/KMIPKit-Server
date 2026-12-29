@@ -1,9 +1,12 @@
+import type { ReactElement } from "react";
+
 import { classes } from "../classes";
 import { Icon, type IconName } from "../Icon/Icon";
 import styles from "./IconButton.module.css";
 
 export interface IconButtonProps {
-  icon: IconName;
+  /** Or a small drawing that is no icon: the flag of a language. */
+  icon: IconName | ReactElement;
   /** What it does, with a verb. It is not drawn: a screen reader says it, and the mouse shows it. */
   label: string;
   onPress?: (() => void) | undefined;
@@ -33,7 +36,7 @@ export function IconButton({
       popoverTarget={opens}
       onClick={onPress}
     >
-      <Icon name={icon} />
+      {typeof icon === "string" ? <Icon name={icon} /> : icon}
     </button>
   );
 }

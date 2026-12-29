@@ -104,7 +104,9 @@ The same thing has the same name in every component.
   1280 px there is room for both. In a narrower one it goes under the rest, or before it with `asideFirst`, which is for what one
   has to see. What comes next, as a list that grows, is its `after`: put after the `Split`, it would leave a hole under what is shorter than the aside.
 - **`facts`** of a `PageHeader` are what one has to see of a thing in any window: whose it is, its identifier.
-- **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
+- **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`, a flag.
+- **`compact`** is a choice of the whole page as a button alone: the flag of `LanguageSwitch`, the sun or the moon of `ThemeSwitch`.
+- **`chosen`** is the item of a `Menu` that is so now, in one that is a list of which one is always chosen.
 - **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.
 - **`size`** of a `LineChart` says its weight too: `large` is the one for which the screen is opened, and `small` those that are only there.
 - **`marks`** are what the list of `Panes` says of a part, each in two or three words: "1 waits".
@@ -199,7 +201,8 @@ for `t.` and the name, and fails if nothing uses a text.
 
 1. Its line in [`src/i18n/language.ts`](src/i18n/language.ts). The typecheck then says every file that lacks it: the
    `texts.fr.ts` of each folder, `names.fr.ts` and `formats.ts`.
-2. `src/i18n/help.fr.ts`, copied from `help.es.ts`: the English of each pair stays, and the other half is
+2. Its flag in `src/ui/LanguageSwitch/Flag.tsx`, which the typecheck asks for too, drawn there in a few lines.
+3. `src/i18n/help.fr.ts`, copied from `help.es.ts`: the English of each pair stays, and the other half is
    translated. It goes in `named`, in `names.ts`, with the help in English after it, and in `others`, in
    `help.test.ts`, which then lists what is missing.
 
@@ -256,8 +259,11 @@ its own controls.
 - **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
   buttons first, and keeps them in sight: for one that is more than a screen. **`idle`** is that there is nothing to send
   yet: then there is no button that sends.
-- **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
-  audit trail. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
+- **A list that the server filters by many things, or by parts of them**, has a `FilterBar`: one writes in it
+  (`state: Active and not owner: app pay`), or adds filters, and each counts at once. A screen says its `fields`, keeps what the bar
+  gives in the address, and asks the server for what `filtersOf` makes of it. The language is in
+  [`filters.ts`](src/lib/filters.ts), and the server never reads it. In the cells of its table, `CellFilter` makes a filter of a value.
+- **One that is filtered by a few things** has its controls in `Filters`, with `onSubmit`. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
   the others, whoever sends them empties them, but where a key is used: what was given is read
   beside what came back, until one goes away.
@@ -366,6 +372,14 @@ Besides:
   stays while another is looked at, and going to a `path` that is inside chooses it.
 - **From anywhere to a screen or to an object** one goes with the `Jump` of the bar (Ctrl+K). A new screen is in it by its
   line in `screens.tsx`, and a new form of KMIP by its line in `src/features/kmip/tasks.ts`.
+- **How the server is has four words**, the same in the bar, in the overview and in the nodes: "Available", "Available, with
+  warnings", "Unavailable" (it answers, and cannot serve) and "Unreachable" (it does not say how it is).
+- **What the server is for** is the `EnvironmentLabel` beside them, "Not for production", with the notices of the server
+  whole behind it.
+- **Who is here** is the `Profile` at the foot of the navigation, with what they may do, when the session ends, the
+  language, the theme, the way out, and the version and the licence of the server.
+- **The mark of the `Logo`** is one drawing, in `src/ui/Logo/mark.ts` and in `src/app/icon.svg`: a test compares both. The name
+  beside it is what the server says.
 - **What the server is built on** (`product.built_on`) is always in sight, at the foot: its licence asks for it.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`. Where its state is not known, it is given none.
@@ -388,6 +402,8 @@ Besides:
 - **What ends or limits an object for ever says so before it is done**, with `NoWayBack` and `oneWaysIn` of `#lib/oneWay`.
 - **If the session ends while a form is `changed`**, it waits, not drawn, for the same user of the same client. A control of a secret
   empties itself then, and so does what KMIP answered: what else may be one does it with `whenForgotten` of `#lib/forgotten`.
+- **What an object is, exactly, is an `ObjectKind`**: "Symmetric key · AES-256", with the name of KMIP in its tooltip. Its state is said as
+  the standard writes it in every language, and `explained` on its `StatusBadge` says what it means.
 - **An object is named with an `ObjectName`** wherever it is: its mark, its name, and its identifier under it. A list of them is an
   `ObjectTable`, with the same columns everywhere. How a line of the audit trail ended is an `Outcome`.
 - **To wait, to be done, to be refused, not to be done and to have no answer are five things**, and look so. A problem of the
@@ -411,8 +427,13 @@ whole (`runComparison` is `useRunComparison`, `describeKmip` is `useDescribeKmip
 thing is `Schemas["Client"]`.
 
 **To look.** It asks once, when the screen opens, and again only with `RefreshButton`. It has no timer, and that is
-on purpose: almost every call leaves a line in the audit trail and prolongs the session. The status, the metrics
-and the session do neither, and are the only ones that are asked for by themselves.
+on purpose: almost every call prolongs the session, and those of one thing leave a line in the audit trail. The session, the status, the metrics
+and the two of the overview, the summary and the infrastructure, do neither, and are asked for by themselves.
+
+**A list may be brought up to date by itself while it is seen**, if its call takes `refresh` and is in `refreshedEvery`, in
+[`queries.ts`](src/api/queries.ts): `useObjects(filters, true)`. Then `Live` goes in the place of `RefreshButton`, with its `live`, and
+`isLive` on the `ObjectTable` marks what changed for a moment. It stops while nobody looks at the page, asks less often if the
+server does not answer, and asks in one question for all that is seen, up to 200.
 
 ```tsx
 const { id } = useParams();

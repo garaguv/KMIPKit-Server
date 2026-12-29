@@ -328,7 +328,6 @@ fn a_list_goes_on_where_it_ended_and_a_cursor_is_of_its_question() {
     let changed = format!("{first}{}", &next[1..]);
     for query in [
         format!("cursor={next}&name=a"),
-        format!("cursor={next}&limit=50"),
         format!("cursor={changed}"),
         format!("cursor={next}00"),
         format!("cursor={}", &next[..next.len() - 1]),
@@ -338,6 +337,9 @@ fn a_list_goes_on_where_it_ended_and_a_cursor_is_of_its_question() {
         let said = browser.looks_at(&format!("/things?{query}"));
         assert_eq!(said.code(), "bad_cursor", "{query}");
     }
+    // A place in a list is that whatever is asked for from there.
+    let three = browser.looks_at(&format!("/things?limit=3&cursor={next}"));
+    assert_eq!(three.json()["items"], json!([50, 51, 52]));
     let mut elsewhere = another.signed_in(&another.admin);
     let said = elsewhere.looks_at(&format!("/things?cursor={next}"));
     assert_eq!(said.code(), "bad_cursor");
@@ -352,4 +354,65 @@ fn a_list_goes_on_where_it_ended_and_a_cursor_is_of_its_question() {
         assert_eq!(said.json()["errors"][0]["path"], "limit");
     }
     assert_eq!(lab.trail.lines(), before);
+}
+
+/// To read a table leaves no line, and to be refused one does; what is no list has its
+/// line before it is answered, as ever.
+#[test]
+fn a_table_leaves_a_line_only_when_it_is_refused() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let before = lab.trail.lines();
+    for path in ["/table", "/table?name=a", "/table?refresh=true"] {
+        assert_eq!(browser.looks_at(path).status, 200, "{path}");
+    }
+    assert_eq!(lab.trail.lines(), before);
+    // By what the client may do, and by where it came from.
+    let mut looks = lab.signed_in(&lab.looks);
+    lab.reads_again(&Written {
+        kmip: false,
+        ..WRITTEN
+    });
+    assert_eq!(looks.looks_at("/table-of-kmip").code(), "kmip_off");
+    let last = || lab.trail.lines().last().cloned().unwrap();
+    assert_eq!(last(), "looks ana listTableOfKmip failed: kmip_off");
+    let said = looks.asks("GET", "/api/v1/table?refresh=true", &LOOKS[..2], "");
+    assert_eq!(said.unwrap().code(), "not_from_the_console");
+    assert_eq!(last(), "looks - listTable failed: not_from_the_console");
+    // Nor is that refusal told if its line cannot be written.
+    lab.trail.away.store(true, Ordering::SeqCst);
+    let said = looks.looks_at("/table-of-kmip");
+    assert_eq!(said.code(), "catalogue_unavailable");
+}
+
+/// Nobody is there: a page that is left open signs out.
+#[test]
+fn what_is_brought_up_to_date_by_itself_does_not_prolong_the_session() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let mut idle = |path: &str, code: &str| {
+        let said = browser.looks_at(path);
+        let was = if said.status == 200 { "" } else { &said.code() };
+        assert_eq!(was, code, "{path}");
+        let session = browser.session().json();
+        session["ends_in"]["idle_seconds"].as_u64().unwrap()
+    };
+    // However it is written, and whatever is wrong with it: two seconds less than 900.
+    for (path, code) in [
+        ("/table?refresh=true", ""),
+        ("/table?name=a&refresh=true", ""),
+        ("/table?%72efresh=true", ""),
+        ("/table?refresh=false", "bad_request"),
+        ("/table?refresh", "bad_request"),
+        ("/table?refresh=true&refresh=true", "bad_request"),
+        ("/table?refresh=true&other=1", "bad_request"),
+    ] {
+        assert!(idle(path, code) <= 897, "{path}");
+    }
+    // A call that has not that parameter does not take it, and is somebody.
+    assert!(idle("/things?refresh=true", "bad_request") > 897);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    assert!(idle("/table?refresh=true", "") <= 897);
+    assert!(idle("/table?name=refresh", "") > 897);
 }

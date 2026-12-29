@@ -82,7 +82,7 @@ fn request(text: &str) -> Option<RequestId> {
 
 /// A time of RFC 3339, whose years have four digits. What is less than a microsecond is
 /// left out: the trail has none of it.
-fn time(text: &str) -> Option<SystemTime> {
+pub(super) fn time(text: &str) -> Option<SystemTime> {
     let year = text.split_once('-').map(|(year, _)| year.len());
     if year != Some(4) {
         return None;

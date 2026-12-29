@@ -1,0 +1,19 @@
+.kind {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-small);
+  inline-size: fit-content;
+}
+
+.kind > svg {
+  color: var(--color-text-muted);
+  flex: none;
+}
+
+.exact {
+  color: var(--color-text-soft);
+  /* "AES-256" is not cut at its hyphen. */
+  display: inline-block;
+  inline-size: fit-content;
+  white-space: nowrap;
+}

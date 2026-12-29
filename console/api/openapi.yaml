@@ -38,9 +38,9 @@ info:
       `Content-Type: application/json`, with a body: `{}` if there is nothing to say, and none in a
       `DELETE`. Otherwise it is 403 `not_from_the_console`, or 415 `not_json`.
 
-    `getSession`, `getStatus` and `getMetrics` do not prolong a session (`x-prolongs-the-session:
-    false`): the page asks them by itself. Any other call does, so the page makes it only when
-    somebody asks for it.
+    `getSession`, `getStatus`, `getMetrics`, `getSummary` and `getInfrastructure` do not prolong a session
+    (`x-prolongs-the-session: false`): the page asks them by itself. Any other call does, so the page makes it only when
+    somebody asks for it, or says with `refresh=true` that nobody did, if the call has that parameter.
 
     ## What is left in the audit trail
 
@@ -60,8 +60,10 @@ info:
     session_of_another_certificate`, once a minute at most for each session. The answer is the 401 `not_signed_in` of
     anybody.
 
-    The calls with `x-audit: false` leave none. They say how the server is, or what whoever asks may do. They
-    name no other client, no object and no key, and they answer while the catalogue does not.
+    The calls with `x-audit: false` leave none, and are of two kinds. Some say how the server is, or what whoever asks may do:
+    they name no other client, no object and no key, and answer while the catalogue does not. **The others are the lists of the
+    tables** ([decision 0106](../../docs/decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md)): to read one leaves no line, and to open one of the things that are in it does. What
+    is read of the catalogue is 503 while that does not answer.
 
     `askKmip` is a request of KMIP, and leaves what any request does: a line with the name of the operation
     (`Create`), and `console json` as its door, whether KMIP does it or refuses it. It has the line `console: askKmip`
@@ -348,7 +350,7 @@ paths:
       tags: [server]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       responses:
         "200":
@@ -376,6 +378,47 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Metrics" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /summary:
+    get:
+      operationId: getSummary
+      summary: What this node does, and how many objects there are
+      description: >-
+        The requests of the last hour by minutes, what they were and how they went, and the objects by
+        type and state. It names no client, no object and no key. What the page shows first.
+      tags: [server]
+      x-stage: 1
+      x-permission: look
+      x-audit: false
+      x-prolongs-the-session: false
+      responses:
+        "200":
+          description: How much it is used now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /infrastructure:
+    get:
+      operationId: getInfrastructure
+      summary: What this node runs on, and its services
+      description: >-
+        The processor, the memory and the disks of its machine or of its container, PostgreSQL, the plugin, and
+        what listens. What the system does not say is `null`. With PostgreSQL gone it may take
+        `catalogue.connect_timeout_seconds`.
+      tags: [server]
+      x-stage: 1
+      x-permission: look
+      x-audit: false
+      x-prolongs-the-session: false
+      responses:
+        "200":
+          description: How it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Infrastructure" }
         default: { $ref: "#/components/responses/Problem" }
 
   /configuration:
@@ -521,7 +564,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       responses:
         "200":
@@ -562,7 +605,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -586,7 +629,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -607,7 +650,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       responses:
         "200":
@@ -625,14 +668,17 @@ paths:
         The newest first. Those of every client of every tenant, also of one that is no longer in the file. The users, groups
         and credentials that KMIP made are not here (`listKmipUsers`), nor what the server keeps for itself.
 
-        The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
-        is compared whole and exactly: there is no search by a part of it.
+        The parameters are those a *Locate* has, together: an object is found if it is every one of them, and a name
+        is compared whole and exactly. What asks for a part of a name, for one of several values or for what is not, is
+        `filter`, which goes with them.
+
+        A page may ask for the list again by itself, now and then, with `refresh`.
 
         **A page may have fewer than `limit` and a `next`**: it ends when its names take 1 MiB.
       tags: [objects]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Tenant"
@@ -667,6 +713,17 @@ paths:
           in: query
           description: "`true`: those whose key the backend no longer has."
           schema: { type: boolean, const: true }
+        - name: filter
+          in: query
+          description: >-
+            A JSON array of `ObjectFilter`: 16 at most, with 32 values in all, of 256 characters each. An object is found if it
+            is every one of them. What is wrong in one is at `filter[2].values[0]`.
+          schema:
+            type: string
+            minLength: 2
+            contentMediaType: application/json
+            contentSchema: { $ref: "#/components/schemas/ObjectFilters" }
+        - $ref: "#/components/parameters/Refresh"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -863,7 +920,7 @@ paths:
       tags: [audit]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Tenant"
@@ -977,7 +1034,7 @@ paths:
       tags: [backend]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Tenant"
@@ -1180,10 +1237,17 @@ components:
       required: true
       description: The name of the client.
       schema: { type: string, minLength: 1 }
+    Refresh:
+      name: refresh
+      in: query
+      description: >-
+        `true`: nobody asked for this now, and the page brings up to date by itself what it shows. It does not prolong the
+        session, and the answer is the same.
+      schema: { type: boolean, const: true }
     Cursor:
       name: cursor
       in: query
-      description: The `next` of the page before. The other parameters are the same as in it.
+      description: The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`.
       schema: { type: string, minLength: 1 }
     Limit:
       name: limit
@@ -1683,6 +1747,210 @@ components:
                     count: { type: integer, minimum: 0 }
               sum: { type: number, description: "How long they took together, in seconds." }
               count: { type: integer, minimum: 0 }
+    Work:
+      type: object
+      description: Some things that were done in the last hour, or since the node started if that is less.
+      required: [count, failed, mean_seconds, p95_seconds]
+      properties:
+        count: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0, description: "Those of `count` that were refused or failed." }
+        mean_seconds: { type: [number, "null"], description: "How long one took. `null` if there was none." }
+        p95_seconds:
+          type: [number, "null"]
+          description: >-
+            95 of each 100 took no longer than this. It is a bound of the histogram of the metrics, and not a number
+            between two of them. `null` if there was none, or if it is more than the last bound, 30 seconds.
+    Summary:
+      type: object
+      required: [at, node, objects, requests, connections]
+      properties:
+        at: { $ref: "#/components/schemas/Time" }
+        node: { $ref: "#/components/schemas/Node" }
+        objects:
+          description: >-
+            Those that `listObjects` lists, of every tenant and destroyed or not. They are counted every 30 seconds at most, for
+            everybody. `null` if they were never counted: PostgreSQL did not answer, or they are being counted for the first time.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [counted_at, total, items]
+              properties:
+                counted_at: { $ref: "#/components/schemas/Time" }
+                total: { type: integer, minimum: 0 }
+                items:
+                  type: array
+                  description: A type and a state that no object has are not here.
+                  items:
+                    type: object
+                    required: [object_type, state, count]
+                    properties:
+                      object_type: { $ref: "#/components/schemas/ObjectType" }
+                      state: { $ref: "#/components/schemas/State" }
+                      count: { type: integer, minimum: 1 }
+        requests:
+          type: object
+          description: >-
+            The items of requests of KMIP that this node answered, as the metrics count them, in the last hour, or since it
+            started if that is less.
+          required: [per_second, seconds, all, failures, operations, minutes]
+          properties:
+            per_second:
+              type: object
+              required: [now, most]
+              properties:
+                now: { type: number, minimum: 0, description: "In the last 10 seconds, on average." }
+                most: { type: number, minimum: 0, description: "In the busiest second of all these." }
+            seconds: { type: integer, minimum: 0, description: "How long all this is of: an hour, and a minute more, at most." }
+            all: { $ref: "#/components/schemas/Work" }
+            failures:
+              type: array
+              description: Why, the most frequent first.
+              items:
+                type: object
+                required: [reason, count]
+                properties:
+                  reason: { type: string, description: "The *Result Reason*, or `other`." }
+                  count: { type: integer, minimum: 1 }
+            operations:
+              type: array
+              description: The most asked for first.
+              items:
+                type: object
+                required: [operation, work]
+                properties:
+                  operation: { description: "Or `other`.", $ref: "#/components/schemas/Operation" }
+                  work: { $ref: "#/components/schemas/Work" }
+            minutes:
+              type: array
+              description: From the oldest to the one that goes on, which is shorter.
+              maxItems: 61
+              items:
+                type: object
+                required: [at, seconds, count, failed, operations]
+                properties:
+                  at: { description: "When it ended, or now.", $ref: "#/components/schemas/Time" }
+                  seconds: { type: number, minimum: 0 }
+                  count: { type: integer, minimum: 0 }
+                  failed: { type: integer, minimum: 0 }
+                  operations:
+                    type: object
+                    description: How many of each.
+                    additionalProperties: { type: integer, minimum: 1 }
+        connections: { description: "Those of KMIP, by its two doors together.", $ref: "#/components/schemas/Connections" }
+    Connections:
+      type: object
+      required: [open, most]
+      properties:
+        open: { type: integer, minimum: 0 }
+        most: { type: integer, minimum: 0, description: "The most there may be." }
+    Infrastructure:
+      type: object
+      required: [at, node, up_seconds, processor, memory, disks, files, postgresql, plugin, services]
+      properties:
+        at: { $ref: "#/components/schemas/Time" }
+        node: { $ref: "#/components/schemas/Node" }
+        up_seconds: { type: integer, minimum: 0, description: "For how long this node runs." }
+        processor:
+          type: object
+          required: [within, cores, used, used_by_server, load]
+          properties:
+            within: { $ref: "#/components/schemas/Within" }
+            cores: { type: [number, "null"], description: "How many there are to use. A limit may be a part of one." }
+            used: { type: [number, "null"], description: "Which part of them was busy in the last seconds, from 0 to 1." }
+            used_by_server: { type: [number, "null"], description: "Which part this process kept busy." }
+            load:
+              description: The mean load of the machine in 1, 5 and 15 minutes, whatever the limit is.
+              oneOf:
+                - type: "null"
+                - type: array
+                  minItems: 3
+                  maxItems: 3
+                  items: { type: number, minimum: 0 }
+        memory:
+          type: object
+          required: [within, total_bytes, used_bytes, server_bytes]
+          properties:
+            within: { $ref: "#/components/schemas/Within" }
+            total_bytes: { type: [integer, "null"], minimum: 0 }
+            used_bytes: { type: [integer, "null"], minimum: 0, description: "What cannot be given to who asks for more." }
+            server_bytes: { type: [integer, "null"], minimum: 0, description: "What this process has in memory." }
+        disks:
+          type: array
+          description: >-
+            Those of the folders that the server writes in or reads its file from, once each. No path is said. That of PostgreSQL is not
+            known.
+          items:
+            type: object
+            required: [used_for, total_bytes, used_bytes, free_bytes]
+            properties:
+              used_for: { type: array, items: { type: string, enum: [audit_trail, configuration] } }
+              total_bytes: { type: integer, minimum: 0 }
+              used_bytes: { type: integer, minimum: 0 }
+              free_bytes: { type: integer, minimum: 0, description: "What the server may still write: some systems keep a part for their administrator." }
+        files:
+          type: object
+          description: Those that this process has open, its connections among them.
+          required: [open, most]
+          properties:
+            open: { type: [integer, "null"], minimum: 0 }
+            most: { type: [integer, "null"], minimum: 0, description: "`null` if there is no limit, or nobody says it." }
+        postgresql:
+          description: "`null` if it does not answer. `getStatus` says why."
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [version, answer_seconds, database_bytes, connections]
+              properties:
+                version: { type: string }
+                answer_seconds: { type: number, minimum: 0, description: "How long a statement that does nothing took." }
+                database_bytes: { type: integer, minimum: 0 }
+                connections:
+                  description: Those of every program that uses that PostgreSQL, and not of this server alone.
+                  $ref: "#/components/schemas/Connections"
+        plugin:
+          type: object
+          required: [name, version, backend, calls, work]
+          properties:
+            name: { type: string }
+            version: { type: string }
+            backend: { $ref: "#/components/schemas/BackendState" }
+            calls:
+              type: object
+              required: [running, waiting, at_once]
+              properties:
+                running: { type: integer, minimum: 0 }
+                waiting: { type: integer, minimum: 0 }
+                at_once: { type: integer, minimum: 1, description: "The most there may be." }
+            work: { description: "The calls to it, those that the server makes on its own among them.", $ref: "#/components/schemas/Work" }
+        services:
+          type: array
+          description: What listens and what the server uses, always the seven and in this order, on or off.
+          items:
+            type: object
+            required: [name, state, address, tls, connections]
+            properties:
+              name: { type: string, enum: [kmip, https, console, metrics, status_socket, plugin, postgresql] }
+              state:
+                type: string
+                description: >-
+                  `failing`: the server asks it and it does not answer. A door of the server that is open is
+                  `active`: nobody connects to it to see.
+                enum: [active, "off", failing]
+              address:
+                type: [string, "null"]
+                description: >-
+                  Where it listens: an address or the path of a socket. `null` if it is off, if it is inside of the server,
+                  and for PostgreSQL, whose address is in the configuration.
+              tls: { type: array, description: "The versions of TLS that it speaks; of PostgreSQL, that of the connection. Empty: none, or it is not known.", items: { type: string } }
+              connections:
+                description: "`null` if nobody counts them. Those of `https` are in `kmip`: they have one limit."
+                oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Connections" }]
+    Within:
+      type: string
+      description: >-
+        Of what the numbers are: `limit`, of the limit that the system puts to this process, as in a container; or `machine`,
+        of the whole of it.
+      enum: [machine, limit]
 
     # --- The configuration ------------------------------------------------------
     ConfigurationTree:
@@ -2227,9 +2495,49 @@ components:
             may give the certificate another fingerprint: deny it by its serial number.
 
     # --- The objects ------------------------------------------------------------
+    ObjectFilters:
+      type: array
+      maxItems: 16
+      items: { $ref: "#/components/schemas/ObjectFilter" }
+    ObjectFilter:
+      type: object
+      description: |
+        | `op` | An object is found if | Of the fields |
+        |---|---|---|
+        | `is`, `is_not` | It is one of the values, whole and exactly; it is none | All but `text` and `initial_date` |
+        | `contains`, `does_not_contain` | It has one of the values anywhere, whatever the capitals; it has none | `text`, `name`, `id`, `owner`, `tenant` |
+        | `exists`, `does_not_exist` | It has one; it has none. With no values | `name`, `algorithm`, `length`, `usage` |
+        | `less`, `at_least` | It is under the value; it is the value or more | `length` |
+        | `before`, `after` | It is before the value; it is then or after | `initial_date` |
+
+        `text` is its identifier and its names. A `usage` is all that its value says: `Encrypt|Decrypt` is what may do
+        the two. What denies finds what has no such thing too: `is_not` `AES` finds a password.
+
+        A value is written as in the parameter of that name: a `state` is `PreActive`, `length` is `256`, `key_gone` is `true` or
+        `false`, and a time is RFC 3339 in UTC.
+      required: [field, op, values]
+      properties:
+        field:
+          enum: [text, name, id, object_type, state, owner, tenant, algorithm, length, usage, key_gone, initial_date]
+        op:
+          enum: [is, is_not, contains, does_not_contain, exists, does_not_exist, less, at_least, before, after]
+        values: { type: array, maxItems: 32, items: { type: string, minLength: 1, maxLength: 256 } }
     ObjectSummary:
       type: object
-      required: [tenant, id, object_type, state, owner, names, algorithm, length, initial_date, key_gone]
+      required:
+        - tenant
+        - id
+        - object_type
+        - state
+        - owner
+        - names
+        - algorithm
+        - length
+        - curve
+        - certificate_type
+        - secret_data_type
+        - initial_date
+        - key_gone
       properties:
         tenant: { type: string, description: "The tenant of its owner. `getObject` is asked with it." }
         id: { type: string }
@@ -2239,6 +2547,9 @@ components:
         names: { type: array, items: { type: string } }
         algorithm: { type: [string, "null"] }
         length: { type: [integer, "null"], description: "In bits." }
+        curve: { type: [string, "null"], description: "That of its *Cryptographic Domain Parameters*: `P_256`." }
+        certificate_type: { type: [string, "null"], description: "Of a certificate: `X_509`." }
+        secret_data_type: { type: [string, "null"], description: "Of a secret datum: `Password`." }
         initial_date: { type: [string, "null"], description: "As KMIP writes it." }
         key_gone: { type: boolean, description: "Whether the backend no longer has its key." }
     Objects:

@@ -1,12 +1,11 @@
 import { formats } from "#i18n";
 
-const { count, exact, number } = formats.en;
+const { count, duration, exact, number } = formats.en;
 
 /** The few texts that the components have of their own, by component. The rest comes in their properties. */
 export const en = {
   appShell: {
     menu: "Menu",
-    notices: "Notices of the server",
     screens: "Screens",
     skip: "Skip to the content",
   },
@@ -25,6 +24,11 @@ export const en = {
       text: "It is not a text.",
     },
     written: (form: string) => `The bytes: ${form}`,
+  },
+  cellFilter: {
+    /** `what` is a column and its value: "State: Active". */
+    only: (what: string) => `Only ${what}`,
+    without: (what: string) => `Without ${what}`,
   },
   checkboxGroup: {
     chosen: (chosen: number, all: number) => `${number(chosen)} chosen of ${number(all)}`,
@@ -62,6 +66,86 @@ export const en = {
       count(things, { one: "thing to mend inside", other: "things to mend inside" }),
   },
   errorState: { code: "Code:", tryAgain: "Try again" },
+  filterBar: {
+    add: "Add a filter",
+    applied: (by: readonly string[]) => (by.length === 0 ? "" : `Filtered by ${by.join("; ")}.`),
+    apply: "Apply",
+    cannotBe: (most: number, longest: number) =>
+      `There may be ${number(most)} at most, each of ${number(longest)} characters or fewer, and a number has only digits.`,
+    choose: "Choose one",
+    clear: "Take all away",
+    edit: "Change the filter",
+    empty: "Empty the search",
+    exclude: "Exclude it",
+    field: "What is looked at",
+    /** The words are those of the language of the bar, which are the same in every language. */
+    how: 'All of it has to be so, with no parentheses nor "or". Several values, with a comma: state: Active, Deactivated. Also: not owner: app, length >= 256.',
+    include: "Include it",
+    isOff: (filter: string) => `${filter} (off)`,
+    label: "Filters",
+    missing: "Something has to be chosen.",
+    next: "What may come next",
+    oneInEach: "One in each line. Any of them will do.",
+    placeholder: (what: string) =>
+      `Look for a part of ${what}, or: state: Active and type: SymmetricKey`,
+    query: "Search",
+    /** How something is written that is not a word of the language. */
+    quoted: '"…"',
+    remove: "Take it away",
+    says: {
+      after: (field: string, [value]: readonly string[]) => `${field}: from ${value ?? ""} on`,
+      at_least: (field: string, [value]: readonly string[]) => `${field}: ${value ?? ""} or more`,
+      before: (field: string, [value]: readonly string[]) => `${field}: before ${value ?? ""}`,
+      contains: (field: string, values: readonly string[]) => `${field} has ${values.join(" or ")}`,
+      does_not_contain: (field: string, values: readonly string[]) =>
+        `${field} does not have ${values.join(" or ")}`,
+      does_not_exist: (field: string) => `${field}: there is none`,
+      exists: (field: string) => `${field}: there is one`,
+      is: (field: string, values: readonly string[]) => `${field}: ${values.join(" or ")}`,
+      is_not: (field: string, values: readonly string[]) => `${field}: not ${values.join(" or ")}`,
+      less: (field: string, [value]: readonly string[]) => `${field}: less than ${value ?? ""}`,
+    },
+    signs: {
+      ":": "It is this, or has it in any part",
+      "<=": "This or less",
+      "=": "It is this, whole",
+      ">=": "This or more",
+    },
+    turnOff: "Leave it without effect",
+    turnOn: "Make it count again",
+    unread: {
+      field: (what: string, quoted: string) =>
+        `There is no field ${what}. If it is a part of a name, write it as ${quoted}.`,
+      no_value: (what: string) => `After ${what} a value is missing.`,
+      or: () =>
+        'There is no "or" between two fields. Several values of one go with a comma: state: Active, Deactivated.',
+      parenthesis: (_: string, quoted: string) =>
+        `There are no parentheses. If it is a part of a name, write it as ${quoted}.`,
+      quote: (what: string) => `The quotes of ${what} are not closed.`,
+      sign: (what: string, quoted: string) =>
+        `${what} makes no sense there. If it is a part of a name, write it as ${quoted}.`,
+      too_long: () => "It is too long: 256 characters at most.",
+      too_many: () => "There are too many things: 16 filters at most, with 32 values.",
+      value: (what: string) => `${what} is no value of that field.`,
+    },
+    value: "Value",
+    values: "Values",
+    way: "How it is compared",
+    ways: {
+      after: "is from then on",
+      at_least: "is this or more",
+      before: "is before",
+      contains: "contains",
+      does_not_contain: "does not contain",
+      does_not_exist: "does not exist",
+      exists: "exists",
+      is: "is",
+      is_none_of: "is none of",
+      is_not: "is not",
+      is_one_of: "is one of",
+      less: "is less than",
+    },
+  },
   filters: {
     applied: (by: string[]) => `Filtered by ${by.join(", ")}.`,
     clear: "Clear the filters",
@@ -121,12 +205,15 @@ export const en = {
     yes: "Yes",
   },
   language: "Language",
+  languageNow: (name: string) => `Language: ${name}`,
   lineChart: {
     value: "Value",
     values: "The values",
     waiting: "The line begins with the second value.",
     when: "When",
   },
+  /** How full something is, where the colour says it. */
+  meter: { danger: "Nearly full", warning: "Filling up" },
   listFoot: {
     all: (shown: number) => `${number(shown)} in all.`,
     failed: "The next ones did not come",
@@ -135,6 +222,16 @@ export const en = {
       found === undefined
         ? `${number(shown)} shown.`
         : `${number(shown)} shown, of ${number(found.count)}${found.or_more ? " or more" : ""}.`,
+  },
+  live: {
+    goOn: "Update it by itself again",
+    pause: "Stop updating it by itself",
+    states: {
+      failing: "The server does not answer: it is asked less often.",
+      long: "With more than 200 on the page it is not updated by itself.",
+      paused: "Stopped.",
+    },
+    updated: (seconds: number) => `Updated ${duration(seconds)} ago`,
   },
   messages: "Messages",
   /** In the place of what there is none of. */
@@ -201,6 +298,7 @@ export const en = {
     text: "Its text, in PEM",
     what: "What it is",
   },
+  profile: "Profile",
   refresh: "Refresh",
   searchInput: { clear: (label: string) => `Empty: ${label}` },
   secret: { notSet: "Not set", set: "Set, and not shown" },
@@ -239,5 +337,11 @@ export const en = {
       `It has ${exact(bytes, "size")}, and there is room for ${exact(most, "size")}.`,
     wholePath: "The path has to begin at the root: /",
   },
-  themes: { dark: "Dark", light: "Light", system: "System", theme: "Theme" },
+  themes: {
+    change: { dark: "Change to the light theme", light: "Change to the dark theme" },
+    dark: "Dark",
+    light: "Light",
+    system: "System",
+    theme: "Theme",
+  },
 };

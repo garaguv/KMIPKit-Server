@@ -109,12 +109,73 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (13, "0013_backend"),
             (14, "0014_journal_key"),
             (15, "0015_tenants"),
+            (16, "0016_names_to_look_in"),
         ]
     );
 
     drop(catalogue.open("software").expect("the second opening"));
     assert_eq!(tables(&mut client), expected);
     assert_eq!(applied(&mut client), first);
+}
+
+/// What the last schema change fills is what the store writes: whatever the capitals, of
+/// names that are several, that repeat a letter it uses, that are longer than it keeps.
+#[test]
+fn the_names_to_look_in_are_filled_as_the_store_writes_them() {
+    let catalogue = TestCatalogue::new();
+    let store = catalogue.open("software").expect("the opening");
+    let long = "\u{d1}".repeat(70_000);
+    let mut transaction = store.begin().expect("begin");
+    for (id, names) in [
+        ("none", Vec::<&str>::new()),
+        (
+            "one",
+            vec!["\u{d1}and\u{da} \u{130}ST \u{df}\u{1e9e} \u{3a3}"],
+        ),
+        ("two", vec!["B", "a\u{1f}C"]),
+        ("long", vec!["First", &long]),
+    ] {
+        let name = |name: &&str| Attribute {
+            name: UNIQUE_NAME.to_owned(),
+            value: Vec::new(),
+            key: SearchKey::Text((*name).to_owned()),
+        };
+        let object = Object {
+            id: ObjectId(id.to_owned()),
+            object_type: Enumerated::Known(ObjectType::SymmetricKey),
+            state: Enumerated::Known(State::Active),
+            owner: "alice".to_owned(),
+            key: None,
+            class: None,
+            format: None,
+            public: None,
+            label: None,
+            attributes: names.iter().map(name).collect(),
+        };
+        let added = transaction.insert_object("default", &object);
+        added.expect("added");
+        // And when it is written again.
+        let again = transaction.replace_object("default", 1, &object);
+        again.expect("changed");
+    }
+    transaction.commit().expect("saved");
+    let mut client = catalogue.client();
+    let mut names = || -> Vec<(String, Option<String>)> {
+        let all = "SELECT id, names_lower FROM objects ORDER BY seq";
+        let all = client.query(all, &[]).expect("the names");
+        all.iter().map(|row| (row.get(0), row.get(1))).collect()
+    };
+    let written = names();
+    assert_eq!(written[0].1, None);
+    assert_eq!(written[2].1.as_deref(), Some("b\u{1f}a\u{1f}c"));
+    let long = written[3].1.as_deref().expect("its names");
+    assert_eq!(long.chars().count(), 65_536);
+    let change = include_str!("../migrations/0016_names_to_look_in.sql");
+    let before = "ALTER TABLE objects DROP COLUMN names_lower";
+    let mut again = catalogue.client();
+    again.batch_execute(before).expect("as it was");
+    again.batch_execute(change).expect("the change");
+    assert_eq!(names(), written);
 }
 
 /// The third schema change, on a catalogue that already has objects: of
@@ -235,7 +296,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 15);
+    assert_eq!(changes, 16);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -285,15 +346,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (16, '0016_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (17, '0017_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 16,
-            program: 15
+            catalogue: 17,
+            program: 16
         }
     );
     // And it was not touched.
@@ -301,7 +362,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 16);
+    assert_eq!(changes, 17);
 }
 
 #[test]
@@ -542,7 +603,7 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
     let _ = std::fs::remove_file(ca_file);
 }
 
-/// The last schema change is not there, as in the catalogue of the version
+/// The last two schema changes are not there, as in the catalogue of a version
 /// before this one.
 const THE_VERSION_BEFORE: &str = "\
     DROP TABLE tenants; \
@@ -557,7 +618,8 @@ const THE_VERSION_BEFORE: &str = "\
     CREATE STATISTICS attributes_texts (mcv) ON name, text_key FROM attributes; \
     ALTER TABLE changes DROP CONSTRAINT changes_one, \
         ADD CONSTRAINT changes_one PRIMARY KEY (tenant, xid, place); \
-    DELETE FROM schema_migrations WHERE version = 15";
+    ALTER TABLE objects DROP COLUMN names_lower; \
+    DELETE FROM schema_migrations WHERE version >= 15";
 
 fn changes(catalogue: &TestCatalogue) -> i64 {
     let count = "SELECT count(*) FROM schema_migrations";
@@ -596,12 +658,25 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 15);
+    assert_eq!(changes(&catalogue), 16);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
         node.begin().unwrap().commit().unwrap();
     }
+}
+
+#[test]
+fn the_database_says_how_it_is() {
+    let catalogue = TestCatalogue::new();
+    let store = catalogue.open("software").expect("a node");
+    let database = store.database().unwrap();
+    let major = database.version.split('.').next().unwrap();
+    assert!(major.parse::<u32>().unwrap() >= 18, "{database:?}");
+    assert!(database.bytes > 1 << 20, "{database:?}");
+    let (open, most) = database.connections;
+    assert!(open >= 1 && most >= 1, "{database:?}");
+    assert!(database.took < Duration::from_secs(10), "{database:?}");
 }
 
 #[test]
@@ -658,14 +733,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (16, '0016_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (17, '0017_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 16,
-        program: 15,
+        catalogue: 17,
+        program: 16,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));

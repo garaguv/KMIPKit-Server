@@ -262,9 +262,9 @@ export const en = {
     kmipkit_requests_total: "Requests answered",
   },
   node: {
-    degraded: "Serving, and something is wrong",
-    not_serving: "Not serving",
-    serving: "Serving",
+    degraded: "Available, with warnings",
+    not_serving: "Unavailable",
+    serving: "Available",
   },
   outcome: {
     failed: "Failed",
@@ -288,18 +288,45 @@ export const en = {
     running: "Under way",
     stopped: "Stopped",
   },
+  secret_data: {
+    Password: "Password",
+    Seed: "Seed",
+  },
+  /** Those of table 604 of KMIP 3.0, as the standard writes them, in every language. */
   state: {
     Active: "Active",
     Compromised: "Compromised",
     Deactivated: "Deactivated",
     Destroyed: "Destroyed",
-    DestroyedCompromised: "Destroyed and compromised",
-    PreActive: "Not active yet",
+    DestroyedCompromised: "Destroyed Compromised",
+    PreActive: "Pre-Active",
+  },
+  state_means: {
+    Active: "It is in use: it encrypts and signs, and it decrypts and verifies.",
+    Compromised:
+      "Somebody else may have it. It protects nothing new, and what it protected is opened with care, if the configuration lets the client. It can be destroyed.",
+    Deactivated:
+      "It protects nothing new. What it protected can still be opened, if the configuration lets the client (process_with_keys). It can be destroyed.",
+    Destroyed: "Its key is erased and does not come back. What is known of it stays.",
+    DestroyedCompromised:
+      "Its key is erased, and somebody else may have had it: what it protected may be known.",
+    PreActive:
+      "It is made and is not in use yet: it neither protects nor opens anything. It can be activated, or destroyed.",
   },
   task: {
     adoption: "The adoption of keys of the backend",
     audit_verification: "The check of the audit chain",
     comparison: "The comparison of the catalogue with the backend",
+  },
+  type: {
+    Certificate: "Certificate",
+    CertificateRequest: "Certificate request",
+    OpaqueObject: "Opaque object",
+    PrivateKey: "Private key",
+    PublicKey: "Public key",
+    SecretData: "Secret data",
+    SplitKey: "Split key",
+    SymmetricKey: "Symmetric key",
   },
   verification: {
     broken: "Broken",

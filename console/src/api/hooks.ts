@@ -14,9 +14,11 @@ import {
   useWatched,
 } from "./queries";
 
-// How the server is. The status and the metrics are asked for by themselves, on a timer.
+// How the server is. These four are asked for by themselves, on a timer.
 export const useStatus = () => useWatched("getStatus");
 export const useMetrics = () => useWatched("getMetrics");
+export const useSummary = () => useWatched("getSummary");
+export const useInfrastructure = () => useWatched("getInfrastructure");
 export const useServer = () => useAnswer("getServer", {});
 export const usePlugin = () => useAnswer("getPlugin", {});
 export const useNodes = () => useAnswer("listNodes", {});
@@ -56,9 +58,9 @@ export const useTickets = (name: string | undefined) => usePages("listTickets", 
 export const useDeniedCertificates = () => useAnswer("listDeniedCertificates", {});
 
 // The objects.
-/** `null` waits. */
-export const useObjects = (filters: Filters<"listObjects"> | null = {}) =>
-  usePages("listObjects", filters ?? undefined);
+/** `null` waits. `isLive`: it is brought up to date by itself while it is seen. */
+export const useObjects = (filters: Filters<"listObjects"> | null = {}, isLive = false) =>
+  usePages("listObjects", filters ?? undefined, isLive);
 /** Two tenants may have the same identifier. Nothing is said of `default`, which is what the server takes without one. */
 export const useObject = (id: string | undefined, tenant: string = defaultTenant) =>
   useAnswer(

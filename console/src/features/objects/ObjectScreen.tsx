@@ -1,7 +1,6 @@
 import { useParams, useSearchParams } from "react-router";
 
 import { type Schemas, useDescribeKmip, useKmip, useMay, useObject, useTenants } from "#api";
-import { cipherOf } from "#lib/cipher";
 import { kmipSecrets } from "#lib/kmip";
 import { defaultTenant } from "#lib/tenant";
 import { useFormats } from "#i18n";
@@ -17,6 +16,7 @@ import {
   Link,
   Name,
   NotTaken,
+  ObjectKind,
   PageHeader,
   RefreshButton,
   Section,
@@ -35,7 +35,7 @@ import { ObjectActions } from "./ObjectActions";
 import type { ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 import { Trail } from "./Trail";
-import { Uses } from "./Uses";
+import { NotOurs } from "./NotOurs";
 
 /** One object. Who may ask for operations of KMIP does them from here. */
 export function ObjectScreen() {
@@ -89,10 +89,12 @@ function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
       <Breadcrumbs items={[{ label: t.title, to: "/objects" }]} here={name} />
       <PageHeader
         title={name}
-        description={object.data && whatItIs(object.data)}
+
         facts={object.data && <Whose object={object.data} />}
         mark={<KeyMark identifier={id} state={object.data?.state} size="large" />}
-        status={object.data && <StatusBadge kind="state" name={object.data.state} />}
+        status={
+          object.data && <StatusBadge kind="state" name={object.data.state} explained="here" />
+        }
         actions={
           <>
             <RefreshButton answer={object} />
@@ -150,7 +152,7 @@ function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
                   {() => null}
                 </DataView>
               )}
-              {(asks === undefined || kmip !== undefined) && <Uses object={it} kmip={kmip} />}
+              {kmip !== undefined && <NotOurs object={it} kmip={kmip} />}
             </Split>
           </Stack>
         )}
@@ -158,10 +160,6 @@ function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
     </>
   );
 }
-
-/** Its type and its cipher, by the names of KMIP: "SymmetricKey, AES 256". */
-const whatItIs = (object: ObjectDetail) =>
-  [object.object_type, cipherOf(object)].filter((it) => it !== null).join(", ");
 
 /** What is out of the ordinary in it. */
 function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
@@ -191,12 +189,14 @@ function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
   );
 }
 
-/** Whose it is and its identifier, which are what one comes with: in its head, in any window. */
-function Whose({ object: { id, owner, tenant } }: { object: ObjectDetail }) {
+/** What it is, whose, and its identifier, which are what one comes with: in its head, in any window. */
+function Whose({ object }: { object: ObjectDetail }) {
+  const { id, owner, tenant } = object;
   const t = useTexts();
   const tenants = useTenants();
   return (
     <Inline gap="large">
+      <ObjectKind object={object} />
       <Inline gap="tiny">
         <Text inline muted>
           {t.of}

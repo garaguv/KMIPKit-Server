@@ -11,6 +11,9 @@
       ],
       "algorithm": "AES",
       "length": 256,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-12-27T09:12:40+00:00",
       "key_gone": false
     },
@@ -25,6 +28,9 @@
       ],
       "algorithm": "RSA",
       "length": 3072,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-12-20T16:03:05+00:00",
       "key_gone": false
     },
@@ -39,6 +45,9 @@
       ],
       "algorithm": "RSA",
       "length": 3072,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-12-20T16:03:05+00:00",
       "key_gone": false
     },
@@ -53,6 +62,9 @@
       ],
       "algorithm": "AES",
       "length": 256,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-12-19T11:47:30+00:00",
       "key_gone": false
     },
@@ -68,6 +80,9 @@
       ],
       "algorithm": "AES",
       "length": 256,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-11-02T08:00:00+00:00",
       "key_gone": true
     },
@@ -82,6 +97,9 @@
       ],
       "algorithm": "EC",
       "length": 256,
+      "curve": "P_256",
+      "certificate_type": "X_509",
+      "secret_data_type": null,
       "initial_date": "2026-10-15T10:21:09+00:00",
       "key_gone": false
     },
@@ -94,6 +112,9 @@
       "names": [],
       "algorithm": null,
       "length": null,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": "Password",
       "initial_date": "2026-09-30T13:55:47+00:00",
       "key_gone": false
     },
@@ -108,6 +129,9 @@
       ],
       "algorithm": "HMAC_SHA256",
       "length": 256,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-03-08T22:10:02+00:00",
       "key_gone": false
     },
@@ -122,6 +146,9 @@
       ],
       "algorithm": "HMAC_SHA256",
       "length": 256,
+      "curve": null,
+      "certificate_type": null,
+      "secret_data_type": null,
       "initial_date": "2026-03-08T22:10:02+00:00",
       "key_gone": false
     }

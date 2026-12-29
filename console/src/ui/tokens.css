@@ -53,6 +53,18 @@
   --color-steel: light-dark(#7b8188, #8d939a);
   --color-steel-edge: light-dark(#4b5056, #c6cacf);
 
+  /* The plate of the product, where one signs in, and what is written on it. */
+  --color-plate: light-dark(#0f5a61, #16383c);
+  --color-on-plate: light-dark(#ffffff, #cfeaec);
+
+  /* The faces of who is here: one of them by their name. None is the colour of a state nor a metal. */
+  --color-face-one: light-dark(#3d5a80, #a9bfe0);
+  --color-face-two: light-dark(#6d4672, #d3addb);
+  --color-face-three: light-dark(#4b4d8f, #b8baf0);
+  --color-face-four: light-dark(#8a3f5c, #e6adc2);
+  --color-face-five: light-dark(#46566b, #b4c1d2);
+  --color-on-face: light-dark(#ffffff, #17191b);
+
   /* Space, in steps of 4 px. The names are those of the property `gap`, but the last, which is of a whole page. */
   --space-tiny: 0.25rem;
   --space-small: 0.5rem;
@@ -84,13 +96,18 @@
   --size-control-small: 1.75rem;
   --size-row: 2.25rem;
   --size-bar: 3.5rem;
-  /* That of what the server is built on, in a narrow window: two lines, or three in a phone. */
-  --size-foot: 3.5rem;
+  /* That of what the server is built on: a line. */
+  --size-foot: 1.75rem;
   /* What is stuck at the top of what scrolls: the bar. Where there is more, or nothing, it is said there. */
   --size-stuck: var(--size-bar);
   --size-icon: 1rem;
   --size-icon-large: 1.5rem;
   --size-mark: 1.125rem;
+  /* The face of who is here, and the mark of the product over a page. */
+  --size-avatar: 2rem;
+  --size-flag: 1.25rem;
+  /* The mark of the product where one signs in. */
+  --size-logo: 8rem;
   --size-nav: 15.5rem;
   --size-nav-narrow: 3.5rem;
   --size-column: 16rem;
@@ -102,6 +119,8 @@
   /* A UUID, whole. */
   --size-identifier: 18.5rem;
   --size-field: 24rem;
+  /* How wide the card where one signs in is, and the plate beside it. */
+  --size-card: 27rem;
   --size-dialog: 34rem;
   --size-frame: 24rem;
   /* How high the drawing of a chart that leads is. */
@@ -132,6 +151,8 @@
   --time-open: 200ms;
   --time-spin: 900ms;
   --time-pulse: 1600ms;
+  /* What changed by itself is marked for so long. */
+  --time-mark: 2400ms;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* How much a button gives when it is pressed. */
   --press: 0.98;
@@ -143,6 +164,20 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+}
+
+/* What the server is built on takes two lines, or three in a phone. */
+@media (width < 960px) {
+  :root {
+    --size-foot: 3.5rem;
+  }
+}
+
+/* In a phone the bar has two lines: how the server is goes under its name. */
+@media (width < 600px) {
+  :root {
+    --size-bar: 6rem;
+  }
 }
 
 /* A finger is not as fine as a mouse. */

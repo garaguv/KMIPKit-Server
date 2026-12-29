@@ -1,4 +1,5 @@
 import type { GalleryEntry } from "../gallery";
+import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { Text } from "../Text/Text";
 import { Tooltip } from "./Tooltip";
 
@@ -17,6 +18,14 @@ export const gallery: GalleryEntry = {
           </Tooltip>
           .
         </Text>
+      ),
+    },
+    {
+      title: "Of something that goes to where it is explained whole",
+      show: () => (
+        <Tooltip to="/" hint="It serves, and something needs a look.">
+          <StatusBadge tone="warning" label="Available, with warnings" />
+        </Tooltip>
       ),
     },
   ],

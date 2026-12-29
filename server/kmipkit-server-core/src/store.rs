@@ -299,6 +299,15 @@ pub trait Store: Send + Sync {
     /// first and 1000 at most. One that vanished is here until PostgreSQL knows it.
     fn nodes(&self) -> Result<Vec<Node>, StoreError>;
 
+    /// How many objects the clients of **every tenant** have, by their type and by their
+    /// state at a time ([`StateAt`]), the most first: those that
+    /// [`find_of_every_client`](Transaction::find_of_every_client) finds. It reads the
+    /// table whole, so whoever asks keeps the answer. For whoever operates the server.
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError>;
+
+    /// How the database that the catalogue is in is. For whoever operates the server.
+    fn database(&self) -> Result<Database, StoreError>;
+
     /// The open operations of the journal of **every tenant**, or of this one if
     /// it is given, due or not, the oldest first: those after `after`, `most` at most. For whoever
     /// operates the server, never for the request of a client.
@@ -319,6 +328,33 @@ pub struct Node {
     pub address: Option<String>,
     /// Since when its oldest connection is open, by the clock of the catalogue.
     pub since: SystemTime,
+}
+
+/// How many objects are of a type and in a state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Counted {
+    /// The type.
+    pub object_type: Enumerated<ObjectType>,
+    /// The state.
+    pub state: Enumerated<State>,
+    /// How many: one at least.
+    pub count: u64,
+}
+
+/// The database that the catalogue is in, and the server that has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Database {
+    /// The version of that server: `18.1`.
+    pub version: String,
+    /// The version of TLS of the connection: `1.3`. `None`: it has none.
+    pub tls: Option<String>,
+    /// How much the database takes, all that is in it.
+    pub bytes: u64,
+    /// The connections of that server, of any program, and how many a program like this
+    /// one may open in all.
+    pub connections: (u64, u64),
+    /// How long a statement that does nothing took.
+    pub took: Duration,
 }
 
 /// What waits in the catalogue: how much, and for how long the oldest has, by
@@ -411,6 +447,14 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn nodes(&self) -> Result<Vec<Node>, StoreError> {
         (**self).nodes()
+    }
+
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError> {
+        (**self).objects_counted(now, protect_stop)
+    }
+
+    fn database(&self) -> Result<Database, StoreError> {
+        (**self).database()
     }
 
     fn journal_open_all_tenants(
@@ -880,6 +924,9 @@ pub struct Search {
     pub usage: Option<i64>,
     /// With an attribute for each of these.
     pub conditions: Vec<Condition>,
+    /// And found by each of these, which no *Locate* asks: they are of the list
+    /// that whoever operates the server looks at (`core::look`).
+    pub filters: Vec<Filter>,
     /// Created before this one, which is there still: a page goes on from the
     /// last object of the one before, whatever was created or changed since. If it
     /// was removed, nothing is.
@@ -906,10 +953,10 @@ pub struct Search {
 /// the four beside the state, so that a search by them reads no attribute.
 /// The core counts the same when it reads an object
 /// (`core::attributes::state_at`), and the battery holds the two together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateAt {
-    /// The state asked for.
-    pub state: State,
+    /// The states asked for: in any of them.
+    pub states: Vec<State>,
     /// The time, in seconds since 1970-01-01 UTC.
     pub now: i64,
     /// Whether a *Protect Stop Date* that has come deactivates.
@@ -939,6 +986,53 @@ pub enum Match {
     /// The whole value is this one, byte by byte: for an attribute with
     /// no search key, a structure.
     Whole(Vec<u8>),
+}
+
+/// One thing that whoever operates the server filters a list by
+/// (`docs/decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filter {
+    /// Those that are not so, whatever they lack: an object with no algorithm is
+    /// one whose algorithm is not AES.
+    pub denies: bool,
+    /// What it looks at.
+    pub by: By,
+}
+
+/// What a [`Filter`] looks at. It is so for any one of several values, and for none
+/// of no values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum By {
+    /// Its identifier, or one of its attributes [`UNIQUE_NAME`], has one of these
+    /// texts anywhere, whatever the capitals.
+    Text(Vec<String>),
+    /// Its identifier.
+    Id(Texts),
+    /// Its owner.
+    Owner(Texts),
+    /// Its type, by the number of KMIP.
+    ObjectType(Vec<i64>),
+    /// Every bit of one of these masks, in the way of [`Search::usage`].
+    Usage(Vec<i64>),
+    /// That it has an attribute of this name.
+    Has(String),
+    /// The text of an attribute of this name.
+    AttributeText(String, Texts),
+    /// The number of an attribute of this name.
+    AttributeNumber(String, Vec<i64>),
+    /// The number of an attribute of this name, from one to another, both included.
+    AttributeBetween(String, i64, i64),
+}
+
+/// How a text is compared by a [`Filter`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Texts {
+    /// It is one of these, letter by letter.
+    Are(Vec<String>),
+    /// It has one of these anywhere, whatever the capitals. Every letter of them is
+    /// that letter: there is none that stands for others.
+    Have(Vec<String>),
 }
 
 /// What an operation in the journal has to finish or undo.

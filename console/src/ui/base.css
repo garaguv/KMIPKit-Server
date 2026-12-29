@@ -18,19 +18,12 @@ html {
   line-height: var(--leading-text);
   /* What the keyboard goes to is not left under the bar. */
   scroll-padding-block-start: calc(var(--size-bar) + var(--space-large));
-  /* Nor against the end of the window. */
-  scroll-padding-block-end: var(--space-large);
+  /* Nor under what the server is built on, at the foot of the window. */
+  scroll-padding-block-end: calc(var(--size-foot) + var(--space-large));
   /* The place of the scrollbar is kept in a page that has none, so that the bar does not move from one to another. */
   scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-}
-
-/* What the server is built on is there, at the foot of the window. */
-@media (width < 960px) {
-  html {
-    scroll-padding-block-end: calc(var(--size-foot) + var(--space-large));
-  }
 }
 
 body {

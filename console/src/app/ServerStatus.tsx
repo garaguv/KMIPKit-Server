@@ -1,19 +1,25 @@
-import { useStatus } from "#api";
-import { StatusBadge } from "#ui";
+import { type Schemas, useStatus } from "#api";
+import { StatusBadge, Tooltip } from "#ui";
 
 import { useTexts } from "./texts";
 
-/** Whether the server can serve, always in sight. Why not is in the overview. */
+/** Whether the server can serve, always in sight. Why not is in the overview, and it goes there. */
 export function ServerStatus() {
   const t = useTexts();
   const { data, error } = useStatus();
+  function said({ can_serve, degraded }: Schemas["Status"]) {
+    if (!can_serve) return { tone: "danger", ...t.server.unavailable } as const;
+    if (degraded.length > 0) return { tone: "warning", ...t.server.withWarnings } as const;
+    return { tone: "success", ...t.server.available } as const;
+  }
   // What it said before is not how it is now.
-  if (error !== null) return <StatusBadge label={t.server.noAnswer} tone="danger" />;
-  if (data === undefined) return null;
-  if (!data.can_serve) return <StatusBadge label={t.server.notServing} tone="danger" />;
-  return data.degraded.length > 0 ? (
-    <StatusBadge label={t.server.withProblems} tone="warning" />
-  ) : (
-    <StatusBadge label={t.server.serving} tone="success" />
+  const now =
+    error !== null ? ({ tone: "danger", ...t.server.unreachable } as const) : data && said(data);
+  if (now === undefined) return null;
+  const { tone, label, means } = now;
+  return (
+    <Tooltip to="/" hint={means}>
+      <StatusBadge label={label} tone={tone} />
+    </Tooltip>
   );
 }

@@ -50,6 +50,12 @@ const pairs: [text: string, surface: string, least: number][] = [
   ["on-danger", "danger", 4.5],
   ["on-danger", "danger-strong", 4.5],
   ["accent-strong", "accent-soft", 4.5],
+  ["on-plate", "plate", 4.5],
+  ...["one", "two", "three", "four", "five"].map((face): [string, string, number] => [
+    "on-face",
+    `face-${face}`,
+    4.5,
+  ]),
 ];
 
 test.each(["light", "dark"] as const)("what is read is read: %s", (theme) => {

@@ -29,7 +29,7 @@ export interface LineChartProps {
 
 /**
  * One number over time. Its scale begins at 0. The values are a table under it, for whoever does not see
- * the line or wants the numbers. The page has only what it saw since it was opened: the server keeps no history.
+ * the line or wants the numbers.
  */
 export function LineChart({ label, points, format, size = "medium", waiting }: LineChartProps) {
   const t = useTexts();

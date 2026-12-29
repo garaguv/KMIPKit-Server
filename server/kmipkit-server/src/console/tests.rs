@@ -67,7 +67,7 @@ impl Things {
 }
 
 /// One of each kind there is.
-static CALLS_OF_THINGS: [Call<Things>; 6] = [
+static CALLS_OF_THINGS: [Call<Things>; 8] = [
     Call {
         id: "listThings",
         path: "/things",
@@ -84,6 +84,20 @@ static CALLS_OF_THINGS: [Call<Things>; 6] = [
         ..LOOKS_AT_A_THING
     },
     LOOKS_AT_A_THING,
+    Call {
+        id: "listTable",
+        path: "/table",
+        query: &["name", "refresh"],
+        line: AuditLine::IfRefused,
+        ..LOOKS_AT_A_THING
+    },
+    Call {
+        id: "listTableOfKmip",
+        path: "/table-of-kmip",
+        may: May::Kmip,
+        line: AuditLine::IfRefused,
+        ..LOOKS_AT_A_THING
+    },
     Call {
         id: "findThing",
         path: "/found/{id}",

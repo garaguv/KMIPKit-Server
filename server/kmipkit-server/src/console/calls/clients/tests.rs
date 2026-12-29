@@ -705,7 +705,7 @@ const ALL: [&str; 5] = [
 ];
 
 #[test]
-fn with_the_catalogue_away_nothing_is_told() {
+fn with_the_catalogue_away_only_what_the_file_says_is_told() {
     let house = House::new();
     let mut browser = house.lab.console.signed_in(&house.lab.console.admin);
     house.lab.store.away(true);
@@ -713,6 +713,10 @@ fn with_the_catalogue_away_nothing_is_told() {
         let said = browser.asks("GET", &format!("/api/v1{path}"), &LOOKS, "");
         let said = said.expect("an answer");
         super::super::testing::fits("GET", path, said.status, &said.json());
+        if ["/clients", "/denied-certificates"].contains(&path) {
+            assert_eq!(said.status, 200, "{path}");
+            continue;
+        }
         let refused = (said.status, &*said.code());
         assert_eq!(refused, (503, "catalogue_unavailable"), "{path}");
     }
@@ -847,11 +851,8 @@ fn the_line_of_a_call_about_a_client_says_which() {
         said,
         [
             "admin ana console: getClient success: of the client \"house\"",
-            "admin ana console: listKmipUsers success: of the client \"house\"",
-            "admin ana console: listTickets success: of the client \"house\"",
             &*format!("admin ana console: getClient success: of the client {ODD:?}"),
             "admin ana console: getClient success: of a client that is not there",
-            "admin ana console: listClients success",
         ]
     );
 }

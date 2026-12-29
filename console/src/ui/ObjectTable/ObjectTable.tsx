@@ -1,11 +1,18 @@
-import { cipherOf } from "#lib/cipher";
+import type { ReactNode } from "react";
+
+import type { ListFilter } from "#lib/filters";
+import type { KindOfObject } from "#lib/objectKind";
 import type { StableName } from "#lib/sentence";
 import { objectPath } from "#lib/tenant";
+import { cut, visible } from "#lib/visible";
+import { useNamed } from "#i18n";
 
+import { CellFilter } from "../CellFilter/CellFilter";
 import { CopyButton } from "../CopyButton/CopyButton";
 import { Inline } from "../Inline/Inline";
 import { Moment } from "../Moment/Moment";
 import { Name } from "../Name/Name";
+import { ObjectKind } from "../ObjectKind/ObjectKind";
 import { ObjectName } from "../ObjectName/ObjectName";
 import { Stack } from "../Stack/Stack";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
@@ -23,16 +30,13 @@ export interface ObjectRow {
   isElsewhere?: boolean | undefined;
   /** What is known of it besides. Without it only its identifier is: the rest is said to be on its way. */
   known?:
-    | {
+    | (KindOfObject & {
         names: readonly string[];
         state: StableName;
         key_gone: boolean;
-        object_type: string;
-        algorithm: string | null;
-        length: number | null;
         owner: string;
         initial_date: string | null;
-      }
+      })
     | undefined;
 }
 
@@ -44,6 +48,10 @@ export interface ObjectTableProps {
   ofTenants?: boolean | undefined;
   /** All of them are of one client, which is said over the list. */
   ofOneOwner?: boolean | undefined;
+  /** It is a list that the server filters: what its cells say can be made a filter. */
+  onFilter?: ((filter: ListFilter) => void) | undefined;
+  /** It is brought up to date by itself: what changed is marked for a moment. */
+  isLive?: boolean | undefined;
 }
 
 /** Objects, each with its mark, its names, its state and what it is. The row goes to its page. */
@@ -52,8 +60,25 @@ export function ObjectTable({
   objects,
   ofTenants = false,
   ofOneOwner = false,
+  onFilter,
+  isLive = false,
 }: ObjectTableProps) {
   const t = useTexts();
+  const named = useNamed();
+  /** The cell, whose value is one of a field of the server. */
+  const filtered = (field: string, value: string, what: string, cell: ReactNode) =>
+    onFilter === undefined ? (
+      cell
+    ) : (
+      <CellFilter
+        what={cut(visible(what))}
+        onFilter={(isIt) => {
+          onFilter({ field, op: isIt ? "is" : "is_not", values: [value] });
+        }}
+      >
+        {cell}
+      </CellFilter>
+    );
   type Known = NonNullable<ObjectRow["known"]>;
   const column = (
     key: string,
@@ -80,6 +105,7 @@ export function ObjectTable({
       rowTo={({ id, tenant, isElsewhere }) =>
         isElsewhere === true ? undefined : objectPath(id, tenant)
       }
+      rowSays={isLive ? ({ known }) => JSON.stringify(known) : undefined}
       rowActions={({ id }) => <CopyButton label={t.identifier.copy(id)} text={id} />}
       columns={[
         {
@@ -87,33 +113,38 @@ export function ObjectTable({
           label: t.objectTable.name,
           cell: ({ id, known }) => <ObjectName id={id} names={known?.names} state={known?.state} />,
         },
+        column("type", t.objectTable.type, (object) =>
+          filtered(
+            "object_type",
+            object.object_type,
+            `${t.objectTable.type}: ${named("type", object.object_type, object.object_type)}`,
+            <ObjectKind object={object} passing />,
+          ),
+        ),
         column("state", t.objectTable.state, ({ state, key_gone }) => (
           <Inline gap="medium">
-            <StatusBadge kind="state" name={state} />
+            {filtered(
+              "state",
+              state,
+              `${t.objectTable.state}: ${named("state", state, state)}`,
+              <StatusBadge kind="state" name={state} explained="in-passing" />,
+            )}
             {key_gone && <StatusBadge tone="warning" label={t.objectTable.keyGone} />}
           </Inline>
         )),
-        column("type", t.objectTable.type, (object) => {
-          const cipher = cipherOf(object);
-          return (
-            <Stack gap="none">
-              <Text>{object.object_type}</Text>
-              {cipher !== null && (
-                <Text size="small" muted>
-                  {cipher}
-                </Text>
-              )}
-            </Stack>
-          );
-        }),
         ...(ofOneOwner
           ? []
           : [
               column("owner", t.objectTable.owner, ({ owner }, tenant) => (
                 <Stack gap="none">
-                  <Text>
-                    <Name>{owner}</Name>
-                  </Text>
+                  {filtered(
+                    "owner",
+                    owner,
+                    `${t.objectTable.owner}: ${owner}`,
+                    <Text>
+                      <Name>{owner}</Name>
+                    </Text>,
+                  )}
                   {ofTenants && <TenantName>{tenant}</TenantName>}
                 </Stack>
               )),

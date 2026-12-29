@@ -1,0 +1,146 @@
+{
+  "at": "2026-12-27T18:20:33Z",
+  "node": {
+    "id": "5f3a91c2",
+    "started_at": "2026-12-24T07:02:11Z"
+  },
+  "up_seconds": 299902,
+  "processor": {
+    "within": "machine",
+    "cores": 8,
+    "used": 0.23,
+    "used_by_server": 0.06,
+    "load": [
+      1.42,
+      1.18,
+      0.97
+    ]
+  },
+  "memory": {
+    "within": "machine",
+    "total_bytes": 16624304128,
+    "used_bytes": 6011482112,
+    "server_bytes": 148176896
+  },
+  "disks": [
+    {
+      "used_for": [
+        "audit_trail"
+      ],
+      "total_bytes": 105089261568,
+      "used_bytes": 87224087060,
+      "free_bytes": 12500000000
+    },
+    {
+      "used_for": [
+        "configuration"
+      ],
+      "total_bytes": 31526391808,
+      "used_bytes": 9871360000,
+      "free_bytes": 20030000000
+    }
+  ],
+  "files": {
+    "open": 41,
+    "most": 1024
+  },
+  "postgresql": {
+    "version": "18.1",
+    "answer_seconds": 0.00041,
+    "database_bytes": 734003200,
+    "connections": {
+      "open": 14,
+      "most": 97
+    }
+  },
+  "plugin": {
+    "name": "software",
+    "version": "0.1.0",
+    "backend": {
+      "state": "ok",
+      "why": null
+    },
+    "calls": {
+      "running": 1,
+      "waiting": 0,
+      "at_once": 64
+    },
+    "work": {
+      "count": 19504,
+      "failed": 3,
+      "mean_seconds": 0.00061,
+      "p95_seconds": 0.001
+    }
+  },
+  "services": [
+    {
+      "name": "kmip",
+      "state": "active",
+      "address": "0.0.0.0:5696",
+      "tls": [
+        "1.2",
+        "1.3"
+      ],
+      "connections": {
+        "open": 9,
+        "most": 256
+      }
+    },
+    {
+      "name": "https",
+      "state": "active",
+      "address": "0.0.0.0:8443",
+      "tls": [
+        "1.2",
+        "1.3"
+      ],
+      "connections": null
+    },
+    {
+      "name": "console",
+      "state": "active",
+      "address": "0.0.0.0:9443",
+      "tls": [
+        "1.2",
+        "1.3"
+      ],
+      "connections": {
+        "open": 2,
+        "most": 64
+      }
+    },
+    {
+      "name": "metrics",
+      "state": "active",
+      "address": "127.0.0.1:9464",
+      "tls": [],
+      "connections": null
+    },
+    {
+      "name": "status_socket",
+      "state": "off",
+      "address": null,
+      "tls": [],
+      "connections": null
+    },
+    {
+      "name": "plugin",
+      "state": "active",
+      "address": null,
+      "tls": [],
+      "connections": null
+    },
+    {
+      "name": "postgresql",
+      "state": "active",
+      "address": null,
+      "tls": [
+        "1.3"
+      ],
+      "connections": {
+        "open": 14,
+        "most": 97
+      }
+    }
+  ]
+}

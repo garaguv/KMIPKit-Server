@@ -1,4 +1,11 @@
-import { type KeyboardEvent, type ToggleEvent, useId, useRef } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactElement,
+  type ToggleEvent,
+  useId,
+  useRef,
+} from "react";
 
 import { Button } from "../Button/Button";
 import { classes } from "../classes";
@@ -10,7 +17,14 @@ import styles from "./Menu.module.css";
 export type MenuItem = {
   /** What it does, with a verb. No two of a menu are the same. */
   label: string;
-  icon?: IconName | undefined;
+  /** Or a small drawing that is no icon: the flag of a language. */
+  icon?: IconName | ReactElement | undefined;
+  /** Whether it is the one chosen, in a menu of which one is always. Nothing where each does something. */
+  chosen?: boolean | undefined;
+  /** The title over it and over those that follow with the same: "Use it". */
+  group?: string | undefined;
+  /** What has to be known of it before it is pressed. */
+  hint?: string | undefined;
 } & (
   | {
       onPress: () => void;
@@ -33,10 +47,14 @@ export interface MenuProps {
   items: readonly MenuItem[];
   /** Three points and no text: for a row, where there is no room. */
   iconOnly?: boolean | undefined;
+  /** What its button has in the place of the three points: what is chosen in it now. */
+  mark?: ReactElement | undefined;
+  /** What it is of is itself the button, as a filter that is applied: `off` is that it does not count now. */
+  chip?: "on" | "off" | undefined;
 }
 
 /** Several actions under one button. One or two are a Button each. */
-export function Menu({ label, items, iconOnly = false }: MenuProps) {
+export function Menu({ label, items, iconOnly = false, mark, chip }: MenuProps) {
   const id = useId();
   const around = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -45,12 +63,14 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
     menu.current?.togglePopover(false);
   };
   const all = () =>
-    Array.from(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    Array.from(menu.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? []);
 
   function onToggle({ currentTarget, newState }: ToggleEvent<HTMLDivElement>) {
     if (newState !== "open" || around.current === null) return;
     place(currentTarget, around.current);
-    all()[0]?.focus({ preventScroll: true });
+    const items = all();
+    const chosen = items.find((it) => it.ariaChecked === "true");
+    (chosen ?? items[0])?.focus({ preventScroll: true });
     // It does not go with the page.
     window.addEventListener("scroll", close, { capture: true, once: true });
   }
@@ -68,8 +88,18 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
 
   return (
     <span ref={around} className={styles.around}>
-      {iconOnly ? (
-        <IconButton icon="more" label={label} size="small" opens={id} />
+      {chip !== undefined ? (
+        <button
+          type="button"
+          aria-haspopup="menu"
+          popoverTarget={id}
+          className={classes(styles.chip, chip === "off" && styles.off)}
+        >
+          {label}
+          <Icon name="chevron-down" />
+        </button>
+      ) : iconOnly || mark !== undefined ? (
+        <IconButton icon={mark ?? "more"} label={label} size="small" opens={id} />
       ) : (
         <Button icon="chevron-down" label={label} opens={id} />
       )}
@@ -88,35 +118,52 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
         onToggle={onToggle}
         onKeyDown={onKeyDown}
       >
-        {items.map(({ label: action, onPress, icon, tone = "neutral", why }, at) => (
-          <button
-            key={action}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            aria-disabled={why === undefined ? undefined : true}
-            aria-labelledby={why === undefined ? undefined : `${id}what${at}`}
-            aria-describedby={why === undefined ? undefined : `${id}why${at}`}
-            className={classes(styles.item, styles[tone])}
-            onClick={() => {
-              if (onPress === undefined) return;
-              close();
-              onPress();
-            }}
-          >
-            {icon !== undefined && <Icon name={icon} />}
-            {why === undefined ? (
-              action
-            ) : (
-              <span className={styles.refused}>
-                <span id={`${id}what${at}`}>{action}</span>
-                <span id={`${id}why${at}`} className={styles.why}>
-                  {why}
-                </span>
-              </span>
-            )}
-          </button>
-        ))}
+        {items.map(
+          (
+            { label: action, onPress, icon, tone = "neutral", why, chosen, group, hint = why },
+            at,
+          ) => (
+            <Fragment key={action}>
+              {group !== undefined && group !== items[at - 1]?.group && (
+                <div role="presentation" className={styles.group}>
+                  {group}
+                </div>
+              )}
+              <button
+                type="button"
+                role={chosen === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={chosen}
+                tabIndex={-1}
+                aria-disabled={why === undefined ? undefined : true}
+                aria-labelledby={hint === undefined ? undefined : `${id}what${at}`}
+                aria-describedby={hint === undefined ? undefined : `${id}why${at}`}
+                className={classes(styles.item, styles[tone])}
+                onClick={() => {
+                  if (onPress === undefined) return;
+                  close();
+                  onPress();
+                }}
+              >
+                {typeof icon === "string" ? <Icon name={icon} /> : icon}
+                {hint === undefined ? (
+                  action
+                ) : (
+                  <span className={styles.refused}>
+                    <span id={`${id}what${at}`}>{action}</span>
+                    <span id={`${id}why${at}`} className={styles.why}>
+                      {hint}
+                    </span>
+                  </span>
+                )}
+                {chosen === true && (
+                  <span className={styles.chosen}>
+                    <Icon name="check" />
+                  </span>
+                )}
+              </button>
+            </Fragment>
+          ),
+        )}
       </div>
     </span>
   );

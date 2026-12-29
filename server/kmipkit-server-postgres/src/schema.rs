@@ -61,6 +61,10 @@ const CHANGES: &[(&str, &str)] = &[
         "0015_tenants",
         include_str!("../migrations/0015_tenants.sql"),
     ),
+    (
+        "0016_names_to_look_in",
+        include_str!("../migrations/0016_names_to_look_in.sql"),
+    ),
 ];
 
 /// The change that begins the chain of the audit trail: a part of it is the

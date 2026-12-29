@@ -3,7 +3,8 @@
   flex-direction: column;
   gap: var(--space-small);
   inline-size: min(var(--size-field), calc(100% - 2 * var(--space-large)));
-  inset-block-end: var(--space-large);
+  /* Over what is at the foot of the window. */
+  inset-block-end: calc(var(--size-foot) + var(--space-small));
   inset-inline-end: var(--space-large);
   position: fixed;
   z-index: var(--layer-toast);
@@ -21,13 +22,6 @@
 /* What closes it is at its end, however short what it says is. */
 .toast > div > :last-child {
   margin-inline-start: auto;
-}
-
-/* Over what is at the foot of a narrow window. */
-@media (width < 960px) {
-  .toasts {
-    inset-block-end: calc(var(--size-foot) + var(--space-small));
-  }
 }
 
 @keyframes rise {

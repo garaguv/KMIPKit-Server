@@ -261,9 +261,9 @@ export const es: Names & typeof en = {
     kmipkit_requests_total: "Peticiones respondidas",
   },
   node: {
-    degraded: "Da servicio, pero algo va mal",
-    not_serving: "No da servicio",
-    serving: "Da servicio",
+    degraded: "Disponible, con avisos",
+    not_serving: "No disponible",
+    serving: "Disponible",
   },
   outcome: {
     failed: "Ha fallado",
@@ -287,18 +287,45 @@ export const es: Names & typeof en = {
     running: "En curso",
     stopped: "Detenido",
   },
+  secret_data: {
+    Password: "Contraseña",
+    Seed: "Semilla",
+  },
+  /** Those of table 604 of KMIP 3.0, as the standard writes them, in every language. */
   state: {
-    Active: "Activo",
-    Compromised: "Comprometido",
-    Deactivated: "Desactivado",
-    Destroyed: "Destruido",
-    DestroyedCompromised: "Destruido y comprometido",
-    PreActive: "Todavía no activo",
+    Active: "Active",
+    Compromised: "Compromised",
+    Deactivated: "Deactivated",
+    Destroyed: "Destroyed",
+    DestroyedCompromised: "Destroyed Compromised",
+    PreActive: "Pre-Active",
+  },
+  state_means: {
+    Active: "Está en uso: cifra y firma, y descifra y verifica.",
+    Compromised:
+      "Puede que otro la tenga. Ya no protege nada nuevo, y lo que protegió se abre con cuidado, si la configuración deja al cliente. Se puede destruir.",
+    Deactivated:
+      "Ya no protege nada nuevo. Lo que protegió se puede abrir todavía, si la configuración deja al cliente (process_with_keys). Se puede destruir.",
+    Destroyed: "Su clave se borró y no vuelve. Lo que se sabe del objeto se queda.",
+    DestroyedCompromised:
+      "Su clave se borró, y puede que otro la tuviera: lo que protegió puede conocerse.",
+    PreActive:
+      "Está hecho y todavía no se usa: ni protege ni abre nada. Se puede activar o destruir.",
   },
   task: {
     adoption: "La incorporación de claves del backend",
     audit_verification: "La comprobación de la cadena de auditoría",
     comparison: "La comparación del catálogo con el backend",
+  },
+  type: {
+    Certificate: "Certificado",
+    CertificateRequest: "Petición de certificado",
+    OpaqueObject: "Objeto opaco",
+    PrivateKey: "Clave privada",
+    PublicKey: "Clave pública",
+    SecretData: "Dato secreto",
+    SplitKey: "Parte de una clave",
+    SymmetricKey: "Clave simétrica",
   },
   verification: {
     broken: "Rota",

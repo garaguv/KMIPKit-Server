@@ -46,6 +46,14 @@ async function signIn(user = "ana") {
   await userEvent.type(screen.getByLabelText(/^Password/), "a password{Enter}");
 }
 
+const profile = () => screen.getByRole("button", { name: /^ana/ });
+
+/** Opens the profile, and presses what signs out. */
+async function signOut() {
+  await userEvent.click(await screen.findByRole("button", { name: /^ana/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -87,7 +95,8 @@ test("signing in with the keyboard opens the screen that was asked for", async (
   expect(screen.getByText("Example KMS")).toBeInTheDocument();
   expect(screen.queryByText(/session ended/)).toBeNull();
   await expectAccessible(container);
-  await userEvent.tab();
+  // The flag and the sun are first, beside the title.
+  await userEvent.keyboard("{Tab}{Tab}{Tab}");
   expect(user).toHaveFocus();
   await userEvent.keyboard("ana{Tab}a password{Enter}");
   expect(await screen.findByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
@@ -95,10 +104,8 @@ test("signing in with the keyboard opens the screen that was asked for", async (
     user: "ana",
     password: "a password",
   });
-  const bar = screen.getByRole("banner");
-  expect(bar).toHaveTextContent("Example KMS");
-  expect(bar).toHaveTextContent("ana, of operations");
-  expect(screen.getByRole("complementary")).toHaveTextContent("Not for production.");
+  expect(screen.getByRole("banner")).toHaveTextContent("Example KMS");
+  expect(profile()).toHaveTextContent("operations");
   await expectAccessible(container);
 });
 
@@ -145,7 +152,7 @@ test("when the session ends the screens go away, and the page says it", async ()
 test("signing out goes back to signing in, and does not say that the session ended", async () => {
   serve({ "GET /api/v1/session": { json: session }, "DELETE /api/v1/session": { status: 204 } });
   open();
-  await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await signOut();
   expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toHaveFocus();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -153,7 +160,7 @@ test("signing out goes back to signing in, and does not say that the session end
 test("signing out of a session that is over already is no failure", async () => {
   serve({ "GET /api/v1/session": { json: session }, "DELETE /api/v1/session": signedOut });
   open();
-  await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await signOut();
   expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
   expect(screen.queryByText(/Could not sign out/)).toBeNull();
 });
@@ -164,7 +171,7 @@ test("if signing out fails it says so, and who was here still is", async () => {
     "DELETE /api/v1/session": { status: 503, code: "overloaded", detail: "Too many connections." },
   });
   open();
-  await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await signOut();
   expect(await screen.findByText("Could not sign out: Too many connections.")).toBeInTheDocument();
   expect(screen.getByRole("navigation")).toBeInTheDocument();
 });
@@ -236,9 +243,14 @@ test("in Spanish, from the sign-in to the screens, and what the server says stay
   expect(await screen.findByRole("heading", { level: 1, name: "Resumen" })).toHaveFocus();
   expect(document.documentElement).toHaveAttribute("lang", "es");
   expect(screen.getByRole("link", { name: "Saltar al contenido" })).toBeInTheDocument();
-  expect(screen.getByRole("banner")).toHaveTextContent("ana, de operations");
+  await userEvent.click(profile());
+  expect(screen.getByRole("dialog", { name: "Perfil" })).toHaveTextContent(
+    "Mirar, sin cambiar nada",
+  );
   expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
-  expect(screen.getByText("Not for production.").closest("[lang]")).toHaveAttribute("lang", "en");
+  await userEvent.click(screen.getByRole("button", { name: "No apto para producción" }));
+  expect(screen.getByRole("dialog", { name: "Avisos del servidor" })).toBeInTheDocument();
+  expect(screen.getByText("Not for production.")).toHaveAttribute("lang", "en");
   await expectAccessible(container);
 });
 
@@ -250,7 +262,8 @@ test("the language is chosen before signing in, and what is drawn already change
   open();
   await signIn();
   expect(await screen.findByRole("alert")).toHaveTextContent("The user or the password is wrong.");
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Language" }), "Español");
+  await userEvent.click(screen.getByRole("button", { name: "Language: English" }));
+  await userEvent.click(screen.getByRole("menuitemradio", { name: "Español" }));
   expect(screen.getByRole("heading", { level: 1, name: "Iniciar sesión" })).toBeInTheDocument();
   expect(screen.getByRole("alert")).toHaveTextContent(
     "El usuario o la contraseña no son correctos.",
@@ -261,8 +274,9 @@ test("the language is chosen before signing in, and what is drawn already change
 test("what the server is built on is always in sight, and its source is a press away", async () => {
   serve({ "GET /api/v1/session": { json: session } });
   open();
-  expect(await screen.findByText("Version 1.2.3")).toBeInTheDocument();
-  expect(screen.getByRole("contentinfo")).toHaveTextContent("an example");
+  expect(await screen.findByRole("contentinfo")).toHaveTextContent("an example");
+  await userEvent.click(profile());
+  expect(screen.getByText("Version 1.2.3")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Licence and source" }));
   expect(screen.getByRole("dialog", { name: "What this server is" })).toHaveTextContent(
     "an example",
@@ -328,12 +342,12 @@ test("signing out with something that is not saved asks first", async () => {
   });
   await userEvent.clear(depth);
   await userEvent.type(depth, "8");
-  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut();
   const dialog = await screen.findByRole("dialog", { name: "Sign out without saving?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(depth).toHaveValue("8");
   expect(asked.some(({ method }) => method === "DELETE")).toBe(false);
-  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut();
   await userEvent.click(
     within(await screen.findByRole("dialog")).getByRole("button", { name: "Sign out" }),
   );
@@ -355,11 +369,11 @@ test("the box to go to asks the server for nothing until one goes somewhere", as
   await userEvent.keyboard("{Enter}");
   expect(router.state.location.pathname).toBe("/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960");
   await goTo("payroll 2026{Enter}");
-  expect(router.state.location.search).toBe("?name=payroll%202026");
+  expect(router.state.location.search).toBe("?query=%22payroll%202026%22");
   // The screen is the same, and one goes on from its beginning.
   await goTo("payroll 2027{Enter}");
   await waitFor(() => {
-    expect(router.state.location.search).toBe("?name=payroll%202027");
+    expect(router.state.location.search).toBe("?query=%22payroll%202027%22");
   });
   expect(screen.getByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
   await goTo("audit{Enter}");
@@ -465,4 +479,36 @@ test("whoever else signs in finds nothing of what was being written", async () =
   await userEvent.click(screen.getByRole("button", { name: "Make the key" }));
   await signIn("eve");
   expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("");
+});
+
+test("the notices of the server are whole behind a label of the bar, and without any there is none", async () => {
+  const notices = ["Not for production.", "It has one maintainer."];
+  serve({ "GET /api/v1/session": { json: { ...session, notices } } });
+  const { unmount } = open();
+  const label = await screen.findByRole("button", { name: "Not for production" });
+  expect(screen.getByRole("banner")).toContainElement(label);
+  await userEvent.click(label);
+  const dialog = screen.getByRole("dialog", { name: "Notices of the server" });
+  for (const notice of notices) expect(within(dialog).getByText(notice)).toBeVisible();
+  unmount();
+  serve({ "GET /api/v1/session": { json: session } });
+  open();
+  await screen.findByRole("banner");
+  expect(screen.queryByRole("button", { name: "Not for production" })).toBeNull();
+});
+
+test("the profile says who is here, what they may do and when the session ends, and has the two choices", async () => {
+  serve({ "GET /api/v1/session": { json: { ...session, may: ["look", "change", "kmip"] } } });
+  const { container } = open();
+  await userEvent.click(await screen.findByRole("button", { name: /^ana/ }));
+  const panel = screen.getByRole("dialog", { name: "Profile" });
+  expect(panel).toHaveTextContent("Look and change things; use KMIP");
+  expect(panel).toHaveTextContent(
+    "In 15 minutes if you do nothing here, and in 8 hours in any case",
+  );
+  await expectAccessible(container);
+  await userEvent.click(within(panel).getByRole("radio", { name: "Dark" }));
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  await userEvent.click(within(panel).getByRole("radio", { name: "Español" }));
+  expect(within(panel).getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
 });
