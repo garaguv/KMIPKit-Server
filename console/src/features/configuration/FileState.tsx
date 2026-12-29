@@ -1,9 +1,21 @@
 import type { Schemas } from "#api";
 import type { ConsolePath } from "#lib/path";
-import { Alert, Code, Identifier, KeyValueList, Moment, Prose, Stack, Table, Text } from "#ui";
+import {
+  Alert,
+  Code,
+  Identifier,
+  Inline,
+  Moment,
+  Prose,
+  Stack,
+  StatusBadge,
+  Table,
+  Text,
+} from "#ui";
 
 import { useSay } from "./around";
 import { everySetting, type Setting } from "./settings";
+import { SettingName } from "./SettingName";
 import { useTexts } from "./texts";
 import { type Value, valueAt } from "./tree";
 
@@ -13,7 +25,10 @@ export interface FileStateProps {
   addressOf: (path: string) => ConsolePath;
 }
 
-/** What there is to know of the file before looking at what it says: whether the server runs with it, and what of it waits. */
+/**
+ * What there is to know of the file before looking at what it says. What leads is where the server does not run with it: that
+ * it was refused, that nobody has read it, what of it waits. Which file it is goes after.
+ */
 export function FileState({ configuration, settings, addressOf }: FileStateProps) {
   const t = useTexts();
   const {
@@ -25,12 +40,6 @@ export function FileState({ configuration, settings, addressOf }: FileStateProps
   } = configuration;
   return (
     <Stack gap="medium">
-      <KeyValueList
-        items={[
-          { label: t.file.path, value: file === null ? null : <Identifier>{file}</Identifier> },
-          { label: t.file.readAt, value: <Moment at={readAt} /> },
-        ]}
-      />
       {file === null && (
         <Alert tone="info" title={t.file.lab.title}>
           <Text>{t.file.lab.does}</Text>
@@ -56,6 +65,18 @@ export function FileState({ configuration, settings, addressOf }: FileStateProps
           addressOf={addressOf}
         />
       )}
+      <Inline gap="large">
+        {file !== null && refused === null && !changedSince && waits.length === 0 && (
+          <StatusBadge tone="success" label={t.file.same} />
+        )}
+        {file !== null && <Identifier>{file}</Identifier>}
+        <Inline gap="tiny">
+          <Text size="small" muted inline>
+            {t.file.readAt}
+          </Text>
+          <Moment at={readAt} />
+        </Inline>
+      </Inline>
     </Stack>
   );
 }
@@ -70,8 +91,9 @@ function Waiting({
 }) {
   const t = useTexts();
   const say = useSay();
+  const settingOf = (path: string) => everySetting(settings).find((it) => it.path === path);
   const said = (path: string, value: Value | undefined) => {
-    const setting = everySetting(settings).find((it) => it.path === path);
+    const setting = settingOf(path);
     if (setting !== undefined) return say.value(setting, value);
     return value === undefined ? t.values.unwritten : t.values.written;
   };
@@ -84,7 +106,11 @@ function Waiting({
         caption={t.file.waits.caption}
         captionHidden
         columns={[
-          { key: "setting", label: t.file.waits.setting, cell: ({ path }) => <Code>{path}</Code> },
+          {
+            key: "setting",
+            label: t.file.waits.setting,
+            cell: ({ path }) => <SettingName setting={settingOf(path)} path={path} />,
+          },
           {
             key: "now",
             label: t.file.waits.now,

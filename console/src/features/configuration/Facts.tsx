@@ -1,7 +1,7 @@
 import { Alert, Code, Inline, Prose, Stack, StatusBadge, Text } from "#ui";
 
 import { useAround, useSay } from "./around";
-import { beside, defaultOf, type Setting } from "./settings";
+import { beside, defaultOf, isAsItComes, type Setting } from "./settings";
 import { useTexts } from "./texts";
 import { same, type Value, valueAt } from "./tree";
 
@@ -62,9 +62,9 @@ export function Facts({ setting, path, value, page }: FactsProps) {
         />
       )}
       <Inline gap="medium">
-        <Code>{path}</Code>
+        <Code quiet>{path}</Code>
         {/* Two settings may have one path: those of two plugins. */}
-        {setting.id !== path.replace(/\[\d+\]/g, "[]") && <Code>{setting.id}</Code>}
+        {setting.id !== path.replace(/\[\d+\]/g, "[]") && <Code quiet>{setting.id}</Code>}
         <AboutDefault setting={setting} value={value} />
         {limitsOf(setting, editable, t, say).map((limit) => (
           <Text key={limit} size="small" muted inline>
@@ -115,7 +115,9 @@ function Texts({ setting }: Pick<FactsProps, "setting">) {
   return (
     <>
       {description !== undefined && (
-        <Prose fromServer={description.fromServer}>{description.text}</Prose>
+        <Prose muted fromServer={description.fromServer}>
+          {description.text}
+        </Prose>
       )}
       {warning !== undefined && (
         <Alert tone="warning" title={t.warning}>
@@ -148,7 +150,8 @@ function AboutDefault({ setting, value }: Pick<FactsProps, "setting" | "value">)
 
   const said = text();
   return said === undefined ? null : (
-    <Text size="small" muted inline>
+    // What is not at its default is what one looks for.
+    <Text size="small" muted={isAsItComes(setting, value)} inline>
       {said}
     </Text>
   );
