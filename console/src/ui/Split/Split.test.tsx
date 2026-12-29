@@ -6,7 +6,7 @@ import { Split } from "./Split";
 
 test("what one works with is read before its facts", () => {
   render(
-    <Split aside={<p>The facts</p>}>
+    <Split follows aside={<p>The facts</p>}>
       <p>The work</p>
     </Split>,
   );

@@ -27,7 +27,9 @@ export const es: typeof en = {
   connections: {
     about: "Las de este nodo. Los demás nodos tienen las suyas.",
     address: "Dirección",
+    closed: "Sin conexión con este nodo",
     none: "No tiene ninguna abierta en este nodo.",
+    now: (open) => `Conectado a este nodo: ${open}`,
     ofClient: "Del cliente",
     ofKmipUser: "De un usuario creado con KMIP",
     tab: "Conexiones y tickets",
@@ -128,6 +130,7 @@ export const es: typeof en = {
     about: "Lo que no está aquí se deniega. Cada una se da por su nombre, y ninguna trae otra.",
     count: (operations) => count(operations, { one: "operación", other: "operaciones" }),
     group: "Para qué",
+    mayNot: (groups) => `Nada de esto: ${groups}.`,
     names: "Operaciones de KMIP",
     noObject: "Ninguna es sobre un objeto",
     none: {
@@ -167,7 +170,6 @@ export const es: typeof en = {
       title: "Claves que no están activas",
       unused: "Claves que no están activas: ahora sin uso",
     },
-    none: "Ninguno",
     title: "Permisos especiales",
   },
   tickets: {

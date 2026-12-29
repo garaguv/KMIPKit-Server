@@ -1,22 +1,45 @@
 import { useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import type { KmipValues } from "#lib/kmip";
-import { useFailureText, useNamed } from "#i18n";
-import { useObjects } from "#api";
-import { BytesInput, Disclosure, Form, NumberInput, Select, Stack, TextInput } from "#ui";
+import { type List, useObjects } from "#api";
+import {
+  Button,
+  BytesInput,
+  Disclosure,
+  Form,
+  Grid,
+  NumberInput,
+  Section,
+  Select,
+  Text,
+} from "#ui";
 
 import { Answer } from "./Answer";
+import { Fate } from "./Fate";
+import { KeyInput, usable } from "./KeyInput";
 import { Described, type Description, type Kmip, KmipPage, NoSuch, Tag } from "./KmipPage";
+import { differs } from "./newObject";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
-import { asksOf, small, type UseName } from "./uses";
+import { asksOf, identifierOf, small, type UseName } from "./uses";
+
+/** What the form of an operation begins with. */
+interface Beginning {
+  id: string;
+  /** In hexadecimal, by their tag. */
+  bytes: Readonly<Record<string, string | undefined>>;
+  how: Readonly<Record<string, string>>;
+}
 
 /** Does something with a key on a small text: `/kmip/use/Encrypt`. `?object=` is the key that is chosen already. */
 export function UseScreen() {
   const t = useTexts();
+  const navigate = useNavigate();
   const { operation } = useParams();
   const [search] = useSearchParams();
+  // It goes from one operation to its opposite in here, and not in the address: it may be what somebody wants nobody to read.
+  const [carried, setCarried] = useState<Beginning & { to: UseName }>();
   const name = small.find((it) => it === operation);
   if (name === undefined)
     return (
@@ -29,14 +52,32 @@ export function UseScreen() {
     <KmipPage title={title} description={description} inside={[]} operation={name}>
       {(kmip) => (
         <Described>
-          {(it) => (
-            <UseForm
-              key={name}
-              {...{ kmip, name }}
-              description={it}
-              object={search.get("object")}
-            />
-          )}
+          {(it) => {
+            const form = {
+              kmip,
+              name,
+              description: it,
+              begins:
+                carried?.to === name
+                  ? carried
+                  : {
+                      id: search.get("object") ?? "",
+                      bytes: {},
+                      // With no key, nothing else says it.
+                      how: name === "Hash" ? { HashingAlgorithm: "SHA_256" } : {},
+                    },
+              onCarry: (to: UseName, beginning: Beginning) => {
+                setCarried({ ...beginning, to });
+                void navigate(`/kmip/use/${to}`);
+              },
+            };
+            const { key } = asksOf(name);
+            return key === undefined ? (
+              <UseForm key={name} {...form} />
+            ) : (
+              <WithKeys key={name} {...form} usage={key.usage} />
+            );
+          }}
         </Described>
       )}
     </KmipPage>
@@ -49,28 +90,42 @@ interface Words {
   done: string;
   asks: Readonly<Record<string, { label: string; hint?: string }>>;
   answer: Readonly<Record<string, string>>;
+  /** What the button says that takes the answer to the opposite operation. */
+  carry?: string;
 }
 
 interface UseFormProps {
   kmip: Kmip;
   description: Description;
   name: UseName;
-  object: string | null;
+  begins: Beginning;
+  /** Those of the client that let it be done. There are none to ask for if no key is used. */
+  keys?: List<"listObjects">;
+  onCarry: (to: UseName, beginning: Beginning) => void;
 }
 
-function UseForm({ kmip, description, name, object }: UseFormProps) {
+/** The form with the keys of the client that let it be done. */
+function WithKeys({ usage, ...form }: Omit<UseFormProps, "keys"> & { usage: string }) {
+  const keys = useObjects({ owner: form.kmip.client, usage });
+  return <UseForm {...form} keys={keys} />;
+}
+
+const additional = "AuthenticatedEncryptionAdditionalData";
+
+function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProps) {
   const t = useTexts();
-  const { ask, answer } = useOperation();
-  const { key, asks, may, parameters } = asksOf(name);
+  const { ask, outcome } = useOperation();
+  const { key, asks, may, parameters, opposite } = asksOf(name);
   const words: Words = t.use[name];
-  const [id, setId] = useState(object ?? "");
+  const known = usable(keys?.data?.items, key?.types);
+  const [id, setId] = useState(begins.id);
   const [length, setLength] = useState<number | undefined>(32);
-  const [bytes, setBytes] = useState<Readonly<Record<string, string | undefined>>>({});
-  const [how, setHow] = useState<Readonly<Record<string, string>>>(
-    // With no key, nothing else says it.
-    name === "Hash" ? { HashingAlgorithm: "SHA_256" } : {},
-  );
+  const [bytes, setBytes] = useState(begins.bytes);
+  const [how, setHow] = useState(begins.how);
+  /** What the answer that is seen is of. */
+  const [sent, setSent] = useState(begins);
   const said = Object.entries(how).filter(([, value]) => value !== "");
+  const isOld = differs({ id, bytes, how }, { id: sent.id, bytes: sent.bytes, how: sent.how });
 
   const bytesOf = (tag: string, required: boolean) => (
     <BytesInput
@@ -108,24 +163,44 @@ function UseForm({ kmip, description, name, object }: UseFormProps) {
     );
   };
 
+  /** What was given and what came back, as the opposite operation asks for them. */
+  function carry(to: UseName, given: KmipValues) {
+    const next = asksOf(to);
+    const all: KmipValues = { ...sent.bytes, ...given };
+    const taken = [...next.asks, ...next.may].flatMap((tag) => {
+      const value = all[tag];
+      return typeof value === "string" ? [[tag, value] as const] : [];
+    });
+    // What one half of a pair does, the other undoes: it is another object, and its identifier is not known here.
+    const type = known?.find((it) => it.id === sent.id)?.object_type ?? "";
+    onCarry(to, {
+      id: next.key?.types.includes(type) === true ? sent.id : "",
+      bytes: Object.fromEntries(taken),
+      how: sent.how,
+    });
+  }
+  const other = small.find((it) => it === opposite && kmip.operations.includes(it));
+
   return (
-    <Stack>
+    <Grid size="large" gap="vast">
       <Form
         submitLabel={words.submit}
-        changed={Object.values(bytes).some((it) => it !== undefined)}
+        changed={differs(bytes, sent.bytes)}
         onSubmit={async () => {
+          // Until the keys come there is no control in the page that would say that one is missing.
+          if (key !== undefined && id.trim() === "") throw new Error(t.key.missing);
           const values: KmipValues = {
-            ...(key !== undefined && { UniqueIdentifier: id.trim() }),
+            ...(key !== undefined && { UniqueIdentifier: identifierOf(id, known) }),
             ...(asks.includes("DataLength") && { DataLength: length }),
             ...(said.length > 0 && { CryptographicParameters: Object.fromEntries(said) }),
             ...bytes,
           };
-          await ask(name, values);
-          // What was sent is not kept. The key stays, for the next one.
-          setBytes({});
+          if ((await ask(name, values)) !== undefined) setSent({ id, bytes, how });
         }}
       >
-        {key !== undefined && <KeyInput {...{ kmip, id, setId }} of={key} />}
+        {keys !== undefined && (
+          <KeyInput {...{ kmip, keys, known, id, setId }} operation={name} chosen={begins.id} />
+        )}
         {asks.map((tag) =>
           tag === "DataLength" ? (
             <NumberInput
@@ -144,68 +219,55 @@ function UseForm({ kmip, description, name, object }: UseFormProps) {
             bytesOf(tag, true)
           ),
         )}
-        {may.map((tag) => bytesOf(tag, false))}
+        {may.filter((tag) => tag !== additional).map((tag) => bytesOf(tag, false))}
+        {may.includes(additional) && (
+          <Disclosure
+            title={t.additional.title}
+            description={t.additional.description}
+            open={begins.bytes[additional] !== undefined}
+          >
+            {bytesOf(additional, false)}
+          </Disclosure>
+        )}
         {key === undefined ? (
           parameters.map(parameterOf)
         ) : (
-          <Disclosure title={t.parameters.title} description={t.parameters.description}>
+          <Disclosure
+            title={t.parameters.title}
+            description={t.parameters.description}
+            open={Object.values(begins.how).some((it) => it !== "")}
+          >
             {parameters.map(parameterOf)}
           </Disclosure>
         )}
       </Form>
-      {answer !== undefined && (
-        <Answer
-          {...{ description, answer }}
-          operation={name}
-          title={words.done}
-          words={words.answer}
-        />
-      )}
-    </Stack>
-  );
-}
-
-interface KeyInputProps {
-  kmip: Kmip;
-  id: string;
-  setId: (id: string) => void;
-  /** What it has to be. */
-  of: { types: readonly string[]; usage: string };
-}
-
-/** The key, by its identifier. Those of the client that let it be done are offered, and any other can be written. */
-function KeyInput({ kmip, id, setId, of }: KeyInputProps) {
-  const t = useTexts();
-  const say = useFailureText();
-  const named = useNamed();
-  const { data, error } = useObjects({ owner: kmip.client, usage: of.usage });
-  const keys = data?.items.filter(({ object_type: type }) => of.types.includes(type));
-  const itsName = keys?.find((it) => it.id === id)?.names.join(", ");
-  return (
-    <TextInput
-      label={t.key.label}
-      hint={
-        error !== null
-          ? t.key.failed(say(error).text)
-          : keys === undefined
-            ? t.key.coming
-            : keys.length === 0
-              ? t.key.none(kmip.client, of.usage)
-              : itsName === undefined || itsName === ""
-                ? t.key.hint(keys.length)
-                : t.key.is(itsName)
-      }
-      actions={<Tag name="UniqueIdentifier" />}
-      required
-      code
-      known={keys?.map((it) => ({
-        value: it.id,
-        label: [it.names.join(", "), it.algorithm, it.length, named("state", it.state, it.state)]
-          .filter((part) => part !== null && part !== "")
-          .join(" · "),
-      }))}
-      value={id}
-      onChange={setId}
-    />
+      <Section title={t.result.title}>
+        {outcome === undefined && <Text muted>{t.result.none}</Text>}
+        <Fate operation={name} client={kmip.client} outcome={outcome} />
+        {outcome?.kind === "done" && (
+          <>
+            {isOld && <Text>{t.result.old}</Text>}
+            <Answer
+              {...{ description, answer: outcome.answer }}
+              operation={name}
+              title={words.done}
+              words={words.answer}
+              objects={known}
+              actions={
+                other !== undefined &&
+                words.carry !== undefined && (
+                  <Button
+                    label={words.carry}
+                    onPress={() => {
+                      carry(other, outcome.answer.values);
+                    }}
+                  />
+                )
+              }
+            />
+          </>
+        )}
+      </Section>
+    </Grid>
   );
 }

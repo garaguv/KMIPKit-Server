@@ -32,5 +32,22 @@ export const gallery: GalleryEntry = {
         </Split>
       ),
     },
+    {
+      title: "A form, and beside it what will come of it, which stays in sight",
+      show: () => (
+        <Split
+          follows
+          aside={
+            <Section level={4} title="What will be made">
+              <Text>A 256-bit AES key.</Text>
+            </Section>
+          }
+        >
+          <Section level={4} title="What it is">
+            <Text>The controls.</Text>
+          </Section>
+        </Split>
+      ),
+    },
   ],
 };

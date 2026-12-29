@@ -26,7 +26,9 @@ export const en = {
   connections: {
     about: "Those of this node. The other nodes have their own.",
     address: "Address",
+    closed: "Not connected to this node",
     none: "It has none open in this node.",
+    now: (open: number) => `Connected to this node: ${open}`,
     ofClient: "The client",
     ofKmipUser: "A user that KMIP made",
     tab: "Connections and tickets",
@@ -128,6 +130,7 @@ export const en = {
     about: "What is not here is denied. Each is given by its own name, and none brings another.",
     count: (operations: number) => count(operations, { one: "operation", other: "operations" }),
     group: "To do what",
+    mayNot: (groups: string) => `Nothing of this: ${groups}.`,
     names: "Operations of KMIP",
     noObject: "None is about an object",
     none: {
@@ -167,7 +170,6 @@ export const en = {
       title: "Keys that are not active",
       unused: "Keys that are not active: no use now",
     },
-    none: "None",
     title: "Special permissions",
   },
   tickets: {

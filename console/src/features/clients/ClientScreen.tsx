@@ -1,10 +1,11 @@
 import { useParams } from "react-router";
 
 import { useClient, useSession } from "#api";
-import { Breadcrumbs, DataView, Inline, Link, PageHeader, RefreshButton, Tabs } from "#ui";
+import { Breadcrumbs, DataView, Inline, Link, PageHeader, RefreshButton, Stack, Tabs } from "#ui";
 
 import { Connections } from "./Connections";
 import { Permissions } from "./Permissions";
+import { Connected, hasSpecial, Special } from "./Special";
 import { useTexts } from "./texts";
 import { usePart } from "./usePart";
 import { Users } from "./Users";
@@ -33,24 +34,30 @@ export function ClientScreen() {
       />
       <DataView answer={client} what={t.client.what} empty="never">
         {(it) => (
-          <Tabs
-            label={t.client.parts}
-            value={part}
-            onChange={choose}
-            tabs={[
-              {
-                value: "permissions",
-                label: t.client.permissions,
-                content: <Permissions client={it} />,
-              },
-              { value: "users", label: t.users.title, content: <Users client={it} /> },
-              {
-                value: "connections",
-                label: t.connections.tab,
-                content: <Connections client={it} />,
-              },
-            ]}
-          />
+          <Stack>
+            <Inline gap="large">
+              <Connected connections={it.open.length} />
+              {hasSpecial(it) && <Special client={it} />}
+            </Inline>
+            <Tabs
+              label={t.client.parts}
+              value={part}
+              onChange={choose}
+              tabs={[
+                {
+                  value: "permissions",
+                  label: t.client.permissions,
+                  content: <Permissions client={it} />,
+                },
+                { value: "users", label: t.users.title, content: <Users client={it} /> },
+                {
+                  value: "connections",
+                  label: t.connections.tab,
+                  content: <Connections client={it} />,
+                },
+              ]}
+            />
+          </Stack>
         )}
       </DataView>
     </>

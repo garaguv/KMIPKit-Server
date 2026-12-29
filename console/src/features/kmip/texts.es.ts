@@ -2,7 +2,26 @@ import { formats } from "#i18n";
 
 import type { en } from "./texts.en";
 
-const { count } = formats.es;
+const { count, list } = formats.es;
+
+const verbs: Readonly<Record<string, string>> = {
+  CertificateSign: "firmar certificados",
+  CRLSign: "firmar listas de certificados revocados",
+  Decrypt: "descifrar",
+  DeriveKey: "derivar otras claves",
+  Encrypt: "cifrar",
+  KeyAgreement: "acordar un secreto",
+  MACGenerate: "crear códigos de autenticación",
+  MACVerify: "verificar códigos de autenticación",
+  Sign: "firmar",
+  UnwrapKey: "desenvolver otras claves",
+  Verify: "verificar firmas",
+  WrapKey: "envolver otras claves",
+};
+const purposeOf = (uses: readonly string[]) =>
+  uses.length === 0 ? "" : `, para ${list(uses.map((it) => verbs[it] ?? it))}`;
+const aKey = (kind: string, algorithm?: string, bits?: string) =>
+  [`Una ${kind}`, algorithm, bits && `de ${bits} bits`].filter(Boolean).join(" ");
 
 const additional = {
   label: "Datos adicionales",
@@ -10,6 +29,10 @@ const additional = {
 };
 
 export const es: typeof en = {
+  additional: {
+    description: "Van en claro, y quedan protegidos con el resto. Casi nunca hay.",
+    title: "Con datos adicionales",
+  },
   algorithm: {
     choose: "Elegir uno",
     label: "Algoritmo",
@@ -21,11 +44,6 @@ export const es: typeof en = {
     /** What a person calls it, and its name in KMIP. */
     named: (word, tag) => `${word} (${tag})`,
     unknown: "El servidor no puede decir si es válido",
-    waits: {
-      go: "Ir a su página",
-      title: "Está a la espera de que alguien lo active",
-      why: "Hasta entonces no se puede usar. Se activa en su página.",
-    },
     whole: "La respuesta entera, como la da KMIP",
   },
   bytes: {
@@ -35,7 +53,7 @@ export const es: typeof en = {
     save: "Guardar sus bytes",
   },
   create: {
-    answer: { ObjectType: "Qué es", UniqueIdentifier: "Su identificador" },
+    again: "Crear otra",
     defaults:
       "Lo que no se diga lo pone el servidor, que tiene sus valores para todo el que pide una clave.",
     description:
@@ -44,29 +62,49 @@ export const es: typeof en = {
     seeDefaults: "Preguntar cuáles son, con Query Defaults Information",
     submit: "Crear la clave",
     title: "Crear una clave simétrica",
+    what: "Una clave simétrica",
   },
   description:
     "Lo que un programa pide al servidor, pedido desde aquí como el cliente que ha iniciado la sesión.",
+  fate: {
+    askAgain: "Se puede volver a pedir: no crea ningún objeto ni cambia ninguno.",
+    look: (client) => `Ver los objetos de ${client}`,
+    lookFirst:
+      "Puede que se haya hecho. Antes de volver a pedirlo hay que mirar si es así: pedido dos veces, puede hacerse dos veces.",
+    reason: "Result Reason",
+    refused: (operation) => `KMIP lo ha rechazado: ${operation} no se ha hecho`,
+    silent: "No hay respuesta, y no se sabe si se ha hecho",
+    status: "Result Status",
+    waiting: "Esperando la respuesta del servidor",
+  },
   find: {
     all: "Todos los objetos de este cliente",
     any: "Cualquiera",
+    askNames: "Pedir más nombres",
+    bits: "Bits",
+    copy: (id) => `Copiar el identificador ${id}`,
     description: "Los objetos de este cliente que cumplen todo lo que se diga aquí.",
     destroyed: "También los que se han destruido",
+    failed: (why) => `No han llegado los nombres ni los estados: ${why}`,
     found: "Lo que se ha encontrado",
     from: "Creado desde",
-    id: "Identificador",
+    made: "Creado",
     more: "Buscar por más cosas",
     moreOf: "El algoritmo, la longitud, los usos y las fechas.",
+    moreSaid: (filled) => (filled === 1 ? "1 de 6 dicha" : `${filled} de 6 dichas`),
+    names: "Se han encontrado. Sus nombres están llegando.",
     none: {
       description:
         "Solo se encuentra lo que es de este cliente. Se puede pedir menos, o ver todos los objetos.",
       title: "No hay ningún objeto así",
     },
+    notYet: "Los nombres de algunos no han llegado todavía.",
     ofTheClient: (client) => `Objetos del cliente ${client}, los más nuevos primero.`,
     state: "Estado",
     submit: "Buscar",
     title: "Buscar objetos",
     type: "Qué es",
+    unknown: "Aún no se sabe",
     until: "Creado hasta",
     whole: "El nombre entero: KMIP no busca por una parte.",
   },
@@ -74,32 +112,36 @@ export const es: typeof en = {
     hint: "Avisa además de que los datos se han cambiado. Queda escrito en la clave, para quien pida cifrar sin decir otra forma.",
     label: "Cifra con GCM",
   },
+  groups: { uses: "Para qué", what: "El objeto", when: "Cuándo y por quién" },
   home: {
-    client: "Quién lo pide",
-    find: { description: "Entre los objetos de este cliente.", title: "Buscar" },
-    leave: "Pueden salir, en un fichero y solo cuando se piden",
-    make: { description: "Un objeto nuevo, de este cliente.", title: "Crear y registrar" },
-    rest: {
-      description:
-        "Todas las operaciones del servidor, con un formulario para cada una y en cada versión de KMIP.",
-      title: "Todo lo demás",
-    },
-    secrets: "Los secretos de los objetos",
-    stay: "No salen a la consola",
-    use: {
-      description: "Con un texto pequeño, para ver que una clave funciona.",
-      title: "Usar una clave",
-    },
+    asks: (client) => `Se pide como el cliente ${client}.`,
+    leave: "Los secretos de sus objetos pueden salir, en un fichero y solo cuando se piden.",
+    make: "Crear o traer",
+    noKey: "Sin ninguna clave",
+    rest: (operations) => count(operations, { one: "operación", other: "operaciones" }),
+    restOf: "Con un formulario para cada una, en cada versión de KMIP.",
+    stay: "Los secretos de sus objetos no salen a la consola.",
+    use: "Usar una clave",
   },
   key: {
-    coming: "Preguntando qué claves pueden hacerlo. Mientras, se puede escribir un identificador.",
+    choose: "Elegirla de la lista",
+    coming: "Preguntando qué claves pueden hacerlo",
     failed: (why) =>
       `No han llegado las claves del cliente: ${why} Se puede escribir un identificador.`,
-    hint: (keys) =>
-      `Su identificador. La lista tiene ${count(keys, { one: "clave", other: "claves" })} de este cliente que pueden hacerlo.`,
-    is: (name) => `Es ${name}.`,
+    hint: "Su identificador, entero.",
     label: "Clave",
     none: (client, usage) => `Ninguna clave de ${client} tiene ${usage} entre sus usos.`,
+    missing:
+      "No hay ninguna clave elegida. Hay que esperar a que lleguen, o escribir su identificador.",
+    noneLikeThat: "Ninguna clave de las que han llegado tiene eso en su nombre.",
+    notActive: (state) =>
+      `Su estado es «${state}», y esto solo lo hace una activa: KMIP lo rechaza.`,
+    past: (state) =>
+      `Su estado es «${state}»: solo se hace para un cliente que tenga ese estado en process_with_keys.`,
+    search: "Buscar una clave por su nombre",
+    shown: (shown, all) =>
+      `${shown} de ${all} claves. Para ver las demás, hay que escribir parte del nombre.`,
+    write: "Escribir su identificador",
   },
   leaves: {
     hint: "Si no se marca, el servidor no da la clave a nadie, y se usa dentro del servidor.",
@@ -111,8 +153,18 @@ export const es: typeof en = {
     label: "Longitud",
     unit: "bits",
   },
+  made: {
+    activate: "Activarlo",
+    activated: "Se ha activado",
+    active: "Ya se puede usar.",
+    from: "Empieza a poderse usar:",
+    noName: "No tiene nombre",
+    open: "Abrirlo",
+    use: (operation) => `Probarlo: ${operation}`,
+    waits: "No se puede usar hasta que alguien lo active.",
+  },
   name: {
-    hint: "Para encontrarlo. Ningún otro objeto del servidor puede tener el mismo.",
+    hint: "Para encontrarlo, o nada. Ningún otro objeto puede tener el mismo.",
     label: "Nombre",
   },
   noAlgorithm: {
@@ -144,21 +196,20 @@ export const es: typeof en = {
     why: "Con él, quien ha iniciado la sesión puede pedir desde aquí lo que su cliente puede pedir en la puerta de KMIP: crear claves, buscarlas, usarlas y destruirlas.\n\nSe enciende con `console.kmip: true` en la configuración del servidor.",
   },
   operation: {
+    allOthers: "Todo se puede dejar sin decir",
     asksNothing: "Esta operación no pide nada.",
     asTheClient: (client) => `Se pide como el cliente ${client}. Lo que cree es de ese cliente.`,
     description: (version) => `Una operación de KMIP ${version}.`,
     done: (operation) => `${operation}: Success`,
-    message: "Result Message",
+    filled: (filled, all) => `${filled} de ${all} con algo escrito`,
     none: (operation, version) => `KMIP ${version} no tiene aquí ${operation}`,
     noneHere: "Puede ser de otra versión de KMIP. La lista tiene las de cada una.",
     noWayBack: "Lo que esto hace a un objeto no se deshace.",
-    reason: "Result Reason",
-    refused: (operation) => `${operation} no se ha hecho`,
+    others: "Lo que se puede dejar sin decir",
     save: "Guardar la respuesta en un fichero",
     saved: (file) =>
       `La respuesta entera, con lo que pueda ser un secreto, está en el fichero ${file}. Aquí está sin ello.`,
     send: (operation) => `Enviar ${operation}`,
-    status: "Result Status",
     sure: (operation) => `¿Enviar ${operation}?`,
     toAFile: (file) =>
       `La respuesta puede tener una clave en claro. Se guarda en el fichero ${file}, y aquí ni se enseña ni se conserva.`,
@@ -167,21 +218,29 @@ export const es: typeof en = {
     description: "Las que describe el servidor y este cliente puede pedir.",
     does: "Qué hace",
     kmip: (version) => `KMIP ${version}`,
+    noneLikeThat: {
+      description: "Se buscan por su nombre en KMIP, y por lo que hacen, en inglés.",
+      title: "No hay ninguna operación así",
+    },
     operation: "Operación",
     others: (client, names) =>
       `El servidor tiene también estas, y ${client} no puede pedirlas: ${names}.`,
+    search: "Buscar una operación",
+    shown: (shown, all) =>
+      shown === all
+        ? count(all, { one: "operación", other: "operaciones" })
+        : `${shown} de ${count(all, { one: "operación", other: "operaciones" })}`,
     title: "Todas las operaciones",
     version: "Versión",
   },
   owner: (client) => `Será del cliente ${client}, que es el que ha iniciado la sesión.`,
   pair: {
-    answer: {
-      PrivateKeyUniqueIdentifier: "La clave privada",
-      PublicKeyUniqueIdentifier: "La clave pública",
-    },
+    again: "Crear otro par",
     description: "Una clave privada, que el backend crea y guarda, y su clave pública.",
     done: "Las dos claves están creadas",
+    privateKey: "La clave privada",
     privateName: "Nombre de la clave privada",
+    publicKey: "La clave pública",
     publicName: "Nombre de la clave pública",
     purpose: "Para qué es",
     purposes: {
@@ -217,7 +276,7 @@ export const es: typeof en = {
     title: "De otra forma que la que dice la clave",
   },
   register: {
-    answer: { UniqueIdentifier: "Su identificador" },
+    again: "Registrar otro",
     bytes: { SecretData: "El secreto", SymmetricKey: "La clave" },
     description: "Un certificado, una clave o un secreto que se ha creado en otro sitio.",
     done: "El servidor ya lo tiene",
@@ -243,6 +302,11 @@ export const es: typeof en = {
     unknown: "Esta página no conoce este tipo de clave, y KMIP pide su algoritmo y su longitud.",
     what: "Qué es",
   },
+  result: {
+    none: "Saldrá aquí.",
+    old: "Se ha cambiado algo después de pedir esto: es de lo que había antes.",
+    title: "Resultado",
+  },
   title: "KMIP",
   use: {
     Decrypt: {
@@ -259,6 +323,7 @@ export const es: typeof en = {
           hint: "Lo que Encrypt dio con ese nombre, si lo dio.",
         },
       },
+      carry: "Cifrar esto",
       description: "Lee lo que ha cifrado una clave.",
       done: "Está descifrado",
       submit: "Descifrar",
@@ -275,6 +340,7 @@ export const es: typeof en = {
         AuthenticatedEncryptionAdditionalData: additional,
         Data: { label: "Texto que cifrar" },
       },
+      carry: "Descifrar esto",
       description:
         "Cifra un texto pequeño con una clave. El vector de inicialización lo crea el servidor.",
       done: "Está cifrado",
@@ -292,6 +358,7 @@ export const es: typeof en = {
     MAC: {
       answer: { MACData: "El código", UniqueIdentifier: "Con la clave" },
       asks: { Data: { label: "Texto que autenticar" } },
+      carry: "Verificar esto",
       description:
         "Un código que solo puede crear quien tiene la clave, y que cambia si cambia el texto.",
       done: "Este es su código",
@@ -329,6 +396,7 @@ export const es: typeof en = {
     Sign: {
       answer: { SignatureData: "La firma", UniqueIdentifier: "Con la clave" },
       asks: { Data: { label: "Texto que firmar" } },
+      carry: "Verificar esto con su clave pública",
       description: "Firma un texto pequeño con una clave privada, que no sale del servidor.",
       done: "Está firmado",
       submit: "Firmar",
@@ -358,5 +426,42 @@ export const es: typeof en = {
       label: "Desde ahora",
     },
     which: "Qué fecha",
+  },
+  will: {
+    date: (at) =>
+      at === undefined
+        ? "Empezará a poderse usar en la fecha que se diga."
+        : `Empezará a poderse usar el ${at}.`,
+    key: (algorithm, bits, uses, hasDefaults) =>
+      `${aKey(algorithm === undefined ? "clave simétrica" : "clave", algorithm, bits)}${purposeOf(uses)}.${
+        hasDefaults && (algorithm === undefined || uses.length === 0)
+          ? " Lo que no se diga lo pone el servidor."
+          : ""
+      }`,
+    later: "Esperará hasta que alguien la active.",
+    leaves: "Un programa puede sacarla del servidor.",
+    made: "Lo que se va a crear",
+    now: "Se podrá usar desde ahora.",
+    pair: (algorithm, bits, purpose) => {
+      const what = {
+        agree: "para acordar un secreto con otra parte",
+        encrypt: "la pública cifra y la privada descifra",
+        sign: "la privada firma y la pública verifica",
+      }[purpose];
+      const keys = ["Dos claves", algorithm, bits && `de ${bits} bits`].filter(Boolean).join(" ");
+      return `${keys}: ${what}.`;
+    },
+    register: {
+      Certificate: (_algorithm, _bits, uses) => `Un certificado${purposeOf(uses)}.`,
+      PrivateKey: (algorithm, bits, uses) =>
+        `${aKey("clave privada", algorithm, bits)}${purposeOf(uses)}.`,
+      PublicKey: (algorithm, bits, uses) =>
+        `${aKey("clave pública", algorithm, bits)}${purposeOf(uses)}.`,
+      SecretData: () => "Un secreto, para que lo guarde el servidor.",
+      SymmetricKey: (algorithm, bits, uses) =>
+        `${aKey(algorithm === undefined ? "clave simétrica" : "clave", algorithm, bits)}${purposeOf(uses)}.`,
+    },
+    registered: "Lo que se va a registrar",
+    stays: "El servidor no se la dará a nadie.",
   },
 };

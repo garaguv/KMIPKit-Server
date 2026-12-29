@@ -99,6 +99,8 @@ The same thing has the same name in every component.
 - **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
 - **`why`** is the reason for which an item of a `Menu` cannot be done now, read in the menu itself.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
+- **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
+- **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.
 - **`lead`** and **`filled`** are for one thing of a view: the number, or the answer in an `Alert`, for which it is opened; and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
@@ -225,7 +227,8 @@ its own controls.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
   audit trail. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
-  the others, whoever sends them empties them.
+  the others, whoever sends them empties them, but where a key is used: what was given is read
+  beside what came back, until one goes away.
 
 ## Add a component
 
@@ -331,6 +334,9 @@ Besides:
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`. Where its state is not known, it is given none.
 - **The page of one thing** gives its `PageHeader` a `mark` and a `status`, which go with its name.
 - **A log** is an `EventList` with `byDay`: each day has its title, and each line its hour.
+- **A new object has beside its form what will be made**, in a sentence, from the same values that are sent.
+- **To wait, to be done, to be refused and to have no answer are four things**, and look so. With no answer nobody says that
+  nothing was done: `Fate`, in `src/features/kmip/`.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - **What comes under a form because it was sent** goes in an `Arrival`, which brings it into view and gives it the focus.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,

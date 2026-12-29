@@ -109,3 +109,9 @@ test("the day of an instant says in whose time it is, and its time is alone", ()
   expect(es.day(instant)).toMatch(/^domingo, 27 de diciembre de 2026 \(.+\)$/);
   expect(plain(en.time(instant))).toMatch(/^\d{1,2}:\d0:32 [AP]M$/);
 });
+
+test("some words go one after another, as each language joins them", () => {
+  expect(en.list(["read", "use"])).toBe("read and use");
+  expect(es.list(["leer", "usar", "destruir"])).toBe("leer, usar y destruir");
+  expect(es.list(["leer", "importar"])).toBe("leer e importar");
+});

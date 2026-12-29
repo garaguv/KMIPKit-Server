@@ -1,8 +1,14 @@
 .grid {
+  --column: var(--size-column);
+
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-column)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--column)), 1fr));
 }
 
 .large {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-column-large)), 1fr));
+  --column: var(--size-column-large);
+}
+
+.fill {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--column)), 1fr));
 }

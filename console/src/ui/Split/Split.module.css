@@ -22,4 +22,10 @@
     gap: var(--space-page);
     grid-template-columns: minmax(0, 1fr) var(--size-aside);
   }
+
+  .follows {
+    align-self: start;
+    inset-block-start: calc(var(--size-bar) + var(--space-vast));
+    position: sticky;
+  }
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { ConsolePath } from "#lib/path";
 import { type Schemas, useDescribeKmip, useKmip, useMay } from "#api";
-import { Alert, Breadcrumbs, Code, DataView, EmptyState, Link, PageHeader, Prose, Text } from "#ui";
+import { Alert, Breadcrumbs, Code, DataView, EmptyState, Link, PageHeader, Prose } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -99,14 +99,8 @@ export function Described({ version = "3.0", children }: DescribedProps) {
   );
 }
 
-/** Whose what is made will be. */
-export function Owner({ kmip }: { kmip: Kmip }) {
-  const t = useTexts();
-  return <Text muted>{t.owner(kmip.client)}</Text>;
-}
-
 /** The name that KMIP gives to something, beside the word of the page. */
-export const Tag = ({ name }: { name: string }) => <Code>{name}</Code>;
+export const Tag = ({ name }: { name: string }) => <Code quiet>{name}</Code>;
 
 /** What is said when an address has something that is not here, with the way to all there is. */
 export function NoSuch({ title, description }: { title: string; description: string }) {
