@@ -1,0 +1,1001 @@
+{
+  "at": "2026-12-27T18:20:33Z",
+  "node": {
+    "id": "5f3a91c2",
+    "started_at": "2026-12-24T07:02:11Z"
+  },
+  "objects": {
+    "counted_at": "2026-12-27T18:20:18Z",
+    "total": 1318,
+    "items": [
+      {
+        "object_type": "SymmetricKey",
+        "state": "Active",
+        "count": 842
+      },
+      {
+        "object_type": "SymmetricKey",
+        "state": "PreActive",
+        "count": 37
+      },
+      {
+        "object_type": "SymmetricKey",
+        "state": "Deactivated",
+        "count": 96
+      },
+      {
+        "object_type": "SymmetricKey",
+        "state": "Destroyed",
+        "count": 118
+      },
+      {
+        "object_type": "PrivateKey",
+        "state": "Active",
+        "count": 71
+      },
+      {
+        "object_type": "PrivateKey",
+        "state": "Compromised",
+        "count": 2
+      },
+      {
+        "object_type": "PublicKey",
+        "state": "Active",
+        "count": 73
+      },
+      {
+        "object_type": "Certificate",
+        "state": "Active",
+        "count": 54
+      },
+      {
+        "object_type": "SecretData",
+        "state": "Active",
+        "count": 25
+      }
+    ]
+  },
+  "requests": {
+    "per_second": {
+      "now": 18.4,
+      "most": 61
+    },
+    "seconds": 3633,
+    "all": {
+      "count": 57354,
+      "failed": 65,
+      "mean_seconds": 0.003855,
+      "p95_seconds": 0.01
+    },
+    "failures": [
+      {
+        "reason": "PermissionDenied",
+        "count": 44
+      },
+      {
+        "reason": "WrongKeyLifecycleState",
+        "count": 20
+      },
+      {
+        "reason": "InvalidField",
+        "count": 1
+      }
+    ],
+    "operations": [
+      {
+        "operation": "Get",
+        "work": {
+          "count": 35559,
+          "failed": 44,
+          "mean_seconds": 0.0021,
+          "p95_seconds": 0.005
+        }
+      },
+      {
+        "operation": "Encrypt",
+        "work": {
+          "count": 9752,
+          "failed": 0,
+          "mean_seconds": 0.0034,
+          "p95_seconds": 0.01
+        }
+      },
+      {
+        "operation": "Decrypt",
+        "work": {
+          "count": 6881,
+          "failed": 20,
+          "mean_seconds": 0.0036,
+          "p95_seconds": 0.01
+        }
+      },
+      {
+        "operation": "Sign",
+        "work": {
+          "count": 2868,
+          "failed": 0,
+          "mean_seconds": 0.0118,
+          "p95_seconds": 0.025
+        }
+      },
+      {
+        "operation": "Locate",
+        "work": {
+          "count": 1718,
+          "failed": 0,
+          "mean_seconds": 0.0287,
+          "p95_seconds": 0.1
+        }
+      },
+      {
+        "operation": "Create",
+        "work": {
+          "count": 576,
+          "failed": 1,
+          "mean_seconds": 0.0093,
+          "p95_seconds": 0.025
+        }
+      }
+    ],
+    "minutes": [
+      {
+        "at": "2026-12-27T17:21:00Z",
+        "seconds": 60,
+        "count": 862,
+        "failed": 0,
+        "operations": {
+          "Get": 534,
+          "Encrypt": 147,
+          "Decrypt": 103,
+          "Sign": 43,
+          "Locate": 26,
+          "Create": 9
+        }
+      },
+      {
+        "at": "2026-12-27T17:22:00Z",
+        "seconds": 60,
+        "count": 936,
+        "failed": 0,
+        "operations": {
+          "Get": 581,
+          "Encrypt": 159,
+          "Decrypt": 112,
+          "Sign": 47,
+          "Locate": 28,
+          "Create": 9
+        }
+      },
+      {
+        "at": "2026-12-27T17:23:00Z",
+        "seconds": 60,
+        "count": 907,
+        "failed": 2,
+        "operations": {
+          "Get": 563,
+          "Encrypt": 154,
+          "Decrypt": 109,
+          "Sign": 45,
+          "Locate": 27,
+          "Create": 9
+        }
+      },
+      {
+        "at": "2026-12-27T17:24:00Z",
+        "seconds": 60,
+        "count": 967,
+        "failed": 0,
+        "operations": {
+          "Get": 600,
+          "Encrypt": 164,
+          "Decrypt": 116,
+          "Sign": 48,
+          "Locate": 29,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T17:25:00Z",
+        "seconds": 60,
+        "count": 1142,
+        "failed": 0,
+        "operations": {
+          "Get": 709,
+          "Encrypt": 194,
+          "Decrypt": 137,
+          "Sign": 57,
+          "Locate": 34,
+          "Create": 11
+        }
+      },
+      {
+        "at": "2026-12-27T17:26:00Z",
+        "seconds": 60,
+        "count": 1276,
+        "failed": 2,
+        "operations": {
+          "Get": 791,
+          "Encrypt": 217,
+          "Decrypt": 153,
+          "Sign": 64,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:27:00Z",
+        "seconds": 60,
+        "count": 1142,
+        "failed": 0,
+        "operations": {
+          "Get": 709,
+          "Encrypt": 194,
+          "Decrypt": 137,
+          "Sign": 57,
+          "Locate": 34,
+          "Create": 11
+        }
+      },
+      {
+        "at": "2026-12-27T17:28:00Z",
+        "seconds": 60,
+        "count": 1154,
+        "failed": 1,
+        "operations": {
+          "Get": 715,
+          "Encrypt": 196,
+          "Decrypt": 138,
+          "Sign": 58,
+          "Locate": 35,
+          "Create": 12
+        }
+      },
+      {
+        "at": "2026-12-27T17:29:00Z",
+        "seconds": 60,
+        "count": 1276,
+        "failed": 0,
+        "operations": {
+          "Get": 791,
+          "Encrypt": 217,
+          "Decrypt": 153,
+          "Sign": 64,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:30:00Z",
+        "seconds": 60,
+        "count": 1261,
+        "failed": 0,
+        "operations": {
+          "Get": 782,
+          "Encrypt": 214,
+          "Decrypt": 151,
+          "Sign": 63,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:31:00Z",
+        "seconds": 60,
+        "count": 1369,
+        "failed": 1,
+        "operations": {
+          "Get": 849,
+          "Encrypt": 233,
+          "Decrypt": 164,
+          "Sign": 68,
+          "Locate": 41,
+          "Create": 14
+        }
+      },
+      {
+        "at": "2026-12-27T17:32:00Z",
+        "seconds": 60,
+        "count": 1265,
+        "failed": 2,
+        "operations": {
+          "Get": 784,
+          "Encrypt": 215,
+          "Decrypt": 152,
+          "Sign": 63,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:33:00Z",
+        "seconds": 60,
+        "count": 1297,
+        "failed": 0,
+        "operations": {
+          "Get": 804,
+          "Encrypt": 220,
+          "Decrypt": 156,
+          "Sign": 65,
+          "Locate": 39,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:34:00Z",
+        "seconds": 60,
+        "count": 1436,
+        "failed": 2,
+        "operations": {
+          "Get": 891,
+          "Encrypt": 244,
+          "Decrypt": 172,
+          "Sign": 72,
+          "Locate": 43,
+          "Create": 14
+        }
+      },
+      {
+        "at": "2026-12-27T17:35:00Z",
+        "seconds": 60,
+        "count": 1295,
+        "failed": 2,
+        "operations": {
+          "Get": 803,
+          "Encrypt": 220,
+          "Decrypt": 155,
+          "Sign": 65,
+          "Locate": 39,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:36:00Z",
+        "seconds": 60,
+        "count": 1427,
+        "failed": 1,
+        "operations": {
+          "Get": 885,
+          "Encrypt": 243,
+          "Decrypt": 171,
+          "Sign": 71,
+          "Locate": 43,
+          "Create": 14
+        }
+      },
+      {
+        "at": "2026-12-27T17:37:00Z",
+        "seconds": 60,
+        "count": 1281,
+        "failed": 0,
+        "operations": {
+          "Get": 794,
+          "Encrypt": 218,
+          "Decrypt": 154,
+          "Sign": 64,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:38:00Z",
+        "seconds": 60,
+        "count": 1266,
+        "failed": 2,
+        "operations": {
+          "Get": 785,
+          "Encrypt": 215,
+          "Decrypt": 152,
+          "Sign": 63,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:39:00Z",
+        "seconds": 60,
+        "count": 1454,
+        "failed": 0,
+        "operations": {
+          "Get": 901,
+          "Encrypt": 247,
+          "Decrypt": 174,
+          "Sign": 73,
+          "Locate": 44,
+          "Create": 15
+        }
+      },
+      {
+        "at": "2026-12-27T17:40:00Z",
+        "seconds": 60,
+        "count": 1282,
+        "failed": 1,
+        "operations": {
+          "Get": 795,
+          "Encrypt": 218,
+          "Decrypt": 154,
+          "Sign": 64,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:41:00Z",
+        "seconds": 60,
+        "count": 1213,
+        "failed": 2,
+        "operations": {
+          "Get": 752,
+          "Encrypt": 206,
+          "Decrypt": 146,
+          "Sign": 61,
+          "Locate": 36,
+          "Create": 12
+        }
+      },
+      {
+        "at": "2026-12-27T17:42:00Z",
+        "seconds": 60,
+        "count": 1172,
+        "failed": 2,
+        "operations": {
+          "Get": 726,
+          "Encrypt": 199,
+          "Decrypt": 141,
+          "Sign": 59,
+          "Locate": 35,
+          "Create": 12
+        }
+      },
+      {
+        "at": "2026-12-27T17:43:00Z",
+        "seconds": 60,
+        "count": 1178,
+        "failed": 2,
+        "operations": {
+          "Get": 731,
+          "Encrypt": 200,
+          "Decrypt": 141,
+          "Sign": 59,
+          "Locate": 35,
+          "Create": 12
+        }
+      },
+      {
+        "at": "2026-12-27T17:44:00Z",
+        "seconds": 60,
+        "count": 1265,
+        "failed": 0,
+        "operations": {
+          "Get": 784,
+          "Encrypt": 215,
+          "Decrypt": 152,
+          "Sign": 63,
+          "Locate": 38,
+          "Create": 13
+        }
+      },
+      {
+        "at": "2026-12-27T17:45:00Z",
+        "seconds": 60,
+        "count": 1034,
+        "failed": 2,
+        "operations": {
+          "Get": 641,
+          "Encrypt": 176,
+          "Decrypt": 124,
+          "Sign": 52,
+          "Locate": 31,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T17:46:00Z",
+        "seconds": 60,
+        "count": 1103,
+        "failed": 0,
+        "operations": {
+          "Get": 684,
+          "Encrypt": 188,
+          "Decrypt": 132,
+          "Sign": 55,
+          "Locate": 33,
+          "Create": 11
+        }
+      },
+      {
+        "at": "2026-12-27T17:47:00Z",
+        "seconds": 60,
+        "count": 1000,
+        "failed": 0,
+        "operations": {
+          "Get": 620,
+          "Encrypt": 170,
+          "Decrypt": 120,
+          "Sign": 50,
+          "Locate": 30,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T17:48:00Z",
+        "seconds": 60,
+        "count": 991,
+        "failed": 0,
+        "operations": {
+          "Get": 614,
+          "Encrypt": 168,
+          "Decrypt": 119,
+          "Sign": 50,
+          "Locate": 30,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T17:49:00Z",
+        "seconds": 60,
+        "count": 939,
+        "failed": 0,
+        "operations": {
+          "Get": 582,
+          "Encrypt": 160,
+          "Decrypt": 113,
+          "Sign": 47,
+          "Locate": 28,
+          "Create": 9
+        }
+      },
+      {
+        "at": "2026-12-27T17:50:00Z",
+        "seconds": 60,
+        "count": 899,
+        "failed": 0,
+        "operations": {
+          "Get": 557,
+          "Encrypt": 153,
+          "Decrypt": 108,
+          "Sign": 45,
+          "Locate": 27,
+          "Create": 9
+        }
+      },
+      {
+        "at": "2026-12-27T17:51:00Z",
+        "seconds": 60,
+        "count": 811,
+        "failed": 2,
+        "operations": {
+          "Get": 503,
+          "Encrypt": 138,
+          "Decrypt": 97,
+          "Sign": 41,
+          "Locate": 24,
+          "Create": 8
+        }
+      },
+      {
+        "at": "2026-12-27T17:52:00Z",
+        "seconds": 60,
+        "count": 1640,
+        "failed": 0,
+        "operations": {
+          "Get": 1017,
+          "Encrypt": 279,
+          "Decrypt": 197,
+          "Sign": 82,
+          "Locate": 49,
+          "Create": 16
+        }
+      },
+      {
+        "at": "2026-12-27T17:53:00Z",
+        "seconds": 60,
+        "count": 1599,
+        "failed": 11,
+        "operations": {
+          "Get": 991,
+          "Encrypt": 272,
+          "Decrypt": 192,
+          "Sign": 80,
+          "Locate": 48,
+          "Create": 16
+        }
+      },
+      {
+        "at": "2026-12-27T17:54:00Z",
+        "seconds": 60,
+        "count": 1666,
+        "failed": 10,
+        "operations": {
+          "Get": 1033,
+          "Encrypt": 283,
+          "Decrypt": 200,
+          "Sign": 83,
+          "Locate": 50,
+          "Create": 17
+        }
+      },
+      {
+        "at": "2026-12-27T17:55:00Z",
+        "seconds": 60,
+        "count": 1475,
+        "failed": 0,
+        "operations": {
+          "Get": 914,
+          "Encrypt": 251,
+          "Decrypt": 177,
+          "Sign": 74,
+          "Locate": 44,
+          "Create": 15
+        }
+      },
+      {
+        "at": "2026-12-27T17:56:00Z",
+        "seconds": 60,
+        "count": 503,
+        "failed": 0,
+        "operations": {
+          "Get": 312,
+          "Encrypt": 86,
+          "Decrypt": 60,
+          "Sign": 25,
+          "Locate": 15,
+          "Create": 5
+        }
+      },
+      {
+        "at": "2026-12-27T17:57:00Z",
+        "seconds": 60,
+        "count": 580,
+        "failed": 0,
+        "operations": {
+          "Get": 359,
+          "Encrypt": 99,
+          "Decrypt": 70,
+          "Sign": 29,
+          "Locate": 17,
+          "Create": 6
+        }
+      },
+      {
+        "at": "2026-12-27T17:58:00Z",
+        "seconds": 60,
+        "count": 388,
+        "failed": 2,
+        "operations": {
+          "Get": 240,
+          "Encrypt": 66,
+          "Decrypt": 47,
+          "Sign": 19,
+          "Locate": 12,
+          "Create": 4
+        }
+      },
+      {
+        "at": "2026-12-27T17:59:00Z",
+        "seconds": 60,
+        "count": 415,
+        "failed": 2,
+        "operations": {
+          "Get": 257,
+          "Encrypt": 71,
+          "Decrypt": 50,
+          "Sign": 21,
+          "Locate": 12,
+          "Create": 4
+        }
+      },
+      {
+        "at": "2026-12-27T18:00:00Z",
+        "seconds": 60,
+        "count": 441,
+        "failed": 0,
+        "operations": {
+          "Get": 274,
+          "Encrypt": 75,
+          "Decrypt": 53,
+          "Sign": 22,
+          "Locate": 13,
+          "Create": 4
+        }
+      },
+      {
+        "at": "2026-12-27T18:01:00Z",
+        "seconds": 60,
+        "count": 484,
+        "failed": 1,
+        "operations": {
+          "Get": 300,
+          "Encrypt": 82,
+          "Decrypt": 58,
+          "Sign": 24,
+          "Locate": 15,
+          "Create": 5
+        }
+      },
+      {
+        "at": "2026-12-27T18:02:00Z",
+        "seconds": 60,
+        "count": 360,
+        "failed": 2,
+        "operations": {
+          "Get": 223,
+          "Encrypt": 61,
+          "Decrypt": 43,
+          "Sign": 18,
+          "Locate": 11,
+          "Create": 4
+        }
+      },
+      {
+        "at": "2026-12-27T18:03:00Z",
+        "seconds": 60,
+        "count": 299,
+        "failed": 0,
+        "operations": {
+          "Get": 185,
+          "Encrypt": 51,
+          "Decrypt": 36,
+          "Sign": 15,
+          "Locate": 9,
+          "Create": 3
+        }
+      },
+      {
+        "at": "2026-12-27T18:04:00Z",
+        "seconds": 60,
+        "count": 411,
+        "failed": 1,
+        "operations": {
+          "Get": 255,
+          "Encrypt": 70,
+          "Decrypt": 49,
+          "Sign": 21,
+          "Locate": 12,
+          "Create": 4
+        }
+      },
+      {
+        "at": "2026-12-27T18:05:00Z",
+        "seconds": 60,
+        "count": 329,
+        "failed": 0,
+        "operations": {
+          "Get": 204,
+          "Encrypt": 56,
+          "Decrypt": 40,
+          "Sign": 16,
+          "Locate": 10,
+          "Create": 3
+        }
+      },
+      {
+        "at": "2026-12-27T18:06:00Z",
+        "seconds": 60,
+        "count": 339,
+        "failed": 1,
+        "operations": {
+          "Get": 210,
+          "Encrypt": 58,
+          "Decrypt": 41,
+          "Sign": 17,
+          "Locate": 10,
+          "Create": 3
+        }
+      },
+      {
+        "at": "2026-12-27T18:07:00Z",
+        "seconds": 60,
+        "count": 425,
+        "failed": 0,
+        "operations": {
+          "Get": 264,
+          "Encrypt": 72,
+          "Decrypt": 51,
+          "Sign": 21,
+          "Locate": 13,
+          "Create": 4
+        }
+      },
+      {
+        "at": "2026-12-27T18:08:00Z",
+        "seconds": 60,
+        "count": 514,
+        "failed": 0,
+        "operations": {
+          "Get": 319,
+          "Encrypt": 87,
+          "Decrypt": 62,
+          "Sign": 26,
+          "Locate": 15,
+          "Create": 5
+        }
+      },
+      {
+        "at": "2026-12-27T18:09:00Z",
+        "seconds": 60,
+        "count": 568,
+        "failed": 2,
+        "operations": {
+          "Get": 352,
+          "Encrypt": 97,
+          "Decrypt": 68,
+          "Sign": 28,
+          "Locate": 17,
+          "Create": 6
+        }
+      },
+      {
+        "at": "2026-12-27T18:10:00Z",
+        "seconds": 60,
+        "count": 555,
+        "failed": 0,
+        "operations": {
+          "Get": 344,
+          "Encrypt": 94,
+          "Decrypt": 66,
+          "Sign": 28,
+          "Locate": 17,
+          "Create": 6
+        }
+      },
+      {
+        "at": "2026-12-27T18:11:00Z",
+        "seconds": 60,
+        "count": 534,
+        "failed": 0,
+        "operations": {
+          "Get": 331,
+          "Encrypt": 91,
+          "Decrypt": 64,
+          "Sign": 27,
+          "Locate": 16,
+          "Create": 5
+        }
+      },
+      {
+        "at": "2026-12-27T18:12:00Z",
+        "seconds": 60,
+        "count": 642,
+        "failed": 1,
+        "operations": {
+          "Get": 399,
+          "Encrypt": 109,
+          "Decrypt": 77,
+          "Sign": 32,
+          "Locate": 19,
+          "Create": 6
+        }
+      },
+      {
+        "at": "2026-12-27T18:13:00Z",
+        "seconds": 60,
+        "count": 686,
+        "failed": 1,
+        "operations": {
+          "Get": 425,
+          "Encrypt": 117,
+          "Decrypt": 82,
+          "Sign": 34,
+          "Locate": 21,
+          "Create": 7
+        }
+      },
+      {
+        "at": "2026-12-27T18:14:00Z",
+        "seconds": 60,
+        "count": 605,
+        "failed": 0,
+        "operations": {
+          "Get": 375,
+          "Encrypt": 103,
+          "Decrypt": 73,
+          "Sign": 30,
+          "Locate": 18,
+          "Create": 6
+        }
+      },
+      {
+        "at": "2026-12-27T18:15:00Z",
+        "seconds": 60,
+        "count": 709,
+        "failed": 1,
+        "operations": {
+          "Get": 440,
+          "Encrypt": 121,
+          "Decrypt": 85,
+          "Sign": 35,
+          "Locate": 21,
+          "Create": 7
+        }
+      },
+      {
+        "at": "2026-12-27T18:16:00Z",
+        "seconds": 60,
+        "count": 873,
+        "failed": 0,
+        "operations": {
+          "Get": 541,
+          "Encrypt": 148,
+          "Decrypt": 105,
+          "Sign": 44,
+          "Locate": 26,
+          "Create": 9
+        }
+      },
+      {
+        "at": "2026-12-27T18:17:00Z",
+        "seconds": 60,
+        "count": 765,
+        "failed": 0,
+        "operations": {
+          "Get": 474,
+          "Encrypt": 130,
+          "Decrypt": 92,
+          "Sign": 38,
+          "Locate": 23,
+          "Create": 8
+        }
+      },
+      {
+        "at": "2026-12-27T18:18:00Z",
+        "seconds": 60,
+        "count": 970,
+        "failed": 2,
+        "operations": {
+          "Get": 601,
+          "Encrypt": 165,
+          "Decrypt": 116,
+          "Sign": 49,
+          "Locate": 29,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T18:19:00Z",
+        "seconds": 60,
+        "count": 1034,
+        "failed": 1,
+        "operations": {
+          "Get": 641,
+          "Encrypt": 176,
+          "Decrypt": 124,
+          "Sign": 52,
+          "Locate": 31,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T18:20:00Z",
+        "seconds": 60,
+        "count": 987,
+        "failed": 1,
+        "operations": {
+          "Get": 612,
+          "Encrypt": 168,
+          "Decrypt": 118,
+          "Sign": 49,
+          "Locate": 30,
+          "Create": 10
+        }
+      },
+      {
+        "at": "2026-12-27T18:20:33Z",
+        "seconds": 33,
+        "count": 658,
+        "failed": 0,
+        "operations": {
+          "Get": 407,
+          "Encrypt": 112,
+          "Decrypt": 79,
+          "Sign": 33,
+          "Locate": 20,
+          "Create": 7
+        }
+      }
+    ]
+  },
+  "connections": {
+    "open": 9,
+    "most": 256
+  }
+}

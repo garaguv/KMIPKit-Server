@@ -1127,3 +1127,8 @@ released yet.
   - The schema of the catalogue goes from 14 to 15: see the warning of contract 0.4, above.
   - The [web console](docs/console.md) shows what all of them have, so only a client of `default` may have it.
   - A copy is of the whole server, and so is the chain of the audit trail. One tenant alone cannot be taken out.
+- **The first screen of the web console is a dashboard** (decision 0105, [`docs/console.md`](docs/console.md#the-overview)), which comes again by itself:
+  whether the server is available, the requests per second now and in the last hour, how many failed and why, how long each operation takes,
+  the objects by type and by state, the processor, the memory and the disks, PostgreSQL, the backend, and a table of all that listens, with how
+  to turn on what is off. Two calls more give it, `getSummary` and `getInfrastructure`: they leave no line in the audit trail, and the
+  objects are counted once every 30 seconds at most for everybody.

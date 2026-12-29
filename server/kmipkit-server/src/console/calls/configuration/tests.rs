@@ -38,6 +38,7 @@ fn started(test: &str, largest: usize, make: impl FnOnce(&Files) -> Value) -> (L
         what: lab.server.what.clone(),
         node: lab.server.node.clone(),
         under_way: Arc::default(),
+        overview: Arc::clone(&lab.server.overview),
         verification: Arc::default(),
     });
     let limits = |limits: &mut kmipkit_server_core::door::Limits| {

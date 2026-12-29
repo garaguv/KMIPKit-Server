@@ -148,19 +148,77 @@ pub(crate) const FIND_BEFORE: &str = " AND o.seq < $";
 pub(crate) const FIND_OWNER: &str = " AND o.owner = $2";
 pub(crate) const FIND_OWNERS: &str = " AND o.owner = ANY ($2)";
 
+/// The state of an object at a time, given the time, the states before, during and after its
+/// use, and whether the date that stops the protection ends its use too.
+macro_rules! state_at {
+    ($now:literal, $before:literal, $during:literal, $after:literal, $protect_stop:literal) => {
+        concat!(
+            "CASE WHEN o.state = ",
+            $before,
+            " AND (o.activation_date IS NULL \
+                 OR o.activation_date > ",
+            $now,
+            ") THEN ",
+            $before,
+            " \
+             WHEN o.state IN (",
+            $before,
+            ", ",
+            $during,
+            ") AND (o.deactivation_date <= ",
+            $now,
+            " \
+                 OR (",
+            $protect_stop,
+            " AND o.protect_stop_date <= ",
+            $now,
+            ")) THEN ",
+            $after,
+            " \
+             WHEN o.state = ",
+            $before,
+            " THEN ",
+            $during,
+            " ELSE o.state END"
+        )
+    };
+}
+
 /// The state of an object at a time (`StateAt` of the core): the one its
 /// last operation left, moved by the dates that have come since. It goes
 /// right after the owners, so that its parameters are these: `$3` the
 /// time, `$4` the state asked for, `$5`, `$6` and `$7` the states before,
 /// during and after its use, and `$8` whether the date that stops the
 /// protection ends its use too.
-pub(crate) const FIND_STATE_AT: &str = "\
-    \x20AND CASE \
-        WHEN o.state = $5 AND (o.activation_date IS NULL OR o.activation_date > $3) THEN $5 \
-        WHEN o.state IN ($5, $6) \
-            AND (o.deactivation_date <= $3 OR ($8 AND o.protect_stop_date <= $3)) THEN $7 \
-        WHEN o.state = $5 THEN $6 \
-        ELSE o.state END = $4";
+pub(crate) const FIND_STATE_AT: &str =
+    concat!(" AND ", state_at!("$3", "$5", "$6", "$7", "$8"), " = $4");
+
+/// How many objects the clients have, by type and by their state at a time: the parameters
+/// are those of [`FIND_STATE_AT`] but for the state asked for, in its order.
+pub(crate) const OBJECTS_COUNTED_ALL_TENANTS: &str = concat!(
+    "SELECT o.object_type, ",
+    state_at!(
+        "$1::bigint",
+        "$2::bigint",
+        "$3::bigint",
+        "$4::bigint",
+        "$5::boolean"
+    ),
+    " AS state, count(*) FROM objects o WHERE o.owner NOT LIKE '(%' \
+     GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2"
+);
+
+/// The server that the catalogue is in, and the connection that asks. The connections are of
+/// every program, which PostgreSQL tells to any role, and those that it keeps for its
+/// administrators are not to be had.
+pub(crate) const DATABASE_ALL_TENANTS: &str = "\
+    SELECT split_part(current_setting('server_version'), ' ', 1), \
+        (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()), \
+        pg_database_size(current_database()), \
+        (SELECT COALESCE(sum(numbackends), 0)::bigint FROM pg_stat_database), \
+        current_setting('max_connections')::bigint \
+            - current_setting('superuser_reserved_connections')::bigint \
+            - current_setting('reserved_connections')::bigint";
 /// The two together, with the mask in both parameters: `mask & asked =
 /// asked`. A mask that is not there is not found.
 pub(crate) const FIND_USAGE: &str = " AND o.usage_mask & $";
@@ -686,6 +744,9 @@ mod tests {
         assert_eq!(
             all_tenants,
             [
+                // For whoever operates the server.
+                "OBJECTS_COUNTED_ALL_TENANTS",
+                "DATABASE_ALL_TENANTS",
                 // The backend is compared with the whole catalogue.
                 "LABELLED_ALL_TENANTS",
                 "IDENTIFIED_ALL_TENANTS",

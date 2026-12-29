@@ -13,9 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, AuditSearch, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
-    KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId, Place, Search, Store,
-    StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
+    AuditLine, AuditSearch, Audited, Counted, Database, InTenant, JournalEnd, JournalEntry,
+    JournalId, JournalKind, KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId,
+    Place, Search, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -297,6 +297,14 @@ impl Store for WatchedStore {
 
     fn nodes(&self) -> Result<Vec<Node>, StoreError> {
         self.inner.nodes()
+    }
+
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError> {
+        self.inner.objects_counted(now, protect_stop)
+    }
+
+    fn database(&self) -> Result<Database, StoreError> {
+        self.inner.database()
     }
 
     fn journal_open_all_tenants(

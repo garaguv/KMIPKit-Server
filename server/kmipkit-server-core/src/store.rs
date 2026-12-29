@@ -299,6 +299,15 @@ pub trait Store: Send + Sync {
     /// first and 1000 at most. One that vanished is here until PostgreSQL knows it.
     fn nodes(&self) -> Result<Vec<Node>, StoreError>;
 
+    /// How many objects the clients of **every tenant** have, by their type and by their
+    /// state at a time ([`StateAt`]), the most first: those that
+    /// [`find_of_every_client`](Transaction::find_of_every_client) finds. It reads the
+    /// table whole, so whoever asks keeps the answer. For whoever operates the server.
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError>;
+
+    /// How the database that the catalogue is in is. For whoever operates the server.
+    fn database(&self) -> Result<Database, StoreError>;
+
     /// The open operations of the journal of **every tenant**, or of this one if
     /// it is given, due or not, the oldest first: those after `after`, `most` at most. For whoever
     /// operates the server, never for the request of a client.
@@ -319,6 +328,33 @@ pub struct Node {
     pub address: Option<String>,
     /// Since when its oldest connection is open, by the clock of the catalogue.
     pub since: SystemTime,
+}
+
+/// How many objects are of a type and in a state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Counted {
+    /// The type.
+    pub object_type: Enumerated<ObjectType>,
+    /// The state.
+    pub state: Enumerated<State>,
+    /// How many: one at least.
+    pub count: u64,
+}
+
+/// The database that the catalogue is in, and the server that has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Database {
+    /// The version of that server: `18.1`.
+    pub version: String,
+    /// The version of TLS of the connection: `1.3`. `None`: it has none.
+    pub tls: Option<String>,
+    /// How much the database takes, all that is in it.
+    pub bytes: u64,
+    /// The connections of that server, of any program, and how many a program like this
+    /// one may open in all.
+    pub connections: (u64, u64),
+    /// How long a statement that does nothing took.
+    pub took: Duration,
 }
 
 /// What waits in the catalogue: how much, and for how long the oldest has, by
@@ -411,6 +447,14 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn nodes(&self) -> Result<Vec<Node>, StoreError> {
         (**self).nodes()
+    }
+
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError> {
+        (**self).objects_counted(now, protect_stop)
+    }
+
+    fn database(&self) -> Result<Database, StoreError> {
+        (**self).database()
     }
 
     fn journal_open_all_tenants(

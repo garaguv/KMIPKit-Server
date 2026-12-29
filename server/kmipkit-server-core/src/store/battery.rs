@@ -15,9 +15,9 @@ use kmipkit::spec::{KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, AuditSearch, Change, Condition, FailingStore, JournalEnd, JournalKind,
-    KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId, RequestId, Search,
-    SearchKey, StateAt, Store, StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting,
+    Attribute, AuditLine, AuditSearch, Change, Condition, Counted, FailingStore, JournalEnd,
+    JournalKind, KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId, RequestId,
+    Search, SearchKey, StateAt, Store, StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting,
     WatchedStore, watched::Changes,
 };
 
@@ -1181,6 +1181,14 @@ pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Op
         assert_eq!(page(Some(nobody), &every, None), [], "{nobody}");
         assert_eq!(count(Some(nobody), &every, 100), 0, "{nobody}");
     }
+    // Of every tenant, those of the clients alone, and as the dates say.
+    let counted = store.objects_counted(10, true).expect("counting");
+    let nine = Counted {
+        object_type: Enumerated::Known(ObjectType::SymmetricKey),
+        state: Enumerated::Known(State::Deactivated),
+        count: 9,
+    };
+    assert_eq!(counted, [nine]);
     // By its identifier either.
     let by_id = |identifier| Search {
         id: Some(id(identifier)),
@@ -1317,6 +1325,7 @@ pub fn a_search_counts_the_state_as_the_dates_say(opener: &Opener<'_>) {
         (false, kmipkit::Version::V2_1),
         (true, kmipkit::Version::V3_0),
     ] {
+        let by_state = store.objects_counted(NOW, protect_stop).expect("counting");
         for state in STATES {
             let search = Search {
                 state_at: Some(StateAt {
@@ -1342,6 +1351,11 @@ pub fn a_search_counts_the_state_as_the_dates_say(opener: &Opener<'_>) {
             assert_eq!(found, expected, "{state:?} in {version}");
             let counted = change(store, |t| t.count_objects(TENANT, &search, 1_000));
             assert_eq!(counted, Ok(expected.len() as u32));
+            let of_the_state = by_state.iter().find(|one| one.state == state);
+            assert_eq!(
+                of_the_state.map(|one| one.count),
+                Some(expected.len() as u64)
+            );
         }
     }
 

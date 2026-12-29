@@ -14,9 +14,11 @@ import {
   useWatched,
 } from "./queries";
 
-// How the server is. The status and the metrics are asked for by themselves, on a timer.
+// How the server is. These four are asked for by themselves, on a timer.
 export const useStatus = () => useWatched("getStatus");
 export const useMetrics = () => useWatched("getMetrics");
+export const useSummary = () => useWatched("getSummary");
+export const useInfrastructure = () => useWatched("getInfrastructure");
 export const useServer = () => useAnswer("getServer", {});
 export const usePlugin = () => useAnswer("getPlugin", {});
 export const useNodes = () => useAnswer("listNodes", {});

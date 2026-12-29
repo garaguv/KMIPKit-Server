@@ -5,9 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, AuditSearch, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
-    KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId, Place, Search, Store,
-    StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
+    AuditLine, AuditSearch, Audited, Counted, Database, InTenant, JournalEnd, JournalEntry,
+    JournalId, JournalKind, KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId,
+    Place, Search, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -202,6 +202,14 @@ impl Store for FailingStore {
 
     fn nodes(&self) -> Result<Vec<Node>, StoreError> {
         self.there()?.nodes()
+    }
+
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError> {
+        self.there()?.objects_counted(now, protect_stop)
+    }
+
+    fn database(&self) -> Result<Database, StoreError> {
+        self.there()?.database()
     }
 
     fn journal_open_all_tenants(

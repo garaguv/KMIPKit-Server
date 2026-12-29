@@ -361,6 +361,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/infrastructure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this node runs on, and its services
+         * @description The processor, the memory and the disks of its machine or of its container, PostgreSQL, the plugin, and what listens. What the system does not say is `null`. With PostgreSQL gone it may take `catalogue.connect_timeout_seconds`.
+         */
+        get: operations["getInfrastructure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/journal": {
         parameters: {
             query?: never;
@@ -639,6 +659,26 @@ export interface paths {
          * @description What `kmipkit-server status` says, as data, of the node that is asked. It asks the catalogue at that moment, so with PostgreSQL gone it may take `catalogue.connect_timeout_seconds`.
          */
         get: operations["getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this node does, and how many objects there are
+         * @description The requests of the last hour by minutes, what they were and how they went, and the objects by type and state. It names no client, no object and no key. What the page shows first.
+         */
+        get: operations["getSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1007,6 +1047,11 @@ export interface components {
             [key: string]: components["schemas"]["ConfigurationValue"];
         };
         ConfigurationValue: string | number | boolean | (string | number | boolean | components["schemas"]["ConfigurationTree"])[] | components["schemas"]["SecretValue"] | components["schemas"]["ConfigurationTree"];
+        Connections: {
+            /** @description The most there may be. */
+            most: number;
+            open: number;
+        };
         Credentials: {
             /** Format: password */
             password: string;
@@ -1153,6 +1198,83 @@ export interface components {
             }[];
             /** @constant */
             type: "histogram";
+        };
+        Infrastructure: {
+            at: components["schemas"]["Time"];
+            /** @description Those of the folders that the server writes in or reads its file from, once each. No path is said. That of PostgreSQL is not known. */
+            disks: {
+                /** @description What the server may still write: some systems keep a part for their administrator. */
+                free_bytes: number;
+                total_bytes: number;
+                used_bytes: number;
+                used_for: ("audit_trail" | "configuration")[];
+            }[];
+            /** @description Those that this process has open, its connections among them. */
+            files: {
+                /** @description `null` if there is no limit, or nobody says it. */
+                most: number | null;
+                open: number | null;
+            };
+            memory: {
+                /** @description What this process has in memory. */
+                server_bytes: number | null;
+                total_bytes: number | null;
+                /** @description What cannot be given to who asks for more. */
+                used_bytes: number | null;
+                within: components["schemas"]["Within"];
+            };
+            node: components["schemas"]["Node"];
+            plugin: {
+                backend: components["schemas"]["BackendState"];
+                calls: {
+                    /** @description The most there may be. */
+                    at_once: number;
+                    running: number;
+                    waiting: number;
+                };
+                name: string;
+                version: string;
+                /** @description The calls to it, those that the server makes on its own among them. */
+                work: components["schemas"]["Work"];
+            };
+            /** @description `null` if it does not answer. `getStatus` says why. */
+            postgresql: null | {
+                /** @description How long a statement that does nothing took. */
+                answer_seconds: number;
+                /** @description Those of every program that uses that PostgreSQL, and not of this server alone. */
+                connections: components["schemas"]["Connections"];
+                database_bytes: number;
+                version: string;
+            };
+            processor: {
+                /** @description How many there are to use. A limit may be a part of one. */
+                cores: number | null;
+                /** @description The mean load of the machine in 1, 5 and 15 minutes, whatever the limit is. */
+                load: null | number[];
+                /** @description Which part of them was busy in the last seconds, from 0 to 1. */
+                used: number | null;
+                /** @description Which part this process kept busy. */
+                used_by_server: number | null;
+                within: components["schemas"]["Within"];
+            };
+            /** @description What listens and what the server uses, always the seven and in this order, on or off. */
+            services: {
+                /** @description Where it listens: an address or the path of a socket. `null` if it is off, if it is inside of the server, and for PostgreSQL, whose address is in the configuration. */
+                address: string | null;
+                /** @description `null` if nobody counts them. Those of `https` are in `kmip`: they have one limit. */
+                connections: null | components["schemas"]["Connections"];
+                /** @enum {string} */
+                name: "kmip" | "https" | "console" | "metrics" | "status_socket" | "plugin" | "postgresql";
+                /**
+                 * @description `failing`: the server asks it and it does not answer. A door of the server that is open is `active`: nobody connects to it to see.
+                 * @enum {string}
+                 */
+                state: "active" | "off" | "failing";
+                /** @description The versions of TLS that it speaks; of PostgreSQL, that of the connection. Empty: none, or it is not known. */
+                tls: string[];
+            }[];
+            /** @description For how long this node runs. */
+            up_seconds: number;
         };
         Journal: {
             items: components["schemas"]["JournalEntry"][];
@@ -1720,6 +1842,59 @@ export interface components {
             /** @description What somebody asked for in this node and has not ended. The comparison the server does by itself is not here. */
             under_way: ("audit_verification" | "comparison" | "adoption")[];
         };
+        Summary: {
+            at: components["schemas"]["Time"];
+            /** @description Those of KMIP, by its two doors together. */
+            connections: components["schemas"]["Connections"];
+            node: components["schemas"]["Node"];
+            /** @description Those that `listObjects` lists, of every tenant and destroyed or not. They are counted every 30 seconds at most, for everybody. `null` if they were never counted: PostgreSQL did not answer, or they are being counted for the first time. */
+            objects: null | {
+                counted_at: components["schemas"]["Time"];
+                /** @description A type and a state that no object has are not here. */
+                items: {
+                    count: number;
+                    object_type: components["schemas"]["ObjectType"];
+                    state: components["schemas"]["State"];
+                }[];
+                total: number;
+            };
+            /** @description The items of requests of KMIP that this node answered, as the metrics count them, in the last hour, or since it started if that is less. */
+            requests: {
+                all: components["schemas"]["Work"];
+                /** @description Why, the most frequent first. */
+                failures: {
+                    count: number;
+                    /** @description The *Result Reason*, or `other`. */
+                    reason: string;
+                }[];
+                /** @description From the oldest to the one that goes on, which is shorter. */
+                minutes: {
+                    /** @description When it ended, or now. */
+                    at: components["schemas"]["Time"];
+                    count: number;
+                    failed: number;
+                    /** @description How many of each. */
+                    operations: {
+                        [key: string]: number;
+                    };
+                    seconds: number;
+                }[];
+                /** @description The most asked for first. */
+                operations: {
+                    /** @description Or `other`. */
+                    operation: components["schemas"]["Operation"];
+                    work: components["schemas"]["Work"];
+                }[];
+                per_second: {
+                    /** @description In the busiest second of all these. */
+                    most: number;
+                    /** @description In the last 10 seconds, on average. */
+                    now: number;
+                };
+                /** @description How long all this is of: an hour, and a minute more, at most. */
+                seconds: number;
+            };
+        };
         /**
          * @description `read_again`: when the file is read again. `restart`: when the server starts again.
          * @enum {string}
@@ -1772,6 +1947,21 @@ export interface components {
         Who: {
             client: string;
             user: string;
+        };
+        /**
+         * @description Of what the numbers are: `limit`, of the limit that the system puts to this process, as in a container; or `machine`, of the whole of it.
+         * @enum {string}
+         */
+        Within: "machine" | "limit";
+        /** @description Some things that were done in the last hour, or since the node started if that is less. */
+        Work: {
+            count: number;
+            /** @description Those of `count` that were refused or failed. */
+            failed: number;
+            /** @description How long one took. `null` if there was none. */
+            mean_seconds: number | null;
+            /** @description 95 of each 100 took no longer than this. It is a bound of the histogram of the metrics, and not a number between two of them. `null` if there was none, or if it is more than the last bound, 30 seconds. */
+            p95_seconds: number | null;
         };
     };
     responses: {
@@ -2303,6 +2493,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getInfrastructure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Infrastructure"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listJournal: {
         parameters: {
             query?: {
@@ -2691,6 +2902,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How much it is used now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
 }
 /** The method and the path of each call, by its operationId. */
 export const calls = {
@@ -2706,6 +2938,7 @@ export const calls = {
     getComparison: ["GET", "/comparison"],
     getComparisonRun: ["GET", "/comparison/run"],
     getConfiguration: ["GET", "/configuration"],
+    getInfrastructure: ["GET", "/infrastructure"],
     getKmip: ["GET", "/kmip"],
     getMetrics: ["GET", "/metrics"],
     getObject: ["GET", "/objects/{id}"],
@@ -2713,6 +2946,7 @@ export const calls = {
     getServer: ["GET", "/server"],
     getSession: ["GET", "/session"],
     getStatus: ["GET", "/status"],
+    getSummary: ["GET", "/summary"],
     listAuditLines: ["GET", "/audit"],
     listClients: ["GET", "/clients"],
     listDeniedCertificates: ["GET", "/denied-certificates"],

@@ -81,3 +81,4 @@ record supersedes the old one and both stay.
 | [0101](0101-the-api-of-the-console.md) | The API of the console | Accepted; the operations of KMIP are in 0103 |
 | [0102](0102-how-the-console-is-built.md) | How the console is built | Accepted |
 | [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted |
+| [0105](0105-the-overview-of-the-server.md) | The overview of the server | Accepted |

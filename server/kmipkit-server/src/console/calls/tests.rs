@@ -98,6 +98,8 @@ fn every_call_answers_as_the_contract_says() {
         ("getServer", "GET", "/server", Value::Null),
         ("getPlugin", "GET", "/plugin", Value::Null),
         ("getMetrics", "GET", "/metrics", Value::Null),
+        ("getSummary", "GET", "/summary", Value::Null),
+        ("getInfrastructure", "GET", "/infrastructure", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
         ("listClients", "GET", "/clients", Value::Null),
         ("getClient", "GET", "/clients/admin", Value::Null),

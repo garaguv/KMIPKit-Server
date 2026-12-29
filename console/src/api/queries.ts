@@ -25,7 +25,7 @@ import { calls } from "./schema";
  *
  * Almost every call leaves a line in the audit trail and prolongs the session, so the page asks when the
  * user goes to a screen or presses "Refresh", and never by itself: nothing is tried again, nor asked again
- * because the window has the focus. Three calls say only how the server is, leave no line and prolong
+ * because the window has the focus. A few calls say only how the server is, leave no line and prolong
  * nothing. They, and no other, are asked on a timer: `everySeconds` is the whole list.
  *
  * What the server said of a call is kept under its operationId and what it was given.
@@ -34,6 +34,8 @@ const everySeconds = {
   getSession: 60,
   getStatus: 15,
   getMetrics: 15,
+  getSummary: 10,
+  getInfrastructure: 10,
 } as const satisfies Partial<Record<Call, number>>;
 
 export type Watched = keyof typeof everySeconds;
@@ -246,7 +248,7 @@ export interface WatchOptions<Answer, Data> {
 
 export const watchedKey = (id: Watched) => [id, {}];
 
-/** Asks for one of the three things that may be asked on a timer, and goes on asking. */
+/** Asks for one of the things that may be asked on a timer, and goes on asking. */
 export function useWatched<Id extends Watched, Data = Result<Id>>(
   id: Id,
   {

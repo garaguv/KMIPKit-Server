@@ -205,7 +205,7 @@ pub fn list_nodes(ask: &Ask<'_>) -> Answered {
 }
 
 /// This node: a `Node` of the contract.
-fn node(server: &Server) -> Value {
+pub fn node(server: &Server) -> Value {
     let (id, started_at) = &server.node;
     json!({ "id": id, "started_at": rfc3339(*started_at) })
 }

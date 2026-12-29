@@ -605,6 +605,19 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
 }
 
 #[test]
+fn the_database_says_how_it_is() {
+    let catalogue = TestCatalogue::new();
+    let store = catalogue.open("software").expect("a node");
+    let database = store.database().unwrap();
+    let major = database.version.split('.').next().unwrap();
+    assert!(major.parse::<u32>().unwrap() >= 18, "{database:?}");
+    assert!(database.bytes > 1 << 20, "{database:?}");
+    let (open, most) = database.connections;
+    assert!(open >= 1 && most >= 1, "{database:?}");
+    assert!(database.took < Duration::from_secs(10), "{database:?}");
+}
+
+#[test]
 fn the_nodes_are_told_by_their_connections() {
     let (catalogue, elsewhere) = (TestCatalogue::new(), TestCatalogue::new());
     let first = catalogue.open("software").expect("a node");

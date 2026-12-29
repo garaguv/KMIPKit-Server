@@ -52,6 +52,8 @@ mod configuration;
 mod kmip;
 #[path = "calls/objects.rs"]
 mod objects;
+#[path = "calls/overview.rs"]
+pub mod overview;
 #[path = "calls/server.rs"]
 pub mod server;
 #[cfg(test)]
@@ -87,6 +89,8 @@ pub struct Server {
     /// What somebody asked for and has not ended, by its name in `under_way` of the
     /// contract.
     pub under_way: Arc<Mutex<Vec<&'static str>>>,
+    /// What the overview keeps between one look and the next.
+    pub overview: Arc<overview::Overview>,
     /// The last check of the audit chain that was asked for.
     pub verification: Arc<Verification>,
 }
@@ -104,6 +108,9 @@ pub static TABLE: &[Call<Server>] = &[
     call("getPlugin", "GET", "/plugin", &[], LOOK, Line::None, true, server::get_plugin),
     call("getMetrics", "GET", "/metrics", &[], LOOK, Line::None, false, server::get_metrics),
     call("listNodes", "GET", "/nodes", &[], LOOK, Line::First, true, server::list_nodes),
+    // overview
+    call("getSummary", "GET", "/summary", &[], LOOK, Line::None, false, overview::get_summary),
+    call("getInfrastructure", "GET", "/infrastructure", &[], LOOK, Line::None, false, overview::get_infrastructure),
     // configuration
     call("getConfiguration", "GET", "/configuration", &[], LOOK, Line::First, true, configuration::get_configuration),
     call("describeConfiguration", "GET", "/configuration/description", &[], LOOK, Line::None, true, configuration::describe_configuration),
