@@ -10,6 +10,7 @@ import {
   screen,
   serve,
   userEvent,
+  waitFor,
   within,
 } from "#test";
 
@@ -139,7 +140,7 @@ test("what it would do is said key by key, and is done as it was tried once the 
   expect(screen.getByText(/^left out: the key "CKA_ID 0a1d"/)).toHaveAttribute("lang", "en");
   await expectAccessible(container);
 
-  await userEvent.click(screen.getByRole("button", { name: "Adopt these keys" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Adopt these keys" }));
   const dialog = within(screen.getByRole("dialog", { name: "Adopt these keys for app?" }));
   expect(dialog.getByText(/^2 keys will be objects of app/)).toHaveTextContent("can destroy them");
   expect(dialog.getByText(/those of other programs too/)).toBeInTheDocument();
@@ -186,10 +187,21 @@ test("a backend that does not list its keys has nothing to adopt, and the client
   expect(all.map(({ path }) => path)).not.toContain("/api/v1/clients");
 });
 
+test("what was tried is not offered while the backend does not list its keys, and it says why", async () => {
+  draw({ can: { listing: "No" } });
+  expect(await screen.findByText("2 keys would be adopted")).toBeInTheDocument();
+  expect(await screen.findByText(/so these cannot be adopted\.$/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Adopt these keys" })).toBeNull();
+});
+
 test("nothing is adopted in a catalogue that waits to be accepted", async () => {
   const restored = { why: "another table" as NonNullable<typeof adoption.why>, compared: true };
   draw({ status: { restored } });
-  expect(await screen.findByText(/^Nothing is adopted until/)).toBeInTheDocument();
+  // In the place of the form, and where the last one is offered to be done.
+  await waitFor(() => {
+    expect(screen.getAllByText(/^Nothing is adopted until/)).toHaveLength(2);
+  });
+  expect(screen.queryByRole("button", { name: "Adopt these keys" })).toBeNull();
   expect(screen.queryByRole("button", { name: "See what it would do" })).toBeNull();
 });
 
@@ -213,7 +225,7 @@ test("in Spanish", async () => {
   language.choose("es");
   draw();
   expect(await screen.findByText("2 claves se incorporarían")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Incorporar estas claves" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Incorporar estas claves" }));
   expect(screen.getByText(/^2 claves serán objetos de app/)).toBeInTheDocument();
 });
 

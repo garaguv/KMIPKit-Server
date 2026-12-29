@@ -22,15 +22,16 @@ import { useTexts } from "./texts";
 type Last = Schemas["Adoption"];
 type Request = Schemas["AdoptionRequest"];
 
-/** How the last adoption went, or what it would have done, and the way to do it. */
-export function AdoptionWent({
-  last,
-  onApply,
-}: {
+interface AdoptionWentProps {
   last: Last;
   /** Asks whether to do what was only said. Without it, it is not offered. */
-  onApply: ((request: Request, count: number) => void) | undefined;
-}) {
+  onApply?: ((request: Request, count: number) => void) | undefined;
+  /** Why what was only said cannot be done now. */
+  cannot?: string | undefined;
+}
+
+/** How the last adoption went, or what it would have done, and the way to do it. */
+export function AdoptionWent({ last, onApply, cannot }: AdoptionWentProps) {
   const t = useTexts();
   const { number } = useFormats();
   const { asked, by, done } = last;
@@ -80,14 +81,14 @@ export function AdoptionWent({
       }
     >
       <Stack gap="huge">
-        <Answer last={last} onApply={onApply} />
+        <Answer last={last} onApply={onApply} cannot={cannot} />
         <AdoptionLines last={last} />
       </Stack>
     </Split>
   );
 }
 
-function Answer({ last, onApply }: Parameters<typeof AdoptionWent>[0]) {
+function Answer({ last, onApply, cannot }: AdoptionWentProps) {
   const t = useTexts();
   const { state, asked, done, why } = last;
   if (state === "done" && done !== null) {
@@ -121,7 +122,7 @@ function Answer({ last, onApply }: Parameters<typeof AdoptionWent>[0]) {
           done.adopted > 0 && (
             <Button
               label={t.adopt.apply}
-              tone="danger"
+              tone="accent"
               onPress={() => {
                 onApply(asked, done.adopted);
               }}
@@ -130,6 +131,7 @@ function Answer({ last, onApply }: Parameters<typeof AdoptionWent>[0]) {
         }
       >
         <Text>{t.adopt.nothingChanged}</Text>
+        {cannot !== undefined && done.adopted > 0 && <Text>{cannot}</Text>}
       </Alert>
     );
   }

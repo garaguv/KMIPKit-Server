@@ -36,6 +36,7 @@ export const es: typeof en = {
     apply: "Incorporar estas claves",
     backend: "lo que puede hacer el backend",
     choose: "Elegir un cliente",
+    cannot: "El backend no enumera ahora sus claves, así que estas no se pueden incorporar.",
     chosen: (some: number) => `${keys(some)}, elegidas una a una`,
     clients: "los clientes",
     description:
@@ -253,6 +254,7 @@ export const es: typeof en = {
     notKnown: "No se sabe",
     notListed: "El backend no enumera sus claves",
     state: (name) => `${name} en el backend`,
+    one: "Clave",
     title: "Claves que no son de ningún objeto",
     todo: "Si nadie usa una, se destruye con las herramientas del backend. Si la va a usar un cliente de este servidor, se incorpora.",
     what: "Qué es",

@@ -34,6 +34,7 @@ export const en = {
     apply: "Adopt these keys",
     backend: "what the backend can do",
     choose: "Choose a client",
+    cannot: "The backend does not list its keys now, so these cannot be adopted.",
     chosen: (some: number) => `${keys(some)}, chosen one by one`,
     clients: "the clients",
     description:
@@ -244,6 +245,7 @@ export const en = {
     notKnown: "Not known",
     notListed: "The backend does not list its keys",
     state: (name: string) => `${name} in the backend`,
+    one: "Key",
     title: "Keys that no object has",
     todo: "If nobody uses one, destroy it with the tools of the backend. If a client of this server is to use it, adopt it.",
     what: "What it is",

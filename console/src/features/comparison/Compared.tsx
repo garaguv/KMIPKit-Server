@@ -50,7 +50,7 @@ const Opened = () => <Run run={useComparisonRun()} />;
 /**
  * There are two comparisons: the one that the server does by itself, which only counts, and the one that is asked for
  * here. The answer is that of the one that ended last, and it says which it is. The other is beside it, with its numbers.
- * Each difference goes under both, because there may be a thousand.
+ * Each difference is read the last, because there may be a thousand.
  */
 function Answered({
   run,
@@ -74,57 +74,55 @@ function Answered({
       : null;
   const last = asked ?? own;
   return (
-    <Stack gap="vast">
-      <Split
-        aside={
-          <>
-            {status.data !== undefined && (
-              <Section
-                title={t.last.title}
-                description={t.last.description}
-                actions={<RefreshButton answer={status} />}
-              >
-                <ByItself comparison={status.data.comparison} isAnswer={asked === null} />
-              </Section>
-            )}
-            {asked === null && found !== null && (
-              <Section title={t.run.asked}>
-                <RunFacts run={run?.data} />
-                <FoundQuietly found={found} />
-              </Section>
-            )}
-          </>
-        }
-      >
-        <DataView
-          answer={waits ? { ...status, data: undefined } : status}
-          what={t.last.what}
-          empty={{
-            when: ({ comparison: { failed } }) => last === null && failed === null,
-            title: t.last.none.title,
-            description: t.last.none.description,
-          }}
-        >
-          {({ comparison: { failed } }) => (
-            <Stack gap="huge">
-              {last !== null && (
-                <Verdict
-                  found={last.found}
-                  at={last.ended_at}
-                  who={asked === null || by === null ? undefined : t.who(by.client, by.user)}
-                />
-              )}
-              {failed !== null && (
-                <Alert tone="warning" title={t.last.failed}>
-                  <Text fromServer>{failed}</Text>
-                </Alert>
-              )}
-            </Stack>
+    <Split
+      after={children}
+      aside={
+        <>
+          {status.data !== undefined && (
+            <Section
+              title={t.last.title}
+              description={t.last.description}
+              actions={<RefreshButton answer={status} />}
+            >
+              <ByItself comparison={status.data.comparison} isAnswer={asked === null} />
+            </Section>
           )}
-        </DataView>
-      </Split>
-      {children}
-    </Stack>
+          {asked === null && found !== null && (
+            <Section title={t.run.asked}>
+              <RunFacts run={run?.data} />
+              <FoundQuietly found={found} />
+            </Section>
+          )}
+        </>
+      }
+    >
+      <DataView
+        answer={waits ? { ...status, data: undefined } : status}
+        what={t.last.what}
+        empty={{
+          when: ({ comparison: { failed } }) => last === null && failed === null,
+          title: t.last.none.title,
+          description: t.last.none.description,
+        }}
+      >
+        {({ comparison: { failed } }) => (
+          <Stack gap="huge">
+            {last !== null && (
+              <Verdict
+                found={last.found}
+                at={last.ended_at}
+                who={asked === null || by === null ? undefined : t.who(by.client, by.user)}
+              />
+            )}
+            {failed !== null && (
+              <Alert tone="warning" title={t.last.failed}>
+                <Text fromServer>{failed}</Text>
+              </Alert>
+            )}
+          </Stack>
+        )}
+      </DataView>
+    </Split>
   );
 }
 

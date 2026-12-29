@@ -146,14 +146,17 @@ function Keys({
         captionHidden
         columns={[
           {
-            key: "label",
-            label: t.label,
-            cell: ({ label }) => (label === null ? null : <Identifier>{label}</Identifier>),
-          },
-          {
-            key: "id",
-            label: t.unknown.id,
-            cell: ({ backend_id: id }) => (id === null ? null : <Identifier>{id}</Identifier>),
+            key: "key",
+            label: t.unknown.one,
+            cell: ({ label, backend_id: id }) => (
+              <KeyValueList
+                aside
+                items={[
+                  { label: t.label, value: label && <Identifier>{label}</Identifier> },
+                  { label: t.unknown.id, value: id && <Identifier>{id}</Identifier> },
+                ]}
+              />
+            ),
           },
           {
             key: "what",
