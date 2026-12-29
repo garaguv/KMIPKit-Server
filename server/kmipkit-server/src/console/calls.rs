@@ -126,7 +126,7 @@ pub static TABLE: &[Call<Server>] = &[
     call("getComparison", "GET", "/comparison", &[], LOOK, Line::First, true, audit::get_comparison),
     // kmip
     call("getKmip", "GET", "/kmip", &[], May::Kmip, Line::None, true, kmip::get_kmip),
-    kmip::SEND_KMIP,
+    kmip::ASK_KMIP,
     call("describeKmip", "GET", "/kmip/description", &["version"], May::Kmip, Line::None, true, kmip::describe_kmip),
 ];
 

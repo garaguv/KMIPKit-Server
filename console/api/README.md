@@ -3,15 +3,17 @@
 What the page of the console asks the server, and what it is answered. **The page and the server are both built from
 here**: a change of the API begins in this folder. The reasons are in
 [decision 0101](../../docs/decisions/0101-the-api-of-the-console.md), and those of the calls of KMIP in
-[decision 0103](../../docs/decisions/0103-kmip-from-the-console.md).
+decisions [0103](../../docs/decisions/0103-kmip-from-the-console.md) and
+[0104](../../docs/decisions/0104-an-address-for-each-operation-of-kmip.md).
 
 | File | What it is |
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | The contract, in OpenAPI 3.1. Its head has what holds for every call: errors, pages, times, secrets |
+| [`kmip.openapi.json`](kmip.openapi.json) | Each operation of KMIP 3.0 with its address and the schemas of what it takes and gives, in OpenAPI 3.1, for a program that calls them or for who reads. It is made: see below |
 | [`headers.json`](headers.json) | The headers that the page puts in a request, for each method. A test of the page fails if it sends another, and the tests of the server send these |
 | `examples/v1/` | The answer of each call that goes well, at the path of the call |
 | `examples/problems/` | An error for each `code` |
-| `examples/kmip/` | The other answers of `sendKmip`: one for each operation, by its name, and three that refuse one |
+| `examples/kmip/` | The other answers of `askKmip`: one for each operation, by its name, and two problems of KMIP that refuses one |
 
 The examples were made once by a script that is not here, and are edited by hand from now on.
 `v1/configuration/description.GET.json` is more than an example: it is the text of
@@ -23,7 +25,8 @@ a setting that the server takes is missing there, or has another limit or anothe
 `v1/kmip/description.GET.json` is more than an example too: it is what the server answers for KMIP 3.0, with the operations that it
 performs through the console and all they are made of, so the tests of the page draw their forms from the real answer. A test of
 the server ([`description/tests.rs`](../../server/kmipkit-server/src/console/calls/kmip/description/tests.rs)) fails if it is another,
-as after a change of `kmipkit`, and says which file to copy here. The answers in `examples/kmip/` have the shape of one of those cases each,
+as after a change of `kmipkit`, and says which file to copy here. **After it, `npm run kmip:openapi` in `console/` writes `kmip.openapi.json` again**: `npm run check` fails if it is not the one that the description
+makes. The answers in `examples/kmip/` have the shape of one of those cases each,
 and values that fit the other examples. *Get Usage Allocation*, *Encapsulate* and *Decapsulate* are in no case, and have
 that of the specification.
 
@@ -46,11 +49,12 @@ them from here too.
 - `GET /api/v1/objects/6f0c…` is `v1/objects/_id.GET.json`: `_id` stands for the `{id}` of the path. The query is
   not looked at, so every list has one page.
 - The status is that of the contract.
-- `POST /api/v1/kmip` is answered `kmip/<Operation>.json`, by the operation of the message. That of a *Create* is
-  `v1/kmip.POST.json`.
+- `POST /api/v1/kmip/operations/Encrypt` is answered `kmip/Encrypt.json`. That of a *Create* is
+  `v1/kmip/operations/_operation.POST.json`, which is the example of the call.
 - **It refuses what the server refuses for how it is asked**, with its code ([`scripts/requests.ts`](../scripts/requests.ts)):
   a header of the contract that is missing or another, a parameter that is not one, that comes twice or that cannot be, a
-  body that does not fit its schema, one that is too large, a method that a path has not, and what the user `look` may
+  body that does not fit its schema (that of an operation of KMIP is in `kmip.openapi.json`, and `errors` says where), an operation
+  that is not described, a body that is too large, a method that a path has not, and what the user `look` may
   not do. A test sends what the page sends for each call through it.
 - It does not look at the certificate nor at the cookie: who has signed in is the same for every browser. It gives no
   `Allow` with `method_not_allowed`. Nor does it know a cursor, or a `version` of the configuration, that it did not give.
@@ -74,8 +78,9 @@ How each state of a screen is seen is in [the page of the console](../README.md#
 - A configuration of the examples that its description does not take: the kind of each value, its limits, what is required,
   and a secret in sight.
 - A description of KMIP that names what it lacks, or that lacks an operation that `getKmip` offers; an operation with no
-  answer among the examples; an answer, or the attributes of the object of the example, that cannot be read with it; a
-  refusal that does not say why; and what may be a secret inside of an attribute of the object.
+  answer among the examples; an answer that does not fit the schema that is made of it, or attributes of the object of the example
+  that cannot be read with it; a refusal that does not say why, or that has the status of another reason; and what may be
+  a secret inside of an attribute of the object.
 
 [`check-contract.test.ts`](../scripts/check-contract.test.ts) breaks the contract in each of these ways, and fails if one is
 not found. **When you add a rule, add how it is broken.**

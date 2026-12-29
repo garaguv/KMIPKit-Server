@@ -1,0 +1,8 @@
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "code": "kmip_refused",
+  "detail": "the console gives no secret that is not wrapped: console.kmip_secret_material",
+  "reason": "PermissionDenied"
+}

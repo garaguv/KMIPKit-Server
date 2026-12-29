@@ -275,8 +275,8 @@ export interface Changes<Id extends Call> {
 
 /**
  * Asks the server to do something, or to look at what it is given. It is never tried again by itself, and
- * what it was given is forgotten when the screen goes away. A password does not go through here, nor a message
- * of KMIP, which may have a key: `useSignIn`, `useSendKmip`.
+ * what it was given is forgotten when the screen goes away. A password does not go through here, nor an operation
+ * of KMIP, which may have a key: `useSignIn`, `useAskKmip`.
  */
 export function useAction<Id extends Call>(
   id: Id,

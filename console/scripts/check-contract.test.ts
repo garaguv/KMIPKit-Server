@@ -27,6 +27,7 @@ test("the contract is right as it is", () => {
 const configuration = "v1/configuration.GET.json";
 const settings = "v1/configuration/description.GET.json";
 const kmip = "v1/kmip/description.GET.json";
+const created = "v1/kmip/operations/_operation.POST.json";
 
 test.each<[string, string, string | RegExp, string, string]>([
   [
@@ -151,10 +152,10 @@ test.each<[string, string, string | RegExp, string, string]>([
   ],
   [
     "an answer that lacks what it must have",
-    "v1/kmip.POST.json",
-    '"tag": "UniqueIdentifier"',
-    '"tag": "PrivateKeyUniqueIdentifier"',
-    "v1/kmip.POST.json: it lacks UniqueIdentifier",
+    created,
+    '"UniqueIdentifier"',
+    '"PrivateKeyUniqueIdentifier"',
+    `${created}: / must have required property 'UniqueIdentifier'`,
   ],
   [
     "an operation that is offered and nobody describes",
@@ -168,28 +169,49 @@ test.each<[string, string, string | RegExp, string, string]>([
     "kmip/Get.json",
     '"KeyMaterial"',
     '"KeyMaterials"',
-    "KeyMaterials is not one of its fields",
+    `{"additionalProperty":"KeyMaterials"}`,
   ],
   [
     "an answer in the place of another",
     "kmip/Sign.json",
-    '"value": "Sign"',
-    '"value": "MAC"',
-    "kmip/Sign.json: it is the answer of MAC",
+    '"SignatureData"',
+    '"MACData"',
+    `kmip/Sign.json: / must NOT have additional properties {"additionalProperty":"MACData"}`,
   ],
   [
-    "a refusal that says it went well",
-    "kmip/refused.json",
-    '"OperationFailed"',
-    '"Success"',
-    "kmip/refused.json: it says Success",
+    "an answer with a name that the standard has not",
+    "kmip/GetAttributes.json",
+    '"PKCS_1"',
+    '"PKCS1"',
+    "kmip/GetAttributes.json: /Attributes/KeyFormatType",
+  ],
+  [
+    "one value where there may be several",
+    "kmip/GetAttributes.json",
+    /\[\s*"invoices 2026"\s*\]/,
+    '"invoices 2026"',
+    "kmip/GetAttributes.json: /Attributes/Name must be array",
+  ],
+  [
+    "a refusal that is not of KMIP",
+    "kmip/refused_not_allowed.json",
+    '"kmip_refused"',
+    '"not_allowed"',
+    "kmip/refused_not_allowed.json: its code is not_allowed",
   ],
   [
     "a refusal that does not say why",
     "kmip/refused_not_found.json",
-    '"ResultReason"',
-    '"ResultReasons"',
+    /,\s*"reason": "ObjectNotFound"/,
+    "",
     "kmip/refused_not_found.json: it does not say why",
+  ],
+  [
+    "a refusal with the status of another reason",
+    "problems/kmip_refused.json",
+    '"PermissionDenied"',
+    '"InvalidField"',
+    "problems/kmip_refused.json: its status is 403, and that of InvalidField is 422",
   ],
   [
     "a code with no example",
@@ -267,4 +289,6 @@ test("an operation that is described has an answer", () => {
   expect(check(others, pages)).toEqual([
     "Decrypt: it is described, and there is no kmip/Decrypt.json",
   ]);
+  const more = new Map([...examples, ["kmip/Paint.json", "{}"]]);
+  expect(check(more, pages)).toEqual(["kmip/Paint.json: it is of no operation"]);
 });

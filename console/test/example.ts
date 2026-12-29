@@ -1,8 +1,8 @@
-import type { Call, Result } from "../src/api/calls";
+import type { Call, Result, Schemas } from "../src/api/calls";
 import { calls } from "../src/api/schema";
 import { serve } from "./serve";
 
-const files = import.meta.glob<unknown>("../api/examples/{v1,kmip}/**/*.json", {
+const files = import.meta.glob<unknown>("../api/examples/{v1,kmip,problems}/**/*.json", {
   eager: true,
   import: "default",
 });
@@ -43,14 +43,18 @@ export const serveExamples: typeof serve = (answers) =>
     }),
   );
 
-const ofKmip = (name: string) =>
-  structuredClone(files[`../api/examples/kmip/${name}.json`]) as Result<"sendKmip">;
-
-/** What `sendKmip` answers to an operation: `exampleKmip("Encrypt")`. */
+/** What `askKmip` answers to an operation: `exampleKmip("Encrypt")`. */
 export const exampleKmip = (operation: string) =>
-  operation === "Create" ? example("sendKmip") : ofKmip(operation);
+  operation === "Create"
+    ? example("askKmip")
+    : (structuredClone(files[`../api/examples/kmip/${operation}.json`]) as Result<"askKmip">);
 
-/** What `sendKmip` answers when KMIP refuses it: a *Get* that would have carried a secret out, or another. */
+type Refusal = Schemas["Problem"] & { reason: string };
+
+/** What the server says when KMIP refuses an operation: a *Get* that would have carried a secret out, or another. */
 export const refusedKmip = (
-  why: "refused" | "refused_not_allowed" | "refused_not_found" = "refused",
-) => ofKmip(why);
+  why:
+    | "problems/kmip_refused"
+    | "kmip/refused_not_allowed"
+    | "kmip/refused_not_found" = "problems/kmip_refused",
+) => structuredClone(files[`../api/examples/${why}.json`]) as Refusal;

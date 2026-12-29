@@ -67,7 +67,7 @@ const COOKIE: &str = "__Host-console";
 /// What is counted besides the calls of the [`frame`], and the reasons one is
 /// refused: every `code` of the contract.
 const CALLS: [&str; 4] = ["page", "getSession", "signIn", "signOut"];
-const CODES: [&str; 24] = [
+const CODES: [&str; 26] = [
     "bad_request",
     "bad_cursor",
     "not_signed_in",
@@ -76,7 +76,9 @@ const CODES: [&str; 24] = [
     "not_allowed",
     "changes_off",
     "kmip_off",
+    "kmip_refused",
     "not_found",
+    "no_such_operation",
     "no_such_call",
     "method_not_allowed",
     "busy",
@@ -378,9 +380,10 @@ fn cookie(token: &str) -> String {
 
 impl From<Refused> for Told {
     fn from(refused: Refused) -> Told {
-        let more = match refused.errors.is_empty() {
-            true => json!({}),
-            false => json!({ "errors": refused.errors }),
+        let more = match refused.reason {
+            Some(reason) => json!({ "reason": reason }),
+            None if refused.errors.is_empty() => json!({}),
+            None => json!({ "errors": refused.errors }),
         };
         let told = Told::with(refused.status, refused.code, &refused.detail, more);
         match refused.allow {
@@ -650,6 +653,8 @@ impl<S: Send + Sync> Page for Console<S> {
 // By their path: a fuzzer has this file as a module of its own.
 #[path = "console/frame.rs"]
 pub mod frame;
+#[path = "console/plain.rs"]
+pub mod plain;
 #[cfg(test)]
 #[path = "console/tests.rs"]
 pub(crate) mod tests;

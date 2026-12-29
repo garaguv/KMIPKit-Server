@@ -1,17 +1,16 @@
 import type { ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 
-import { kmipChild, type KmipItem } from "#lib/kmip";
 import { language } from "#i18n";
 import {
   type Around,
-  type Asked,
   certificate,
   cleanup,
   example,
   exampleKmip,
   expectAccessible,
   fireEvent,
+  lastKmip,
   refusedKmip,
   render,
   screen,
@@ -43,37 +42,13 @@ const looks: Answers = {
 };
 const signedIn: Around = { as: { may: ["look", "kmip"] } };
 
-const plain = (items: readonly KmipItem[]): Record<string, unknown> =>
-  Object.fromEntries(
-    items.map(({ tag, value }) => [tag, Array.isArray(value) ? plain(value) : value]),
-  );
-
-/** What was asked of KMIP the last time: the operation, and its payload by its tags. */
-function lastSent(asked: readonly Asked[]) {
-  const item = kmipChild(
-    asked.findLast(({ method }) => method === "POST")?.body as KmipItem,
-    "BatchItem",
-  );
-  const payload = kmipChild(item, "RequestPayload")?.value;
-  return {
-    operation: kmipChild(item, "Operation")?.value,
-    payload: plain(Array.isArray(payload) ? payload : []),
-  };
-}
-
 function draw(ui: ReactNode, answers: Answers = {}, around: Around = {}) {
   const asked = serve({ ...looks, ...answers });
-  return { asked, sent: () => lastSent(asked), ...render(ui, { ...signedIn, ...around }) };
+  return { asked, sent: () => lastKmip(asked), ...render(ui, { ...signedIn, ...around }) };
 }
 
-/** What `sendKmip` answers when KMIP refuses something with a message. */
-const refusedFor = (why: string) =>
-  JSON.parse(
-    JSON.stringify(refusedKmip()).replace(
-      /("tag":"ResultMessage","type":"TextString","value":")[^"]*/,
-      `$1${why}`,
-    ),
-  ) as unknown;
+/** What the server says when KMIP refuses something with a message. */
+const refusedFor = (detail: string) => ({ ...refusedKmip(), detail });
 
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 const link = (name: string) => screen.getByRole("link", { name });
@@ -172,7 +147,7 @@ test("each form says in the first page what it does, and each group what it is",
 describe("a symmetric key", () => {
   test("is made with what is usual, and what the server answers is read", async () => {
     const { container, sent } = draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": { json: exampleKmip("Create") },
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Create") },
     });
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "payroll");
     expect(screen.getByText(/^It will be of the client operators/)).toBeInTheDocument();
@@ -187,11 +162,11 @@ describe("a symmetric key", () => {
       payload: {
         ObjectType: "SymmetricKey",
         Attributes: {
-          Name: "payroll",
+          Name: ["payroll"],
           CryptographicAlgorithm: "AES",
           CryptographicLength: 256,
-          CryptographicUsageMask: "Encrypt|Decrypt",
-          CryptographicParameters: { BlockCipherMode: "GCM" },
+          CryptographicUsageMask: ["Encrypt", "Decrypt"],
+          CryptographicParameters: [{ BlockCipherMode: "GCM" }],
         },
       },
     });
@@ -218,11 +193,11 @@ describe("a symmetric key", () => {
   test("is activated where it was made, and then it can be tried", async () => {
     let said: Answers[string] = { json: exampleKmip("Create") };
     const { container, sent } = draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": () => said as { json: unknown },
+      "POST /api/v1/kmip/operations/*": () => said as { json: unknown },
     });
     await screen.findByRole("textbox", { name: "Name" });
     await press("Make the key");
-    said = { json: refusedKmip("refused_not_allowed") };
+    said = refusedKmip("kmip/refused_not_allowed");
     await userEvent.click(await screen.findByRole("button", { name: "Activate it" }));
     expect(await screen.findByText("KMIP refused it: Activate was not done")).toBeInTheDocument();
     expect(screen.getByText("Not active yet")).toBeInTheDocument();
@@ -245,7 +220,7 @@ describe("a symmetric key", () => {
   test("while nobody answers it waits, and with no answer it is not said that nothing was done", async () => {
     let lose: (why: Error) => void = () => undefined;
     draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": () =>
+      "POST /api/v1/kmip/operations/*": () =>
         new Promise((_, reject) => {
           lose = reject;
         }),
@@ -267,7 +242,7 @@ describe("a symmetric key", () => {
 
   test("of another algorithm has its own length and uses, and may be used from now and stay", async () => {
     const { sent } = draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": { json: exampleKmip("Create") },
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Create") },
     });
     await userEvent.selectOptions(
       await screen.findByRole("combobox", { name: "Algorithm" }),
@@ -303,7 +278,7 @@ describe("a symmetric key", () => {
       ActivationDate: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) as string,
       CryptographicAlgorithm: "HMAC_SHA256",
       CryptographicLength: 256,
-      CryptographicUsageMask: "MACGenerate|MACVerify",
+      CryptographicUsageMask: ["MACGenerate", "MACVerify"],
       Extractable: false,
     });
   });
@@ -311,7 +286,7 @@ describe("a symmetric key", () => {
   test("says nothing of what the server gives by itself", async () => {
     const { sent } = draw(<CreateKeyScreen />, {
       "GET /api/v1/kmip": { json: { ...example("getKmip"), defaults_are_set: true } },
-      "POST /api/v1/kmip": { json: exampleKmip("Create") },
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Create") },
     });
     expect(await screen.findByRole("combobox", { name: "Algorithm" })).toHaveDisplayValue(
       "The one the server gives",
@@ -329,7 +304,7 @@ describe("a symmetric key", () => {
 
   test("without GCM has another mode written on it, to encrypt at once", async () => {
     const { sent } = draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": { json: exampleKmip("Create") },
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Create") },
     });
     await userEvent.click(await screen.findByRole("checkbox", { name: "It encrypts with GCM" }));
     expect(screen.getByRole("combobox", { name: "How it encrypts" })).toHaveValue("CBC");
@@ -340,13 +315,13 @@ describe("a symmetric key", () => {
     await screen.findByText("The key is made");
     expect(sent().payload.Attributes).toMatchObject({
       CryptographicAlgorithm: "DES3",
-      CryptographicParameters: { BlockCipherMode: "CBC", PaddingMethod: "PKCS5" },
+      CryptographicParameters: [{ BlockCipherMode: "CBC", PaddingMethod: "PKCS5" }],
     });
   });
 
   test("that is refused says why until what it speaks of is changed, or anything if it speaks of nothing", async () => {
     let why = "an object of this server has that Name";
-    draw(<CreateKeyScreen />, { "POST /api/v1/kmip": () => ({ json: refusedFor(why) }) });
+    draw(<CreateKeyScreen />, { "POST /api/v1/kmip/operations/*": () => refusedFor(why) });
     const name = await screen.findByRole("textbox", { name: "Name" });
     await userEvent.type(name, "payroll");
     const refusal = async () => {
@@ -364,9 +339,25 @@ describe("a symmetric key", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  test("that the server cannot read says it at the control, until something is changed", async () => {
+    const errors = [{ path: "Attributes.CryptographicLength", why: "it is too large" }];
+    draw(<CreateKeyScreen />, {
+      "POST /api/v1/kmip/operations/Create": { status: 400, code: "bad_request", errors },
+    });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await press("Make the key");
+    expect(await screen.findByText("Create was not done")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Length" })).toHaveAccessibleDescription(
+      /it is too large/,
+    );
+    expect(name).toBeValid();
+    await userEvent.type(name, "payroll");
+    expect(screen.queryByText(/it is too large/)).toBeNull();
+  });
+
   test("whose answer never came goes on saying that it may have been made, whatever is changed", async () => {
     draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": () => Promise.reject(new TypeError("no network")),
+      "POST /api/v1/kmip/operations/*": () => Promise.reject(new TypeError("no network")),
     });
     const name = await screen.findByRole("textbox", { name: "Name" });
     await press("Make the key");
@@ -378,7 +369,7 @@ describe("a symmetric key", () => {
 
   test("of an HMAC has the usual lengths of its hash first, and a length that is refused says so", async () => {
     const refused = refusedFor("the backend does not make HMAC-SHA512 of 7 bits");
-    draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: refused } });
+    draw(<CreateKeyScreen />, { "POST /api/v1/kmip/operations/*": refused });
     await userEvent.selectOptions(
       await screen.findByRole("combobox", { name: "Algorithm" }),
       "HMAC_SHA512",
@@ -405,7 +396,7 @@ describe("a symmetric key", () => {
 
   test("that KMIP refuses says why, and what was written stays", async () => {
     draw(<CreateKeyScreen />, {
-      "POST /api/v1/kmip": { json: refusedKmip("refused_not_allowed") },
+      "POST /api/v1/kmip/operations/*": refusedKmip("kmip/refused_not_allowed"),
     });
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "payroll");
     await press("Make the key");
@@ -442,7 +433,7 @@ describe("a symmetric key", () => {
 
 test("a pair is made for what it is for, with how it is used written on both keys", async () => {
   const { container, sent } = draw(<CreatePairScreen />, {
-    "POST /api/v1/kmip": { json: exampleKmip("CreateKeyPair") },
+    "POST /api/v1/kmip/operations/*": { json: exampleKmip("CreateKeyPair") },
   });
   await userEvent.type(
     await screen.findByRole("textbox", { name: "Name of the private key" }),
@@ -463,19 +454,21 @@ test("a pair is made for what it is for, with how it is used written on both key
       CommonAttributes: {
         CryptographicAlgorithm: "RSA",
         CryptographicLength: 3072,
-        CryptographicParameters: {
-          PaddingMethod: "OAEP",
-          HashingAlgorithm: "SHA_256",
-          MaskGenerator: "MGF1",
-          MaskGeneratorHashingAlgorithm: "SHA_256",
-        },
+        CryptographicParameters: [
+          {
+            PaddingMethod: "OAEP",
+            HashingAlgorithm: "SHA_256",
+            MaskGenerator: "MGF1",
+            MaskGeneratorHashingAlgorithm: "SHA_256",
+          },
+        ],
       },
       PrivateKeyAttributes: {
-        Name: "invoices",
-        CryptographicUsageMask: "Decrypt",
+        Name: ["invoices"],
+        CryptographicUsageMask: ["Decrypt"],
         Extractable: false,
       },
-      PublicKeyAttributes: { CryptographicUsageMask: "Encrypt" },
+      PublicKeyAttributes: { CryptographicUsageMask: ["Encrypt"] },
     },
   });
   expect(screen.getAllByRole("link", { name: /^[0-9a-f-]{36}$/ })).toHaveLength(2);
@@ -494,7 +487,7 @@ test("a pair is made for what it is for, with how it is used written on both key
 });
 
 describe("what there is already", () => {
-  const answers = { "POST /api/v1/kmip": { json: exampleKmip("Register") } };
+  const answers = { "POST /api/v1/kmip/operations/*": { json: exampleKmip("Register") } };
   const choose = async (name: string) => {
     await userEvent.click(await screen.findByRole("radio", { name }));
   };
@@ -510,7 +503,7 @@ describe("what there is already", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The server has the certificate");
     expect(sent().payload).toMatchObject({
       ObjectType: "Certificate",
-      Attributes: { CryptographicUsageMask: "Verify" },
+      Attributes: { CryptographicUsageMask: ["Verify"] },
       Certificate: {
         CertificateType: "X_509",
         CertificateValue: expect.stringMatching(/^30820187/) as string,
@@ -540,8 +533,8 @@ describe("what there is already", () => {
     expect(sent().payload).toMatchObject({
       ObjectType: "SymmetricKey",
       Attributes: {
-        CryptographicUsageMask: "Encrypt|Decrypt",
-        CryptographicParameters: { BlockCipherMode: "GCM" },
+        CryptographicUsageMask: ["Encrypt", "Decrypt"],
+        CryptographicParameters: [{ BlockCipherMode: "GCM" }],
       },
       SymmetricKey: {
         KeyBlock: {
@@ -607,30 +600,12 @@ describe("what there is already", () => {
 
 describe("a search", () => {
   const found = (ids: readonly string[], count: number) => ({
-    json: {
-      tag: "ResponseMessage",
-      value: [
-        {
-          tag: "BatchItem",
-          value: [
-            { tag: "Operation", type: "Enumeration", value: "Locate" },
-            { tag: "ResultStatus", type: "Enumeration", value: "Success" },
-            {
-              tag: "ResponsePayload",
-              value: [
-                { tag: "LocatedItems", type: "Integer", value: count },
-                ...ids.map((value) => ({ tag: "UniqueIdentifier", type: "Identifier", value })),
-              ],
-            },
-          ],
-        },
-      ],
-    },
+    json: { LocatedItems: count, ...(ids.length > 0 && { UniqueIdentifier: ids }) },
   });
 
   test("asks for what is said, and each result goes to its object", async () => {
     const { container, sent } = draw(<FindScreen />, {
-      "POST /api/v1/kmip": { json: exampleKmip("Locate") },
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Locate") },
       "GET /api/v1/objects?owner=operators&name=payroll&state=Destroyed": {
         json: example("listObjects"),
       },
@@ -663,12 +638,11 @@ describe("a search", () => {
       operation: "Locate",
       payload: {
         MaximumItems: 50,
-        StorageStatusMask: "OnLineStorage|DestroyedStorage",
-        // The date is there twice, and here is the last.
+        StorageStatusMask: ["OnLineStorage", "DestroyedStorage"],
         Attributes: {
-          Name: "payroll",
+          Name: ["payroll"],
           State: "Destroyed",
-          InitialDate: "9999-12-31T23:59:59Z",
+          InitialDate: [expect.stringMatching(/^2026-1/) as string, "9999-12-31T23:59:59Z"],
         },
       },
     });
@@ -679,7 +653,7 @@ describe("a search", () => {
     const { asked } = draw(
       <FindScreen />,
       {
-        "POST /api/v1/kmip": { json: exampleKmip("Locate") },
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip("Locate") },
         "GET /api/v1/objects?owner=operators&name=payroll": { json: example("listObjects") },
       },
       { at: "/kmip/find?name=payroll" },
@@ -698,7 +672,7 @@ describe("a search", () => {
     const ids = Array.from({ length: 50 }, (_, at) => `key-${at}`);
     let answer: Answers[string] = found(ids, 51);
     const { sent } = draw(<FindScreen />, {
-      "POST /api/v1/kmip": () => answer as { json: unknown },
+      "POST /api/v1/kmip/operations/*": () => answer as { json: unknown },
       "GET /api/v1/objects?owner=operators": { json: { ...example("listObjects"), next: null } },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Find" }));
@@ -714,7 +688,7 @@ describe("a search", () => {
     answer = found([], 0);
     await press("Find");
     expect(await screen.findByText("No object is like that")).toBeInTheDocument();
-    answer = { json: refusedKmip("refused_not_allowed") };
+    answer = refusedKmip("kmip/refused_not_allowed");
     await press("Find");
     expect(await screen.findByRole("alert")).toHaveTextContent("Permission Denied");
   });
@@ -725,7 +699,7 @@ describe("a search", () => {
       json: { ...example("listObjects"), items, next },
     });
     const { asked } = draw(<FindScreen />, {
-      "POST /api/v1/kmip": found(["far", "gone"], 2),
+      "POST /api/v1/kmip/operations/*": found(["far", "gone"], 2),
       "GET /api/v1/objects?owner=operators": page([], "2"),
       "GET /api/v1/objects?owner=operators&cursor=2": page([], "3"),
       "GET /api/v1/objects?owner=operators&cursor=3": page(
@@ -752,7 +726,7 @@ describe("a search", () => {
   test("for users says that they are not objects of the list, and what its address has wrong", async () => {
     const { asked } = draw(
       <FindScreen />,
-      { "POST /api/v1/kmip": found(["user-1"], 1) },
+      { "POST /api/v1/kmip/operations/*": found(["user-1"], 1) },
       { at: "/kmip/find?type=User&state=active&from=yesterday" },
     );
     expect(await screen.findByText(/it is left out: state=active, from=yesterday$/)).toBeVisible();
@@ -781,7 +755,7 @@ describe("a key on a small text", () => {
       {
         // The keys of the client are all of those that the example has, whatever they are for.
         ...(usage !== undefined && { [objects(usage)]: keys }),
-        "POST /api/v1/kmip": { json: exampleKmip(name) },
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip(name) },
       },
       at(name),
     );
@@ -862,7 +836,7 @@ describe("a key on a small text", () => {
         <UseScreen />,
         {
           [objects(operation)]: { json: { ...example("listObjects"), items } },
-          "POST /api/v1/kmip": { json: refusedFor(why) },
+          "POST /api/v1/kmip/operations/*": refusedFor(why),
         },
         at(operation),
       );
@@ -982,7 +956,10 @@ describe("a key on a small text", () => {
     const kept = vi.spyOn(Storage.prototype, "setItem");
     const { unmount } = draw(
       <UseScreen />,
-      { [objects("Encrypt")]: keys, "POST /api/v1/kmip": { json: exampleKmip("Encrypt") } },
+      {
+        [objects("Encrypt")]: keys,
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip("Encrypt") },
+      },
       at("Encrypt", `?object=${key}`),
     );
     const box = await screen.findByRole("textbox", { name: "The bytes: Text" });
@@ -1019,7 +996,7 @@ describe("a key on a small text", () => {
       {
         [objects("Encrypt")]: keys,
         [objects("Decrypt")]: keys,
-        "POST /api/v1/kmip": { json: exampleKmip("Encrypt") },
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip("Encrypt") },
       },
       at("Encrypt", `?object=${key}`),
     );
@@ -1031,19 +1008,18 @@ describe("a key on a small text", () => {
     // Nothing of it goes in the address.
     expect(where()).toBe("/kmip/use/Decrypt");
     expect(await screen.findByRole("radio", { name: "payroll 2026" })).toBeChecked();
-    const answered = kmipChild(exampleKmip("Encrypt"), "BatchItem", "ResponsePayload");
     await press("Decrypt");
     await waitFor(() => {
       expect(sent().operation).toBe("Decrypt");
     });
     for (const tag of ["Data", "IVCounterNonce", "AuthenticatedEncryptionTag"])
-      expect(sent().payload[tag]).toBe(kmipChild(answered, tag)?.value);
+      expect(sent().payload[tag]).toBe(exampleKmip("Encrypt")[tag]);
   });
 
   test("says that how many bytes were asked for is another number now", async () => {
     draw(
       <UseScreen />,
-      { "POST /api/v1/kmip": { json: exampleKmip("RNGRetrieve") } },
+      { "POST /api/v1/kmip/operations/*": { json: exampleKmip("RNGRetrieve") } },
       at("RNGRetrieve"),
     );
     await screen.findByRole("textbox", { name: "How many" });
@@ -1061,7 +1037,7 @@ describe("a key on a small text", () => {
         "GET /api/v1/objects/91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13": { json: example("getObject") },
         [objects("Sign")]: keys,
         [objects("Verify")]: keys,
-        "POST /api/v1/kmip": { json: exampleKmip("Sign") },
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip("Sign") },
       },
       at("Sign"),
     );
@@ -1105,7 +1081,10 @@ describe("a key on a small text", () => {
   test("reads as a text what was encrypted, and as the bytes that it is", async () => {
     const { sent } = draw(
       <UseScreen />,
-      { [objects("Decrypt")]: keys, "POST /api/v1/kmip": { json: exampleKmip("Decrypt") } },
+      {
+        [objects("Decrypt")]: keys,
+        "POST /api/v1/kmip/operations/*": { json: exampleKmip("Decrypt") },
+      },
       at("Decrypt", `?object=${key}`),
     );
     await screen.findByRole("radio", { name: "payroll 2026" });
@@ -1143,7 +1122,7 @@ describe("a key on a small text", () => {
     const answers = (more: object = {}): Answers => ({
       [objects("Encrypt")]: { json: { ...example("listObjects"), items: [], next: "more" } },
       [`GET /api/v1/objects/${key}`]: { json: { ...one, ...more } },
-      "POST /api/v1/kmip": { json: exampleKmip("Encrypt") },
+      "POST /api/v1/kmip/operations/*": { json: exampleKmip("Encrypt") },
     });
     const { unmount, sent } = draw(
       <UseScreen />,
@@ -1197,13 +1176,8 @@ describe("a key on a small text", () => {
       <UseScreen />,
       {
         [objects("Encrypt")]: keys,
-        "POST /api/v1/kmip": {
-          json: JSON.parse(
-            JSON.stringify(exampleKmip("Encrypt")).replace(
-              /("tag":"Data","type":"ByteString","value":")[^"]*/,
-              "$1546578742121",
-            ),
-          ),
+        "POST /api/v1/kmip/operations/*": {
+          json: { ...exampleKmip("Encrypt"), Data: "546578742121" },
         },
       },
       at("Encrypt", `?object=${key}`),
@@ -1218,11 +1192,10 @@ describe("a key on a small text", () => {
   });
 
   test("that says that a signature is not valid is not a success", async () => {
-    const answer = exampleKmip("SignatureVerify");
-    const text = JSON.stringify(answer).replace('"Valid"', '"Invalid"');
+    const answer = { ...exampleKmip("SignatureVerify"), ValidityIndicator: "Invalid" };
     draw(
       <UseScreen />,
-      { [objects("Verify")]: keys, "POST /api/v1/kmip": { json: JSON.parse(text) as unknown } },
+      { [objects("Verify")]: keys, "POST /api/v1/kmip/operations/*": { json: answer } },
       at("SignatureVerify", `?object=${key}`),
     );
     await screen.findByRole("textbox", { name: /^Key/ });
@@ -1242,7 +1215,7 @@ describe("a key on a small text", () => {
 
 test("in Spanish, what the page says is in Spanish and the names of KMIP are those of the standard", async () => {
   language.choose("es");
-  draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: refusedKmip() } });
+  draw(<CreateKeyScreen />, { "POST /api/v1/kmip/operations/*": refusedKmip() });
   expect(
     await screen.findByRole("heading", { level: 1, name: "Crear una clave simétrica" }),
   ).toBeInTheDocument();
@@ -1260,7 +1233,7 @@ test("in Spanish, what the page says is in Spanish and the names of KMIP are tho
 
 test("in Spanish, what was made says that it waits, and where it is activated", async () => {
   language.choose("es");
-  draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: exampleKmip("Create") } });
+  draw(<CreateKeyScreen />, { "POST /api/v1/kmip/operations/*": { json: exampleKmip("Create") } });
   await screen.findByRole("textbox", { name: "Nombre" });
   await press("Crear la clave");
   expect(

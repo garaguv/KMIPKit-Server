@@ -1,6 +1,6 @@
 # 0103. KMIP from the console
 
-**Status:** Accepted · 2026-12-27
+**Status:** Accepted · 2026-12-27. How an operation is asked for is in [decision 0104](0104-an-address-for-each-operation-of-kmip.md)
 
 ## Context
 

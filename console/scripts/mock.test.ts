@@ -2,7 +2,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { components } from "../src/api/schema.ts";
-import { kmipReply, kmipRequest } from "../src/lib/kmip.ts";
 import { fitter } from "./check-contract.ts";
 import { callsOf, codesOf, readContract } from "./contract.ts";
 import { answerOf, least, mockServer } from "./mock.ts";
@@ -22,11 +21,6 @@ const signedIn = () => {
   return server;
 };
 type Schemas = components["schemas"];
-/** A message of an operation, with nothing in it but its name. */
-const message = (operation: string) => {
-  const { body } = signedIn()("GET", "/api/v1/kmip/description");
-  return kmipRequest(body as Schemas["KmipDescription"], operation, {});
-};
 const at = (search: string) => `http://127.0.0.1:5173/objects?${search}`;
 
 test("every call of the contract is answered with what fits it, and so is the least it can say", () => {
@@ -35,9 +29,9 @@ test("every call of the contract is answered with what fits it, and so is the le
   for (const { id, method, path, status, schema } of calls) {
     if (ofTheSession.has(id)) continue;
     for (const state of ["", "mock=none"]) {
-      const body = id === "sendKmip" ? message("Encrypt") : {};
-      const address = `/api/v1${path.replace(/\{\w+\}/, "a%2Fb")}`;
-      const said = signedIn()(method, address, body, at(state));
+      const name = id === "askKmip" ? "Encrypt" : "a%2Fb";
+      const address = `/api/v1${path.replace(/\{\w+\}/, name)}`;
+      const said = signedIn()(method, address, {}, at(state));
       expect(said.status, id).toBe(status);
       expect(misfits(schema ?? {}, said.body), `${id} ${state}`).toEqual([]);
     }
@@ -142,8 +136,11 @@ test("the address of the screen says in what state it is seen", () => {
   const objects = (search: string) => server("GET", "/api/v1/objects", undefined, at(search));
   expect(objects("state=Active&mock=none")).toMatchObject({ status: 200, body: { items: [] } });
   expect(objects("mock=slow").after).toBeGreaterThan(1);
-  for (const [code, status] of codesOf(contract))
-    expect(objects(`mock=${code}`), code).toMatchObject({ status, body: { code, status } });
+  for (const [code, statuses] of codesOf(contract)) {
+    const { status, body } = objects(`mock=${code}`);
+    expect(statuses, code).toContain(status);
+    expect(body, code).toMatchObject({ code, status });
+  }
 
   // One call, and the rest as they are; or one apart from the rest.
   expect(objects("mock=listNodes:busy").status).toBe(200);
@@ -154,24 +151,43 @@ test("the address of the screen says in what state it is seen", () => {
     expect(objects(`mock=${wrong}`), wrong).toMatchObject({ body: { code: "bad_request" } });
 });
 
-test("KMIP answers each operation with its example, or refuses it, and that is no error of the call", () => {
+test("KMIP answers each operation with its example, or refuses it with a problem", () => {
   const server = signedIn();
-  const send = (operation: string, search = "") => {
-    const { status, body } = server("POST", "/api/v1/kmip", message(operation), at(search));
-    return { http: status, ...kmipReply(body as Schemas["KmipItem"]) };
-  };
-  expect(send("Create").payload).toHaveLength(2);
-  expect(send("Encrypt").payload?.map(({ tag }) => tag)).toContain("IVCounterNonce");
-  for (const [why, reason] of [
-    ["refused", "PermissionDenied"],
-    ["refused_not_found", "ObjectNotFound"],
-    ["refused_not_allowed", "PermissionDenied"],
+  const send = (operation: string, search = "") =>
+    server("POST", `/api/v1/kmip/operations/${operation}?version=3.0`, {}, at(search));
+  expect(send("Create").body).toHaveProperty("UniqueIdentifier");
+  expect(send("Encrypt").body).toHaveProperty("IVCounterNonce");
+  for (const [why, status, reason] of [
+    ["kmip_refused", 403, "PermissionDenied"],
+    ["refused_not_found", 404, "ObjectNotFound"],
+    ["refused_not_allowed", 403, "PermissionDenied"],
   ] as const)
-    expect(send("Destroy", `mock=sendKmip:${why}`), why).toMatchObject({ http: 200, reason });
+    expect(send("Destroy", `mock=askKmip:${why}`), why).toMatchObject({
+      status,
+      body: { status, code: "kmip_refused", reason },
+    });
   // What is no refusal is not one because it has a file.
-  for (const wrong of ["mock=sendKmip:refused_x", "mock=sendKmip:Encrypt"])
-    expect(send("Destroy", wrong).http, wrong).toBe(400);
-  expect(server("POST", "/api/v1/kmip", {})).toMatchObject({ status: 400 });
+  for (const wrong of ["mock=askKmip:refused_x", "mock=askKmip:Encrypt"])
+    expect(send("Destroy", wrong), wrong).toMatchObject({ body: { code: "bad_request" } });
+  for (const none of ["Paint", "refused_not_found", "..%2Fproblems%2Fbusy"])
+    expect(send(none), none).toMatchObject({ status: 404, body: { code: "no_such_operation" } });
+});
+
+test("what is wrong in an operation of KMIP is said with its place", () => {
+  const text = '{"ObjectType":"SymmetricKey","Attributes":{"CryptographicLength":"long"}}';
+  const host = "127.0.0.1:5173";
+  const headers = {
+    host,
+    origin: `http://${host}`,
+    "content-type": "application/json",
+    "x-kmipkit-console": "1",
+  };
+  const target = "/api/v1/kmip/operations/Create";
+  const said = answerOf(signedIn(), refuserOf(contract), { method: "POST", target, headers, text });
+  expect(said).toMatchObject({
+    status: 400,
+    body: { code: "bad_request", errors: [{ path: "Attributes.CryptographicLength" }] },
+  });
 });
 
 test("what nobody asked for yet says so when there is none", () => {

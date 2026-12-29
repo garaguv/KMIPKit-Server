@@ -1,100 +1,14 @@
 {
-  "tag": "ResponseMessage",
-  "value": [
-    {
-      "tag": "ResponseHeader",
-      "value": [
-        {
-          "tag": "ProtocolVersion",
-          "value": [
-            {
-              "tag": "ProtocolVersionMajor",
-              "type": "Integer",
-              "value": 3
-            },
-            {
-              "tag": "ProtocolVersionMinor",
-              "type": "Integer",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "tag": "TimeStamp",
-          "type": "DateTime",
-          "value": "2026-12-27T18:20:33+00:00"
-        },
-        {
-          "tag": "ServerCorrelationValue",
-          "type": "TextString",
-          "value": "4C1F7A20B95E3D68-5127"
-        }
-      ]
-    },
-    {
-      "tag": "BatchItem",
-      "value": [
-        {
-          "tag": "Operation",
-          "type": "Enumeration",
-          "value": "Get"
-        },
-        {
-          "tag": "ResultStatus",
-          "type": "Enumeration",
-          "value": "Success"
-        },
-        {
-          "tag": "ResponsePayload",
-          "value": [
-            {
-              "tag": "ObjectType",
-              "type": "Enumeration",
-              "value": "PublicKey"
-            },
-            {
-              "tag": "UniqueIdentifier",
-              "type": "Identifier",
-              "value": "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3"
-            },
-            {
-              "tag": "PublicKey",
-              "value": [
-                {
-                  "tag": "KeyBlock",
-                  "value": [
-                    {
-                      "tag": "KeyFormatType",
-                      "type": "Enumeration",
-                      "value": "PKCS_1"
-                    },
-                    {
-                      "tag": "KeyValue",
-                      "value": [
-                        {
-                          "tag": "KeyMaterial",
-                          "type": "ByteString",
-                          "value": "3082018A02820181009D754356BBFE2F248C9CCDDC9017751AF131C5786DED28A7E88FCD28214ADE23A415001B8E43A655D2C16D1ADFBEF613D74414BA1B6617834366EBD738CE22063C568AC36BA7822EC2FDF40C31DD7496231E9D040792B27BD3510079687D42BCB421FAD9D94C7D255D431DE56A383AA3E2604E8733873A6F93576F5B5D6780CCB1E32A806C89922F99F4D8374031D7D614742DD1586A76464B6A8C9ADAA307B6E811ED875E92A0E2CEA70EF20F99D3E316105ABFD007A2F0A6F34F23F2A6000C8E4E1B9F0CB465BD4ED6EDAEECB590725A43D190AC33C3847A7834E240CAB799024881F0312914872742E85D5E79BB90875F13E2DE79D2CF1E3E1C125C290850534A3DA18D1CB76C7CF8B81F6C733A3BB4BDB11513E6E6B708943E131566EF596FBED8F181EA62F2CB097D90CBC4DC35CFE6AF587D2E1CC87D33E2E6584FB050CBE39C2DD510B8AE2D71BAA0E723D81D6EC70D839C53643F6BBE9B44DBADC1FD208492BF76E58C8B91791CC442020C0E81F0ACBF9D7536EFEF411E5CC575FF110203010001"
-                        }
-                      ]
-                    },
-                    {
-                      "tag": "CryptographicAlgorithm",
-                      "type": "Enumeration",
-                      "value": "RSA"
-                    },
-                    {
-                      "tag": "CryptographicLength",
-                      "type": "Integer",
-                      "value": 3072
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
+  "ObjectType": "PublicKey",
+  "UniqueIdentifier": "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3",
+  "PublicKey": {
+    "KeyBlock": {
+      "KeyFormatType": "PKCS_1",
+      "KeyValue": {
+        "KeyMaterial": "3082018A02820181009D754356BBFE2F248C9CCDDC9017751AF131C5786DED28A7E88FCD28214ADE23A415001B8E43A655D2C16D1ADFBEF613D74414BA1B6617834366EBD738CE22063C568AC36BA7822EC2FDF40C31DD7496231E9D040792B27BD3510079687D42BCB421FAD9D94C7D255D431DE56A383AA3E2604E8733873A6F93576F5B5D6780CCB1E32A806C89922F99F4D8374031D7D614742DD1586A76464B6A8C9ADAA307B6E811ED875E92A0E2CEA70EF20F99D3E316105ABFD007A2F0A6F34F23F2A6000C8E4E1B9F0CB465BD4ED6EDAEECB590725A43D190AC33C3847A7834E240CAB799024881F0312914872742E85D5E79BB90875F13E2DE79D2CF1E3E1C125C290850534A3DA18D1CB76C7CF8B81F6C733A3BB4BDB11513E6E6B708943E131566EF596FBED8F181EA62F2CB097D90CBC4DC35CFE6AF587D2E1CC87D33E2E6584FB050CBE39C2DD510B8AE2D71BAA0E723D81D6EC70D839C53643F6BBE9B44DBADC1FD208492BF76E58C8B91791CC442020C0E81F0ACBF9D7536EFEF411E5CC575FF110203010001"
+      },
+      "CryptographicAlgorithm": "RSA",
+      "CryptographicLength": 3072
     }
-  ]
+  }
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useSendKmip } from "#api";
+import { useAskKmip } from "#api";
 import { kmipAttributes, type KmipItem, type KmipValue, type KmipValues } from "#lib/kmip";
 import {
   Button,
@@ -170,7 +170,7 @@ function AttributeDialog({
   onClose,
 }: AttributeDialogProps) {
   const t = useTexts();
-  const send = useSendKmip();
+  const send = useAskKmip();
   const toast = useToast();
   const current = item && currentOf(description, item);
   const [values, setValues] = useState<KmipValues>(

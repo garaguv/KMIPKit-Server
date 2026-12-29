@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fitter } from "./check-contract.ts";
+import { fitter, validatorOf } from "./check-contract.ts";
 import {
   api,
   bodyOf,
@@ -14,6 +14,7 @@ import {
   readContract,
   type Schema,
 } from "./contract.ts";
+import { kmipDocument, objectOf, readKmip } from "./kmip-openapi.ts";
 
 /** A request as it came. The names of its headers are in small letters. */
 export interface Sent {
@@ -29,7 +30,12 @@ export interface Sent {
 export interface Refusal {
   code: string;
   detail: string;
+  /** What is wrong, and where. */
+  errors?: { path: string | null; why: string }[];
 }
+
+/** The operation of KMIP that an address names. */
+export const operationIn = (path: string) => decodeURIComponent(path.split("/").at(-1) ?? "");
 
 /** The name and the value of each parameter, each decoded once. A `+` is a plus. */
 const pairsOf = (query: string) =>
@@ -39,6 +45,40 @@ const pairsOf = (query: string) =>
         const [name = "", ...value] = pair.split("=");
         return [decodeURIComponent(name), decodeURIComponent(value.join("="))] as const;
       });
+
+/** The place of an error of Ajv as the server writes it: `Attributes.Name[1]`. `null` if it is of the whole. */
+function placeOf({ instancePath, params }: ReturnType<ReturnType<typeof validatorOf>>[number]) {
+  const { missingProperty, additionalProperty } = params as Record<string, string | undefined>;
+  const names = [...instancePath.split("/").slice(1), missingProperty ?? additionalProperty];
+  return (
+    names
+      .filter((name) => name !== undefined)
+      .map((name, at) => (/^\d+$/.test(name) ? `[${name}]` : `${at === 0 ? "" : "."}${name}`))
+      .join("") || null
+  );
+}
+
+/** Gives the function that says why an operation of KMIP is refused before KMIP has it, whatever its version is. */
+function kmipRefuserOf(contract: Contract) {
+  const kmip = readKmip();
+  const errorsOf = validatorOf(kmipDocument(kmip, contract));
+  return (name: string, body: unknown): Refusal | undefined => {
+    const operation = kmip.operations.find((it) => it.name === name);
+    if (operation === undefined)
+      return { code: "no_such_operation", detail: `The examples describe no ${name}.` };
+    const found = errorsOf(objectOf(kmip, operation.request), body);
+    // Of what fits none of several, that it does not: why each does not is no answer.
+    const error = found.find(({ schemaPath }) => !schemaPath.includes("/oneOf/"));
+    if (error === undefined) return undefined;
+    const path = placeOf(error);
+    const why = error.message ?? "is wrong";
+    return {
+      code: "bad_request",
+      detail: `The request of ${name} is not one`,
+      errors: [{ path, why }],
+    };
+  };
+}
 
 /**
  * Gives the function that says why the server would refuse a request, if it would for how it is written: in the order in
@@ -50,6 +90,7 @@ export function refuserOf(contract: Contract = readContract()) {
     fits: new RegExp(`^/api/v1${it.path.replaceAll(/\{\w+\}/g, "[^/]+")}$`),
   }));
   const misfits = fitter(contract);
+  const refuseKmip = kmipRefuserOf(contract);
   const kmip = JSON.parse(readFileSync(join(api, "examples/v1/kmip.GET.json"), "utf8")) as {
     limits: { request_bytes: number };
   };
@@ -117,11 +158,14 @@ export function refuserOf(contract: Contract = readContract()) {
 
     const schema = bodyOf(contract, found.call);
     if (schema === undefined) return text === "" ? undefined : bad(`${found.id} takes no body.`);
+    let body: unknown;
     try {
-      const [wrong] = misfits(schema, JSON.parse(text));
-      return wrong === undefined ? undefined : bad(`The body of ${found.id}: ${wrong}`);
+      body = JSON.parse(text);
     } catch {
       return bad("The body is not JSON.");
     }
+    const [wrong] = misfits(schema, body);
+    if (wrong !== undefined) return bad(`The body of ${found.id}: ${wrong}`);
+    return found.id === "askKmip" ? refuseKmip(operationIn(path), body) : undefined;
   };
 }

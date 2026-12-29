@@ -80,4 +80,5 @@ record supersedes the old one and both stay.
 | [0100](0100-the-console-and-who-may-use-it.md) | The console, and who may use it | Accepted |
 | [0101](0101-the-api-of-the-console.md) | The API of the console | Accepted; the operations of KMIP are in 0103 |
 | [0102](0102-how-the-console-is-built.md) | How the console is built | Accepted |
-| [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted |
+| [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted; how an operation is asked for is in 0104 |
+| [0104](0104-an-address-for-each-operation-of-kmip.md) | An address for each operation of KMIP in the console | Accepted |

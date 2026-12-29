@@ -4,24 +4,17 @@
 use kmipkit::Version;
 use kmipkit::protocol::description::{FieldDescription, Form, MadeOf, operation};
 use kmipkit::protocol::objects::ManagedObject;
-use kmipkit::spec::{Enumeration as _, ItemType, Tag};
-use kmipkit_server_core::core::{OBJECT_TYPES, described_attributes};
+use kmipkit::spec::{Enumeration as _, ObjectType, Tag};
+use kmipkit_server_core::core::described_attributes;
 use serde_json::{Map, Value, json};
 
-use super::{Answered, Ask, Refused};
+use super::{Answered, Ask};
+use crate::console::plain::{is_defined, structures_of, version};
 
 /// The operations that this server performs in the console, in one version, and all
 /// they are made of.
 pub fn describe_kmip(ask: &Ask<'_>) -> Answered {
-    let version = match ask.query("version") {
-        Some("2.0") => Version::V2_0,
-        Some("2.1") => Version::V2_1,
-        Some("3.0") => Version::V3_0,
-        _ => {
-            let why = "must be 2.0, 2.1 or 3.0";
-            return Err(Refused::bad_request(Some("version"), why));
-        }
-    };
+    let version = version(ask.query("version"))?;
     let mut parts = Parts::of(version);
     let performed = ask.kmip().performed().into_iter();
     let operations: Vec<_> = performed
@@ -102,25 +95,16 @@ impl Parts {
             let values = self.values(&field.forms);
             return vec![written(Some(tag.wire_name()), values, field.required)];
         }
-        let structures = field.forms.iter().filter_map(|form| match form.made_of {
-            MadeOf::Structure(structure) => Some((structure.name, form)),
-            _ => None,
-        });
-        let structures: Vec<_> = structures.collect();
-        // Those that this server keeps, if it may be any object.
-        let kept = structures.iter().filter_map(|&(name, form)| {
-            let object = ManagedObject::object_type_of(Tag::from_wire_name(name)?)?;
-            OBJECT_TYPES
-                .contains(&object)
-                .then_some((object, name, form))
-        });
-        let kept: Vec<_> = kept.collect();
-        if kept.len() == OBJECT_TYPES.len() {
+        let (structures, is_any) = structures_of(field);
+        if is_any {
             if self.objects.is_empty() {
-                for &(object, name, form) in &kept {
+                for (tag, form) in &structures {
                     self.values(std::slice::from_ref(form));
+                    let object = ManagedObject::object_type_of(*tag);
                     self.objects.push(json!({
-                        "object_type": object.wire_name(), "tag": name, "structure": name,
+                        "object_type": object.map(ObjectType::wire_name),
+                        "tag": tag.wire_name(),
+                        "structure": tag.wire_name(),
                     }));
                 }
             }
@@ -128,9 +112,9 @@ impl Parts {
             return vec![written(None, any, field.required)];
         }
         // One of them has to be there, and none by itself.
-        let one_of = structures.into_iter().map(|(name, form)| {
-            let values = self.values(std::slice::from_ref(form));
-            written(Some(name), values, false)
+        let one_of = structures.into_iter().map(|(tag, form)| {
+            let values = self.values(&[form]);
+            written(Some(tag.wire_name()), values, false)
         });
         one_of.collect()
     }
@@ -139,10 +123,7 @@ impl Parts {
     /// the standard does not define, which the value of a vendor may be, is left out:
     /// nobody could draw it.
     fn values(&mut self, forms: &[Form]) -> Value {
-        let defined = |form: &&Form| {
-            form.item_type != ItemType::Structure || !matches!(form.made_of, MadeOf::Plain)
-        };
-        let forms = forms.iter().filter(defined).map(
+        let forms = forms.iter().filter(|form| is_defined(form)).map(
             |form| json!({ "type": form.item_type.wire_name(), "of": self.made_of(&form.made_of) }),
         );
         forms.collect()

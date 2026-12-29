@@ -7,7 +7,6 @@
 //! the user is, and until when, is decided here.
 
 use std::borrow::Cow;
-use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::ops::Deref;
 use std::sync::atomic::Ordering;
@@ -15,8 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kmipkit::Secret;
-use kmipkit::codec::{self, Naming, json};
-use kmipkit::spec::{Enumeration, Operation};
+use kmipkit::Version;
+use kmipkit::protocol::Enumerated;
+use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
+use kmipkit::s2c::Refusal;
+use kmipkit::spec::{Enumeration, Operation, ResultReason};
 use kmipkit::transport::listener::{Connection, HttpRequest, Listener};
 use kmipkit::ttlv::{self, Ttlv};
 use kmipkit_plugin::Client;
@@ -96,17 +98,6 @@ impl Deref for Body {
 impl From<Vec<u8>> for Body {
     fn from(bytes: Vec<u8>) -> Body {
         Body::Made(Secret::new(bytes))
-    }
-}
-
-/// What KMIP answered, in its JSON, ready to be sent: only [`Kmip::ask`] makes one.
-/// It may have a key, so it is erased when it is dropped, and it can become the
-/// [`Body`] of an answer and nothing else.
-pub struct KmipAnswer(Secret<Vec<u8>>);
-
-impl From<KmipAnswer> for Body {
-    fn from(answer: KmipAnswer) -> Body {
-        Body::Made(answer.0)
     }
 }
 
@@ -580,16 +571,26 @@ pub struct Kmip<'a> {
 }
 
 impl Kmip<'_> {
-    /// What a message is answered, asked as the client and the user of the session: it
-    /// is the request that they could have sent by another door. There is an answer
-    /// whatever KMIP makes of it. The error is that it is not a message in the JSON of
-    /// KMIP: the names of the items where it stops being one, or nothing if it is of the
-    /// whole. It quotes nothing of what was sent. `call`: what is asked, for the audit
-    /// trail: a message that KMIP cannot read has no line but that.
-    pub fn ask(&self, call: &str, message: &[u8]) -> Result<KmipAnswer, String> {
+    /// What an operation answers, asked as the client and the user of the session: it is
+    /// the request that they could have sent by another door. `payload` has the fields of
+    /// its request, and the answer those of its response, which may be a key: an item
+    /// erases itself when it is dropped. The error is that KMIP refused it. `call`: what
+    /// is asked, for the audit trail: a message that KMIP cannot read has no line but that.
+    pub fn ask(
+        &self,
+        call: &str,
+        version: Version,
+        operation: Operation,
+        payload: Vec<Ttlv>,
+    ) -> Result<Vec<Ttlv>, Refusal> {
         let Kmip { visit, user } = self;
         let responder = &visit.shared.responder;
-        let request = self.read(message)?;
+        let item = RequestBatchItem::new(operation, payload);
+        let message = RequestMessage::new(version, vec![item]).encode();
+        // One that cannot be written is one that KMIP cannot read: it says so, and has
+        // the line.
+        let request = message.ok().and_then(|message| ttlv::encode(&message).ok());
+        let request = Secret::new(request.unwrap_or_default());
         let whose = (*user, visit.from);
         let (mut response, unread) =
             responder.respond_in_the_console(visit.known, visit.identity, whose, &request);
@@ -606,45 +607,37 @@ impl Kmip<'_> {
             }
         }
         let secrets = self.gives_secrets();
-        // What is looked at is what is written, and nothing is before.
-        let written = |response: &[u8]| {
+        // What is looked at is what is given, and nothing is before.
+        let looked_at = |response: &[u8]| {
             let mut limits = ttlv::Limits::default();
             limits.max_message_size = response.len();
             let answer = ttlv::decode_with(response, &limits).map_err(|e| e.to_string())?;
-            match withheld::found(&answer, secrets) {
-                Some(tag) => Err(format!("it has a secret, in its {}", tag.name())),
-                None => in_json(&answer).map_err(|error| error.to_string()),
+            if let Some(tag) = withheld::found(&answer, secrets) {
+                return Err(format!("it has a secret, in its {}", tag.name()));
             }
+            let answer = ResponseMessage::decode(&answer).map_err(|e| e.to_string())?;
+            let item = answer.batch_items.into_iter().next();
+            item.ok_or_else(|| "it answers nothing".to_owned())
         };
-        let text = written(&response).or_else(|why| {
+        let answer = looked_at(&response).or_else(|why| {
             log::error!(
                 "{}: {:?}: an answer of KMIP was stopped before it went to the console: {why}. This \
                  is a fault of the server: report it. What was asked may be done",
                 visit.peer,
                 visit.client()
             );
-            written(&responder.refuse_untold())
+            looked_at(&responder.refuse_untold())
         });
-        Ok(KmipAnswer(Secret::new(text.unwrap_or_default())))
-    }
-
-    /// A message in JSON, as its bytes in TTLV. The library reads it, with the limits
-    /// of the other doors, and in the forms that the Profiles define alone.
-    fn read(&self, message: &[u8]) -> Result<Secret<Vec<u8>>, String> {
-        let limits = &self.visit.shared.responder.limits;
-        let unread = |at: String| {
-            // As at the door over HTTPS: where, and not what.
-            let (peer, client) = (self.visit.peer, self.visit.client());
-            log::info!("{peer}: {client:?} sent what is not a message of KMIP: at {at:?}");
-            at
-        };
-        let text = std::str::from_utf8(message).map_err(|_| unread(String::new()))?;
-        let mut naming = Naming::default();
-        naming.strict_reading = true;
-        let tree =
-            json::decode_naming(text, limits, &naming).map_err(|error| unread(error.path))?;
-        let request = ttlv::encode(&tree).map_err(|_| unread(String::new()))?;
-        Ok(Secret::new(request))
+        let failed = |_| Refusal::new(ResultReason::GeneralFailure, "the server failed");
+        let answer = answer.map_err(failed)?;
+        if answer.is_success() {
+            return Ok(answer.payload.unwrap_or_default());
+        }
+        let reason = answer.result_reason.and_then(Enumerated::known);
+        let reason = reason.unwrap_or(ResultReason::GeneralFailure);
+        let message = answer.result_message;
+        let message = message.unwrap_or_else(|| format!("KMIP refused it: {}", reason.name()));
+        Err(Refusal::new(reason, message))
     }
 
     /// The operations the client may ask for that this server performs in the console.
@@ -670,30 +663,6 @@ impl Kmip<'_> {
     /// The limits of the door, which are those of every door.
     pub fn limits(&self) -> &Limits {
         &self.visit.shared.limits
-    }
-}
-
-/// A message in JSON. It may have a key, so it is written in memory that has room for
-/// all of it from the start: one that grew would leave copies that nobody erases.
-fn in_json(message: &Ttlv) -> Result<Vec<u8>, codec::Error> {
-    let (names, mut length) = (Naming::default(), Counted(0));
-    json::encode_to(&mut length, message, &names)?;
-    let mut text = Vec::with_capacity(length.0);
-    json::encode_to(&mut text, message, &names)?;
-    Ok(text)
-}
-
-/// Counts the bytes that are written in it, and keeps none.
-struct Counted(usize);
-
-impl io::Write for Counted {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0 += bytes.len();
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 
