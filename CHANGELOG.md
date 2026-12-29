@@ -1105,6 +1105,8 @@ released yet.
   so a search for something rare ends soon and goes on from there. It says where the chain ends and whether it is sent
   out, checks the whole chain while the server goes on, one check at a time in each node, and has the last comparison
   with the backend.
+- With `listen.https.accept_other_forms`, a name in JSON or XML that differs from that of KMIP in upper and lower case is read too.
+  In any case, a JSON item with two members `tag` is refused: the last one was taken.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

@@ -28,8 +28,8 @@ Cryptographic Server* asks for: the tests of this repository do.
 
 | KMIP | Cases | Pass | Fail, as expected |
 |---|---:|---:|---:|
-| 2.0 | 86 | 75 | 11 |
-| 2.1 | 86 | 76 | 10 |
+| 2.0 | 86 | 80 | 6 |
+| 2.1 | 86 | 81 | 5 |
 | 3.0 | 95 | 90 | 5 |
 
 No other case fails: one that did would fail the run, and so would one of
@@ -42,29 +42,19 @@ these that passed.
 | AX-M-1-20 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.0, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024) |
 | AX-M-2-20 | As AX-M-1-20 |
 | CS-AC-M-6-20 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
-| CS-AC-M-OAEP-1-20 | The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-20 decrypts what this one expects (decision 0079) |
-| CS-AC-M-OAEP-3-20 | As CS-AC-M-OAEP-1-20 |
-| CS-AC-M-OAEP-5-20 | As CS-AC-M-OAEP-1-20 |
-| CS-AC-M-OAEP-7-20 | As CS-AC-M-OAEP-1-20 |
-| CS-AC-M-OAEP-9-20 | As CS-AC-M-OAEP-1-20 |
 | CS-BC-M-13-20 | The player, not the server. The case asks for a random IV and has as the answer the IV and the data of one run. The profiles let both vary, where "the operation inherently contains variable output" (KMIP Profiles 2.0, section 4.1.1), and the player lets them vary only for a key the server made. The same case of 2.1 and 3.0 has symbols in their place, and passes (decision 0026) |
-| PKCS11-M-1-20 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| PKCS11-M-1-20 | The server does not do the operation *PKCS#11*, which is all that this case asks for |
 | TL-M-3-20 | The player, not the server. The case gets the key that TL-M-2-20 made, whose bytes the server chose, and expects those written in the case. The profiles let the bytes of a key the server generated vary (KMIP Profiles 2.0, section 4.1.1), and the player, which plays case by case, does not know that this one is. The same case of 3.0 has a symbol in their place, and passes (decision 0086) |
 | AX-M-1-21 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.1, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024) |
 | AX-M-2-21 | As AX-M-1-21 |
 | CS-AC-M-6-21 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 2.1, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
-| CS-AC-M-OAEP-1-21 | The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.1, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-21 decrypts what this one expects (decision 0079) |
-| CS-AC-M-OAEP-3-21 | As CS-AC-M-OAEP-1-21 |
-| CS-AC-M-OAEP-5-21 | As CS-AC-M-OAEP-1-21 |
-| CS-AC-M-OAEP-7-21 | As CS-AC-M-OAEP-1-21 |
-| CS-AC-M-OAEP-9-21 | As CS-AC-M-OAEP-1-21 |
-| PKCS11-M-1-21 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| PKCS11-M-1-21 | The server does not do the operation *PKCS#11*, which is all that this case asks for |
 | TL-M-3-21 | The player, not the server. The case gets the key that TL-M-2-21 made, whose bytes the server chose, and expects those written in the case. The profiles let the bytes of a key the server generated vary (KMIP Profiles 2.1, section 4.1.1), and the player, which plays case by case, does not know that this one is. The same case of 3.0 has a symbol in their place, and passes (decision 0086) |
 | AX-M-1-30 | It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 3.0, section 11.5). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024). And its responses have a *Server Correlation Value*, which this server does not send: the other cases have none |
 | AX-M-2-30 | As AX-M-1-30 |
 | BL-M-20-30 | The case and the specification disagree. After an Obliterate the case expects Item Not Found of Get Attributes, and the specification says of what was obliterated: "Any attempt to reference an object with the Unique Identifier SHALL return an Object Not Found error" (KMIP 3.0, section 6.1.41); Item Not Found is not among the errors of Get Attributes (section 6.1.26.1). The server follows the specification: every step but that one passes (decision 0020) |
 | CS-AC-M-6-30 | The player, not the server. The case asks a MAC, and then verifies `$MAC_DATA`; it does not write that symbol where the MAC came, so nothing says that they are the same. The player puts bytes of its own in place of a symbol nobody gave a value, "a reasonable appearing datum of the expected type" (KMIP Profiles 3.0, section 4), and the server answers Invalid, which is right. The MAC of the step before is the one of the case, and CS-AC-M-5 verifies that same one (decision 0034) |
-| PKCS11-M-1-30 | The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 3.0 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either |
+| PKCS11-M-1-30 | The server does not do the operation *PKCS#11*, which is all that this case asks for |
 
 The reasons are those of the files in [`conformance/`](../conformance).
 
@@ -174,15 +164,15 @@ The reasons are those of the files in [`conformance/`](../conformance).
 | CS-AC-M-6 | **fails** | **fails** | **fails** |
 | CS-AC-M-7 | pass | pass | pass |
 | CS-AC-M-8 | pass | pass | pass |
-| CS-AC-M-OAEP-1 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-1 | pass | pass | pass |
 | CS-AC-M-OAEP-2 | pass | pass | pass |
-| CS-AC-M-OAEP-3 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-3 | pass | pass | pass |
 | CS-AC-M-OAEP-4 | pass | pass | pass |
-| CS-AC-M-OAEP-5 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-5 | pass | pass | pass |
 | CS-AC-M-OAEP-6 | pass | pass | pass |
-| CS-AC-M-OAEP-7 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-7 | pass | pass | pass |
 | CS-AC-M-OAEP-8 | pass | pass | pass |
-| CS-AC-M-OAEP-9 | **fails** | **fails** | pass |
+| CS-AC-M-OAEP-9 | pass | pass | pass |
 | CS-AC-M-OAEP-10 | pass | pass | pass |
 
 **HTTPS Server**
@@ -253,16 +243,16 @@ first stage does a part of KMIP, so most checks are refused: *server
 refuses* is an operation, an object, an algorithm or an attribute that the
 server does not have, and says so.
 
-| Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
+| Configuration | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Transport error | Not in this version | Not run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 630 | 359 | 0 | 192 | 0 | 14 | 65 | 0 |
-| 2.1 TTLV/TLS | 630 | 377 | 0 | 202 | 0 | 14 | 37 | 0 |
-| 3.0 TTLV/TLS | 630 | 380 | 0 | 223 | 0 | 18 | 9 | 0 |
-| **Total** | 1890 | 1116 | 0 | 617 | 0 | 46 | 111 | 0 |
+| 2.0 TTLV/TLS | 362 | 0 | 169 | 0 | 6 | 0 | 81 | 10 |
+| 2.1 TTLV/TLS | 380 | 0 | 175 | 0 | 6 | 0 | 57 | 10 |
+| 3.0 TTLV/TLS | 397 | 0 | 200 | 0 | 8 | 0 | 13 | 10 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
-not define it.
+not define it. *Not run*: it needs an option of the run, or
+something of the server that is not there.
 
 ### The checks that end in a wrong result
 
@@ -276,19 +266,9 @@ says of each what it expected; run it to read it.
 | Deactivation Date / set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
 | EC Private Key: Transparent EC Private Key / the default format of Get | 2.0, 2.1, 3.0 |
 | EC Public Key: Transparent EC Public Key / the default format of Get | 2.0, 2.1, 3.0 |
-| Extension Information / returned by Query Extension List | 2.0, 2.1, 3.0 |
-| Extension Information / returned by Query Extension Map | 2.0, 2.1, 3.0 |
-| Get / a Deactivated key | 3.0 |
-| Policy: data encrypted again inside the server / in one batch, without giving the plaintext | 2.0, 2.1, 3.0 |
-| Profile Information / returned by Query Profiles | 2.0, 2.1, 3.0 |
 | RSA Private Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
 | RSA Public Key: PKCS#1 / the default format of Get | 2.0, 2.1, 3.0 |
-| RSA-OAEP / Hashing Algorithm SHA-256 | 2.0, 2.1, 3.0 |
-| RSA-OAEP / Hashing Algorithm SHA-384 | 2.0, 2.1, 3.0 |
-| RSA-OAEP / Hashing Algorithm SHA-512 | 2.0, 2.1, 3.0 |
-| Revoke / Cessation of Operation | 3.0 |
 | State / set by the server: State after Create (AES-256); Activate; Revoke; Destroy | 3.0 |
-| Validation Information / returned by Query Validations | 2.0, 2.1, 3.0 |
 
 ## To run it again
 

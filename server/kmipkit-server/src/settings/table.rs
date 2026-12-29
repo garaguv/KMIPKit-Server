@@ -102,9 +102,9 @@ fn listen() -> Setting {
                        spaces and nothing beyond ASCII."),
             flag("accept_other_forms",
                 "Whether two forms of JSON and XML that KMIP does not define are read too.", false)
-                .more("A name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal \
-                       number with fewer digits than its width (`0x8`), which other programs \
-                       write. What the server writes does not change."),
+                .more("A name that differs only in underscores or in upper and lower case (`SHA256` \
+                       for `SHA_256`), and a hexadecimal number with fewer digits than its width \
+                       (`0x8`), which other programs write. What the server writes does not change."),
         ])
             .turns_on()
             .more("It is another way in to the same server: the certificates, the TLS, the \
