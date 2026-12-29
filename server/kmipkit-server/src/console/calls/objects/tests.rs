@@ -598,14 +598,18 @@ fn what_is_of_no_client_is_not_there() {
         let said = lab.asks("GET", &format!("/objects/{id}"));
         assert_eq!((said.status, &*said.code()), (404, "not_found"), "{id}");
     }
-    // The line has who asked, and for which.
-    let lines = "SELECT client, user_name, outcome FROM audit \
-                 WHERE operation = 'console: getObject' AND object_id = 'defaults'";
+    // The line of each has who asked, and not that there is such an object.
+    let lines = "SELECT client, user_name, object_id, outcome FROM audit \
+                 WHERE operation = 'console: getObject' AND outcome <> 'success'";
     let lines = lab.catalogue.look(|client| client.query(lines, &[]));
     let lines = lines.unwrap();
-    assert_eq!(lines.len(), 1);
-    let line: Vec<String> = (0..3).map(|column| lines[0].get(column)).collect();
-    assert_eq!(line, ["admin", "ana", "success"]);
+    assert_eq!(lines.len(), hidden.len() + strange.len());
+    for line in lines {
+        let line: Vec<Option<String>> = (0..4).map(|column| line.get(column)).collect();
+        let line = line.iter().map(Option::as_deref);
+        let expected = [Some("admin"), Some("ana"), None, Some("failed: not_found")];
+        assert!(line.eq(expected));
+    }
 }
 
 #[test]

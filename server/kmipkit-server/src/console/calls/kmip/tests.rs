@@ -1418,7 +1418,16 @@ fn what_is_a_message_is_answered_by_kmip_whatever_is_wrong_with_it() {
         let answer = ResponseMessage::decode(&answer).unwrap();
         assert_eq!(reason(&answer.batch_items[0]), expected, "{body:.200}");
     }
-    assert!(lines_of_the_call(&lab).is_empty());
+    // Those of which no operation was read.
+    let unread = [
+        "failed: ServerLimitExceeded",
+        "failed: InvalidMessage",
+        "failed: UnsupportedProtocolVersion",
+        "failed: InvalidMessage",
+        "failed: InvalidMessage",
+        "failed: InvalidMessage",
+    ];
+    assert_eq!(lines_of_the_call(&lab), unread);
     // With the catalogue away KMIP answers, as at its door, and does nothing.
     lab.store.away(true);
     let (_, answer) = asks(
