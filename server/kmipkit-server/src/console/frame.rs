@@ -11,7 +11,7 @@ use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
 use kmipkit_server_core::counts::SUCCESS;
 use kmipkit_server_core::door::console::{
-    Body, Connected, Kmip, KmipAnswer, Line as Written, NotIn, SignedIn, Visit,
+    Body, Connected, Kmip, Line as Written, NotIn, SignedIn, Visit,
 };
 use kmipkit_server_core::door::{Clients, Numbers, Permissions};
 use kmipkit_server_core::store::{DEFAULT_TENANT, StoreError};
@@ -84,9 +84,9 @@ pub struct Call<S: 'static> {
 pub enum Answers<S: 'static> {
     /// JSON, which the frame writes.
     Json(fn(&Ask<'_, S>) -> Answered),
-    /// What KMIP answered. It is written already and may have a key: nothing but
-    /// [`Kmip::ask`] makes one, and it is erased wherever it ends.
-    Kmip(fn(&Ask<'_, S>) -> Result<KmipAnswer, Refused>),
+    /// What KMIP answered. It is written already and may have a key: it is erased
+    /// wherever it ends.
+    Kmip(fn(&Ask<'_, S>) -> Result<Body, Refused>),
 }
 
 impl<S> Call<S> {
@@ -108,6 +108,9 @@ pub struct Refused {
     pub detail: String,
     /// What is wrong of what was sent, and where: each a `Finding`.
     pub errors: Vec<Value>,
+    /// The *Result Reason*, if it was KMIP who refused it: then its line in the audit
+    /// trail is there.
+    pub reason: Option<&'static str>,
     /// The methods there are, with a 405.
     pub(super) allow: Option<String>,
 }
@@ -120,6 +123,7 @@ impl Refused {
             code,
             detail: detail.into(),
             errors: Vec::new(),
+            reason: None,
             allow: None,
         }
     }
@@ -366,7 +370,9 @@ impl<S> Frame<S> {
         }
         let answered = self.asked(call, visit, signed_in, request, path, &line);
         // What does not get to KMIP has no line of KMIP.
-        if let (Line::OfKmip, Err(refused)) = (call.line, &answered) {
+        if let (Line::OfKmip, Err(refused)) = (call.line, &answered)
+            && refused.reason.is_none()
+        {
             line(None, &format!("failed: {}", refused.code))?;
         }
         answered.map(|body| (call.status, body))
@@ -420,7 +426,7 @@ impl<S> Frame<S> {
         }
         let answered = match call.answer {
             Answers::Json(answer) => answer(&ask).map(|json| json.to_string().into_bytes().into()),
-            Answers::Kmip(answer) => answer(&ask).map(Body::from),
+            Answers::Kmip(answer) => answer(&ask),
         };
         if call.line == Line::WhenFound {
             match &answered {

@@ -64,7 +64,7 @@ fn a_call_is_found_by_its_path_and_its_method() {
     for (method, path, allow) in [
         ("POST", "/things", "GET, HEAD"),
         ("DELETE", "/things/a", "GET, HEAD, POST"),
-        ("GET", "/kmip", "POST"),
+        ("GET", "/kmip/operations/Ping", "POST"),
     ] {
         let said = browser
             .asks(method, &format!("/api/v1{path}"), &CHANGES, "")
@@ -101,7 +101,7 @@ fn whether_there_is_a_call_is_asked_with_no_line_and_does_not_prolong_the_sessio
     for (path, status, code) in [
         ("/nothing", 404, "no_such_call"),
         ("/things", 405, "method_not_allowed"),
-        ("/kmip", 405, "method_not_allowed"),
+        ("/kmip/operations/Ping", 405, "method_not_allowed"),
     ] {
         let said = browser.asks("PUT", &format!("/api/v1{path}"), &CHANGES, "");
         let said = said.expect("an answer");
@@ -260,7 +260,7 @@ fn what_the_client_may_not_do_is_refused_and_has_its_line() {
     let lab = Lab::start();
     let (mut admin, mut looks) = (lab.signed_in(&lab.admin), lab.signed_in(&lab.looks));
     assert_eq!(looks.posts("/things/a").code(), "not_allowed");
-    assert_eq!(admin.posts("/kmip").code(), "kmip_off");
+    assert_eq!(admin.posts("/kmip/operations/Ping").code(), "kmip_off");
     lab.reads_again(&Written {
         changes: false,
         ..WRITTEN
@@ -270,7 +270,7 @@ fn what_the_client_may_not_do_is_refused_and_has_its_line() {
     assert_eq!(done(&lab), 0);
     let lines = [
         "looks ana changeThing failed: not_allowed",
-        "admin ana sendKmip failed: kmip_off",
+        "admin ana askKmip failed: kmip_off",
         "admin ana changeThing failed: changes_off",
         "looks ana changeThing failed: not_allowed",
     ];
@@ -290,18 +290,21 @@ fn what_the_client_may_not_do_is_refused_and_has_its_line() {
         admin.session().json()["may"],
         json!(["look", "change", "kmip"])
     );
-    assert_eq!(looks.posts("/kmip").status, 200);
+    assert_eq!(looks.posts("/kmip/operations/Ping").status, 200);
     assert_eq!(done(&lab), 1);
     assert_eq!(lab.trail.lines()[2..], lines);
     // One that is refused before it gets to KMIP has the line of the call.
-    let more = looks.posts("/kmip?name=a");
+    let more = looks.posts("/kmip/operations/Ping?name=a");
     assert_eq!((more.code(), done(&lab)), ("bad_request".to_owned(), 1));
     assert_eq!(
         lab.trail.lines().last().unwrap(),
-        "looks ana sendKmip failed: bad_request"
+        "looks ana askKmip failed: bad_request"
     );
     lab.trail.away.store(true, Ordering::SeqCst);
-    assert_eq!(looks.posts("/kmip?name=a").code(), "catalogue_unavailable");
+    assert_eq!(
+        looks.posts("/kmip/operations/Ping?name=a").code(),
+        "catalogue_unavailable"
+    );
 }
 
 #[test]

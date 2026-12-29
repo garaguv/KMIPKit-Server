@@ -7,24 +7,21 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use kmipkit::Version;
-use kmipkit::codec::json;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
     Attribute as A, CryptographicDomainParameters, CryptographicParameters, Name, RevocationReason,
     UsageLimits,
 };
-use kmipkit::protocol::credential::{Credential, Ticket};
-use kmipkit::protocol::message::{
-    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
-};
+use kmipkit::protocol::credential::Ticket;
+use kmipkit::protocol::message::{RequestBatchItem, ResponseBatchItem};
 use kmipkit::protocol::objects::{
     Certificate, KeyBlock, ManagedObject, OpaqueObject, PasswordCredential, SecretData,
 };
 use kmipkit::protocol::operations::*;
 use kmipkit::spec::{
     AdjustmentType, BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
-    CryptographicUsageMask as Mask, EndpointRole, HashingAlgorithm, InteropFunction, KeyFormatType,
-    ObjectType, Operation, PaddingMethod, QueryFunction, RecommendedCurve, ResultReason,
+    CryptographicUsageMask as Mask, HashingAlgorithm, InteropFunction, KeyFormatType, ObjectType,
+    Operation, PaddingMethod, QueryFunction, RecommendedCurve, ResultReason, ResultStatus,
     RevocationReasonCode, SecretDataType, Tag, TicketType, UsageLimitsUnit,
 };
 use kmipkit::ttlv::{Ttlv, Value as Item};
@@ -41,6 +38,7 @@ use serde_json::{Value, json};
 use super::super::TABLE;
 use super::super::testing::{Lab, fits};
 use super::*;
+use crate::console::plain::tests::{answer_of, least_of, request_of};
 use crate::console::tests::{self as console, Browser, CHANGES, LOOKS, Said, WRITTEN};
 
 const V: Version = Version::V3_0;
@@ -70,13 +68,6 @@ pub fn lets_in(console: &console::Lab, secrets: bool) {
     console.door.replace(clients, Box::new(permissions));
 }
 
-/// One that is right.
-pub fn a_message() -> Value {
-    let ping = item(V, Operation::Ping, &PingRequest::default());
-    let message = RequestMessage::new(V, vec![ping]).encode().unwrap();
-    serde_json::from_str(&json::encode(&message).unwrap()).unwrap()
-}
-
 fn lab() -> Lab {
     let lab = Lab::with(Settings {
         set_defaults: true,
@@ -86,34 +77,39 @@ fn lab() -> Lab {
     lab
 }
 
-fn posts(browser: &mut Browser, body: &str) -> Said {
-    let said = browser.asks("POST", "/api/v1/kmip", &CHANGES, body);
+/// What a body is answered at the address of an operation. `query`: with its `?`.
+fn posts(browser: &mut Browser, operation: &str, query: &str, body: &str) -> Said {
+    let path = format!("/kmip/operations/{operation}");
+    let said = browser.asks("POST", &format!("/api/v1{path}{query}"), &CHANGES, body);
     let said = said.expect("an answer");
-    fits("POST", "/kmip", said.status, &said.json());
+    fits("POST", &path, said.status, &said.json());
     said
 }
 
-/// A message, with the whole answer as it came and as KMIP reads it.
-fn sends(browser: &mut Browser, message: &RequestMessage) -> (String, ResponseMessage) {
-    let said = posts(browser, &json::encode(&message.encode().unwrap()).unwrap());
-    let text = said.json().to_string();
-    assert_eq!(said.status, 200, "{text}");
-    let read = ResponseMessage::decode(&json::decode(&text).unwrap());
-    (text, read.unwrap())
-}
-
+/// The whole answer as it came, and as the item that KMIP answered.
 fn asks(
     browser: &mut Browser,
     version: Version,
     item: RequestBatchItem,
 ) -> (String, ResponseBatchItem) {
-    let (text, mut answer) = sends(browser, &RequestMessage::new(version, vec![item]));
-    assert_eq!(
-        (answer.header.version, answer.batch_items.len()),
-        (version, 1),
-        "{text}"
-    );
-    (text, answer.batch_items.remove(0))
+    let operation = item.operation.known().unwrap();
+    let body = request_of(version, operation, &item.payload);
+    let query = format!("?version={version}");
+    let said = posts(browser, operation.wire_name(), &query, &body);
+    let text = said.json().to_string();
+    let mut answer = ResponseBatchItem::success(operation, Vec::new());
+    if said.status == 200 {
+        answer.payload = Some(answer_of(version, operation, &text));
+        return (text, answer);
+    }
+    assert_eq!(said.code(), "kmip_refused", "{operation:?}: {body}: {text}");
+    let problem = said.json();
+    let reason = ResultReason::from_wire_name(problem["reason"].as_str().unwrap()).unwrap();
+    answer.result_status = ResultStatus::OperationFailed.into();
+    answer.result_reason = Some(reason.into());
+    answer.result_message = problem["detail"].as_str().map(str::to_owned);
+    answer.payload = None;
+    (text, answer)
 }
 
 fn item(version: Version, operation: Operation, request: &impl Payload) -> RequestBatchItem {
@@ -364,7 +360,7 @@ fn what_is_secret_leaves_only_with_the_setting_and_what_is_public_always() {
                 // What was not given is Fresh still.
                 if is_secret && operation == Operation::Get && version == VERSIONS[0] {
                     let said = digests(&mut browser, version);
-                    let fresh = r#"{"tag":"Fresh","type":"Boolean","value":true}"#;
+                    let fresh = r#""Fresh":true"#;
                     assert!(said.contains(fresh), "{kind:?}: {said}");
                 }
                 let (text, answer) = asks(&mut browser, version, request());
@@ -850,8 +846,8 @@ fn no_operation_gives_a_secret_without_the_setting() {
     let mut examples: BTreeSet<_> = examples
         .filter(|name| !name.starts_with("refused"))
         .collect();
-    // The first is that of the call itself (`v1/kmip.POST.json`), and a setting adds the
-    // other.
+    // The first is that of the call itself (`v1/kmip/operations/_operation.POST.json`), and
+    // a setting adds the other.
     examples.extend(["Create", "SetDefaults"].map(str::to_owned));
     assert_eq!(asked, examples);
 
@@ -897,8 +893,7 @@ fn no_operation_gives_a_secret_without_the_setting() {
     };
     let known = locate(vec![A::Name(Name::new("known"))]);
     let (text, _) = asks(&mut browser, V, item(V, Operation::Locate, &known));
-    let answer = ResponseMessage::decode(&json::decode(&text).unwrap()).unwrap();
-    let located = LocateResponse::decode(answer.batch_items[0].payload.as_ref().unwrap(), V);
+    let located = LocateResponse::decode(&answer_of(V, Operation::Locate, &text), V);
     let request = GetAttributesRequest {
         unique_identifier: located.unwrap().unique_identifiers.pop(),
         ..request
@@ -1025,13 +1020,13 @@ fn the_whole_answer_is_looked_at_again_before_it_is_written() {
             let mut browser = console.signed_in(&console.admin);
             // Whatever the operation is: it is not asked which.
             for operation in [Operation::Get, Operation::GetAttributes] {
-                let message =
-                    RequestMessage::new(V, vec![RequestBatchItem::new(operation, vec![])]);
-                let (text, answer) = sends(&mut browser, &message);
+                let body = r#"{"UniqueIdentifier":"a"}"#;
+                let said = posts(&mut browser, operation.wire_name(), "", body).json();
+                let text = said.to_string();
                 let leaves = secrets && with_the_setting;
                 assert_eq!(has(&text, &secret), leaves, "{text}");
-                let expected = (!leaves).then_some(ResultReason::GeneralFailure);
-                assert_eq!(reason(&answer.batch_items[0]), expected);
+                let expected = (!leaves).then_some("GeneralFailure");
+                assert_eq!(said["reason"].as_str(), expected);
             }
         }
     }
@@ -1153,44 +1148,28 @@ fn an_object_of_another_tenant_is_not_there_for_kmip() {
     );
 }
 
+/// Who asks is who signed in: there is no field to say another, and what gives a ticket or
+/// exchanges the roles is not there.
 #[test]
-fn a_message_that_says_who_asks_is_refused_whole_and_no_ticket_is_given() {
+fn nobody_says_who_asks_and_no_ticket_is_given() {
     let lab = lab();
     let mut browser = lab.console.signed_in(&lab.console.admin);
-    let ping = || item(V, Operation::Ping, &PingRequest::default());
-    let password = Credential::UsernameAndPassword {
-        username: "ana".to_owned(),
-        password: Some(WRITTEN.password.into()),
-    };
-    let ticket = Credential::Ticket(Ticket {
-        ticket_type: TicketType::Login.into(),
-        ticket_value: random::<32>().into(),
-    });
-    for credential in [password, ticket] {
-        let mut message = RequestMessage::new(V, vec![ping(), ping()]);
-        message.header.credentials = vec![credential];
-        let (text, answer) = sends(&mut browser, &message);
-        let reasons: Vec<_> = answer.batch_items.iter().map(reason).collect();
-        assert_eq!(
-            reasons,
-            [Some(ResultReason::AuthenticationNotSuccessful); 2]
-        );
-        assert!(!has(&text, WRITTEN.password.as_bytes()));
+    for field in ["Authentication", "Credential", "RequestHeader", "Ticket"] {
+        let body = json!({ field: { "Password": WRITTEN.password } }).to_string();
+        let said = posts(&mut browser, "Ping", "", &body);
+        assert_eq!((said.status, &*said.code()), (400, "bad_request"));
+        assert_eq!(said.json()["errors"][0]["path"], field);
+        assert!(!has(&said.json().to_string(), WRITTEN.password.as_bytes()));
     }
     for secrets in [false, true] {
         lets_in(&lab.console, secrets);
-        for version in VERSIONS {
-            let login = item(version, Operation::Login, &LoginRequest::default());
-            let (text, answer) = asks(&mut browser, version, login);
-            assert_eq!(reason(&answer), Some(ResultReason::PermissionDenied));
-            assert!(!text.contains("Ticket"), "{text}");
+        for version in ["2.0", "2.1", "3.0"] {
+            for operation in ["Login", "SetEndpointRole"] {
+                let query = format!("?version={version}");
+                let said = posts(&mut browser, operation, &query, "{}");
+                assert_eq!((said.status, &*said.code()), (404, "no_such_operation"));
+            }
         }
-        let role = SetEndpointRoleRequest {
-            endpoint_role: EndpointRole::Server.into(),
-        };
-        let role = item(V, Operation::SetEndpointRole, &role);
-        let (_, answer) = asks(&mut browser, V, role);
-        assert_eq!(reason(&answer), Some(ResultReason::OperationNotSupported));
     }
     let tickets = lab
         .catalogue
@@ -1276,7 +1255,7 @@ fn a_client_may_ask_for_its_operations_and_no_more() {
     };
     lab.console.door.replace(clients, Box::new(permissions));
     // Its password is written again: it signs in again.
-    let said = browser.asks("POST", "/api/v1/kmip", &CHANGES, "{}");
+    let said = browser.asks("POST", "/api/v1/kmip/operations/Ping", &CHANGES, "{}");
     assert_eq!(said.unwrap().code(), "not_signed_in");
     let mut browser = lab.console.signed_in(&lab.console.admin);
     let said = browser.asks("GET", "/api/v1/kmip", &LOOKS, "").unwrap();
@@ -1292,7 +1271,7 @@ fn a_client_may_ask_for_its_operations_and_no_more() {
 
 /// The outcomes of the lines of the call itself.
 fn lines_of_the_call(lab: &Lab) -> Vec<String> {
-    let lines = "SELECT outcome FROM audit WHERE operation = 'console: sendKmip' ORDER BY seq";
+    let lines = "SELECT outcome FROM audit WHERE operation = 'console: askKmip' ORDER BY seq";
     let lines = lab
         .catalogue
         .look(|client| client.query(lines, &[]))
@@ -1301,186 +1280,224 @@ fn lines_of_the_call(lab: &Lab) -> Vec<String> {
 }
 
 #[test]
-fn what_is_not_a_message_is_a_problem_that_quotes_nothing_and_leaves_its_line() {
+fn what_cannot_be_is_a_problem_that_quotes_nothing_and_leaves_its_line() {
     let lab = lab();
     let mut browser = lab.console.signed_in(&lab.console.admin);
     let secret = "a-secret-somebody-wrote";
-    let deep = |levels: usize| {
-        let (open, close) = (r#"{"tag":"Attributes","value":["#, "]}");
-        format!("{}{}", open.repeat(levels), close.repeat(levels))
-    };
     let quoted = [
-        format!(r#"{{"tag":"{secret}","value":[]}}"#),
-        format!(r#"{{"tag":"RequestMessage","{secret}":1}}"#),
-        format!(r#"{{"tag":"KeyMaterial","type":"ByteString","value":"{secret}"}}"#),
-        format!(r#"{{"tag":"RequestMessage","value":[{{"tag":"BatchItem","value":"{secret}"}}]}}"#),
-        format!(r#"{{"tag":"RequestMessage" {secret}"#),
+        (format!(r#"{{"{secret}":1}}"#), None),
+        (
+            format!(r#"{{"UniqueIdentifier":"a","Data":"{secret}"}}"#),
+            Some("Data"),
+        ),
+        (
+            format!(
+                r#"{{"UniqueIdentifier":"a","CryptographicParameters":{{"BlockCipherMode":"{secret}"}}}}"#
+            ),
+            Some("CryptographicParameters.BlockCipherMode"),
+        ),
+        (format!(r#"{{"Data":"00" {secret}"#), None),
     ];
-    let places = [
-        None,
-        Some("RequestMessage"),
-        Some("KeyMaterial"),
-        Some("RequestMessage/BatchItem"),
-        None,
-    ];
-    for (body, place) in quoted.iter().zip(places) {
-        let said = posts(&mut browser, body);
-        assert_eq!(
-            (said.status, said.code()),
-            (400, "bad_request".to_owned()),
-            "{body}"
-        );
+    for (body, place) in &quoted {
+        let said = posts(&mut browser, "Encrypt", "", body);
+        assert_eq!((said.status, &*said.code()), (400, "bad_request"), "{body}");
         let problem = said.json();
         assert_eq!(problem["errors"][0]["path"], json!(place), "{body}");
+        assert!(problem.get("reason").is_none());
         assert!(!problem.to_string().contains(secret), "{problem}");
     }
-    let bodies = [
-        "{}",
-        "[]",
-        "null",
-        "7",
-        "\"\"",
-        "{",
-        "\u{feff}{}",
-        &*deep(33),
-        &*deep(5000),
-        &*"[".repeat(100_000),
-        // A form that only some write, as at the door over HTTPS.
-        r#"{"tag":"CryptographicUsageMask","type":"Integer","value":"0x01"}"#,
-    ];
+    let deep = "[".repeat(100_000);
+    let bodies = ["", "[]", "null", "7", "\"\"", "{", "\u{feff}{}", &*deep];
     for body in bodies {
-        assert_eq!(
-            posts(&mut browser, body).code(),
-            "bad_request",
-            "{:.80}",
-            body
-        );
+        let said = posts(&mut browser, "Ping", "", body);
+        assert_eq!(said.code(), "bad_request", "{body:.80}");
     }
-    // It is of the contract, and is built after.
-    let owner = browser
-        .asks("POST", "/api/v1/kmip?owner=app", &CHANGES, "{}")
-        .unwrap();
-    assert_eq!(owner.code(), "bad_request");
-    let refused = quoted.len() + bodies.len() + 1;
+    // `owner` is of the contract, and is built after.
+    let queries = [("?owner=app", None), ("?version=1.4", Some("version"))];
+    for (query, place) in queries {
+        let said = posts(&mut browser, "Ping", query, "{}");
+        assert_eq!(said.code(), "bad_request");
+        assert_eq!(said.json()["errors"][0]["path"], json!(place));
+    }
+    let refused = quoted.len() + bodies.len() + queries.len();
     assert_eq!(
         lines_of_the_call(&lab),
         vec!["failed: bad_request"; refused]
     );
+    // One that there is not, that is not done here, or that a version does not have.
+    let not_there = [
+        (secret, ""),
+        ("ping", ""),
+        ("Login", ""),
+        ("DeriveKey", ""),
+        ("Encapsulate", "?version=2.1"),
+    ];
+    for (operation, query) in not_there {
+        let said = posts(&mut browser, operation, query, "{}");
+        assert_eq!((said.status, &*said.code()), (404, "no_such_operation"));
+        assert!(!said.json().to_string().contains(secret));
+    }
+    assert_eq!(
+        lines_of_the_call(&lab)[refused..],
+        vec!["failed: no_such_operation"; not_there.len()]
+    );
     // What cannot be audited is refused.
     lab.store.away(true);
-    assert_eq!(posts(&mut browser, "{}").code(), "catalogue_unavailable");
+    let said = posts(&mut browser, "Ping", "", "[]");
+    assert_eq!(said.code(), "catalogue_unavailable");
     lab.store.away(false);
 }
 
+/// Every operation that this server does, in each version, by its address and with the
+/// least it takes: whatever KMIP makes of it, it is KMIP who answers, and its line is in
+/// the trail with its name, once.
 #[test]
-fn what_is_a_message_is_answered_by_kmip_whatever_is_wrong_with_it() {
+fn every_operation_has_an_address_that_gets_to_kmip() {
     let lab = lab();
     let mut browser = lab.console.signed_in(&lab.console.admin);
-    let good = |items: usize| {
-        let ping = |_| item(V, Operation::Ping, &PingRequest::default());
-        let message = RequestMessage::new(V, (0..items).map(ping).collect());
-        json::encode(&message.encode().unwrap()).unwrap()
+    let lines = || {
+        let all = "SELECT operation, door FROM audit WHERE outcome IS NOT NULL ORDER BY seq";
+        let all = lab.catalogue.look(|client| client.query(all, &[]));
+        let all = all.unwrap();
+        let line = |at: usize| -> (String, Option<String>) { (all[at].get(0), all[at].get(1)) };
+        (0..all.len()).map(line).collect::<Vec<_>>()
     };
-    let one = good(1);
-    let header = |text: &str| {
-        let value: Value = serde_json::from_str(text).unwrap();
-        value["value"][0].to_string()
-    };
-    let twice = one.replacen(&header(&one), &format!("{0},{0}", header(&one)), 1);
-    let version = r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":3}"#;
-    let older = one.replace(version, &version.replace('3', "1"));
-    let unknown = one.replace(r#""value":"Ping""#, r#""value":"0x00000999""#);
-    assert!(twice != one && older != one && unknown != one, "{one}");
-    use ResultReason as R;
-    for (body, expected) in [
-        (one.clone(), None),
-        (good(64), None),
-        (good(65), Some(R::ServerLimitExceeded)),
-        (twice, Some(R::InvalidMessage)),
-        (older, Some(R::UnsupportedProtocolVersion)),
-        // It is not known, so it is not among what the client may ask.
-        (unknown, Some(R::PermissionDenied)),
-        (
-            r#"{"tag":"ResponseMessage","value":[]}"#.to_owned(),
-            Some(R::InvalidMessage),
-        ),
-        (
-            r#"{"tag":"RequestMessage"}"#.to_owned(),
-            Some(R::InvalidMessage),
-        ),
-        (
-            r#"{"tag":"0x540001","type":"Integer","value":1}"#.to_owned(),
-            Some(R::InvalidMessage),
-        ),
-    ] {
-        let said = posts(&mut browser, &body);
-        assert_eq!(said.status, 200, "{body:.200}");
-        let answer = json::decode(&said.json().to_string()).unwrap();
-        let answer = ResponseMessage::decode(&answer).unwrap();
-        assert_eq!(reason(&answer.batch_items[0]), expected, "{body:.200}");
+    let mut before = lines().len();
+    for version in VERSIONS {
+        let described = lab.looks(&format!("/kmip/description?version={version}"));
+        before = lines().len().max(before);
+        let operations = described["operations"].as_array().unwrap();
+        assert!(operations.len() > 30, "{version}: {}", operations.len());
+        for operation in operations {
+            let name = operation["name"].as_str().unwrap();
+            let operation = Operation::from_wire_name(name).unwrap();
+            let request = RequestBatchItem::new(operation, least_of(version, operation));
+            asks(&mut browser, version, request);
+            let lines = lines();
+            let kmip = lines[before..].iter().filter(|(_, door)| door.is_some());
+            let kmip: Vec<_> = kmip.map(|(operation, door)| (&**operation, door)).collect();
+            let expected = (operation.name(), &Some("console json".to_owned()));
+            assert_eq!(kmip, [expected], "{version}: {name}");
+            before = lines.len();
+        }
     }
-    // Those of which no operation was read.
-    let unread = [
-        "failed: ServerLimitExceeded",
-        "failed: InvalidMessage",
-        "failed: UnsupportedProtocolVersion",
-        "failed: InvalidMessage",
-        "failed: InvalidMessage",
-        "failed: InvalidMessage",
-    ];
-    assert_eq!(lines_of_the_call(&lab), unread);
-    // With the catalogue away KMIP answers, as at its door, and does nothing.
-    lab.store.away(true);
-    let (_, answer) = asks(
-        &mut browser,
-        V,
-        item(V, Operation::Ping, &PingRequest::default()),
-    );
-    assert_eq!(reason(&answer), Some(R::GeneralFailure));
+    assert!(lines_of_the_call(&lab).is_empty());
 }
 
-/// It is JSON of KMIP and no request that KMIP can read: there is no operation whose
-/// line it could have.
+/// In plain JSON written by hand, as a program would: what each answers, and with which
+/// status.
+#[test]
+fn a_key_is_made_used_and_destroyed_in_plain_json() {
+    let lab = lab();
+    let mut browser = lab.console.signed_in(&lab.console.admin);
+    let mut asks = |operation: &str, body: Value| {
+        let said = posts(&mut browser, operation, "", &body.to_string());
+        (said.status, said.json())
+    };
+    let refused = |answer: &(u16, Value), status: u16, reason: &str| {
+        assert_eq!(answer.0, status, "{}", answer.1);
+        assert_eq!(answer.1["code"], "kmip_refused");
+        assert_eq!(answer.1["reason"], reason);
+        assert!(answer.1.get("errors").is_none());
+    };
+    let (status, made) = asks(
+        "Create",
+        json!({
+            "Attributes": {
+                "CryptographicUsageMask": ["Encrypt", "Decrypt"],
+                "CryptographicLength": 256,
+                "CryptographicAlgorithm": "AES",
+                "Name": ["payroll"],
+            },
+            "ObjectType": "SymmetricKey",
+        }),
+    );
+    assert_eq!((status, &made["ObjectType"]), (200, &json!("SymmetricKey")));
+    let key = made["UniqueIdentifier"].clone();
+    let of = json!({ "UniqueIdentifier": key });
+    assert_eq!(asks("Activate", of.clone()), (200, of.clone()));
+    let gcm = json!({ "BlockCipherMode": "GCM" });
+    let (status, encrypted) = asks(
+        "Encrypt",
+        json!({ "UniqueIdentifier": key, "CryptographicParameters": gcm, "Data": "00ff10" }),
+    );
+    assert_eq!(status, 200, "{encrypted}");
+    let mut decrypt = encrypted.clone();
+    decrypt["CryptographicParameters"] = gcm;
+    let (status, decrypted) = asks("Decrypt", decrypt.clone());
+    assert_eq!((status, &decrypted["Data"]), (200, &json!("00FF10")));
+    // Another tag is of another text.
+    decrypt["AuthenticatedEncryptionTag"] = "00".repeat(16).into();
+    refused(&asks("Decrypt", decrypt), 500, "CryptographicFailure");
+
+    let (_, attributes) = asks("GetAttributes", of.clone());
+    let attributes = &attributes["Attributes"];
+    assert_eq!(attributes["Name"], json!(["payroll"]));
+    assert_eq!(
+        attributes["CryptographicUsageMask"],
+        json!(["Encrypt", "Decrypt"])
+    );
+    assert_eq!(attributes["State"], "Active");
+    let found = asks("Locate", json!({ "Attributes": { "Name": ["payroll"] } }));
+    assert_eq!(found.1["UniqueIdentifier"], json!([key]));
+    let none = asks("Locate", json!({ "Attributes": { "Name": ["nobody's"] } }));
+    assert_eq!(none.0, 200);
+    assert!(none.1.get("UniqueIdentifier").is_none());
+
+    let answer = asks("Get", of.clone());
+    refused(&answer, 403, "PermissionDenied");
+    assert_eq!(answer.1["detail"], NOT_GIVEN);
+    let nobody = json!({ "UniqueIdentifier": "nobody's" });
+    refused(&asks("Get", nobody), 404, "ObjectNotFound");
+    // An active key is not destroyed.
+    let (status, answer) = asks("Destroy", of.clone());
+    assert_eq!((status, &answer["code"]), (422, &json!("kmip_refused")));
+    let revoke = json!({
+        "UniqueIdentifier": key,
+        "RevocationReason": { "RevocationReasonCode": "CessationOfOperation" },
+    });
+    assert_eq!(asks("Revoke", revoke).0, 200);
+    assert_eq!(asks("Destroy", of.clone()), (200, of));
+    assert_eq!(asks("Ping", json!({})), (200, json!({})));
+
+    let register = json!({
+        "ObjectType": "SecretData",
+        "Attributes": { "CryptographicUsageMask": ["DeriveKey"] },
+        "SecretData": {
+            "SecretDataType": "Password",
+            "KeyBlock": { "KeyFormatType": "Raw", "KeyValue": { "KeyMaterial": "2a".repeat(32) } },
+        },
+    });
+    assert_eq!(asks("Register", register).0, 200);
+    // With the catalogue away KMIP answers, as at its door, and does nothing.
+    lab.store.away(true);
+    refused(&asks("Ping", json!({})), 500, "GeneralFailure");
+}
+
+/// The body is under the limit of a request, and the message that is made of it is not:
+/// KMIP does not read it, so there is no operation whose line it could have.
 #[test]
 fn a_message_that_kmip_cannot_read_leaves_the_line_of_the_call() {
     let lab = lab();
     let mut browser = lab.console.signed_in(&lab.console.admin);
-    let ping = || item(V, Operation::Ping, &PingRequest::default());
-    let text = |items| json::encode(&RequestMessage::new(V, items).encode().unwrap()).unwrap();
-    let another = text(vec![ping()]).replace(
-        r#""tag":"ProtocolVersionMajor","type":"Integer","value":3"#,
-        r#""tag":"ProtocolVersionMajor","type":"Integer","value":1"#,
+    let functions = vec!["0x00000001"; 70_000];
+    let body = json!({ "QueryFunction": functions }).to_string();
+    assert!(body.len() < 1 << 20);
+    let said = posts(&mut browser, "Query", "", &body);
+    assert_eq!(
+        (said.status, &said.json()["reason"]),
+        (422, &json!("ServerLimitExceeded"))
     );
-    assert_ne!(another, text(vec![ping()]));
-    let empty = r#"{"tag":"RequestMessage","value":[]}"#.to_owned();
-    let many = text((0..65).map(|_| ping()).collect());
-    for (body, why) in [
-        (&empty, ResultReason::InvalidMessage),
-        (&another, ResultReason::UnsupportedProtocolVersion),
-        (&many, ResultReason::ServerLimitExceeded),
-    ] {
-        let before = lines_of_the_call(&lab);
-        let said = posts(&mut browser, body);
-        assert_eq!(said.status, 200);
-        assert!(
-            said.json().to_string().contains(why.wire_name()),
-            "{}",
-            said.json()
-        );
-        let lines = lines_of_the_call(&lab);
-        assert_eq!(lines[..before.len()], before);
-        assert_eq!(lines[before.len()..], [format!("failed: {why:?}")]);
-        // What cannot be audited is refused, by KMIP too.
-        lab.store.away(true);
-        let said = posts(&mut browser, body).json().to_string();
-        lab.store.away(false);
-        assert!(
-            said.contains(ResultReason::GeneralFailure.wire_name()),
-            "{said}"
-        );
-    }
+    assert_eq!(lines_of_the_call(&lab), ["failed: ServerLimitExceeded"]);
+    // What cannot be audited is refused, by KMIP too.
+    lab.store.away(true);
+    let said = posts(&mut browser, "Query", "", &body);
+    lab.store.away(false);
+    assert_eq!(
+        (said.status, &said.json()["reason"]),
+        (500, &json!("GeneralFailure"))
+    );
     // One that it can read has its own.
-    let before = lines_of_the_call(&lab);
-    posts(&mut browser, &a_message().to_string());
-    assert_eq!(lines_of_the_call(&lab), before);
+    posts(&mut browser, "Ping", "", "{}");
+    assert_eq!(lines_of_the_call(&lab).len(), 1);
 }
