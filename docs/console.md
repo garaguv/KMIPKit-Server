@@ -18,6 +18,8 @@ answer, a screen says that the server does not have it. It answers:
 | The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | Yes |
 | The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | Yes |
 | The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
+| The objects of every client, by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
+| The operations that are open in the [journal](journal.md) | `listJournal` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.

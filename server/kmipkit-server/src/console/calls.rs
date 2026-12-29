@@ -44,6 +44,8 @@ use crate::reload::Reload;
 // By their path, as this file is.
 #[path = "calls/clients.rs"]
 mod clients;
+#[path = "calls/objects.rs"]
+mod objects;
 #[path = "calls/server.rs"]
 pub mod server;
 #[cfg(test)]
@@ -102,6 +104,9 @@ pub static TABLE: &[Call<Server>] = &[
     call("listTickets", "GET", "/clients/{name}/tickets", &["cursor", "limit"], LOOK, Line::First, true, clients::list_tickets),
     call("listDeniedCertificates", "GET", "/denied-certificates", &[], LOOK, Line::First, true, clients::list_denied_certificates),
     // objects
+    call("listObjects", "GET", "/objects", &["owner", "object_type", "state", "name", "algorithm", "length", "usage", "key_gone", "cursor", "limit"], LOOK, Line::First, true, objects::list_objects),
+    call("getObject", "GET", "/objects/{id}", &[], LOOK, Line::First, true, objects::get_object),
+    call("listJournal", "GET", "/journal", &["cursor", "limit"], LOOK, Line::First, true, objects::list_journal),
     // audit
     // kmip
 ];

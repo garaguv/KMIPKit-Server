@@ -169,6 +169,14 @@ impl Store for FailingStore {
         self.there()?.nodes()
     }
 
+    fn journal_open_all_tenants(
+        &self,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        self.there()?.journal_open_all_tenants(after, most)
+    }
+
     fn restored(&self) -> Result<Option<String>, StoreError> {
         self.there()?.restored()
     }
@@ -247,6 +255,28 @@ impl Transaction for FailingTransaction<'_> {
         most: u32,
     ) -> Result<u32, StoreError> {
         self.read()?.count_objects(tenant, search, most)
+    }
+
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.read()?
+            .find_of_every_client(tenant, owner, search, before)
+    }
+
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError> {
+        self.read()?
+            .count_of_every_client(tenant, owner, search, most)
     }
 
     fn journal_open(

@@ -14,10 +14,6 @@ const NOT_BUILT: &[&str] = &[
     "getConfiguration",
     "describeConfiguration",
     "validateConfiguration",
-    // objects
-    "listObjects",
-    "getObject",
-    "listJournal",
     // audit
     "listAuditLines",
     "getAuditChain",
@@ -102,6 +98,7 @@ fn the_table_is_what_the_contract_says() {
 #[test]
 fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
+    super::objects::tests::plant(&lab, "an-object", "app", &[]);
     let asked: &[(&str, &str, &str, Value)] = &[
         ("getStatus", "GET", "/status", Value::Null),
         ("getServer", "GET", "/server", Value::Null),
@@ -123,6 +120,9 @@ fn every_call_answers_as_the_contract_says() {
             "/denied-certificates",
             Value::Null,
         ),
+        ("listObjects", "GET", "/objects", Value::Null),
+        ("getObject", "GET", "/objects/an-object", Value::Null),
+        ("listJournal", "GET", "/journal", Value::Null),
     ];
     let mut seen = BTreeSet::new();
     for &(id, method, path, ref body) in asked {

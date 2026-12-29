@@ -641,10 +641,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Search` finds nothing without an owner: it needs a way to say all of them but those
-        that begin with `(`, for which there is an index (`objects_by_creation`). It answers identifiers, and each
-        object is then read.
       parameters:
         - name: owner
           in: query
@@ -705,10 +701,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `attributes::all`, `add_counters` and the JSON of `kmipkit` make the attributes, and
-        `journal_open_on` the operation. New: to leave out the *Digest*, to keep what 3.0 cannot
-        write, and to look at whether the other end of each link is there.
       responses:
         "200":
           description: The object.
@@ -971,9 +963,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `journal_due_all_tenants` gives those whose time has come: it needs a statement for all
-        that are open.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"

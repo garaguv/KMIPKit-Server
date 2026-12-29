@@ -1059,6 +1059,9 @@ released yet.
 - **The web console is told who gets into the server**: the clients of the file, with the connections each has open in the
   node that is asked; the users that KMIP made; the tickets of *Login* that are good now; and the certificates that are
   denied. No password, no ticket and no hash of either is in an answer.
+- **The web console is told what the catalogue has**: the objects of every client, by owner, type, state, name, algorithm,
+  length, use and whether the backend lost the key; each with its attributes and whether what it links to is there; and the
+  operations that are half done. Never a key, nor the *Digest* of a secret, nor what a client wrote of one in an attribute.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

@@ -853,6 +853,42 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
     Ok(all)
 }
 
+/// What the console shows of an object: all that a client of KMIP 3.0 is told
+/// ([`all`]), and what only 2.x can write. Never what a secret could be guessed by or
+/// read in (decision 0101, points 22 and 23): the *Digest* of anything but a certificate
+/// or a public key, nor what a client wrote of a secret in its *Cryptographic Parameters*.
+pub(super) fn shown(object: &Object, now: i64) -> Result<Vec<Given>, Refusal> {
+    let mut shown = all(object, Version::V3_0, now)?;
+    let kept = read_all(object)?.into_iter();
+    shown.extend(kept.filter(|kept| spoken(kept, Version::V3_0).is_none()));
+    let is_public = matches!(
+        object.object_type.known(),
+        Some(ObjectType::Certificate | ObjectType::PublicKey)
+    );
+    shown.retain(|one| is_public || !matches!(one, Given::Digest(_)));
+    for one in &mut shown {
+        if let Given::CryptographicParameters(parameters) = one {
+            parameters.input_key_material = None;
+            parameters.random = None;
+        }
+    }
+    Ok(shown)
+}
+
+/// Whether the object has the counters of KMIP 3.0 ([`add_counters`]).
+pub(super) fn is_counted(object: &Object) -> bool {
+    matches!(
+        object.object_type.known(),
+        Some(
+            ObjectType::Certificate
+                | ObjectType::CertificateRequest
+                | ObjectType::PrivateKey
+                | ObjectType::PublicKey
+                | ObjectType::SymmetricKey
+        )
+    )
+}
+
 /// Adds the five counters of KMIP 3.0 to what is said of an object: those it
 /// was imported with, and what was counted here.
 pub(super) fn add_counters(said: &mut Vec<Given>, counted: &[(String, i64)]) {
@@ -1153,7 +1189,7 @@ pub(super) fn state_of(
 
 #[cfg(test)]
 mod tests {
-    use kmipkit::protocol::attributes::{Link, Name};
+    use kmipkit::protocol::attributes::{CryptographicParameters, Link, Name};
     use kmipkit::spec::{LinkType, NameType, ObjectType, UsageLimitsUnit};
     use kmipkit::ttlv::Ttlv;
     use kmipkit_plugin::ObjectId;
@@ -1255,6 +1291,35 @@ mod tests {
         let group = Given::ObjectGroup("a group".to_owned());
         assert_eq!(carried(&group, Version::V2_0, Version::V2_1).len(), 1);
         assert!(carried(&group, Version::V2_1, Version::V3_0).is_empty());
+    }
+
+    #[test]
+    fn the_console_is_shown_what_any_version_has_and_nothing_secret() {
+        let digest = Given::Digest(kmipkit::protocol::attributes::Digest {
+            hashing_algorithm: kmipkit::spec::HashingAlgorithm::Sha256.into(),
+            digest_value: Some(vec![7; 32]),
+            key_format_type: None,
+        });
+        let group = Given::ObjectGroup("a group".to_owned());
+        let parameters = CryptographicParameters::new().tag_length(16);
+        let with_secrets = parameters
+            .clone()
+            .input_key_material(vec![1; 32])
+            .random(vec![2; 32]);
+        let mut object = object(&[
+            digest.clone(),
+            group.clone(),
+            Given::CryptographicParameters(with_secrets),
+        ]);
+        for object_type in ObjectType::ENTRIES.iter().map(|entry| entry.item) {
+            object.object_type = object_type.into();
+            let shown = shown(&object, 0).unwrap();
+            let is_public = matches!(object_type, ObjectType::Certificate | ObjectType::PublicKey);
+            let digests = shown.iter().filter(|one| matches!(one, Given::Digest(_)));
+            assert_eq!(digests.count(), usize::from(is_public), "{object_type:?}");
+            assert!(shown.contains(&group));
+            assert!(shown.contains(&Given::CryptographicParameters(parameters.clone())));
+        }
     }
 
     #[test]

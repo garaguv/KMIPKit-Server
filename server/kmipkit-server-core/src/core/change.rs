@@ -18,7 +18,7 @@ use kmipkit::protocol::operations::{
     SetAttributeRequest,
 };
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{Mask, ObjectType, ResultReason, Tag};
+use kmipkit::spec::{Mask, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
 
 use super::attributes::{self, Asked, At, Changed};
@@ -168,17 +168,7 @@ impl Core {
     /// Private keys, Public keys and Symmetric keys" (section 4.13).
     pub(super) fn said_of(&self, object: &Object, version: Version) -> Result<Vec<Given>, Refusal> {
         let mut said = attributes::all(object, version, attributes::now())?;
-        let counts = matches!(
-            object.object_type.known(),
-            Some(
-                ObjectType::Certificate
-                    | ObjectType::CertificateRequest
-                    | ObjectType::PrivateKey
-                    | ObjectType::PublicKey
-                    | ObjectType::SymmetricKey
-            )
-        );
-        if version == Version::V3_0 && counts {
+        if version == Version::V3_0 && attributes::is_counted(object) {
             let counted = self.transact(|tx| tx.counted(TENANT, &object.id));
             let counted = counted.map_err(|error| {
                 log::error!("the counters of an object: {error}");

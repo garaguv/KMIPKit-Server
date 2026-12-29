@@ -91,6 +91,17 @@ pub(crate) const FIND: &str = "SELECT o.id FROM objects o WHERE o.tenant = $1";
 /// parts, and then `FIND_COUNTED_TO` and `FIND_COUNTED`.
 pub(crate) const COUNT: &str = "SELECT count(*) FROM (SELECT 1 FROM objects o WHERE o.tenant = $1";
 
+/// The same as [`FIND`] with its place, for whoever operates the server: of every client,
+/// or of the one that `$2` says. An owner that begins with `(` is no client.
+/// Then the same parts, but for those of the owners, and `FIND_BEFORE`.
+pub(crate) const EVERY_CLIENT: &str = "\
+    SELECT o.id, o.seq FROM objects o WHERE o.tenant = $1 \
+        AND o.owner NOT LIKE '(%' AND ($2::text IS NULL OR o.owner = $2)";
+/// Before it to count, with `FIND_COUNTED_TO` and `FIND_COUNTED` after it.
+pub(crate) const FIND_COUNT_OF: &str = "SELECT count(*) FROM (";
+/// Followed by the number of its parameter.
+pub(crate) const FIND_BEFORE: &str = " AND o.seq < $";
+
 /// Whose objects: of one owner, or of any of several. With one, the
 /// search walks `objects_by_owner` in its order and stops at its limit.
 pub(crate) const FIND_OWNER: &str = " AND o.owner = $2";
@@ -174,7 +185,8 @@ macro_rules! journal_entry {
             "SELECT seq, tenant, object_id, kind, attempts, last_error, \
                 (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, \
                 (EXTRACT(EPOCH FROM due_at - clock_timestamp()) * 1000)::bigint, \
-                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint, key_ref \
+                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint, key_ref, \
+                (EXTRACT(EPOCH FROM opened_at) * 1000000)::bigint \
             FROM journal WHERE phase = 'open' AND ",
             $rest
         )
@@ -201,6 +213,9 @@ pub(crate) const OBJECT_OF_KEY: &str = "\
 
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
     journal_entry!("due_at <= clock_timestamp() ORDER BY due_at, seq LIMIT $1::bigint");
+
+pub(crate) const JOURNAL_OPEN_ALL_TENANTS: &str =
+    journal_entry!("seq > $1 ORDER BY seq LIMIT $2::bigint");
 
 /// The numbers and the times of some new lines, in order.
 pub(crate) const AUDIT_STAMPS_ALL_TENANTS: &str = "\
@@ -500,7 +515,8 @@ pub(crate) const JOURNAL_LEAVE_ALL_TENANTS: &str = "\
     WHERE phase = 'open' \
     RETURNING seq, tenant, object_id, kind, attempts, last_error, \
         (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, 0::bigint, \
-        key_label, 0::bigint, NULL::bytea";
+        key_label, 0::bigint, NULL::bytea, \
+        (EXTRACT(EPOCH FROM opened_at) * 1000000)::bigint";
 
 /// Whether the foreign keys are there, which `pg_restore` makes the last.
 pub(crate) const WHOLE_ALL_TENANTS: &str = "\
@@ -558,6 +574,7 @@ mod tests {
             all_tenants,
             [
                 "JOURNAL_DUE_ALL_TENANTS",
+                "JOURNAL_OPEN_ALL_TENANTS",
                 "AUDIT_STAMPS_ALL_TENANTS",
                 "WAITING_ALL_TENANTS",
                 "FORGET_CHANGES_ALL_TENANTS",
