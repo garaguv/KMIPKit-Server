@@ -180,3 +180,32 @@ test("who goes back finds the screen at the height where it was left, once its r
   Reflect.deleteProperty(page, "scrollTop");
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });
+
+test("a table with a scroll of its own is where it was too", async () => {
+  function Screens() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <Sample />
+        <Button
+          label="Back"
+          onPress={() => {
+            void navigate(-1);
+          }}
+        />
+      </>
+    );
+  }
+  render(<Screens />);
+  const table = document.createElement("div");
+  table.dataset.scrolls = "";
+  screen.getByRole("main").append(table);
+  table.scrollTop = 250;
+  fireEvent.scroll(table);
+  await userEvent.click(screen.getByRole("button", { name: "Go" }));
+  table.scrollTop = 0;
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => {
+    expect(table.scrollTop).toBe(250);
+  });
+});

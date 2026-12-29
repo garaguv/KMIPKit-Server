@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { PageHeader, Tabs } from "#ui";
+import { useDoes } from "#api";
+import { NotYet, PageHeader, Tabs } from "#ui";
 
 import { Adoption } from "./Adoption";
 import { emptyDraft } from "./AdoptionForm";
@@ -16,6 +17,8 @@ export function ComparisonScreen() {
   const t = useTexts();
   const [address, setAddress] = useSearchParams();
   const [draft, setDraft] = useState(emptyDraft);
+  const view = address.get("view") === "adoption" ? "adoption" : "comparison";
+  const adopts = useDoes("adoptKeys");
   const show = (view: View) => {
     setAddress((now) => {
       now.set("view", view);
@@ -36,15 +39,24 @@ export function ComparisonScreen() {
       <Restored />
       <Tabs<View>
         label={t.parts}
-        value={address.get("view") === "adoption" ? "adoption" : "comparison"}
+        value={view}
         onChange={show}
         tabs={[
-          { value: "comparison", label: t.title, content: <Compared onAdopt={adopt} /> },
           {
-            value: "adoption",
-            label: t.adoption,
-            content: <Adoption draft={draft} onDraft={setDraft} />,
+            value: "comparison",
+            label: t.title,
+            content: <Compared onAdopt={adopts === true ? adopt : undefined} />,
           },
+          ...(adopts === false && view !== "adoption"
+            ? []
+            : [
+                {
+                  value: "adoption" as const,
+                  label: t.adoption,
+                  content:
+                    adopts === false ? <NotYet /> : <Adoption draft={draft} onDraft={setDraft} />,
+                },
+              ]),
         ]}
       />
     </>

@@ -74,6 +74,8 @@ export function Table<Row>({
       role="region"
       aria-labelledby={id}
       tabIndex={0}
+      // The shell brings it back to where it was.
+      data-scrolls
       className={classes(styles.frame, whole && styles.whole)}
     >
       <table className={styles.table}>

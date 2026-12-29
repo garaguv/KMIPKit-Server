@@ -7,6 +7,7 @@ import {
   example,
   expectAccessible,
   fireEvent,
+  notYet,
   render,
   type Said,
   screen,
@@ -970,4 +971,16 @@ test("in a group each setting says only what is not of all of them", async () =>
   expect(screen.queryByText("It needs a restart.")).toBeNull();
   expect(screen.getAllByText("* The file is not valid without it.")).toHaveLength(1);
   expect(screen.queryByText("The file is not valid without it.")).toBeNull();
+});
+
+test("a server that does not change its file yet shows it, and says so in one sentence", async () => {
+  serveWith({
+    "PUT /api/v1/configuration/change": notYet,
+    "PUT /api/v1/configuration/read-again": notYet,
+  });
+  draw();
+  await settle();
+  expect(screen.getByText("This server does not do this yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Read the file again|Try again/ })).toBeNull();
+  expect(screen.queryByRole("switch", { name: /TLS/ })).toBeNull();
 });

@@ -187,6 +187,31 @@ function itemsOf(
   });
 }
 
+/**
+ * The operations that make no object and change none but, at most, how much it was used: they can be asked for again with
+ * nothing lost if nobody answered. One that is not here is taken for one that does.
+ */
+export const kmipLooks: ReadonlySet<string> = new Set([
+  "Check",
+  "Decrypt",
+  "DiscoverVersions",
+  "Encrypt",
+  "Export",
+  "Get",
+  "GetAttributeList",
+  "GetAttributes",
+  "GetConstraints",
+  "Hash",
+  "Locate",
+  "MAC",
+  "MACVerify",
+  "Ping",
+  "Query",
+  "RNGRetrieve",
+  "Sign",
+  "SignatureVerify",
+]);
+
 const operationOf = (kmip: KmipTables, name: string) =>
   kmip.operations.find((operation) => operation.name === name);
 

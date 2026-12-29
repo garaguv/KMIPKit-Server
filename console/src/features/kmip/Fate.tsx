@@ -1,9 +1,9 @@
+import { kmipLooks } from "#lib/kmip";
 import { useFailureText } from "#i18n";
 import { Alert, Arrival, Code, Link, Spinner, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
 import type { Outcome } from "./useOperation";
-import { changesNothing } from "./uses";
 
 export interface FateProps {
   operation: string;
@@ -50,7 +50,7 @@ export function Fate({ operation, client, outcome }: FateProps) {
     );
   }
 
-  const isSafe = changesNothing.has(operation);
+  const isSafe = kmipLooks.has(operation);
   return (
     <Arrival label={t.fate.silent}>
       <Alert

@@ -77,24 +77,6 @@ export const small = Object.keys(uses) as UseName[];
 /** The same with the types that a screen reads: whichever it is. */
 export const asksOf = (name: UseName): Use => uses[name];
 
-/**
- * What can be asked for again with nothing lost if nobody answered: it makes no object and changes none. One that is not
- * here is taken for one that does.
- */
-export const changesNothing: ReadonlySet<string> = new Set([
-  ...small,
-  "Check",
-  "DiscoverVersions",
-  "Export",
-  "Get",
-  "GetAttributeList",
-  "GetAttributes",
-  "GetConstraints",
-  "Locate",
-  "Ping",
-  "Query",
-]);
-
 const lettersOf = (identifier: string) => identifier.replace(/[\s-]/g, "").toLowerCase();
 const isUuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 

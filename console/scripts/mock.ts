@@ -9,6 +9,7 @@
 // browser says in each request where it was made from. `/objects?mock=none`, `?mock=slow`, `?mock=not_found` or
 // any other code of the contract, for all that the screen asks for; `?mock=runComparison:busy`, for one call.
 // `?mock=validateConfiguration:none` is a configuration with nothing wrong, for what comes after it to be seen.
+// `?mock=runComparison:not_yet` is a server that has not that call.
 // What KMIP refuses is no error of the call: `?mock=sendKmip:refused`, or any other of api/examples/kmip/.
 import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -198,6 +199,10 @@ export function mockServer(contract = readContract()) {
     if (path === "/api/v1/session") return session(method, body);
     if (user === undefined) return problem("not_signed_in");
     const call = calls.find((it) => it.method === method && it.fits.test(path));
+    // The page asks with it whether there is something at a path.
+    const isNotYet = calls.some((it) => it.fits.test(path) && stateOf(it.id, screen) === "not_yet");
+    if (isNotYet) return problem("not_found", mine("there is no such call"));
+    if (method === "PUT") return problem("method_not_allowed");
     if (call === undefined)
       return problem("not_found", mine(`The contract has no call ${method} ${path}.`));
 
@@ -255,7 +260,7 @@ async function answer(
   for await (const part of request) parts.push(part as Buffer);
   const text = Buffer.concat(parts).toString("utf8");
   const { method = "GET", url: target = "/", headers } = request;
-  const refusal = refuse({ method, target, headers, text });
+  const refusal = method === "PUT" ? undefined : refuse({ method, target, headers, text });
   const said: Answer =
     refusal === undefined
       ? server(method, target, text === "" ? undefined : JSON.parse(text), headers.referer)

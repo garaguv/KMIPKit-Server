@@ -1,6 +1,6 @@
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 
-import { useSession, useTenants } from "#api";
+import { useSession, useTenants, VisitContext } from "#api";
 import { defaultTenant, objectPath } from "#lib/tenant";
 import { AppShell, Jump, type JumpPlace, type NavItem } from "#ui";
 
@@ -52,6 +52,7 @@ export function Shell() {
   const t = useTexts();
   const { product, notices } = useSession();
   const tenants = useTenants().all;
+  const { key } = useLocation();
   const items: NavItem[] = screens.map(({ name, group, icon, to }) => ({
     label: t.screens[name],
     group: group && t.groups[group],
@@ -78,7 +79,9 @@ export function Shell() {
       foot={<Foot />}
       builtOn={product.built_on}
     >
-      <Outlet />
+      <VisitContext value={key}>
+        <Outlet />
+      </VisitContext>
     </AppShell>
   );
 }

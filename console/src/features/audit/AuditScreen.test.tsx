@@ -359,3 +359,19 @@ test("where there are several tenants each line says its own, its links have it,
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(where()).toBe("/audit?tenant=acme");
 });
+
+test("when a check ends the end of the chain is asked for again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { asked, server } = drawChain();
+  const ends = () => asked.filter(({ path }) => path.endsWith("/chain")).length;
+  await screen.findByText("The whole chain fits");
+  expect(ends()).toBe(1);
+  server.status = { ...server.status, under_way: ["audit_verification"] };
+  await userEvent.click(screen.getByRole("button", { name: "Check the whole chain" }));
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  expect(ends()).toBe(1);
+  server.status = { ...server.status, under_way: [] };
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  expect(ends()).toBe(2);
+  vi.useRealTimers();
+});

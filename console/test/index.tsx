@@ -17,7 +17,7 @@ export { certificate } from "./certificate";
 export { example, exampleKmip, exampleOf, refusedKmip, serveExamples } from "./example";
 export { drawHook, pass } from "./hook";
 export { oasis } from "./oasis";
-export { type Asked, type Said, serve } from "./serve";
+export { type Asked, notYet, type Said, serve } from "./serve";
 /** Draws something with nothing around: for what #test puts around by itself. */
 export { render as renderAlone } from "@testing-library/react";
 

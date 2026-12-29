@@ -1,6 +1,14 @@
 import { useState } from "react";
 
-import { type Schemas, useAcceptRestored, useMay, useSession, useStatus, useTenants } from "#api";
+import {
+  type Schemas,
+  useAcceptRestored,
+  useDoes,
+  useMay,
+  useSession,
+  useStatus,
+  useTenants,
+} from "#api";
 import { objectPath } from "#lib/tenant";
 import { useNamed } from "#i18n";
 import {
@@ -8,6 +16,7 @@ import {
   Button,
   ConfirmDialog,
   Identifier,
+  NotYet,
   ObjectName,
   Prose,
   Section,
@@ -25,6 +34,7 @@ export function Restored() {
   const { product } = useSession();
   const may = useMay("change");
   const restored = useStatus().data?.restored ?? null;
+  const does = useDoes(may && restored !== null ? "acceptRestored" : undefined);
   const accept = useAcceptRestored();
   const [asking, setAsking] = useState(false);
   return (
@@ -35,7 +45,8 @@ export function Restored() {
           tone="danger"
           title={t.restored.title}
           actions={
-            may && (
+            may &&
+            does === true && (
               <Button
                 label={t.restored.accept}
                 tone="danger"
@@ -51,6 +62,7 @@ export function Restored() {
             <Text fromServer>{restored.why}</Text>
             <Text>{restored.compared ? t.restored.compared : t.restored.notCompared}</Text>
             {!may && <Prose>{t.restored.mayNot}</Prose>}
+            {does === false && <NotYet />}
           </Stack>
         </Alert>
       )}

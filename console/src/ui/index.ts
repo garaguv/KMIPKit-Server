@@ -57,6 +57,7 @@ export { MaskInput } from "./MaskInput/MaskInput";
 export { Menu, type MenuItem } from "./Menu/Menu";
 export { Moment } from "./Moment/Moment";
 export { Name } from "./Name/Name";
+export { NotYet } from "./NotYet/NotYet";
 export { NumberInput } from "./NumberInput/NumberInput";
 export { ObjectName } from "./ObjectName/ObjectName";
 export { ObjectTable } from "./ObjectTable/ObjectTable";

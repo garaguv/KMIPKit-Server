@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { act, example, render, type Said, screen, serve } from "#test";
+import { act, example, render, type Said, screen, serve, userEvent } from "#test";
+import { useNodes } from "#api";
+import { RefreshButton } from "#ui";
 
 import { ServerStatus } from "./ServerStatus";
 import { language } from "#i18n";
@@ -46,4 +48,25 @@ test("when it answers no more, what it said before is not shown", async () => {
   await act(() => vi.advanceTimersByTimeAsync(15_000));
   expect(screen.getByText("No answer")).toBeInTheDocument();
   expect(screen.queryByText("Serving, with problems")).toBeNull();
+});
+
+test("the first question that nobody answers is enough, whatever it is", async () => {
+  serve({
+    "GET /api/v1/status": { json: status },
+    "GET /api/v1/nodes": { json: example("listNodes") },
+  });
+  function Page() {
+    const nodes = useNodes();
+    return <RefreshButton answer={nodes} />;
+  }
+  render(
+    <>
+      <ServerStatus />
+      <Page />
+    </>,
+  );
+  expect(await screen.findByText("Serving, with problems")).toBeInTheDocument();
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByText("No answer")).toBeInTheDocument();
 });

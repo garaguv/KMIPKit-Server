@@ -66,7 +66,8 @@ export const useDescribeKmip = (version: Input<"describeKmip">["version"] = "3.0
 export const useAuditLines = (filters: Filters<"listAuditLines"> = {}) =>
   usePages("listAuditLines", filters);
 export const useAuditChain = () => useAnswer("getAuditChain", {});
-export const useAuditVerification = () => useRun("getAuditVerification", "audit_verification");
+export const useAuditVerification = () =>
+  useRun("getAuditVerification", "audit_verification", ["getAuditChain"]);
 export const useVerifyAudit = () =>
   useAction("verifyAudit", { is: "getAuditVerification", makesOld: ["getStatus"] });
 

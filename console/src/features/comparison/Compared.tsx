@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { type Schemas, useComparisonRun, useMay, useStatus } from "#api";
+import { type Schemas, useComparisonRun, useDoes, useMay, useStatus } from "#api";
 import { useFormats } from "#i18n";
 import {
   Alert,
@@ -8,6 +8,7 @@ import {
   Disclosure,
   KeyValueList,
   Moment,
+  NotYet,
   RefreshButton,
   Section,
   Split,
@@ -19,13 +20,23 @@ import { Run, RunFacts } from "./Run";
 import { useTexts } from "./texts";
 import { FoundQuietly, Verdict } from "./Verdict";
 
-type OnAdopt = (key: string) => void;
+type OnAdopt = ((key: string) => void) | undefined;
 
 /** Whether the catalogue and the backend agree, and each difference. */
 export function Compared({ onAdopt }: { onAdopt: OnAdopt }) {
   const t = useTexts();
   const may = useMay("change");
-  if (may) return <WithRun onAdopt={onAdopt} />;
+  const does = useDoes("runComparison");
+  if (does === false)
+    return (
+      <Answered>
+        <Section title={t.run.title}>
+          <NotYet />
+        </Section>
+      </Answered>
+    );
+  // Until it is known, what was found is said all the same.
+  if (may) return does === undefined ? <Answered>{null}</Answered> : <WithRun onAdopt={onAdopt} />;
   return (
     <Answered>
       {/* It is there only if the configuration lets the console change something, and to ask leaves a line: so, when it is opened. */}
@@ -40,7 +51,7 @@ function WithRun({ onAdopt }: { onAdopt: OnAdopt }) {
   const run = useComparisonRun();
   return (
     <Answered run={run}>
-      <Run run={run} onAdopt={onAdopt} />
+      <Run run={run} onAdopt={onAdopt} isUnder />
     </Answered>
   );
 }
