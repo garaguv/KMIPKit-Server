@@ -126,7 +126,14 @@ function Looked({
         <FileState {...{ configuration, settings, addressOf }} />
         {configuration.file !== null && (
           <>
-            {isNotYet ? <NotYet /> : <Prose muted>{t.look}</Prose>}
+            {isNotYet ? (
+              <Inline gap="tiny">
+                <Text inline muted>
+                  {t.fromHere}
+                </Text>
+                <NotYet />
+              </Inline>
+            ) : <Prose muted>{t.look}</Prose>}
             <CheckFile
               key={version}
               asked={{

@@ -110,6 +110,9 @@ test("what is wrong in the rest is shown when it is sent", async () => {
       <SearchInput label="Client" value="" onChange={nothing} />
     </Filters>,
   );
+  // It was opened, and closed again.
+  await userEvent.click(screen.getByRole("button", { name: "More filters" }));
+  await userEvent.click(screen.getByRole("button", { name: "More filters" }));
   expect(screen.queryByRole("textbox", { name: "Request" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(onSubmit).not.toHaveBeenCalled();

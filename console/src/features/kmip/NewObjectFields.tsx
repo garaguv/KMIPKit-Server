@@ -208,7 +208,7 @@ interface ModeInputProps extends ControlProps<Mode> {
 /** How the key encrypts, which is written on it. GCM is a yes or no; without it there is another to choose. */
 export function ModeInput({ modes, value, onChange }: ModeInputProps) {
   const t = useTexts();
-  const others = modes.filter((it) => it !== "GCM");
+  const others = modes.filter((it): it is Exclude<Mode, "GCM"> => it !== "GCM");
   if (others.length === 0) return null;
   const tag = <Tag name="CryptographicParameters" />;
   return (
@@ -231,7 +231,7 @@ export function ModeInput({ modes, value, onChange }: ModeInputProps) {
           actions={modes.includes("GCM") ? undefined : tag}
           options={others.map((it) => ({
             value: it,
-            label: t.mode.of[it as "CBC" | "CTR" | "none"],
+            label: t.mode.of[it],
           }))}
           value={value}
           onChange={onChange}

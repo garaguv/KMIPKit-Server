@@ -128,6 +128,7 @@ export const en = {
     private: "The server refuses the file if others than its owner can open it.",
     wholePath: "A path that starts at the root.",
   },
+  fromHere: "To change the file from here:",
   list: {
     add: (name: string) => `Add to ${name}`,
     remove: (name: string) => `Take out of ${name}`,

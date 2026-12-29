@@ -406,7 +406,7 @@ test("a form that was being written when the session ended is as it was for who 
   open("/kmip/register");
   await userEvent.click(await screen.findByRole("radio", { name: "A secret, such as a password" }));
   await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "door");
-  await userEvent.type(screen.getByLabelText("The bytes: Text"), "open sesame");
+  await userEvent.type(screen.getByLabelText(/^The bytes: Text/), "open sesame");
   isHere = false;
   await userEvent.click(screen.getByRole("button", { name: "Register it" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
@@ -414,7 +414,7 @@ test("a form that was being written when the session ended is as it was for who 
   expect(document.body.innerHTML).not.toContain("open sesame");
   await signIn();
   expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("door");
-  expect(screen.getByLabelText("The bytes: Text")).toHaveValue("");
+  expect(screen.getByLabelText(/^The bytes: Text/)).toHaveValue("");
   expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
 });
 

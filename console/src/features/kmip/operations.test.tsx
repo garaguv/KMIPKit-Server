@@ -386,7 +386,7 @@ describe("a secret in an answer", () => {
     // It is not only hidden: what would copy the tree does not have it either.
     expect(container.innerHTML).not.toContain(material);
     await userEvent.click(screen.getByText("KeyValue"));
-    expect(await screen.findByText("a secret, not shown")).toBeInTheDocument();
+    expect(await screen.findByText(/^not shown nor copied/)).toBeInTheDocument();
   });
 
   test("is not foreseen when the server lets none out, and is not drawn if it comes all the same", async () => {

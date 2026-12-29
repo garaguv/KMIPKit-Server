@@ -1435,8 +1435,8 @@ export const es: Help = {
         "Si se leen también dos formas de JSON y de XML que KMIP no define.",
       ],
       description: [
-        "A name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`), which other programs write. What the server writes does not change.",
-        "Un nombre sin sus guiones bajos (`SHA256` en lugar de `SHA_256`) y un número hexadecimal con menos dígitos de los que le corresponden (`0x8`), que es como los escriben otros programas. Lo que escribe el servidor no cambia.",
+        "A name that differs only in underscores or in upper and lower case (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`), which other programs write. What the server writes does not change.",
+        "Un nombre que solo se diferencia en los guiones bajos o en las mayúsculas (`SHA256` en lugar de `SHA_256`) y un número hexadecimal con menos dígitos de los que le corresponden (`0x8`), que es como los escriben otros programas. Lo que escribe el servidor no cambia.",
       ],
     },
     limits: {

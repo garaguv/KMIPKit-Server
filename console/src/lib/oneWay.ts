@@ -1,4 +1,4 @@
-import { type KmipField, type KmipValue, type KmipValues } from "./kmip";
+import { type KmipField, kmipText, type KmipValue, type KmipValues } from "./kmip";
 
 /** What an attribute does to its object for ever: it ends what the object does, it limits it, or nobody changes it again. */
 export type OneWay =
@@ -27,7 +27,7 @@ export function oneWayOf(
   if (value === undefined || tag === null) return undefined;
   const moves = whenItComes[tag];
   if (moves !== undefined) {
-    const at = value instanceof Date ? value.getTime() : Date.parse(String(value));
+    const at = Date.parse(kmipText(value));
     return at <= now ? moves : undefined;
   }
   if (tag === "Sensitive") return value === true ? "sensitive" : undefined;

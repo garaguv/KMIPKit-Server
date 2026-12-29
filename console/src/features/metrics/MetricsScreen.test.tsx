@@ -195,7 +195,7 @@ test("what the server adds is there by itself, with its own text", async () => {
     },
   });
   const server = await screen.findByRole("region", { name: "The server" });
-  expect(within(server).getByText("Moons in the sky.")).toBeInTheDocument();
+  expect(within(server).getByText("Moons in the sky. (kmipkit_moons)")).toBeInTheDocument();
   expect(tile("The backend")).toHaveTextContent("Not known now");
   expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
 });

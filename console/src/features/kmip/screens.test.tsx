@@ -140,7 +140,7 @@ describe("what is around every page of KMIP", () => {
     expect(screen.queryByRole("link", { name: "Find objects" })).toBeNull();
     expect(screen.queryByText("On a small text, to see that a key works.")).toBeNull();
     expect(screen.getByText(/^Asked for as the client operators\./)).toBeInTheDocument();
-    expect(screen.getByText("2 operations")).toBeInTheDocument();
+    expect(screen.getByText("2 operations that this client may ask for")).toBeInTheDocument();
     await expectAccessible(container);
   });
 });
@@ -265,7 +265,7 @@ describe("a symmetric key", () => {
       "HMAC_SHA256",
     );
     expect(screen.queryByRole("checkbox", { name: "It encrypts with GCM" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Length" })).toHaveValue("256");
+    expect(screen.getByRole("combobox", { name: "Length" })).toHaveValue("256");
     await userEvent.click(
       screen.getByRole("checkbox", { name: "A program may take it out of the server" }),
     );

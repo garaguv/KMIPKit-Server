@@ -994,12 +994,13 @@ test.each([
 ])(
   "a block that is not in the file shows what would hold in it, and one goes to each: %s",
   async (_, as) => {
-    const { console: __, metrics: ___, ...without } = configuration.configuration;
+    const without = { ...configuration.configuration };
+    delete without.console;
+    delete without.metrics;
     serveWith({}, { configuration: without, waits_for_a_restart: [] });
     draw(as, "console.max_sessions");
     const row = await at("console.max_sessions");
-    expect(row).toHaveTextContent("64");
-    expect(row).toHaveTextContent("It is the default.");
+    expect(row).toHaveTextContent("Not written: its default holds, 64.");
     expect(screen.getByText(/^It is off: nothing of it is in the file/)).toBeInTheDocument();
   },
 );

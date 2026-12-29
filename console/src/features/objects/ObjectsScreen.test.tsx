@@ -20,6 +20,8 @@ import { ObjectsScreen } from "./ObjectsScreen";
 const serve: typeof serveAlone = (answers) =>
   serveAlone({ "GET /api/v1/plugin": { json: example("getPlugin") }, ...answers });
 
+const isOfObjects = ({ path }: { path: string }) => path.startsWith("/api/v1/objects");
+
 const all = "GET /api/v1/objects";
 const nothing = { items: [], next: null, found: { count: 0, or_more: false } };
 
@@ -54,7 +56,7 @@ test("what the address asks for is what the server is asked, and what the filter
     at: "/objects?owner=a%20%2B%20b&state=Active&object_type=PrivateKey&length=3072&key_gone=true&part=x",
   });
   await screen.findByRole("table");
-  expect(asked).toHaveLength(1);
+  expect(asked.filter(isOfObjects)).toHaveLength(1);
   // Two of them are not in sight, so what has them is open.
   expect(screen.getByText("More filters: 2 in use")).toBeInTheDocument();
   expect(await screen.findByRole("searchbox", { name: "Owner" })).toHaveValue("a + b");
@@ -93,7 +95,7 @@ test("the server is asked when it is pressed, and it is written in the address",
     await screen.findByRole("textbox", { name: "What it may be used for" }),
     "Encrypt|Decrypt",
   );
-  expect(asked).toHaveLength(1);
+  expect(asked.filter(isOfObjects)).toHaveLength(1);
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(await screen.findByText("No object is like that")).toBeInTheDocument();
   expect(where()).toBe("/objects?mock=none&name=payroll+2026&state=Active&usage=Encrypt%7CDecrypt");

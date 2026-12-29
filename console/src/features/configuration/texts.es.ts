@@ -132,6 +132,7 @@ export const es: typeof en = {
     private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su propietario.",
     wholePath: "Una ruta que empieza en la raíz.",
   },
+  fromHere: "Cambiar el fichero desde aquí:",
   list: {
     add: (name) => `Añadir a ${name}`,
     remove: (name) => `Quitar de ${name}`,

@@ -400,7 +400,7 @@ function Results({ caption, ids, like, isElsewhere }: ResultsProps) {
   const ask = useEffectEvent(onMore);
   useEffect(() => {
     if (asks) ask();
-  }, [asks]);
+  }, [asks, data?.pages.length]);
   if (!isElsewhere && data === undefined && error === null)
     return (
       <>
