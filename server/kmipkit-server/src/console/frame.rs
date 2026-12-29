@@ -49,6 +49,10 @@ pub enum Line {
     None,
     /// Before anything is done. If it cannot be written, nothing is.
     First,
+    /// After it was looked at, and before it is answered: it says whether there was such
+    /// a thing. If it cannot be written, nothing is answered. For a call about one thing
+    /// that only looks: a name that somebody made up has no line that says success of it.
+    WhenFound,
     /// Those of any request of KMIP, which the core writes. One of its own only if
     /// it is refused before.
     OfKmip,
@@ -382,6 +386,11 @@ impl<S> Frame<S> {
         let in_path = in_path.map(|(name, raw)| {
             let text = decoded(raw).filter(|text| !text.is_empty() && text.len() <= LONGEST);
             let text = text.ok_or_else(|| Refused::bad_request(Some(name), CANNOT_BE_READ))?;
+            // Nor would it be written in the audit trail.
+            if name == "id" && text.contains(char::is_control) {
+                let why = "no identifier has a control character";
+                return Err(Refused::bad_request(Some(name), why));
+            }
             Ok((name, text))
         });
         let ask = Ask {
@@ -409,10 +418,17 @@ impl<S> Frame<S> {
         if call.line == Line::First {
             line(value(&ask.path, "id"), &ask.may_be_asked())?;
         }
-        match call.answer {
+        let answered = match call.answer {
             Answers::Json(answer) => answer(&ask).map(|json| json.to_string().into_bytes().into()),
             Answers::Kmip(answer) => answer(&ask).map(Body::from),
+        };
+        if call.line == Line::WhenFound {
+            match &answered {
+                Ok(_) => line(value(&ask.path, "id"), &ask.may_be_asked())?,
+                Err(refused) => line(None, &format!("failed: {}", refused.code))?,
+            }
         }
+        answered
     }
 
     fn no_such_call(&self, path: &str) -> Refused {

@@ -67,7 +67,7 @@ impl Things {
 }
 
 /// One of each kind there is.
-static CALLS_OF_THINGS: [Call<Things>; 5] = [
+static CALLS_OF_THINGS: [Call<Things>; 6] = [
     Call {
         id: "listThings",
         path: "/things",
@@ -84,6 +84,12 @@ static CALLS_OF_THINGS: [Call<Things>; 5] = [
         ..LOOKS_AT_A_THING
     },
     LOOKS_AT_A_THING,
+    Call {
+        id: "findThing",
+        path: "/found/{id}",
+        line: AuditLine::WhenFound,
+        ..LOOKS_AT_A_THING
+    },
     Call {
         id: "watchThings",
         path: "/quiet",

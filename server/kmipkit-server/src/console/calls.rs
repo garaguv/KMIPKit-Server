@@ -116,7 +116,7 @@ pub static TABLE: &[Call<Server>] = &[
     call("listDeniedCertificates", "GET", "/denied-certificates", &[], LOOK, Line::First, true, clients::list_denied_certificates),
     // objects
     call("listObjects", "GET", "/objects", &["tenant", "owner", "object_type", "state", "name", "algorithm", "length", "usage", "key_gone", "cursor", "limit"], LOOK, Line::First, true, objects::list_objects),
-    call("getObject", "GET", "/objects/{id}", &["tenant"], LOOK, Line::First, true, objects::get_object),
+    call("getObject", "GET", "/objects/{id}", &["tenant"], LOOK, Line::WhenFound, true, objects::get_object),
     call("listJournal", "GET", "/journal", &["tenant", "cursor", "limit"], LOOK, Line::First, true, objects::list_journal),
     // audit
     call("listAuditLines", "GET", "/audit", audit::FILTERS, LOOK, Line::First, true, audit::list_audit_lines),

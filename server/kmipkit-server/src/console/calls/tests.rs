@@ -167,7 +167,7 @@ fn every_call_answers_as_the_contract_says() {
             let said = said.expect("an answer");
             testing::fits(method, path, said.status, &said.json());
             let call = TABLE.iter().find(|call| call.id == id).expect(id);
-            if away && call.line == Line::First {
+            if away && matches!(call.line, Line::First | Line::WhenFound) {
                 assert_eq!(said.code(), "catalogue_unavailable", "{id}");
             } else {
                 assert_eq!(said.status, call.status, "{id}: {}", said.json());

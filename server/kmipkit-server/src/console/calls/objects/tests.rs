@@ -1049,3 +1049,22 @@ fn the_line_of_an_object_says_the_tenant_it_is_of() {
     ];
     assert_eq!(lines_of_objects(&lab), expected);
 }
+
+#[test]
+fn an_identifier_that_no_object_has_leaves_no_line_that_says_success_of_it() {
+    let lab = lab();
+    plant(&lab, "there", "app", &[]);
+    assert_eq!(lab.asks("GET", "/objects/nobody's").code(), "not_found");
+    assert_eq!(
+        lab.asks("GET", "/objects/there?tenant=made-up").code(),
+        "not_found"
+    );
+    lab.looks("/objects/there");
+    // What no identifier has is not looked for, nor written.
+    for id in ["x%0A%1B%5B2Jy", "%7F", "a%C2%85"] {
+        is_wrong(&lab, &format!("/objects/{id}"), "id");
+    }
+    let nobody = || (None, "failed: not_found".to_owned());
+    let there = (Some("there".to_owned()), "success".to_owned());
+    assert_eq!(lines_of_objects(&lab), [nobody(), nobody(), there]);
+}

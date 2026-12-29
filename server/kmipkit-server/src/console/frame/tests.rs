@@ -177,6 +177,24 @@ fn a_call_has_its_line_before_anything_is_done() {
 }
 
 #[test]
+fn a_call_that_finds_one_thing_has_its_line_when_it_is_known_and_before_the_answer() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    assert_eq!(browser.looks_at("/found/a").status, 200);
+    assert_eq!(browser.looks_at("/found/none").code(), "not_found");
+    let lines = [
+        "admin ana findThing a success",
+        "admin ana findThing failed: not_found",
+    ];
+    assert_eq!(lab.trail.lines()[1..], lines);
+    // What cannot be audited is not told, whether it is there or not.
+    lab.trail.away.store(true, Ordering::SeqCst);
+    for path in ["/found/a", "/found/none"] {
+        assert_eq!(browser.looks_at(path).code(), "catalogue_unavailable");
+    }
+}
+
+#[test]
 fn what_the_client_may_not_do_is_refused_and_has_its_line() {
     let lab = Lab::start();
     let (mut admin, mut looks) = (lab.signed_in(&lab.admin), lab.signed_in(&lab.looks));

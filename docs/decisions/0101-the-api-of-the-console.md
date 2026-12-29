@@ -40,7 +40,8 @@ log. The configuration does not: the settings are in the code that reads the fil
 
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
    KMIP. Signing out alone is not refused: it only takes away, and its line is written after. Its door is `console json` and its operation `console: ` and the name of the call. It is written before anything is done, so its
-   `success` says that whoever asked may ask, and not what the answer was. A request of KMIP that
+   `success` says that whoever asked may ask, and not what the answer was. That of `getObject` alone is written when it is known
+   whether there is such an object, and before it is told: what somebody made up has no line that says success of it. A request of KMIP that
    goes through the console has the line of any request, with that door. **A request that the
    page did not make** (403 `not_from_the_console`) leaves one a minute at most for each client and call, and the metrics count them all: a page
    of somebody else decides how many there are, and would fill a trail that only grows.

@@ -119,6 +119,8 @@ Each line is a JSON object:
   - `console: ` and the name of [each other call](console.md), as `console: listNodes`, but those that only say how the
     server is. It is written **before** anything is done, so `success` says that whoever asked may ask, and not what the answer
     was; `failed: not_allowed`, `failed: changes_off` and `failed: kmip_off` say that they may not. `object` is the one it is about.
+    The line of `getObject` is written when the object was found and before it is answered: `failed: not_found`, with no `object`, is
+    that there was none.
     One that looks at a client says which after it, `success: of the client "payments"`, or `success: of a client that is not
     there`, without the name that was sent. One that looks at an object of another tenant than `default` says which: `success: of
     the tenant "acme"`. The line itself is of `default`, as all those of the console;
