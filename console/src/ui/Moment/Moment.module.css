@@ -8,6 +8,12 @@
   max-inline-size: 100%;
 }
 
+/* A line for each, and none of them is cut in two. */
+.short {
+  flex-direction: column;
+  white-space: nowrap;
+}
+
 .ago {
   color: var(--color-text-muted);
   font-size: var(--text-small);

@@ -57,3 +57,11 @@ test("under the title of its day it is only its time, and the mouse shows it who
   expect(time).toHaveAttribute("title", at);
   expect(screen.queryByText(/ago/)).toBeNull();
 });
+
+test("in a row it is its day, and whole for who takes the focus to it", () => {
+  render(<Moment at={at} dateOnly />);
+  const day = screen.getByRole("button", { name: "Dec 27, 2026" });
+  expect(day.closest("time")).toHaveAttribute("datetime", at);
+  expect(day).toHaveAccessibleDescription(/Dec 27, 2026.*:20:32/);
+  expect(screen.getByText("3 minutes ago")).toBeInTheDocument();
+});

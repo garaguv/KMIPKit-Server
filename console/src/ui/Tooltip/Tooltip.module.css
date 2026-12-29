@@ -13,6 +13,16 @@
   text-decoration: underline dotted;
 }
 
+.quiet {
+  color: inherit;
+  text-decoration: none;
+}
+
+.quiet:hover,
+.quiet:focus-visible {
+  text-decoration: underline dotted;
+}
+
 @keyframes appear {
   from {
     opacity: 0;

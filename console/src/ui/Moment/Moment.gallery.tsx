@@ -13,6 +13,10 @@ export const gallery: GalleryEntry = {
         <KeyValueList
           items={[
             { label: "In a list", value: <Moment at="2026-12-27T18:20:32.904417Z" /> },
+            {
+              label: "In a row of a list",
+              value: <Moment at="2026-12-27T18:20:32.904417Z" dateOnly />,
+            },
             { label: "Exact", value: <Moment at="2026-12-27T18:20:32.904417Z" exact /> },
             {
               label: "Under the title of its day",

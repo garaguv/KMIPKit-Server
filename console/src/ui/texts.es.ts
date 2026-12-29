@@ -152,7 +152,6 @@ export const es: typeof en = {
     },
   },
   objectTable: {
-    algorithm: "Algoritmo",
     keyGone: "Sin su clave",
     made: "Creado",
     name: "Nombre",

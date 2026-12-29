@@ -156,7 +156,6 @@ export const en = {
     },
   },
   objectTable: {
-    algorithm: "Algorithm",
     keyGone: "Without its key",
     made: "Made",
     name: "Name",

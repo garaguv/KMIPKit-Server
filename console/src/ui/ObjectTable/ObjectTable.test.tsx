@@ -30,6 +30,6 @@ test("a row says its name and its identifier, how it is and what it is, and goes
 test("one of which only the identifier came says so, and the owner of all is not said in each", () => {
   render(<ObjectTable caption="Objects" ofOneOwner objects={[{ id: "7" }]} />);
   expect(screen.queryByRole("columnheader", { name: "Owner" })).toBeNull();
-  expect(screen.getAllByText("Not known yet")).toHaveLength(4);
+  expect(screen.getAllByText("Not known yet")).toHaveLength(3);
   expect(screen.getByRole("link", { name: "7" })).toBeInTheDocument();
 });

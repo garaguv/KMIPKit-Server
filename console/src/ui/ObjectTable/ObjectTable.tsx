@@ -5,6 +5,7 @@ import { CopyButton } from "../CopyButton/CopyButton";
 import { Inline } from "../Inline/Inline";
 import { Moment } from "../Moment/Moment";
 import { ObjectName } from "../ObjectName/ObjectName";
+import { Stack } from "../Stack/Stack";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { Table, type TableColumn } from "../Table/Table";
 import { Text } from "../Text/Text";
@@ -72,18 +73,24 @@ export function ObjectTable({ caption, objects, ofOneOwner = false }: ObjectTabl
             {key_gone && <StatusBadge tone="warning" label={t.objectTable.keyGone} />}
           </Inline>
         )),
-        column("type", t.objectTable.type, ({ object_type }) => object_type),
-        column("algorithm", t.objectTable.algorithm, cipherOf, true),
+        column("type", t.objectTable.type, (object) => {
+          const cipher = cipherOf(object);
+          return (
+            <Stack gap="none">
+              <Text>{object.object_type}</Text>
+              {cipher !== null && (
+                <Text size="small" muted>
+                  {cipher}
+                </Text>
+              )}
+            </Stack>
+          );
+        }),
         ...(ofOneOwner ? [] : [column("owner", t.objectTable.owner, ({ owner }) => owner)]),
         column(
           "made",
           t.objectTable.made,
-          ({ initial_date }) =>
-            initial_date && (
-              <Text inline size="small" muted>
-                <Moment at={initial_date} />
-              </Text>
-            ),
+          ({ initial_date }) => initial_date && <Moment at={initial_date} dateOnly />,
           true,
         ),
       ]}

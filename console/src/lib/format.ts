@@ -11,6 +11,7 @@ export function formatsIn(language: string) {
   const numbers = new Intl.NumberFormat(language);
   const plurals = new Intl.PluralRules(language);
   const instants = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "long" });
+  const dates = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
   const days = new Intl.DateTimeFormat(language, { dateStyle: "full" });
   const zones = new Intl.DateTimeFormat(language, { timeZoneName: "short" });
   const times = new Intl.DateTimeFormat(language, { timeStyle: "medium" });
@@ -81,6 +82,9 @@ export function formatsIn(language: string) {
 
     /** An instant as the server writes it (RFC 3339), in the time of whoever looks, which it says. */
     dateTime: (instant: string) => instants.format(new Date(instant)),
+
+    /** The day alone of an instant, for a row of a list: "Dec 27, 2026". */
+    date: (instant: string) => dates.format(new Date(instant)),
 
     /** The day of an instant, for the title of what happened in it, and in whose time: "Sunday, December 27, 2026 (UTC)". */
     day: (instant: string) => {
