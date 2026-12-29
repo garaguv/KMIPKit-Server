@@ -16,6 +16,19 @@ export interface NavItem {
   label: string;
   icon: IconName;
   to: ConsolePath;
+  /** The title that is over it, and over those beside it with the same. One without it goes by itself, with none. */
+  group?: string | undefined;
+}
+
+/** The screens that are one beside another and have the same title over them. */
+function groupsOf(items: readonly NavItem[]) {
+  const groups: { title: string | undefined; items: NavItem[] }[] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last !== undefined && last.title === item.group) last.items.push(item);
+    else groups.push({ title: item.group, items: [item] });
+  }
+  return groups;
 }
 
 export interface AppShellProps {
@@ -27,7 +40,7 @@ export interface AppShellProps {
   status?: ReactNode;
   /** Who is here, and how to leave. In a narrow window it is in the menu, and so are the language and the theme. */
   account?: ReactNode;
-  /** Under the navigation: the version. */
+  /** Under the navigation: the version, and the way to the licence. In a narrow window it is in the menu. */
   foot?: ReactNode;
   /** What the server says at each start, over every screen: a line of the first, and all of them when it is pressed. */
   notices?: readonly string[] | undefined;
@@ -65,22 +78,32 @@ export function AppShell({
   const navigation = (onFollow?: () => void) => (
     <>
       <nav aria-label={t.appShell.screens} className={styles.nav}>
-        <ul>
-          {items.map(({ label, icon, to }) => (
-            <li key={to}>
-              <RouterLink
-                to={to}
-                end={to === "/"}
-                title={label}
-                className={styles.item ?? ""}
-                onClick={onFollow}
-              >
-                <Icon name={icon} />
-                <span className={styles.label}>{label}</span>
-              </RouterLink>
-            </li>
-          ))}
-        </ul>
+        {groupsOf(items).map(({ title, items: some }) => (
+          <div key={some[0]?.to}>
+            {title !== undefined && (
+              <p aria-hidden className={styles.group}>
+                {title}
+              </p>
+            )}
+            {/* The title is the name of the list. */}
+            <ul aria-label={title}>
+              {some.map(({ label, icon, to }) => (
+                <li key={to}>
+                  <RouterLink
+                    to={to}
+                    end={to === "/"}
+                    title={label}
+                    className={styles.item ?? ""}
+                    onClick={onFollow}
+                  >
+                    <Icon name={icon} />
+                    <span className={styles.label}>{label}</span>
+                  </RouterLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </nav>
       {foot !== undefined && <div className={styles.foot}>{foot}</div>}
     </>

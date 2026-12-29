@@ -3,6 +3,11 @@ import { formats } from "#i18n";
 const { duration } = formats.en;
 
 export const en = {
+  about: {
+    open: "Licence and source",
+    source: "Source code:",
+    title: "What this server is",
+  },
   account: {
     signOut: "Sign out",
     signOutFailed: (why: string) => `Could not sign out: ${why}`,
@@ -15,6 +20,13 @@ export const en = {
     asking: "Asking the server who is here",
     failed: "Could not ask the server who is here",
     title: "Console",
+  },
+  /** The titles of the navigation, each over some screens. */
+  groups: {
+    access: "Access",
+    backend: "Backend",
+    keys: "Keys",
+    server: "Server",
   },
   mayNot: {
     title: "You may not use the console",

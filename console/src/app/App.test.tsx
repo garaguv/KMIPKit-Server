@@ -256,6 +256,16 @@ test("the language is chosen before signing in, and what is drawn already change
   expect(screen.getByRole("textbox", { name: "Usuario" })).toHaveValue("ana");
 });
 
+test("under the navigation, what the server is built on and its licence are a press away", async () => {
+  serve({ "GET /api/v1/session": { json: session } });
+  open();
+  expect(await screen.findByText("Version 1.2.3")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Licence and source" }));
+  expect(screen.getByRole("dialog", { name: "What this server is" })).toHaveTextContent(
+    "an example",
+  );
+});
+
 test("a path of no screen says so", async () => {
   serve({ "GET /api/v1/session": { json: session } });
   open("/nothing/here");

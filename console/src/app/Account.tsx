@@ -28,10 +28,13 @@ export function Account() {
 
   return (
     <Inline>
-      <Text inline>{t.account.who(user.name, client.name)}</Text>
+      <Text inline muted>
+        {t.account.who(user.name, client.name)}
+      </Text>
       <Button
         label={t.account.signOut}
         icon="sign-out"
+        tone="quiet"
         size="small"
         busy={leaving}
         onPress={() => {

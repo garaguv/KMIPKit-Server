@@ -24,9 +24,11 @@ import type { NavItem } from "#ui";
 
 import type { en } from "./texts.en";
 
-export interface ScreenEntry extends Omit<NavItem, "label"> {
+export interface ScreenEntry extends Omit<NavItem, "label" | "group"> {
   /** Its text in the navigation is that of `screens` in the texts of this folder. */
   name: keyof typeof en.screens;
+  /** What it is of. Its title is that of `groups` in the texts of this folder, and those of a group go together. */
+  group?: keyof typeof en.groups;
   screen: ComponentType;
   /** The pages one goes to from the screen and not from the navigation: `{ path: "/objects/:id", … }`. */
   inner?: { path: `/${string}`; screen: ComponentType }[];
@@ -37,6 +39,7 @@ export const screens: ScreenEntry[] = [
   { name: "overview", icon: "overview", to: "/", screen: OverviewScreen },
   {
     name: "objects",
+    group: "keys",
     icon: "objects",
     to: "/objects",
     screen: ObjectsScreen,
@@ -44,6 +47,7 @@ export const screens: ScreenEntry[] = [
   },
   {
     name: "kmip",
+    group: "keys",
     icon: "kmip",
     to: "/kmip",
     screen: KmipScreen,
@@ -59,19 +63,27 @@ export const screens: ScreenEntry[] = [
   },
   {
     name: "clients",
+    group: "access",
     icon: "clients",
     to: "/clients",
     screen: ClientsScreen,
     inner: [{ path: "/clients/:name", screen: ClientScreen }],
   },
-  { name: "audit", icon: "audit", to: "/audit", screen: AuditScreen },
-  { name: "journal", icon: "journal", to: "/journal", screen: JournalScreen },
-  { name: "comparison", icon: "comparison", to: "/comparison", screen: ComparisonScreen },
-  { name: "backend", icon: "backend", to: "/backend", screen: BackendScreen },
-  { name: "nodes", icon: "nodes", to: "/nodes", screen: NodesScreen },
-  { name: "metrics", icon: "metrics", to: "/metrics", screen: MetricsScreen },
+  { name: "audit", group: "access", icon: "audit", to: "/audit", screen: AuditScreen },
+  { name: "backend", group: "backend", icon: "backend", to: "/backend", screen: BackendScreen },
+  {
+    name: "comparison",
+    group: "backend",
+    icon: "comparison",
+    to: "/comparison",
+    screen: ComparisonScreen,
+  },
+  { name: "journal", group: "backend", icon: "journal", to: "/journal", screen: JournalScreen },
+  { name: "nodes", group: "server", icon: "nodes", to: "/nodes", screen: NodesScreen },
+  { name: "metrics", group: "server", icon: "metrics", to: "/metrics", screen: MetricsScreen },
   {
     name: "configuration",
+    group: "server",
     icon: "configuration",
     to: "/configuration",
     screen: ConfigurationScreen,

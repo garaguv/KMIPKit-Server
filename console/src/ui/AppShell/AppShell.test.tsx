@@ -9,7 +9,9 @@ import { AppShell, type NavItem } from "./AppShell";
 
 const items: NavItem[] = [
   { label: "Overview", icon: "overview", to: "/" },
-  { label: "Objects", icon: "objects", to: "/objects" },
+  { label: "Objects", icon: "objects", to: "/objects", group: "Keys" },
+  { label: "KMIP", icon: "kmip", to: "/kmip", group: "Keys" },
+  { label: "Nodes", icon: "nodes", to: "/nodes", group: "Server" },
 ];
 
 function Sample() {
@@ -46,6 +48,21 @@ test("it has its landmarks, and the screen that is shown is marked", async () =>
   );
   expect(within(nav).getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
   await expectAccessible(container);
+});
+
+test("the screens are in groups, each with its title, and one may have none", () => {
+  render(<Sample />);
+  const nav = screen.getByRole("navigation", { name: "Screens" });
+  const lists = within(nav).getAllByRole("list");
+  expect(lists.map((it) => it.getAttribute("aria-label"))).toEqual([null, "Keys", "Server"]);
+  expect(
+    lists.map((it) =>
+      within(it)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ),
+  ).toEqual([["Overview"], ["Objects", "KMIP"], ["Nodes"]]);
+  expect(within(nav).getByText("Keys")).toBeInTheDocument();
 });
 
 test("the notices of the server are a line that opens", async () => {

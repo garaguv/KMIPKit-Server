@@ -12,6 +12,14 @@
   gap: var(--space-tiny);
 }
 
+.item a {
+  text-decoration: none;
+}
+
+.item a:hover {
+  text-decoration: underline;
+}
+
 .here {
   overflow-wrap: anywhere;
 }
