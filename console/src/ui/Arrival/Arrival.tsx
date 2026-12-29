@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
+import arrival from "../arrived.module.css";
+
 export interface ArrivalProps {
   /** What came, as a screen reader says it: "The key is made". */
   label: string;
@@ -18,7 +20,7 @@ export function Arrival({ label, children }: ArrivalProps) {
     here.current?.scrollIntoView({ block: "nearest" });
   }, []);
   return (
-    <div ref={here} role="group" aria-label={label} tabIndex={-1}>
+    <div ref={here} role="group" aria-label={label} tabIndex={-1} className={arrival.arrived}>
       {children}
     </div>
   );

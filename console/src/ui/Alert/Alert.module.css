@@ -1,11 +1,9 @@
+/* A row: its icon, its words, and beside them where to go. */
 .alert {
   align-items: flex-start;
-  border: var(--line) solid currentColor;
-  border-radius: var(--radius-medium);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-small);
-  padding: var(--space-small) var(--space-medium);
+  gap: var(--space-small) var(--space-medium);
 }
 
 /* As high as a line of the text, so that it is in the middle of the first. */
@@ -13,43 +11,83 @@
   block-size: 1lh;
 }
 
-/* The actions go under the text when they do not fit beside it. */
+/* As wide as what it says, for the actions to be near; and they go under it when they do not fit beside it. */
 .text {
+  color: var(--color-text);
   flex: 1 1 var(--size-nav);
+  max-inline-size: max-content;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
 .title {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
 }
 
 .more {
-  color: var(--color-text);
+  color: var(--color-text-soft);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-small);
+  gap: var(--space-small) var(--space-large);
+}
+
+/* The answer of the screen. What it has inside may be other alerts, which are as they are. */
+.lead > svg,
+.lead > .text > .title {
+  font-size: var(--text-huge);
+  line-height: var(--leading-tight);
+}
+
+.lead > .text > .title {
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.lead > .text > .more {
+  margin-block-start: var(--space-small);
+}
+
+/* What stops the server, or the work: a box that is seen before anything else. */
+.filled {
+  border-radius: var(--radius-large);
+  padding: var(--space-large);
+}
+
+.filled .more {
+  color: var(--color-text);
 }
 
 .success {
-  background: var(--color-success-soft);
   color: var(--color-success);
 }
 
 .warning {
-  background: var(--color-warning-soft);
   color: var(--color-warning);
 }
 
 .danger {
-  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
 .info {
-  background: var(--color-info-soft);
   color: var(--color-info);
+}
+
+.success.filled {
+  background: var(--color-success-soft);
+}
+
+.warning.filled {
+  background: var(--color-warning-soft);
+}
+
+.danger.filled {
+  background: var(--color-danger-soft);
+}
+
+.info.filled {
+  background: var(--color-info-soft);
 }

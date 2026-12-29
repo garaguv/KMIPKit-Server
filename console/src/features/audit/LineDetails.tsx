@@ -1,6 +1,6 @@
 import type { Schemas } from "#api";
 import { useFormats } from "#i18n";
-import { Code, Identifier, KeyValueList, Link, Moment, Stack, Text } from "#ui";
+import { Code, Identifier, KeyValueList, Link, Moment, ObjectName, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -25,7 +25,7 @@ export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
           label: t.line.object,
           value:
             object === null ? null : (
-              <Identifier to={`/objects/${encodeURIComponent(object)}`}>{object}</Identifier>
+              <ObjectName id={object} to={`/objects/${encodeURIComponent(object)}`} />
             ),
         },
         { label: t.line.client, value: client === null ? t.line.server : <Code>{client}</Code> },

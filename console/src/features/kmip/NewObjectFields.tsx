@@ -138,6 +138,7 @@ export function UsesInput({
       label={t.uses.label}
       hint={optional ? t.uses.optional : t.uses.hint}
       error={value.length === 0 && !optional ? t.uses.none : undefined}
+      unfinished={value.length === 0 && !optional ? t.uses.none : undefined}
       actions={<Tag name="CryptographicUsageMask" />}
       bits={bits.filter((it) => among.includes(it))}
       value={value.join("|")}
@@ -148,12 +149,17 @@ export function UsesInput({
   );
 }
 
-export function LeavesCheckbox({ value, onChange }: ControlProps<boolean>) {
+interface LeavesCheckboxProps extends ControlProps<boolean> {
+  /** What may leave. Of a pair, its private key. */
+  of: keyof ReturnType<typeof useTexts>["leaves"];
+}
+
+export function LeavesCheckbox({ of, value, onChange }: LeavesCheckboxProps) {
   const t = useTexts();
   return (
     <Checkbox
-      label={t.leaves.label}
-      hint={t.leaves.hint}
+      label={t.leaves[of].label}
+      hint={t.leaves[of].hint}
       actions={<Tag name="Extractable" />}
       checked={value}
       onChange={onChange}

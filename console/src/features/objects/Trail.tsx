@@ -9,9 +9,9 @@ import {
   Link,
   ListFoot,
   Moment,
+  Outcome,
   RefreshButton,
-  Section,
-  StatusBadge,
+  Stack,
   Text,
 } from "#ui";
 
@@ -22,16 +22,14 @@ export function Trail({ id }: { id: string }) {
   const t = useTexts();
   const lines = useAuditLines({ object: id });
   return (
-    <Section
-      title={t.trail}
-      description={t.trailIs}
-      actions={
-        <Inline>
+    <Stack>
+      <Inline justify="between">
+        <Text muted>{t.trailIs}</Text>
+        <Inline gap="large">
           <Link to={`/audit?object=${encodeURIComponent(id)}`}>{t.inAudit}</Link>
           <RefreshButton answer={lines} />
         </Inline>
-      }
-    >
+      </Inline>
       <DataView
         answer={lines}
         what={t.lines}
@@ -42,12 +40,13 @@ export function Trail({ id }: { id: string }) {
           <>
             <EventList
               label={t.trail}
+              byDay
               items={items.map((line) => ({
                 key: String(line.number),
                 at: line.at,
                 title: line.operation,
-                who: t.who(line.client, line.user),
-                status: <Ended outcome={line.outcome} />,
+                who: t.who(line.client, line.user, line.door),
+                status: <Outcome>{line.outcome}</Outcome>,
                 details: <Details line={line} />,
               }))}
             />
@@ -55,18 +54,7 @@ export function Trail({ id }: { id: string }) {
           </>
         )}
       </DataView>
-    </Section>
-  );
-}
-
-function Ended({ outcome }: Pick<Schemas["AuditLine"], "outcome">) {
-  const { name, why } = outcomeOf(outcome);
-  return name === undefined ? (
-    <Text inline fromServer>
-      {why}
-    </Text>
-  ) : (
-    <StatusBadge kind="outcome" name={name} />
+    </Stack>
   );
 }
 

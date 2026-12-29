@@ -57,7 +57,8 @@ export function SettingField({
   const { whole } = useAround();
   const setting = settledOf(described, whole, from);
   const path = setting.key === null ? from : join(from, setting.key);
-  const name = say.name(setting);
+  const key = say.key(setting);
+  const { name, rest } = say.words(setting);
   const facts = <Facts setting={setting} path={path} value={value} page={page} />;
   const place = placed ? undefined : path;
 
@@ -65,7 +66,7 @@ export function SettingField({
   if (isSecret(value) && setting.kind !== "secret" && setting.kind !== "free")
     return (
       <Stack gap="small">
-        <Stray name={name} value={value} why={t.ofAnother} onRemove={onChange} />
+        <Stray name={key} value={value} why={t.ofAnother} onRemove={onChange} />
         {facts}
       </Stack>
     );
@@ -87,7 +88,7 @@ export function SettingField({
       return (
         <TurnedOn
           label={name}
-          hint={say.summary(setting)}
+          hint={placed ? undefined : rest}
           path={place}
           value={isBlock(value) ? value : undefined}
           onChange={onChange}
@@ -98,7 +99,7 @@ export function SettingField({
       );
     if (placed) return inside;
     return (
-      <Disclosure title={name} description={say.summary(setting)} open path={path}>
+      <Disclosure title={name} description={rest} open path={path}>
         {inside}
       </Disclosure>
     );
@@ -118,7 +119,7 @@ export function SettingField({
         setting={setting}
         label={name}
         labelHidden={named || placed}
-        hint={say.summary(setting)}
+        hint={named || placed ? undefined : rest}
         required={setting.required}
         path={place}
         at={path}
@@ -128,7 +129,8 @@ export function SettingField({
           value !== undefined && !setting.required && !leavesItself(setting) ? (
             <Button
               size="small"
-              label={t.leaveOut(name)}
+              tone="quiet"
+              label={t.leaveOut(key)}
               onPress={() => {
                 onChange(undefined);
               }}
@@ -170,21 +172,23 @@ export function BlockFields({
   const { whole } = useAround();
   const known = keyedOf(settings, whole, from);
   return (
-    <>
+    <Stack gap="huge" divided>
       {settings.map((setting) => {
         const { id, key } = setting;
         return (
-          <SettingField
-            key={id}
-            setting={setting}
-            from={from}
-            value={key === null ? value : value[key]}
-            onChange={(next) => {
-              if (key !== null) onChange({ ...value, [key]: next });
-              else if (isBlock(next)) onChange(next);
-            }}
-            page={page}
-          />
+          // It may have a box of its own, and the line between two is not of that box.
+          <Stack key={id}>
+            <SettingField
+              setting={setting}
+              from={from}
+              value={key === null ? value : value[key]}
+              onChange={(next) => {
+                if (key !== null) onChange({ ...value, [key]: next });
+                else if (isBlock(next)) onChange(next);
+              }}
+              page={page}
+            />
+          </Stack>
         );
       })}
       {Object.entries(value).map(([key, it]) =>
@@ -200,7 +204,7 @@ export function BlockFields({
           />
         ),
       )}
-    </>
+    </Stack>
   );
 }
 
@@ -273,7 +277,7 @@ function TurnedOn({
   ...control
 }: {
   label: string;
-  hint: string;
+  hint: string | undefined;
   path: string | undefined;
   value: Block | undefined;
   onChange: (value: Block | undefined) => void;
@@ -332,8 +336,8 @@ function OneOf({
 
   return (
     <RadioGroup
-      label={say.name(setting)}
-      hint={say.summary(setting)}
+      label={say.words(setting).name}
+      hint={say.words(setting).rest}
       required={setting.required}
       // A block has no control of its own: this one is what the server finds wrong in it, and where one goes to it.
       path={
@@ -347,6 +351,7 @@ function OneOf({
         chosen !== undefined && !setting.required ? (
           <Button
             size="small"
+            tone="quiet"
             label={t.leaveOut(chosen)}
             onPress={() => {
               choose(undefined);
@@ -363,10 +368,11 @@ function OneOf({
             onChange({ ...block, [key]: next });
           },
         };
+        const { name, rest } = say.words(option);
         return {
           value: key,
-          label: key,
-          hint: say.summary(option),
+          label: name,
+          hint: [key, rest].filter(Boolean).join(" · "),
           children:
             option.kind === "block" ? (
               <>
@@ -403,7 +409,7 @@ interface ControlProps {
   setting: Exclude<Known, { kind: "block" | "one_of" }>;
   label: string;
   labelHidden?: boolean;
-  hint?: string;
+  hint?: string | undefined;
   required?: boolean;
   /** For what the server says of it. There is none if what is around has it. */
   path: string | undefined;
@@ -586,7 +592,8 @@ function List({
   const say = useSay();
   const blockName = useBlockName();
   const { items } = setting;
-  const addLabel = t.list.add(field.label);
+  const key = say.key(setting);
+  const addLabel = t.list.add(key);
 
   if (items.kind === "block")
     return (
@@ -604,7 +611,7 @@ function List({
         }
         addLabel={addLabel}
         blank={(): Block => ({})}
-        removeLabel={t.list.remove(field.label)}
+        removeLabel={t.list.remove(key)}
         removed={t.list.removed}
       >
         {(block) => (

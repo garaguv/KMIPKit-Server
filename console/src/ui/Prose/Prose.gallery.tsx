@@ -16,5 +16,9 @@ export const gallery: GalleryEntry = {
         </Prose>
       ),
     },
+    {
+      title: "Under what it explains",
+      show: () => <Prose muted>{"More is *Server Limit Exceeded*, in `limits`."}</Prose>,
+    },
   ],
 };

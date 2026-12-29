@@ -1,19 +1,9 @@
 import { type Schemas, useClients, useSession } from "#api";
 import { useFormats } from "#i18n";
-import {
-  Badge,
-  DataView,
-  Inline,
-  RefreshButton,
-  Stack,
-  StatusBadge,
-  Table,
-  type TableColumn,
-  Text,
-} from "#ui";
+import { Badge, DataView, Inline, RefreshButton, Stack, Table, type TableColumn, Text } from "#ui";
 
-import { opensSomething } from "./groups";
 import { Reach } from "./Operations";
+import { Connected, hasSpecial, Special } from "./Special";
 import { useTexts } from "./texts";
 import { ToConfiguration } from "./ToConfiguration";
 
@@ -40,6 +30,22 @@ export function ClientList() {
         ),
     },
     {
+      key: "connections",
+      label: t.list.connections,
+      cell: ({ connections }) => <Connected connections={connections} />,
+    },
+    {
+      key: "operations",
+      label: t.operations.title,
+      // What is unusual goes with it, and not in a column that says "none" in almost every row.
+      cell: (client) => (
+        <Stack gap="tiny">
+          <Reach operations={client.operations} />
+          {hasSpecial(client) && <Special client={client} />}
+        </Stack>
+      ),
+    },
+    {
       key: "certificate",
       label: t.certificate.title,
       hideNarrow: true,
@@ -53,12 +59,6 @@ export function ClientList() {
       ),
     },
     {
-      key: "operations",
-      label: t.operations.title,
-      cell: ({ operations }) => <Reach operations={operations} />,
-    },
-    { key: "special", label: t.special.title, cell: (client) => <Special client={client} /> },
-    {
       key: "users",
       label: t.users.title,
       hideNarrow: true,
@@ -69,12 +69,6 @@ export function ClientList() {
             {kmip_users !== null && <Badge label={t.users.andKmip} />}
           </Inline>
         ),
-    },
-    {
-      key: "connections",
-      label: t.list.connections,
-      align: "end",
-      cell: ({ connections }) => number(connections),
     },
   ];
   return (
@@ -108,28 +102,5 @@ export function ClientList() {
         )}
       </DataView>
     </Stack>
-  );
-}
-
-/** What it may do besides its operations: nothing, most often. */
-function Special({ client: { console, process_with_keys, operations } }: { client: Client }) {
-  const t = useTexts();
-  if (console === null && process_with_keys.length === 0)
-    return <Text muted>{t.special.none}</Text>;
-  return (
-    <Inline gap="tiny">
-      {console !== null && (
-        <StatusBadge
-          tone={console === "change" ? "info" : "neutral"}
-          label={t.special.console[console].short}
-        />
-      )}
-      {process_with_keys.length > 0 && (
-        <StatusBadge
-          tone={opensSomething(operations) ? "warning" : "neutral"}
-          label={opensSomething(operations) ? t.special.keys.opens : t.special.keys.unused}
-        />
-      )}
-    </Inline>
   );
 }

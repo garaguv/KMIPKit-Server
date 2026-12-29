@@ -1,11 +1,13 @@
 import { useState } from "react";
 
 import { useMetrics } from "#api";
-import { DataView, Inline, Moment, PageHeader, Section, Stack, Text } from "#ui";
+import { remember, type Seen } from "#lib/metrics";
+import { DataView, Grid, Inline, Moment, PageHeader, Section, Split, Stack, Text } from "#ui";
 
 import { Alarms } from "./Alarms";
-import { Group } from "./Group";
-import { remember, type Seen } from "./history";
+import { ByLabel, Group, hasLabels, HowLong, Line } from "./Group";
+import type { Metrics } from "./history";
+import { Requests, requests } from "./Requests";
 import { useTexts } from "./texts";
 
 /** The parts of the screen, which are those of docs/metrics.md, and whose metrics each has. The last has the rest. */
@@ -42,29 +44,72 @@ export function MetricsScreen() {
         }}
       >
         {(now) => (
-          <Stack>
-            <Stack gap="tiny">
-              <Inline gap="tiny">
-                <Text inline>{t.since}</Text>
-                <Moment at={now.node.started_at} />
-              </Inline>
-              <Text muted>{t.kept}</Text>
-            </Stack>
-            <Section title={t.alarms.title} description={t.alarms.description}>
-              <Alarms now={now} history={history} />
-            </Section>
-            {names.map((name) => (
-              <Group
-                key={name}
-                title={t.groups[name]}
-                metrics={now.items.filter((it) => groupOf(it.name) === name)}
-                now={now}
-                history={history}
-              />
-            ))}
+          <Stack gap="vast">
+            <First now={now} history={history} />
+            {names
+              .filter((name) => name !== "requests")
+              .map((name) => (
+                <Group
+                  key={name}
+                  title={t.groups[name]}
+                  metrics={now.items.filter((it) => groupOf(it.name) === name)}
+                  now={now}
+                  history={history}
+                />
+              ))}
           </Stack>
         )}
       </DataView>
     </>
+  );
+}
+
+/** What one comes for: how much the node is asked and, beside it, what deserves an alarm; then how long it takes. */
+function First({ now, history }: { now: Metrics; history: readonly Seen[] }) {
+  const t = useTexts();
+  const alarms = (
+    <Section title={t.alarms.title} description={t.alarms.description}>
+      <Alarms now={now} history={history} />
+    </Section>
+  );
+  const metric = now.items.find((it) => it.name === requests);
+  const rest = (
+    <Grid size="large">
+      {now.items
+        .filter((it) => groupOf(it.name) === "requests")
+        .map((metric) =>
+          metric.type === "histogram" ? (
+            <HowLong key={metric.name} level={2} metric={metric} />
+          ) : hasLabels(metric) ? (
+            <ByLabel key={metric.name} level={2} metric={metric} />
+          ) : (
+            metric.name !== requests && (
+              <Line key={metric.name} metric={metric} now={now} history={history} />
+            )
+          ),
+        )
+        // How long they take goes first.
+        .reverse()}
+    </Grid>
+  );
+  if (metric === undefined || metric.type === "histogram")
+    return (
+      <>
+        {alarms}
+        {rest}
+      </>
+    );
+  return (
+    <Split asideFirst aside={alarms} after={rest}>
+      <Section title={t.groups.requests} description={t.kept}>
+        <Requests metric={metric} now={now} history={history} />
+        <Inline gap="tiny">
+          <Text size="small" muted inline>
+            {t.since}
+          </Text>
+          <Moment at={now.node.started_at} />
+        </Inline>
+      </Section>
+    </Split>
   );
 }

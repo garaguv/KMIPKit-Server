@@ -916,6 +916,27 @@ released yet.
     is hashed in the browser, and only its hash leaves it.
   - What KMIP answers, or why something was not done, comes into view when it arrives, and a link to a setting
     leaves it in the middle of the window.
+- **A new look for the web console**: one graphite with a single accent, its own letters, which the server gives, the
+  navigation in groups, and a mark for each key, cut by its identifier, that is the same wherever the key appears.
+  - KMIP goes by task, with a search among all its operations. Beside the form of a new object it says in words what will be
+    made, and once made what comes next. A key to use is chosen by its mark and its name, and what comes back is beside what
+    was given. What KMIP refuses and what nobody answers are told apart: with no answer it may have been done.
+  - A client says first whether it is connected, what it may do in words, and any special permission.
+  - **From anywhere to a screen or to an object**: Ctrl+K or the box of the bar, by its name or its identifier.
+  - **The configuration has the list of its groups at the side**, which says what is changed, what waits for a restart
+    and what is not at its default. Each setting is said in plain words, with its place in the file beside it. What is
+    not at its default can be seen alone, and what was changed, before the server is asked for anything.
+  - **The metrics have one chart that leads**, the requests, with what deserves an alarm beside it. How long things take
+    is a distribution: in how long half of them ended and in how long nearly all.
+  - Signing out with something that is not saved asks first, and going back finds a screen where it was left, once its rows
+    are there again.
+  - **An object is the same wherever it is named**: its mark, its name and its identifier under it, and in a list the same
+    columns. What the server would refuse because the object is of another client says so before it is pressed.
+  - **A form that lacks several things says all of them at its top**, each a way to its field, and beside each field until it
+    is mended.
+  - The two comparisons, that of the server and the one that is asked for, both say what they found and how many of each,
+    those that were not compared too. When the server stops answering, the overview says how it was the last time and not
+    how it is. What the server does in KMIP is with the backend, and who may only look can have the file checked.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.

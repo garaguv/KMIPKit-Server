@@ -34,6 +34,7 @@ export const en = {
     apply: "Adopt these keys",
     backend: "what the backend can do",
     choose: "Choose a client",
+    cannot: "The backend does not list its keys now, so these cannot be adopted.",
     chosen: (some: number) => `${keys(some)}, chosen one by one`,
     clients: "the clients",
     description:
@@ -71,6 +72,7 @@ export const en = {
       description: "So nobody knows which keys it has that no object has.",
       title: "The backend does not list its keys: there is nothing to adopt",
     },
+    noKey: "Add a key first: with none, it would be every key.",
     nothingChanged: "Nothing was changed.",
     owner: "Whose they will be",
     ownerHint: "Only that client sees them, and it can destroy them.",
@@ -105,6 +107,8 @@ export const en = {
     title: "The catalogue is that of a copy, so this means something else",
     what: "Unknown is a key that was made since the copy. Gone, one that was destroyed since. Different, one whose state changed since. If the backend keeps no states, nothing shows a key that was revoked since, and once the catalogue is accepted it can be used as before.",
   },
+  back: "It was gone, and the backend has its key again.",
+  began: "Began",
   by: "Asked for by",
   counted: (objects: number, listed: number | null) =>
     listed === null
@@ -112,58 +116,51 @@ export const en = {
       : `${count(objects, { one: "object", other: "objects" })} with a key, and ${keys(listed)} in the backend.`,
   description: "Where the catalogue and the backend do not agree.",
   different: {
-    here: "In the catalogue",
     names: { algorithm: "Algorithm", class: "Class", length: "Length" },
-    there: "In the backend",
-    what: "What",
+    says: (name: string, here: string | null, there: string | null) =>
+      `${name}: ${here ?? "not said"} in the catalogue, ${there ?? "not said"} in the backend.`,
   },
-  each: (kind: string) => `${kind}, one by one`,
+  each: (title: string) => `${title}: the list`,
   ended: "Ended",
   gone: {
-    isNot: "Not yet: the server asks the backend again before it notes it",
-    isNoted: "The object says so already",
-    noted: "Whether it is noted",
+    isNot:
+      "The backend does not have its key. The object does not say so yet: the server asks again before it notes it.",
+    isNoted: "The backend does not have its key, and the object says so already.",
   },
   kinds: {
     back: {
-      means: "The object says that its key is gone, and the backend has it.",
       short: "They were gone, and are there again",
       title: "Back",
-      todo: "There is nothing to do: the next comparison of the server takes the mark away.",
+      todo: "Nothing: the next comparison of the server takes the mark away.",
     },
     changing: { short: "An operation was changing them", title: "Not compared" },
     different: {
-      means:
-        "The key is there and is not what the catalogue says, or the backend does not say what it is.",
       short: "They are not what the catalogue says",
       title: "Different",
-      todo: "Find out who changed it in the backend. The server changes nothing, because it does not know which of the two is right. Meanwhile the stricter one holds: a key is used only if both allow it.",
+      todo: "Find out who changed it in the backend.",
     },
     gone: {
-      means: "The object has a key, and the backend says that it has none.",
       short: "The backend does not have them",
       title: "Gone",
-      todo: "Look for the key in the backend. If it is lost for good, destroy the object. Meanwhile the object keeps its state, and says that its key is not there: Key Value Present, false.",
+      todo: "Look for the key in the backend. If it is lost for good, destroy the object.",
     },
     unknown: {
-      means:
-        "The backend has a key that no object has: it is of somebody else, or was left there. A backend that other programs use always has some.",
       short: "The backend has them, and no object does",
       title: "Unknown",
-      todo: "If nobody uses it, destroy it with the tools of the backend. If a client of this server is to use it, adopt it.",
     },
   },
   label: "Label",
   last: {
+    byItself: "Compared by the server itself.",
     description:
-      "The server compares by itself when it starts and then from time to time. It counts what is not the same, and says which in its log.",
+      "It does it when it starts, and then from time to time. Here it only says how many there are: which ones, in its log.",
     every: "Time between one and the next",
-    failed: "The last one did not get to its end",
+    failed: "The last comparison of the server did not get to its end",
     none: {
       description: "It does it when it starts, so it may be at it now.",
       title: "The server has not compared them yet",
     },
-    title: "What the server compares by itself",
+    title: "The server compares by itself",
     what: "the last comparison of the server",
   },
   leftOut: {
@@ -171,9 +168,25 @@ export const en = {
       `${number(some)} more were found and are not here: the server keeps the first 1,000`,
     what: "The command `compare` of the server says every one.",
   },
+  meanwhile: {
+    different: {
+      what: "The server changes nothing, because it does not know which of the two is right, and the stricter one holds: a key is used only if both allow it.",
+      while: "While one is different",
+    },
+    gone: {
+      what: "The object keeps its state, and says that its key is not there: Key Value Present, false.",
+      while: "While one is gone",
+    },
+  },
   notStopped: "It was not stopped",
   nowThereIs: (task: string) => `${task} is under way. This can begin when it ends.`,
   object: "Object",
+  objects: {
+    copy: (id: string) => `Copy ${id}`,
+    title: "Objects that do not agree with the backend",
+    todo: "What to do",
+    wrong: "What is wrong",
+  },
   oneAtATime: "The server does one of the two at a time",
   parts: "Parts of the comparison",
   restored: {
@@ -191,9 +204,12 @@ export const en = {
       "The catalogue was restored from a copy, and the server performs nothing until it is accepted",
   },
   run: {
+    asked: "The one that was asked for here",
     begin: "Compare now",
+    by: (who: string) => `Asked for here by ${who}.`,
     description:
-      "It asks the backend about each key, one at a time, and changes nothing. It says each difference and what to do with it. With many keys it takes long.",
+      "To see which they are, ask for a comparison here: it asks the backend about each key, one at a time, and changes nothing. With many keys it takes long.",
+    does: "It asks the backend about each key, one at a time, and changes nothing.",
     failed: "It did not get to its end",
     goes: "Comparing",
     none: {
@@ -201,6 +217,9 @@ export const en = {
       title: "Nobody has asked for one here since the server started",
     },
     notBegun: "The comparison did not begin",
+    nothing: "It found no difference.",
+    nothingBut: (some: number) =>
+      `It found no difference in what it compared. ${count(some, { one: "object was", other: "objects were" })} not compared, because an operation was changing them.`,
     notWhole: "What it had found until then is below, and there may be more.",
     others:
       "The last comparison that somebody asked for in this console, with each difference. To look at it leaves a line in the audit trail.",
@@ -208,7 +227,7 @@ export const en = {
       `${count(some, { one: "difference", other: "differences" })} when it was last asked. "Refresh" asks again.`,
     stop: "Stop",
     stopped: "It was stopped before its end",
-    title: "Asked for here",
+    title: "Each difference",
     what: "the last comparison that was asked for here",
   },
   title: "Comparison",
@@ -219,17 +238,20 @@ export const en = {
       [name, algorithm, curve, count(length, { one: "bit", other: "bits" })]
         .filter((it) => it !== null)
         .join(", "),
-    labelIsOf: "Who has that label in the catalogue",
-    leaves: "Whether it may leave",
     mayLeave: "It may leave",
+    means:
+      "The backend has them and no object does: they are of somebody else, or were left there. A backend that other programs use always has some.",
     neverLeaves: "It never leaves",
     notKnown: "Not known",
     notListed: "The backend does not list its keys",
-    state: "State in the backend",
+    state: (name: string) => `${name} in the backend`,
+    one: "Key",
+    title: "Keys that no object has",
+    todo: "If nobody uses one, destroy it with the tools of the backend. If a client of this server is to use it, adopt it.",
     what: "What it is",
     whose: {
-      object_with_another_key: "An object with another key",
-      object_without_key: "An object with no key",
+      object_with_another_key: "An object with another key has its label",
+      object_without_key: "An object with no key has its label",
     },
   },
   verdict: {

@@ -1,7 +1,9 @@
 .frame {
+  /* What is in a cell looks at the room of the table: see Identifier. */
+  container-type: inline-size;
   background: var(--color-surface);
   border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-large);
   /* What is over what in here is of here: its titles do not go over the bar of the page. */
   isolation: isolate;
   /* Never higher than what is seen of the page, for the titles of the columns to stay while it scrolls. */
@@ -12,8 +14,14 @@
   scroll-padding-block-start: var(--size-control);
 }
 
+.whole {
+  max-block-size: none;
+}
+
 .table {
-  border-collapse: collapse;
+  /* Each cell has its own line, for that of the titles to stay with them. */
+  border-collapse: separate;
+  border-spacing: 0;
   font-variant-numeric: tabular-nums;
   inline-size: 100%;
 }
@@ -21,18 +29,19 @@
 .caption {
   color: var(--color-text-muted);
   font-size: var(--text-small);
-  padding: var(--space-small) var(--space-medium);
+  padding: var(--space-medium) var(--space-large) var(--space-tiny);
   text-align: start;
 }
 
 .head {
-  background: var(--color-sunken);
+  background: var(--color-surface);
   block-size: var(--size-control);
+  border-block-end: var(--line) solid var(--color-line);
   color: var(--color-text-muted);
   font-size: var(--text-small);
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
   inset-block-start: 0;
-  padding: 0 var(--space-medium);
+  padding: 0 var(--space-large);
   position: sticky;
   white-space: nowrap;
   z-index: var(--layer-bar);
@@ -42,11 +51,42 @@
   block-size: var(--size-row);
   border-block-start: var(--line) solid var(--color-line);
   font-weight: var(--weight-normal);
-  padding: var(--space-tiny) var(--space-medium);
+  padding: var(--space-tiny) var(--space-large);
+}
+
+/* No word is broken for a column to be narrow: the table scrolls. Only what a program calls a thing is, and it has some room. */
+.table .cell :not(code) {
+  overflow-wrap: break-word;
+}
+
+.cell:has(code) {
+  min-inline-size: var(--size-cell);
+}
+
+.row {
+  transition: background-color var(--time-fast) var(--ease);
 }
 
 .row:hover {
   background: var(--color-page);
+}
+
+.row:first-child > .cell {
+  border-block-start: 0;
+}
+
+.group {
+  background: var(--color-page);
+  block-size: var(--size-control);
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+  padding: 0 var(--space-large);
+  text-align: start;
+}
+
+tbody + tbody > tr > .group {
+  border-block-start: var(--line) solid var(--color-line);
 }
 
 .start {
@@ -67,7 +107,22 @@
   display: flex;
   inline-size: 100%;
   min-block-size: var(--size-row);
-  padding: var(--space-tiny) var(--space-medium);
+  padding: var(--space-tiny) var(--space-large);
+  text-decoration: none;
+}
+
+.row:hover > .goes > a {
+  text-decoration: underline;
+}
+
+/* What it has beside its name, as its KeyMark, is not far from it. */
+.goes > a {
+  gap: var(--space-medium);
+}
+
+/* The frame cuts what goes out of it, and the focus is seen whole. */
+.goes > a:focus-visible {
+  outline-offset: calc(-1 * var(--line-strong));
 }
 
 .actions {
@@ -81,5 +136,17 @@
 @media (width < 960px) {
   .wide {
     display: none;
+  }
+}
+
+/* In a phone each column has the width of what it says, up to that of a short line, and the table scrolls. */
+@media (width < 600px) {
+  .table {
+    inline-size: max-content;
+    min-inline-size: 100%;
+  }
+
+  .cell {
+    max-inline-size: var(--size-column);
   }
 }

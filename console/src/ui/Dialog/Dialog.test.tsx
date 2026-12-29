@@ -49,3 +49,23 @@ test("its button closes it too", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("if what opened it goes away after it is closed, one goes on from the title of the page", async () => {
+  const page = (open: boolean, isThere: boolean) => (
+    <>
+      <h1 tabIndex={-1}>The key</h1>
+      {isThere && <button type="button">Activate</button>}
+      <Dialog open={open} onClose={() => undefined} title="Activate it?">
+        <p>Inside</p>
+      </Dialog>
+    </>
+  );
+  const { rerender } = render(page(false, true));
+  await userEvent.tab();
+  rerender(page(true, true));
+  rerender(page(false, true));
+  expect(screen.getByRole("button", { name: "Activate" })).toHaveFocus();
+  // The answer comes later, and with it there is nothing to activate.
+  rerender(page(false, false));
+  expect(screen.getByRole("heading", { name: "The key" })).toHaveFocus();
+});

@@ -45,6 +45,8 @@ test("each line says who, what, by which door and how it ended, as the trail has
   expect(byItself.getByText("Done")).toBeInTheDocument();
   expect(screen.getByText("About to be tried", { ignore: "option" })).toBeInTheDocument();
   expect(screen.getByText(/^11 in all\. Looked at 11 lines, back to Dec 27, 2026/)).toBeVisible();
+  const [day] = screen.getAllByRole("heading", { level: 2 });
+  expect(day).toHaveTextContent(/^Sunday, December 27, 2026/);
   await expectAccessible(container);
 });
 
@@ -66,7 +68,8 @@ test("a line opens, with all that its hashes are of and the way to its object an
 
   const changed = await lineOf("Configuration");
   await userEvent.click(changed.getByText("Configuration"));
-  expect(await changed.findByText('in: user "tomas" of client "operators"')).toBeInTheDocument();
+  // In the line, and in all that it says.
+  expect(await changed.findAllByText('in: user "tomas" of client "operators"')).toHaveLength(2);
 
   const nobody = await lineOf("(unknown)");
   await userEvent.click(nobody.getByText("reports", { exact: false }));
@@ -87,6 +90,40 @@ test("what the address asks for is asked, said and written in the controls", asy
   ).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Client" })).toHaveValue("app one");
   expect(screen.getByRole("combobox", { name: "How it ended" })).toHaveValue("failed");
+  // All of them are in sight, since when too.
+  expect(screen.getByText("More filters")).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "User" })).toBeNull();
+});
+
+test("one filter is taken away, and the rest stay", async () => {
+  serve({
+    [`${audit}?client=app&result=failed`]: { json: lines },
+    [`${audit}?client=app`]: { json: lines },
+  });
+  render(<AuditScreen />, { at: "/audit?client=app&result=failed" });
+  await list();
+  await userEvent.click(screen.getByRole("button", { name: "Take away How it ended: Failed" }));
+  expect(where()).toBe("/audit?client=app");
+  await list();
+});
+
+test("what is pasted with spaces or dashes is asked for without them", async () => {
+  const request = "15d334978ef5bf4d9da745a91103d937";
+  const asked = serve({
+    [audit]: { json: lines },
+    [`${audit}?object=c4d81f07&request=${request}`]: { json: lines },
+  });
+  render(<AuditScreen />, { at: "/audit" });
+  await list();
+  await userEvent.click(screen.getByRole("textbox", { name: "Object" }));
+  await userEvent.paste(" c4d81f07 ");
+  await userEvent.click(screen.getByText("More filters"));
+  await userEvent.click(await screen.findByRole("textbox", { name: "Request" }));
+  await userEvent.paste("15d33497-8ef5-bf4d-9da7-45a91103d937 ");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(where()).toBe(`/audit?object=c4d81f07&request=${request}`);
+  await list();
+  expect(asked).toHaveLength(2);
 });
 
 test("nothing is asked while it is written, and searching again asks again", async () => {
@@ -102,6 +139,10 @@ test("nothing is asked while it is written, and searching again asks again", asy
   await userEvent.keyboard("{Enter}");
   expect(await screen.findByText("There is no line like that")).toBeInTheDocument();
   expect(where()).toBe("/audit?operation=journal%3A+Create");
+  // What it was filtered by is said though nothing is found.
+  expect(
+    screen.getByRole("button", { name: "Take away Operation: journal: Create" }),
+  ).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(asked).toHaveLength(3);
   await userEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
@@ -189,7 +230,12 @@ const chain = example("getAuditChain");
 test("the chain is asked for only in its part, and the lines are not", async () => {
   const { asked, container } = drawChain();
   expect(await screen.findByText("The whole chain fits")).toBeInTheDocument();
+  // In large letters and in no box: that is of what stops the server.
+  const verdict = screen.getByText("The whole chain fits").closest("[role=alert]");
+  expect(verdict).toHaveClass(/lead/);
+  expect(verdict).not.toHaveClass(/filled/);
   expect(screen.getByText("vera, of operators")).toBeInTheDocument();
+  expect(screen.getByText("Began").parentElement).toHaveTextContent(/2026/);
   expect(screen.getByText("48,213")).toBeInTheDocument();
   expect(screen.getByText("All of them")).toBeInTheDocument();
   expect(asked.map(({ path }) => path)).not.toContain("/api/v1/audit");
@@ -224,6 +270,17 @@ test("lines that cannot be sent are said, and that the server stops for it", asy
   drawChain({ chain: { json: { ...chain, failing, stops_the_server: true } } });
   expect(await screen.findByText(failing)).toBeInTheDocument();
   expect(screen.getByText("The server performs nothing, because of the audit trail")).toBeVisible();
+});
+
+test("a server that stops for the trail says so before any line has its place", async () => {
+  drawChain({
+    chain: { json: { ...chain, place: 0, waiting: 9, failing: null, stops_the_server: true } },
+  });
+  expect(
+    await screen.findByText("The server performs nothing, because of the audit trail"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("9 lines")).toBeInTheDocument();
+  expect(screen.queryByText(/^Write the last place/)).toBeNull();
 });
 
 test("a check that is refused says why", async () => {

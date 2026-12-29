@@ -19,9 +19,11 @@ export const es: typeof en = {
   can: {
     description: "Lo que el plugin dice de sí mismo, con los límites del servidor aplicados.",
     destroy: "Destrucción",
+    finding: "Qué sabe el backend de ellas",
     keeps: "Atributos que guarda",
     keepsMeans:
       "El backend los aplica por sí mismo: el servidor le comunica cada cambio antes de escribirlo.",
+    keys: "Las claves",
     labels: "Etiquetas",
     largest: "El mensaje más grande",
     listing: "Enumeración",
@@ -30,17 +32,29 @@ export const es: typeof en = {
     protectionMeans:
       "Cómo están protegidas las claves, tal como lo dice la Protection Storage Mask de KMIP.",
     storage: "Dónde están las claves",
+    talking: "Cómo habla el servidor con él",
     title: "Qué sabe hacer",
     understands: "Novedades que entiende",
     understandsMeans:
       "Lo que se ha añadido al contrato y no se puede ignorar sin riesgo. El servidor no envía lo que no esté aquí.",
   },
-  description: "Dónde están las claves, con qué plugin y qué sabe hacer.",
+  description: "El plugin con el que el servidor llega a las claves.",
   health: {
-    degraded: "Funciona, y dice que algo va mal",
-    down: "No responde: lo que necesita una clave falla, y el servidor responde lo que sabe el catálogo",
-    journal: "Ver el diario",
-    settling: "Ha vuelto, y no se usa hasta que se termine lo que quedó a medias",
+    degraded: "El backend funciona, y dice que algo va mal",
+    down: "El backend no responde",
+    ok: "El backend funciona",
+    settling: "El backend ha vuelto, y todavía no se usa",
+  },
+  journal: "Ver el diario",
+  kmip: {
+    description:
+      "Con este plugin y esta configuración. Lo que puede pedir de ello cada cliente está en sus permisos.",
+    each: "Cada operación, y en qué versiones de KMIP",
+    objects: "Tipos de objeto",
+    operation: "Operación",
+    operations: "Operaciones",
+    title: "Qué hace el servidor en KMIP",
+    versions: "Versiones de KMIP",
   },
   loaded: {
     caption: "Cada biblioteca, con el SHA-256 de su fichero",
@@ -49,9 +63,12 @@ export const es: typeof en = {
     sha256: "SHA-256",
     title: "Bibliotecas de otros",
   },
+  means: {
+    down: "Lo que necesita una clave falla, y el servidor responde lo que sabe el catálogo.",
+    settling: "Antes el servidor termina lo que quedó a medias.",
+  },
   plugin: {
     apart: (user) => `En un proceso propio, del usuario ${user}`,
-    backend: "Su backend",
     contract: "Versiones del contrato",
     inside: "Dentro del servidor",
     name: "Nombre",
@@ -86,5 +103,6 @@ export const es: typeof en = {
     none: "Ninguna, salvo las que responden todos los plugins.",
     title: "Sus llamadas",
   },
+  through: (name, version) => `El servidor lo usa con el plugin ${name} ${version}.`,
   title: "Backend",
 };

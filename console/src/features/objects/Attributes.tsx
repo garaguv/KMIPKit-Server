@@ -5,9 +5,11 @@ import { kmipAttributes, type KmipItem, type KmipValue, type KmipValues } from "
 import {
   Button,
   ConfirmDialog,
+  EmptyState,
+  Inline,
   KmipFields,
   Menu,
-  Section,
+  SearchInput,
   Stack,
   Table,
   Text,
@@ -15,7 +17,8 @@ import {
 } from "#ui";
 
 import { AttributeValue } from "./AttributeValue";
-import { NotTheirs, type OfferedProps } from "./ObjectActions";
+import { groupOf, groups, has } from "./groups";
+import type { OfferedProps } from "./ObjectActions";
 import { addable, isChangeable, type ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 
@@ -35,17 +38,23 @@ export interface AttributesProps {
   offers: Pick<OfferedProps, "kmip" | "description"> | undefined;
 }
 
-/** The attributes of the object, by their names in KMIP, and what the client who is here may do with each. */
+/** The attributes of the object, by what they are about and with their names in KMIP, and what the client who is here may do with each. */
 export function Attributes({ object, secrets, offers }: AttributesProps) {
   const t = useTexts();
   // Each question is another dialog, with what it begins with.
   const [asked, setAsked] = useState<Asked & { time: number }>();
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const rows = object.attributes
+    .map((item, at) => ({ item, key: String(at), group: groupOf(item.tag) }))
+    .filter(({ item }) => has(item, text, secrets));
   const ask = (question: Asked) => {
     setAsked({ ...question, time: (asked?.time ?? 0) + 1 });
     setOpen(true);
   };
   const may = (change: Change) => offers?.kmip.operations.includes(change) === true;
+  // The server refuses what is asked of an object of another client, as if it were not there.
+  const isTheirs = offers !== undefined && offers.kmip.client !== object.owner;
   const isAddable =
     offers !== undefined && may("AddAttribute") && addable(object, offers.description).length > 0;
 
@@ -59,68 +68,77 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
       ...(may("DeleteAttribute") && described.delete
         ? [{ label: t.attribute.remove.action, change: "DeleteAttribute" as const }]
         : []),
-    ].map(({ label, change }) => ({
-      label,
-      onPress: () => {
-        ask({ change, item });
-      },
-    }));
+    ].map(({ label, change }) =>
+      isTheirs
+        ? { label, why: t.refusals.notTheirs }
+        : {
+            label,
+            onPress: () => {
+              ask({ change, item });
+            },
+          },
+    );
   }
 
   return (
-    <Section
-      title={t.attributes}
-      description={t.attributesAre}
-      actions={
-        isAddable && (
+    <Stack>
+      <Inline justify="between" align="end">
+        <SearchInput label={t.attribute.find} value={text} onChange={setText} />
+        {isAddable && (
           <Button
             label={t.attribute.add.action}
             icon="plus"
+            disabled={isTheirs}
             onPress={() => {
               ask({ change: "AddAttribute" });
             }}
           />
-        )
-      }
-    >
-      <Table
-        caption={t.attributesAre}
-        captionHidden
-        rows={object.attributes.map((item, at) => ({ item, key: String(at) }))}
-        rowKey={({ key }) => key}
-        columns={[
-          { key: "tag", label: t.name, cell: ({ item }) => item.tag },
-          {
-            key: "value",
-            label: t.value,
-            cell: ({ item }) => <AttributeValue item={item} secrets={secrets} />,
-          },
-        ]}
-        rowActions={
-          offers &&
-          (({ item }) => {
-            const items = actionsOf(item);
-            return (
-              items.length > 0 && <Menu iconOnly label={t.actionsOf(item.tag)} items={items} />
-            );
-          })
-        }
-      />
+        )}
+      </Inline>
+      {rows.length === 0 ? (
+        <EmptyState {...t.attribute.none} />
+      ) : (
+        <Table
+          caption={t.attributesAre}
+          captionHidden
+          rows={groups.flatMap((it) => rows.filter(({ group }) => group === it))}
+          rowKey={({ key }) => key}
+          groupOf={({ group }) => t.groups[group]}
+          whole
+          columns={[
+            { key: "tag", label: t.name, cell: ({ item }) => item.tag },
+            {
+              key: "value",
+              label: t.value,
+              cell: ({ item }) => <AttributeValue item={item} secrets={secrets} />,
+            },
+          ]}
+          rowActions={
+            offers &&
+            (({ item }) => {
+              const items = actionsOf(item);
+              return (
+                items.length > 0 && <Menu iconOnly label={t.actionsOf(item.tag)} items={items} />
+              );
+            })
+          }
+        />
+      )}
       {asked !== undefined && offers !== undefined && (
         <AttributeDialog
           key={asked.time}
           {...{ object, secrets, asked, open }}
-          {...offers}
+          description={offers.description}
           onClose={() => {
             setOpen(false);
           }}
         />
       )}
-    </Section>
+    </Stack>
   );
 }
 
-interface AttributeDialogProps extends OfferedProps {
+interface AttributeDialogProps extends Omit<OfferedProps, "kmip"> {
   secrets: ReadonlySet<string>;
   asked: Asked;
   open: boolean;
@@ -136,7 +154,6 @@ function currentOf(description: OfferedProps["description"], item: KmipItem): Km
 
 function AttributeDialog({
   object,
-  kmip,
   description,
   secrets,
   asked: { change, item },
@@ -181,7 +198,6 @@ function AttributeDialog({
       }}
     >
       <Stack gap="medium">
-        <NotTheirs object={object} client={kmip.client} />
         {change === "DeleteAttribute" && item !== undefined && (
           <>
             <AttributeValue item={item} secrets={secrets} />

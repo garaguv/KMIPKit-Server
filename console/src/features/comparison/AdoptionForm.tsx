@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { type Schemas, useClients, useUnderWay } from "#api";
 import { useNamed } from "#i18n";
 import { Alert, DataView, Form, ItemList, RadioGroup, Select, Text, TextInput } from "#ui";
@@ -50,20 +52,24 @@ export function AdoptionForm({
   };
   // With none, the server would take it as every key.
   const nothingChosen = which === "some" && keys.length === 0;
+  const [tried, setTried] = useState(false);
   return (
     <DataView answer={clients} what={t.adopt.clients} empty="never">
       {({ items }) => (
         <Form
           submitLabel={t.adopt.try}
-          submitDisabled={busy || comparing || nothingChosen}
-          onSubmit={() =>
-            onTry({
+          busy={busy}
+          submitDisabled={comparing}
+          onSubmit={async () => {
+            setTried(nothingChosen);
+            if (nothingChosen) return;
+            await onTry({
               owner,
               state: keepsState ? null : (state ?? null),
               keys: which === "some" ? keys : [],
               apply: false,
-            })
-          }
+            });
+          }}
         >
           {comparing && (
             <Alert tone="info" title={t.oneAtATime}>
@@ -128,9 +134,11 @@ export function AdoptionForm({
             ]}
             value={which}
             onChange={(chosen) => {
-              write({ which: chosen });
+              // One to be written: the browser says it if it is left empty.
+              write({ which: chosen, keys: chosen === "some" && keys.length === 0 ? [""] : keys });
             }}
           />
+          {tried && nothingChosen && <Alert tone="danger" title={t.adopt.noKey} announce />}
         </Form>
       )}
     </DataView>

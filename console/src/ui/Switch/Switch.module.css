@@ -7,7 +7,9 @@
   display: grid;
   inline-size: calc(2 * var(--size-mark));
   padding: var(--line-strong);
-  transition: background-color var(--time-fast);
+  transition:
+    background-color var(--time-fast) var(--ease),
+    border-color var(--time-fast) var(--ease);
 }
 
 /* The knob: at the left when it is off, at the right when it is on. */
@@ -18,16 +20,18 @@
   border-radius: var(--radius-round);
   content: "";
   justify-self: start;
+  transition: transform var(--time-fast) var(--ease);
 }
 
 .switch:checked {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-ink);
+  border-color: var(--color-ink);
 }
 
 .switch:checked::before {
-  background: var(--color-on-accent);
-  justify-self: end;
+  background: var(--color-on-ink);
+  /* As far as its box is longer than high. */
+  transform: translateX(var(--size-mark));
 }
 
 .switch:disabled {

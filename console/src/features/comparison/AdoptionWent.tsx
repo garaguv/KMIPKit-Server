@@ -10,6 +10,7 @@ import {
   KeyValueList,
   Link,
   Moment,
+  Split,
   Stack,
   StatusBadge,
   Table,
@@ -21,61 +22,73 @@ import { useTexts } from "./texts";
 type Last = Schemas["Adoption"];
 type Request = Schemas["AdoptionRequest"];
 
-/** How the last adoption went, or what it would have done, and the way to do it. */
-export function AdoptionWent({
-  last,
-  onApply,
-}: {
+interface AdoptionWentProps {
   last: Last;
   /** Asks whether to do what was only said. Without it, it is not offered. */
-  onApply: ((request: Request, count: number) => void) | undefined;
-}) {
+  onApply?: ((request: Request, count: number) => void) | undefined;
+  /** Why what was only said cannot be done now. */
+  cannot?: string | undefined;
+}
+
+/** How the last adoption went, or what it would have done, and the way to do it. */
+export function AdoptionWent({ last, onApply, cannot }: AdoptionWentProps) {
   const t = useTexts();
   const { number } = useFormats();
   const { asked, by, done } = last;
   return (
-    <Stack gap="medium">
-      <Answer last={last} onApply={onApply} />
-      <KeyValueList
-        items={[
-          ...(asked === null
-            ? []
-            : [
-                { label: t.adopt.owner, value: <Code>{asked.owner}</Code> },
-                {
-                  label: t.adopt.state,
-                  value:
-                    asked.state === null ? (
-                      t.adopt.stateOfBackend
-                    ) : (
-                      <StatusBadge kind="state" name={asked.state} />
-                    ),
-                },
-                {
-                  label: t.adopt.which,
-                  value: asked.keys.length === 0 ? t.adopt.all : t.adopt.chosen(asked.keys.length),
-                },
-              ]),
-          ...(done === null
-            ? []
-            : [
-                { label: t.adopt.listed, value: number(done.listed) },
-                { label: t.adopt.known, value: number(done.known) },
-                { label: t.adopt.leftOut, value: number(done.left_out) },
-              ]),
-          { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
-          {
-            label: t.ended,
-            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
-          },
-        ]}
-      />
-      <AdoptionLines last={last} />
-    </Stack>
+    <Split
+      aside={
+        <KeyValueList
+          aside
+          items={[
+            ...(asked === null
+              ? []
+              : [
+                  { label: t.adopt.owner, value: <Code>{asked.owner}</Code> },
+                  {
+                    label: t.adopt.state,
+                    value:
+                      asked.state === null ? (
+                        t.adopt.stateOfBackend
+                      ) : (
+                        <StatusBadge kind="state" name={asked.state} />
+                      ),
+                  },
+                  {
+                    label: t.adopt.which,
+                    value:
+                      asked.keys.length === 0 ? t.adopt.all : t.adopt.chosen(asked.keys.length),
+                  },
+                ]),
+            ...(done === null
+              ? []
+              : [
+                  { label: t.adopt.listed, value: number(done.listed) },
+                  { label: t.adopt.known, value: number(done.known) },
+                  { label: t.adopt.leftOut, value: number(done.left_out) },
+                ]),
+            { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
+            {
+              label: t.began,
+              value: last.started_at === null ? null : <Moment at={last.started_at} />,
+            },
+            {
+              label: t.ended,
+              value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
+            },
+          ]}
+        />
+      }
+    >
+      <Stack gap="huge">
+        <Answer last={last} onApply={onApply} cannot={cannot} />
+        <AdoptionLines last={last} />
+      </Stack>
+    </Split>
   );
 }
 
-function Answer({ last, onApply }: Parameters<typeof AdoptionWent>[0]) {
+function Answer({ last, onApply, cannot }: AdoptionWentProps) {
   const t = useTexts();
   const { state, asked, done, why } = last;
   if (state === "done" && done !== null) {
@@ -109,7 +122,7 @@ function Answer({ last, onApply }: Parameters<typeof AdoptionWent>[0]) {
           done.adopted > 0 && (
             <Button
               label={t.adopt.apply}
-              tone="danger"
+              tone="accent"
               onPress={() => {
                 onApply(asked, done.adopted);
               }}
@@ -118,6 +131,7 @@ function Answer({ last, onApply }: Parameters<typeof AdoptionWent>[0]) {
         }
       >
         <Text>{t.adopt.nothingChanged}</Text>
+        {cannot !== undefined && done.adopted > 0 && <Text>{cannot}</Text>}
       </Alert>
     );
   }

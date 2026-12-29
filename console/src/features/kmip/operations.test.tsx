@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import type { Schemas } from "#api";
 import { kmipChild, type KmipItem } from "#lib/kmip";
 import { language } from "#i18n";
 import {
@@ -10,6 +11,7 @@ import {
   fireEvent,
   refusedKmip,
   render,
+  type Said,
   screen,
   serve,
   userEvent,
@@ -117,6 +119,24 @@ test("the operations of a version are those that the client may ask for, and the
   await expectAccessible(container);
 });
 
+test("an operation is found by its name, however it is written, and by what it does", async () => {
+  serve(looks);
+  render(<OperationsScreen />, { at: "/kmip/operations", as });
+  const search = await screen.findByRole("searchbox", { name: "Look for an operation" });
+  expect(await screen.findByText(`${all.length} operations`)).toBeInTheDocument();
+  await userEvent.type(search, "re-key key");
+  expect(screen.getAllByRole("link", { name: /ReKey/ }).map((it) => it.textContent)).toEqual([
+    "ReKeyKeyPair",
+  ]);
+  await userEvent.clear(search);
+  await userEvent.type(search, "random bytes");
+  expect(screen.getByRole("link", { name: "RNGRetrieve" })).toBeInTheDocument();
+  // Its name is not said twice.
+  expect(screen.getByText("asks the server for random bytes.")).toBeInTheDocument();
+  await userEvent.type(search, "x");
+  expect(screen.getByText("No operation is like that")).toBeInTheDocument();
+});
+
 test("a version that the server does not describe has no forms, and it says so", async () => {
   // The answer of another version is not one: nothing is guessed.
   serve({
@@ -166,14 +186,82 @@ describe("one operation", () => {
     expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
   });
 
+  test("has first what it needs, and says how much of the rest is filled", async () => {
+    open("Revoke");
+    expect(await screen.findByRole("textbox", { name: "UniqueIdentifier" })).toBeRequired();
+    expect(screen.queryByText("RevocationReason")).toBeNull();
+    const rest = screen.getByText("What may be left out");
+    expect(screen.getByText("0 of 2 filled")).toBeInTheDocument();
+    await userEvent.click(rest);
+    fireEvent.change(await screen.findByLabelText("CompromiseOccurrenceDate"), {
+      target: { value: "2026-12-01T00:00:00" },
+    });
+    expect(screen.getByText("1 of 2 filled")).toBeInTheDocument();
+  });
+
+  test("with no answer may have been done, unless it changes nothing", async () => {
+    const silent = {
+      "POST /api/v1/kmip": () => {
+        throw new TypeError("the connection was lost");
+      },
+    };
+    const { unmount } = open("Ping", silent);
+    await userEvent.click(await screen.findByRole("button", { name: "Send Ping" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("It can be asked for again");
+    unmount();
+    open("Log", silent);
+    await userEvent.type(await screen.findByRole("textbox", { name: "LogMessage" }), "here");
+    await userEvent.click(screen.getByRole("button", { name: "Send Log" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("It may have been done.");
+  });
+
+  test("that the server says it did not do is not said to be unknown, whichever of its codes says so", async () => {
+    // One more in the contract fails the typecheck until it is here.
+    const codes: Record<Schemas["Problem"]["code"], number> = {
+      adoption_refused: 422,
+      bad_cursor: 400,
+      bad_request: 400,
+      busy: 409,
+      catalogue_unavailable: 503,
+      changes_off: 403,
+      configuration_changed: 409,
+      configuration_invalid: 422,
+      file_not_editable: 409,
+      file_not_writable: 409,
+      internal: 500,
+      kmip_off: 403,
+      method_not_allowed: 405,
+      not_allowed: 403,
+      not_compared: 409,
+      not_found: 404,
+      not_from_the_console: 403,
+      not_json: 415,
+      not_restored: 409,
+      not_signed_in: 401,
+      too_large: 413,
+      too_many_attempts: 429,
+      wrong_user_or_password: 401,
+    };
+    let said: Said = { status: 500, code: "internal" };
+    const { asked } = open("Ping", { "POST /api/v1/kmip": () => said });
+    const send = await screen.findByRole("button", { name: "Send Ping" });
+    for (const [code, status] of Object.entries(codes)) {
+      said = { status, code };
+      await userEvent.click(send);
+      expect(await screen.findByText("Ping was not done")).toBeInTheDocument();
+      expect(screen.queryByText(/it is not known/)).toBeNull();
+    }
+    expect(asked.filter(({ method }) => method === "POST")).toHaveLength(Object.keys(codes).length);
+  });
+
   test("that is refused says its status, its reason and its message, and what was written stays", async () => {
     const { container } = open("Get", { "POST /api/v1/kmip": { json: refusedKmip() } });
     const box = await screen.findByRole("textbox", { name: "UniqueIdentifier" });
     await userEvent.type(box, "a1");
     await userEvent.click(screen.getByRole("button", { name: "Send Get" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Get was not done");
-    expect(screen.getByRole("group", { name: "Get was not done" })).toHaveFocus();
+    expect(alert).toHaveTextContent("KMIP refused it: Get was not done");
+    expect(screen.getByRole("group", { name: "KMIP refused it: Get was not done" })).toHaveFocus();
     for (const text of ["OperationFailed", "PermissionDenied"])
       expect(within(alert).getByText(text)).toBeInTheDocument();
     expect(alert).toHaveTextContent("the console gives no secret that is not wrapped");
@@ -193,7 +281,7 @@ describe("one operation", () => {
     await userEvent.type(within(dialog).getByRole("textbox"), "a1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Enviar Destroy" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Destroy no se ha hecho");
+    expect(alert).toHaveTextContent("KMIP lo ha rechazado: Destroy no se ha hecho");
     expect(alert).toHaveTextContent("PermissionDenied");
   });
 

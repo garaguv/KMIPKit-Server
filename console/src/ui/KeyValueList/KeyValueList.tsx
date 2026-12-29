@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { classes } from "../classes";
 import { Nothing } from "../Nothing";
 import styles from "./KeyValueList.module.css";
 
@@ -16,12 +17,14 @@ export interface KeyValue {
 
 export interface KeyValueListProps {
   items: readonly KeyValue[];
+  /** Each value goes under its label: for the narrow column of a Split. */
+  aside?: boolean | undefined;
 }
 
 /** One thing, and its values with their names. Several things of the same kind are a Table. */
-export function KeyValueList({ items }: KeyValueListProps) {
+export function KeyValueList({ items, aside = false }: KeyValueListProps) {
   return (
-    <dl className={styles.list}>
+    <dl className={classes(styles.list, aside && styles.aside)}>
       {items.map(({ label, key = label, path, value }) => (
         <div
           key={key}

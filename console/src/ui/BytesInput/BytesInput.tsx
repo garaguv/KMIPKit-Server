@@ -1,4 +1,4 @@
-import { fromBase64, fromHex, toHex } from "#lib/bytes";
+import { fromBase64, fromHex, isReadable, toHex, toText } from "#lib/bytes";
 import { useFormats } from "#i18n";
 
 import { useDraft } from "../draft";
@@ -44,9 +44,12 @@ export function BytesInput({
 }: BytesInputProps) {
   const t = useTexts();
   const { size } = useFormats();
-  const [draft, setDraft] = useDraft(value, (it): { form: BytesForm; text: string } =>
-    it === undefined ? { form, text: "" } : { form: "hexadecimal", text: it },
-  );
+  const [draft, setDraft] = useDraft(value, (it): { form: BytesForm; text: string } => {
+    if (it === undefined) return { form, text: "" };
+    // What is expected to be a text and is one is read as it.
+    const text = form === "text" ? toText(fromHex(it) ?? new Uint8Array()) : undefined;
+    return isReadable(text) ? { form, text } : { form: "hexadecimal", text: it };
+  });
   const bytes = read[draft.form](draft.text);
   const error = bytes === undefined ? t.bytesInput.wrong[draft.form] : undefined;
 

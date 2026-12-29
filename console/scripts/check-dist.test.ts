@@ -19,6 +19,25 @@ test("what the build makes passes", () => {
   expect(withFile("licenses.md", "https://example.com")).toEqual([]);
 });
 
+test("a letter goes with its licence, and a style sheet brings nothing else", () => {
+  const letters = (licences: string) =>
+    problemsOf(
+      new Map([
+        ["index.html", page],
+        ["assets/sofia-sans-latin-wght-normal-abcdef12.woff2", "wOF2"],
+        ["licenses.md", licences],
+      ]),
+    );
+  expect(letters("## @fontsource-variable/sofia-sans - 6.0.0 (OFL-1.1)")).toEqual([]);
+  expect(letters("## @fontsource-variable/another - 6.0.0 (OFL-1.1)")).toHaveLength(1);
+  expect(letters("")).toHaveLength(1);
+  const sheet = (address: string) =>
+    withFile("assets/index-abcdef12.css", `@font-face{src:url(${address})format("woff2")}`);
+  expect(sheet("/assets/sofia-sans-latin-wght-normal-abcdef12.woff2")).toEqual([]);
+  expect(sheet("/other/sofia-sans-latin-wght-normal-abcdef12.woff2")).toHaveLength(1);
+  expect(sheet("/assets/drawing-abcdef12.svg")).toHaveLength(1);
+});
+
 test("an address in a text of react-router passes, and the same one that is asked for does not", () => {
   const address = "https://github.com/ungap/url-search-params.";
   expect(script(`warning(ok,"we recommend you load a polyfill such as ${address}")`)).toEqual([]);

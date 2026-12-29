@@ -62,6 +62,9 @@ export const en = {
     applied: (by: string[]) => `Filtered by ${by.join(", ")}.`,
     clear: "Clear the filters",
     label: "Filters",
+    more: (inUse: number) =>
+      inUse === 0 ? "More filters" : `More filters: ${number(inUse)} in use`,
+    remove: (filter: string) => `Take away ${filter}`,
     submit: "Search",
   },
   fingerprintInput: { open: "Take it from a file" },
@@ -72,6 +75,7 @@ export const en = {
       lost: "What was changed here has not been saved, and is lost.",
       title: "Leave without saving?",
     },
+    missing: "It is needed, and there is nothing.",
     warnings: (things: number) => count(things, { one: "warning", other: "warnings" }),
   },
   identifier: { copy: (text: string) => `Copy ${text}` },
@@ -88,6 +92,12 @@ export const en = {
     empty: "empty",
     inside: (parts: number) => `${number(parts)} inside`,
     secret: "a secret, not shown",
+  },
+  jump: {
+    first: (label: string) => `Enter goes to: ${label}`,
+    keys: "Ctrl K",
+    label: "Go to",
+    none: "Nothing has that.",
   },
   kmipFields: {
     add: (tag: string) => `Add: ${tag}`,
@@ -145,6 +155,16 @@ export const en = {
       second: "seconds",
     },
   },
+  objectTable: {
+    keyGone: "Without its key",
+    made: "Made",
+    name: "Name",
+    owner: "Owner",
+    state: "State",
+    type: "Type",
+    unknown: "Not known yet",
+  },
+  panes: { choose: "Choose one" },
   pemInput: {
     another: "Choose another",
     failed: "The browser could not read the file.",

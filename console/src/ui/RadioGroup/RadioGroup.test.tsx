@@ -48,6 +48,19 @@ test("the arrows choose, and only what the chosen one needs is there", async () 
   );
 });
 
+test("a mark is drawn before a label, and is no part of its name", () => {
+  render(
+    <RadioGroup
+      label="The key"
+      options={[{ value: "a", label: "payroll", mark: <svg aria-hidden data-testid="mark" /> }]}
+      value="a"
+      onChange={() => undefined}
+    />,
+  );
+  expect(screen.getByRole("radio", { name: "payroll" })).toBeChecked();
+  expect(screen.getByTestId("mark").closest("label")).toHaveTextContent("payroll");
+});
+
 test("what the server says of what the chosen one needs is said there, and not twice", () => {
   const nothing = () => undefined;
   const errors = [{ path: "certificate.number", why: "is not a number" as Sentence }];

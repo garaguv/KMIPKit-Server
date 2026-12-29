@@ -8,6 +8,8 @@ import { FieldGroup } from "../Field/FieldGroup";
 export interface RadioOption<Value extends string> {
   value: Value;
   label: string;
+  /** What is drawn before its label: the KeyMark, when what is chosen is an object. */
+  mark?: ReactNode;
   /** What it means to choose it. */
   hint?: string | undefined;
   /** What it needs, which is there only when it is the one chosen. */
@@ -35,9 +37,9 @@ export function RadioGroup<Value extends string>({
   const inside = options.find((it) => it.value === value)?.children !== undefined;
   return (
     <FieldGroup {...group} required={required} choice onlyHere={inside}>
-      {options.map(({ value: own, label, hint, children }) => (
+      {options.map(({ value: own, label, mark, hint, children }) => (
         <div key={own} className={field.whole}>
-          <Field label={label} hint={hint} beside>
+          <Field label={label} mark={mark} hint={hint} beside>
             {(control) => (
               <input
                 {...control}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { classes } from "../classes";
 import { place } from "../popover";
 import styles from "./Tooltip.module.css";
 
@@ -8,10 +9,12 @@ export interface TooltipProps {
   hint: string;
   /** The word that it explains. */
   children: string;
+  /** It looks as the text around it until it is pointed at or has the focus: where every row has one. */
+  quiet?: boolean | undefined;
 }
 
 /** A word with an explanation that the mouse, the focus or a finger on it shows. Escape hides it. */
-export function Tooltip({ hint, children }: TooltipProps) {
+export function Tooltip({ hint, children, quiet = false }: TooltipProps) {
   const id = useId();
   const word = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
@@ -47,7 +50,7 @@ export function Tooltip({ hint, children }: TooltipProps) {
         ref={word}
         type="button"
         aria-describedby={id}
-        className={styles.word}
+        className={classes(styles.word, quiet && styles.quiet)}
         onFocus={show}
         onBlur={hide}
         onClick={show}

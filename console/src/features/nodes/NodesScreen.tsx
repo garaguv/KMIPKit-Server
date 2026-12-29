@@ -5,28 +5,36 @@ import {
   Code,
   DataView,
   Inline,
+  Link,
   Moment,
   PageHeader,
   RefreshButton,
   Stack,
-  StatusBadge,
   Table,
   Text,
 } from "#ui";
 
 import { useTexts } from "./texts";
 
-type Status = Schemas["Status"];
+const tones = {
+  serving: "success",
+  degraded: "warning",
+  not_serving: "danger",
+  unknown: "info",
+} as const;
 
-const how = ({ can_serve, degraded }: Status) => {
+const how = ({ can_serve, degraded }: Schemas["Status"]) => {
   if (!can_serve) return "not_serving";
   return degraded.length > 0 ? "degraded" : "serving";
 };
 
+/** How this node is, which is the only one that this page knows of, and which others there are. */
 export function NodesScreen() {
   const t = useTexts();
   const nodes = useNodes();
   const { data: status, error } = useStatus();
+  // What it said before is not how it is now.
+  const now = error !== null || status === undefined ? "unknown" : how(status);
   return (
     <>
       <PageHeader
@@ -45,49 +53,51 @@ export function NodesScreen() {
         }}
       >
         {({ this: here, items }) => (
-          <Stack>
+          <Stack gap="vast">
+            <Alert
+              lead
+              tone={tones[now]}
+              title={t.how[now]}
+              actions={(now === "degraded" || now === "not_serving") && <Link to="/">{t.why}</Link>}
+            >
+              <Text>{items.length > 1 ? t.others(items.length - 1) : t.alone}</Text>
+            </Alert>
             {items.length > 1 && (
               <Alert tone="info" title={t.several.title}>
                 <Text>{t.several.description}</Text>
               </Alert>
             )}
-            <Table
-              caption={t.title}
-              captionHidden
-              columns={[
-                {
-                  key: "node",
-                  label: t.node,
-                  cell: ({ id }) => (
-                    <Inline>
-                      <Code>{id}</Code>
-                      {id === here && <Badge label={t.here} tone="accent" />}
-                    </Inline>
-                  ),
-                },
-                {
-                  key: "address",
-                  label: t.address,
-                  cell: ({ address }) => (address === null ? t.socket : <Code>{address}</Code>),
-                },
-                { key: "since", label: t.since, cell: ({ since }) => <Moment at={since} /> },
-                {
-                  key: "how",
-                  label: t.how,
-                  cell: ({ id }) => {
-                    if (id !== here) return <Text muted>{t.itsConsole}</Text>;
-                    // What it said before is not how it is now.
-                    if (error !== null || status === undefined) return <Text>{t.unknown}</Text>;
-                    return <StatusBadge kind="node" name={how(status)} />;
+            <Stack gap="small">
+              <Table
+                caption={t.title}
+                captionHidden
+                columns={[
+                  {
+                    key: "node",
+                    label: t.node,
+                    cell: ({ id }) => (
+                      <Inline>
+                        <Code>{id}</Code>
+                        {id === here && <Badge label={t.here} tone="accent" />}
+                      </Inline>
+                    ),
                   },
-                },
-              ]}
-              rows={items}
-              rowKey={({ id }) => id}
-            />
-            <Text size="small" muted>
-              {t.counted}
-            </Text>
+                  {
+                    key: "address",
+                    label: t.address,
+                    cell: ({ address }) => (address === null ? t.socket : <Code>{address}</Code>),
+                  },
+                  { key: "since", label: t.since, cell: ({ since }) => <Moment at={since} /> },
+                ]}
+                rows={items.toSorted(
+                  (one, other) => Number(other.id === here) - Number(one.id === here),
+                )}
+                rowKey={({ id }) => id}
+              />
+              <Text size="small" muted>
+                {t.counted}
+              </Text>
+            </Stack>
           </Stack>
         )}
       </DataView>

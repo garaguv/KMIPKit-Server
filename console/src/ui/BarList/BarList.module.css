@@ -1,6 +1,6 @@
 .list {
   display: grid;
-  gap: var(--space-tiny) var(--space-medium);
+  gap: var(--space-small) var(--space-large);
   grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
 }
 
@@ -17,7 +17,7 @@
 }
 
 .bar {
-  block-size: var(--space-medium);
+  block-size: var(--space-small);
   inline-size: 100%;
 }
 
@@ -28,4 +28,71 @@
 .number {
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+
+/* It looks at its own room, as Split does. */
+.around {
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.short,
+.stands {
+  display: none;
+}
+
+@container (width >= 600px) {
+  .upright {
+    display: flex;
+    gap: var(--space-small);
+  }
+
+  .upright > .item {
+    align-content: end;
+    flex: 1 1 0;
+    font-size: var(--text-small);
+    gap: var(--space-tiny);
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    min-inline-size: 0;
+    position: relative;
+  }
+
+  /* A screen reader says it whole. */
+  .upright .label {
+    block-size: var(--line);
+    clip-path: inset(50%);
+    inline-size: var(--line);
+    overflow: hidden;
+    position: absolute;
+  }
+
+  .upright .short {
+    border-block-start: var(--line) solid var(--color-line);
+    color: var(--color-text-muted);
+    display: block;
+    font-size: var(--text-tiny);
+    font-variant-numeric: tabular-nums;
+    inline-size: 100%;
+    order: 1;
+    overflow-wrap: anywhere;
+    padding-block-start: var(--space-tiny);
+    text-align: center;
+  }
+
+  .upright .bar {
+    block-size: calc(4 * var(--size-row));
+  }
+
+  .upright .number {
+    grid-row: 1;
+  }
+
+  .upright .stands {
+    display: block;
+  }
+
+  .upright .lies {
+    display: none;
+  }
 }

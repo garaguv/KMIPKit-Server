@@ -25,6 +25,13 @@ if (typeof document !== "undefined") {
   });
 }
 
+// Nothing has a size in jsdom, and so nothing changes it.
+globalThis.ResizeObserver = class {
+  observe = () => undefined;
+  unobserve = () => undefined;
+  disconnect = () => undefined;
+};
+
 // jsdom draws nothing, so it has no way of bringing something into view. A test looks at what asked for it.
 if (typeof Element !== "undefined") Element.prototype.scrollIntoView = () => undefined;
 

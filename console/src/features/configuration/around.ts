@@ -63,17 +63,30 @@ export function useSay() {
     return { text: own, fromServer: own === said };
   }
 
-  const title = (setting: Setting) =>
-    setting.title && plain(named("setting", setting.id, setting.title, "title"));
+  const summary = (setting: Setting) =>
+    plain(named("setting", setting.id, setting.summary, "summary"));
+
+  /**
+   * What it is in plain words, and the rest that is said of it: its title and its summary or, as few have a title, the
+   * first sentence of the summary and the others.
+   */
+  function words(setting: Setting): { name: string; rest: string | undefined } {
+    const whole = summary(setting);
+    const title = setting.title && plain(named("setting", setting.id, setting.title, "title"));
+    if (title !== undefined && title !== "")
+      return { name: title, rest: whole === `${title}.` ? undefined : whole };
+    const [, first = whole, rest = ""] = /^(.+?)\.(?:\s+(.*))?$/s.exec(whole) ?? [];
+    return { name: first, rest: rest === "" ? undefined : rest };
+  }
 
   return {
     value,
     text,
     bytes: (size: number) => exact(size, "size"),
-    /** Its name in the file or, if it is not written itself, as a `one_of`, its title. */
-    name: (setting: Setting): string => setting.key ?? title(setting) ?? setting.path,
-    title,
-    summary: (setting: Setting) => plain(named("setting", setting.id, setting.summary, "summary")),
+    words,
+    summary,
+    /** Its name in the file, for a button that is of it; or, if it is not written itself, as a `one_of`, in words. */
+    key: (setting: Setting): string => setting.key ?? words(setting).name,
     /** What one of its values means, if the server says it. */
     meaning: (setting: Setting, known: { value: string; summary?: string }) =>
       known.summary === undefined

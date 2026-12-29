@@ -1,30 +1,37 @@
 .button {
   align-items: center;
-  border: var(--line) solid var(--color-line-control);
+  border: var(--line) solid transparent;
   border-radius: var(--radius-medium);
   cursor: pointer;
   display: inline-flex;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
   gap: var(--space-small);
   inline-size: fit-content;
   justify-content: center;
-  transition: background-color var(--time-fast);
+  transition:
+    background-color var(--time-fast) var(--ease),
+    border-color var(--time-fast) var(--ease),
+    color var(--time-fast) var(--ease),
+    opacity var(--time-fast) var(--ease),
+    transform var(--time-fast) var(--ease);
   white-space: nowrap;
 }
 
 .medium {
   min-block-size: var(--size-control);
-  padding: 0 var(--space-medium);
+  padding: 0 var(--space-large);
 }
 
 .small {
   font-size: var(--text-small);
+  gap: var(--space-tiny);
   min-block-size: var(--size-control-small);
   padding: 0 var(--space-small);
 }
 
 .neutral {
   background: var(--color-surface);
+  border-color: var(--color-line-control);
   color: var(--color-text);
 }
 
@@ -33,18 +40,26 @@
 }
 
 .accent {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
 }
 
 .accent:hover {
-  background: var(--color-accent-strong);
+  background: var(--color-ink-strong);
+}
+
+.quiet {
+  background: transparent;
+  color: var(--color-text-soft);
+}
+
+.quiet:hover {
+  background: var(--color-sunken);
+  color: var(--color-text);
 }
 
 .danger {
   background: var(--color-danger);
-  border-color: var(--color-danger);
   color: var(--color-on-danger);
 }
 
@@ -52,13 +67,33 @@
   background: var(--color-danger-strong);
 }
 
+.button:active {
+  transform: scale(var(--press));
+}
+
+.button[aria-expanded] > svg {
+  transition: rotate var(--time-fast) var(--ease);
+}
+
+.button[aria-expanded="true"] > svg {
+  rotate: 180deg;
+}
+
+/* It waits: it is the same button, and does not answer to the mouse. */
 .button[aria-disabled="true"] {
   cursor: progress;
+  opacity: 0.75;
+  transform: none;
 }
 
 .button:disabled {
   background: var(--color-sunken);
-  border-color: var(--color-line);
+  border-color: transparent;
   color: var(--color-text-muted);
   cursor: not-allowed;
+  transform: none;
+}
+
+.quiet:disabled {
+  background: transparent;
 }

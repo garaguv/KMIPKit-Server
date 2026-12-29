@@ -16,14 +16,23 @@ interface ShownProps {
   value: Value | undefined;
   /** The page that explains what it is inside of. */
   page?: string | undefined;
+  /** What is around it has said what it is. */
+  placed?: boolean;
 }
 
 /** A setting for who may only look: what it is worth, and the same that is known of it with a control. */
-export function SettingShown({ setting: described, from, value, page }: ShownProps) {
+export function SettingShown({
+  setting: described,
+  from,
+  value,
+  page,
+  placed = false,
+}: ShownProps) {
   const say = useSay();
   const { whole } = useAround();
   const setting = settledOf(described, whole, from);
   const path = setting.key === null ? from : join(from, setting.key);
+  const { rest } = say.words(setting);
   const worth = <Worth setting={setting} path={path} value={value} />;
   // What has others inside is long: what it is goes before.
   const isLong =
@@ -31,7 +40,7 @@ export function SettingShown({ setting: described, from, value, page }: ShownPro
   return (
     <Stack gap="small">
       {!isLong && worth}
-      <Text muted={!isLong}>{say.summary(setting)}</Text>
+      {!placed && rest !== undefined && <Text muted={!isLong}>{rest}</Text>}
       <Facts setting={setting} path={path} value={value} page={page} />
       {isLong && worth}
     </Stack>
@@ -56,7 +65,7 @@ export function BlockShown({
   const known = keyedOf(settings, whole, from);
   const items = settings.map((described) => {
     const setting = settledOf(described, whole, from);
-    const label = say.name(setting);
+    const label = say.words(setting).name;
     if (setting.kind !== "one_of")
       return {
         key: described.id,

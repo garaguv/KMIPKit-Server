@@ -7,6 +7,7 @@ import {
   Button,
   ConfirmDialog,
   Identifier,
+  ObjectName,
   Prose,
   Section,
   Stack,
@@ -29,6 +30,7 @@ export function Restored() {
     <>
       {restored !== null && (
         <Alert
+          filled
           tone="danger"
           title={t.restored.title}
           actions={
@@ -82,15 +84,14 @@ function Accepted({ halfDone }: { halfDone: HalfDone[] }) {
       label: t.object,
       // One that was being made is not in the catalogue.
       cell: ({ kind, object }) => (
-        <Identifier
+        <ObjectName
+          id={object}
           to={
             kind === "Create" || kind === "Import"
               ? undefined
               : `/objects/${encodeURIComponent(object)}`
           }
-        >
-          {object}
-        </Identifier>
+        />
       ),
     },
     {

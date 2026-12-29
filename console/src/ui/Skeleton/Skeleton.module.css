@@ -18,6 +18,11 @@
   inline-size: 60%;
 }
 
+.table .part,
+.cards .part {
+  border-radius: var(--radius-large);
+}
+
 .table {
   gap: var(--space-tiny);
 }

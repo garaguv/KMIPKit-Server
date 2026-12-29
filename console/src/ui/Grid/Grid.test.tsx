@@ -6,7 +6,7 @@ import { Grid } from "./Grid";
 
 test("it keeps the order of what it has", () => {
   render(
-    <Grid gap="medium">
+    <Grid gap="medium" fill>
       <p>One</p>
       <p>Two</p>
     </Grid>,

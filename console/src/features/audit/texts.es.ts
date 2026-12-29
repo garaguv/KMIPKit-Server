@@ -8,6 +8,7 @@ export const es: typeof en = {
   any: "Cualquiera",
   chain: "La cadena",
   check: {
+    began: "Empezó",
     begin: "Comprobar toda la cadena",
     broken: {
       title: "La cadena está rota",
@@ -15,12 +16,17 @@ export const es: typeof en = {
     },
     by: "La pidió",
     description:
-      "Cada línea lleva en su hash el de la anterior, así que una que se cambia, se quita, se añade o se mueve no encaja. La comprobación lee todas las líneas, se detiene en la primera que no encaja y no cambia nada.",
+      "Cada línea lleva en su hash el de la anterior, así que una que se cambia, se quita, se añade o se mueve no encaja. La comprobación las lee todas y no cambia nada.",
     ended: "Terminó",
     fits: "Toda la cadena encaja",
     goes: "Comprobando la cadena",
-    limits:
-      "Esto lo dice el servidor de sí mismo, y no compara la cadena con lo que se envió fuera: si alguien cortó el final y corrigió dónde termina, lo que queda encaja aquí. Quien tenga que saberlo desde fuera puede usar la orden `audit verify` del servidor, con los ficheros a los que se enviaron las líneas.\n\nNada muestra una línea que se quitó de la base de datos antes de tener su lugar, más o menos en su primer segundo.",
+    last: "Esta comprobación",
+    limits: {
+      description:
+        "Esto lo dice el servidor de sí mismo. Una cadena a la que se le cortó el final puede encajar aquí, y la orden audit verify lo ve desde fuera.",
+      title: "Lo que esta comprobación no ve",
+      why: "No compara la cadena con lo que se envió fuera: si alguien cortó el final y corrigió dónde termina, lo que queda encaja aquí. Quien tenga que saberlo desde fuera puede usar la orden `audit verify` del servidor, con los ficheros a los que se enviaron las líneas.\n\nNada muestra una línea que se quitó de la base de datos antes de tener su lugar, más o menos en su primer segundo.",
+    },
     lines: "Líneas leídas",
     never: {
       description: "«Comprobar toda la cadena» la lee entera y dice si encaja.",
@@ -32,7 +38,7 @@ export const es: typeof en = {
       all === null
         ? `${count(lines, { one: "línea leída", other: "líneas leídas" })} la última vez que se preguntó. «Actualizar» vuelve a preguntar.`
         : `${number(lines)} de ${count(all, { one: "línea", other: "líneas" })} la última vez que se preguntó. «Actualizar» vuelve a preguntar.`,
-    title: "Si la cadena es correcta",
+    title: "¿Está entera la cadena?",
     unread: {
       title: "No se ha podido leer hasta el final",
       what: "No se sabe si la cadena encaja. Hay que volver a comprobarla cuando se arregle lo que la detuvo.",
@@ -41,7 +47,7 @@ export const es: typeof en = {
     what: "la última comprobación de la cadena",
     who: (client: string, user: string) => `${user}, de ${client}`,
   },
-  cost: "Un filtro tiene que ser el texto entero, letra por letra. El servidor va de la línea más nueva hacia atrás, 100.000 como mucho cada vez, así que encontrar algo poco frecuente tarda y necesita «Mostrar más» varias veces. Con una fecha en «Desde» se detiene ahí.",
+  cost: "Primero las más nuevas. Un filtro es el texto entero, letra por letra. El servidor mira 100.000 líneas como mucho cada vez: para algo poco frecuente hay que pulsar «Mostrar más», o dar una fecha en «Desde», donde se detiene.",
   description: "Quién pidió qué, cuándo y cómo acabó.",
   end: {
     description: "La última línea que tiene su lugar en la cadena, y a dónde se envían las líneas.",
@@ -101,7 +107,6 @@ export const es: typeof en = {
     waits: "Lo espera, más o menos un segundo",
   },
   lines: {
-    description: "Las más nuevas primero, cada una tal como se escribió.",
     lookedAt: (lines: number, backTo: string | null) => {
       const looked = `Se han mirado ${count(lines, { one: "línea", other: "líneas" })}`;
       return backTo === null ? `${looked}.` : `${looked}, hasta el ${dateTime(backTo)}.`;

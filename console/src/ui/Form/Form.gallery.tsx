@@ -4,6 +4,7 @@ import type { Sentence } from "#lib/sentence";
 
 import { Button } from "../Button/Button";
 import type { GalleryEntry } from "../gallery";
+import { Text } from "../Text/Text";
 import { TextInput } from "../TextInput/TextInput";
 import { Form } from "./Form";
 
@@ -62,6 +63,10 @@ function Long() {
   return (
     <Form
       long
+      idle={Object.values(names).every((name) => name === "")}
+      actions={
+        Object.values(names).every((name) => name === "") && <Text muted>Nothing is written.</Text>
+      }
       submitLabel="Save"
       onSubmit={() => Promise.reject(new Error("There is a client with that name."))}
     >
@@ -87,6 +92,9 @@ export const gallery: GalleryEntry = {
     { title: "It takes a second and a half", show: () => <Sample /> },
     { title: "It fails", show: () => <Sample failure="There is a client with that name." /> },
     { title: "It fails, and the server says where", show: () => <Refused /> },
-    { title: "Long: its buttons stay in sight, and it fails from its end", show: () => <Long /> },
+    {
+      title: "Long: with something written it has its button, which stays in sight, and it fails",
+      show: () => <Long />,
+    },
   ],
 };

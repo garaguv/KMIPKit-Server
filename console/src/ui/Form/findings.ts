@@ -53,9 +53,9 @@ export function errorsOf(failure: unknown): readonly Finding[] {
   return problem?.errors ?? [];
 }
 
-/** Opens every closed part that something is inside of: what is in one cannot have the focus. */
+/** Opens a closed part, and those that it or anything else is inside of: what is in one cannot have the focus. */
 export function openAround(element: Element) {
-  for (let at = element.parentElement; at !== null; at = at.parentElement) {
+  for (let at: Element | null = element; at !== null; at = at.parentElement) {
     if (at instanceof HTMLDetailsElement) at.open = true;
   }
 }
@@ -69,8 +69,8 @@ export function goTo(around: ParentNode, path: string) {
     .filter((it) => isIn(path, it.dataset.path ?? ""))
     .sort((one, other) => (other.dataset.path ?? "").length - (one.dataset.path ?? "").length);
   if (place === undefined) return;
-  const part = place.parentElement;
-  if (part instanceof HTMLDetailsElement && !part.open && part.childElementCount === 1) {
+  const part = place.closest("details");
+  if (part !== null && !part.open && part.childElementCount === 1) {
     // It was never opened: its inside, where the place may be, is drawn after the browser says that it is open.
     new MutationObserver((_, drawn) => {
       drawn.disconnect();

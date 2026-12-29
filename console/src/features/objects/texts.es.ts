@@ -3,7 +3,6 @@ import type { en } from "./texts.en";
 export const es: typeof en = {
   actions: "Acciones",
   actionsOf: (what) => `Acciones de ${what}`,
-  algorithm: "Algoritmo",
   any: "Cualquiera",
   at: "Cuándo",
   attribute: {
@@ -17,6 +16,11 @@ export const es: typeof en = {
       done: (name) => `Se ha cambiado ${name}.`,
       title: (name) => `Cambiar ${name}`,
     },
+    find: "Buscar un atributo",
+    none: {
+      description: "Se busca en los nombres de la norma y en los valores.",
+      title: "El objeto no tiene ningún atributo así",
+    },
     remove: {
       action: "Quitar",
       done: (name) => `Se ha quitado ${name}.`,
@@ -27,12 +31,10 @@ export const es: typeof en = {
   },
   attributes: "Atributos",
   attributesAre: "Lo que dice KMIP del objeto, con los nombres de la norma.",
-  bits: "Bits",
   byKmip: (operation) => `Operación de KMIP: ${operation}`,
   copy: (id) => `Copiar ${id}`,
   description:
     "Todos los objetos que guarda el servidor, de todos sus clientes. Primero los más recientes.",
-  destroyLater: "Un objeto que está activo no se destruye: antes hay que desactivarlo o revocarlo.",
   different: "Lo que cambia en el objeto nuevo",
   door: "Puerta",
   file: (name) => `El fichero: ${name}`,
@@ -52,25 +54,35 @@ export const es: typeof en = {
     what: "Se guarda en un fichero de este ordenador, en claro. Quien tenga el fichero tiene la clave, y destruir la clave en el servidor no destruye el fichero. Desde entonces su atributo Fresh dice que se ha entregado.",
   },
   glance: "De un vistazo",
+  groups: {
+    counters: "Cuánto se ha usado",
+    cryptography: "Criptografía",
+    identity: "Qué es",
+    life: "Su vida",
+    protection: "Protección de la clave",
+    rest: "Otros",
+  },
   halfDone: {
     description:
       "El backend y el catálogo todavía no dicen lo mismo de él. El servidor lo termina solo cuando el backend responde.",
     journal: "Ver el diario",
     title: (kind) => `Hay una operación a medias sobre él: ${kind}`,
   },
-  identifier: "Unique Identifier",
   inAudit: "Verlo en el registro de auditoría",
   isNow: (name, state) => `${name}. Ahora su estado es: ${state}`,
-  isThere: "¿Existe?",
   keyClass: "Clase de su clave en el backend",
   keyGone: {
     comparison: "Ver la comparación",
     description:
       "El objeto está en el catálogo, pero no se puede hacer con él nada que necesite la clave.",
-    short: "Sin su clave",
     title: "El backend ya no tiene su clave",
   },
   keyLabel: "Nombre de su clave en el backend",
+  life: {
+    ProcessStartDate: "Descifra y verifica desde",
+    ProtectStopDate: "Cifra y firma hasta",
+    of: (name) => `La vida de ${name}`,
+  },
   like: (example) => `Por ejemplo: ${example}`,
   lines: "las líneas del registro de auditoría",
   link: "Enlace",
@@ -99,6 +111,7 @@ export const es: typeof en = {
       "Un objeto tiene que cumplir todo lo que se pide. Con menos filtros puede haber alguno.",
     title: "Ningún objeto es así",
   },
+  isThere: "Existe",
   notThere: "No existe",
   notTheirs: {
     description: (client) =>
@@ -108,7 +121,7 @@ export const es: typeof en = {
   number: "Número de la línea",
   object: "Objeto",
   objects: "los objetos",
-  one: "Un objeto que guarda el servidor, y lo que se puede hacer con él.",
+  of: "Del cliente",
   operations: {
     Activate: {
       action: "Activar",
@@ -146,24 +159,45 @@ export const es: typeof en = {
       what: "Se dice que la clave puede estar en manos de otro, sea cual sea el motivo: en KMIP 3.0 todo Revoke la da por comprometida. Ya no protege nada, y no se puede volver atrás. Para retirar una clave que no tiene nadie más, hay que desactivarla.",
     },
   },
-  owner: "Propietario",
   parts: "Partes del objeto",
-  replaced: (name) => `Se ha sustituido ${name}. Este es el nuevo.`,
+  refusals: {
+    active: "Un objeto que está activo no se destruye: antes hay que desactivarlo o revocarlo.",
+    keyGone: "El backend ya no tiene su clave.",
+    noPublicKey: "No tiene un enlace a su clave pública, y un par se sustituye entero.",
+    noSecrets:
+      "La configuración no deja que la consola saque claves (console.kmip_secret_material).",
+    notExtractable: "No sale del servidor: su atributo Extractable es false.",
+    notTheirs: "El objeto es de otro cliente, y el servidor lo rechazaría.",
+    replaced: "Ya se ha sustituido: el objeto nuevo está entre sus enlaces.",
+    sensitive: "No sale del servidor en claro: su atributo Sensitive es true.",
+  },
+  replaced: (name) => `Se ha sustituido ${name}. Este es el objeto nuevo.`,
   request: "Petición",
   saved: (file) => `El navegador ya tiene ${file} para guardarlo.`,
   state: "Estado",
   theObject: "el objeto",
-  there: "Existe",
   title: "Objetos",
   trail: "Registro de auditoría",
   trailIs: "Lo que se le ha hecho y quién lo ha hecho. Primero lo más reciente.",
-  type: "Tipo",
-  use: "Usarlo para:",
+  uses: {
+    destroyed: "Está destruido: no queda nada que usar.",
+    noMask: "No tiene Cryptographic Usage Mask.",
+    noMore: (uses) => `Como ya no protege nada, no se puede usar para: ${uses}`,
+    none: "Su Cryptographic Usage Mask no tiene ninguno de los usos que se hacen desde aquí.",
+    notForClient: (client, uses) => `El cliente ${client} no puede pedir: ${uses}`,
+    notYet: (uses) => `Cuando esté activo: ${uses}`,
+    onlySome:
+      "Ya no está activo: solo para los clientes a los que se lo permite la configuración (process_with_keys).",
+    title: "Para qué se puede usar",
+  },
   value: "Valor",
   version: "Versión del objeto",
   whatCanBeDone: "lo que se puede hacer con él",
-  who: (client, user) =>
-    client === null ? "El servidor por sí mismo" : user === null ? client : `${client}, ${user}`,
+  who: (client, user, door) => {
+    if (client === null) return "El servidor por sí mismo";
+    const somebody = user === null ? client : `${user}, de ${client}`;
+    return door === null ? somebody : `${somebody}, por ${door}`;
+  },
   whole: "El nombre entero.",
   why: "Por qué",
   yes: "Sí",

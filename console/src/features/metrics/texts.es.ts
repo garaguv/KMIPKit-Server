@@ -2,7 +2,7 @@ import { formats } from "#i18n";
 
 import type { en } from "./texts.en";
 
-const { count, duration, number } = formats.es;
+const { number } = formats.es;
 
 export const es: typeof en = {
   alarms: {
@@ -12,13 +12,14 @@ export const es: typeof en = {
       label: "La línea de auditoría más antigua espera",
     },
     backend: { alarm: "Alarma: 1 minuto caído", label: "El backend" },
-    description:
-      "Los números que merecen una alarma, con la que propone para cada uno la guía de las métricas. La consola no envía ninguna: se pone en Prometheus.",
+    description: "La consola no envía ninguna alarma: estas hay que ponerlas en Prometheus.",
+    fine: "En orden",
     journal: {
       alarm: "Alarma: más de 15 minutos, durante 5 minutos",
       label: "La operación más antigua abierta en el diario",
     },
-    keys: { alarm: "Alarma: cualquiera", label: "Claves que faltan o son distintas" },
+    look: "Hay que mirarlo",
+    keys: { alarm: "Alarma: cualquiera", label: "Claves perdidas o distintas" },
     refused: {
       alarm:
         "Por un límite, por el sistema o con un certificado denegado, hasta donde ha visto esta pantalla. Alarma: cualquiera",
@@ -37,7 +38,7 @@ export const es: typeof en = {
     requests: "Peticiones",
     server: "El servidor",
   },
-  kept: "Las líneas tienen lo que esta pantalla ha visto desde que se abrió, una hora como máximo. No se guarda en ningún otro sitio: al volver empiezan de nuevo.",
+  kept: "Las líneas son de la última hora como máximo, y solo desde que se abrió esta pantalla: no se guardan en ningún otro sitio.",
   metrics: "las métricas",
   no: "No",
   none: {
@@ -47,15 +48,27 @@ export const es: typeof en = {
   perMinute: (name) => `${name}, por minuto`,
   since: "Lo que se cuenta es de este nodo, desde que arrancó:",
   sinceItStarted: (name) => `${name}, desde que arrancó`,
+  soFar: (total) => `${number(total)} desde que arrancó`,
+  soon: (total, answers) =>
+    `${number(total)} desde que arrancó. ${
+      answers > 1
+        ? `La línea empieza cuando lleguen ${number(answers)} respuestas más, y llega una cada 15 segundos.`
+        : "La línea empieza con la próxima respuesta, y llega una cada 15 segundos."
+    }`,
   title: "Métricas",
   took: {
     all: "Todas",
-    average: (times, seconds) =>
-      `${count(times, { one: "vez", many: "de veces", other: "veces" })}, y ${duration(seconds)} de media.`,
+    half: "La mitad",
     longer: (than) => `Más de ${than}`,
+    mean: "De media",
+    nearly: "95 de cada 100",
     none: "Todavía ninguna.",
     of: "De cuáles",
+    soFar: "Hasta aquí",
+    times: "Cuántas",
+    took: "Cuánto",
     upTo: (bound) => `Hasta ${bound}`,
+    values: "Los valores",
   },
   unknown: "Ahora no se sabe",
   yes: "Sí",

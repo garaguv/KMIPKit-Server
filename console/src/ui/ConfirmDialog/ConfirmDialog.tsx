@@ -23,7 +23,9 @@ export type ConfirmDialogProps = {
   onConfirm: (() => void) | (() => Promise<unknown>);
 } & (
   | { tone?: "accent" | undefined; name?: undefined }
-  /** What destroys or opens something asks to type its name. */
+  /** What destroys nothing and cannot be undone either asks to type a name too. */
+  | { tone: "accent"; name: string }
+  /** What destroys or opens something is red, and asks to type its name. */
   | { tone: "danger"; name: string }
 );
 

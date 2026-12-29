@@ -3,7 +3,16 @@ import { formats } from "#i18n";
 const { duration } = formats.en;
 
 export const en = {
+  about: {
+    open: "Licence and source",
+    source: "Source code:",
+    title: "What this server is",
+  },
   account: {
+    leave: {
+      lost: "What was changed in this screen has not been saved, and is lost.",
+      title: "Sign out without saving?",
+    },
     signOut: "Sign out",
     signOutFailed: (why: string) => `Could not sign out: ${why}`,
     who: (user: string, client: string) => `${user}, of ${client}`,
@@ -15,6 +24,18 @@ export const en = {
     asking: "Asking the server who is here",
     failed: "Could not ask the server who is here",
     title: "Console",
+  },
+  /** The titles of the navigation, each over some screens. */
+  groups: {
+    access: "Access",
+    backend: "Backend",
+    keys: "Keys",
+    server: "Server",
+  },
+  jump: {
+    byId: (id: string) => `The object with the identifier ${id}`,
+    byName: (name: string) => `The objects with the name ${name}`,
+    hint: "A screen by its name, or an object by its identifier or by one of its names, whole.",
   },
   mayNot: {
     title: "You may not use the console",

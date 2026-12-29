@@ -21,6 +21,18 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "Few things that fill the width",
+      show: () => (
+        <Grid fill>
+          {["One", "Two"].map((title) => (
+            <Card key={title} title={title} level={4}>
+              <Text>Half of what there is.</Text>
+            </Card>
+          ))}
+        </Grid>
+      ),
+    },
+    {
       title: "Large columns, for what has long labels",
       show: () => (
         <Grid size="large">

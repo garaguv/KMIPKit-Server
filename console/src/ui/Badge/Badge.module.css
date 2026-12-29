@@ -3,13 +3,13 @@
   display: inline-block;
   font-size: var(--text-small);
   inline-size: fit-content;
-  padding: 0 var(--space-tiny);
+  padding: 0 var(--space-small);
   white-space: nowrap;
 }
 
 .neutral {
   background: var(--color-sunken);
-  color: var(--color-text);
+  color: var(--color-text-soft);
 }
 
 .accent {

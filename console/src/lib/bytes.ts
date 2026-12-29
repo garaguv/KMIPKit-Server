@@ -30,6 +30,10 @@ export function toText(bytes: Uint8Array): string | undefined {
   }
 }
 
+/** What a person reads: there is something in it, and nothing that is not drawn but the ends of the lines. */
+export const isReadable = (text: string | undefined): text is string =>
+  text !== undefined && text.trim() !== "" && !/[^\P{C}\s]/u.test(text);
+
 export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 }

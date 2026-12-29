@@ -1,0 +1,127 @@
+.rail {
+  display: flex;
+}
+
+.step {
+  color: var(--color-text-muted);
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-tiny);
+  min-inline-size: 0;
+  padding-inline-end: var(--space-large);
+  position: relative;
+}
+
+/* The rail, from each point to the next: whole as far as now, and only a line after it. */
+.step:not(:last-child)::before {
+  background: var(--color-line-control);
+  block-size: var(--line);
+  content: "";
+  inset-block-start: calc(var(--size-icon-large) / 2);
+  inset-inline: var(--size-icon-large) 0;
+  position: absolute;
+}
+
+.over:not(:last-child)::before {
+  background: var(--color-text);
+  block-size: var(--line-strong);
+}
+
+.point {
+  align-items: center;
+  block-size: var(--size-icon-large);
+  display: flex;
+  inline-size: var(--size-icon-large);
+  justify-content: center;
+}
+
+/* Hollow while it is to come. */
+.point:empty::before {
+  block-size: var(--space-medium);
+  border: var(--line-strong) solid var(--color-line-control);
+  border-radius: var(--radius-round);
+  content: "";
+  inline-size: var(--space-medium);
+}
+
+.over > .point::before {
+  background: var(--color-text);
+  border-color: var(--color-text);
+}
+
+.now > .point:empty::before {
+  background: var(--color-accent);
+  block-size: var(--size-icon);
+  border-color: var(--color-accent);
+  inline-size: var(--size-icon);
+}
+
+.label {
+  overflow-wrap: anywhere;
+}
+
+.over > .label {
+  color: var(--color-text-soft);
+}
+
+.now > .label {
+  color: var(--color-text);
+  font-size: var(--text-large);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-tight);
+}
+
+.when {
+  font-size: var(--text-small);
+}
+
+.what {
+  display: block;
+}
+
+.now > .when {
+  color: var(--color-text-soft);
+}
+
+.success > .point {
+  color: var(--color-success);
+}
+
+.warning > .point {
+  color: var(--color-warning);
+}
+
+.danger > .point {
+  color: var(--color-danger);
+}
+
+.info > .point {
+  color: var(--color-info);
+}
+
+/* A narrow window: it goes down. */
+@media (width < 600px) {
+  .rail {
+    flex-direction: column;
+  }
+
+  .step {
+    padding-block-end: var(--space-large);
+    padding-inline-start: calc(var(--size-icon-large) + var(--space-small));
+  }
+
+  .point {
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    position: absolute;
+  }
+
+  .step:not(:last-child)::before,
+  .over:not(:last-child)::before {
+    block-size: auto;
+    inline-size: var(--line);
+    inset-block: var(--size-icon-large) 0;
+    inset-inline: calc(var(--size-icon-large) / 2) auto;
+  }
+}

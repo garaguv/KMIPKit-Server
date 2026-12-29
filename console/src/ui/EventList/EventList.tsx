@@ -1,9 +1,12 @@
 import { type ReactNode, useState } from "react";
 
+import { useFormats } from "#i18n";
+
+import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
-import { Identifier } from "../Identifier/Identifier";
 import { InsideLinkContext } from "../insideLink";
 import { Moment } from "../Moment/Moment";
+import { ObjectName } from "../ObjectName/ObjectName";
 import styles from "./EventList.module.css";
 
 export interface EventItem {
@@ -14,7 +17,7 @@ export interface EventItem {
   title: string;
   /** Who did it: the client and its user, or the server by itself. In a list where nobody is known, as what is open in the journal, no room is kept for it. */
   who?: string | null | undefined;
-  /** The identifier of what it was done to, if it was to something. In a list of one thing nobody has it, and there is no room kept for it. */
+  /** The Unique Identifier of the object it was done to, which has its KeyMark, if it was to something. In a list of one thing nobody has it, and there is no room kept for it. */
   about?: string | null | undefined;
   /** How it ended: a StatusBadge. */
   status?: ReactNode;
@@ -27,17 +30,26 @@ export interface EventListProps {
   label: string;
   /** In the order in which the server gives them. */
   items: readonly EventItem[];
+  /** Each day has its title, and each line only its hour: for a log. It is a heading of level 2. */
+  byDay?: boolean | undefined;
 }
 
-/** Things that happened, a line for each with who, what, to what and how it ended. Each one opens. */
-export function EventList({ label, items }: EventListProps) {
+/** Things that happened, a line for each with when, who, what, to what and how it ended. Each one opens. */
+export function EventList({ label, items, byDay = false }: EventListProps) {
+  const { day } = useFormats();
+  const days = items.map(({ at }) =>
+    byDay && !Number.isNaN(Date.parse(at)) ? day(at) : undefined,
+  );
   const ofMany = items.some(({ about }) => typeof about === "string");
   const bySomebody = items.some(({ who }) => typeof who === "string");
   return (
-    <ol aria-label={label} className={styles.list}>
-      {items.map(({ key, ...item }) => (
+    <ol aria-label={label} className={classes(styles.list, byDay && styles.byDay)}>
+      {items.map(({ key, ...item }, index) => (
         <li key={key} className={styles.item}>
-          <Event {...item} ofMany={ofMany} bySomebody={bySomebody} />
+          {days[index] !== undefined && days[index] !== days[index - 1] && (
+            <h2 className={styles.day}>{days[index]}</h2>
+          )}
+          <Event {...item} {...{ byDay, ofMany, bySomebody }} />
         </li>
       ))}
     </ol>
@@ -51,9 +63,10 @@ function Event({
   about,
   status,
   details,
+  byDay,
   ofMany,
   bySomebody,
-}: Omit<EventItem, "key"> & { ofMany: boolean; bySomebody: boolean }) {
+}: Omit<EventItem, "key"> & { byDay: boolean; ofMany: boolean; bySomebody: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -65,14 +78,14 @@ function Event({
         <Icon name="chevron-right" />
         {/* The line is pressed whole. */}
         <InsideLinkContext value>
-          <Moment at={at} />
+          <Moment at={at} timeOnly={byDay} />
+          {bySomebody && <span className={styles.who}>{who}</span>}
           <span className={styles.title}>{title}</span>
           {ofMany && (
             <span className={styles.about}>
-              {typeof about === "string" && <Identifier>{about}</Identifier>}
+              {typeof about === "string" && <ObjectName id={about} />}
             </span>
           )}
-          {bySomebody && <span className={styles.who}>{who}</span>}
           <span>{status}</span>
         </InsideLinkContext>
       </summary>

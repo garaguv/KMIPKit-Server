@@ -1,10 +1,21 @@
 import { useState } from "react";
 
-import { Form, Link, Stack, Text } from "#ui";
+import { type KmipValues, kmipText } from "#lib/kmip";
+import type { KmipAnswer } from "#api";
+import { Form, Grid, Link, Section, Stack, Text } from "#ui";
 
-import { Answer } from "./Answer";
-import { Described, type Description, type Kmip, KmipPage, Owner } from "./KmipPage";
-import { type Algorithm, activationOf, lengthFor, said, usesFor, type When } from "./newObject";
+import { Fate } from "./Fate";
+import { Described, type Description, type Kmip, KmipPage } from "./KmipPage";
+import { Made } from "./Made";
+import {
+  type Algorithm,
+  activationOf,
+  differs,
+  lengthFor,
+  said,
+  usesFor,
+  type When,
+} from "./newObject";
 import {
   Algorithms,
   AlgorithmSelect,
@@ -17,6 +28,7 @@ import {
 } from "./NewObjectFields";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
+import { bitsOfMask, textOf, WillBe } from "./WillBe";
 
 /** What a symmetric key may be for. The rest of the mask is of a pair, or of who makes certificates. */
 export const usesOfASymmetricKey = [
@@ -76,9 +88,20 @@ const withAlgorithm = (algorithm: Algorithm | undefined) => ({
   gcm: algorithm?.name === "AES",
 });
 
+/** The key as KMIP is asked for it, and as the page says that it will be. */
+const attributesOf = (key: NewKey): KmipValues => ({
+  Name: said(key.name),
+  CryptographicAlgorithm: said(key.algorithm),
+  CryptographicLength: key.length,
+  CryptographicUsageMask: key.uses.length === 0 ? undefined : key.uses,
+  CryptographicParameters: key.gcm ? { BlockCipherMode: "GCM" } : undefined,
+  Extractable: key.leaves ? undefined : false,
+  ActivationDate: activationOf(key.when),
+});
+
 function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   const t = useTexts();
-  const { ask, answer } = useOperation();
+  const { ask, outcome } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewKey>(() => ({
     name: "",
@@ -89,104 +112,136 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
     when: { kind: "later" },
   }));
   const [key, setKey] = useState(start);
-  const [waits, setWaits] = useState(false);
+  const [made, setMade] = useState<{ answer: KmipAnswer; attributes: KmipValues }>();
+  const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewKey>) => {
     setKey({ ...key, ...part });
   };
   const chosen = algorithms.find(({ name }) => name === key.algorithm);
 
+  if (made !== undefined)
+    return (
+      <Made
+        {...{ kmip, description }}
+        answer={made.answer}
+        title={t.create.done}
+        objects={[
+          {
+            id: kmipText(made.answer.values.UniqueIdentifier),
+            type: "SymmetricKey",
+            what: t.create.what,
+            attributes: made.attributes,
+          },
+        ]}
+        againLabel={t.create.again}
+        onAgain={() => {
+          setMade(undefined);
+          setIsAgain(true);
+        }}
+      />
+    );
+
+  const {
+    CryptographicAlgorithm: algorithm,
+    CryptographicLength: length,
+    CryptographicUsageMask: mask,
+    ...rest
+  } = attributesOf(key);
   return (
-    <Stack>
+    <WillBe
+      {...{ kmip, isAgain }}
+      of="key"
+      title={t.will.made}
+      what={t.will.key(textOf(algorithm), textOf(length), bitsOfMask(mask), optional)}
+      when={key.when}
+      secret={rest}
+    >
       <Form
         submitLabel={t.create.submit}
-        submitDisabled={key.uses.length === 0 && !optional}
-        changed={key !== start}
+        changed={differs(key, start)}
         onSubmit={async () => {
-          await ask("Create", {
+          const attributes = attributesOf(key);
+          const answer = await ask("Create", {
             ObjectType: "SymmetricKey",
-            Attributes: {
-              Name: said(key.name),
-              CryptographicAlgorithm: said(key.algorithm),
-              CryptographicLength: key.length,
-              CryptographicUsageMask: key.uses.length === 0 ? undefined : key.uses,
-              CryptographicParameters: key.gcm ? { BlockCipherMode: "GCM" } : undefined,
-              Extractable: key.leaves ? undefined : false,
-              ActivationDate: activationOf(key.when),
-            },
+            Attributes: attributes,
           });
-          setWaits(key.when.kind === "later");
+          if (answer === undefined) return;
+          setMade({ answer, attributes });
           setKey(start);
         }}
       >
-        <Owner kmip={kmip} />
-        <NameInput
-          value={key.name}
-          onChange={(name) => {
-            change({ name });
-          }}
-        />
-        <AlgorithmSelect
-          names={algorithms.map(({ name }) => name)}
-          optional={optional}
-          value={key.algorithm}
-          onChange={(name) => {
-            change(withAlgorithm(algorithms.find((it) => it.name === name)));
-          }}
-        />
-        {chosen !== undefined && (
-          <LengthInput
-            // Each algorithm has its own.
-            key={chosen.name}
-            lengths={chosen.lengths}
-            value={key.length}
-            onChange={(length) => {
-              change({ length });
-            }}
-          />
-        )}
-        <UsesInput
-          description={description}
-          among={usesOfASymmetricKey}
-          optional={optional}
-          value={key.uses}
-          onChange={(uses) => {
-            change({ uses });
-          }}
-        />
-        {key.algorithm === "AES" && (
-          <GcmCheckbox
-            value={key.gcm}
-            onChange={(gcm) => {
-              change({ gcm });
-            }}
-          />
-        )}
-        <LeavesCheckbox
-          value={key.leaves}
-          onChange={(leaves) => {
-            change({ leaves });
-          }}
-        />
-        <WhenInput
-          value={key.when}
-          onChange={(when) => {
-            change({ when });
-          }}
-        />
-        {optional && (
-          <Text muted>
-            {t.create.defaults} <Link to="/kmip/operations/Query">{t.create.seeDefaults}</Link>
-          </Text>
-        )}
+        <Stack gap="vast">
+          <Section title={t.groups.what}>
+            <NameInput
+              value={key.name}
+              onChange={(name) => {
+                change({ name });
+              }}
+            />
+            <Grid>
+              <AlgorithmSelect
+                names={algorithms.map(({ name }) => name)}
+                optional={optional}
+                value={key.algorithm}
+                onChange={(name) => {
+                  change(withAlgorithm(algorithms.find((it) => it.name === name)));
+                }}
+              />
+              {chosen !== undefined && (
+                <LengthInput
+                  // Each algorithm has its own.
+                  key={chosen.name}
+                  lengths={chosen.lengths}
+                  value={key.length}
+                  onChange={(bits) => {
+                    change({ length: bits });
+                  }}
+                />
+              )}
+            </Grid>
+          </Section>
+          <Section title={t.groups.uses}>
+            <UsesInput
+              description={description}
+              among={usesOfASymmetricKey}
+              optional={optional}
+              value={key.uses}
+              onChange={(uses) => {
+                change({ uses });
+              }}
+            />
+            {key.algorithm === "AES" && (
+              <GcmCheckbox
+                value={key.gcm}
+                onChange={(gcm) => {
+                  change({ gcm });
+                }}
+              />
+            )}
+          </Section>
+          <Section title={t.groups.when}>
+            <WhenInput
+              value={key.when}
+              onChange={(when) => {
+                change({ when });
+              }}
+            />
+            <LeavesCheckbox
+              of="key"
+              value={key.leaves}
+              onChange={(leaves) => {
+                change({ leaves });
+              }}
+            />
+          </Section>
+          {optional && (
+            <Text muted>
+              {t.create.defaults} <Link to="/kmip/operations/Query">{t.create.seeDefaults}</Link>
+            </Text>
+          )}
+        </Stack>
       </Form>
-      {answer !== undefined && (
-        <Answer
-          {...{ description, answer, waits }}
-          operation="Create"
-          title={t.create.done}
-          words={t.create.answer}
-        />
-      )}
-    </Stack>
+      <Fate operation="Create" client={kmip.client} outcome={outcome} />
+    </WillBe>
   );
 }

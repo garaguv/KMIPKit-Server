@@ -21,5 +21,17 @@ export const gallery: GalleryEntry = {
         </Card>
       ),
     },
+    {
+      title: "That goes to a screen, and is pressed whole",
+      show: () => (
+        <Card
+          level={4}
+          icon="plus"
+          to="/kmip/create"
+          title="Make a key"
+          description="A key to encrypt."
+        />
+      ),
+    },
   ],
 };

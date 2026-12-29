@@ -2,7 +2,7 @@ import { formats } from "#i18n";
 
 import type { en } from "./texts.en";
 
-const { count } = formats.es;
+const { count, number } = formats.es;
 
 const settings = { one: "ajuste", many: "de ajustes", other: "ajustes" };
 
@@ -20,11 +20,21 @@ export const es: typeof en = {
     file: (value) => `El fichero dice: ${value}`,
     label: "Sin guardar",
   },
+  changes: (things) =>
+    `${count(Math.max(things, 1), { one: "cambio", many: "de cambios", other: "cambios" })} sin guardar`,
+  check: {
+    begin: "Comprobar lo que dice el fichero",
+    notChecked: "No se ha comprobado",
+    notValid: "Lo que dice el fichero no es válido",
+    valid: (isPart) =>
+      isPart ? "Lo que se ha comprobado del fichero es válido" : "Lo que dice el fichero es válido",
+  },
   confirm: {
     apply: "Escribirlo en el fichero",
     dangers: "Puede dejar fuera a alguien, o impedir que el servidor arranque",
     diff: "Lo que cambia en el fichero",
     fine: "El cambio es válido. Esto es lo que hace.",
+    how: { added: "se añade", changed: "se cambia", removed: "se quita" },
     nothing: "En el fichero no cambia nada: ya dice esto.",
     notApplied: "El servidor no ha escrito el fichero.",
     stays: "El fichero que había se queda a su lado, con `.before` al final del nombre.",
@@ -51,12 +61,19 @@ export const es: typeof en = {
     missing: "Sin escribir, y el fichero no es válido sin él.",
     none: "Sin escribir.",
     other: (value) => `Por defecto es ${value}.`,
+    marked: "* El fichero no es válido sin él.",
     required: "El fichero no es válido sin él.",
     same: "Es lo que tiene por defecto.",
     unwritten: (what) => `Sin escribir: ${what}`,
     without: (what) => `Sin él: ${what}`,
   },
-  description: "Todos los ajustes del servidor: qué hacen, su valor y el que tendrían por defecto.",
+  description: "Todos los ajustes del servidor: qué hacen, su valor y el que tienen por defecto.",
+  difference: {
+    here: "Aquí",
+    newSecret: "otro, que no se muestra",
+    open: "Ver la diferencia",
+    title: "Lo que se ha cambiado aquí sin guardar",
+  },
   discard: {
     confirm: "Descartar",
     label: "Descartar los cambios",
@@ -64,8 +81,11 @@ export const es: typeof en = {
     title: "¿Descartar los cambios?",
   },
   effect: {
-    read_again: "Vale al guardarlo aquí, o al volver a leer el fichero.",
-    restart: "Vale tras un reinicio.",
+    ofAll: {
+      read_again: "Lo que se cambie aquí no necesita un reinicio.",
+      restart: "Lo que se cambie aquí necesita un reinicio.",
+    },
+    ofOne: { read_again: "No necesita un reinicio.", restart: "Necesita un reinicio." },
   },
   file: {
     changed: {
@@ -76,7 +96,6 @@ export const es: typeof en = {
       does: "Hace una parte de su configuración él mismo y no vuelve a leerla, así que desde aquí no se puede cambiar nada.",
       title: "Este servidor es un laboratorio, y no tiene un fichero propio",
     },
-    path: "Fichero",
     readAt: "Leído",
     refused: {
       another: "El fichero ya no es el que se rechazó.",
@@ -84,6 +103,7 @@ export const es: typeof en = {
       title:
         "El fichero se rechazó al volver a leerlo, y el servidor sigue con la configuración que tenía",
     },
+    same: "El servidor funciona con lo que dice su fichero",
     waits: {
       caption: "Lo que espera a un reinicio",
       does: "El fichero dice una cosa y el servidor funciona con otra hasta que vuelva a arrancar.",
@@ -98,15 +118,7 @@ export const es: typeof en = {
         }),
     },
   },
-  head: {
-    changed: (things) => `${count(things, settings)} con cambios sin guardar.`,
-    differs: (things) => `${count(things, settings)} con otro valor que el de por defecto.`,
-    has: (things) => `Tiene ${count(things, { one: "bloque", other: "bloques" })}.`,
-    is: (value) => `Ahora: ${value}.`,
-    off: "Apagado.",
-    same: "Todo con su valor por defecto.",
-    waits: (things) => `${count(things, settings)} a la espera de un reinicio.`,
-  },
+  groups: "Grupos de ajustes",
   leaveOut: (name) => `Quitar ${name}`,
   limits: {
     atLeast: (least) => `Como mínimo, ${least}.`,
@@ -117,7 +129,7 @@ export const es: typeof en = {
       `Si se escribe, necesita al menos ${count(least, { one: "elemento", other: "elementos" })}.`,
     oneOf: (values) => `Uno de estos: ${values}.`,
     pattern: (pattern) => `Se escribe como ${pattern}`,
-    private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su dueño.",
+    private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su propietario.",
     wholePath: "Una ruta que empieza en la raíz.",
   },
   list: {
@@ -127,6 +139,12 @@ export const es: typeof en = {
       "Se va con todo lo que tiene dentro cuando se escriba el cambio. Hasta entonces se puede descartar.",
   },
   look: "Para cambiar algo, el cliente necesita `console: change` y el servidor, `console.allow_changes: true`.",
+  marks: {
+    changed: (things) => count(things, { one: "cambiado", other: "cambiados" }),
+    has: (things) => count(things, { one: "entrada", other: "entradas" }),
+    set: (things) => `${number(things)} con valor propio`,
+    waits: (things) => count(things, { one: "espera", other: "esperan" }),
+  },
   moved: {
     kept: "El fichero ha cambiado mientras se escribía esto. Lo que se había cambiado aquí se conserva sobre lo que el fichero dice ahora: conviene mirarlo antes de volver a comprobarlo.",
     lost: "El fichero ha cambiado en los mismos sitios, y en ellos queda lo que dice ahora:",
@@ -145,8 +163,10 @@ export const es: typeof en = {
     does: "Puede que se haya quitado del fichero, o que sea de otro plugin.",
     title: (place) => `En esta configuración no hay ${place}`,
   },
+  off: "Apagado",
   ofAnother:
     "Esto se definió para otra cosa, como otro plugin, y no se muestra: hay que quitarlo para escribir lo que va aquí.",
+  on: "Encendido",
   page: (page) => `Se explica en ${page}`,
   readAgain: {
     confirm: "Volver a leerlo",
@@ -165,15 +185,17 @@ export const es: typeof en = {
             other: "ajustes lo tienen",
           })
         : `${count(found, { one: "ajuste lo tiene", many: "de ajustes lo tienen", other: "ajustes lo tienen" })}: estos son los primeros ${shown}`,
-    hint: "Su nombre, su sitio en el fichero o una palabra de lo que hace.",
+    captionSet: (found) => `${count(found, settings)} con un valor propio, y no el de por defecto`,
     label: "Buscar un ajuste",
     none: {
       description: "El ajuste tiene que tener todas las palabras. Con menos se encuentran más.",
       title: "Ningún ajuste tiene eso",
     },
     of: "De",
+    onlySet: "Solo los que tienen un valor propio",
+    otherwise: "Por defecto",
     setting: "Ajuste",
-    what: "Qué es",
+    value: "Su valor",
   },
   secret: "un secreto, que no se muestra",
   settings: "la descripción de los ajustes",

@@ -1,21 +1,30 @@
-import { useFormats, useNamed } from "#i18n";
-import { Link, type Stat, StatList } from "#ui";
+import type { ReactNode } from "react";
 
-import { grown, type Metrics, nowOf, refusedWithAlarm, type Seen } from "./history";
+import { nowOf, refusedWithAlarm, type Seen } from "#lib/metrics";
+import type { ConsolePath } from "#lib/path";
+import { useFormats, useNamed } from "#i18n";
+import { Inline, KeyValueList, Link, Stack, StatusBadge, Text } from "#ui";
+
+import { grown, type Metrics } from "./history";
 import { useTexts } from "./texts";
 
-const backendTones = {
-  ok: "success",
-  settling: "info",
-  degraded: "warning",
-  down: "danger",
-} as const;
-type Backend = keyof typeof backendTones;
-const backends = Object.keys(backendTones) as Backend[];
+const backends = ["ok", "settling", "degraded", "down"] as const;
+
+interface Alarm {
+  label: string;
+  /** What it is now, with a badge if it is a state. */
+  value: ReactNode;
+  /** When it sounds. */
+  alarm: string;
+  /** Whether it is as it should be now. `undefined`: it is not known. */
+  isFine: boolean | undefined;
+  /** It is not only worth a look: nobody is served. */
+  isDown?: boolean;
+}
 
 /**
- * The numbers that docs/metrics.md has an alarm for, each with its alarm. What it waits for before it sounds is in
- * the text: here the tone is of now.
+ * The numbers that docs/metrics.md has an alarm for, a row for each with its alarm. What it waits for before it sounds is in
+ * the text: here it is as it is now, and those to be looked at go first.
  */
 export function Alarms({ now, history }: { now: Metrics; history: readonly Seen[] }) {
   const t = useTexts();
@@ -36,49 +45,78 @@ export function Alarms({ now, history }: { now: Metrics; history: readonly Seen[
   );
   const refused = grown(history, refusedWithAlarm, 300);
 
-  const items: Stat[] = [
+  const link = (to: ConsolePath, text: string) => <Link to={to}>{text}</Link>;
+  const all: Alarm[] = [
     {
       label: t.alarms.serves.label,
-      value: serves === undefined ? t.unknown : serves === 1 ? t.yes : t.no,
-      hint: t.alarms.serves.alarm,
-      tone: serves === undefined ? undefined : serves === 1 ? "success" : "danger",
+      value: serves === 1 ? t.yes : t.no,
+      alarm: t.alarms.serves.alarm,
+      isFine: serves === undefined ? undefined : serves === 1,
+      isDown: true,
     },
     {
       label: t.alarms.backend.label,
-      value:
-        backend === undefined ? (
-          t.unknown
-        ) : (
-          <Link to="/backend">{named("backend", backend, backend)}</Link>
-        ),
-      hint: t.alarms.backend.alarm,
-      tone: backend && backendTones[backend],
+      value: backend && link("/backend", named("backend", backend, backend)),
+      alarm: t.alarms.backend.alarm,
+      // One that is settling answers nothing yet, though no alarm sounds for it.
+      isFine: backend && backend === "ok",
+      isDown: backend === "down",
     },
     {
       label: t.alarms.journal.label,
-      value: journal === undefined ? t.unknown : <Link to="/journal">{duration(journal)}</Link>,
-      hint: t.alarms.journal.alarm,
-      tone: journal !== undefined && journal > 900 ? "warning" : undefined,
+      value: journal !== undefined && link("/journal", duration(journal)),
+      alarm: t.alarms.journal.alarm,
+      isFine: journal === undefined ? undefined : journal <= 900,
     },
     {
       label: t.alarms.audit.label,
-      value:
-        audit === undefined ? t.unknown : <Link to="/audit?view=chain">{duration(audit)}</Link>,
-      hint: auditFails ? t.alarms.audit.failing : t.alarms.audit.alarm,
-      tone: auditFails || (audit !== undefined && audit > 60) ? "warning" : undefined,
+      value: audit !== undefined && link("/audit?view=chain", duration(audit)),
+      alarm: auditFails ? t.alarms.audit.failing : t.alarms.audit.alarm,
+      isFine: auditFails ? false : audit === undefined ? undefined : audit <= 60,
     },
     {
       label: t.alarms.keys.label,
-      value: keys === undefined ? t.unknown : <Link to="/comparison">{number(keys)}</Link>,
-      hint: t.alarms.keys.alarm,
-      tone: keys !== undefined && keys > 0 ? "warning" : undefined,
+      value: keys !== undefined && link("/comparison", number(keys)),
+      alarm: t.alarms.keys.alarm,
+      isFine: keys === undefined ? undefined : keys === 0,
     },
     {
       label: t.alarms.refused.label,
-      value: refused === undefined ? t.unknown : number(refused),
-      hint: t.alarms.refused.alarm,
-      tone: refused !== undefined && refused > 0 ? "warning" : undefined,
+      value: refused !== undefined && number(refused),
+      alarm: t.alarms.refused.alarm,
+      isFine: refused === undefined ? undefined : refused === 0,
     },
   ];
-  return <StatList items={items} />;
+  // What has to be looked at, what is not known, and what is as it should be: in each, in its order.
+  const rows = [false, undefined, true].flatMap((state) =>
+    all.filter(({ isFine }) => isFine === state),
+  );
+  return (
+    <KeyValueList
+      aside
+      items={rows.map(({ label, value, alarm, isFine, isDown = false }) => ({
+        label,
+        value: (
+          <Stack gap="none">
+            {isFine === undefined ? (
+              <StatusBadge tone="neutral" label={t.unknown} />
+            ) : (
+              <Inline justify="between">
+                <Text strong inline>
+                  {value}
+                </Text>
+                <StatusBadge
+                  tone={isFine ? "success" : isDown ? "danger" : "warning"}
+                  label={isFine ? t.alarms.fine : t.alarms.look}
+                />
+              </Inline>
+            )}
+            <Text size="small" muted>
+              {alarm}
+            </Text>
+          </Stack>
+        ),
+      }))}
+    />
+  );
 }

@@ -19,6 +19,7 @@ export function CheckboxGroup<Value extends string>({
   value,
   onChange,
   disabled,
+  unfinished,
   ...group
 }: CheckboxGroupProps<Value>) {
   const t = useTexts();
@@ -31,12 +32,14 @@ export function CheckboxGroup<Value extends string>({
         {t.checkboxGroup.chosen(value.length, all.length)}
       </Text>
       <div className={styles.options}>
-        {all.map((option) => (
+        {all.map((option, at) => (
           <Checkbox
             key={option.value}
             label={option.label}
             hint={option.hint}
             disabled={disabled}
+            // The browser says it at the first: a group is no control.
+            unfinished={at === 0 ? unfinished : undefined}
             checked={value.includes(option.value)}
             onChange={(checked) => {
               onChange(

@@ -8,93 +8,131 @@
 :root {
   color-scheme: light dark;
 
-  /* Surfaces, from the page to what floats over it. */
-  --color-page: light-dark(#f5f6f8, #14161a);
-  --color-surface: light-dark(#ffffff, #1b1e24);
-  --color-raised: light-dark(#ffffff, #23272f);
-  --color-sunken: light-dark(#eceef2, #272c35);
-  --color-backdrop: light-dark(#1b1f2780, #000000a6);
+  /* One graphite. The surfaces, from the page to what floats over it, and what is a step apart from any of them. */
+  --color-page: light-dark(#f6f6f7, #131416);
+  --color-surface: light-dark(#ffffff, #1a1b1e);
+  --color-raised: light-dark(#ffffff, #222427);
+  --color-sunken: light-dark(#ecedee, #2c2e32);
+  --color-backdrop: light-dark(#17191b66, #000000a6);
 
-  /* Text, and the lines between things. A control has a line that is seen by itself. */
-  --color-text: light-dark(#1b1f27, #e5e8ee);
-  --color-text-muted: light-dark(#565e6c, #a5adbb);
-  --color-line: light-dark(#d8dce3, #343a46);
-  --color-line-control: light-dark(#7f8795, #7b8596);
+  /* The text: what is read, what goes with it (a label, a description), and what is only looked for (a hint, a unit). */
+  --color-text: light-dark(#17191b, #ecedee);
+  --color-text-soft: light-dark(#484c51, #bcbfc3);
+  --color-text-muted: light-dark(#5f6368, #a0a4a9);
 
-  /* The one accent: what can be pressed, and where one is. */
-  --color-accent: light-dark(#2c56c4, #8fb0ff);
-  --color-accent-strong: light-dark(#21449f, #b3c9ff);
-  --color-accent-soft: light-dark(#e6ecfb, #22304f);
-  --color-on-accent: light-dark(#ffffff, #0d1a3a);
-  --color-focus: light-dark(#2c56c4, #8fb0ff);
+  /* The lines between things are a tenth of the text over any surface. A control has a line that is seen by itself. */
+  --color-line: light-dark(#17191b1a, #ecedee1a);
+  --color-line-control: light-dark(#7d8187, #82868c);
+
+  /* The main action of a view: ink. */
+  --color-ink: light-dark(#1d2022, #ecedee);
+  --color-ink-strong: light-dark(#3a3f43, #ffffff);
+  --color-on-ink: light-dark(#ffffff, #17191b);
+
+  /* The one accent, petrol: links, where one is, the focus, and the leading series of a chart. */
+  --color-accent: light-dark(#0f5a61, #7fc8cc);
+  --color-accent-strong: light-dark(#0a4146, #a9dee1);
+  --color-accent-soft: light-dark(#e2eeef, #1c3336);
+  --color-focus: light-dark(#0f5a61, #7fc8cc);
 
   /* The states, and only for states: the text and the icon, and the surface behind them. */
-  --color-success: light-dark(#1a6b40, #7fd3a2);
-  --color-success-soft: light-dark(#e3f3ea, #17301f);
-  --color-warning: light-dark(#7d4a00, #f0b866);
-  --color-warning-soft: light-dark(#fdf0db, #38290f);
-  --color-danger: light-dark(#b3261e, #ff9d94);
-  --color-danger-strong: light-dark(#8f1d17, #ffbdb7);
-  --color-danger-soft: light-dark(#fce8e6, #43201d);
-  --color-on-danger: light-dark(#ffffff, #3a0a06);
-  --color-info: light-dark(#0b5f72, #7ccbe0);
-  --color-info-soft: light-dark(#e0f1f5, #14323b);
+  --color-success: light-dark(#256143, #86cba5);
+  --color-success-soft: light-dark(#e6f0ea, #1b2d24);
+  --color-warning: light-dark(#7a4b06, #e2b46c);
+  --color-warning-soft: light-dark(#f7eedd, #332917);
+  --color-danger: light-dark(#a8322a, #f09a90);
+  --color-danger-strong: light-dark(#86241e, #f8bab3);
+  --color-danger-soft: light-dark(#f8e8e6, #3c2321);
+  --color-on-danger: light-dark(#ffffff, #330c08);
+  --color-info: light-dark(#484c51, #bcbfc3);
+  --color-info-soft: light-dark(#ecedee, #2c2e32);
 
-  /* Space. The names are those of the property `gap`. */
+  /* The metals, of KeyMark and of nothing else: the blade, and the edge that is cut in it. */
+  --color-brass: light-dark(#a27a24, #cfa552);
+  --color-brass-edge: light-dark(#6b4d0f, #f0d79c);
+  --color-steel: light-dark(#7b8188, #8d939a);
+  --color-steel-edge: light-dark(#4b5056, #c6cacf);
+
+  /* Space, in steps of 4 px. The names are those of the property `gap`, but the last, which is of a whole page. */
   --space-tiny: 0.25rem;
   --space-small: 0.5rem;
   --space-medium: 0.75rem;
   --space-large: 1rem;
   --space-huge: 1.5rem;
+  --space-vast: 2rem;
+  --space-page: 3rem;
 
-  /* Text. */
-  --font-text: system-ui, sans-serif;
-  --font-code: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
-  --text-small: 0.75rem;
-  --text-medium: 0.875rem;
-  --text-large: 1rem;
-  --text-huge: 1.25rem;
+  /* Text: 12, 13, 15, 18, 24 and 32 px. `tiny` is for the scale of a chart and the foot of the page; `figure`, for the one number that leads. */
+  --font-text: "Sofia Sans Variable", "Sofia Sans Fallback", system-ui, sans-serif;
+  --font-code:
+    "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas,
+    monospace;
+  --text-tiny: 0.75rem;
+  --text-small: 0.8125rem;
+  --text-medium: 0.9375rem;
+  --text-large: 1.125rem;
+  --text-huge: 1.5rem;
+  --text-figure: 2rem;
   --weight-normal: 400;
+  --weight-medium: 500;
   --weight-strong: 600;
   --leading-tight: 1.25;
   --leading-text: 1.45;
 
-  /* Sizes: a control of 32 px, a row of 36 px. */
-  --size-control: 2rem;
-  --size-control-small: 1.5rem;
+  /* Sizes: a control and a row of 36 px, a bar of 56. */
+  --size-control: 2.25rem;
+  --size-control-small: 1.75rem;
   --size-row: 2.25rem;
-  --size-bar: 3rem;
+  --size-bar: 3.5rem;
+  /* That of what the server is built on, in a narrow window: two lines, or three in a phone. */
+  --size-foot: 3.5rem;
   --size-icon: 1rem;
   --size-icon-large: 1.5rem;
   --size-mark: 1.125rem;
-  --size-nav: 13.5rem;
-  --size-nav-narrow: 3rem;
+  --size-nav: 15.5rem;
+  --size-nav-narrow: 3.5rem;
   --size-column: 16rem;
   --size-column-large: 32rem;
+  /* The least of a column of a table that has a path or a name of a program: some 20 letters. */
+  --size-cell: 11rem;
+  --size-aside: 20rem;
+  --size-aside-narrow: 17.5rem;
+  /* A UUID, whole. */
+  --size-identifier: 18.5rem;
   --size-field: 24rem;
-  --size-dialog: 32rem;
+  --size-dialog: 34rem;
   --size-frame: 24rem;
-  /* The longest line of a text. A "0" is wider than most letters: some 90 letters fit in it. */
-  --size-line: 80ch;
-  --size-page: 90rem;
+  /* How high the drawing of a chart that leads is. */
+  --size-chart: 16rem;
+  /* The longest line of a text. A "0" is wider than most letters: some 85 letters fit in it. */
+  --size-line: 64ch;
+  --size-page: 96rem;
 
-  /* Lines, corners and shadows. */
+  /* Lines, corners and shadows. What is inside of a corner has that corner less the space between both. */
   --line: 1px;
   --line-strong: 2px;
-  --radius-small: 0.1875rem;
-  --radius-medium: 0.375rem;
+  --radius-small: 0.25rem;
+  --radius-medium: 0.5rem;
+  --radius-large: 0.75rem;
   --radius-round: 62.5rem;
-  --shadow-raised: 0 0.5rem 1.5rem light-dark(#1b1f2733, #00000080);
+  /* On dark what floats is told by its surface. */
+  --shadow-raised:
+    0 0.0625rem 0.125rem light-dark(#17191b0f, #00000033),
+    0 0.5rem 1.5rem light-dark(#17191b1f, #00000066);
 
   /* What is over what. A <dialog> is over all of it by itself. */
   --layer-bar: 1;
   --layer-toast: 2;
   --layer-skip: 3;
 
-  /* How long a change takes. */
-  --time-fast: 120ms;
+  /* How long a change takes: what is pressed, what opens, and what waits. */
+  --time-fast: 140ms;
+  --time-open: 200ms;
   --time-spin: 900ms;
   --time-pulse: 1600ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* How much a button gives when it is pressed. */
+  --press: 0.98;
 }
 
 :root[data-theme="light"] {
@@ -105,10 +143,21 @@
   color-scheme: dark;
 }
 
+/* A finger is not as fine as a mouse. */
+@media (pointer: coarse) {
+  :root {
+    --size-control: 2.75rem;
+    --size-control-small: 2.75rem;
+    --size-row: 2.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --time-fast: 0ms;
+    --time-open: 0ms;
     --time-spin: 0ms;
     --time-pulse: 0ms;
+    --press: 1;
   }
 }
