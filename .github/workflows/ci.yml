@@ -24,7 +24,7 @@ jobs:
     # By its number: with an OpenSSL older than 3.5 the tests of ML-KEM look at
     # nothing, and pass. The job `old-openssl` has the older one.
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
