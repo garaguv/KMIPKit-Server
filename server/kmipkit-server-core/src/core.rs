@@ -57,6 +57,8 @@ mod turn;
 mod undo;
 mod users;
 
+pub use users::SeenUser;
+
 /// The objects a client may have.
 const OBJECT_TYPES: [ObjectType; 6] = [
     ObjectType::Certificate,

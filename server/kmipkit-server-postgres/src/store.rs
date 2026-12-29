@@ -9,9 +9,9 @@ use kmipkit::spec::{Enumeration, State, Tag};
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyClass, KeyRef, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store,
-    StoreError, Stored, Told, Transaction, Waiting,
+    Attribute, AuditLine, Audited, GoodTicket, JournalEnd, JournalEntry, JournalId, JournalKind,
+    KeptGood, KeptTicket, KeyClass, KeyRef, Match, News, Node, Object, ObjectId, Place, Search,
+    SearchKey, Store, StoreError, Stored, TicketPlace, Told, Transaction, Waiting,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -890,6 +890,33 @@ impl Transaction for PgTransaction<'_> {
         })
     }
 
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        of_client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.step(|client| {
+            let (from, read) = after.unzip();
+            let (most, read) = (i64::from(most), i64::from(read.unwrap_or_default()));
+            let asked: [&(dyn ToSql + Sync); 5] = [&tenant, &of_client, &from, &most, &read];
+            let rows = client.query(sql::GOOD_TICKETS_OF, &asked).map_err(error)?;
+            let hash = |bytes: Vec<u8>| <[u8; 32]>::try_from(bytes).map_err(|_| shape());
+            let ticket = |row: &Row| {
+                let left = get::<Option<i64>>(row, 3)?.map(u32::try_from);
+                let ticket = GoodTicket {
+                    certificate: hash(get(row, 0)?)?,
+                    user: get(row, 1)?,
+                    until: get(row, 2)?,
+                    uses_left: left.transpose().map_err(|_| shape())?,
+                };
+                Ok((ticket, get::<Option<_>>(row, 4)?.map(hash).transpose()?))
+            };
+            rows.iter().map(ticket).collect()
+        })
+    }
+
     fn use_ticket(&mut self, tenant: &str, value: &[u8; 32]) -> Result<bool, StoreError> {
         self.step(|client| {
             let used = client.execute(sql::USE_TICKET, &[&tenant, &&value[..]]);
@@ -1278,6 +1305,10 @@ impl Sought {
                 Match::Whole(value) => find_part(s, v, sql::FIND_WHOLE, value),
                 _ => return Err(unknown("kind of comparison")),
             }
+            s.push(')');
+        }
+        if let Some(after) = &search.after {
+            find_part(s, v, sql::FIND_AFTER, &after.0);
             s.push(')');
         }
         Ok(statement)

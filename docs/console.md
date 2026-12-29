@@ -13,6 +13,11 @@ answer, a screen says that the server does not have it. It answers:
 | The plugin, what it can do and how its backend is | `getPlugin` | No |
 | The [metrics](metrics.md), the same as `/metrics` gives, whether the file has the block `metrics` or not | `getMetrics` | No |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
+| The clients of the file: how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | Yes |
+| One client, with each of those connections | `getClient` | Yes |
+| The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | Yes |
+| The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | Yes |
+| The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone.

@@ -12,8 +12,8 @@
 
 use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
-use kmipkit_server_core::door::console::{Line as Written, NotIn, SignedIn, Visit};
-use kmipkit_server_core::door::{Clients, Numbers};
+use kmipkit_server_core::door::console::{Connected, Line as Written, NotIn, SignedIn, Visit};
+use kmipkit_server_core::door::{Clients, Numbers, Permissions};
 use kmipkit_server_core::store::StoreError;
 use openssl::hash::MessageDigest;
 use openssl::memcmp;
@@ -173,6 +173,16 @@ impl<S> Ask<'_, S> {
     /// What the doors have counted and have now.
     pub fn numbers(&self) -> Numbers<'_> {
         self.visit.numbers()
+    }
+
+    /// What each client may ask of KMIP, as the file was last read.
+    pub fn permissions(&self) -> &dyn Permissions {
+        self.visit.permissions()
+    }
+
+    /// The connections that are open in this node now, the oldest first.
+    pub fn connections(&self) -> Vec<Connected> {
+        self.visit.connections()
     }
 
     /// Whether the client may change things, for a call that tells more to who may.

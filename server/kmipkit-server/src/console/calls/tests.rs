@@ -14,12 +14,6 @@ const NOT_BUILT: &[&str] = &[
     "getConfiguration",
     "describeConfiguration",
     "validateConfiguration",
-    // clients
-    "listClients",
-    "getClient",
-    "listKmipUsers",
-    "listTickets",
-    "listDeniedCertificates",
     // objects
     "listObjects",
     "getObject",
@@ -114,6 +108,21 @@ fn every_call_answers_as_the_contract_says() {
         ("getPlugin", "GET", "/plugin", Value::Null),
         ("getMetrics", "GET", "/metrics", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
+        ("listClients", "GET", "/clients", Value::Null),
+        ("getClient", "GET", "/clients/admin", Value::Null),
+        (
+            "listKmipUsers",
+            "GET",
+            "/clients/admin/kmip-users",
+            Value::Null,
+        ),
+        ("listTickets", "GET", "/clients/admin/tickets", Value::Null),
+        (
+            "listDeniedCertificates",
+            "GET",
+            "/denied-certificates",
+            Value::Null,
+        ),
     ];
     let mut seen = BTreeSet::new();
     for &(id, method, path, ref body) in asked {

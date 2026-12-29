@@ -1,13 +1,14 @@
 //! The tickets of *Login* in the catalogue, where every node finds them
 //! (`docs/decisions/0083-the-tickets-of-login-in-the-catalogue.md`).
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use kmipkit::s2c::Refusal;
 
-use super::{Begins, Core, TENANT, catalogue_refusal};
-use crate::door::TicketKeeper;
-use crate::store::{KeptTicket, StoreError, Transaction};
+use super::{Begins, Core, TENANT, catalogue_refusal, users};
+use crate::door::{Clients, TicketKeeper, Who, verifier};
+use crate::store::{GoodTicket, KeptTicket, StoreError, TicketPlace, Transaction};
 
 impl Core {
     /// While the catalogue is one that was restored, its tickets are those of
@@ -23,6 +24,63 @@ impl Core {
         self.tried(work, begins).map_err(|error| {
             log::error!("the tickets of the catalogue: {error}");
             catalogue_refusal("the catalogue is not available")
+        })
+    }
+
+    /// The tickets of a client that would be taken now, those that end first
+    /// before, and where to go on if there may be more. Of `most` that are read,
+    /// one whose user is gone or has another password since is left out, as
+    /// whoever sends it is refused. `clients`: as the file was last read.
+    pub fn tickets_of(
+        &self,
+        clients: &Clients,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<(Vec<GoodTicket>, Option<TicketPlace>), StoreError> {
+        // Of a copy that nobody accepted, none is taken.
+        if self.held().is_some() {
+            return Ok((Vec::new(), None));
+        }
+        self.transact(|tx| {
+            // One more, to know whether there is another page.
+            let mut read = tx.good_tickets(TENANT, client, after, most.saturating_add(1))?;
+            let more = read.len() > most as usize;
+            read.truncate(most as usize);
+            let next = read.last().filter(|_| more).map(|(last, _)| {
+                let same = read.iter().filter(|(one, _)| one.until == last.until);
+                let before = after.filter(|(until, _)| *until == last.until);
+                let read = before.map_or(0, |(_, read)| read) + same.count() as u32;
+                (last.until, read)
+            });
+            // What the ticket of a user made by KMIP has to have: asked once.
+            let mut made = HashMap::new();
+            let mut good = Vec::new();
+            for (ticket, password) in read {
+                let stands = match &ticket.user {
+                    None => clients.user_names(client).next().is_none(),
+                    Some(name) => match clients.password_of(client, name) {
+                        Some(now) if password == Some(verifier(now)) => true,
+                        of_the_file => {
+                            if !made.contains_key(name) {
+                                let user = match clients.makes_users(client) {
+                                    true => users::who_is(tx, &[client], &Who::Name(name))?,
+                                    false => None,
+                                };
+                                // One of the file has the name, but for who comes
+                                // with a certificate of its own.
+                                let user = user
+                                    .filter(|user| of_the_file.is_none() || user.has_certificate);
+                                let now = user.map(|user| user.password.as_ref().map(verifier));
+                                made.insert(name.clone(), now);
+                            }
+                            made.get(name) == Some(&Some(password))
+                        }
+                    },
+                };
+                good.extend(stands.then_some(ticket));
+            }
+            Ok((good, next))
         })
     }
 }

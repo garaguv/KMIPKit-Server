@@ -12,8 +12,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
-    Node, Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
+    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood, KeptTicket,
+    KeyRef, News, Node, Object, ObjectId, Place, Search, Store, StoreError, Stored, TicketPlace,
+    Told, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -461,6 +462,16 @@ impl Transaction for WatchedTransaction<'_> {
         value: &[u8; 32],
     ) -> Result<Option<(KeptTicket, bool)>, StoreError> {
         self.inner.ticket(tenant, value)
+    }
+
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.inner.good_tickets(tenant, client, after, most)
     }
 
     fn use_ticket(&mut self, tenant: &str, value: &[u8; 32]) -> Result<bool, StoreError> {
