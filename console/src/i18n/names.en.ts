@@ -1,8 +1,8 @@
 import type { Names } from "./names";
 
 /**
- * In English, what the server does not say, or says for a program. The rest is not here: the text of the
- * server is that of the settings. A metric has its title here, because what the server says of it is a sentence that
+ * In English, what the server does not say, or says for a program. The rest is not here: the help of the settings and
+ * of KMIP is that of the server, but for a few in `help.en.ts`. A metric has its title here, because what the server says of it is a sentence that
  * is read under its name.
  */
 export const en = {
@@ -261,7 +261,6 @@ export const en = {
     running: "Under way",
     stopped: "Stopped",
   },
-  setting: {},
   state: {
     Active: "Active",
     Compromised: "Compromised",

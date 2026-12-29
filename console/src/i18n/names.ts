@@ -1,18 +1,11 @@
 import type { StableName } from "#lib/sentence";
 
+import { type Help, onlyItsName, type Said, type SettingHelp } from "./help";
+import { en as helpInEnglish } from "./help.en";
+import { es as helpInSpanish } from "./help.es";
 import { type Language, useLanguage } from "./language";
 import { en } from "./names.en";
 import { es } from "./names.es";
-
-/** The texts of a setting. `values` has those of the values it may take. */
-interface SettingNames {
-  title?: string;
-  summary?: string;
-  description?: string;
-  warning?: string;
-  without?: string;
-  values?: Readonly<Record<string, string>>;
-}
 
 /** What has a name that does not change, and is translated by it. */
 export interface Names {
@@ -43,8 +36,6 @@ export interface Names {
   reason: Readonly<Record<string, string>>;
   /** How something that takes long is, by its `RunState`: a comparison, an adoption. */
   run: Readonly<Record<string, string>>;
-  /** By its `id`, and not by its `path`: two settings may have the same path. */
-  setting: Readonly<Record<string, SettingNames>>;
   /** The state of an object, by its name in the contract. */
   state: Readonly<Record<string, string>>;
   /** What takes long and somebody asked for, by its name in the `under_way` of the status. */
@@ -54,16 +45,19 @@ export interface Names {
 }
 
 /** Which of the texts of a setting, or the value that it says something of. */
-type Part = Exclude<keyof SettingNames, "values"> | { value: StableName };
+type Part = Exclude<keyof SettingHelp, "values"> | { value: StableName };
 
 /**
  * Says something by its name in the language of the page, or as the server says it if the page has no text:
  *
  *     named("state", object.state, object.state)
+ *     named("kmip", "Create.request.Attributes", field.summary)
  *     named("setting", setting.id, setting.title, "title")
  *     named("setting", setting.id, value.summary, { value: value.value })
+ *
+ * What it says of `kmip` is empty if there is nothing to show: a help that has only the name of its field.
  */
-export type Named = <Kind extends keyof Names>(
+export type Named = <Kind extends keyof Names | keyof Help>(
   kind: Kind,
   name: StableName,
   fromServer: string,
@@ -74,18 +68,29 @@ export type Named = <Kind extends keyof Names>(
 const own = <Value>(table: Readonly<Record<string, Value>> | undefined, name: string) =>
   table !== undefined && Object.hasOwn(table, name) ? table[name] : undefined;
 
-export function namedIn(names: Names): Named {
-  return (kind, name, fromServer, ...[part]) => {
-    const found: string | SettingNames | undefined = own<string | SettingNames>(names[kind], name);
-    if (found === undefined) return fromServer;
-    if (typeof found === "string") return found;
-    if (part === undefined) return fromServer;
-    const text = typeof part === "string" ? found[part] : own(found.values, part.value);
-    return text ?? fromServer;
+function saidOf(help: Help, kind: keyof Help, name: string, part?: Part): Said | undefined {
+  if (kind === "kmip") return own(help.kmip, name);
+  const setting = own(help.setting, name);
+  return typeof part === "object" ? own(setting?.values, part.value) : part && setting?.[part];
+}
+
+/** `helps` is the help in the language and, after it, that of the page in English. */
+export function namedIn(names: Names, ...helps: Help[]): Named {
+  return (kind: keyof Names | keyof Help, name, fromServer, ...[part]) => {
+    if (kind !== "kmip" && kind !== "setting") return own(names[kind], name) ?? fromServer;
+    if (kind === "kmip" && onlyItsName(name, fromServer)) return "";
+    // A text that is of another English is of another server, and may say what is not so in this one.
+    const said = helps
+      .map((help) => saidOf(help, kind, name, part))
+      .find((it) => it?.[0] === fromServer);
+    return said === undefined ? fromServer : said[1];
   };
 }
 
-const named: Record<Language, Named> = { en: namedIn(en), es: namedIn(es) };
+const named: Record<Language, Named> = {
+  en: namedIn(en, helpInEnglish),
+  es: namedIn(es, helpInSpanish, helpInEnglish),
+};
 
 /** Gives the one way of translating what the server names. */
 export const useNamed = () => named[useLanguage()];

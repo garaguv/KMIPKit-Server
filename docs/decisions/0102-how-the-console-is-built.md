@@ -62,7 +62,9 @@ at once, with the keyboard too.
    language; `Intl` has the numbers and the dates. ESLint refuses a text that is written in a
    component, and a test fails for one that nothing uses. What the server says in English is shown
    as it comes. What has a stable name, such as the code of an error, is translated by that name,
-   and if the page does not know it the server speaks. The names of KMIP are those of the standard
+   and if the page does not know it the server speaks. The help of a setting, or of an operation, a
+   field or an attribute of KMIP, is kept with the English that it translates, and is used only
+   while the server says that same English. The names of KMIP are those of the standard
    in every language. The code, the gallery and these pages are in English.
 10. **What is built is read before it is trusted.** A check looks in `dist/` for what the policy
     of the console would stop, for the address of another place and for what is of development.
