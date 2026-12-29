@@ -3132,9 +3132,16 @@ fn what_is_encrypted_is_nowhere_but_in_the_answers() {
         assert_eq!(pieces, clear);
 
         // Another end, another length and, if there is one, another tag:
-        // the same answer, to the letter.
+        // the same answer, to the letter. With CBC the byte that is changed is of the
+        // block before the last, which changes that one of the padding and makes it
+        // wrong: another last block is any bytes, and one time in 256 a good padding.
+        let block = match algorithm {
+            CryptographicAlgorithm::TripleDes => 8,
+            _ => 16,
+        };
         let mut wrong = data.to_vec();
-        *wrong.last_mut().unwrap() ^= 0xFF;
+        let end = wrong.len() - block - 1;
+        wrong[end] ^= 0xFF;
         for data in [&wrong[..], &data[..data.len() - 1]] {
             let answer = client.send(&decrypt(data));
             refused.push(refusal(answer.map(drop).unwrap_err()));
