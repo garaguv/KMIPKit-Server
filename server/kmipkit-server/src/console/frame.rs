@@ -24,6 +24,11 @@ use serde_json::{Value, json};
 /// Where the calls of the contract are.
 const BASE: &str = "/api/v1";
 
+/// The parameter with which a page says that nobody asked for this now, and that it
+/// brings a list up to date by itself: the session is not prolonged, and nothing else
+/// changes. A call takes it by having it in its query.
+const REFRESH: &str = "refresh";
+
 /// The longest text in a path: no name and no identifier of the catalogue is longer.
 const LONGEST: usize = 1024;
 
@@ -47,6 +52,10 @@ pub enum May {
 pub enum Line {
     /// None: it answers with the catalogue down too.
     None,
+    /// None, unless the client may not ask for it. For the list of a table: to read one
+    /// leaves nothing, and one that is looked at would fill a trail that only grows
+    /// (`docs/decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md`).
+    IfRefused,
     /// Before anything is done. If it cannot be written, nothing is.
     First,
     /// After it was looked at, and before it is answered: it says whether there was such
@@ -336,6 +345,23 @@ impl<S> Frame<S> {
         at.find(|call| call.method == asked_as(&request.method))
     }
 
+    /// Whether a request is of somebody who uses the console, and keeps the session open:
+    /// not what is no call, nor what the page asks for by itself, now and then.
+    pub(super) fn prolongs(&self, request: &HttpRequest, path: &str) -> bool {
+        let query = request
+            .target
+            .split_once('?')
+            .map_or("", |(_, query)| query);
+        // Whatever its value is, and whatever is wrong with the rest.
+        let by_itself = |call: &Call<S>| {
+            let mut names = query.split('&').map(|one| one.split('=').next());
+            let is_it = |name: Option<&str>| name.and_then(decoded).as_deref() == Some(REFRESH);
+            call.query.contains(&REFRESH) && names.any(is_it)
+        };
+        let called = self.called(request, path);
+        called.is_some_and(|call| call.prolongs && !by_itself(call))
+    }
+
     /// The answer to a request of a user that signed in.
     pub(super) fn answer(
         &self,
@@ -415,6 +441,9 @@ impl<S> Frame<S> {
             ask.limit()?;
             ask.after()?;
         }
+        if ask.query(REFRESH).is_some_and(|value| value != "true") {
+            return Err(Refused::bad_request(Some(REFRESH), "can only be true"));
+        }
         if call.line == Line::First {
             line(value(&ask.path, "id"), &ask.may_be_asked())?;
         }
@@ -472,12 +501,13 @@ impl<S> Ask<'_, S> {
         }
     }
 
-    /// What the question is, for its cursors: all of it but the cursor.
+    /// What the question is, for its cursors: which list, and of what. Not how many of it,
+    /// so a page may bring up to date in one question all that it shows, and go on from there.
     fn question_of(&self, id: &str) -> String {
         let asked: Vec<_> = self
             .query
             .iter()
-            .filter(|(name, _)| *name != "cursor")
+            .filter(|(name, _)| !["cursor", "limit", REFRESH].contains(name))
             .collect();
         json!([id, self.path, asked]).to_string()
     }

@@ -1121,3 +1121,7 @@ released yet.
   - The schema of the catalogue goes from 14 to 15: see the warning of contract 0.4, above.
   - The [web console](docs/console.md) shows what all of them have, so only a client of `default` may have it.
   - A copy is of the whole server, and so is the chain of the audit trail. One tenant alone cannot be taken out.
+- **The list of the objects of the web console finds by a part of a name**, whatever the capitals, by one of several values and by what an
+  object is not: the parameter `filter` of `listObjects` (decision 0106). It says the curve of a key, the kind of a certificate and the kind
+  of a secret datum, and the page brings the list up to date by itself. **To read a list of the console no longer leaves a line in the audit trail**; to open
+  what is in it does.

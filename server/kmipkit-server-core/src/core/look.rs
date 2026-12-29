@@ -12,14 +12,16 @@
 use std::collections::HashSet;
 
 use kmipkit::Version;
-use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, Link};
+use kmipkit::protocol::objects::ManagedObject;
+use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{Enumeration, Tag};
+use kmipkit::spec::{Enumeration, ObjectType, RecommendedCurve, SecretDataType, State, Tag};
 
-use super::{Core, attributes, locate};
+use super::{Begins, Core, attributes, locate, material};
 use crate::store::{
-    InTenant, JournalEntry, KeyClass, ObjectId, Search, Store as _, StoreError, Stored, Transaction,
+    Filter, InTenant, JournalEntry, KeyClass, ObjectId, Search, StateAt, Store as _, StoreError,
+    Stored, Transaction,
 };
 
 /// What is shown of an object.
@@ -36,6 +38,10 @@ pub struct Seen {
     /// The class of its key in the backend and what it is called there, if it
     /// has one.
     pub key: Option<(KeyClass, ObjectId)>,
+    /// The curve of its *Cryptographic Domain Parameters*.
+    pub curve: Option<Enumerated<RecommendedCurve>>,
+    /// What kind of secret datum it is, while it is not destroyed.
+    pub secret_data_type: Option<Enumerated<SecretDataType>>,
     /// What a client of KMIP 3.0 would be told, then what only 2.x can write,
     /// with nothing secret.
     pub attributes: Vec<Given>,
@@ -43,8 +49,9 @@ pub struct Seen {
 
 /// The attributes of an object that a page of them has: the others may be large, and
 /// are of [`Core::look_at_object`].
-const IN_A_PAGE: [Tag; 7] = [
+const IN_A_PAGE: [Tag; 8] = [
     Tag::ObjectType,
+    Tag::CertificateType,
     Tag::State,
     Tag::Name,
     Tag::CryptographicAlgorithm,
@@ -65,6 +72,27 @@ pub(super) fn written(text: &str) -> usize {
         c => c.len_utf8(),
     };
     text.chars().map(of).sum()
+}
+
+/// What a page of objects is asked for: those that are all of it.
+#[derive(Clone, Copy)]
+pub struct Sought<'a> {
+    /// Of this tenant alone.
+    pub tenant: Option<&'a str>,
+    /// Of this client alone.
+    pub owner: Option<&'a str>,
+    /// As a *Locate* of KMIP 3.0 reads it.
+    pub attributes: &'a [Given],
+    /// What a *Locate* cannot ask.
+    pub filters: &'a [Filter],
+    /// In one of these states now.
+    pub states: Option<&'a [State]>,
+    /// Of the tenants for which this is true.
+    pub tenants: &'a dyn Fn(&str) -> bool,
+    /// After the place where the page before ended.
+    pub after: Option<i64>,
+    /// So many at most.
+    pub most: u32,
 }
 
 /// A page of the objects of every client.
@@ -146,25 +174,33 @@ fn of_every_client(
 }
 
 impl Core {
-    /// The objects that are all of `asked`, as a *Locate* of KMIP 3.0 reads it,
-    /// destroyed or not: of this tenant and of this client, or of all; those after
-    /// the place where the page before ended, `most` at most. A page with much text
-    /// ends before: there is one object at least.
-    pub fn look_at_objects(
-        &self,
-        tenant: Option<&str>,
-        owner: Option<&str>,
-        asked: &[Given],
-        after: Option<i64>,
-        most: u32,
-    ) -> Result<SeenPage, StoreError> {
+    /// The objects that are what is sought, destroyed or not. A page with much text
+    /// ends before it is full: there is one object at least.
+    ///
+    /// They are not of one moment: a list that is read every few seconds would make the
+    /// requests of KMIP that change something begin again (decision 0106, point 7).
+    pub fn look_at_objects(&self, sought: &Sought<'_>) -> Result<SeenPage, StoreError> {
+        let &Sought {
+            owner, after, most, ..
+        } = sought;
         let now = attributes::now();
         let mut search = Search {
             // One more, to know whether there are more.
             limit: most.saturating_add(1),
+            filters: sought.filters.to_vec(),
             ..Search::default()
         };
-        let possible = locate::asked(asked, &mut search, Version::V3_0, now).map_err(cannot)?;
+        let mut possible =
+            locate::asked(sought.attributes, &mut search, Version::V3_0, now).map_err(cannot)?;
+        if let Some(states) = sought.states {
+            let at = search.state_at.get_or_insert_with(|| StateAt {
+                states: states.to_vec(),
+                now,
+                protect_stop: true,
+            });
+            at.states.retain(|state| states.contains(state));
+            possible &= !at.states.is_empty();
+        }
         if !possible {
             let (objects, next) = (Vec::new(), None);
             let found = after.is_none().then_some((0, false));
@@ -174,15 +210,16 @@ impl Core {
                 found,
             });
         }
-        let tenants = match tenant {
+        let mut tenants = match sought.tenant {
             Some(tenant) => vec![tenant.to_owned()],
             None => {
                 let all = self.store.tenants()?.into_iter();
                 all.map(|tenant| tenant.name).collect()
             }
         };
+        tenants.retain(|tenant| (sought.tenants)(tenant));
         let count_most = self.settings.locate_count_most;
-        self.transact(|tx| {
+        let page = |tx: &mut dyn Transaction| {
             let count = after.is_none().then(|| count_most.saturating_add(1));
             let (mut places, count) = of_every_client(tx, &tenants, owner, &search, after, count)?;
             let more = places.len() > most as usize;
@@ -213,7 +250,8 @@ impl Core {
                 next,
                 found,
             })
-        })
+        };
+        self.tried(page, Begins::Adding)
     }
 
     /// An object of any client of this tenant, in any state. `None` if there is none,
@@ -279,7 +317,20 @@ fn seen(tenant: String, stored: Stored, now: i64) -> Result<Seen, StoreError> {
     let object = stored.object;
     let attributes = attributes::shown(&object, now).map_err(cannot)?;
     let label = object.keyed().map(|(label, _)| label);
+    let curve = attributes.iter().find_map(|one| match one {
+        Given::CryptographicDomainParameters(of) => of.recommended_curve,
+        _ => None,
+    });
+    // No attribute says it: it is in what the catalogue keeps of the object, with no secret.
+    let is_secret_data = object.object_type == ObjectType::SecretData;
+    let kept = object.public.as_deref().filter(|_| is_secret_data);
+    let secret_data_type = match kept.and_then(material::opened) {
+        Some(ManagedObject::SecretData(secret)) => Some(secret.secret_data_type),
+        _ => None,
+    };
     Ok(Seen {
+        curve,
+        secret_data_type,
         tenant,
         version: stored.version,
         key: object.class.zip(label),

@@ -116,8 +116,9 @@ Each line is a JSON object:
 
 - **The lines of the [web console](console.md)** have an `operation` that starts with `console: `, and its user:
   - `console: signIn`, with `success`, `failed: wrong_user_or_password` or `failed: too_many_attempts`;
-  - `console: ` and the name of [each other call](console.md), as `console: listNodes`, but those that only say how the
-    server is. It is written **before** anything is done, so `success` says that whoever asked may ask, and not what the answer
+  - `console: ` and the name of [each other call](console.md), as `console: getObject`, but those that only say how the
+    server is and those that **read the list of a table, which leave no line**: who looked at a list of objects, clients or lines of this trail is not in it
+    ([decision 0106](decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md)). It is written **before** anything is done, so `success` says that whoever asked may ask, and not what the answer
     was; `failed: not_allowed`, `failed: changes_off` and `failed: kmip_off` say that they may not. `object` is the one it is about.
     The line of `getObject` is written when the object was found and before it is answered: `failed: not_found`, with no `object`, is
     that there was none.

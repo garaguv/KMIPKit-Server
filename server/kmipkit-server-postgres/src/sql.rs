@@ -151,7 +151,7 @@ pub(crate) const FIND_OWNERS: &str = " AND o.owner = ANY ($2)";
 /// The state of an object at a time (`StateAt` of the core): the one its
 /// last operation left, moved by the dates that have come since. It goes
 /// right after the owners, so that its parameters are these: `$3` the
-/// time, `$4` the state asked for, `$5`, `$6` and `$7` the states before,
+/// time, `$4` the states asked for, `$5`, `$6` and `$7` the states before,
 /// during and after its use, and `$8` whether the date that stops the
 /// protection ends its use too.
 pub(crate) const FIND_STATE_AT: &str = "\
@@ -160,7 +160,7 @@ pub(crate) const FIND_STATE_AT: &str = "\
         WHEN o.state IN ($5, $6) \
             AND (o.deactivation_date <= $3 OR ($8 AND o.protect_stop_date <= $3)) THEN $7 \
         WHEN o.state = $5 THEN $6 \
-        ELSE o.state END = $4";
+        ELSE o.state END = ANY ($4)";
 /// The two together, with the mask in both parameters: `mask & asked =
 /// asked`. A mask that is not there is not found.
 pub(crate) const FIND_USAGE: &str = " AND o.usage_mask & $";
@@ -172,8 +172,9 @@ pub(crate) const FIND_TYPE: &str = " AND o.object_type = $";
 pub(crate) const FIND_LEFT_IN: &str = " AND o.state = ANY ($";
 /// One for each condition on an attribute: followed by the number of the
 /// parameter with the name, by one comparison, and by `)`.
+pub(crate) const FIND_AND: &str = " AND ";
 pub(crate) const FIND_ATTRIBUTE: &str = "\
-    \x20AND EXISTS (SELECT 1 FROM attributes a \
+    EXISTS (SELECT 1 FROM attributes a \
     WHERE a.tenant = $1 AND a.object_id = o.id AND a.name = $";
 /// Each followed by the number of its parameter.
 /// The expression of `attributes_by_text`, which has the rows of each tenant
@@ -183,6 +184,35 @@ pub(crate) const FIND_NUMBER: &str = " AND a.number_key = $";
 pub(crate) const FIND_FROM: &str = " AND a.number_key >= $";
 pub(crate) const FIND_TO: &str = " AND a.number_key <= $";
 pub(crate) const FIND_WHOLE: &str = " AND a.value = $";
+/// A filter of whoever operates the server (`Filter` of the core): one of the first two, what
+/// it looks at, and `)`.
+pub(crate) const FIND_THAT: &str = " AND (";
+pub(crate) const FIND_NOT_THAT: &str = " AND NOT (";
+pub(crate) const FIND_ID_IS: &str = "o.id = ANY ($";
+pub(crate) const FIND_OWNER_IS: &str = "o.owner = ANY ($";
+pub(crate) const FIND_TYPE_IS: &str = "o.object_type = ANY ($";
+/// Followed by the number of its parameter and by `FIND_BITS_ARE`.
+pub(crate) const FIND_BITS: &str = "EXISTS (SELECT 1 FROM unnest($";
+pub(crate) const FIND_BITS_ARE: &str = "::bigint[]) AS asked WHERE o.usage_mask & asked = asked)";
+/// The texts of `FIND_TEXT`, each with its tenant, as `attributes_by_text` has them.
+pub(crate) const FIND_TEXTS: &str = "\
+    \x20AND a.tenant || ' ' || a.text_key \
+        = ANY (ARRAY(SELECT $1 || ' ' || asked FROM unnest($";
+pub(crate) const FIND_TEXTS_END: &str = "::text[]) AS asked))";
+pub(crate) const FIND_NUMBERS: &str = " AND a.number_key = ANY ($";
+/// A part of a text, in any capitals: `FIND_NONE`, and for each part that may be there one
+/// of those that follow, the number of its parameter and `FIND_PART_END`. `strpos` has no
+/// letter that stands for others. The collation is in every PostgreSQL 18, and not that of the
+/// database, which may know the capitals of ASCII alone.
+pub(crate) const FIND_NONE: &str = "false";
+pub(crate) const FIND_OR: &str = " OR ";
+pub(crate) const FIND_ID_HAS: &str = "\
+    \x20OR strpos(lower(o.id COLLATE pg_catalog.pg_c_utf8), lower($";
+pub(crate) const FIND_OWNER_HAS: &str = "\
+    \x20OR strpos(lower(o.owner COLLATE pg_catalog.pg_c_utf8), lower($";
+pub(crate) const FIND_TEXT_HAS: &str = "\
+    \x20OR strpos(lower(a.text_key COLLATE pg_catalog.pg_c_utf8), lower($";
+pub(crate) const FIND_PART_END: &str = "::text COLLATE pg_catalog.pg_c_utf8)) > 0";
 /// Followed by the number of its parameter, and by `)`.
 pub(crate) const FIND_AFTER: &str = "\
     \x20AND o.seq < (SELECT last.seq FROM objects last \

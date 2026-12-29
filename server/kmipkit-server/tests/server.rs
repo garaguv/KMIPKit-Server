@@ -4884,7 +4884,6 @@ mod console {
         let lines = trail(&catalogue);
         let ended = [
             "lab ana console: signIn success",
-            "lab ana console: listNodes success",
             "lab ana console: endSession client_changed",
         ];
         assert_eq!(lines, ended);

@@ -506,8 +506,11 @@ export interface paths {
          * @description The newest first. Those of every client of every tenant, also of one that is no longer in the file. The users, groups
          *     and credentials that KMIP made are not here (`listKmipUsers`), nor what the server keeps for itself.
          *
-         *     The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
-         *     is compared whole and exactly: there is no search by a part of it.
+         *     The parameters are those a *Locate* has, together: an object is found if it is every one of them, and a name
+         *     is compared whole and exactly. What asks for a part of a name, for one of several values or for what is not, is
+         *     `filter`, which goes with them.
+         *
+         *     A page may ask for the list again by itself, now and then, with `refresh`.
          *
          *     **A page may have fewer than `limit` and a `next`**: it ends when its names take 1 MiB.
          */
@@ -1404,6 +1407,29 @@ export interface components {
             /** @description Which change of the object this is: 1 when it was made. */
             version: number;
         };
+        /**
+         * @description | `op` | An object is found if | Of the fields |
+         *     |---|---|---|
+         *     | `is`, `is_not` | It is one of the values, whole and exactly; it is none | All but `text` and `initial_date` |
+         *     | `contains`, `does_not_contain` | It has one of the values anywhere, whatever the capitals; it has none | `text`, `name`, `id`, `owner`, `tenant` |
+         *     | `exists`, `does_not_exist` | It has one; it has none. With no values | `name`, `algorithm`, `length`, `usage` |
+         *     | `less`, `at_least` | It is under the value; it is the value or more | `length` |
+         *     | `before`, `after` | It is before the value; it is then or after | `initial_date` |
+         *
+         *     `text` is its identifier and its names. A `usage` is all that its value says: `Encrypt|Decrypt` is what may do
+         *     the two. What denies finds what has no such thing too: `is_not` `AES` finds a password.
+         *
+         *     A value is written as in the parameter of that name: a `state` is `PreActive`, `length` is `256`, `key_gone` is `true` or
+         *     `false`, and a time is RFC 3339 in UTC.
+         */
+        ObjectFilter: {
+            /** @enum {unknown} */
+            field: "text" | "name" | "id" | "object_type" | "state" | "owner" | "tenant" | "algorithm" | "length" | "usage" | "key_gone" | "initial_date";
+            /** @enum {unknown} */
+            op: "is" | "is_not" | "contains" | "does_not_contain" | "exists" | "does_not_exist" | "less" | "at_least" | "before" | "after";
+            values: string[];
+        };
+        ObjectFilters: components["schemas"]["ObjectFilter"][];
         Objects: {
             /** @description How many there are in all pages. Only in the first page, and `null` in the others. */
             found: null | {
@@ -1416,6 +1442,10 @@ export interface components {
         };
         ObjectSummary: {
             algorithm: string | null;
+            /** @description Of a certificate: `X_509`. */
+            certificate_type: string | null;
+            /** @description That of its *Cryptographic Domain Parameters*: `P_256`. */
+            curve: string | null;
             id: string;
             /** @description As KMIP writes it. */
             initial_date: string | null;
@@ -1427,6 +1457,8 @@ export interface components {
             object_type: components["schemas"]["ObjectType"];
             /** @description The name of a client, which may no longer be in the file. */
             owner: string;
+            /** @description Of a secret datum that is not destroyed: `Password`. */
+            secret_data_type: string | null;
             state: components["schemas"]["State"];
             /** @description The tenant of its owner. `getObject` is asked with it. */
             tenant: string;
@@ -1788,10 +1820,12 @@ export interface components {
     parameters: {
         /** @description The name of the client. */
         ClientName: string;
-        /** @description The `next` of the page before. The other parameters are the same as in it. */
+        /** @description The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`. */
         Cursor: string;
         /** @description The most items of the page. */
         Limit: number;
+        /** @description `true`: nobody asked for this now, and the page brings up to date by itself what it shows. It does not prolong the session, and the answer is the same. */
+        Refresh: true;
         /** @description Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all. */
         Tenant: string;
     };
@@ -1880,7 +1914,7 @@ export interface operations {
             query?: {
                 /** @description The name of the client, whole. */
                 client?: string;
-                /** @description The `next` of the page before. The other parameters are the same as in it. */
+                /** @description The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`. */
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Not before this time. */
                 from?: string;
@@ -2030,7 +2064,7 @@ export interface operations {
     listKmipUsers: {
         parameters: {
             query?: {
-                /** @description The `next` of the page before. The other parameters are the same as in it. */
+                /** @description The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`. */
                 cursor?: components["parameters"]["Cursor"];
                 /** @description The most items of the page. */
                 limit?: components["parameters"]["Limit"];
@@ -2059,7 +2093,7 @@ export interface operations {
     listTickets: {
         parameters: {
             query?: {
-                /** @description The `next` of the page before. The other parameters are the same as in it. */
+                /** @description The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`. */
                 cursor?: components["parameters"]["Cursor"];
                 /** @description The most items of the page. */
                 limit?: components["parameters"]["Limit"];
@@ -2306,7 +2340,7 @@ export interface operations {
     listJournal: {
         parameters: {
             query?: {
-                /** @description The `next` of the page before. The other parameters are the same as in it. */
+                /** @description The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`. */
                 cursor?: components["parameters"]["Cursor"];
                 /** @description The most items of the page. */
                 limit?: components["parameters"]["Limit"];
@@ -2455,8 +2489,10 @@ export interface operations {
             query?: {
                 /** @description Its *Cryptographic Algorithm*: `AES`. */
                 algorithm?: string;
-                /** @description The `next` of the page before. The other parameters are the same as in it. */
+                /** @description The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`. */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description A JSON array of `ObjectFilter`: 16 at most, with 32 values in all, of 256 characters each. An object is found if it is every one of them. What is wrong in one is at `filter[2].values[0]`. */
+                filter?: string;
                 /** @description `true`: those whose key the backend no longer has. */
                 key_gone?: true;
                 /** @description Its *Cryptographic Length*, in bits. */
@@ -2468,6 +2504,8 @@ export interface operations {
                 object_type?: components["schemas"]["ObjectType"];
                 /** @description The name of the client. */
                 owner?: string;
+                /** @description `true`: nobody asked for this now, and the page brings up to date by itself what it shows. It does not prolong the session, and the answer is the same. */
+                refresh?: components["parameters"]["Refresh"];
                 /** @description The state it is in now, with the dates that have come. */
                 state?: components["schemas"]["State"];
                 /** @description Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all. */

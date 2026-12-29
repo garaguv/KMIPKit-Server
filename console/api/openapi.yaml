@@ -40,7 +40,7 @@ info:
 
     `getSession`, `getStatus` and `getMetrics` do not prolong a session (`x-prolongs-the-session:
     false`): the page asks them by itself. Any other call does, so the page makes it only when
-    somebody asks for it.
+    somebody asks for it, or says with `refresh=true` that nobody did, if the call has that parameter.
 
     ## What is left in the audit trail
 
@@ -60,8 +60,10 @@ info:
     session_of_another_certificate`, once a minute at most for each session. The answer is the 401 `not_signed_in` of
     anybody.
 
-    The calls with `x-audit: false` leave none. They say how the server is, or what whoever asks may do. They
-    name no other client, no object and no key, and they answer while the catalogue does not.
+    The calls with `x-audit: false` leave none, and are of two kinds. Some say how the server is, or what whoever asks may do:
+    they name no other client, no object and no key, and answer while the catalogue does not. **The others are the lists of the
+    tables** ([decision 0106](../../docs/decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md)): to read one leaves no line, and to open one of the things that are in it does. What
+    is read of the catalogue is 503 while that does not answer.
 
     `sendKmip` is a request of KMIP, and leaves what any request does: a line for each operation, with its own
     name (`Create`), and `console json` as its door. It has the line `console: sendKmip` only if it is refused
@@ -345,7 +347,7 @@ paths:
       tags: [server]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       responses:
         "200":
@@ -518,7 +520,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       responses:
         "200":
@@ -559,7 +561,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -583,7 +585,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -604,7 +606,7 @@ paths:
       tags: [clients]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       responses:
         "200":
@@ -622,14 +624,17 @@ paths:
         The newest first. Those of every client of every tenant, also of one that is no longer in the file. The users, groups
         and credentials that KMIP made are not here (`listKmipUsers`), nor what the server keeps for itself.
 
-        The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
-        is compared whole and exactly: there is no search by a part of it.
+        The parameters are those a *Locate* has, together: an object is found if it is every one of them, and a name
+        is compared whole and exactly. What asks for a part of a name, for one of several values or for what is not, is
+        `filter`, which goes with them.
+
+        A page may ask for the list again by itself, now and then, with `refresh`.
 
         **A page may have fewer than `limit` and a `next`**: it ends when its names take 1 MiB.
       tags: [objects]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Tenant"
@@ -664,6 +669,17 @@ paths:
           in: query
           description: "`true`: those whose key the backend no longer has."
           schema: { type: boolean, const: true }
+        - name: filter
+          in: query
+          description: >-
+            A JSON array of `ObjectFilter`: 16 at most, with 32 values in all, of 256 characters each. An object is found if it
+            is every one of them. What is wrong in one is at `filter[2].values[0]`.
+          schema:
+            type: string
+            minLength: 2
+            contentMediaType: application/json
+            contentSchema: { $ref: "#/components/schemas/ObjectFilters" }
+        - $ref: "#/components/parameters/Refresh"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -827,7 +843,7 @@ paths:
       tags: [audit]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Tenant"
@@ -941,7 +957,7 @@ paths:
       tags: [backend]
       x-stage: 1
       x-permission: look
-      x-audit: true
+      x-audit: false
       x-prolongs-the-session: true
       parameters:
         - $ref: "#/components/parameters/Tenant"
@@ -1144,10 +1160,17 @@ components:
       required: true
       description: The name of the client.
       schema: { type: string, minLength: 1 }
+    Refresh:
+      name: refresh
+      in: query
+      description: >-
+        `true`: nobody asked for this now, and the page brings up to date by itself what it shows. It does not prolong the
+        session, and the answer is the same.
+      schema: { type: boolean, const: true }
     Cursor:
       name: cursor
       in: query
-      description: The `next` of the page before. The other parameters are the same as in it.
+      description: The `next` of the page before. The other parameters are the same as in it, but `limit` and `refresh`.
       schema: { type: string, minLength: 1 }
     Limit:
       name: limit
@@ -2188,9 +2211,49 @@ components:
             may give the certificate another fingerprint: deny it by its serial number.
 
     # --- The objects ------------------------------------------------------------
+    ObjectFilters:
+      type: array
+      maxItems: 16
+      items: { $ref: "#/components/schemas/ObjectFilter" }
+    ObjectFilter:
+      type: object
+      description: |
+        | `op` | An object is found if | Of the fields |
+        |---|---|---|
+        | `is`, `is_not` | It is one of the values, whole and exactly; it is none | All but `text` and `initial_date` |
+        | `contains`, `does_not_contain` | It has one of the values anywhere, whatever the capitals; it has none | `text`, `name`, `id`, `owner`, `tenant` |
+        | `exists`, `does_not_exist` | It has one; it has none. With no values | `name`, `algorithm`, `length`, `usage` |
+        | `less`, `at_least` | It is under the value; it is the value or more | `length` |
+        | `before`, `after` | It is before the value; it is then or after | `initial_date` |
+
+        `text` is its identifier and its names. A `usage` is all that its value says: `Encrypt|Decrypt` is what may do
+        the two. What denies finds what has no such thing too: `is_not` `AES` finds a password.
+
+        A value is written as in the parameter of that name: a `state` is `PreActive`, `length` is `256`, `key_gone` is `true` or
+        `false`, and a time is RFC 3339 in UTC.
+      required: [field, op, values]
+      properties:
+        field:
+          enum: [text, name, id, object_type, state, owner, tenant, algorithm, length, usage, key_gone, initial_date]
+        op:
+          enum: [is, is_not, contains, does_not_contain, exists, does_not_exist, less, at_least, before, after]
+        values: { type: array, maxItems: 32, items: { type: string, minLength: 1, maxLength: 256 } }
     ObjectSummary:
       type: object
-      required: [tenant, id, object_type, state, owner, names, algorithm, length, initial_date, key_gone]
+      required:
+        - tenant
+        - id
+        - object_type
+        - state
+        - owner
+        - names
+        - algorithm
+        - length
+        - curve
+        - certificate_type
+        - secret_data_type
+        - initial_date
+        - key_gone
       properties:
         tenant: { type: string, description: "The tenant of its owner. `getObject` is asked with it." }
         id: { type: string }
@@ -2200,6 +2263,9 @@ components:
         names: { type: array, items: { type: string } }
         algorithm: { type: [string, "null"] }
         length: { type: [integer, "null"], description: "In bits." }
+        curve: { type: [string, "null"], description: "That of its *Cryptographic Domain Parameters*: `P_256`." }
+        certificate_type: { type: [string, "null"], description: "Of a certificate: `X_509`." }
+        secret_data_type: { type: [string, "null"], description: "Of a secret datum that is not destroyed: `Password`." }
         initial_date: { type: [string, "null"], description: "As KMIP writes it." }
         key_gone: { type: boolean, description: "Whether the backend no longer has its key." }
     Objects:

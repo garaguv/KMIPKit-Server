@@ -880,6 +880,9 @@ pub struct Search {
     pub usage: Option<i64>,
     /// With an attribute for each of these.
     pub conditions: Vec<Condition>,
+    /// And found by each of these, which no *Locate* asks: they are of the list
+    /// that whoever operates the server looks at (`core::look`).
+    pub filters: Vec<Filter>,
     /// Created before this one, which is there still: a page goes on from the
     /// last object of the one before, whatever was created or changed since. If it
     /// was removed, nothing is.
@@ -906,10 +909,10 @@ pub struct Search {
 /// the four beside the state, so that a search by them reads no attribute.
 /// The core counts the same when it reads an object
 /// (`core::attributes::state_at`), and the battery holds the two together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateAt {
-    /// The state asked for.
-    pub state: State,
+    /// The states asked for: in any of them.
+    pub states: Vec<State>,
     /// The time, in seconds since 1970-01-01 UTC.
     pub now: i64,
     /// Whether a *Protect Stop Date* that has come deactivates.
@@ -939,6 +942,53 @@ pub enum Match {
     /// The whole value is this one, byte by byte: for an attribute with
     /// no search key, a structure.
     Whole(Vec<u8>),
+}
+
+/// One thing that whoever operates the server filters a list by
+/// (`docs/decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filter {
+    /// Those that are not so, whatever they lack: an object with no algorithm is
+    /// one whose algorithm is not AES.
+    pub denies: bool,
+    /// What it looks at.
+    pub by: By,
+}
+
+/// What a [`Filter`] looks at. It is so for any one of several values, and for none
+/// of no values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum By {
+    /// Its identifier, or one of its attributes [`UNIQUE_NAME`], has one of these
+    /// texts anywhere, whatever the capitals.
+    Text(Vec<String>),
+    /// Its identifier.
+    Id(Texts),
+    /// Its owner.
+    Owner(Texts),
+    /// Its type, by the number of KMIP.
+    ObjectType(Vec<i64>),
+    /// Every bit of one of these masks, in the way of [`Search::usage`].
+    Usage(Vec<i64>),
+    /// That it has an attribute of this name.
+    Has(String),
+    /// The text of an attribute of this name.
+    AttributeText(String, Texts),
+    /// The number of an attribute of this name.
+    AttributeNumber(String, Vec<i64>),
+    /// The number of an attribute of this name, from one to another, both included.
+    AttributeBetween(String, i64, i64),
+}
+
+/// How a text is compared by a [`Filter`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Texts {
+    /// It is one of these, letter by letter.
+    Are(Vec<String>),
+    /// It has one of these anywhere, whatever the capitals. Every letter of them is
+    /// that letter: there is none that stands for others.
+    Have(Vec<String>),
 }
 
 /// What an operation in the journal has to finish or undo.

@@ -216,12 +216,4 @@ fn the_nodes_are_those_that_have_the_catalogue_open() {
         .map(|one| &one["id"])
         .collect();
     assert_eq!(ids, [&json!(lab.server.node.0), &json!(other.node())]);
-    let lines = "SELECT client, user_name, door, outcome FROM audit WHERE operation = $1";
-    let lines = lab
-        .catalogue
-        .look(|client| client.query(lines, &[&"console: listNodes"]));
-    let lines = lines.unwrap();
-    assert_eq!(lines.len(), 1);
-    let line: Vec<String> = (0..4).map(|column| lines[0].get(column)).collect();
-    assert_eq!(line, ["admin", "ana", "console json", "success"]);
 }
