@@ -34,10 +34,9 @@ export const es: typeof en = {
     found: ({ objects: all, gone, back, different, unknown }) =>
       gone + back + different + unknown === 0
         ? `El catálogo y el backend coinciden: ${count(all, objects)} con clave.`
-        : `De ${count(all, objects)} con clave: ${number(gone)} sin ella en el backend, ${number(different)} distintas y ${number(back)} que han vuelto. Claves que no son de ningún objeto: ${number(unknown)}.`,
+        : `De ${count(all, objects)} con clave: ${count(gone, { one: "perdida", other: "perdidas" })}, ${count(different, { one: "distinta", other: "distintas" })} y ${count(back, { one: "que ha vuelto", other: "que han vuelto" })}. Claves que no son de ningún objeto: ${number(unknown)}.`,
     neverCompared: "Todavía no ha terminado ninguna.",
     title: "Ahora mismo",
-    underWay: "En curso",
   },
   restored: {
     compared: "Ya se ha comparado, y se puede aceptar.",
@@ -47,7 +46,9 @@ export const es: typeof en = {
     builtOn: "Construido sobre",
     console: "La consola escucha en",
     https: "KMIP sobre HTTPS escucha en",
+    inLab: "Sus certificados y su clave maestra son de prueba",
     kmip: "KMIP escucha en",
+    lab: "Es un laboratorio",
     metrics: "Las métricas escuchan en",
     product: "Producto",
     source: "Su código fuente",
@@ -59,6 +60,7 @@ export const es: typeof en = {
   },
   status: "cómo está el servidor",
   title: "Resumen",
+  underWay: "En curso",
   use: {
     atMost: (most) => `de ${number(most)} como mucho`,
     byOperation: "Peticiones por operación",
@@ -80,5 +82,14 @@ export const es: typeof en = {
       some === 0
         ? "Ninguna se rechazó ni falló"
         : count(some, { one: "rechazada o fallida", other: "rechazadas o fallidas" }),
+  },
+  was: {
+    notServing: "La última vez que respondió no daba servicio:",
+    serving: (things) =>
+      things === 0
+        ? "La última vez que respondió daba servicio, y nada iba mal:"
+        : `La última vez que respondió daba servicio, y había ${count(things, { one: "cosa", other: "cosas" })} que mirar:`,
+    title: "El servidor no responde, y no se sabe si da servicio",
+    wrong: "Lo que iba mal entonces",
   },
 };

@@ -1,7 +1,8 @@
 import { useFormats, useNamed } from "#i18n";
+import { lineOf, nowOf, type Seen } from "#lib/metrics";
 import { LineChart } from "#ui";
 
-import { lineOf, type Metrics, nowOf, type Plain, type Seen } from "./history";
+import type { Metrics, Plain } from "./history";
 import { useTexts } from "./texts";
 
 export const requests = "kmipkit_requests_total";

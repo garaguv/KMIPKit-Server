@@ -1,6 +1,7 @@
 import type { Schemas } from "#api";
 import { useNamed } from "#i18n";
-import { Alert, Link, Section, Stack, Text } from "#ui";
+import type { ConsolePath } from "#lib/path";
+import { Alert, Link, Moment, Section, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -42,10 +43,57 @@ const worst: readonly string[] = [
 const byHarm = (reasons: readonly Reason[]) =>
   reasons.toSorted((one, other) => worst.indexOf(one.code) - worst.indexOf(other.code));
 
+/** Where one sees how each of what takes long goes. */
+const tasksAt: Record<Status["under_way"][number], ConsolePath> = {
+  adoption: "/comparison?view=adoption",
+  audit_verification: "/audit?view=chain",
+  comparison: "/comparison",
+};
+
+/** What somebody asked for and has not ended, each with the way to it. */
+export function UnderWay({ tasks }: { tasks: Status["under_way"] }) {
+  const t = useTexts();
+  const named = useNamed();
+  if (tasks.length === 0) return null;
+  return (
+    <Alert
+      tone="info"
+      title={t.underWay}
+      actions={tasks.map((task) => (
+        <Link key={task} to={tasksAt[task]}>
+          {named("task", task, task)}
+        </Link>
+      ))}
+    />
+  );
+}
+
+/** What it was the last time that it answered, when it does not answer now. */
+function Was({ status }: { status: Status }) {
+  const t = useTexts();
+  const { at, can_serve, cannot_serve, degraded } = status;
+  const reasons = [...cannot_serve, ...degraded];
+  return (
+    <Stack gap="huge">
+      <Alert lead tone="info" title={t.was.title}>
+        <Text>
+          {can_serve ? t.was.serving(degraded.length) : t.was.notServing} <Moment at={at} />
+        </Text>
+      </Alert>
+      {reasons.length > 0 && (
+        <Section title={t.was.wrong}>
+          <Reasons of={reasons} tone="warning" status={status} />
+        </Section>
+      )}
+    </Stack>
+  );
+}
+
 /** Whether the server serves, before anything else; and under it what is wrong, each with why and with where to go. */
-export function Answer({ status }: { status: Status }) {
+export function Answer({ status, isOld }: { status: Status; isOld: boolean }) {
   const t = useTexts();
   const { can_serve, cannot_serve, degraded } = status;
+  if (isOld) return <Was status={status} />;
   if (!can_serve) {
     return (
       <Stack gap="huge">

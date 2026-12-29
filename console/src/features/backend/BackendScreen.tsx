@@ -4,6 +4,7 @@ import {
   Alert,
   Code,
   DataView,
+  Disclosure,
   KeyValueList,
   Link,
   PageHeader,
@@ -43,6 +44,8 @@ export function BackendScreen() {
           </Stack>
         )}
       </DataView>
+      {/* While it comes, and if it does not, the profiles say it: it is the same answer. */}
+      {server.data !== undefined && <InKmip kmip={server.data.kmip} />}
       <Section title={t.profiles.title} description={t.profiles.description}>
         <DataView
           answer={server}
@@ -74,6 +77,44 @@ export function BackendScreen() {
         </DataView>
       </Section>
     </>
+  );
+}
+
+/** What it can be asked for in KMIP, whoever asks. */
+function InKmip({ kmip: { operations, object_types } }: Pick<Schemas["Server"], "kmip">) {
+  const t = useTexts();
+  const { number } = useFormats();
+  return (
+    <Section title={t.kmip.title} description={t.kmip.description}>
+      <Stack gap="medium">
+        <KeyValueList
+          items={[
+            { label: t.kmip.objects, value: object_types.join(", ") },
+            { label: t.kmip.operations, value: number(operations.length) },
+          ]}
+        />
+        <Disclosure title={t.kmip.each}>
+          <Table
+            caption={t.kmip.each}
+            captionHidden
+            columns={[
+              {
+                key: "name",
+                label: t.kmip.operation,
+                cell: ({ name }) => <Code>{name}</Code>,
+              },
+              {
+                key: "versions",
+                label: t.kmip.versions,
+                cell: ({ versions }) => versions.join(", "),
+              },
+            ]}
+            rows={operations}
+            rowKey={({ name }) => name}
+          />
+        </Disclosure>
+      </Stack>
+    </Section>
   );
 }
 

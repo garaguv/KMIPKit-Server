@@ -7,8 +7,7 @@ import {
   Button,
   ConfirmDialog,
   Identifier,
-  Inline,
-  KeyMark,
+  ObjectName,
   Prose,
   Section,
   Stack,
@@ -85,18 +84,14 @@ function Accepted({ halfDone }: { halfDone: HalfDone[] }) {
       label: t.object,
       // One that was being made is not in the catalogue.
       cell: ({ kind, object }) => (
-        <Inline>
-          <KeyMark identifier={object} />
-          <Identifier
-            to={
-              kind === "Create" || kind === "Import"
-                ? undefined
-                : `/objects/${encodeURIComponent(object)}`
-            }
-          >
-            {object}
-          </Identifier>
-        </Inline>
+        <ObjectName
+          id={object}
+          to={
+            kind === "Create" || kind === "Import"
+              ? undefined
+              : `/objects/${encodeURIComponent(object)}`
+          }
+        />
       ),
     },
     {

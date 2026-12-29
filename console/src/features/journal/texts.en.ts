@@ -63,20 +63,15 @@ export const en = {
         "It asks the backend for the state of the key, and writes that one in the catalogue. A compromise is the other way: the catalogue has it already, nobody uses the key, and the server tells the backend until it hears.",
     },
   },
-  late: {
-    title: (open: number, seconds: number) =>
-      `${operations(open)} half done, and that is too long: ${duration(seconds)}`,
-    what: "Something keeps the server from settling it. Each line says why when it is opened.",
-  },
   none: {
     description:
       "Here is an operation while it changes the backend and the catalogue, and one that was cut in between until the server settles it. There is nothing to do.",
     title: "Nothing is half done",
   },
-  normal: {
+  open: {
     title: (open: number, seconds: number) =>
-      `${operations(open)} half done, for ${duration(seconds)} at most`,
-    what: "That is normal: the server settles it by itself, and there is nothing to do.",
+      `${operations(open)} half done, the oldest for ${duration(seconds)}`,
+    what: "The server settles them by itself. Each line says, when it is opened, what it waits for and whether there is something to do.",
   },
   rule: "The server settles all this by itself, every few seconds, and nobody can do it by hand: an operation that was not answered as done is undone if it made a key, and finished if it destroyed one. Meanwhile another operation on the same object waits, and fails if it waits too long.",
   settled: {

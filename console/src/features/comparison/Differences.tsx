@@ -6,8 +6,8 @@ import {
   Button,
   CopyButton,
   Identifier,
-  KeyMark,
   KeyValueList,
+  ObjectName,
   Prose,
   Section,
   Stack,
@@ -79,12 +79,7 @@ function Objects({ rows }: { rows: readonly OfObject[] }) {
           {
             key: "object",
             label: t.object,
-            cell: ({ object }) => (
-              <>
-                <KeyMark identifier={object} />
-                <Identifier>{object}</Identifier>
-              </>
-            ),
+            cell: ({ object }) => <ObjectName id={object} />,
           },
           {
             key: "wrong",

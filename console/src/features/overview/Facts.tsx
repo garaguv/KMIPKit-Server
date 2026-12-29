@@ -1,45 +1,19 @@
 import { type Schemas, useServer } from "#api";
-import { useNamed } from "#i18n";
-import type { ConsolePath } from "#lib/path";
 import { Code, DataView, KeyValueList, Link, Moment, Section, Stack, StatusBadge, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
 type Status = Schemas["Status"];
 
-/** Where one sees how each of what takes long goes. */
-const screens: Record<Status["under_way"][number], ConsolePath> = {
-  adoption: "/comparison?view=adoption",
-  audit_verification: "/audit?view=chain",
-  comparison: "/comparison",
-};
-
-/** How what the server leans on is, and what somebody asked for that goes on. */
+/** How what the server leans on is. */
 export function StatusFacts({ status }: { status: Status }) {
   const t = useTexts();
-  const named = useNamed();
-  const { at, backend, comparison, under_way } = status;
+  const { at, backend, comparison } = status;
   return (
     <Section title={t.now.title}>
       <KeyValueList
         aside
         items={[
-          ...(under_way.length === 0
-            ? []
-            : [
-                {
-                  label: t.now.underWay,
-                  value: (
-                    <Stack gap="tiny">
-                      {under_way.map((task) => (
-                        <Link key={task} to={screens[task]}>
-                          {named("task", task, task)}
-                        </Link>
-                      ))}
-                    </Stack>
-                  ),
-                },
-              ]),
           {
             label: t.now.backend,
             value: (
@@ -77,10 +51,11 @@ export function ServerFacts() {
   return (
     <Section title={t.server.title}>
       <DataView answer={server} what={t.server.what} empty="never">
-        {({ product, node, addresses, kmip }) => (
+        {({ product, node, addresses, kmip, in_lab }) => (
           <KeyValueList
             aside
             items={[
+              ...(in_lab ? [{ label: t.server.lab, value: t.server.inLab }] : []),
               { label: t.server.product, value: `${product.name} ${product.version}` },
               { label: t.server.started, value: <Moment at={node.started_at} /> },
               { label: t.server.versions, value: kmip.versions.join(", ") },

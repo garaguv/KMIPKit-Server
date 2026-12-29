@@ -125,6 +125,15 @@ test("in Spanish", async () => {
   expect(await screen.findByText("El servidor no anuncia ningún perfil")).toBeInTheDocument();
 });
 
+test("what the server does in KMIP is said, and each operation with its versions when it is opened", async () => {
+  open({ json: plugin });
+  const kmip = within(await screen.findByRole("region", { name: "What the server does in KMIP" }));
+  const { object_types, operations } = example("getServer").kmip;
+  expect(kmip.getByText(object_types.join(", "))).toBeInTheDocument();
+  await userEvent.click(kmip.getByText("Each operation, and in which versions of KMIP"));
+  expect(await kmip.findAllByRole("row")).toHaveLength(operations.length + 1);
+});
+
 test("a plugin with no optional call says so", async () => {
   open({ json: { ...plugin, capabilities: { ...plugin.capabilities, supports: [] } } });
   expect(await screen.findByText("None but those that every plugin answers.")).toBeInTheDocument();

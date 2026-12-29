@@ -62,8 +62,8 @@ test("the numbers to watch, each with its alarm and where it is seen", async () 
   ).toEqual(["Keys that are gone or different", "Connections refused in 5 minutes"]);
   expect(screen.getByText(/^The lines are of the last hour at most/)).toBeInTheDocument();
   expect(screen.getAllByRole("heading", { level: 2 }).map((it) => it.textContent)).toEqual([
-    "Requests",
     "What to watch",
+    "Requests",
     "How long the requests take, since it started",
     "Requests answered, since it started",
     "Connections",
@@ -73,6 +73,28 @@ test("the numbers to watch, each with its alarm and where it is seen", async () 
     "The server",
   ]);
   await expectAccessible(container);
+});
+
+test("a backend that is settling is not said to be fine", async () => {
+  open({
+    json: {
+      ...metrics,
+      items: metrics.items.map((it) =>
+        it.name === "kmipkit_backend_state" && it.type !== "histogram"
+          ? {
+              ...it,
+              samples: it.samples.map(({ labels }) => ({
+                labels,
+                value: labels.state === "settling" ? 1 : 0,
+              })),
+            }
+          : it,
+      ),
+    },
+  });
+  await screen.findByText("The backend", { selector: "dt" });
+  expect(tile("The backend")).toHaveTextContent("Look at this");
+  expect(tile("The backend")).not.toHaveTextContent("Fine");
 });
 
 test("what has labels is said by each, and how long things took is said of all or of one", async () => {
@@ -127,6 +149,9 @@ test("the lines grow with what comes, and a counter is said by the minute", asyn
   // Before there is a line, what is known already.
   expect(figure("Requests answered, in a minute")).toHaveTextContent("41,637 since it started");
   expect(figure("Connections let in, in a minute")).toHaveTextContent("1,834 since it started");
+  expect(figure("Connections open, of 256 at most")).toHaveTextContent(
+    "9The line begins with the second value.",
+  );
   said = {
     json: later(15, {
       kmipkit_connections_accepted_total: 1844,

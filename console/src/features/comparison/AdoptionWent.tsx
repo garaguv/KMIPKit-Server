@@ -68,6 +68,10 @@ export function AdoptionWent({
                 ]),
             { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
             {
+              label: t.began,
+              value: last.started_at === null ? null : <Moment at={last.started_at} />,
+            },
+            {
               label: t.ended,
               value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
             },

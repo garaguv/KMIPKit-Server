@@ -19,7 +19,7 @@ export const es: typeof en = {
       label: "La operación más antigua abierta en el diario",
     },
     look: "Hay que mirarlo",
-    keys: { alarm: "Alarma: cualquiera", label: "Claves que faltan o son distintas" },
+    keys: { alarm: "Alarma: cualquiera", label: "Claves perdidas o distintas" },
     refused: {
       alarm:
         "Por un límite, por el sistema o con un certificado denegado, hasta donde ha visto esta pantalla. Alarma: cualquiera",

@@ -1,20 +1,10 @@
 import { expect, test } from "vitest";
 
+import { lineOf, nowOf, refusedWithAlarm, remember, type Seen } from "#lib/metrics";
 import type { Sentence } from "#lib/sentence";
 import { example } from "#test";
 
-import {
-  grown,
-  lineOf,
-  type Metrics,
-  nowOf,
-  type Plain,
-  refusedWithAlarm,
-  remember,
-  type Seen,
-  tookOf,
-  within,
-} from "./history";
+import { grown, type Metrics, type Plain, tookOf, within } from "./history";
 
 const metrics = example("getMetrics");
 const help = "what it counts" as Sentence;

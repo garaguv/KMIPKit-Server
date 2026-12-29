@@ -1,7 +1,7 @@
 import { useStatus } from "#api";
-import { DataView, PageHeader, Split } from "#ui";
+import { DataView, PageHeader, Split, Stack } from "#ui";
 
-import { Answer } from "./Answer";
+import { Answer, UnderWay } from "./Answer";
 import { ServerFacts, StatusFacts } from "./Facts";
 import { Numbers } from "./Numbers";
 import { useTexts } from "./texts";
@@ -22,7 +22,13 @@ export function OverviewScreen() {
         }
       >
         <DataView answer={status} what={t.status} empty="never">
-          {(now) => <Answer status={now} />}
+          {(now) => (
+            <Stack gap="huge">
+              {/* What it was is no answer to how it is. */}
+              <Answer status={now} isOld={status.error !== null} />
+              <UnderWay tasks={now.under_way} />
+            </Stack>
+          )}
         </DataView>
         <Numbers />
       </Split>

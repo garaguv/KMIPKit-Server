@@ -43,6 +43,16 @@ export const en = {
     settling: "The backend is back, and is not used yet",
   },
   journal: "See the journal",
+  kmip: {
+    description:
+      "With this plugin and this configuration. What a client may ask for of it is in its permissions.",
+    each: "Each operation, and in which versions of KMIP",
+    objects: "Types of object",
+    operation: "Operation",
+    operations: "Operations",
+    title: "What the server does in KMIP",
+    versions: "Versions of KMIP",
+  },
   loaded: {
     caption: "Each library, with the SHA-256 of its file",
     description: "The ones the plugin says it has loaded.",

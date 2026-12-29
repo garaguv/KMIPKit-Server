@@ -160,6 +160,7 @@ test("what was done says where the objects are", async () => {
     "/objects?owner=app%201",
   );
   expect(screen.getByText("1 key, chosen one by one")).toBeInTheDocument();
+  expect(screen.getByText("Began").parentElement).toHaveTextContent(/2026/);
   expect(screen.getByText(/^3 more are not here/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Adopt these keys" })).toBeNull();
 });

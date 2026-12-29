@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { Schemas } from "#api";
 import { useFormats, useNamed } from "#i18n";
+import { lineOf, nowOf, type Seen } from "#lib/metrics";
 import {
   BarList,
   Card,
@@ -16,16 +17,7 @@ import {
   Text,
 } from "#ui";
 
-import {
-  type Histogram,
-  lineOf,
-  type Metrics,
-  nowOf,
-  type Plain,
-  type Seen,
-  tookOf,
-  within,
-} from "./history";
+import { type Histogram, type Metrics, type Plain, tookOf, within } from "./history";
 import { useTexts } from "./texts";
 
 /** They have no line: their value is said beside another number, or in words by an alarm; the versions are always 1. */

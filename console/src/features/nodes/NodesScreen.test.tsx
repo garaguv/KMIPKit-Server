@@ -37,7 +37,12 @@ test("first how this node is, and then each one, this one before the others", as
   expect(
     screen.getByText("PostgreSQL sees 1 other. How each is, only its own console says."),
   ).toBeInTheDocument();
-  expect(screen.getByText("Each node reads its configuration file by itself")).toBeInTheDocument();
+  // Over the table: a certificate that was denied may still get in by the others.
+  expect(
+    screen
+      .getByText("Each node reads its configuration file by itself")
+      .compareDocumentPosition(screen.getByRole("table")),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   await expectAccessible(container);
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(asked.filter(({ path }) => path === "/api/v1/nodes")).toHaveLength(2);
@@ -64,6 +69,7 @@ test.each([
 test("how this one is, is not known if the server does not say it", async () => {
   open({ json: nodes }, { status: 500, code: "internal" });
   expect(await screen.findByText("How this node is, is not known now")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "See what is wrong" })).toBeNull();
 });
 
 test("while it comes it says so, and if there is none it says what may be wrong", async () => {

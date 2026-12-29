@@ -1,17 +1,6 @@
 import type { Schemas } from "#api";
 import { useFormats } from "#i18n";
-import {
-  Code,
-  Identifier,
-  Inline,
-  KeyMark,
-  KeyValueList,
-  Link,
-  Moment,
-  Prose,
-  Stack,
-  Text,
-} from "#ui";
+import { Code, Identifier, KeyValueList, Link, Moment, ObjectName, Prose, Stack, Text } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -40,12 +29,10 @@ export function EntryDetails({ entry }: { entry: Schemas["JournalEntry"] }) {
           label: t.entry.object,
           value: (
             <Stack gap="tiny">
-              <Inline>
-                <KeyMark identifier={object} />
-                <Identifier to={makesTheObject.includes(kind) ? undefined : `/objects/${id}`}>
-                  {object}
-                </Identifier>
-              </Inline>
+              <ObjectName
+                id={object}
+                to={makesTheObject.includes(kind) ? undefined : `/objects/${id}`}
+              />
               <Link to={`/audit?object=${id}`}>{t.entry.trail}</Link>
             </Stack>
           ),

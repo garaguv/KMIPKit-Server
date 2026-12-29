@@ -149,6 +149,12 @@ test("what is under way goes to where one sees it", async () => {
     "href",
     "/audit?view=chain",
   );
+  // Before the numbers, however narrow the window is.
+  expect(
+    screen
+      .getByText("Under way")
+      .compareDocumentPosition(screen.getByRole("heading", { name: "How much it is used" })),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.getByRole("link", { name: "The adoption of keys of the backend" })).toHaveAttribute(
     "href",
     "/comparison?view=adoption",
@@ -167,9 +173,34 @@ test("in Spanish, and what the server says stays as it says it", async () => {
   ).toBeInTheDocument();
   expect(screen.getByText(/^the configuration was not read again/)).toHaveAttribute("lang", "en");
   expect(
-    screen.getByText(/^De 1200 objetos con clave: 1 sin ella en el backend/),
+    screen.getByText(/^De 1200 objetos con clave: 1 perdida, 0 distintas y/),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Ver la configuración" })).toBeInTheDocument();
+});
+
+test("when it stops answering nobody says that it serves: only what it was, and when", async () => {
+  vi.useFakeTimers();
+  let now: Said = { json: status };
+  serve({
+    "GET /api/v1/status": () => now,
+    "GET /api/v1/server": { json: { ...example("getServer"), in_lab: true } },
+    "GET /api/v1/metrics": { json: metrics },
+  });
+  render(<OverviewScreen />);
+  await pass(1);
+  expect(screen.getByText("The server is serving, with 2 things to look at")).toBeInTheDocument();
+  expect(screen.getByText("It is a laboratory")).toBeInTheDocument();
+  now = { status: 503, code: "catalogue_unavailable" };
+  await pass(16);
+  expect(screen.queryByText(/^The server is serving/)).toBeNull();
+  expect(
+    screen.getByText("The server does not answer, and nobody knows whether it serves"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/^The last time that it answered it was serving, with 2 things to look at:/),
+  ).toHaveTextContent(/2026/);
+  expect(screen.getByRole("heading", { name: "What was wrong then" })).toBeInTheDocument();
+  vi.useRealTimers();
 });
 
 test("while it comes it says so, and each part fails by itself", async () => {
@@ -220,7 +251,7 @@ test("how much it is used: a few numbers, and what was asked for by operation", 
   expect(screen.queryByText(/^Requests in a minute/)).toBeNull();
 });
 
-test("an operation that is open for too long is seen, and what the catalogue does not say is not known", async () => {
+test("for how long an operation is open is said, and what the catalogue does not say is not known", async () => {
   const change = (name: string, samples: { labels: object; value: number }[]) => ({
     ...metrics,
     items: metrics.items.map((it) => (it.name === name ? { ...it, samples } : it)),
@@ -228,7 +259,6 @@ test("an operation that is open for too long is seen, and what the catalogue doe
   const late = change("kmipkit_journal_oldest_seconds", [{ labels: {}, value: 7200 }]);
   const { unmount } = open({ json: well }, { json: late });
   expect(await screen.findByRole("link", { name: "2 hours" })).toHaveAttribute("href", "/journal");
-  expect(screen.getByRole("img", { name: "Warning" })).toBeInTheDocument();
   unmount();
   open({ json: well }, { json: change("kmipkit_comparison_objects", []) });
   expect(await screen.findByText("Not known now")).toBeInTheDocument();

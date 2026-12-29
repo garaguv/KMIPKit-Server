@@ -1,11 +1,12 @@
 import { useState } from "react";
 
 import { useMetrics } from "#api";
+import { remember, type Seen } from "#lib/metrics";
 import { DataView, Grid, Inline, Moment, PageHeader, Section, Split, Stack, Text } from "#ui";
 
 import { Alarms } from "./Alarms";
 import { ByLabel, Group, hasLabels, HowLong, Line } from "./Group";
-import { type Metrics, remember, type Seen } from "./history";
+import type { Metrics } from "./history";
 import { Requests, requests } from "./Requests";
 import { useTexts } from "./texts";
 
@@ -91,7 +92,7 @@ function First({ now, history }: { now: Metrics; history: readonly Seen[] }) {
   const metric = now.items.find((it) => it.name === requests);
   if (metric === undefined || metric.type === "histogram") return alarms;
   return (
-    <Split aside={alarms}>
+    <Split asideFirst aside={alarms}>
       <Section title={t.groups.requests} description={t.kept}>
         <Requests metric={metric} now={now} history={history} />
         <Inline gap="tiny">

@@ -58,10 +58,15 @@ export function NodesScreen() {
               lead
               tone={tones[now]}
               title={t.how[now]}
-              actions={now !== "serving" && <Link to="/">{t.why}</Link>}
+              actions={(now === "degraded" || now === "not_serving") && <Link to="/">{t.why}</Link>}
             >
               <Text>{items.length > 1 ? t.others(items.length - 1) : t.alone}</Text>
             </Alert>
+            {items.length > 1 && (
+              <Alert tone="info" title={t.several.title}>
+                <Text>{t.several.description}</Text>
+              </Alert>
+            )}
             <Stack gap="small">
               <Table
                 caption={t.title}
@@ -93,11 +98,6 @@ export function NodesScreen() {
                 {t.counted}
               </Text>
             </Stack>
-            {items.length > 1 && (
-              <Alert tone="info" title={t.several.title}>
-                <Text>{t.several.description}</Text>
-              </Alert>
-            )}
           </Stack>
         )}
       </DataView>

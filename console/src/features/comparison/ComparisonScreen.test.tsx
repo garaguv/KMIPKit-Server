@@ -97,16 +97,22 @@ test("the answer is that of the comparison that ended last, and says which it is
   });
   const { unmount } = draw({ status: own("2026-12-27T18:10:40Z") });
   expect(await screen.findAllByText("Asked for here by vera, of operators.")).toHaveLength(2);
-  // That of the server says in a line what it found, and is not another copy.
+  // That of the server is beside it, with what it found and all its numbers.
   const last = await section("The server compares by itself");
   expect(last.getByText("The catalogue and the backend agree")).toBeInTheDocument();
   expect(last.getByText("1 day")).toBeInTheDocument();
+  const names = ["Gone", "Different", "Unknown", "Back", "Not compared"];
+  for (const name of names) expect(last.getByText(name)).toBeInTheDocument();
   unmount();
 
   draw({ status: own("2026-12-27T18:10:42Z") });
   expect(await screen.findByText("Compared by the server itself.")).toBeInTheDocument();
   expect(screen.getAllByText("The catalogue and the backend agree")).toHaveLength(1);
-  expect(screen.queryByText("What it found")).toBeNull();
+  const asked = await section("The one that was asked for here");
+  expect(asked.getByText("The catalogue and the backend do not agree")).toBeInTheDocument();
+  expect(asked.getByText("Began")).toBeInTheDocument();
+  expect(asked.getByRole("link", { name: "1" })).toHaveAttribute("href", "/objects?key_gone=true");
+  for (const name of names) expect(asked.getByText(name)).toBeInTheDocument();
 });
 
 test("the comparison of the server is that of the status, with the way to the objects whose key is gone", async () => {
@@ -118,10 +124,16 @@ test("the comparison of the server is that of the status, with the way to the ob
   expect(screen.getByText("Not known")).toBeInTheDocument();
 });
 
-test("a comparison that found nothing says so, and shows no number", async () => {
-  draw({ run: { json: { ...run, found: counts, differences: [] } } });
+test("a comparison that found nothing says so with its numbers, and what it did not compare", async () => {
+  const { unmount } = draw({ run: { json: { ...run, found: counts, differences: [] } } });
   expect(await screen.findByText("It found no difference.")).toBeInTheDocument();
-  expect(screen.queryByText("They are not what the catalogue says")).toBeNull();
+  expect(screen.getByText("They are not what the catalogue says")).toBeInTheDocument();
+  unmount();
+  draw({ run: { json: { ...run, found: { ...counts, changing: 2 }, differences: [] } } });
+  expect(
+    await screen.findByText(/^It found no difference in what it compared\. 2 objects were not/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("It found no difference.")).toBeNull();
 });
 
 test.each([
@@ -198,6 +210,11 @@ test("who may only look sees the differences, and is not offered to adopt", asyn
   expect(
     (await section("Keys that no object has")).queryByRole("button", { name: "Adopt" }),
   ).toBeNull();
+  // What it found is said to who may only look too, who is not told to ask for one.
+  expect(screen.getAllByText("The catalogue and the backend do not agree").length).toBeGreaterThan(
+    1,
+  );
+  expect(screen.queryByText(/ask for a comparison here/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Compare now" })).toBeNull();
 });
 

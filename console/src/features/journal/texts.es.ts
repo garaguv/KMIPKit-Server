@@ -66,20 +66,15 @@ export const es: typeof en = {
         "Pregunta al backend el estado de la clave, y escribe ese en el catálogo. Si es un compromiso va al revés: el catálogo ya lo tiene, nadie usa la clave, y el servidor se lo dice al backend hasta que se entere.",
     },
   },
-  late: {
-    title: (open, seconds) =>
-      `Hay ${operations(open)} a medias, y es demasiado tiempo: ${duration(seconds)}`,
-    what: "Algo impide que el servidor lo resuelva. Cada línea dice el motivo al abrirla.",
-  },
   none: {
     description:
       "Aquí está una operación mientras cambia el backend y el catálogo, y la que se cortó en medio hasta que el servidor la resuelve. No hay nada que hacer.",
     title: "No hay nada a medias",
   },
-  normal: {
+  open: {
     title: (open, seconds) =>
-      `Hay ${operations(open)} a medias, desde hace ${duration(seconds)} como mucho`,
-    what: "Es lo normal: el servidor lo resuelve por sí mismo, y no hay nada que hacer.",
+      `Hay ${operations(open)} a medias, la más antigua desde hace ${duration(seconds)}`,
+    what: "El servidor las resuelve por sí mismo. Cada línea dice, al abrirla, a qué espera y si hay algo que hacer.",
   },
   rule: "El servidor resuelve todo esto por sí mismo, cada pocos segundos, y nadie puede hacerlo a mano: una operación que no se llegó a contestar como hecha se deshace si creaba una clave, y se termina si la destruía. Mientras tanto, otra operación sobre el mismo objeto espera, y falla si espera demasiado.",
   settled: {

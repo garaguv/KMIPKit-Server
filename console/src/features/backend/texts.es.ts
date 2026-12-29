@@ -46,6 +46,16 @@ export const es: typeof en = {
     settling: "El backend ha vuelto, y todavía no se usa",
   },
   journal: "Ver el diario",
+  kmip: {
+    description:
+      "Con este plugin y esta configuración. Lo que puede pedir de ello cada cliente está en sus permisos.",
+    each: "Cada operación, y en qué versiones de KMIP",
+    objects: "Tipos de objeto",
+    operation: "Operación",
+    operations: "Operaciones",
+    title: "Qué hace el servidor en KMIP",
+    versions: "Versiones de KMIP",
+  },
   loaded: {
     caption: "Cada biblioteca, con el SHA-256 de su fichero",
     description: "Las que el plugin dice que ha cargado.",

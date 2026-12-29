@@ -112,6 +112,7 @@ export const es: typeof en = {
     what: "Desconocida es una clave creada después de la copia. Perdida, una que se destruyó después. Distinta, una que cambió de estado después. Si el backend no guarda estados, nada muestra una clave que se revocó después, y cuando se acepte el catálogo se podrá usar como antes.",
   },
   back: "Se había perdido, y el backend vuelve a tener su clave.",
+  began: "Empezó",
   by: "La pidió",
   counted: (objects: number, listed: number | null) => {
     const withKey = count(objects, {
@@ -126,7 +127,7 @@ export const es: typeof en = {
   different: {
     names: { algorithm: "Algoritmo", class: "Clase", length: "Longitud" },
     says: (name, here, there) =>
-      `${name}: ${here ?? "nada"} en el catálogo, ${there ?? "nada"} en el backend.`,
+      `${name}: ${here ?? "sin decir"} en el catálogo, ${there ?? "sin decir"} en el backend.`,
   },
   each: (title) => `${title}: lista`,
   ended: "Terminó",
@@ -164,7 +165,6 @@ export const es: typeof en = {
       "Lo hace al arrancar y después cada cierto tiempo. Aquí solo dice cuántas diferencias hay: cuáles son, en su registro.",
     every: "Tiempo entre una y la siguiente",
     failed: "La última comparación del servidor no llegó hasta el final",
-    found: "Qué encontró",
     none: {
       description: "Lo hace al arrancar, así que puede que esté en ello.",
       title: "El servidor todavía no los ha comparado",
@@ -212,10 +212,12 @@ export const es: typeof en = {
     title: "El catálogo se restauró de una copia, y el servidor no hace nada hasta que se acepte",
   },
   run: {
+    asked: "La que se pidió aquí",
     begin: "Comparar ahora",
     by: (who) => `La pidió aquí ${who}.`,
     description:
       "Para ver cuáles son, hay que pedir aquí una comparación: pregunta al backend por cada clave, de una en una, y no cambia nada. Con muchas claves tarda.",
+    does: "Pregunta al backend por cada clave, de una en una, y no cambia nada.",
     failed: "No llegó hasta el final",
     goes: "Comparando",
     none: {
@@ -224,6 +226,8 @@ export const es: typeof en = {
     },
     notBegun: "La comparación no ha empezado",
     nothing: "No encontró ninguna diferencia.",
+    nothingBut: (some) =>
+      `No encontró ninguna diferencia en lo que comparó. Quedaron ${count(some, { one: "objeto", other: "objetos" })} sin comparar, porque una operación los estaba cambiando.`,
     notWhole: "Abajo está lo que había encontrado hasta entonces, y puede haber más.",
     others:
       "La última comparación que alguien pidió en esta consola, con cada diferencia. Mirarla deja una línea en la auditoría.",

@@ -78,19 +78,18 @@ test.each([
   expect(screen.getByRole("link", { name: id })).toHaveAttribute("href", `/objects/${id}`);
 });
 
-test("how much waits, for how long and whether it is normal come first", async () => {
+test("how much waits and for how long come first, and nobody says here whether it is too long", async () => {
   const first = draw({ json: journal });
   expect(
-    await screen.findByText("1 operation is half done, for 12.5 seconds at most"),
+    await screen.findByText("1 operation is half done, the oldest for 12.5 seconds"),
   ).toBeInTheDocument();
-  expect(screen.getByText(/^That is normal/)).toBeInTheDocument();
+  expect(screen.getByText(/^The server settles them by itself/)).toBeInTheDocument();
   first.unmount();
 
   const second = draw({ json: journal }, {}, counted(3, 7200));
   expect(
-    await screen.findByText("3 operations are half done, and that is too long: 2 hours"),
+    await screen.findByText("3 operations are half done, the oldest for 2 hours"),
   ).toBeInTheDocument();
-  expect(screen.getByText(/^Something keeps the server from settling it/)).toBeInTheDocument();
   second.unmount();
 
   // What the list has ended since, and the page does not ask for it by itself.

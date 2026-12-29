@@ -19,9 +19,6 @@ import {
 import { EntryDetails } from "./EntryDetails";
 import { useTexts } from "./texts";
 
-/** The age from which docs/metrics.md has an alarm for what is open, in seconds. */
-const tooLong = 900;
-
 /** What changes in the backend and in the catalogue and is not finished. The server finishes it: here one only sees it. */
 export function JournalScreen() {
   const t = useTexts();
@@ -122,8 +119,9 @@ function Stopped() {
 }
 
 /**
- * How much waits, for how long, and whether that is normal. The metrics say it, which count all of it by the clock of the
- * server and go on while the list is that of when it was asked for. If the server cannot settle it, why is said instead.
+ * How much waits, and for how long. The metrics say it, which count all of it by the clock of the server and go on while
+ * the list is that of when it was asked for. Whether it is too long depends on `journal.look_for_seconds`, which nothing
+ * says here. If the server cannot settle it, why is said instead.
  */
 function HowLong() {
   const t = useTexts();
@@ -143,10 +141,9 @@ function HowLong() {
       </Alert>
     );
   }
-  const { title, what } = oldest > tooLong ? t.late : t.normal;
   return (
-    <Alert lead tone={oldest > tooLong ? "warning" : "info"} title={title(open, oldest)}>
-      <Text>{what}</Text>
+    <Alert lead tone="info" title={t.open.title(open, oldest)}>
+      <Text>{t.open.what}</Text>
     </Alert>
   );
 }

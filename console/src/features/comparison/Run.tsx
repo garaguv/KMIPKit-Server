@@ -23,6 +23,7 @@ import {
 
 import { Differences } from "./Differences";
 import { useTexts } from "./texts";
+import { FoundQuietly } from "./Verdict";
 
 /** The comparison that somebody asks for here, which says each difference and not only how many. */
 export function Run({
@@ -30,7 +31,7 @@ export function Run({
   onAdopt,
 }: {
   run: ReturnType<typeof useComparisonRun>;
-  /** Chooses a key of the backend to make an object of it. Without it, it is not offered. */
+  /** Chooses a key of the backend to make an object of it. Without it, who is here may only look, and nothing over this said what it found. */
   onAdopt?: (key: string) => void;
 }) {
   const t = useTexts();
@@ -42,7 +43,7 @@ export function Run({
   return (
     <Section
       title={t.run.title}
-      description={t.run.description}
+      description={may ? t.run.description : t.run.does}
       actions={
         <Inline>
           <RefreshButton answer={run} />
@@ -90,7 +91,11 @@ export function Run({
         >
           {(last) => (
             <Stack gap="medium">
-              {run.underWay ? <Comparing last={last} /> : <Ended last={last} />}
+              {run.underWay ? (
+                <Comparing last={last} />
+              ) : (
+                <Ended last={last} saysFound={onAdopt === undefined} />
+              )}
               {/* If somebody else began this one, what is known is of the one before. */}
               {!(run.underWay && last.state !== "running") && (
                 <Differences
@@ -116,9 +121,38 @@ function Comparing({ last }: { last: Last }) {
   return <Progress label={t.run.goes} hint={found === 0 ? t.wait : t.run.soFar(found)} />;
 }
 
-function Ended({ last }: { last: Last }) {
+/** Who asked for it, when it began and when it ended. */
+export function RunFacts({ run }: { run: Last | undefined }) {
   const t = useTexts();
-  const { state, by, why, found, differences, differences_left_out, ended_at } = last;
+  if (run === undefined) return null;
+  const { by, started_at, ended_at } = run;
+  return (
+    <Inline gap="large">
+      {by !== null && <Text inline>{t.run.by(t.who(by.client, by.user))}</Text>}
+      {started_at !== null && (
+        <Inline gap="tiny">
+          <Text inline muted>
+            {t.began}
+          </Text>
+          <Moment at={started_at} />
+        </Inline>
+      )}
+      {ended_at !== null && (
+        <Inline gap="tiny">
+          <Text inline muted>
+            {t.ended}
+          </Text>
+          <Moment at={ended_at} />
+        </Inline>
+      )}
+    </Inline>
+  );
+}
+
+function Ended({ last, saysFound }: { last: Last; saysFound: boolean }) {
+  const t = useTexts();
+  const { state, why, found, differences, differences_left_out } = last;
+  const isWithout = found !== null && differences.length + differences_left_out === 0;
   return (
     <Stack gap="medium">
       {(state === "failed" || state === "stopped") && (
@@ -133,12 +167,10 @@ function Ended({ last }: { last: Last }) {
           </Stack>
         </Alert>
       )}
-      <Inline>
-        {by !== null && <Text inline>{t.run.by(t.who(by.client, by.user))}</Text>}
-        {ended_at !== null && <Moment at={ended_at} />}
-      </Inline>
-      {found !== null && differences.length + differences_left_out === 0 && (
-        <Text>{t.run.nothing}</Text>
+      <RunFacts run={last} />
+      {saysFound && found !== null && <FoundQuietly found={found} />}
+      {isWithout && (
+        <Text>{found.changing === 0 ? t.run.nothing : t.run.nothingBut(found.changing)}</Text>
       )}
     </Stack>
   );

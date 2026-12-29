@@ -107,6 +107,7 @@ export const en = {
     what: "Unknown is a key that was made since the copy. Gone, one that was destroyed since. Different, one whose state changed since. If the backend keeps no states, nothing shows a key that was revoked since, and once the catalogue is accepted it can be used as before.",
   },
   back: "It was gone, and the backend has its key again.",
+  began: "Began",
   by: "Asked for by",
   counted: (objects: number, listed: number | null) =>
     listed === null
@@ -116,7 +117,7 @@ export const en = {
   different: {
     names: { algorithm: "Algorithm", class: "Class", length: "Length" },
     says: (name: string, here: string | null, there: string | null) =>
-      `${name}: ${here ?? "nothing"} in the catalogue, ${there ?? "nothing"} in the backend.`,
+      `${name}: ${here ?? "not said"} in the catalogue, ${there ?? "not said"} in the backend.`,
   },
   each: (title: string) => `${title}: the list`,
   ended: "Ended",
@@ -154,7 +155,6 @@ export const en = {
       "It does it when it starts, and then from time to time. Here it only says how many there are: which ones, in its log.",
     every: "Time between one and the next",
     failed: "The last comparison of the server did not get to its end",
-    found: "What it found",
     none: {
       description: "It does it when it starts, so it may be at it now.",
       title: "The server has not compared them yet",
@@ -203,10 +203,12 @@ export const en = {
       "The catalogue was restored from a copy, and the server performs nothing until it is accepted",
   },
   run: {
+    asked: "The one that was asked for here",
     begin: "Compare now",
     by: (who: string) => `Asked for here by ${who}.`,
     description:
       "To see which they are, ask for a comparison here: it asks the backend about each key, one at a time, and changes nothing. With many keys it takes long.",
+    does: "It asks the backend about each key, one at a time, and changes nothing.",
     failed: "It did not get to its end",
     goes: "Comparing",
     none: {
@@ -215,6 +217,8 @@ export const en = {
     },
     notBegun: "The comparison did not begin",
     nothing: "It found no difference.",
+    nothingBut: (some: number) =>
+      `It found no difference in what it compared. ${count(some, { one: "object was", other: "objects were" })} not compared, because an operation was changing them.`,
     notWhole: "What it had found until then is below, and there may be more.",
     others:
       "The last comparison that somebody asked for in this console, with each difference. To look at it leaves a line in the audit trail.",

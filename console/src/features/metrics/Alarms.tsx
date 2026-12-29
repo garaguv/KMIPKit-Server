@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 
+import { nowOf, refusedWithAlarm, type Seen } from "#lib/metrics";
 import type { ConsolePath } from "#lib/path";
 import { useFormats, useNamed } from "#i18n";
 import { Inline, KeyValueList, Link, Stack, StatusBadge, Text } from "#ui";
 
-import { grown, type Metrics, nowOf, refusedWithAlarm, type Seen } from "./history";
+import { grown, type Metrics } from "./history";
 import { useTexts } from "./texts";
 
 const backends = ["ok", "settling", "degraded", "down"] as const;
@@ -57,7 +58,8 @@ export function Alarms({ now, history }: { now: Metrics; history: readonly Seen[
       label: t.alarms.backend.label,
       value: backend && link("/backend", named("backend", backend, backend)),
       alarm: t.alarms.backend.alarm,
-      isFine: backend && (backend === "ok" || backend === "settling"),
+      // One that is settling answers nothing yet, though no alarm sounds for it.
+      isFine: backend && backend === "ok",
       isDown: backend === "down",
     },
     {
