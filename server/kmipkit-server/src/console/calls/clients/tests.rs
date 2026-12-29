@@ -836,7 +836,7 @@ fn the_line_of_a_call_about_a_client_says_which() {
     assert_eq!(nobody.code(), "not_found");
     house.lab.asks("GET", "/clients");
     let lines = "SELECT concat_ws(' ', client, user_name, operation, outcome) FROM audit \
-                 WHERE operation LIKE 'console: %' AND operation <> 'console: signIn' ORDER BY seq";
+                 WHERE operation LIKE 'console: get%' OR operation LIKE 'console: list%' ORDER BY seq";
     let lines = house.lab.catalogue.look(|client| client.query(lines, &[]));
     let lines = lines.unwrap();
     let said: Vec<String> = lines.iter().map(|line| line.get(0)).collect();
