@@ -383,10 +383,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work, with the description. `config::load` throws the file away once it has read it: the tree
-        (`Node`) has to be kept, that of the start and that of the last reading, and written as JSON
-        by what the description says of each setting.
       responses:
         "200":
           description: What it runs with, and what of the file waits for a restart.
@@ -407,11 +403,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work. The settings are only in the code of `config.rs` and in the page: there has to be one
-        table in Rust, with a test that `config.rs` takes no setting that is not in it. `BuiltIn` needs a
-        field for the plugins compiled in to describe theirs. The text is that of the example
-        `v1/configuration/description.GET.json`.
       responses:
         "200":
           description: It does not change while the server runs.
@@ -436,10 +427,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work. `config::read` takes a `Node`, which JSON can be made into, and it opens the files as it
-        reads: that has to go through something that can say no. Its errors are texts that begin with the
-        place, which has to come apart. It stops at the first one, and may go on doing so.
       requestBody:
         required: true
         content:

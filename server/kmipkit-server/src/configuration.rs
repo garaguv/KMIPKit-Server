@@ -10,13 +10,14 @@
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::SystemTime;
 
 use kmipkit::Secret;
 use kmipkit::codec;
 use kmipkit::spec::Tag;
 use kmipkit::ttlv::{Ttlv, Value as Item};
+use kmipkit_server_core::store::Tenant;
 use kmipkit_server_core::store::chain::microseconds;
 use openssl::rand::rand_bytes;
 use openssl::sha::sha256;
@@ -25,6 +26,7 @@ use serde_json::{Map, Value, json};
 use crate::config::{self, Node, Said};
 use crate::plugin::{BuiltIn, named};
 use crate::settings::{self, Case, Setting, Within, under};
+use crate::tenant;
 
 /// The largest file that the console may have the server open.
 const LARGEST: u64 = 1 << 20;
@@ -43,6 +45,9 @@ pub struct Configuration {
     /// What the versions of this run have, and those of another do not.
     run: String,
     last: Mutex<Reading>,
+    /// Held while a proposal is looked at: a large one takes a processor for
+    /// seconds, and whoever may only look can send many.
+    checking: Mutex<()>,
 }
 
 /// The last time that the file was read.
@@ -63,6 +68,8 @@ pub enum Refusal {
     BadRequest(Vec<Value>),
     /// `configuration_changed`: it was made from another reading of the file.
     ConfigurationChanged,
+    /// `busy`: another one is being looked at.
+    Busy,
 }
 
 impl Configuration {
@@ -90,6 +97,7 @@ impl Configuration {
                 tried: Some(sha256(said.text.as_bytes())),
                 text: said.text,
             }),
+            checking: Mutex::default(),
         })
     }
 
@@ -124,6 +132,11 @@ impl Configuration {
         };
     }
 
+    /// Every setting there is: a `Description` of the contract.
+    pub fn description(&self) -> Value {
+        settings::describe(self.plugins)
+    }
+
     /// The configuration that the server runs with: a `Configuration` of the
     /// contract. `failed` is why the last reading of the file was not taken, if it
     /// was not ([`Reload::failed`](crate::reload::Reload::failed)).
@@ -155,9 +168,15 @@ impl Configuration {
     /// `Validation` of it. It is read as the file is, by [`config::read`].
     ///
     /// Without `may_open` no file is opened and no name is looked up that the
-    /// configuration of the server does not have: they are in `not_checked`. With
-    /// it they are, if they are regular files of [`LARGEST`] bytes at most.
-    pub fn validate(&self, proposal: &Value, may_open: bool) -> Result<Value, Refusal> {
+    /// configuration of the server does not have in the same setting: they are in
+    /// `not_checked`. With it they are, if they are regular files of [`LARGEST`]
+    /// bytes at most. `tenants`: those of the catalogue.
+    pub fn validate(
+        &self,
+        proposal: &Value,
+        may_open: bool,
+        tenants: &[Tenant],
+    ) -> Result<Value, Refusal> {
         let (version, configuration) = proposed(proposal).map_err(Refusal::BadRequest)?;
         let last = {
             let last = self.last();
@@ -167,8 +186,12 @@ impl Configuration {
             // Not kept while files are opened: the reading of the file waits.
             tree(&last.text)
         };
+        let _one = match self.checking.try_lock() {
+            Err(TryLockError::WouldBlock) => return Err(Refusal::Busy),
+            one => one,
+        };
         let mut not_checked = Vec::new();
-        let checked = self.check(configuration, &last, may_open, &mut not_checked);
+        let checked = self.check(configuration, &last, (may_open, tenants), &mut not_checked);
         let (errors, warnings) = match checked {
             Ok(warnings) => (Vec::new(), warnings),
             Err(why) => (vec![finding(&why)], Vec::new()),
@@ -186,7 +209,7 @@ impl Configuration {
         &self,
         configuration: &Value,
         last: &Node,
-        may_open: bool,
+        (may_open, tenants): (bool, &[Tenant]),
         not_checked: &mut Vec<String>,
     ) -> Result<Vec<&'static str>, String> {
         let mut shown = Shown::new(last);
@@ -212,6 +235,11 @@ impl Configuration {
         let mut warnings = config::warnings(self.file.as_deref(), &config);
         // It may be of what stands in the place of another certificate.
         warnings.retain(|said| by_fingerprint || *said != config::CAN_BE_REWRITTEN);
+        if !tenant::removed(&config.clients, tenants)?.is_empty() {
+            warnings.push(
+                "clients: one is of a tenant that was removed: it finds nothing and adds nothing",
+            );
+        }
         Ok(warnings)
     }
 
@@ -228,13 +256,17 @@ impl Configuration {
             What::Name => PathBuf::from(&look.value),
             _ => self.folder.join(&look.value),
         };
+        // Known in that setting alone: the file of a password that is read as a
+        // certificate, or as the key of the audit trail, says something of what is
+        // in it.
+        let known_as = |look: &Look| (general(&look.place), of(look));
         let start = tree(&self.start);
         let looks = [self.looks(&start), self.looks(last)].concat();
-        let known: HashSet<PathBuf> = looks.iter().map(of).collect();
+        let known: HashSet<_> = looks.iter().map(known_as).collect();
         let mut are_authorities = true;
         for look in self.looks(file) {
             let is_certificate = matches!(look.what, What::Certificate(_));
-            if known.contains(&of(&look)) && (are_authorities || !is_certificate) {
+            if known.contains(&known_as(&look)) && (are_authorities || !is_certificate) {
                 continue;
             }
             if may_open {

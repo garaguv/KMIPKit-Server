@@ -73,13 +73,6 @@ mod audit;
 mod calls;
 mod compare;
 mod config;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the calls of the console that ask it are not here yet"
-    )
-)]
 mod configuration;
 mod console;
 mod lab;

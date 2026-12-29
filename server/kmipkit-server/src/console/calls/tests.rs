@@ -11,10 +11,6 @@ use super::*;
 /// The calls of the contract that are not built yet. One that is built goes out of
 /// here, and nothing comes in but with a new call of the contract.
 const NOT_BUILT: &[&str] = &[
-    // configuration
-    "getConfiguration",
-    "describeConfiguration",
-    "validateConfiguration",
     // audit
     "listAuditLines",
     "getAuditChain",
@@ -102,6 +98,8 @@ fn every_call_answers_as_the_contract_says() {
     // There is more than one tenant.
     add_tenant(&*lab.store, "acme").unwrap();
     super::objects::tests::plant_in(&lab, "acme", "an-object", "acme-app", &[]);
+    let version = &lab.looks("/configuration")["version"];
+    let proposal = serde_json::json!({ "version": version, "configuration": {} });
     let asked: &[(&str, &str, &str, Value)] = &[
         ("getStatus", "GET", "/status", Value::Null),
         ("getServer", "GET", "/server", Value::Null),
@@ -128,6 +126,19 @@ fn every_call_answers_as_the_contract_says() {
         ("listJournal", "GET", "/journal", Value::Null),
         ("getKmip", "GET", "/kmip", Value::Null),
         ("sendKmip", "POST", "/kmip", kmip::tests::a_message()),
+        ("getConfiguration", "GET", "/configuration", Value::Null),
+        (
+            "describeConfiguration",
+            "GET",
+            "/configuration/description",
+            Value::Null,
+        ),
+        (
+            "validateConfiguration",
+            "POST",
+            "/configuration/validate",
+            proposal,
+        ),
     ];
     let mut seen = BTreeSet::new();
     for &(id, method, path, ref body) in asked {
