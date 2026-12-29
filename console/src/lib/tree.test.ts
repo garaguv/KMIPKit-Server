@@ -54,3 +54,17 @@ test("a secret is neither in the tree nor in the text, with all that it has insi
   expect(textOf({ password: "x" }, new Set(["password"]))).toBe('{\n  "password": "<secret>"\n}');
   expect(JSON.parse(textOf(message, none))).toEqual(message);
 });
+
+test("a public key has no secret, though it is called as what is inside of one that has", () => {
+  const secrets = new Set(["KeyValue"]);
+  for (const tag of ["PublicKey", "Certificate", "CertificateRequest"]) {
+    const object = { tag, value: [message] };
+    expect(JSON.stringify(treeOf(object, secrets))).toContain("00ff");
+    expect(textOf(object, secrets)).toContain("00ff");
+  }
+  for (const tag of ["PrivateKey", "SymmetricKey", "SecretData"]) {
+    const object = { tag, value: [message] };
+    expect(JSON.stringify(treeOf(object, secrets))).not.toContain("00ff");
+    expect(textOf(object, secrets)).not.toContain("00ff");
+  }
+});

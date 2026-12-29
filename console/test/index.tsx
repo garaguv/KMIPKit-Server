@@ -9,7 +9,7 @@ import type { Sentence } from "#lib/sentence";
 import { ApiProvider, type Session, SessionContext } from "#api";
 import { ToastProvider } from "#ui";
 
-export { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+export { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 export { default as userEvent } from "@testing-library/user-event";
 /** The headers that the page sends with each method, which the tests of the server send too. */
 export { default as headersOfTheContract } from "../api/headers.json";

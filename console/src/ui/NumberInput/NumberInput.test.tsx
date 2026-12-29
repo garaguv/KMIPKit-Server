@@ -81,3 +81,15 @@ test("it says its limits, what holds when it is empty, and what it counts, in th
   });
   expect(box()).toHaveAccessibleDescription("… Como mínimo, 1 segundo. Si está vacío, 15 minutos.");
 });
+
+test("what counts nothing, as a port, has no separator of thousands", () => {
+  const port = { label: "Port", minimum: 1, maximum: 65535, otherwise: 5432, onChange: vi.fn() };
+  const { rerender } = render(<NumberInput {...port} plain value={undefined} />);
+  expect(screen.getByRole("textbox")).toHaveAccessibleDescription(
+    "From 1 to 65535. If it is empty, 5432.",
+  );
+  rerender(<NumberInput {...port} value={undefined} />);
+  expect(screen.getByRole("textbox")).toHaveAccessibleDescription(
+    "From 1 to 65,535. If it is empty, 5,432.",
+  );
+});

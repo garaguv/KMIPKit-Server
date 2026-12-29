@@ -1,4 +1,5 @@
 import { type Schemas, useTenants } from "#api";
+import { makesNoObject } from "#lib/kmip";
 import { objectPath } from "#lib/tenant";
 import { Code, Identifier, KeyValueList, Link, Moment, ObjectName, Stack, Text } from "#ui";
 
@@ -24,7 +25,10 @@ export function LineDetails({ line }: { line: Schemas["AuditLine"] }) {
         {
           label: t.line.object,
           value:
-            object === null ? null : (
+            object === null ? null : makesNoObject.has(line.operation) ? (
+              // What it made is a user, a group or a credential, which has no page.
+              <Identifier>{object}</Identifier>
+            ) : (
               <ObjectName id={object} to={objectPath(object, line.tenant)} />
             ),
         },

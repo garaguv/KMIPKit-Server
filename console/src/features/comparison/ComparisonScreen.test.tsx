@@ -383,7 +383,7 @@ test("a difference of another tenant says it, and goes to its object there", asy
 test("what the server does not do yet is one calm sentence, with no button that leads to it", async () => {
   const { asked } = draw({
     without: ["/comparison/run", "/adoption", "/restored/accept"],
-    status: { restored: { why: says("it was restored"), compared: true } as never },
+    status: { restored: { why: says("it was restored"), compared: true } },
   });
   const part = await section("Each difference");
   expect(part.getByText("This server does not do this yet.")).toBeInTheDocument();

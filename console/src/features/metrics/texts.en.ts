@@ -33,6 +33,7 @@ export const en = {
     catalogue: "The catalogue, the journal and the audit trail",
     comparison: "The comparison with the backend",
     connections: "Connections",
+    console: "The console",
     requests: "Requests",
     server: "The server",
   },

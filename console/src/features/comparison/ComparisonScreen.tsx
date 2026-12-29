@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { useDoes } from "#api";
-import { NotYet, PageHeader, Tabs } from "#ui";
+import { NotTaken, NotYet, PageHeader, Tabs } from "#ui";
 
 import { Adoption } from "./Adoption";
 import { emptyDraft } from "./AdoptionForm";
@@ -36,6 +36,7 @@ export function ComparisonScreen() {
   return (
     <>
       <PageHeader title={t.title} description={t.description} />
+      <NotTaken takes={{ view: ["comparison", "adoption"] }} />
       <Restored />
       <Tabs<View>
         label={t.parts}

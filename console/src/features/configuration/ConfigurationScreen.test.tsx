@@ -175,9 +175,12 @@ test.each([
           const called = within(inside).queryAllByText("Certificate", { exact: false });
           expect(called, setting.id).not.toHaveLength(0);
         } else {
+          // A machine with work takes its time to draw what was opened.
+          await waitFor(() => {
+            expect(placed(path), `${setting.id} at ${path}`).not.toBeNull();
+          });
           const place = placed(path);
           const box = place?.localName === "summary" ? place.parentElement : place;
-          expect(box, `${setting.id} at ${path}`).not.toBeNull();
           if (as === change) {
             const controls = "input, select, textarea, button";
             expect(
@@ -983,4 +986,27 @@ test("a server that does not change its file yet shows it, and says so in one se
   expect(screen.getByText("This server does not do this yet.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Read the file again|Try again/ })).toBeNull();
   expect(screen.queryByRole("switch", { name: /TLS/ })).toBeNull();
+});
+
+test.each([
+  ["who may only look", look],
+  ["who may change it", change],
+])(
+  "a block that is not in the file shows what would hold in it, and one goes to each: %s",
+  async (_, as) => {
+    const { console: __, metrics: ___, ...without } = configuration.configuration;
+    serveWith({}, { configuration: without, waits_for_a_restart: [] });
+    draw(as, "console.max_sessions");
+    const row = await at("console.max_sessions");
+    expect(row).toHaveTextContent("64");
+    expect(row).toHaveTextContent("It is the default.");
+    expect(screen.getByText(/^It is off: nothing of it is in the file/)).toBeInTheDocument();
+  },
+);
+
+test("a port has no separator of thousands", async () => {
+  serveWith();
+  draw(look, "catalogue.port");
+  expect(await at("catalogue.port")).toHaveTextContent("5432");
+  expect(document.body.textContent).not.toMatch(/65,535|5,432/);
 });

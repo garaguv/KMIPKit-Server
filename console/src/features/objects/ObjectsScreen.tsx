@@ -8,6 +8,7 @@ import {
   DataView,
   Filters,
   ListFoot,
+  NotTaken,
   NumberInput,
   ObjectTable,
   PageHeader,
@@ -23,9 +24,11 @@ import {
   inSight,
   type ObjectFilters,
   states,
+  taken,
   types,
   withFilters,
 } from "./filters";
+import { KmipFilters } from "./KmipFilters";
 import { useTexts } from "./texts";
 
 /** Every object of the server, whoever owns it. What is looked for is in the address. */
@@ -43,8 +46,10 @@ export function ObjectsScreen() {
         description={t.description}
         actions={<RefreshButton answer={objects} />}
       />
+      <NotTaken takes={taken} />
       <ObjectsFilters
         asked={asked}
+        error={objects.error}
         onAsk={(filters) => {
           setAddress((now) => withFilters(now, filters));
         }}
@@ -77,9 +82,11 @@ interface ObjectsFiltersProps {
   /** What the list that is seen was asked for. */
   asked: ObjectFilters;
   onAsk: (filters: ObjectFilters) => void;
+  /** Why it did not come. */
+  error: Error | null;
 }
 
-function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
+function ObjectsFilters({ asked, onAsk, error }: ObjectsFiltersProps) {
   const t = useTexts();
   const named = useNamed();
   const tenants = useTenants();
@@ -99,6 +106,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
 
   return (
     <Filters
+      error={error}
       applied={applied(asked).map(({ name, value }) => ({
         label: t.filters[name],
         value:
@@ -121,34 +129,19 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
         inUse: applied(asked).filter(({ name }) => !inSight.includes(name)).length,
         controls: (
           <>
-            <TextInput
-              label={t.filters.algorithm}
-              hint={t.like("AES")}
-              code
-              value={written.algorithm ?? ""}
-              onChange={(algorithm) => {
-                write({ algorithm });
-              }}
-            />
+            <KmipFilters written={written} onWrite={write} />
             <NumberInput
               label={t.filters.length}
+              path="length"
               minimum={0}
               value={written.length}
               onChange={(length) => {
                 write({ length });
               }}
             />
-            <TextInput
-              label={t.filters.usage}
-              hint={t.like("Encrypt|Decrypt")}
-              code
-              value={written.usage ?? ""}
-              onChange={(usage) => {
-                write({ usage });
-              }}
-            />
             <Checkbox
               label={t.filters.key_gone}
+              path="key_gone"
               checked={written.key_gone ?? false}
               onChange={(gone) => {
                 write({ key_gone: gone ? true : undefined });
@@ -160,6 +153,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
     >
       <SearchInput
         label={t.filters.name}
+        path="name"
         hint={t.whole}
         value={written.name ?? ""}
         onChange={(name) => {
@@ -168,6 +162,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       />
       <Select
         label={t.filters.object_type}
+        path="object_type"
         options={[any, ...types.map((it) => ({ value: it, label: it }))]}
         value={written.object_type ?? ""}
         onChange={(type) => {
@@ -176,6 +171,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       />
       <Select
         label={t.filters.state}
+        path="state"
         options={[any, ...stateNames]}
         value={written.state ?? ""}
         onChange={(state) => {
@@ -184,6 +180,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       />
       <SearchInput
         label={t.filters.owner}
+        path="owner"
         hint={t.whole}
         value={written.owner ?? ""}
         onChange={(owner) => {
@@ -194,6 +191,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       {(tenants.all.length > 0 || asked.tenant !== undefined) && (
         <TextInput
           label={t.filters.tenant}
+          path="tenant"
           known={tenants.all.map((value) => ({ value }))}
           value={written.tenant ?? ""}
           onChange={(tenant) => {

@@ -1,3 +1,5 @@
+import type { Schemas } from "#api";
+
 /** What a key is used for on a small text, or what is asked of the server with none, and what each asks for. */
 interface Use {
   /** What the key has to be, and what it has to let be done with it. Without it, there is no key. */
@@ -77,17 +79,29 @@ export const small = Object.keys(uses) as UseName[];
 /** The same with the types that a screen reads: whichever it is. */
 export const asksOf = (name: UseName): Use => uses[name];
 
-const lettersOf = (identifier: string) => identifier.replace(/[\s-]/g, "").toLowerCase();
-const isUuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
 /**
- * An identifier as it was written or pasted, without the spaces that came with it. Its dashes are put back only if it is
- * that of an object that is known: another server may have given one that has none.
+ * The description with the attributes that the form of an operation may offer. What only the server writes is looked for with
+ * a *Locate*, and comes with an object of another server; everywhere else it would be refused.
  */
-export function identifierOf(text: string, known: readonly { id: string }[] = []): string {
-  const written = text.trim();
-  if (known.some(({ id }) => id === written)) return written;
-  const same = known.find(({ id }) => lettersOf(id) === lettersOf(written));
-  const joined = written.replace(/\s/g, "");
-  return same?.id ?? (isUuid.test(joined) ? joined : written);
+export function offeredIn(
+  description: Schemas["KmipDescription"],
+  operation: string,
+): Schemas["KmipDescription"] {
+  if (operation === "Locate" || operation === "Import") return description;
+  const mayBe = ({
+    set_by: by,
+    change,
+    delete: mayGo,
+  }: Schemas["KmipDescription"]["attributes"][number]) => {
+    if (operation === "AddAttribute") return by === "client";
+    if (operation === "DeleteAttribute") return mayGo;
+    if (/^(Modify|Set|Adjust)Attribute$/.test(operation))
+      return by !== "server" && change !== "never";
+    return by !== "server";
+  };
+  return { ...description, attributes: description.attributes.filter(mayBe) };
 }
+
+/** What KMIP calls an object and this console does not show with the others: they are of their client. */
+const ofTheClient = /^(User|Group|.*Credential)$/;
+export const isOfTheClient = (type: string) => ofTheClient.test(type);

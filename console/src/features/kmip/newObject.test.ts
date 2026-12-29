@@ -13,7 +13,6 @@ import {
   purposesOf,
   usesFor,
 } from "./newObject";
-import { identifierOf } from "./uses";
 
 const { supports } = example("getPlugin").capabilities;
 const { structures, enumerations, masks } = example("describeKmip");
@@ -69,14 +68,4 @@ test("a key begins to be used now, on a date, or when somebody activates it", ()
   expect(activationOf({ kind: "now" })).toBeInstanceOf(Date);
   expect(activationOf({ kind: "date", date: "2027-01-01T00:00:00Z" })).toBe("2027-01-01T00:00:00Z");
   expect(activationOf({ kind: "later" })).toBeUndefined();
-});
-
-test("an identifier is taken as it was pasted, with the spaces and the dashes that came with it or not", () => {
-  const id = "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960";
-  expect(identifierOf(` ${id}\n`)).toBe(id);
-  expect(identifierOf("6f0c3a52-9d1e-4c7b- 8a25-0be3f1d4c960")).toBe(id);
-  expect(identifierOf("6F0C3A529D1E4C7B8A250BE3F1D4C960", [{ id }])).toBe(id);
-  // Of one that is not known, nothing is guessed.
-  expect(identifierOf("6f0c3a529d1e4c7b8a250be3f1d4c960")).toBe("6f0c3a529d1e4c7b8a250be3f1d4c960");
-  expect(identifierOf("my key")).toBe("my key");
 });

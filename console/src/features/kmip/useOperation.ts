@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { whenForgotten } from "#lib/forgotten";
 
 import { ApiError, type KmipAnswer, KmipError, type SendKmip, useSendKmip } from "#api";
 
@@ -29,6 +31,14 @@ export const isSilence = (error: unknown): error is ApiError =>
 export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer) => answer) {
   const send = useSendKmip();
   const [outcome, setOutcome] = useState<Outcome>();
+  // What came back may be a key, or what one protects.
+  useEffect(
+    () =>
+      whenForgotten(() => {
+        setOutcome(undefined);
+      }),
+    [],
+  );
   return {
     outcome,
     ask: async (...asked: Parameters<SendKmip>) => {
@@ -46,3 +56,7 @@ export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer)
     },
   };
 }
+
+/** Whether KMIP refused it for the length of the key, as its message says: "HMAC-SHA256 of 7 bits", "the Cryptographic Length…". */
+export const isOfLength = (outcome: Outcome | undefined) =>
+  outcome?.kind === "refused" && /\b(length|bits)\b/i.test(outcome.error.message);

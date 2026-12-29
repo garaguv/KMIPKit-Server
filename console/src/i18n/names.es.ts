@@ -220,6 +220,31 @@ export const es: Names & typeof en = {
     "kmipkit_connections_refused_total{reason=system}":
       "El sistema no tenía fichero o hilo para ella",
     "kmipkit_connections_refused_total{reason=tls}": "Falló la negociación TLS",
+    kmipkit_console_connections_limit: "Máximo de conexiones con la consola a la vez",
+    kmipkit_console_connections_open: "Conexiones abiertas con la consola",
+    kmipkit_console_connections_refused_total: "Conexiones con la consola rechazadas",
+    "kmipkit_console_connections_refused_total{reason=balancer_header}":
+      "Venía de un balanceador, sin su cabecera",
+    "kmipkit_console_connections_refused_total{reason=client_limit}":
+      "Su cliente ya tenía abiertas todas las que puede",
+    "kmipkit_console_connections_refused_total{reason=denied}": "Su certificado está denegado",
+    "kmipkit_console_connections_refused_total{reason=handshake_limit}":
+      "Demasiadas negociaciones TLS de su máquina a la vez",
+    "kmipkit_console_connections_refused_total{reason=limit}":
+      "Ya había abiertas todas las que puede haber",
+    "kmipkit_console_connections_refused_total{reason=no_console}":
+      "Su cliente no tiene la consola",
+    "kmipkit_console_connections_refused_total{reason=not_enrolled}":
+      "Su certificado no es de ningún cliente",
+    "kmipkit_console_connections_refused_total{reason=silent}": "Terminó antes de decir nada",
+    "kmipkit_console_connections_refused_total{reason=system}":
+      "El sistema no tenía fichero o hilo para ella",
+    "kmipkit_console_connections_refused_total{reason=tls}": "Falló la negociación TLS",
+    kmipkit_console_request_duration_seconds: "Cuánto tardan las peticiones de la consola",
+    kmipkit_console_requests_total: "Peticiones de la consola respondidas",
+    "kmipkit_console_requests_total{call=other}": "Algo que no es ninguna llamada",
+    "kmipkit_console_requests_total{call=page}": "Los ficheros de la página",
+    kmipkit_console_sessions: "Usuarios con la sesión iniciada en la consola",
     kmipkit_journal_oldest_seconds: "Cuánto lleva abierta en el diario la operación más antigua",
     kmipkit_journal_open: "Operaciones abiertas en el diario",
     kmipkit_plugin_call_duration_seconds: "Cuánto tardan las llamadas al plugin",
@@ -245,7 +270,7 @@ export const es: Names & typeof en = {
     unknown: "No se sabe",
   },
   reason: {
-    audit: "El registro de auditoría no se puede encadenar o enviar",
+    audit: "La auditoría no se puede encadenar o enviar",
     backend: "Algo va mal en el backend",
     catalogue: "PostgreSQL no responde",
     comparison: "La última comparación no llegó hasta el final",

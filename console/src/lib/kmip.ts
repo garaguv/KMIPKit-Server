@@ -212,6 +212,13 @@ export const kmipLooks: ReadonlySet<string> = new Set([
   "SignatureVerify",
 ]);
 
+/** The operations that make a user, a group or a credential: they are of their client, and not among the objects. */
+export const makesNoObject: ReadonlySet<string> = new Set([
+  "CreateCredential",
+  "CreateGroup",
+  "CreateUser",
+]);
+
 const operationOf = (kmip: KmipTables, name: string) =>
   kmip.operations.find((operation) => operation.name === name);
 
@@ -353,13 +360,26 @@ export function kmipText(value: KmipValue | undefined): string {
   return value.map(kmipText).join(", ");
 }
 
-/** The tags that may have a secret, which the page neither draws nor keeps. */
-export const kmipSecrets = (kmip: KmipTables): ReadonlySet<string> =>
-  new Set(
-    [
-      ...Object.values(kmip.structures),
-      ...kmip.operations.flatMap(({ request, response }) => [request, response]),
-    ].flatMap((fields) =>
+/** The operations whose *Data* is made to be given to anybody: a ciphertext, a hash. */
+const inTheClear: ReadonlySet<string> = new Set(["Encapsulate", "Encrypt", "Hash"]);
+
+/**
+ * The tags that may have a secret, which the page neither draws nor keeps: in the answer of one operation, or in any message.
+ * The description says *Data* of every operation, because it is the same field: what Decrypt gives and what Encrypt gives.
+ */
+export function kmipSecrets(kmip: KmipTables, answerOf?: string): ReadonlySet<string> {
+  const messages = kmip.operations.flatMap(({ name, request, response }) =>
+    answerOf === undefined ? [request, response] : answerOf === name ? [response] : [],
+  );
+  const secrets = new Set(
+    [...Object.values(kmip.structures), ...messages].flatMap((fields) =>
       fields.flatMap(({ tag, secret }) => (secret === true && tag !== null ? [tag] : [])),
     ),
   );
+  if (answerOf !== undefined && inTheClear.has(answerOf)) secrets.delete("Data");
+  return secrets;
+}
+
+/** An object that has no secret, though what is inside of it is called as what is inside of one that does. */
+export const isPublic = (tag: string) =>
+  tag === "PublicKey" || tag === "Certificate" || tag === "CertificateRequest";

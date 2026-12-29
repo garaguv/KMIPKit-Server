@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router";
 
 import { useNamed } from "#i18n";
-import { Code, EmptyState, Filters, SearchInput, Select, Stack, Table, Text } from "#ui";
+import { Code, EmptyState, Filters, NotTaken, SearchInput, Select, Stack, Table, Text } from "#ui";
 
 import { Described, KmipPage } from "./KmipPage";
 import { useTexts } from "./texts";
@@ -32,6 +32,7 @@ export function OperationsScreen() {
     <KmipPage title={t.operations.title} description={t.operations.description} inside={[]}>
       {(kmip) => (
         <Stack>
+          <NotTaken takes={{ version: versions }} />
           <Filters
             applied={sought === "" ? [] : [{ label: t.operations.search, value: sought }]}
             onClear={() => {

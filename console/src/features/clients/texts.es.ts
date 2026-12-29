@@ -128,7 +128,8 @@ export const es: typeof en = {
   },
   operations: {
     about: "Lo que no está aquí se deniega. Cada una se da por su nombre, y ninguna trae otra.",
-    count: (operations) => count(operations, { one: "operación", other: "operaciones" }),
+    count: (operations) =>
+      `${count(operations, { one: "operación", other: "operaciones" })} de KMIP que puede pedir`,
     group: "Para qué",
     mayNot: (groups) => `Nada de esto: ${groups}.`,
     names: "Operaciones de KMIP",

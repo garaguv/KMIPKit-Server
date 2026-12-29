@@ -238,7 +238,7 @@ export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefi
 
 export interface WatchOptions<Answer, Data> {
   /** What the answer means, or its failure when it is not one, given what there was before. */
-  settle?: (answer: Promise<Answer>, before: Data | undefined) => Promise<Data>;
+  settle?: (answer: Promise<Answer>, before: () => Data | undefined) => Promise<Data>;
   /** Whether it is still worth asking, given what there is. */
   goesOn?: (now: Data) => boolean;
 }
@@ -257,7 +257,7 @@ export function useWatched<Id extends Watched, Data = Result<Id>>(
   return useQuery<Data, ApiError>({
     queryKey,
     queryFn: ({ client, signal }) =>
-      settle(api[id]({} as Input<Id>, signal), client.getQueryData<Data>(queryKey)),
+      settle(api[id]({} as Input<Id>, signal), () => client.getQueryData<Data>(queryKey)),
     refetchInterval: ({ state: { data } }) =>
       data === undefined || goesOn(data) ? everySeconds[id] * 1000 : false,
     // A session that ends while nobody looks takes away what the page shows.

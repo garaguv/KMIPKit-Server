@@ -375,3 +375,14 @@ test("when a check ends the end of the chain is asked for again", async () => {
   expect(ends()).toBe(2);
   vi.useRealTimers();
 });
+
+test("what makes a user names no object, and an address with a wrong date says so", async () => {
+  const [line] = lines.items;
+  const made = { ...line, operation: "CreateUser", object: "user-7" };
+  serve({ [audit]: page({ items: [made as never], next: null }) });
+  render(<AuditScreen />, { at: "/audit?from=yesterday&result=good" });
+  expect(await screen.findByText(/it is left out: result=good, from=yesterday$/)).toBeVisible();
+  await userEvent.click(await screen.findByText("CreateUser"));
+  expect((await screen.findAllByText("user-7")).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("link", { name: /user-7/ })).toBeNull();
+});

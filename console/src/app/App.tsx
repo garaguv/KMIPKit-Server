@@ -2,7 +2,7 @@ import { type ComponentProps } from "react";
 import { RouterProvider } from "react-router/dom";
 
 import { ApiProvider } from "#api";
-import { ToastProvider } from "#ui";
+import { hasUnsaved, ToastProvider } from "#ui";
 
 import { ErrorBoundary } from "./ErrorBoundary";
 import { SessionGate } from "./SessionGate";
@@ -11,7 +11,7 @@ import { SessionGate } from "./SessionGate";
 export function App({ router }: Pick<ComponentProps<typeof RouterProvider>, "router">) {
   return (
     <ErrorBoundary>
-      <ApiProvider>
+      <ApiProvider isWriting={hasUnsaved}>
         <ToastProvider>
           <SessionGate>
             <RouterProvider router={router} />

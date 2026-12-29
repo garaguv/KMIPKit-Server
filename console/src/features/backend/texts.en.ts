@@ -49,7 +49,7 @@ export const en = {
     each: "Each operation, and in which versions of KMIP",
     objects: "Types of object",
     operation: "Operation",
-    operations: "Operations",
+    operations: "Operations that the server does, whoever asks",
     title: "What the server does in KMIP",
     versions: "Versions of KMIP",
   },

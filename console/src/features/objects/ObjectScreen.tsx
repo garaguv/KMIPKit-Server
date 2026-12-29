@@ -16,6 +16,7 @@ import {
   KeyValueList,
   Link,
   Name,
+  NotTaken,
   PageHeader,
   RefreshButton,
   Section,
@@ -101,6 +102,7 @@ function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
           </>
         }
       />
+      <NotTaken takes={{ part: parts }} />
       <DataView answer={object} what={t.theObject} empty="never">
         {(it) => (
           <Stack gap="vast">

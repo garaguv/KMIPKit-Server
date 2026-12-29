@@ -195,6 +195,10 @@ export const en = {
   submit: "Check the change",
   title: "Configuration",
   unknownKind: "This console does not know this kind of setting: it is changed in the file.",
+  unwritten: {
+    defaults: "It is not in the file, and this is what holds:",
+    off: "It is off: nothing of it is in the file. Turned on with nothing else, this is what would hold:",
+  },
   values: {
     empty: "none",
     no: "No",

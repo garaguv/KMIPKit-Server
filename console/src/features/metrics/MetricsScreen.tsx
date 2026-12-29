@@ -17,6 +17,7 @@ const groups = {
   backend: /^kmipkit_(plugin|backend)_/,
   catalogue: /^kmipkit_(catalogue|journal|audit)_/,
   comparison: /^kmipkit_comparison_/,
+  console: /^kmipkit_console_/,
   server: /^/,
 };
 const names = Object.keys(groups) as (keyof typeof groups)[];

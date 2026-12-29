@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { kmipText, type KmipValue, type KmipValues } from "#lib/kmip";
+import { isInstant } from "#lib/dates";
 import { type Failure, useFailureText, useNamed } from "#i18n";
 import { type Filters, type KmipAnswer, type Schemas, useObjects, useSendKmip } from "#api";
 import {
@@ -17,6 +18,7 @@ import {
   Inline,
   Link,
   ListFoot,
+  NotTaken,
   NumberInput,
   ObjectTable,
   Section,
@@ -33,6 +35,7 @@ import { said } from "./newObject";
 import { UsesInput } from "./NewObjectFields";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
+import { isOfTheClient } from "./uses";
 
 /** How many are asked for at a time. */
 const aPage = 50;
@@ -72,18 +75,33 @@ const addressOf = ({ length, uses, destroyed, ...texts }: Sought) =>
       destroyed: destroyed ? "true" : "",
     }).filter((it): it is [string, string] => it[1] !== undefined && it[1] !== ""),
   );
-function soughtIn(address: URLSearchParams): Sought {
+const isLength = (text: string) => /^\d{1,9}$/.test(text);
+/** What a parameter of the address may be, by the names that the server gives. */
+const takenOf = ({ enumerations, masks }: Description) => ({
+  type: enumerations.ObjectType ?? [],
+  state: enumerations.State ?? [],
+  algorithm: enumerations.CryptographicAlgorithm ?? [],
+  length: isLength,
+  uses: (text: string) =>
+    text.split("|").every((it) => masks.CryptographicUsageMask?.includes(it) === true),
+  from: isInstant,
+  to: isInstant,
+  destroyed: ["true"],
+});
+function soughtIn(address: URLSearchParams, description: Description): Sought {
+  const taken = takenOf(description);
   const text = (name: string) => address.get(name) ?? "";
-  const isDate = (name: string) => !Number.isNaN(Date.parse(text(name)));
+  const among = (name: "type" | "state" | "algorithm") =>
+    taken[name].includes(text(name)) ? text(name) : "";
   return {
     name: text("name"),
-    type: text("type"),
-    state: text("state"),
-    algorithm: text("algorithm"),
-    length: /^\d{1,9}$/.test(text("length")) ? Number(text("length")) : undefined,
-    uses: text("uses").split("|").filter(Boolean),
-    from: isDate("from") ? text("from") : undefined,
-    to: isDate("to") ? text("to") : undefined,
+    type: among("type"),
+    state: among("state"),
+    algorithm: among("algorithm"),
+    length: isLength(text("length")) ? Number(text("length")) : undefined,
+    uses: taken.uses(text("uses")) ? text("uses").split("|") : [],
+    from: isInstant(text("from")) ? text("from") : undefined,
+    to: isInstant(text("to")) ? text("to") : undefined,
     destroyed: text("destroyed") === "true",
   };
 }
@@ -141,7 +159,7 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
   const send = useSendKmip();
   const { ask, outcome } = useOperation();
   const [address, setAddress] = useSearchParams();
-  const [sought, setSought] = useState(() => soughtIn(address));
+  const [sought, setSought] = useState(() => soughtIn(address, description));
   // Each search is a line of the audit trail: one that the address brings is written in the form, and waits to be asked for.
   const [isBack, setIsBack] = useState(() => Object.keys(addressOf(sought)).length > 0);
   const [found, setFound] = useState<Found>();
@@ -199,6 +217,7 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
 
   return (
     <Stack>
+      <NotTaken takes={takenOf(description)} />
       {isBack && (
         <Alert tone="info" title={t.find.back.title}>
           <Text>{t.find.back.what}</Text>
@@ -292,6 +311,7 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
             <DateTimeInput
               label={t.find.until}
               actions={<Tag name="InitialDate" />}
+              from={sought.from}
               value={sought.to}
               onChange={(to) => {
                 change({ to });
@@ -327,6 +347,7 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
                   caption={t.find.ofTheClient(kmip.client)}
                   ids={found.ids}
                   like={found.like}
+                  isElsewhere={isOfTheClient(found.like.object_type ?? "")}
                 />
                 <ListFoot
                   shown={found.ids.length}
@@ -351,33 +372,56 @@ interface ResultsProps {
   caption: string;
   ids: readonly string[];
   like: Filters<"listObjects">;
+  /** What was looked for is of the client, as a user or a group, and the console does not list it. */
+  isElsewhere: boolean;
 }
+
+/** How many pages of the list are asked for by themselves, for the names of one page of what was found. */
+const pagesForNames = 5;
 
 /**
  * What was found, as in the list of the objects. KMIP gives the identifiers alone: the rest is what the console says of
  * those that are like that, and one that it does not have yet is known by its identifier.
  */
-function Results({ caption, ids, like }: ResultsProps) {
+function Results({ caption, ids, like, isElsewhere }: ResultsProps) {
   const t = useTexts();
   const say = useFailureText();
-  const { data, error, foot } = useObjects(like);
-  if (data === undefined && error === null)
+  const { data, error, foot } = useObjects(isElsewhere ? null : like);
+  const known = new Map(data?.items.map((it) => [it.id, it]));
+  const some = !isElsewhere && ids.some((id) => !known.has(id));
+  // The list has others that a Locate leaves out, as those that were destroyed: the names may be behind them.
+  const asks =
+    some &&
+    foot.more &&
+    !foot.busy &&
+    foot.error === null &&
+    (data?.pages.length ?? 0) < pagesForNames * Math.ceil(ids.length / aPage);
+  const { onMore } = foot;
+  const ask = useEffectEvent(onMore);
+  useEffect(() => {
+    if (asks) ask();
+  }, [asks]);
+  if (!isElsewhere && data === undefined && error === null)
     return (
       <>
         <Skeleton shape="table" />
         <Text muted>{t.find.names}</Text>
       </>
     );
-  const known = new Map(data?.items.map((it) => [it.id, it]));
-  const some = ids.some((id) => !known.has(id));
+  // With the list whole, what it does not have is no object of those that have a page.
+  const isWhole = isElsewhere || (data?.whole === true && error === null);
   return (
     <>
       <ObjectTable
         caption={caption}
         ofOneOwner
-        objects={ids.map((id) => ({ id, known: known.get(id) }))}
+        objects={ids.map((id) => ({
+          id,
+          known: known.get(id),
+          isElsewhere: isWhole && !known.has(id),
+        }))}
       />
-      {some && (error !== null || foot.more) && (
+      {some && !foot.busy && (error !== null || foot.more) && (
         <Inline>
           <Text muted>{error === null ? t.find.notYet : t.find.failed(say(error).text)}</Text>
           {foot.more && (

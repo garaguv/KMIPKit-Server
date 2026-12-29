@@ -16,7 +16,10 @@ export function Links({ links, tenant }: Pick<ObjectDetail, "links" | "tenant">)
         captionHidden
         rows={links}
         rowKey={({ type, id }) => `${type} ${id}`}
-        rowTo={({ id, exists }) => (exists ? objectPath(id, tenant) : undefined)}
+        rowTo={({ type, id, exists }) =>
+          // A group and a credential are of their client, and have no page.
+          exists && !/^(Group|Credential)Link$/.test(type) ? objectPath(id, tenant) : undefined
+        }
         rowActions={({ id }) => <CopyButton label={t.copy(id)} text={id} />}
         columns={[
           { key: "id", label: t.object, cell: ({ id }) => <ObjectName id={id} /> },

@@ -25,11 +25,13 @@ const elsewhere = new Set([
   "kmipkit_backend_state",
   "kmipkit_build_info",
   "kmipkit_connections_limit",
+  "kmipkit_console_connections_limit",
   "kmipkit_plugin_calls_limit",
 ]);
 
 const limits: Partial<Record<string, string>> = {
   kmipkit_connections_open: "kmipkit_connections_limit",
+  kmipkit_console_connections_open: "kmipkit_console_connections_limit",
   kmipkit_plugin_calls_running: "kmipkit_plugin_calls_limit",
 };
 
@@ -89,10 +91,9 @@ export function Line({
   history,
 }: { metric: Plain } & Pick<GroupProps, "now" | "history">) {
   const t = useTexts();
-  const named = useNamed();
   const { number, duration } = useFormats();
   const { name, type, help } = metric;
-  const title = named("metric", name, help);
+  const title = useMetricName()({ name, help });
   const limit = nowOf(now, limits[name] ?? "");
   const format = (value: number) => {
     if (flags.has(name)) return value > 0 ? t.yes : t.no;
@@ -109,6 +110,13 @@ export function Line({
       waiting={type === "counter" ? t.soFar(nowOf(now, name) ?? 0) : undefined}
     />
   );
+}
+
+/** What a metric counts. One that the page does not know has its name too, whole: it is what is looked up. */
+export function useMetricName() {
+  const named = useNamed();
+  return ({ name, help }: { name: string; help: string }) =>
+    named("metric", name, help === "" ? name : `${help} (${name})`);
 }
 
 /** Says the labels of a sample: "Get", "Get · PermissionDenied". That it went well is not said. */
@@ -129,9 +137,8 @@ interface OneProps<Metric> {
 
 export function ByLabel({ metric: { name, type, help, samples }, level = 3 }: OneProps<Plain>) {
   const t = useTexts();
-  const named = useNamed();
   const labelled = useLabelled(name);
-  const title = named("metric", name, help);
+  const title = useMetricName()({ name, help });
   const label = type === "counter" ? t.sinceItStarted(title) : title;
   return (
     <Card level={level} title={label}>
@@ -148,12 +155,11 @@ export function ByLabel({ metric: { name, type, help, samples }, level = 3 }: On
 /** How long things took: in how long half of them ended and in how long nearly all, and the shape of the rest. */
 export function HowLong({ metric: { name, help, samples }, level = 3 }: OneProps<Histogram>) {
   const t = useTexts();
-  const named = useNamed();
   const labelled = useLabelled(name);
   const { brief, duration, number, percent } = useFormats();
   /** Of which: an operation, a function of the plugin. An empty text is all of them. */
   const [of, setOf] = useState("");
-  const title = named("metric", name, help);
+  const title = useMetricName()({ name, help });
   const label = t.sinceItStarted(title);
   const each = samples.map((sample) => ({ sample, label: labelled(sample.labels) }));
   const took = tookOf(

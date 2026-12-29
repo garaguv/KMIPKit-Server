@@ -558,7 +558,13 @@ function AnAttribute({
   ...group
 }: AttributesProps & Pick<ValueProps, "required" | "onChange">) {
   const t = useTexts();
-  const [tag, setTag] = useDraft(value, (it) => Object.keys(it ?? {})[0] ?? "");
+  // With one alone there is nothing to choose.
+  const [only, another] = kmip.attributes;
+  const isAlone = required && another === undefined && only !== undefined;
+  const [tag, setTag] = useDraft(
+    value,
+    (it) => Object.keys(it ?? {})[0] ?? (isAlone ? (only.tag ?? "") : ""),
+  );
   const change = (chosen: string, one: KmipValue | undefined) => {
     const given = one === undefined ? undefined : { [chosen]: one };
     setTag(chosen, given);
@@ -566,20 +572,22 @@ function AnAttribute({
   };
   return (
     <FieldGroup {...group} required={required}>
-      <Select
-        label={t.kmipFields.attribute}
-        required={required}
-        options={[
-          { value: "", label: required ? t.kmipFields.choose : t.kmipFields.leftOut },
-          ...kmip.attributes.flatMap((it) =>
-            it.tag === null ? [] : { value: it.tag, label: it.tag },
-          ),
-        ]}
-        value={tag}
-        onChange={(chosen) => {
-          change(chosen, undefined);
-        }}
-      />
+      {!isAlone && (
+        <Select
+          label={t.kmipFields.attribute}
+          required={required}
+          options={[
+            { value: "", label: required ? t.kmipFields.choose : t.kmipFields.leftOut },
+            ...kmip.attributes.flatMap((it) =>
+              it.tag === null ? [] : { value: it.tag, label: it.tag },
+            ),
+          ]}
+          value={tag}
+          onChange={(chosen) => {
+            change(chosen, undefined);
+          }}
+        />
+      )}
       {tag !== "" && (
         <OfAttribute
           key={tag}

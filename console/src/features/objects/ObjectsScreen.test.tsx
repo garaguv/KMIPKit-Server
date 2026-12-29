@@ -7,7 +7,7 @@ import {
   expectAccessible,
   render,
   screen,
-  serve,
+  serve as serveAlone,
   userEvent,
   waitFor,
   where,
@@ -15,6 +15,10 @@ import {
 } from "#test";
 
 import { ObjectsScreen } from "./ObjectsScreen";
+
+/** The names of the algorithms come from the plugin, for who may only look. */
+const serve: typeof serveAlone = (answers) =>
+  serveAlone({ "GET /api/v1/plugin": { json: example("getPlugin") }, ...answers });
 
 const all = "GET /api/v1/objects";
 const nothing = { items: [], next: null, found: { count: 0, or_more: false } };
@@ -192,4 +196,41 @@ test("in a server with one tenant no word of it is there", async () => {
   render(<ObjectsScreen />, { at: "/objects" });
   await screen.findByRole("table");
   expect(screen.queryByText(/tenant/i)).toBeNull();
+});
+
+test("the algorithm and the use are chosen, and what the server finds wrong is at its filter", async () => {
+  serve({
+    "GET /api/v1/objects?algorithm=AES&length=12": {
+      status: 400,
+      code: "bad_request",
+      detail: "what is asked for cannot be",
+      errors: [{ path: "length", why: "must be of a key" }],
+    },
+    "GET /api/v1/kmip/description?version=3.0": { json: example("describeKmip") },
+  });
+  render(<ObjectsScreen />, {
+    at: "/objects?algorithm=AES&length=12&state=active",
+    as: { may: ["look", "kmip"] },
+  });
+  expect(await screen.findByText(/it is left out: state=active$/)).toBeInTheDocument();
+  expect(
+    await screen.findByText("what is asked for cannot be: length: must be of a key"),
+  ).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Length, in bits" })).toHaveAccessibleDescription(
+    /must be of a key/,
+  );
+  expect(await screen.findByRole("combobox", { name: "Algorithm" })).toHaveValue("AES");
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Decrypt" }));
+  expect(screen.getByRole("checkbox", { name: "Decrypt" })).toBeChecked();
+});
+
+test("for who may only look the algorithms are those of the backend", async () => {
+  serve({
+    "GET /api/v1/objects": { json: example("listObjects") },
+    "GET /api/v1/plugin": { json: example("getPlugin") },
+  });
+  render(<ObjectsScreen />);
+  await userEvent.click(await screen.findByRole("button", { name: "More filters" }));
+  const algorithms = await screen.findByRole("combobox", { name: "Algorithm" });
+  expect(within(algorithms).getByRole("option", { name: "HMAC_SHA256" })).toBeInTheDocument();
 });
