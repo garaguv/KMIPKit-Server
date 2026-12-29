@@ -227,7 +227,7 @@ An answer that has a key is erased from the memory of the server once it is sent
 | A request to the API without `X-KMIPKit-Console: 1`; and a `POST` or a `DELETE` without the `Origin` of the console | 403, `not_from_the_console` |
 | A `POST` or a `DELETE` that does not say `Content-Type: application/json` | 415, `not_json` |
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
-| A call that is not there, for who has signed in | 404, `not_found` |
+| A path that no call has, for who has signed in. It leaves no line in the audit trail | 404, `no_such_call` |
 | What the client may not do: to change things with `console: look`, or while `console.allow_changes` is not `true`; operations of KMIP while `console.kmip` is not | 403, `not_allowed`, `changes_off` or `kmip_off` |
 | A body of `sendKmip` that is not a message in the JSON of KMIP | 400, `bad_request` |
 | A call that leaves a line in the audit trail, with PostgreSQL down | 503, `catalogue_unavailable` |

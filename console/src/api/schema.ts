@@ -1526,7 +1526,7 @@ export interface components {
              * @description The table at the top says when each is given.
              * @enum {string}
              */
-            code: "bad_request" | "bad_cursor" | "not_signed_in" | "wrong_user_or_password" | "not_from_the_console" | "not_allowed" | "changes_off" | "kmip_off" | "not_found" | "method_not_allowed" | "busy" | "configuration_changed" | "file_not_writable" | "file_not_editable" | "not_restored" | "not_compared" | "too_large" | "not_json" | "configuration_invalid" | "adoption_refused" | "too_many_attempts" | "internal" | "catalogue_unavailable";
+            code: "bad_request" | "bad_cursor" | "not_signed_in" | "wrong_user_or_password" | "not_from_the_console" | "not_allowed" | "changes_off" | "kmip_off" | "not_found" | "no_such_call" | "method_not_allowed" | "busy" | "configuration_changed" | "file_not_writable" | "file_not_editable" | "not_restored" | "not_compared" | "too_large" | "not_json" | "configuration_invalid" | "adoption_refused" | "too_many_attempts" | "internal" | "catalogue_unavailable";
             /** @description What happened. It quotes no value that was sent. */
             detail: components["schemas"]["Sentence"];
             /** @description Only with `bad_request` and `configuration_invalid`. */

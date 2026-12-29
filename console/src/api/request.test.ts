@@ -136,7 +136,7 @@ test("a call that the server does not have yet is another thing than what it doe
     "GET /api/v1/objects/7": { status: 404, code: "not_found", detail: "there is no such object" },
     "PUT /api/v1/adoption": notYet,
   });
-  expect((await failure(request("GET", "/api/v1/adoption"))).code).toBe("not_yet");
+  expect((await failure(request("GET", "/api/v1/adoption"))).code).toBe("no_such_call");
   expect((await failure(request("GET", "/api/v1/objects/7"))).code).toBe("not_found");
   const { signal } = new AbortController();
   expect(await isThere("/api/v1/adoption", signal)).toBe(false);

@@ -84,7 +84,7 @@ export function refuserOf(contract: Contract = readContract()) {
     const found = there.find((it) => it.method === method);
     if (found === undefined)
       return there.length === 0
-        ? { code: "not_found", detail: `The contract has no call ${method} ${path}.` }
+        ? { code: "no_such_call", detail: `The contract has no call ${method} ${path}.` }
         : { code: "method_not_allowed", detail: `${path} has no ${method}.` };
 
     const parameters = queryOf(contract, found);

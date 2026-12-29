@@ -28,15 +28,15 @@ and `down` (503). The user `look` may only look: it sees each screen as who can 
 browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
 when you go to another screen.
 
-| Address                                  | What is seen                                                                                                                            |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `/objects`                               | The data                                                                                                                                |
-| `/objects?mock=none`                     | There is none: lists with nothing, and what nobody has asked for yet                                                                    |
-| `/objects?mock=slow`                     | It is coming, for 5 seconds                                                                                                             |
-| `/objects?mock=catalogue_unavailable`    | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
-| `/comparison?mock=runComparison:busy`    | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
-| `/comparison?mock=runComparison:not_yet` | A server that does not have that call yet                                                                                               |
-| `/objects?mock=sendKmip:refused`         | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
+| Address                                       | What is seen                                                                                                                            |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/objects`                                    | The data                                                                                                                                |
+| `/objects?mock=none`                          | There is none: lists with nothing, and what nobody has asked for yet                                                                    |
+| `/objects?mock=slow`                          | It is coming, for 5 seconds                                                                                                             |
+| `/objects?mock=catalogue_unavailable`         | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
+| `/comparison?mock=runComparison:busy`         | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
+| `/comparison?mock=runComparison:no_such_call` | A server that does not have that call yet                                                                                               |
+| `/objects?mock=sendKmip:refused`              | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
 
 The example of a configuration has something to mend. With `/configuration?mock=validateConfiguration:none` nothing is
 wrong, and what the change would do is seen. The metrics move at each answer, for their lines to be seen.

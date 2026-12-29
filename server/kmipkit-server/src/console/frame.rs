@@ -442,7 +442,7 @@ impl<S> Frame<S> {
         });
         let methods: Vec<_> = methods.collect();
         if methods.is_empty() {
-            return Refused::not_found("there is no such call");
+            return Refused::new(404, "no_such_call", "there is no such call");
         }
         let detail = "this is not asked for by this method";
         Refused {

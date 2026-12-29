@@ -57,7 +57,7 @@ fn a_call_is_found_by_its_path_and_its_method() {
         "/%74hings",
         "/Things",
     ] {
-        assert_eq!(browser.looks_at(path).code(), "not_found", "{path}");
+        assert_eq!(browser.looks_at(path).code(), "no_such_call", "{path}");
     }
     assert_eq!(done(&lab), before);
     // By another method: which there are.
@@ -85,6 +85,32 @@ fn a_call_is_found_by_its_path_and_its_method() {
         assert_eq!(stranger.looks_at(path).code(), "not_signed_in");
         assert_eq!(stranger.posts(path).code(), "not_signed_in");
     }
+}
+
+/// The page asks so, by itself, whether this server does a call of the contract.
+#[test]
+fn whether_there_is_a_call_is_asked_with_no_line_and_does_not_prolong_the_session() {
+    let lab = Lab::start();
+    let mut browser = lab.signed_in(&lab.admin);
+    let idle = |browser: &mut Browser| {
+        let session = browser.session().json();
+        session["ends_in"]["idle_seconds"].as_u64().unwrap()
+    };
+    let before = (lab.trail.lines(), done(&lab));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    for (path, status, code) in [
+        ("/nothing", 404, "no_such_call"),
+        ("/things", 405, "method_not_allowed"),
+        ("/kmip", 405, "method_not_allowed"),
+    ] {
+        let said = browser.asks("PUT", &format!("/api/v1{path}"), &CHANGES, "");
+        let said = said.expect("an answer");
+        assert_eq!((said.status, &*said.code()), (status, code), "{path}");
+    }
+    assert_eq!((lab.trail.lines(), done(&lab)), before);
+    assert!(idle(&mut browser) < 900);
+    browser.looks_at("/things");
+    assert_eq!(idle(&mut browser), 900);
 }
 
 #[test]
@@ -141,7 +167,7 @@ fn a_call_has_its_line_before_anything_is_done() {
     assert_eq!(browser.looks_at("/things/a%20b").status, 200);
     assert_eq!(browser.looks_at("/things/none").code(), "not_found");
     assert_eq!(browser.looks_at("/quiet").status, 200);
-    assert_eq!(browser.looks_at("/another").code(), "not_found");
+    assert_eq!(browser.looks_at("/another").code(), "no_such_call");
     let lines = [
         "admin ana signIn success",
         "admin ana listThings success",

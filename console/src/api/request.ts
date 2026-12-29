@@ -19,7 +19,7 @@ export class ApiError extends Error {
   override readonly name = "ApiError";
   /** That of HTTP, or 0 if there was no answer. */
   readonly status: number;
-  /** That of the server, or `not_yet`, `unreachable`, `timeout` or `unexpected_answer`, which are of the console. */
+  /** That of the server, or `unreachable`, `timeout` or `unexpected_answer`, which are of the console. */
   readonly code: string;
   /** What the server said, whole. There is none if it was not the server. */
   readonly problem: Problem | undefined;
@@ -51,15 +51,6 @@ export function whenSilent(listener: () => void): () => void {
     silences.delete(listener);
   };
 }
-
-/**
- * The code of a problem. One that says that the server has no such call is another thing than an object that it does not
- * have: the contract has the call, and this server does not do it yet. This is the only place where it is told apart.
- *
- * shortcut: it is known by its words, until the contract gives it a code of its own.
- */
-const codeOf = (code: string, detail = "") =>
-  code === "not_found" && /no such call/i.test(detail) ? "not_yet" : code;
 
 /** What an `ApiError` says besides its code: the sentence of the server, and what is wrong with each thing that it names. */
 const messageOf = ({ detail, errors = [] }: Partial<Problem>) => {
@@ -135,7 +126,7 @@ export async function request<Result>(
   }
   if (type !== "application/problem+json") throw unexpected(response.status);
   const problem = parse(text, response.status) as Partial<Problem>;
-  const { code, detail } = problem;
+  const { code } = problem;
   if (code === undefined) throw unexpected(response.status);
   if (code === "not_signed_in")
     listeners.forEach((listener) => {
@@ -144,7 +135,7 @@ export async function request<Result>(
   const retryAfter = Number(response.headers.get("Retry-After") ?? NaN);
   throw new ApiError(
     response.status,
-    codeOf(code, detail),
+    code,
     messageOf(problem),
     problem as Problem,
     Number.isFinite(retryAfter) ? retryAfter : undefined,
@@ -160,7 +151,7 @@ export async function isThere(path: ApiPath, signal: AbortSignal): Promise<boole
     await request("PUT", path, { body: {}, signal });
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 0) throw error;
-    return error.code !== "not_yet";
+    return error.code !== "no_such_call";
   }
   return true;
 }

@@ -22,7 +22,7 @@ export interface ErrorStateProps {
 export function ErrorState({ title, error, onRetry, busy }: ErrorStateProps) {
   const t = useTexts();
   const { text, detail } = useFailureText()(error);
-  if (error.code === "not_yet") return <NotYet />;
+  if (error.code === "no_such_call") return <NotYet />;
   return (
     <Alert
       tone="danger"

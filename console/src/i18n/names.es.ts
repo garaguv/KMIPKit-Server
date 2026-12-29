@@ -63,7 +63,7 @@ export const es: Names & typeof en = {
     not_from_the_console: "El servidor no ha reconocido la petición como de la consola.",
     not_json: "El servidor no entiende lo que se le ha enviado.",
     not_restored: "El catálogo no viene de una copia, o ya se había aceptado.",
-    not_yet: "Este servidor todavía no hace esto.",
+    no_such_call: "Este servidor todavía no hace esto.",
     not_signed_in: "No hay ninguna sesión iniciada.",
     timeout: "El servidor no ha respondido a tiempo.",
     too_large: "Es demasiado grande para el servidor.",

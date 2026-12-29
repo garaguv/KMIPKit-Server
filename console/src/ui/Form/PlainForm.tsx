@@ -61,7 +61,8 @@ export function PlainForm({
   const t = useTexts();
   const say = useFailureText();
   const failure = failed && say(failed.error);
-  const isNotYet = failed?.error instanceof Error && (failed.error as Failure).code === "not_yet";
+  const isNotYet =
+    failed?.error instanceof Error && (failed.error as Failure).code === "no_such_call";
   const why = useRef<HTMLDivElement>(null);
 
   // Whoever sent it may be far below what says why, or see only as far as the button.

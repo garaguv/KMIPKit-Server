@@ -34,7 +34,7 @@ function problemOf({ status, retryAfter, ...problem }: Exclude<Said, { json: unk
 }
 
 /** What a server says of a call of the contract that it does not have yet. */
-export const notYet: Said = { status: 404, code: "not_found", detail: "there is no such call" };
+export const notYet: Said = { status: 404, code: "no_such_call", detail: "there is no such call" };
 
 /**
  * Stands for the server: `{ "GET /api/v1/nodes": { json: [] } }`. An answer may be a function, to say

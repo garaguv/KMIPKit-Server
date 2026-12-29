@@ -1616,7 +1616,7 @@ fn whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else() 
             .asks("GET", "/api/v1/none", &LOOKS, "")
             .unwrap()
             .code(),
-        "not_found"
+        "no_such_call"
     );
 }
 

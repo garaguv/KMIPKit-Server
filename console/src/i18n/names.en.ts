@@ -66,7 +66,7 @@ export const en = {
     not_json: "The server does not understand what it was sent.",
     not_restored: "The catalogue does not come from a copy, or was accepted already.",
     not_signed_in: "Nobody is signed in.",
-    not_yet: "This server does not do this yet.",
+    no_such_call: "This server does not do this yet.",
     timeout: "The server did not answer in time.",
     too_large: "It is too large for the server.",
     too_many_attempts: "Too many attempts.",
