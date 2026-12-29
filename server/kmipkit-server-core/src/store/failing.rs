@@ -122,10 +122,6 @@ impl Store for FailingStore {
         self.there()?.tenants()
     }
 
-    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError> {
-        self.there()?.tenant_has(tenant)
-    }
-
     fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
         self.there()?.changes(after, most)
     }
@@ -329,6 +325,10 @@ impl Transaction for FailingTransaction<'_> {
 
     fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
         self.write()?.close_tenant(tenant)
+    }
+
+    fn tenant_has(&mut self, tenant: &str) -> Result<(u64, u64, u64), StoreError> {
+        self.read()?.tenant_has(tenant)
     }
 
     fn forget_objects(

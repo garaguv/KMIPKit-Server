@@ -192,9 +192,6 @@ pub trait Store: Send + Sync {
     /// were closed too.
     fn tenants(&self) -> Result<Vec<Tenant>, StoreError>;
 
-    /// How many objects a tenant has, and how many of them have a key.
-    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError>;
-
     /// The changes of every tenant that were saved after a place, `most` at most: only those
     /// with no transaction before them that goes on, whoever's it is, so that
     /// none is skipped. With 0, how far it is alone.
@@ -295,10 +292,6 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn tenants(&self) -> Result<Vec<Tenant>, StoreError> {
         (**self).tenants()
-    }
-
-    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError> {
-        (**self).tenant_has(tenant)
     }
 
     fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
@@ -522,6 +515,11 @@ pub trait Transaction {
     /// and its tickets end. It may be closed already.
     /// [`StoreError::NotFound`] if there is no such tenant.
     fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError>;
+
+    /// How many objects a tenant has, how many of them have a key, and how many
+    /// operations that are open have no object: creations, whose keys the backend
+    /// may have. Once it is closed, a creation this did not see is never saved.
+    fn tenant_has(&mut self, tenant: &str) -> Result<(u64, u64, u64), StoreError>;
 
     /// Removes objects of a tenant, `most` at most, the oldest first, as
     /// [`delete_object`](Transaction::delete_object) does: those with no key

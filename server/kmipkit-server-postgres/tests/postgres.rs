@@ -241,6 +241,11 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
     for row in &filled {
         assert_eq!((row.get(0), row.get(1)), (Some(12_i64), Some(50_i64)));
     }
+    // PostgreSQL knows what texts there are, with nobody to tell it to look.
+    let known = "SELECT count(*) FROM pg_stats \
+                 WHERE schemaname = current_schema() AND tablename = 'attributes_by_text'";
+    let known: i64 = client.query_one(known, &[]).expect("known").get(0);
+    assert_eq!(known, 1);
     // The uses there were are those of the audit trail.
     let mut transaction = store.begin().expect("begin");
     let older = ObjectId("older".to_owned());

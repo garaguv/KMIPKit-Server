@@ -990,10 +990,11 @@ released yet.
   work as they were.
 
   > [!WARNING]
-  > **The schema of the catalogue changes twice (13 and 14), and there is no way back but a
-  > copy**: an earlier version does not open it afterwards. Make a copy, stop every node, start
-  > one with this version, and then the others
-  > ([`docs/nodes.md`](docs/nodes.md#updating-the-nodes)).
+  > **The schema of the catalogue changes three times (13, 14 and 15), and there is no way back
+  > but a copy**: an earlier version does not open it afterwards. Make a copy, stop every node,
+  > start one with this version, and then the others
+  > ([`docs/nodes.md`](docs/nodes.md#updating-the-nodes)). The last one, of the tenants, makes
+  > indexes again: the first start of a big catalogue takes longer, and nobody is served meanwhile.
 
   - **What was encrypted near the largest message of the backend can be decrypted.** The IV
     and the tag counted in `max_message_bytes`, so what a client encrypted within 28 bytes
@@ -1062,7 +1063,6 @@ released yet.
     file. A file that names a tenant that nobody added is refused, and `validate` asks the catalogue for it.
   - **Removing one asks what becomes of its keys**, `--keys destroy` or `--keys leave`, and does nothing without
     `--apply`.
-  - The schema of the catalogue goes from 14 to 15 when the server starts. **It makes two indexes again: the first
-    start of a big catalogue takes longer.** As with every change of the schema, there is no way back but a copy.
+  - The schema of the catalogue goes from 14 to 15: see the warning of contract 0.4, above.
   - The [web console](docs/console.md) shows what all of them have, so only a client of `default` may have it.
   - A copy is of the whole server, and so is the chain of the audit trail. One tenant alone cannot be taken out.

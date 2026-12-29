@@ -53,7 +53,8 @@ pub struct Removed {
     pub objects: u64,
     /// Those with a key.
     pub keys: u64,
-    /// The objects it still has. With none, the tenant is removed.
+    /// The objects it still has, and the creations that are not finished, whose
+    /// keys the backend may have. With none, the tenant is removed.
     pub left: u64,
     /// The backend erases a key some time after it is asked: until then those
     /// that were destroyed are still in it (decision 0087).
@@ -129,7 +130,8 @@ impl Core {
         if self.audit_is_stuck() {
             return Err("the audit trail is not sent out, and nothing is done".to_owned());
         }
-        let (objects, keys) = self.store.tenant_has(tenant).map_err(catalogue)?;
+        let had = self.transact(|tx| tx.tenant_has(tenant));
+        let (objects, keys, _) = had.map_err(catalogue)?;
         let in_the_catalogue = self.gate.capabilities().storage == Storage::InReference;
         match asked.keys {
             Keys::Leave if in_the_catalogue && keys > 0 => {
@@ -175,13 +177,30 @@ impl Core {
         }
         self.forget(tenant, request, asked.keys, stop)?;
 
-        removed.left = self.store.tenant_has(tenant).map_err(catalogue)?.0;
-        let ended = match removed.left {
-            0 => "success: nothing of it is left but its lines of the audit trail".to_owned(),
-            left => format!("not ended: {left} objects are left"),
-        };
-        self.transact(|tx| tx.audit(tenant, &[line(request, None, Some(ended.clone()))]))
-            .map_err(catalogue)?;
+        // Counted and written in one transaction: a creation that began before the
+        // tenant was closed is seen here, or is never saved.
+        let left = self.transact(|tx| {
+            let (objects, _, creations) = tx.tenant_has(tenant)?;
+            let ended = match (objects, creations) {
+                (0, 0) => {
+                    "success: nothing of it is left but its lines of the audit trail".to_owned()
+                }
+                _ => format!(
+                    "not ended: {objects} objects and {creations} creations that are not \
+                     finished are left"
+                ),
+            };
+            tx.audit(tenant, &[line(request, None, Some(ended))])?;
+            Ok((objects, creations))
+        });
+        let (objects, creations) = left.map_err(catalogue)?;
+        if creations > 0 {
+            tell(format!(
+                "left: {creations} creations that are not finished: the backend may have their \
+                 keys, which the journal looks for and destroys"
+            ));
+        }
+        removed.left = objects + creations;
         Ok(removed)
     }
 

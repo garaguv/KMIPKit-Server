@@ -88,6 +88,10 @@ writes, and keep nobody out.
     is undone. **In a backend that erases later** ([decision 0087](0087-a-backend-that-erases-later.md)) it is done if
     *Destroy* is offered, and what the command says, before and after, is that the keys are still there until the date
     that the audit trail has for each.
+    **A creation that is not finished is counted as left**: it has no object, and the backend may have its key. It is
+    counted in the transaction that writes the last line, so that one that began before the tenant was closed is seen
+    or is never saved. One that the journal gave up is not counted: its key, if there is one, is of nobody, and the
+    comparison finds it.
 18. **A name is never used again.** The audit trail has lines of it, and a second tenant called so would have them.
 19. **It is not a request of KMIP.** No client removes, adds or lists tenants. Whoever has the configuration file adds and
     lists; whoever may write in the status socket removes, because it takes the backend.

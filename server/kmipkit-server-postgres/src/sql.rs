@@ -30,8 +30,11 @@ pub(crate) const CLOCK_ALL_TENANTS: &str = "SELECT clock_timestamp()";
 pub(crate) const TENANTS_ALL_TENANTS: &str =
     "SELECT name, added_at, closed_at FROM tenants ORDER BY added_at, name";
 
-pub(crate) const TENANT_HAS: &str =
-    "SELECT count(*), count(key_ref) FROM objects WHERE tenant = $1";
+pub(crate) const TENANT_HAS: &str = "\
+    SELECT count(*), count(key_ref), (SELECT count(*) FROM journal j \
+        WHERE j.tenant = $1 AND j.phase = 'open' AND NOT EXISTS (SELECT 1 FROM objects o \
+            WHERE o.tenant = $1 AND o.id = j.object_id)) \
+    FROM objects WHERE tenant = $1";
 
 pub(crate) const ADD_TENANT_ALL_TENANTS: &str = "INSERT INTO tenants (name) VALUES ($1)";
 

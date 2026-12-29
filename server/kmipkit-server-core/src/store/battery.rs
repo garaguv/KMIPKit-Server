@@ -807,6 +807,22 @@ pub fn a_creation_and_the_end_of_its_tenant_do_not_cross(opener: &Opener<'_>) {
     assert_eq!(left, Ok(Vec::new()));
     assert_eq!(creates.commit(), Err(StoreError::Conflict));
     assert_eq!(read(store, "closed-before", &id("a")), None);
+    // The same of a creation that has no object yet: it is counted, or is not saved.
+    let opens = |t: &mut dyn Transaction, tenant: &str| {
+        t.journal_open(tenant, &id("a"), None, JournalKind::Create, Duration::ZERO)
+    };
+    change(store, |t| t.add_tenant("begun-before")).expect("a tenant");
+    change(store, |t| opens(t, "begun-before")).expect("a row");
+    change(store, |t| t.close_tenant("begun-before")).expect("closed");
+    let left = change(store, |t| t.tenant_has("begun-before"));
+    assert_eq!(left, Ok((0, 0, 1)));
+    change(store, |t| t.add_tenant("begins-late")).expect("a tenant");
+    let mut creates = store.begin().expect("begin");
+    opens(&mut *creates, "begins-late").expect("a row");
+    change(store, |t| t.close_tenant("begins-late")).expect("closed");
+    let left = change(store, |t| t.tenant_has("begins-late"));
+    assert_eq!(left, Ok((0, 0, 0)));
+    assert_eq!(creates.commit(), Err(StoreError::Conflict));
 }
 
 /// The objects of a tenant are removed by pieces, first those with no key, and
@@ -850,7 +866,8 @@ pub fn the_objects_of_a_tenant_are_forgotten_and_no_others(opener: &Opener<'_>) 
         gone
     };
     let public = |name: &str| (name.to_owned(), None::<String>);
-    assert_eq!(store.tenant_has(OTHER_TENANT), Ok((7, 4)));
+    let has = |tenant| change(store, |t| t.tenant_has(tenant));
+    assert_eq!(has(OTHER_TENANT), Ok((7, 4, 0)));
     assert_eq!(forget(false, 2), [public("public 1"), public("public 2")]);
     assert_eq!(forget(false, 2), [public("public 3")]);
     assert_eq!(forget(false, 2), []);
@@ -863,8 +880,8 @@ pub fn the_objects_of_a_tenant_are_forgotten_and_no_others(opener: &Opener<'_>) 
     assert_eq!(forget(true, 10), all);
     // The one with an operation open is left for when it ends.
     assert_eq!(forget(true, 10), []);
-    assert_eq!(store.tenant_has(OTHER_TENANT), Ok((1, 1)));
-    assert_eq!(store.tenant_has(TENANT), Ok((7, 4)));
+    assert_eq!(has(OTHER_TENANT), Ok((1, 1, 0)));
+    assert_eq!(has(TENANT), Ok((7, 4, 0)));
     assert!(change(store, |t| t.name_taken(TENANT, "public 1")).expect("asked"));
 }
 

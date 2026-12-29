@@ -153,7 +153,7 @@ root, can.
 | | |
 |---|---|
 | 0 | All of it is done, or would be |
-| 3 | Some objects are left, each with a line that says why: the backend refuses to destroy its key, or another operation is at it. Ask again |
+| 3 | Something is left, with a line that says why: an object whose key the backend refuses to destroy, or that another operation is at; or a creation that was not finished, whose key the backend may have. The [journal](journal.md) finishes it, in some minutes, **if a server is running**. Ask again |
 | 4 | It did not begin, or did not get to its end, and the last line says why |
 
 - **`default` cannot be removed.**
@@ -166,6 +166,8 @@ root, can.
   because the lines would be of the two.
 - A file that names a tenant that was removed is taken, with an `ERROR` in the log: a node has to
   be able to start again after another removed it.
+- **If the backend refused for good to undo a creation**, its key is still there and the journal has given it up. That
+  key is of nobody: the log said so then, and the [comparison](compare.md) finds it.
 - The copies from before still have all of it.
 
 ## How it was tried

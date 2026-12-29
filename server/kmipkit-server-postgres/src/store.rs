@@ -275,14 +275,6 @@ impl Store for PgStore {
         })
     }
 
-    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError> {
-        self.chain(|client| {
-            let row = client.query_one(sql::TENANT_HAS, &[&tenant]);
-            let row = row.map_err(error)?;
-            Ok((unsigned(get(&row, 0)?)?, unsigned(get(&row, 1)?)?))
-        })
-    }
-
     fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
         let number = |text: String| text.parse::<u64>().map_err(|_| shape());
         self.chain(|client| {
@@ -795,6 +787,15 @@ impl Transaction for PgTransaction<'_> {
             }
             let ended = client.execute(sql::END_TICKETS_OF, &[&tenant]);
             ended.map(drop).map_err(error)
+        })
+    }
+
+    fn tenant_has(&mut self, tenant: &str) -> Result<(u64, u64, u64), StoreError> {
+        self.step(|client| {
+            let row = client.query_one(sql::TENANT_HAS, &[&tenant]);
+            let row = row.map_err(error)?;
+            let count = |column| unsigned(get(&row, column)?);
+            Ok((count(0)?, count(1)?, count(2)?))
         })
     }
 

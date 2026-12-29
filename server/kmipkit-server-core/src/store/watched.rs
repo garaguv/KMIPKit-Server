@@ -236,10 +236,6 @@ impl Store for WatchedStore {
         self.inner.tenants()
     }
 
-    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError> {
-        self.inner.tenant_has(tenant)
-    }
-
     fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
         self.inner.changes(after, most)
     }
@@ -440,6 +436,10 @@ impl Transaction for WatchedTransaction<'_> {
 
     fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
         self.inner.close_tenant(tenant)
+    }
+
+    fn tenant_has(&mut self, tenant: &str) -> Result<(u64, u64, u64), StoreError> {
+        self.inner.tenant_has(tenant)
     }
 
     fn forget_objects(

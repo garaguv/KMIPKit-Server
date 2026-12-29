@@ -90,10 +90,11 @@ pub fn list(file: &Path, plugins: &[BuiltIn]) -> Result<(), String> {
     let tenants = catalogue.tenants().map_err(wrong)?;
     for tenant in &tenants {
         let name = &tenant.name;
-        let (objects, keys) = catalogue.tenant_has(name).map_err(wrong)?;
+        let has = catalogue.begin().and_then(|mut tx| tx.tenant_has(name));
+        let (objects, keys, creations) = has.map_err(wrong)?;
         let how = match tenant.closed {
             None => format!("in use since {}", when(tenant.added)),
-            Some(closed) if objects == 0 => format!("removed, {}", when(closed)),
+            Some(closed) if objects + creations == 0 => format!("removed, {}", when(closed)),
             Some(closed) => format!("being removed since {}", when(closed)),
         };
         let clients = config.clients.in_tenant(name).len();
@@ -206,14 +207,15 @@ pub fn tell(core: &Core, door: &Door, stop: &AtomicBool, asks: &UnixStream) {
             );
         }
         log::warn!(
-            "THE TENANT {name:?} IS REMOVED: of {objects} objects, {} are left",
+            "THE TENANT {name:?} IS REMOVED: it had {objects} objects, and {} are left, with the \
+             creations that are not finished",
             done.left
         );
         match done.left {
             0 => format!("{DONE}{name} is removed: {objects} objects, {keys} keys {becomes}"),
             left => format!(
-                "{LEFT}{left} of {objects} objects. {name} is closed, and asking for it again \
-                 goes on"
+                "{LEFT}{left}, objects or creations that are not finished. {name} is closed, and \
+                 asking for it again goes on"
             ),
         }
     });

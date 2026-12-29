@@ -35,6 +35,9 @@ DROP INDEX attributes_by_text;
 CREATE INDEX attributes_by_text ON attributes USING hash ((tenant || ' ' || text_key));
 DROP STATISTICS attributes_texts;
 CREATE STATISTICS attributes_texts (mcv) ON name, (tenant || ' ' || text_key) FROM attributes;
+-- What PostgreSQL knows of an expression it learns here, and by itself only after many
+-- rows change: until then a search by a text could walk all the objects.
+ANALYZE attributes;
 
 -- The changes are read of all the tenants at once, and a transaction is of one.
 ALTER TABLE changes

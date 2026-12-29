@@ -658,6 +658,34 @@ fn keys_that_are_erased_later_are_said_to_be_there_still() {
     assert_eq!(dates.count(), 1);
 }
 
+/// A creation has no object until its end, and the backend may have its key: it is
+/// not said that nothing is left until the journal has finished with it.
+#[test]
+fn a_creation_that_is_not_finished_is_left() {
+    for keys in [Keys::Destroy, Keys::Leave] {
+        let lab = Lab::new().moved();
+        lab.cuts.next("create_key", Cut::AnswerLost);
+        lab.create().unwrap_err();
+        assert_eq!((lab.objects().len(), lab.keys().len()), (0, 1));
+        let ended = || lab.audit().pop().unwrap().3;
+
+        let (done, lines) = remove(&lab, keys, true);
+        assert_eq!(done.unwrap().left, 1);
+        assert!(
+            lines.len() == 1 && lines[0].starts_with("left: 1 creations"),
+            "{lines:?}"
+        );
+        assert!(ended().starts_with("not ended: 0 objects and 1 creations"));
+
+        lab.pass();
+        assert!(lab.keys().is_empty());
+        let (done, lines) = remove(&lab, keys, true);
+        assert_eq!((done.unwrap().left, lines.len()), (0, 0));
+        assert!(ended().starts_with("success: nothing of it is left"));
+        lab.settled();
+    }
+}
+
 #[test]
 fn what_is_not_removed() {
     let lab = Lab::keeping().moved();
