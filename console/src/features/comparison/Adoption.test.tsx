@@ -68,8 +68,15 @@ test("it is tried first, with the owner, the state and the keys that were said",
   await userEvent.selectOptions(screen.getByRole("combobox"), "app");
   await userEvent.click(screen.getByRole("radio", { name: "Active" }));
   await userEvent.click(screen.getByRole("radio", { name: "Only these" }));
-  expect(button).toBeDisabled();
+  // The button says what is missing: with no key it would be every one.
+  await userEvent.click(button);
+  expect(sent()).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Remove: Keys, 1" }));
+  await userEvent.click(button);
+  expect(screen.getByRole("alert")).toBeInTheDocument();
+  expect(sent()).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Add a key" }));
+  expect(screen.queryByText(/^Add a key first/)).toBeNull();
   await userEvent.type(screen.getByRole("textbox", { name: "Keys, 1" }), "CKA_ID 0a1b");
   await expectAccessible(container);
   await userEvent.click(button);

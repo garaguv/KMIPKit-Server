@@ -75,6 +75,7 @@ export const es: typeof en = {
       description: "Así que no se sabe qué claves tiene que no sean de ningún objeto.",
       title: "El backend no enumera sus claves: no hay nada que incorporar",
     },
+    noKey: "Antes hay que añadir una clave: sin ninguna, serían todas.",
     nothingChanged: "No se ha cambiado nada.",
     owner: "De quién serán",
     ownerHint: "Solo ese cliente las ve, y las puede destruir.",
@@ -110,6 +111,7 @@ export const es: typeof en = {
     title: "El catálogo es el de una copia, así que esto significa otra cosa",
     what: "Desconocida es una clave creada después de la copia. Perdida, una que se destruyó después. Distinta, una que cambió de estado después. Si el backend no guarda estados, nada muestra una clave que se revocó después, y cuando se acepte el catálogo se podrá usar como antes.",
   },
+  back: "Se había perdido, y el backend vuelve a tener su clave.",
   by: "La pidió",
   counted: (objects: number, listed: number | null) => {
     const withKey = count(objects, {
@@ -122,57 +124,52 @@ export const es: typeof en = {
   },
   description: "En qué no coinciden el catálogo y el backend.",
   different: {
-    here: "En el catálogo",
     names: { algorithm: "Algoritmo", class: "Clase", length: "Longitud" },
-    there: "En el backend",
-    what: "Qué",
+    says: (name, here, there) =>
+      `${name}: ${here ?? "nada"} en el catálogo, ${there ?? "nada"} en el backend.`,
   },
-  each: (kind: string) => `${kind}, una a una`,
+  each: (title) => `${title}: lista`,
   ended: "Terminó",
   gone: {
-    isNot: "Todavía no: el servidor vuelve a preguntar al backend antes de anotarlo",
-    isNoted: "El objeto ya lo dice",
-    noted: "Si está anotado",
+    isNot:
+      "El backend no tiene su clave. El objeto todavía no lo dice: el servidor vuelve a preguntar antes de anotarlo.",
+    isNoted: "El backend no tiene su clave, y el objeto ya lo dice.",
   },
   kinds: {
     back: {
-      means: "El objeto dice que su clave se perdió, y el backend la tiene.",
       short: "Se habían perdido, y vuelven a estar",
       title: "Recuperadas",
-      todo: "No hay nada que hacer: la próxima comparación del servidor quita la marca.",
+      todo: "Nada: la próxima comparación del servidor quita la marca.",
     },
     changing: { short: "Una operación las estaba cambiando", title: "Sin comparar" },
     different: {
-      means: "La clave está y no es lo que dice el catálogo, o el backend no dice lo que es.",
       short: "No son lo que dice el catálogo",
       title: "Distintas",
-      todo: "Hay que averiguar quién la cambió en el backend. El servidor no cambia nada, porque no sabe cuál de los dos tiene razón. Mientras tanto vale el más estricto: una clave solo se usa si los dos lo permiten.",
+      todo: "Averiguar quién la cambió en el backend.",
     },
     gone: {
-      means: "El objeto tiene una clave, y el backend dice que no la tiene.",
       short: "El backend no las tiene",
       title: "Perdidas",
-      todo: "Hay que buscar la clave en el backend. Si se ha perdido del todo, destruir el objeto. Mientras tanto el objeto conserva su estado, y dice que su clave no está: Key Value Present, falso.",
+      todo: "Buscar la clave en el backend. Si se ha perdido del todo, destruir el objeto.",
     },
     unknown: {
-      means:
-        "El backend tiene una clave que no es de ningún objeto: es de otro, o se quedó allí. Un backend que usan otros programas siempre tiene alguna.",
       short: "El backend las tiene, y no son de ningún objeto",
       title: "Desconocidas",
-      todo: "Si nadie la usa, se destruye con las herramientas del backend. Si la va a usar un cliente de este servidor, se incorpora.",
     },
   },
   label: "Etiqueta",
   last: {
+    byItself: "Comparado por el propio servidor.",
     description:
-      "El servidor compara por sí mismo al arrancar y después cada cierto tiempo. Cuenta lo que no es igual, y dice cuál es en su registro.",
+      "Lo hace al arrancar y después cada cierto tiempo. Aquí solo dice cuántas diferencias hay: cuáles son, en su registro.",
     every: "Tiempo entre una y la siguiente",
-    failed: "La última no llegó hasta el final",
+    failed: "La última comparación del servidor no llegó hasta el final",
+    found: "Qué encontró",
     none: {
       description: "Lo hace al arrancar, así que puede que esté en ello.",
       title: "El servidor todavía no los ha comparado",
     },
-    title: "Lo que el servidor compara por sí mismo",
+    title: "El servidor compara por sí mismo",
     what: "la última comparación del servidor",
   },
   leftOut: {
@@ -180,9 +177,25 @@ export const es: typeof en = {
       `Se encontraron ${number(some)} más que no están aquí: el servidor guarda las primeras 1000`,
     what: "La orden `compare` del servidor las dice todas.",
   },
+  meanwhile: {
+    different: {
+      what: "El servidor no cambia nada, porque no sabe cuál de los dos tiene razón, y vale el más estricto: una clave solo se usa si los dos lo permiten.",
+      while: "Mientras una es distinta",
+    },
+    gone: {
+      what: "El objeto conserva su estado, y dice que su clave no está: Key Value Present, falso.",
+      while: "Mientras una está perdida",
+    },
+  },
   notStopped: "No se ha detenido",
   nowThereIs: (task: string) => `${task} está en curso. Esto se puede empezar cuando acabe.`,
   object: "Objeto",
+  objects: {
+    copy: (id) => `Copiar ${id}`,
+    title: "Objetos que no coinciden con el backend",
+    todo: "Qué hacer",
+    wrong: "Qué va mal",
+  },
   oneAtATime: "El servidor hace solo una de las dos cosas a la vez",
   parts: "Partes de la comparación",
   restored: {
@@ -200,8 +213,9 @@ export const es: typeof en = {
   },
   run: {
     begin: "Comparar ahora",
+    by: (who) => `La pidió aquí ${who}.`,
     description:
-      "Pregunta al backend por cada clave, de una en una, y no cambia nada. Dice cada diferencia y qué hacer con ella. Con muchas claves tarda.",
+      "Para ver cuáles son, hay que pedir aquí una comparación: pregunta al backend por cada clave, de una en una, y no cambia nada. Con muchas claves tarda.",
     failed: "No llegó hasta el final",
     goes: "Comparando",
     none: {
@@ -209,6 +223,7 @@ export const es: typeof en = {
       title: "Nadie ha pedido ninguna aquí desde que arrancó el servidor",
     },
     notBegun: "La comparación no ha empezado",
+    nothing: "No encontró ninguna diferencia.",
     notWhole: "Abajo está lo que había encontrado hasta entonces, y puede haber más.",
     others:
       "La última comparación que alguien pidió en esta consola, con cada diferencia. Mirarla deja una línea en la auditoría.",
@@ -216,7 +231,7 @@ export const es: typeof en = {
       `${count(some, { one: "diferencia", other: "diferencias" })} la última vez que se preguntó. «Actualizar» vuelve a preguntar.`,
     stop: "Detener",
     stopped: "Se detuvo antes de terminar",
-    title: "La que se pide aquí",
+    title: "Cada diferencia",
     what: "la última comparación que se pidió aquí",
   },
   title: "Comparación",
@@ -227,17 +242,19 @@ export const es: typeof en = {
       [name, algorithm, curve, count(length, { one: "bit", other: "bits" })]
         .filter((it) => it !== null)
         .join(", "),
-    labelIsOf: "Quién tiene esa etiqueta en el catálogo",
-    leaves: "Si puede salir",
     mayLeave: "Puede salir",
+    means:
+      "El backend las tiene y no son de ningún objeto: son de otro, o se quedaron allí. Un backend que usan otros programas siempre tiene alguna.",
     neverLeaves: "Nunca sale",
     notKnown: "No se sabe",
     notListed: "El backend no enumera sus claves",
-    state: "Estado en el backend",
+    state: (name) => `${name} en el backend`,
+    title: "Claves que no son de ningún objeto",
+    todo: "Si nadie usa una, se destruye con las herramientas del backend. Si la va a usar un cliente de este servidor, se incorpora.",
     what: "Qué es",
     whose: {
-      object_with_another_key: "Un objeto con otra clave",
-      object_without_key: "Un objeto sin clave",
+      object_with_another_key: "Su etiqueta la tiene un objeto con otra clave",
+      object_without_key: "Su etiqueta la tiene un objeto sin clave",
     },
   },
   verdict: {
