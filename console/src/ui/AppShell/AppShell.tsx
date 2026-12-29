@@ -1,11 +1,17 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { NavLink as RouterLink, useLocation } from "react-router";
+import {
+  NavigationType,
+  NavLink as RouterLink,
+  useLocation,
+  useNavigationType,
+} from "react-router";
 
 import type { ConsolePath } from "#lib/path";
 
 import { Modal } from "../Dialog/Modal";
 import { Icon, type IconName } from "../Icon/Icon";
 import { IconButton } from "../IconButton/IconButton";
+import { hasJumped } from "../Jump/Jump";
 import { LanguageSwitch } from "../LanguageSwitch/LanguageSwitch";
 import { ProductContext } from "../product";
 import { useTexts } from "../texts";
@@ -38,10 +44,17 @@ export interface AppShellProps {
   items: readonly NavItem[];
   /** How the server is, always in sight in the bar. */
   status?: ReactNode;
+  /** The way to any place by its name, in the bar whatever the window is: a Jump. */
+  jump?: ReactNode;
   /** Who is here, and how to leave. In a narrow window it is in the menu, and so are the language and the theme. */
   account?: ReactNode;
   /** Under the navigation: the version, and the way to the licence. In a narrow window it is in the menu. */
   foot?: ReactNode;
+  /**
+   * What the server is built on, with its licence and its source, as it says it. Its licence asks for it to be always in
+   * sight: it is under the navigation and, in a narrow window, at the foot of the page.
+   */
+  builtOn?: string | undefined;
   /** What the server says at each start, over every screen: a line of the first, and all of them when it is pressed. */
   notices?: readonly string[] | undefined;
   /** The screen. */
@@ -53,8 +66,10 @@ export function AppShell({
   product,
   items,
   status,
+  jump,
   account,
   foot,
+  builtOn,
   notices = [],
   children,
 }: AppShellProps) {
@@ -67,13 +82,31 @@ export function AppShell({
   };
 
   // A page that changes without being loaded says nothing to a screen reader: the focus does.
-  const { pathname } = useLocation();
-  const shown = useRef(pathname);
+  // Who goes back finds it where it was: at that height, as far as what is there already reaches.
+  // shortcut: what comes later than the screen is not waited for, wait for it if a list that is asked for again is long.
+  const { pathname, key, ...location } = useLocation();
+  const state: unknown = location.state;
+  const isBack = useNavigationType() === NavigationType.Pop;
+  const shown = useRef({ pathname, key });
+  const heights = useRef(new Map<string, number>());
   useEffect(() => {
-    if (shown.current === pathname) return;
-    shown.current = pathname;
-    (main.current?.querySelector("h1") ?? main.current)?.focus();
-  }, [pathname]);
+    const before = shown.current;
+    shown.current = { pathname, key };
+    if (before.key !== key && (before.pathname !== pathname || hasJumped(state))) {
+      const height = isBack ? heights.current.get(key) : undefined;
+      (main.current?.querySelector("h1") ?? main.current)?.focus({
+        preventScroll: height !== undefined,
+      });
+      if (height !== undefined) document.documentElement.scrollTop = height;
+    }
+    const keep = () => {
+      heights.current.set(key, document.documentElement.scrollTop);
+    };
+    window.addEventListener("scroll", keep, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", keep);
+    };
+  }, [pathname, key, state, isBack]);
 
   const navigation = (onFollow?: () => void) => (
     <>
@@ -141,12 +174,20 @@ export function AppShell({
           </div>
           <p className={styles.product}>{product}</p>
           {status}
+          {jump !== undefined && <div className={styles.jump}>{jump}</div>}
           <div className={styles.end}>
             {account}
             {choices}
           </div>
         </header>
-        <div className={styles.side}>{navigation()}</div>
+        <div className={styles.side}>
+          {navigation()}
+          {builtOn !== undefined && (
+            <p lang="en" className={styles.built}>
+              {builtOn}
+            </p>
+          )}
+        </div>
         <div className={styles.content}>
           {notices.length > 0 && (
             <aside aria-label={t.appShell.notices} className={styles.notices}>
@@ -169,6 +210,12 @@ export function AppShell({
             {children}
           </main>
         </div>
+        {/* The same line in its other place: one of the two is seen. */}
+        {builtOn !== undefined && (
+          <footer lang="en" className={styles.page}>
+            {builtOn}
+          </footer>
+        )}
         <Modal open={menu} onClose={closeMenu} place="side" aria-label={t.appShell.menu}>
           <div className={styles.inside}>
             <IconButton icon="close" label={t.close} onPress={closeMenu} />

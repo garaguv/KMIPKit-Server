@@ -11,6 +11,10 @@ export const es: typeof en = {
     title: "Qué es este servidor",
   },
   account: {
+    leave: {
+      lost: "Lo que se ha cambiado en esta pantalla no se ha guardado, y se pierde.",
+      title: "¿Cerrar sesión sin guardar?",
+    },
     signOut: "Cerrar sesión",
     signOutFailed: (why) => `No se ha podido cerrar la sesión: ${why}`,
     who: (user, client) => `${user}, de ${client}`,
@@ -30,6 +34,11 @@ export const es: typeof en = {
     backend: "Backend",
     keys: "Claves",
     server: "Servidor",
+  },
+  jump: {
+    byId: (id) => `El objeto con el identificador ${id}`,
+    byName: (name) => `Los objetos con el nombre ${name}`,
+    hint: "Una pantalla por su nombre, o un objeto por su identificador o por uno de sus nombres, entero.",
   },
   mayNot: {
     title: "Sin acceso a la consola",

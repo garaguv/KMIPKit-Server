@@ -1,7 +1,16 @@
 import { useNavigate } from "react-router";
 import { expect, test } from "vitest";
 
-import { expectAccessible, render, screen, userEvent, where, within } from "#test";
+import {
+  expectAccessible,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+  where,
+  within,
+} from "#test";
 
 import { Button } from "../Button/Button";
 import { PageHeader } from "../PageHeader/PageHeader";
@@ -23,6 +32,7 @@ function Sample() {
       status={<p>Serving</p>}
       account={<p>ana</p>}
       foot={<p>1.0.0</p>}
+      builtOn="It is built on a core (AGPL-3.0-only)."
       notices={["Not for production.", "It has one maintainer."]}
     >
       <PageHeader title="A screen" />
@@ -65,6 +75,14 @@ test("the screens are in groups, each with its title, and one may have none", ()
   expect(within(nav).getByText("Keys")).toBeInTheDocument();
 });
 
+test("what it is built on is in sight without pressing anything, in each of its two places", () => {
+  render(<Sample />);
+  const built = "It is built on a core (AGPL-3.0-only).";
+  expect(screen.getAllByText(built)).toHaveLength(2);
+  expect(screen.getByRole("contentinfo")).toHaveTextContent(built);
+  expect(screen.getByRole("contentinfo")).toHaveAttribute("lang", "en");
+});
+
 test("the notices of the server are a line that opens", async () => {
   render(<Sample />);
   const notices = screen.getByRole("complementary", { name: "Notices of the server" });
@@ -103,5 +121,34 @@ test("the menu has the navigation, who is here and the two choices, and closes w
   await userEvent.click(within(drawer).getByRole("link", { name: "Objects" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(where()).toBe("/objects");
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("who goes back finds the screen at the height where it was left", async () => {
+  function Screens() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <Sample />
+        <Button
+          label="Back"
+          onPress={() => {
+            void navigate(-1);
+          }}
+        />
+      </>
+    );
+  }
+  render(<Screens />);
+  document.documentElement.scrollTop = 400;
+  fireEvent.scroll(window);
+  await userEvent.click(screen.getByRole("button", { name: "Go" }));
+  expect(where()).toBe("/objects");
+  document.documentElement.scrollTop = 0;
+  fireEvent.scroll(window);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => {
+    expect(document.documentElement.scrollTop).toBe(400);
+  });
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });

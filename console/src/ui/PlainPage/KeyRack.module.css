@@ -1,18 +1,16 @@
 /* It is dark inside of a cabinet, whatever the theme of the page. */
 .cabinet {
-  align-items: center;
   background: var(--color-surface);
   border-inline-end: var(--line) solid var(--color-line);
   color-scheme: dark;
-  display: flex;
-  justify-content: center;
-  padding: var(--space-page);
+  min-block-size: 0;
+  overflow: hidden;
 }
 
 .rack {
   block-size: 100%;
+  display: block;
   inline-size: 100%;
-  max-block-size: var(--size-column-large);
 }
 
 .brass {

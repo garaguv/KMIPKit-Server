@@ -9,6 +9,10 @@ export const en = {
     title: "What this server is",
   },
   account: {
+    leave: {
+      lost: "What was changed in this screen has not been saved, and is lost.",
+      title: "Sign out without saving?",
+    },
     signOut: "Sign out",
     signOutFailed: (why: string) => `Could not sign out: ${why}`,
     who: (user: string, client: string) => `${user}, of ${client}`,
@@ -27,6 +31,11 @@ export const en = {
     backend: "Backend",
     keys: "Keys",
     server: "Server",
+  },
+  jump: {
+    byId: (id: string) => `The object with the identifier ${id}`,
+    byName: (name: string) => `The objects with the name ${name}`,
+    hint: "A screen by its name, or an object by its identifier or by one of its names, whole.",
   },
   mayNot: {
     title: "You may not use the console",

@@ -256,10 +256,11 @@ test("the language is chosen before signing in, and what is drawn already change
   expect(screen.getByRole("textbox", { name: "Usuario" })).toHaveValue("ana");
 });
 
-test("under the navigation, what the server is built on and its licence are a press away", async () => {
+test("what the server is built on is always in sight, and its source is a press away", async () => {
   serve({ "GET /api/v1/session": { json: session } });
   open();
   expect(await screen.findByText("Version 1.2.3")).toBeInTheDocument();
+  expect(screen.getByRole("contentinfo")).toHaveTextContent("an example");
   await userEvent.click(screen.getByRole("button", { name: "Licence and source" }));
   expect(screen.getByRole("dialog", { name: "What this server is" })).toHaveTextContent(
     "an example",
@@ -313,3 +314,52 @@ test("the gallery opens in the development build", async () => {
     "Button",
   ]);
 }, 30_000);
+
+test("signing out with something that is not saved asks first", async () => {
+  const asked = serve({
+    "GET /api/v1/session": { json: { ...session, may: ["look", "change"] } },
+    "DELETE /api/v1/session": { status: 204 },
+  });
+  open("/configuration?setting=limits.max_depth");
+  const depth = await screen.findByRole("textbox", {
+    name: "The deepest nesting of structures in a request",
+  });
+  await userEvent.clear(depth);
+  await userEvent.type(depth, "8");
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sign out without saving?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(depth).toHaveValue("8");
+  expect(asked.some(({ method }) => method === "DELETE")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Sign out" }),
+  );
+  expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+});
+
+test("the box to go to asks the server for nothing until one goes somewhere", async () => {
+  const asked = serve({ "GET /api/v1/session": { json: session } });
+  const { router } = open("/metrics");
+  await screen.findByRole("heading", { level: 1, name: "Metrics" });
+  const before = asked.length;
+  const goTo = async (text: string) => {
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Go to" }), text);
+  };
+  // A UUID is one though it was pasted without its dashes.
+  await goTo("6F0C3A52 9D1E4C7B8A250BE3F1D4C960");
+  expect(asked).toHaveLength(before);
+  await userEvent.keyboard("{Enter}");
+  expect(router.state.location.pathname).toBe("/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960");
+  await goTo("payroll 2026{Enter}");
+  expect(router.state.location.search).toBe("?name=payroll%202026");
+  // The screen is the same, and one goes on from its beginning.
+  await goTo("payroll 2027{Enter}");
+  await waitFor(() => {
+    expect(router.state.location.search).toBe("?name=payroll%202027");
+  });
+  expect(screen.getByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
+  await goTo("audit{Enter}");
+  expect(await screen.findByRole("heading", { level: 1, name: "Audit trail" })).toHaveFocus();
+});
