@@ -704,6 +704,20 @@ describe("a key on a small text", () => {
     expect(screen.getByRole("searchbox")).toHaveAccessibleDescription(/^No key that came/);
   });
 
+  test("may be in another page of the list, and then it is not said that there is none", async () => {
+    const page = example("listObjects");
+    draw(
+      <UseScreen />,
+      {
+        [objects("Sign")]: { json: { ...page, items: [], next: "more" } },
+        [`${objects("Sign")}&cursor=more`]: { json: { ...page, next: null } },
+      },
+      at("Sign"),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    expect(await screen.findByRole("radio", { name: "invoices 2026" })).toBeInTheDocument();
+  });
+
   test("gives to the opposite operation what it gave, what it was given and the key", async () => {
     const { sent } = draw(
       <UseScreen />,

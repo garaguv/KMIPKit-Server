@@ -226,7 +226,8 @@ its own controls.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
   audit trail.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
-  the others, whoever sends them empties them.
+  the others, whoever sends them empties them, but where a key is used: what was given is read
+  beside what came back, until one goes away.
 
 ## Add a component
 

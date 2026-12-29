@@ -19,7 +19,7 @@ import {
 
 import { type Kmip, Tag } from "./KmipPage";
 import { useTexts } from "./texts";
-import { asksOf, type UseName } from "./uses";
+import { asksOf, identifierOf, type UseName } from "./uses";
 
 type AnObject = Schemas["ObjectSummary"];
 
@@ -59,10 +59,16 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
   const isHere = (it: AnObject) => it.id === id;
 
   const all = known ?? [];
-  const isComing = known === undefined && error === null && asked === undefined;
-  const isWritten = asked ?? (all.length === 0 || (chosen !== "" && !all.some(isHere)));
-  const like = all.filter(({ names, id: own }) =>
-    [...names, own].some((it) => it.toLowerCase().includes(sought.trim().toLowerCase())),
+  const isPending = known === undefined && error === null;
+  const isComing = isPending && asked !== true;
+  // The first page may have none that can do it, and another one some.
+  const isNone = all.length === 0 && !keys.foot.more;
+  const isWritten = asked ?? (isNone || (chosen !== "" && !all.some(isHere)));
+  const text = sought.trim().toLowerCase();
+  const like = all.filter(
+    ({ names, id: own }) =>
+      names.some((it) => it.toLowerCase().includes(text)) ||
+      own.toLowerCase().includes(identifierOf(text, all).toLowerCase()),
   );
   const isMore = all.length > seen;
   const it = all.find(isHere);
@@ -78,7 +84,7 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
         hint={
           error !== null
             ? t.key.failed(say(error).text)
-            : known?.length === 0
+            : known !== undefined && isNone
               ? t.key.none(kmip.client, usage)
               : t.key.hint
         }
@@ -86,9 +92,9 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
         required
         code
         value={id}
-        onChange={(text) => {
+        onChange={(identifier) => {
           setAsked(true);
-          setId(text);
+          setId(identifier);
         }}
       />
       {error !== null && (
@@ -150,7 +156,7 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
     <Stack gap="small">
       {isComing ? <Spinner label={t.key.coming} /> : isWritten ? written : list}
       {/* In its place in the three, for the focus to stay on it. */}
-      {(all.length > 0 || isComing) && (
+      {(!isNone || isPending) && (
         <Inline>
           <Button
             label={isWritten && !isComing ? t.key.choose : t.key.write}
