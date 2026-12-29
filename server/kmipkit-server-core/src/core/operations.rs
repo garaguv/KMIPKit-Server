@@ -1176,6 +1176,7 @@ impl Core {
             raw_xml: Raw::default(),
             extensions: Vec::new(),
             unread_attributes: Vec::new(),
+            message_extensions: Vec::new(),
         };
         // An object this version cannot write: a format it does not have.
         let payload = response

@@ -482,11 +482,13 @@ dependencies = [
 
 [[package]]
 name = "kmipkit"
-version = "1.3.0"
-source = "git+https://github.com/garaguv/KMIPKit?rev=35bc3a1330c6fac0ab2e1d097ffbaf75c883c855#35bc3a1330c6fac0ab2e1d097ffbaf75c883c855"
+version = "1.5.1"
+source = "git+https://github.com/garaguv/KMIPKit?rev=b32f9a25fd18073e3568d4db0b7b33b1364200cb#b32f9a25fd18073e3568d4db0b7b33b1364200cb"
 dependencies = [
+ "foreign-types",
  "log",
  "openssl",
+ "openssl-sys",
  "roxmltree",
  "serde_core",
  "serde_json",

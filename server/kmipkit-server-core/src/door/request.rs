@@ -1249,6 +1249,7 @@ impl Responder {
                         raw_xml: Raw::default(),
                         extensions: Vec::new(),
                         unread_attributes: Vec::new(),
+                        message_extensions: Vec::new(),
                     };
                     Ok(response.encode(version))
                 }),
