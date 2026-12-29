@@ -647,7 +647,7 @@ impl Core {
             piece,
             |object, kept| {
                 if object.object_type != ObjectType::SymmetricKey {
-                    let work = oaep::Work::of(call, object, kept, &asked, direction)?;
+                    let work = oaep::Work::of(call, object, kept, &asked, direction, self)?;
                     return Ok(Ready::Oaep(work));
                 }
                 let key = key_of(object)?;
@@ -825,6 +825,18 @@ impl Core {
             let parameters = parameters.unwrap_or_default();
             let algorithm = first!(kept, CryptographicAlgorithm).and_then(|known| known.known());
             begins_well(direction, asked, &parameters, algorithm)?;
+            attributes::made_for(kept, &parameters)?;
+            // The client is told what to do, and not that something failed. It is
+            // the reason of the contract for the same: KMIP has none of its own.
+            if direction == Direction::Encrypt
+                && asked.iv.is_some()
+                && self.gate.capabilities().makes_iv_of(&parameters)
+            {
+                let why = "the backend always chooses the IV of this mode: leave the \
+                           IV/Counter/Nonce out, and the answer has it";
+                let reason = ResultReason::UnsupportedCryptographicParameters;
+                return Err(refusal(reason, why));
+            }
             let place = self.may_begin(call, piece)?;
             let (_, no_tag) = takes_iv_and_no_tag(&parameters, algorithm);
             return Ok(Work::New {

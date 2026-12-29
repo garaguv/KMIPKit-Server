@@ -485,7 +485,12 @@ fn what_is_at_the_edge_is_taken_and_what_is_beyond_is_refused() {
             // Of the setting, or of the block that has it.
             assert!(place.starts_with(&at), "{place}, {value}: {error}");
             if at != place && place.starts_with("plugin.settings.") {
-                let names = [setting.key(), Some("master key")];
+                // An item of a list has no key: the list has.
+                let list = place
+                    .rsplit('.')
+                    .next()
+                    .and_then(|last| last.split('[').next());
+                let names = [setting.key(), Some("master key"), list];
                 let says_it = names.into_iter().flatten().any(|name| error.contains(name));
                 assert!(says_it, "{place}, {value}: {error}");
             }

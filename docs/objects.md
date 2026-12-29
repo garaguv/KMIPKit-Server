@@ -307,6 +307,7 @@ attribute".
 | X.509 Certificate Issuer | 4.62 | Server | One | Of a certificate: the name of its issuer, in DER, and its other names |
 | X.509 Certificate Subject | 4.63 | Server | One | The same, of its subject. An alternative name is an e-mail address, a DNS name, a URI or the bytes of an IP address; those of other kinds are left out |
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y`, which is the server's |
+| Vendor Attribute `y`, *Fixed Cryptographic Parameters* | 4.60 | Server | One | Of a key whose backend fixed how it is used, and of the public key of its pair: the only ways it can be used in ([`crypt.md`](crypt.md#a-key-that-is-for-one-way-of-use)). No plugin of this repository has one |
 
 Any other attribute of the specification is answered *Unsupported
 Attribute*.

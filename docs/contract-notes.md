@@ -1108,3 +1108,29 @@ and 205, while nothing of it is released:
   *mu* of *External Mu* is a `Digest`, and a backend that cannot sign in pieces, as pure
   SLH-DSA cannot without keeping the data, already may say so. No plugin was written to
   prove it.
+
+## Contract 0.4
+
+[Decision 0090](decisions/0090-contract-0-4.md) says what the prototypes for services
+that keep keys for others asked, what went in and what did not. What was open here and
+is closed by it:
+
+| Noted above | In 0.4 |
+|---|---|
+| "To say what it does with each algorithm", of the bridge | For *OAEP* alone, where the refusal comes too late: `oaep` |
+| "`max_message_bytes`" counted what the message does not say, and `checked` alone knew | It counts the data and the additional data |
+| "An answer larger than its own limit is `Internal`" | Of `crypt`, `NoSpace` |
+| Whether *Destroy* takes `Destroyed::Scheduled` | A setting of the server; and a repeat says the date again |
+| A page of `find_key` | Not needed: a search that does not end is `Unavailable`, and goes on in the next |
+
+What was seen while it was written:
+
+- **Two faults of the contract were in `checked` and in no plugin**, and no plugin could see
+  them: each was right by itself, and what it had encrypted at its limit came back as a
+  request that never reached it.
+- **The checker had never used a key that is not of AES** but in the checks of pairs and of
+  MACs, so a backend of pairs alone had seven checks "not tried". It asked for a key to make
+  a MAC with the uses of one that encrypts.
+- **A plugin cannot always say which ways of *OAEP* it has**: a token and another KMIP server
+  have no way to ask them. It is a setting of those two plugins, and the checker says when it
+  is missing.

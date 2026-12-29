@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use kmipkit_plugin_kmip::BridgePlugin;
 use kmipkit_plugin_software::SoftwarePlugin;
-use kmipkit_server::settings::{Setting, block, count, file, list, seconds, size, text};
+use kmipkit_server::settings::{Setting, block, choice, count, file, list, seconds, size, text};
 use kmipkit_server::{BuiltIn, Product};
 
 /// Who changes the server and offers it over a network says in `source` where
@@ -165,10 +165,13 @@ fn bridge() -> Setting {
             size(
                 "max_message_bytes",
                 "The largest data of one call.",
-                1_048_576,
+                1_047_552,
                 16_777_216,
             )
-            .more("More is Server Limit Exceeded: long data goes in pieces."),
+            .more(
+                "More is Server Limit Exceeded: long data goes in pieces. Write 1 KiB less than \
+                 the largest message of the other server, if that is not 1 MiB.",
+            ),
             count(
                 "max_streams",
                 "How many long data may be half way at the same time, of all the clients.",
@@ -182,6 +185,35 @@ fn bridge() -> Setting {
                 60,
                 86_400,
             ),
+            list(
+                "oaep_hashes",
+                "The hashes with which the other server undoes RSA-OAEP, if it has the same one \
+                 for the data and for the mask, and takes no label.",
+                choice(
+                    None,
+                    "A hash.",
+                    &[
+                        ("SHA-1", "What KMIP takes for the mask when nobody says it."),
+                        ("SHA-224", "SHA-2 of 224 bits."),
+                        ("SHA-256", "SHA-2 of 256 bits."),
+                        ("SHA-384", "SHA-2 of 384 bits."),
+                        ("SHA-512", "SHA-2 of 512 bits."),
+                    ],
+                ),
+            )
+            .at_least(1)
+            .without(
+                "The server encrypts in any way, and what the other one does not undo is lost.",
+            ),
+            text(
+                "identity",
+                "The name of the other server, the same in every node.",
+            )
+            .more(
+                "This server does not start with another. If it has run already without a \
+                     name, write this one in `plugin.backend` too, once.",
+            )
+            .without("It is `host` and `port`."),
         ],
     )
     .required()

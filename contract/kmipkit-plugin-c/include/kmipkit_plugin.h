@@ -58,7 +58,7 @@ extern "C" {
 
 /* The version of the contract this header says. */
 #define KMIPKIT_CONTRACT_MAJOR 0
-#define KMIPKIT_CONTRACT_MINOR 3
+#define KMIPKIT_CONTRACT_MINOR 4
 
 /* Empties a structure and sets its size: `kmipkit_facts facts;
  * KMIPKIT_INIT(facts);` */
@@ -102,7 +102,8 @@ enum {
     KMIPKIT_ERROR_KEY_NOT_FOUND = 8,
     /* There is a key with this label already. */
     KMIPKIT_ERROR_ALREADY_EXISTS = 9,
-    /* There is no room, or the message is too large. */
+    /* There is no room, the message is too large, or the backend is busy or
+     * is asked more often than it takes. */
     KMIPKIT_ERROR_NO_SPACE = 10,
     /* The backend cannot be reached now, or the deadline had passed. */
     KMIPKIT_ERROR_UNAVAILABLE = 11,
@@ -209,6 +210,7 @@ typedef struct kmipkit_context {
 typedef struct kmipkit_capabilities kmipkit_capabilities;
 typedef struct kmipkit_facts kmipkit_facts;
 typedef struct kmipkit_material kmipkit_material;
+typedef struct kmipkit_parameters kmipkit_parameters;
 typedef struct kmipkit_call kmipkit_call;
 
 /* What the bytes given with `call->bytes` are. */
@@ -228,7 +230,7 @@ enum {
     /* refresh_ref: the newer reference. */
     KMIPKIT_GIVE_KEY = 7,
     /* list_keys: where the next page begins. Not given: this was the last.
-     * 4 KiB at most. */
+     * 16 KiB at most. */
     KMIPKIT_GIVE_CURSOR = 8
 };
 
@@ -266,7 +268,8 @@ struct kmipkit_call {
     /* The answer of `export_key`. */
     void (*material)(kmipkit_call *call, const kmipkit_material *material);
     /* In `destroy_key`: the backend will erase the key then, in seconds since
-     * 1970-01-01 UTC. Not called: the key is gone now. */
+     * 1970-01-01 UTC. A key that waits is told so again, with its date. Not
+     * called: the key is gone now. */
     void (*scheduled)(kmipkit_call *call, int64_t at);
     /* The answer of `verify` and `verify_mac`, with the last piece. */
     void (*valid)(kmipkit_call *call, bool valid);
@@ -351,11 +354,28 @@ typedef struct kmipkit_loaded {
     uint8_t sha256[32];
 } kmipkit_loaded;
 
+/* A way to undo RSA with OAEP and MGF1. Since the contract 0.4. */
+typedef struct kmipkit_oaep {
+    /* KMIPKIT_HASHING_ALGORITHM_: that of the data, and that of the mask. */
+    uint32_t hash;
+    uint32_t mask_hash;
+    /* Whether it takes a P Source that is not empty. */
+    bool p_source;
+} kmipkit_oaep;
+
+/* The most data of a call that takes less than the others. Since the contract
+ * 0.4. */
+typedef struct kmipkit_limit {
+    /* KMIPKIT_CALL_ */
+    uint32_t call;
+    uint32_t bytes;
+} kmipkit_limit;
+
 /* What the backend can do. It is asked once, after `open`, and must be the same
  * each time the same settings are opened. */
 struct kmipkit_capabilities {
     size_t size;
-    /* The features you understand. Contract 0.3 defines none. */
+    /* The features you understand. Contract 0.4 defines none. */
     const char *const *understands;
     size_t understands_count;
     /* KMIPKIT_STORAGE_ */
@@ -365,7 +385,8 @@ struct kmipkit_capabilities {
     uint32_t protection;
     /* How many calls you take at once: at least 1. */
     uint32_t max_concurrent;
-    /* The most data of a request or of an answer: at least 1. */
+    /* The most data of a request, with its additional data, or of an answer: at
+     * least 1. Nothing else counts. The calls that take less are in `limits`. */
     uint32_t max_message_bytes;
     /* Whether the identifier of a key is written as its label. */
     bool labels;
@@ -380,6 +401,23 @@ struct kmipkit_capabilities {
     size_t supports_count;
     const kmipkit_loaded *loaded;
     size_t loaded_count;
+    /* The ways your private keys undo RSA with OAEP. None: all. The server
+     * encrypts with the public key itself, and in no other way. Since the
+     * contract 0.4. */
+    const kmipkit_oaep *oaep;
+    size_t oaep_count;
+    /* The calls that take less than `max_message_bytes`. */
+    const kmipkit_limit *limits;
+    size_t limits_count;
+    /* The modes in which you always choose the IV of what you encrypt:
+     * KMIPKIT_BLOCK_CIPHER_MODE_. You are given none in them. */
+    const uint32_t *makes_iv;
+    size_t makes_iv_count;
+    /* Which backend this is, among those your settings could name: a cluster, a
+     * serial number. One line, with no secret, the same for as long as the keys
+     * are there. NULL: it cannot be said. The server does not start with
+     * another unless its operator accepts it. */
+    const char *identity;
 };
 
 /* --- Keys ------------------------------------------------------------------ */
@@ -412,6 +450,12 @@ typedef struct kmipkit_new_key {
     bool extractable;
     /* What to keep, in `import_key`. Null in the others. */
     const kmipkit_material *material;
+    /* How the client says it is going to use the key. None: it did not say.
+     * Only for a backend that fixes it when it makes the key: in these ways, or
+     * KMIPKIT_ERROR_UNSUPPORTED_PARAMETERS. With none, in the way your operator
+     * wrote in the settings, or the same error. Since the contract 0.4. */
+    const kmipkit_parameters *const *parameters;
+    size_t parameters_count;
 } kmipkit_new_key;
 
 /* What a key really is. */
@@ -429,6 +473,11 @@ struct kmipkit_facts {
     /* The attributes the backend stores for this key. */
     const kmipkit_attribute *kept;
     size_t kept_count;
+    /* The only ways this key can be used in, if you fixed them when you made
+     * it: each begins with KMIPKIT_INIT. None: you fixed none. Since the contract
+     * 0.4. */
+    const kmipkit_parameters *const *parameters;
+    size_t parameters_count;
 };
 
 enum {
@@ -482,7 +531,7 @@ enum {
 
 /* The KMIP Cryptographic Parameters. An enumeration that is not there is 0,
  * and a number or a Boolean a null pointer. */
-typedef struct kmipkit_parameters {
+struct kmipkit_parameters {
     size_t size;
     uint32_t block_cipher_mode;
     uint32_t padding_method;
@@ -512,7 +561,7 @@ typedef struct kmipkit_parameters {
     const bool *internal;
     const bool *external_mu;
     kmipkit_bytes random;
-} kmipkit_parameters;
+};
 
 typedef struct kmipkit_crypt {
     size_t size;

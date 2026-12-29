@@ -403,6 +403,15 @@ pub trait Transaction {
         deadline: Duration,
     ) -> Result<JournalId, StoreError>;
 
+    /// Notes the key that an open operation is to destroy, by its reference:
+    /// one that no object has any more. It is forgotten when the row ends.
+    fn journal_key(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        key: &KeyRef,
+    ) -> Result<(), StoreError>;
+
     /// Ends an operation, with how it ended and, if it failed, why.
     ///
     /// [`StoreError::Conflict`] if it is not open any more: someone else
@@ -456,7 +465,8 @@ pub trait Transaction {
     /// ([`Object::label`]), or that an open operation is about with it.
     fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError>;
 
-    /// The object of the tenant whose key has this reference. A key has one
+    /// The object of the tenant whose key has this reference, or that an open
+    /// operation is about which is to destroy it. A key has one
     /// object: whoever adds one for a key that was there asks this first, in
     /// the same transaction.
     fn object_of_key(&mut self, tenant: &str, key: &KeyRef)
@@ -775,6 +785,8 @@ pub struct JournalEntry {
     /// The label to look for in the backend, when it is not the identifier
     /// of the object.
     pub label: Option<ObjectId>,
+    /// The reference of the key to destroy, if no object has it.
+    pub key: Option<KeyRef>,
     /// What has to be finished or undone.
     pub kind: JournalKind,
     /// How many attempts did not settle it.
@@ -864,6 +876,24 @@ pub enum StoreError {
         /// The plugin the server is configured with.
         configured: String,
     },
+    /// The keys of the catalogue are in another backend than the one the plugin
+    /// has now (the contract, `Capabilities::identity`).
+    WrongBackend {
+        /// The backend the keys are in, as it called itself.
+        catalogue: String,
+        /// The one the plugin has now.
+        now: String,
+    },
+    /// Another backend was accepted, and other nodes that are running use the
+    /// one the keys are in. Nothing was changed.
+    BackendInUse {
+        /// The backend the keys are in.
+        catalogue: String,
+        /// The one that was accepted.
+        now: String,
+        /// How many other nodes there are.
+        nodes: u64,
+    },
     /// The catalogue was changed by a newer version of the server.
     NewerSchema {
         /// The last schema change the catalogue has.
@@ -904,6 +934,25 @@ impl fmt::Display for StoreError {
                 f,
                 "the catalogue was made with the plugin \"{catalogue}\" and the server is \
                  configured with \"{configured}\": a catalogue belongs to one plugin"
+            ),
+            StoreError::WrongBackend { catalogue, now } => write!(
+                f,
+                "its keys are in the backend {catalogue:?}, and the plugin now has {now:?}, where \
+                 they would all look lost. Correct the settings of the plugin. If the keys are \
+                 there too, because they were moved or the backend has another name, write it in \
+                 plugin.backend (docs/configuration.md)"
+            ),
+            StoreError::BackendInUse {
+                catalogue,
+                now,
+                nodes,
+            } => write!(
+                f,
+                "its keys are in the backend {catalogue:?}, plugin.backend says that they are in \
+                 {now:?}, and {nodes} other nodes that are running use the first. Nothing was \
+                 changed. If the keys were moved, stop all of them, start this one, and then \
+                 start the others with the same backend. If not, take plugin.backend out of this \
+                 file and correct the settings of the plugin (docs/nodes.md)"
             ),
             StoreError::NewerSchema { catalogue, program } => write!(
                 f,

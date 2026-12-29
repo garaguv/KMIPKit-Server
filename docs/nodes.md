@@ -34,7 +34,9 @@ in PostgreSQL.
 |---|---|
 | **The same configuration file** in every node, but for the addresses and paths of each machine | Nothing compares them. A client that is in one file and not in the other gets in or not by chance |
 | **The same `catalogue`** block: database and `schema` | It is what makes them one server. A node with another plugin, or another `audit.key_file`, does not start |
-| **The same backend**, and what the plugin needs to open it: with the software plugin, the same master key file in each | A node that opens another backend does not find the keys. The server cannot tell |
+| **The same backend**, and what the plugin needs to open it: with the software plugin, the same master key file in each | A node that opens another backend does not find the keys. If the plugin says which backend it has, that node **does not start**. The PKCS#11 plugin and the KMIP bridge say it; `software` does not, and a key does not open with another master key |
+| **The same name of the backend** in every node: with the KMIP bridge write the same [`identity`](plugin-kmip.md#settings) in each, if they reach the other server by different addresses | The name is the address unless told, and the second node would not start |
+| **[`plugin.backend`](configuration.md#the-backend-of-a-catalogue) in no node**, but while you move the keys to another backend | It accepts another backend. A node does not take the catalogue to another while the others run: it does not start |
 | **A connection to PostgreSQL of its own, not through a pooler** in transaction or statement mode, such as PgBouncer | The nodes know of each other by locks that last as long as a connection. Such a pooler gives them to somebody else. The server cannot tell |
 | **Clocks that agree**, with NTP | A date of a key comes when the clock of the node that is asked says. See the warning below |
 | **A [balancer](#the-balancer) of TCP**, which passes the bytes and does not open the TLS | Each node checks the certificate of the client itself |
@@ -218,6 +220,11 @@ you say them to one:
 
 Look first in [`CHANGELOG.md`](../CHANGELOG.md) whether the new version **changes
 the schema** of the catalogue.
+
+> [!WARNING]
+> **A version that changes the schema has no way back but a copy.** The old one does
+> not open the catalogue afterwards. Make the [copy](backup.md) before you start the new
+> one, and stop every node first.
 
 - **If it does not**, one by one: stop a node, start it with the new version, look
   that its `status` is well, and go to the next.

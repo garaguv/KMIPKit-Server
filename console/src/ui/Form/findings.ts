@@ -78,5 +78,8 @@ export function goTo(around: ParentNode, path: string) {
     }).observe(part, { childList: true });
   }
   openAround(place);
-  place.focus();
+  place.focus({ preventScroll: true });
+  // In the middle, with what is around it; or from its beginning, if it is higher than the window.
+  const fits = place.getBoundingClientRect().height < window.innerHeight;
+  place.scrollIntoView({ block: fits ? "center" : "start" });
 }

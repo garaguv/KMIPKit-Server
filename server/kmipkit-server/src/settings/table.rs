@@ -469,6 +469,15 @@ fn plugin(plugins: &[BuiltIn]) -> Setting {
             .warning("With `true`, a client is told that a key was destroyed while its material \
                       still exists. Until the backend erases it, somebody with access to the \
                       backend may bring it back, and use it there."),
+        text("backend",
+            "The backend the keys of the catalogue are in, as the backend calls itself.")
+            .more("Only to accept another, when the keys were moved: the server says the name when \
+                   it does not start. Take it out afterwards.")
+            .without("The server does not start with another backend than the one it has had.")
+            .page("#the-backend-of-a-catalogue")
+            .warning("With a backend that does not have the keys, none can be used, and a Destroy \
+                      answers success while the key stays in the first backend. Stop the other \
+                      nodes first."),
         settings,
     ])
         .required()

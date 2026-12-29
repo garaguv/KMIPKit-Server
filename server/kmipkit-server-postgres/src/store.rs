@@ -2,7 +2,7 @@
 //! docs/decisions/0010-postgresql-18-and-the-postgres-crate.md.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{Enumeration, State, Tag};
@@ -95,6 +95,66 @@ impl PgStore {
     /// [`Store::nodes`] has it.
     pub fn node(&self) -> String {
         node_id(self.node.cast_unsigned())
+    }
+
+    /// The backend the keys are in, by what it called itself, if one ever did.
+    pub fn backend(&self) -> Result<Option<String>, StoreError> {
+        self.chain(backend)
+    }
+
+    /// Notes which backend the keys are in, by what it calls itself, the first
+    /// time that one says it. Answers the one it was before, if it changed.
+    ///
+    /// Another is refused ([`StoreError::WrongBackend`]) unless whoever runs the
+    /// server `accepted` it. Then nobody else may be using the one it was
+    /// ([`StoreError::BackendInUse`]), and what `accepted` gives for that one is
+    /// written in the audit trail.
+    pub fn in_backend(
+        &self,
+        tenant: &str,
+        now: &str,
+        accepted: Option<&dyn Fn(&str) -> AuditLine>,
+    ) -> Result<Option<String>, StoreError> {
+        name("the identity of the backend", now)?;
+        let until = Instant::now() + schema::LEAVING;
+        let mut transaction = Box::new(self.started(sql::BEGIN_READ_COMMITTED)?);
+        let was = transaction.step(backend)?;
+        if was.as_deref() == Some(now) {
+            return Ok(None);
+        }
+        if let Some(catalogue) = &was {
+            let (catalogue, now) = (catalogue.clone(), now.to_owned());
+            let Some(line) = accepted else {
+                return Err(StoreError::WrongBackend { catalogue, now });
+            };
+            // This one is among those that are counted.
+            let nodes = |client: &mut Client| -> Result<i64, StoreError> {
+                let nodes = client.query_one(sql::NODES_ALL_TENANTS, &[]);
+                get(&nodes.map_err(error)?, 0)
+            };
+            loop {
+                let others = transaction.step(nodes)? - 1;
+                if others <= 0 {
+                    break;
+                }
+                if Instant::now() >= until {
+                    let nodes = others.unsigned_abs();
+                    return Err(StoreError::BackendInUse {
+                        catalogue,
+                        now,
+                        nodes,
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            transaction.audit(tenant, &[line(&catalogue)])?;
+        }
+        transaction.step(|client| {
+            let noted = client.execute(sql::BACKEND_IS_ALL_TENANTS, &[&now]);
+            noted.map(drop).map_err(error)
+        })?;
+        transaction.commit()?;
+        Ok(was)
     }
 
     /// Notes that the catalogue was restored from a copy, for the restores
@@ -392,6 +452,13 @@ impl PgTransaction<'_> {
     }
 }
 
+/// The backend of the catalogue, and nobody else changes it until the
+/// transaction ends.
+fn backend(client: &mut Client) -> Result<Option<String>, StoreError> {
+    let row = client.query_one(sql::BACKEND_ALL_TENANTS, &[]);
+    get(&row.map_err(error)?, 0)
+}
+
 impl Drop for PgTransaction<'_> {
     fn drop(&mut self) {
         if let Some(mut client) = self.client.take() {
@@ -624,6 +691,21 @@ impl Transaction for PgTransaction<'_> {
                 &[&tenant, &entry.0, &phase, &error_text],
             );
             if closed.map_err(error)? == 0 {
+                return Err(why_not(client, sql::JOURNAL_EXISTS, &[&tenant, &entry.0]));
+            }
+            Ok(())
+        })
+    }
+
+    fn journal_key(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        key: &KeyRef,
+    ) -> Result<(), StoreError> {
+        self.step(|client| {
+            let noted = client.execute(sql::JOURNAL_KEY, &[&tenant, &entry.0, &key.0]);
+            if noted.map_err(error)? == 0 {
                 return Err(why_not(client, sql::JOURNAL_EXISTS, &[&tenant, &entry.0]));
             }
             Ok(())
@@ -1362,6 +1444,7 @@ fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
         due_in: ago(7)?,
         label: get::<Option<String>>(row, 8)?.map(ObjectId),
         due_at: get(row, 9)?,
+        key: get::<Option<Vec<u8>>>(row, 10)?.map(KeyRef),
     })
 }
 

@@ -17,7 +17,7 @@ it claims none.
 | Ciphers | AES and 3DES, each mode of the table below, against OpenSSL, whole and in pieces | |
 | Signatures | RSA of 2048 and 3072 bits, and the three curves, verified by OpenSSL | RSA of 4096 bits and more. PSS with a mask of another hash: SoftHSM refuses it |
 | MACs | The four HMAC, against OpenSSL | |
-| RSA-OAEP | With SHA-1, of data OpenSSL encrypted | With SHA-2: SoftHSM refuses it |
+| RSA-OAEP | With SHA-1, of data OpenSSL encrypted | With SHA-2: SoftHSM refuses it. So its settings have `oaep_hashes: [SHA-1]` |
 | The IV of a token that chooses its own | With a library that does so on purpose: it writes over the one it is given, wants zeros, says nothing, or writes it when the data ends | One that really does |
 | A token that refuses a template for an attribute its keys do not have | With a library that refuses it on purpose, in front of SoftHSM | One that really does |
 | A library that cannot change a key, with `change_uses: false` | With a library that says so on purpose, in front of SoftHSM: the checker of the contract passes | One that really does |
@@ -109,12 +109,11 @@ longest salt) it asks and refuses the same as the software plugin.
   no `CKM_RSA_PKCS_PSS`). It then signs data, whole or in pieces, and hashes it
   itself. A digest the client made is refused (`UnsupportedParameters`), and so is
   SHA-224. Long data takes one of the `max_streams` with a session of the token.
-  **The checker of contract 0.3 (`check-plugin`) fails such a token at its check 12.**
-  That is a fault of the checker and not of the token: it asks for the signature of a
-  digest too, and takes no refusal, though the contract lets a backend say that it does
-  not do something.
+  `check-plugin` says it in a note of its check 12.
 - **OAEP** has MGF1 with SHA-1 for the mask unless the request says another,
-  which is what KMIP says.
+  which is what KMIP says. PKCS#11 has no way to ask a token which hashes it has:
+  **write them in `oaep_hashes`** before anybody encrypts for its keys. `check-plugin`
+  fails, and says why, if it finds that one is missing.
 - **A signature of a curve** comes from the token as two numbers one after the
   other. The client gets the DER of the two, as from the software plugin.
 - **A MAC to verify** has to be whole: the plugin looks at its length, and the
@@ -261,8 +260,10 @@ that is not here is an error, and so is a value out of its range.
 | `max_message_bytes` | 1048576 (1 MiB) | 1 to 67108864 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces. Over 16 MiB, raise `plugin.max_message_bytes` too |
 | `max_streams` | 16 | 1 to 512 | How many long data may be half way at the same time. Each has a session of its own, but for signatures, which are hashed in the plugin |
 | `stream_idle_seconds` | 60 | 1 to 86400 | How long a long data waits for its next piece before the plugin forgets it |
+| `identity` | the serial number of the token, or its label with `known_by: label` | a text | Which token this is, for the server to refuse to start with another ([`plugin.backend`](configuration.md#the-backend-of-a-catalogue)). Write it if all your tokens have the same label: the name you give to the cluster |
 | `restart_after_seconds` | 30 | 1 to 3600 | How long the token may be lost, with no call that finds it, before its library is started again. One that says itself that it is not initialized is started again at once. [See below](#when-the-library-is-lost) |
 | `restart_limit_seconds` | 60 | 1 to 3600 | How long one start of the library may take. It counts too for the first, when the server opens the plugin, and for the end of the library when it is closed. **After it the process of the plugin ends**, for systemd to start another. Raise it if the library needs longer to connect |
+| `oaep_hashes` | none: the token does not say, and the server encrypts in any way | a list of `SHA-1`, `SHA-224`, `SHA-256`, `SHA-384` and `SHA-512` | The hashes with which the token undoes RSA-*OAEP*, if it has **the same one for the data and for the mask, and no label**. The server then refuses to encrypt with the public key of a pair in another way. Without it, what it encrypts so is lost |
 
 The token must allow `sessions` + `max_streams` + 1 sessions, which is 25 with
 the defaults. If it says that it has fewer, in all or of those that write, the
@@ -378,14 +379,24 @@ plugin:
     library: /usr/lib/the-vendor/libpkcs11.so
     token: kmipkit
     pin_credential: pin
+    # If the token has one hash for the data and for the mask of OAEP. SoftHSM: [SHA-1]
+    # oaep_hashes: [SHA-256]
 ```
 
-Then:
+Then the plugin, **the checker, and the server when the checker passes**. The checker makes
+keys in the token and destroys them: play it before the token is in use, and not after.
 
 ```bash
 sudo systemctl enable --now kmipkit-plugin-pkcs11
+sudo -u kmipkit-server kmipkit-server check-plugin /etc/kmipkit-server/server.yaml
 sudo systemctl enable --now kmipkit-server
 ```
+
+> [!WARNING]
+> **If its check 12 fails and says "OAEP ... is refused", write `oaep_hashes` before anybody
+> encrypts.** The token does not say which hashes it has, and the server encrypts with the
+> public key by itself: what the token does not undo is lost. [`crypt.md`](crypt.md) says how a
+> client then asks for it.
 
 **With `libraries_sha256`, an update of the library that nobody approved is not
 used.** It does not stop a plugin that lies
@@ -415,7 +426,12 @@ plugin:
     library: /usr/lib/softhsm/libsofthsm2.so
     token: kmipkit
     pin_file: /home/me/softhsm/pin
+    oaep_hashes: [SHA-1]
 ```
+
+**SoftHSM has *OAEP* with SHA-1 and no other hash**, so its settings say it. Without that line the
+server encrypts with any hash, SoftHSM does not decrypt it, and `check-plugin` fails at its check
+12.
 
 ## What happens when
 

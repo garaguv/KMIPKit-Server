@@ -25,6 +25,9 @@ if (typeof document !== "undefined") {
   });
 }
 
+// jsdom draws nothing, so it has no way of bringing something into view. A test looks at what asked for it.
+if (typeof Element !== "undefined") Element.prototype.scrollIntoView = () => undefined;
+
 /*
  * jsdom has <dialog>, and not what makes it modal. This stands for what the tests look at: it opens and
  * closes, the focus goes in and comes back, and Escape closes it. What a browser does besides (nothing

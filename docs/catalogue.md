@@ -114,7 +114,7 @@ what is told to who listens.
 
 | Table | What it holds |
 |---|---|
-| `meta` | One row: the name of the plugin the catalogue was made with, and the place it was last accepted in, to know a copy that was restored ([`backup.md`](backup.md)) |
+| `meta` | One row: the name of the plugin the catalogue was made with, the backend its keys are in, if the plugin says it ([`configuration.md`](configuration.md#the-backend-of-a-catalogue)), and the place it was last accepted in, to know a copy that was restored ([`backup.md`](backup.md)) |
 | `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |

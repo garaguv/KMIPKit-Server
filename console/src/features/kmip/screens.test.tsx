@@ -151,6 +151,7 @@ describe("a symmetric key", () => {
     await expectAccessible(container);
     await press("Make the key");
     expect(await screen.findByRole("alert")).toHaveTextContent("The key is made");
+    expect(screen.getByRole("group", { name: "The key is made" })).toHaveFocus();
     expect(sent()).toEqual({
       operation: "Create",
       payload: {
@@ -478,6 +479,7 @@ describe("a search", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: "Find" }));
     expect(await screen.findByText("50 shown, of 51.")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "What was found" })).toHaveFocus();
     answer = { status: 503, code: "busy" };
     await press("Show more");
     expect(await screen.findByRole("alert")).toHaveTextContent("The next ones did not come");
@@ -622,6 +624,7 @@ describe("a key on a small text", () => {
     await press("Verify");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("It is not valid");
+    expect(screen.getByRole("group", { name: "It is not valid" })).toHaveFocus();
     expect(within(alert).getByRole("img", { name: "Error" })).toBeInTheDocument();
   });
 

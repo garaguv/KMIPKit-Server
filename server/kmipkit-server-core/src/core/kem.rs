@@ -27,7 +27,7 @@ use super::journal::{self, Making};
 use super::material::ml_kem::{SECRET_BYTES, Set};
 use super::operations::{
     Body, Wanted, activated, first, identifier, invalid, made_here, made_now, named, new_id,
-    no_dates, refusal, too_large, wanted,
+    no_dates, refusal, too_large, wanted, ways,
 };
 use super::{Core, TENANT, attributes, material, outcome};
 use crate::door::Call;
@@ -229,6 +229,8 @@ impl Core {
         let (ready, special) = self.may_use(call, piece, |object, kept| {
             let mechanism = Mechanism::of(kept)?;
             let parameters = mechanism.settled(asked.parameters.as_ref(), kept)?;
+            attributes::made_for(kept, &parameters)?;
+            self.pair_is_for(kept, &parameters)?;
             // The secret has no algorithm: it is as safe as the key that shares it.
             let of_the_key = kept.iter().filter(|one| one.tag() != Tag::QuantumSafe);
             attributes::quantum_safe(asked.secret.given.iter().chain(of_the_key))?;
@@ -276,12 +278,13 @@ impl Core {
         // shared secret.
         let usage = first!(asked.secret.given, CryptographicUsageMask);
         let spec = KeySpec::new(KeyClass::SecretData, None, mechanism.secret_bits());
-        let secret = CreateKey::new(
+        let mut secret = CreateKey::new(
             id.clone(),
             spec.clone(),
             usage.unwrap_or(CryptographicUsageMask::DERIVE_KEY),
             asked.secret.extractable,
         );
+        secret.parameters = ways(&asked.secret.given, &spec, call.version);
         let data = RefCell::new(Vec::new());
         let made = self.journal_create(
             &journal::Asked::of(call),

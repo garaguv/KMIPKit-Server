@@ -61,7 +61,7 @@ export function Group({ title, metrics, now, history }: GroupProps) {
           ))}
         </Grid>
         {byLabel.length + histograms.length > 0 && (
-          <Grid>
+          <Grid size="large">
             {byLabel.map((metric) => (
               <ByLabel key={metric.name} metric={metric} />
             ))}

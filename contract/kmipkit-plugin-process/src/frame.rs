@@ -95,26 +95,35 @@ pub(crate) fn decode<Q: Message + Default>(message: &[u8]) -> Result<Q, Status> 
 /// a list is 2 bytes in a message and many more in memory, so its size does
 /// not bound what reading it takes.
 ///
-/// The lists of the requests are at the top of the message or one step inside
-/// the fields 1 and 4, the context and what the call takes. A test looks for
-/// one that is anywhere else.
+/// The lists of the requests are at the top of the message, one step inside
+/// the fields 1 and 4, the context and what the call takes, or in the field 1 of
+/// that one, the new key of a secret that is shared. A test looks for one that is
+/// anywhere else.
 fn few_entries(message: &[u8]) -> Result<(), Status> {
-    fn walk(mut message: &[u8], inside: bool, left: &mut usize) -> Option<()> {
+    fn walk(mut message: &[u8], depth: u32, left: &mut usize) -> Option<()> {
         while !message.is_empty() {
             *left = left.checked_sub(1)?;
             let (field, wire) = decode_key(&mut message).ok()?;
-            if inside || !matches!(field, 1 | 4) || wire != WireType::LengthDelimited {
+            let has_lists = match depth {
+                0 => matches!(field, 1 | 4),
+                1 => field == 1,
+                _ => false,
+            };
+            if !has_lists || wire != WireType::LengthDelimited {
                 skip_field(wire, field, &mut message, DecodeContext::default()).ok()?;
                 continue;
             }
             let length = usize::try_from(decode_varint(&mut message).ok()?).ok()?;
             let (entry, rest) = message.split_at_checked(length)?;
-            walk(entry, true, left)?;
+            // In most requests that field is a text, and then it is no list.
+            if walk(entry, depth + 1, left).is_none() && (depth == 0 || *left == 0) {
+                return None;
+            }
             message = rest;
         }
         Some(())
     }
-    walk(message, false, &mut MOST_ENTRIES.clone()).ok_or(MALFORMED)
+    walk(message, 0, &mut MOST_ENTRIES.clone()).ok_or(MALFORMED)
 }
 
 /// An answer in its frame, erased when it has been sent, but for what `h2`
@@ -182,6 +191,21 @@ mod tests {
         prost::encoding::encode_varint(names.len() as u64, &mut context);
         context.extend(names);
         assert_eq!(decode::<proto::FindKeyRequest>(&context), Err(MALFORMED));
+        // Ways of use, inside the key that a shared secret is going to be.
+        let inside = |number: u32, message: &[u8]| {
+            let mut whole = Vec::new();
+            prost::encoding::encode_key(number, WireType::LengthDelimited, &mut whole);
+            prost::encoding::encode_varint(message.len() as u64, &mut whole);
+            whole.extend(message);
+            whole
+        };
+        let shares = |ways: usize| inside(4, &inside(1, &inside(5, &[]).repeat(ways)));
+        assert!(decode::<proto::EncapsulateRequest>(&shares(MOST_ENTRIES - 2)).is_ok());
+        let refused = decode::<proto::EncapsulateRequest>(&shares(MOST_ENTRIES - 1));
+        assert_eq!(refused, Err(MALFORMED));
+        // A text in that place is not taken for one.
+        let named = inside(4, &inside(1, b"6fa459ea-ee8a-41eb-9a03-0242ac130003"));
+        assert!(decode::<proto::CreateKeyRequest>(&named).is_ok());
         // One that ends before it should.
         assert_eq!(decode::<proto::GreetRequest>(&[0x0a, 5]), Err(MALFORMED));
     }
@@ -203,15 +227,18 @@ mod tests {
                     assert!(!(read && bytes), "{}", field.full_name());
                     continue;
                 };
-                let mut deep: Vec<_> = inside.fields().map(|field| (field, 1)).collect();
-                while let Some((below, depth)) = deep.pop() {
+                // With whether the walk goes there.
+                let walked = matches!(field.number(), 1 | 4);
+                let mut deep: Vec<_> = inside.fields().map(|field| (field, 1, walked)).collect();
+                while let Some((below, depth, walked)) = deep.pop() {
                     if below.is_list() {
                         lists += 1;
-                        let seen = depth == 1 && matches!(field.number(), 1 | 4);
-                        assert!(seen, "{}: {}", field.full_name(), below.full_name());
+                        assert!(walked, "{}: {}", field.full_name(), below.full_name());
                     }
                     if let Kind::Message(inside) = below.kind() {
-                        deep.extend(inside.fields().map(|field| (field, depth + 1)));
+                        let walked = walked && depth == 1 && below.number() == 1;
+                        let fields = inside.fields();
+                        deep.extend(fields.map(|field| (field, depth + 1, walked)));
                     }
                 }
             }

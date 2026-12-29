@@ -12,18 +12,18 @@ use kmipkit::Secret;
 use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
 use kmipkit::spec::{
-    CryptographicAlgorithm, CryptographicUsageMask, ProtectionStorageMask, RecommendedCurve,
-    RevocationReasonCode, Tag,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
+    ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, Tag,
 };
 
 /// The version of the contract that this package defines.
 ///
 /// While the major number is 0, a new version may break a plugin written
 /// for the one before. Each change takes a written decision of the
-/// project. 0.2 and 0.3 only add: a plugin in a process of its own that
-/// speaks 0.1 or 0.2 works with a server that speaks 0.3, and is asked
+/// project. 0.2, 0.3 and 0.4 only add: a plugin in a process of its own that
+/// speaks an older one works with a server that speaks 0.4, and is asked
 /// nothing of what is newer.
-pub const CONTRACT: ContractVersion = ContractVersion { major: 0, minor: 3 };
+pub const CONTRACT: ContractVersion = ContractVersion { major: 0, minor: 4 };
 
 /// A version of the contract.
 ///
@@ -161,6 +161,11 @@ impl Client {
 /// or, of an object that was imported with one of the client's, another the
 /// server makes. The server chooses it before it calls the backend, never the
 /// same for two keys, and gives it in every call about a key.
+///
+/// **That of a new key is a UUID as text**: 36 characters, each a digit, a
+/// letter from `a` to `f` or a `-`. So it can be part of a name in a backend that
+/// takes few characters. Only a key the backend had before the server may have
+/// another: the label the backend gave for it. Since 0.4.
 ///
 /// A backend that can label its keys writes it as the label
 /// ([`Capabilities::labels`]): that is how a key is found again after a call
@@ -315,6 +320,28 @@ pub struct CreateKey {
     /// `false`: the backend must never give the material of this key. The
     /// public key of a pair is always given.
     pub extractable: bool,
+    /// How the client says it is going to use the key: the values of the KMIP
+    /// attribute *Cryptographic Parameters* it gave. Empty: it did not say.
+    /// Since 0.4.
+    ///
+    /// Those of a private key are as a call brings them, settled by the server
+    /// ([`Sign`], [`Crypt`]), with the *Key Role Type* if there is one. Those
+    /// that do not say enough to be settled, and those of any other key, are as
+    /// the client wrote them.
+    ///
+    /// Most backends pass them over, because each call brings its own. They are
+    /// for one that **fixes how a key is used when it makes it**: its mode, its
+    /// padding, its hash, or its single use. The rule for it is *never against the
+    /// client; in its silence, what the operator chose*:
+    ///
+    /// - The key is made for these, or it is not made:
+    ///   [`UnsupportedParameters`](crate::ErrorKind::UnsupportedParameters), also
+    ///   if one key cannot be for all of them.
+    /// - With none here, which is what most clients do, the plugin may take the
+    ///   way that its operator wrote in its settings. With no such setting it is
+    ///   `UnsupportedParameters`: the plugin does not choose by itself.
+    /// - Either way, [`KeyFacts::parameters`] says which way the key has.
+    pub parameters: Vec<CryptographicParameters>,
 }
 
 impl CreateKey {
@@ -330,6 +357,7 @@ impl CreateKey {
             spec,
             usage,
             extractable,
+            parameters: Vec::new(),
         }
     }
 }
@@ -349,6 +377,9 @@ pub struct ImportKey {
     pub extractable: bool,
     /// The material to keep.
     pub material: Material,
+    /// How the client says it is going to use the key, as in
+    /// [`CreateKey::parameters`]. Since 0.4.
+    pub parameters: Vec<CryptographicParameters>,
 }
 
 impl ImportKey {
@@ -366,6 +397,7 @@ impl ImportKey {
             usage,
             extractable,
             material,
+            parameters: Vec::new(),
         }
     }
 }
@@ -416,10 +448,20 @@ pub struct KeyFacts {
     /// Date*. Two answers are equal only if nothing was done to the key
     /// between them.
     pub kept: Vec<Attribute>,
+    /// **The only ways this key can be used in**, if the backend fixed them when
+    /// it made it, whoever chose them: all of them, each as a call brings it.
+    /// Empty: it fixed none. Since 0.4.
+    ///
+    /// The server keeps them. A request that asks the key for another way is
+    /// refused before it reaches the backend, and before the server encrypts with
+    /// the public key of the pair what this one would not decrypt. A backend that
+    /// fixes a way and does not say it here lets that data be lost.
+    pub parameters: Vec<CryptographicParameters>,
 }
 
 impl KeyFacts {
-    /// Facts with no public key, no digest, no name and no kept attribute.
+    /// Facts with no public key, no digest, no name, no kept attribute and no
+    /// fixed way of use.
     pub fn new(spec: KeySpec, extractable: bool) -> KeyFacts {
         KeyFacts {
             spec,
@@ -428,8 +470,50 @@ impl KeyFacts {
             digests: Vec::new(),
             backend_id: None,
             kept: Vec::new(),
+            parameters: Vec::new(),
         }
     }
+}
+
+/// Whether a key that was made for this `way` of use ([`KeyFacts::parameters`])
+/// is used in it when it is used with these parameters. What only one of the
+/// two says is not looked at, but for the *KEM Algorithm*: a key that does not
+/// say one is not for sharing secrets. Since 0.4.
+///
+/// The IV, the lengths of it and of the counter, the *P Source* and the *Key Role
+/// Type* do not tell one way from another here.
+///
+/// ```
+/// use kmipkit_plugin::is_the_way;
+/// use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
+/// use kmipkit_plugin::kmipkit::spec::{BlockCipherMode, HashingAlgorithm};
+///
+/// let gcm = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Gcm);
+/// let cbc = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Cbc);
+/// assert!(is_the_way(&gcm, &gcm) && !is_the_way(&gcm, &cbc));
+/// let more = gcm.clone().hashing_algorithm(HashingAlgorithm::Sha256);
+/// assert!(is_the_way(&gcm, &more));
+/// ```
+pub fn is_the_way(way: &CryptographicParameters, used: &CryptographicParameters) -> bool {
+    fn same<T: PartialEq>(way: &Option<T>, used: &Option<T>) -> bool {
+        way.is_none() || used.is_none() || way == used
+    }
+    same(&way.block_cipher_mode, &used.block_cipher_mode)
+        && same(&way.padding_method, &used.padding_method)
+        && same(&way.hashing_algorithm, &used.hashing_algorithm)
+        && same(
+            &way.digital_signature_algorithm,
+            &used.digital_signature_algorithm,
+        )
+        && same(&way.cryptographic_algorithm, &used.cryptographic_algorithm)
+        && same(&way.tag_length, &used.tag_length)
+        && same(&way.salt_length, &used.salt_length)
+        && same(&way.mask_generator, &used.mask_generator)
+        && same(
+            &way.mask_generator_hashing_algorithm,
+            &used.mask_generator_hashing_algorithm,
+        )
+        && way.kem_algorithm == used.kem_algorithm
 }
 
 /// What [`destroy_key`](crate::Backend::destroy_key) did.
@@ -439,7 +523,11 @@ pub enum Destroyed {
     /// The key is gone, or was gone already.
     Now,
     /// The backend will erase the key later, as some clouds do. The server
-    /// accepts this answer only if its configuration allows it.
+    /// accepts this answer only if its configuration allows it. A key that waits
+    /// is answered so each time it is destroyed, with its date.
+    ///
+    /// Until then whoever runs the backend may bring the key back there, or erase
+    /// it sooner. The server is not told, and the object stays *Destroyed*.
     Scheduled {
         /// When the key will be gone, in seconds since 1970-01-01 UTC.
         at: i64,
@@ -508,7 +596,8 @@ pub struct Crypt<'a> {
     pub data: &'a [u8],
     /// The IV, counter or nonce. With long data, in the first piece. With
     /// none, a backend that encrypts chooses it and gives it in
-    /// [`Crypted::iv`].
+    /// [`Crypted::iv`]. One that always chooses it says so in
+    /// [`Capabilities::makes_iv`], and is given none.
     pub iv: Option<&'a [u8]>,
     /// The additional authenticated data. With long data, in the first
     /// piece.
@@ -1093,8 +1182,9 @@ pub struct Cursor(pub Vec<u8>);
 opaque_debug!(Cursor);
 
 impl Cursor {
-    /// The largest one: 4 KiB.
-    pub const MAX_BYTES: usize = 4 * 1024;
+    /// The largest one: 16 KiB, and 4 KiB before 0.4. The place to go on from
+    /// that a service gives may be long.
+    pub const MAX_BYTES: usize = 16 * 1024;
 }
 
 /// A page of the keys of a backend.
@@ -1211,8 +1301,17 @@ pub struct Capabilities {
     /// How many calls the backend takes at the same time: at least one. The
     /// server never sends more; the others wait.
     pub max_concurrent: u32,
-    /// The largest request or answer the backend takes, counted as the
-    /// bytes of its data: at least one.
+    /// The largest request or answer the backend takes, of any call: at least
+    /// one byte. The calls that take less are in [`limits`](Capabilities::limits).
+    /// Of a mode or an algorithm that takes less than its call, the backend
+    /// answers [`NoSpace`](crate::ErrorKind::NoSpace) itself, and the client is
+    /// told the same.
+    ///
+    /// What counts is the data: of a request with its additional data, if it
+    /// has them, or the material of a key. **Nothing else does**: neither an IV,
+    /// a tag, a signature, a MAC nor a public key. So what a backend encrypts it
+    /// can decrypt, and what it signs it can verify, however near the limit.
+    /// Until 0.4 [`checked`](crate::checked) counted all of it.
     pub max_message_bytes: u32,
     /// Whether the backend writes the [`ObjectId`] of a key as its label.
     /// With labels, repeating a creation creates nothing
@@ -1227,7 +1326,10 @@ pub struct Capabilities {
     /// [`Tag::State`] here, the server calls
     /// [`set_state`](crate::Backend::set_state) before it changes the state
     /// in its catalogue; with any other attribute,
-    /// [`set_attributes`](crate::Backend::set_attributes).
+    /// [`set_attributes`](crate::Backend::set_attributes). One that the backend
+    /// applies and cannot change is not here, and the server keeps it alone: a use
+    /// that was taken from the usage mask is refused by the server, and one that
+    /// was added, by the backend.
     pub keeps: Vec<Tag>,
     /// What [`destroy_key`](crate::Backend::destroy_key) does.
     pub destroy: DestroyKind,
@@ -1237,12 +1339,46 @@ pub struct Capabilities {
     /// The libraries of others the plugin has loaded, such as the PKCS#11
     /// library of a vendor.
     pub loaded: Vec<LoadedLibrary>,
+    /// The ways the private keys of the backend undo RSA with *OAEP*, if they do
+    /// not undo them all. Empty: they undo any two of SHA-1, SHA-224, SHA-256,
+    /// SHA-384 and SHA-512, with any *P Source*. Since 0.4.
+    ///
+    /// **The server encrypts with the public key by itself**, so the refusal of
+    /// the backend comes when it decrypts, and by then the data is lost. With
+    /// this list the server refuses to encrypt so. It is of every key: a backend
+    /// that fixes the way of each says it in [`KeyFacts::parameters`].
+    pub oaep: Vec<Oaep>,
+    /// The calls that take less data than
+    /// [`max_message_bytes`](Capabilities::max_message_bytes), each with the
+    /// most it takes, counted in the same way. Empty: all take the same. Since
+    /// 0.4.
+    pub limits: Vec<(Call, u32)>,
+    /// The modes in which the backend always chooses the IV of what it encrypts,
+    /// and takes none. Empty: it takes the one it is given. Since 0.4.
+    ///
+    /// A client that gives one in such a mode is refused before the backend is
+    /// asked, and told to leave it out. It is never encrypted with another in
+    /// silence. To decrypt, the IV comes as always.
+    pub makes_iv: Vec<Enumerated<BlockCipherMode>>,
+    /// Which backend this is, among those the settings of the plugin could name:
+    /// the account and the region, the cluster, the serial number of the token.
+    /// `None`: it cannot be said. Since 0.4.
+    ///
+    /// The server keeps it with the catalogue, and does not start with another
+    /// unless its operator accepts it. In another backend every key looks lost,
+    /// and a *Destroy* seems done while the key stays in the first one.
+    ///
+    /// One line, up to [`MAX_IDENTITY_BYTES`](Capabilities::MAX_IDENTITY_BYTES),
+    /// that a person can read: it is in the log and in the catalogue, so it has
+    /// no secret. It stays the same for as long as the keys are there: not the
+    /// name of a node, nor a version.
+    pub identity: Option<String>,
 }
 
 impl Capabilities {
     /// A backend that declares nothing optional: no feature, no label, no
-    /// listing, no kept attribute, no optional call, no loaded library, and
-    /// keys that are destroyed at once.
+    /// listing, no kept attribute, no optional call, no loaded library, no
+    /// identity, and keys that are destroyed at once.
     pub fn new(
         storage: Storage,
         protection: ProtectionStorageMask,
@@ -1261,12 +1397,101 @@ impl Capabilities {
             destroy: DestroyKind::Immediate,
             supports: Vec::new(),
             loaded: Vec::new(),
+            oaep: Vec::new(),
+            limits: Vec::new(),
+            makes_iv: Vec::new(),
+            identity: None,
         }
     }
+
+    /// The longest [`identity`](Capabilities::identity).
+    pub const MAX_IDENTITY_BYTES: usize = 1024;
 
     /// Whether `supports` has an entry for this call.
     pub fn declares(&self, call: Call) -> bool {
         self.supports.iter().any(|support| support.call == call)
+    }
+
+    /// The most data of this call: the least of `max_message_bytes` and what
+    /// `limits` says of it.
+    ///
+    /// ```
+    /// use kmipkit_plugin::kmipkit::spec::ProtectionStorageMask;
+    /// use kmipkit_plugin::{Call, Capabilities, Storage};
+    ///
+    /// let hardware = ProtectionStorageMask::HARDWARE;
+    /// let mut capabilities = Capabilities::new(Storage::Resident, hardware, 1, 16384);
+    /// capabilities.limits = vec![(Call::Crypt, 8192)];
+    /// assert_eq!(capabilities.most_bytes(Call::Crypt), 8192);
+    /// assert_eq!(capabilities.most_bytes(Call::Mac), 16384);
+    /// ```
+    pub fn most_bytes(&self, call: Call) -> u32 {
+        let of_the_call = self.limits.iter().filter(|(limited, _)| *limited == call);
+        let least = of_the_call.map(|(_, bytes)| *bytes).min();
+        least.map_or(self.max_message_bytes, |bytes| {
+            bytes.min(self.max_message_bytes)
+        })
+    }
+
+    /// Whether the backend always chooses the IV of what is encrypted with these
+    /// parameters.
+    pub fn makes_iv_of(&self, parameters: &CryptographicParameters) -> bool {
+        let mode = parameters.block_cipher_mode;
+        mode.is_some_and(|mode| self.makes_iv.contains(&mode))
+    }
+
+    /// Whether `oaep` lets a private key undo what is encrypted with these
+    /// parameters, which are settled: they have both hashes.
+    ///
+    /// ```
+    /// use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
+    /// use kmipkit_plugin::kmipkit::spec::{HashingAlgorithm as H, ProtectionStorageMask};
+    /// use kmipkit_plugin::{Capabilities, Oaep, Storage};
+    ///
+    /// let hardware = ProtectionStorageMask::HARDWARE;
+    /// let mut capabilities = Capabilities::new(Storage::Resident, hardware, 1, 4096);
+    /// let mut asked = CryptographicParameters::new().hashing_algorithm(H::Sha256);
+    /// asked.mask_generator_hashing_algorithm = Some(H::Sha1.into());
+    /// assert!(capabilities.undoes_oaep(&asked));
+    ///
+    /// capabilities.oaep = vec![Oaep::new(H::Sha256, H::Sha256)];
+    /// assert!(!capabilities.undoes_oaep(&asked));
+    /// asked.mask_generator_hashing_algorithm = Some(H::Sha256.into());
+    /// assert!(capabilities.undoes_oaep(&asked));
+    /// asked.p_source = Some(b"a label".to_vec());
+    /// assert!(!capabilities.undoes_oaep(&asked));
+    /// ```
+    pub fn undoes_oaep(&self, parameters: &CryptographicParameters) -> bool {
+        let label = parameters.p_source.as_ref().is_some_and(|l| !l.is_empty());
+        self.oaep.is_empty()
+            || self.oaep.iter().any(|way| {
+                parameters.hashing_algorithm == Some(way.hash)
+                    && parameters.mask_generator_hashing_algorithm == Some(way.mask_hash)
+                    && (way.p_source || !label)
+            })
+    }
+}
+
+/// A way to undo RSA with *OAEP* and MGF1 ([`Capabilities::oaep`]). Since 0.4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Oaep {
+    /// The *Hashing Algorithm*.
+    pub hash: Enumerated<HashingAlgorithm>,
+    /// The *Mask Generator Hashing Algorithm*.
+    pub mask_hash: Enumerated<HashingAlgorithm>,
+    /// Whether it takes a *P Source*, which is the label. Without one it is as
+    /// good as empty.
+    pub p_source: bool,
+}
+
+impl Oaep {
+    /// With no *P Source*.
+    pub fn new(hash: HashingAlgorithm, mask_hash: HashingAlgorithm) -> Oaep {
+        Oaep {
+            hash: hash.into(),
+            mask_hash: mask_hash.into(),
+            p_source: false,
+        }
     }
 }
 
@@ -1409,7 +1634,7 @@ pub struct LoadedLibrary {
 /// each such addition has a name: a backend lists the names it knows in
 /// [`Capabilities::understands`], the server puts the ones a request uses in
 /// [`Context::must`], and a call with a name the backend does not know is
-/// refused before it reaches it. Contract 0.3 defines none.
+/// refused before it reaches it. Contract 0.4 defines none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Feature(pub String);
 

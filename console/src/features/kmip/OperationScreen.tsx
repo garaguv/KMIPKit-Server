@@ -6,6 +6,7 @@ import { useFailureText } from "#i18n";
 import { type KmipAnswer, KmipError, useSendKmip } from "#api";
 import {
   Alert,
+  Arrival,
   Code,
   ConfirmDialog,
   DownloadButton,
@@ -165,28 +166,30 @@ function Refused({ operation, error }: { operation: string; error: KmipError }) 
   const t = useTexts();
   const { text, detail } = useFailureText()(error);
   return (
-    <Alert tone="danger" title={t.operation.refused(operation)} announce>
-      <KeyValueList
-        items={[
-          { key: "status", label: t.operation.status, value: <Code>{error.status}</Code> },
-          {
-            key: "reason",
-            label: t.operation.reason,
-            value: (
-              <Stack gap="tiny">
-                <Code>{error.code}</Code>
-                <Text>{text}</Text>
-              </Stack>
-            ),
-          },
-          {
-            key: "message",
-            label: t.operation.message,
-            value: detail === undefined ? null : <Text fromServer>{detail}</Text>,
-          },
-        ]}
-      />
-    </Alert>
+    <Arrival label={t.operation.refused(operation)}>
+      <Alert tone="danger" title={t.operation.refused(operation)} announce>
+        <KeyValueList
+          items={[
+            { key: "status", label: t.operation.status, value: <Code>{error.status}</Code> },
+            {
+              key: "reason",
+              label: t.operation.reason,
+              value: (
+                <Stack gap="tiny">
+                  <Code>{error.code}</Code>
+                  <Text>{text}</Text>
+                </Stack>
+              ),
+            },
+            {
+              key: "message",
+              label: t.operation.message,
+              value: detail === undefined ? null : <Text fromServer>{detail}</Text>,
+            },
+          ]}
+        />
+      </Alert>
+    </Arrival>
   );
 }
 

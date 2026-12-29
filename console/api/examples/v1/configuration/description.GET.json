@@ -1529,6 +1529,19 @@
           "page": "docs/configuration.md#a-backend-that-erases-later"
         },
         {
+          "kind": "text",
+          "id": "plugin.backend",
+          "key": "backend",
+          "path": "plugin.backend",
+          "summary": "The backend the keys of the catalogue are in, as the backend calls itself.",
+          "description": "Only to accept another, when the keys were moved: the server says the name when it does not start. Take it out afterwards.",
+          "warning": "With a backend that does not have the keys, none can be used, and a Destroy answers success while the key stays in the first backend. Stop the other nodes first.",
+          "required": false,
+          "without": "The server does not start with another backend than the one it has had.",
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#the-backend-of-a-catalogue"
+        },
+        {
           "kind": "cases",
           "id": "plugin.settings",
           "key": "settings",
@@ -1835,9 +1848,9 @@
                     "key": "max_message_bytes",
                     "path": "plugin.settings.max_message_bytes",
                     "summary": "The largest data of one call.",
-                    "description": "More is Server Limit Exceeded: long data goes in pieces.",
+                    "description": "More is Server Limit Exceeded: long data goes in pieces. Write 1 KiB less than the largest message of the other server, if that is not 1 MiB.",
                     "required": false,
-                    "default": 1048576,
+                    "default": 1047552,
                     "minimum": 1,
                     "maximum": 16777216,
                     "takes_effect": "restart",
@@ -1867,6 +1880,62 @@
                     "default": 60,
                     "minimum": 1,
                     "maximum": 86400,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings"
+                  },
+                  {
+                    "kind": "list",
+                    "id": "plugin.settings(kmip).oaep_hashes",
+                    "key": "oaep_hashes",
+                    "path": "plugin.settings.oaep_hashes",
+                    "summary": "The hashes with which the other server undoes RSA-OAEP, if it has the same one for the data and for the mask, and takes no label.",
+                    "required": false,
+                    "without": "The server encrypts in any way, and what the other one does not undo is lost.",
+                    "minimum_items": 1,
+                    "takes_effect": "restart",
+                    "page": "docs/plugin-kmip.md#settings",
+                    "items": {
+                      "kind": "choice",
+                      "id": "plugin.settings(kmip).oaep_hashes[]",
+                      "key": null,
+                      "path": "plugin.settings.oaep_hashes[]",
+                      "summary": "A hash.",
+                      "required": false,
+                      "choices": [
+                        {
+                          "value": "SHA-1",
+                          "summary": "What KMIP takes for the mask when nobody says it."
+                        },
+                        {
+                          "value": "SHA-224",
+                          "summary": "SHA-2 of 224 bits."
+                        },
+                        {
+                          "value": "SHA-256",
+                          "summary": "SHA-2 of 256 bits."
+                        },
+                        {
+                          "value": "SHA-384",
+                          "summary": "SHA-2 of 384 bits."
+                        },
+                        {
+                          "value": "SHA-512",
+                          "summary": "SHA-2 of 512 bits."
+                        }
+                      ],
+                      "takes_effect": "restart",
+                      "page": "docs/plugin-kmip.md#settings"
+                    }
+                  },
+                  {
+                    "kind": "text",
+                    "id": "plugin.settings(kmip).identity",
+                    "key": "identity",
+                    "path": "plugin.settings.identity",
+                    "summary": "The name of the other server, the same in every node.",
+                    "description": "This server does not start with another. If it has run already without a name, write this one in `plugin.backend` too, once.",
+                    "required": false,
+                    "without": "It is `host` and `port`.",
                     "takes_effect": "restart",
                     "page": "docs/plugin-kmip.md#settings"
                   }

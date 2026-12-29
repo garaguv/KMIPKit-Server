@@ -67,7 +67,7 @@ serde_json = "1"
 kmipkit-plugin-check = { git = "https://github.com/garaguv/KMIPKit-Server" }
 ```
 
-`Cargo.lock` keeps the commit you began with. The contract is version 0.3,
+`Cargo.lock` keeps the commit you began with. The contract is version 0.4,
 and while it begins with 0 a new version may ask for changes in a plugin.
 
 Then put the example in the place of `src/main.rs`, and follow the page with
@@ -133,6 +133,20 @@ The keys live in the backend and not in the reference; it takes 8 calls at
 once, and up to 64 KiB of data in each. The optional calls are declared one
 by one, and the server does not send the others. They must be the same each
 time the backend is opened.
+
+If your backend is a service that keeps keys for others, or a device that chooses, look
+also at these. Each has a default that says "nothing special":
+
+| Your backend | Say |
+|---|---|
+| Fixes the mode, the padding or the hash of a key when it makes it, or has one use for each key | Make it for `CreateKey::parameters` or refuse; if they are empty, for what your operator wrote in a setting of yours, or refuse. Say the way in `KeyFacts::parameters` ([`contract.md`](contract.md#how-a-new-key-is-going-to-be-used)). In the page of your plugin, tell how that setting is written |
+| Makes the IV itself, and takes none | `makes_iv`, with the modes |
+| Undoes RSA-OAEP with some hashes, or with one for the data and for the mask | `oaep`. **Without it, what the server encrypts in another way is lost** |
+| Takes less data in some calls | `limits` |
+| Is one of several that the settings could name: an account, a cluster, a token | `identity`. **Without it, a server whose settings come to name another believes that all its keys are gone** ([`contract.md`](contract.md#which-backend-it-is)) |
+| Erases a key days later | `DestroyKind::Scheduled`, and answer `Destroyed::Scheduled` each time |
+| Charges for each request, or counts them | Nothing. Answer `health` without asking it, and wait when it says that it is asked too often: `NoSpace` at the deadline |
+| Has the keys of others too | Nothing. List only those you made, unless a setting of yours says otherwise |
 
 ## 5. The calls
 

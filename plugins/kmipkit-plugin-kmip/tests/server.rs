@@ -763,9 +763,8 @@ fn who_makes_the_iv() {
 #[ignore = "needs a KMIP server: its settings in KMIPKIT_BRIDGE_SETTINGS"]
 fn the_keys_of_the_tests_are_destroyed() {
     let bridge = open(&settings());
-    let ours = |id: &ObjectId| {
-        id.0.starts_with("kmipkit-bridge-test-") || id.0.starts_with("kmipkit-plugin-check-")
-    };
+    let ours =
+        |id: &ObjectId| id.0.starts_with("kmipkit-bridge-test-") || id.0.starts_with("c4ec4ec4-");
     let (mut after, mut left) = (None, Vec::new());
     loop {
         let page = bridge.list_keys(&ctx(120), after.as_ref(), 100).unwrap();

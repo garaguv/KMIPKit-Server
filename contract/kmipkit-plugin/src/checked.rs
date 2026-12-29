@@ -10,9 +10,9 @@ use crate::backend::Backend;
 use crate::error::{BackendError, ErrorKind};
 use crate::types::{
     AttributeChange, Call, Capabilities, Context, CreateKey, Created, Crypt, Crypted, Cursor,
-    Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey, KeyFacts, KeyPage,
-    KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Step, StreamRef, ToSign,
-    Verified, Verify, VerifyMac,
+    Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated, Found, Health, ImportKey,
+    KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Step,
+    StreamRef, ToSign, Verified, Verify, VerifyMac,
 };
 
 /// Wraps a backend, and enforces the rules that do not depend on the
@@ -28,12 +28,14 @@ use crate::types::{
 ///   attribute it changes in `keeps`.
 /// - **A feature the backend does not understand** ([`Context::must`])
 ///   answers [`MustUnderstand`](ErrorKind::MustUnderstand).
-/// - **A request larger than [`Capabilities::max_message_bytes`]** answers
+/// - **A request larger than [`Capabilities::most_bytes`] of its call** answers
 ///   [`NoSpace`](ErrorKind::NoSpace). The size of a message is the bytes of
-///   its data: the material of a key; the data, IV, additional data and
-///   tag of a [`Crypt`]; the public key, the data, and the signature or
-///   the MAC of the calls that sign and verify; or the public key and the
-///   data of an encapsulation.
+///   its data: the material of a key; the data and the additional data of a
+///   [`Crypt`]; or the data of any other call. An IV, a tag, a signature, a MAC
+///   and a public key do not count: what was encrypted or signed at the limit
+///   could not be decrypted or verified.
+/// - **An IV to encrypt with, in a mode of [`Capabilities::makes_iv`]**,
+///   answers [`UnsupportedParameters`](ErrorKind::UnsupportedParameters).
 /// - **An IV that AES cannot have in its mode** answers
 ///   [`BadParameters`](ErrorKind::BadParameters): in CBC, CFB and OFB the
 ///   IV is one block, 16 bytes. The rule holds when the parameters name
@@ -43,11 +45,14 @@ use crate::types::{
 ///   [`BadParameters`](ErrorKind::BadParameters): a digest comes whole, and
 ///   the signature or the MAC to verify comes with the last piece.
 ///
-/// An answer of the backend larger than its own limit is turned into
-/// [`Internal`](ErrorKind::Internal). So is one that does not say what its
-/// step asks for: the last piece has the signature, the MAC or whether it is
-/// valid, and any other has the reference to go on. And so are random bytes
-/// that are not as many as were asked for.
+/// An answer of `crypt` with more data than the limit is `NoSpace` too: data
+/// that is padded grows, and nothing was changed.
+///
+/// Three answers are turned into [`Internal`](ErrorKind::Internal): material
+/// larger than the limit; one that does not say what its step asks for, since
+/// the last piece has the signature, the MAC or whether it is valid, and any
+/// other has the reference to go on; and random bytes that are not as many as
+/// were asked for.
 ///
 /// **An encapsulation with no data, or with more than fits, is
 /// [`OutcomeUnknown`](ErrorKind::OutcomeUnknown)**: the secret was made, and
@@ -101,9 +106,15 @@ impl Checked {
         self.admit(ctx, self.capabilities.declares(call), name)
     }
 
-    /// A message of `bytes` fits, or the error is of `kind`.
-    fn fits(&self, bytes: usize, kind: ErrorKind, what: &str) -> Result<(), BackendError> {
-        let limit = self.capabilities.max_message_bytes;
+    /// A message of `bytes` fits in this call, or the error is of `kind`.
+    fn fits(
+        &self,
+        call: Call,
+        bytes: usize,
+        kind: ErrorKind,
+        what: &str,
+    ) -> Result<(), BackendError> {
+        let limit = self.capabilities.most_bytes(call);
         if u32::try_from(bytes).is_ok_and(|bytes| bytes <= limit) {
             Ok(())
         } else {
@@ -120,6 +131,18 @@ impl Checked {
             .keeps
             .iter()
             .any(|kept| *kept != Tag::State && tag == *kept)
+    }
+}
+
+impl Checked {
+    /// A backend that always chooses the IV is given none to encrypt with.
+    fn iv_is_taken(&self, req: &Crypt<'_>) -> Result<(), BackendError> {
+        let encrypts = req.direction == Direction::Encrypt;
+        if encrypts && req.iv.is_some() && self.capabilities.makes_iv_of(req.parameters) {
+            let why = "the backend always chooses the IV in this mode, and takes none";
+            return Err(BackendError::new(ErrorKind::UnsupportedParameters, why));
+        }
+        Ok(())
     }
 }
 
@@ -142,10 +165,6 @@ fn iv_fits(req: &Crypt<'_>) -> Result<(), BackendError> {
         )),
         _ => Ok(()),
     }
-}
-
-fn length(bytes: Option<&[u8]>) -> usize {
-    bytes.map_or(0, <[u8]>::len)
 }
 
 /// Whether this step ends the data.
@@ -225,7 +244,8 @@ impl Backend for Checked {
 
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
         self.declared(ctx, Call::ImportKey, "import_key")?;
-        self.fits(req.material.bytes.len(), ErrorKind::NoSpace, "the material")?;
+        let bytes = req.material.bytes.len();
+        self.fits(Call::ImportKey, bytes, ErrorKind::NoSpace, "the material")?;
         self.backend.import_key(ctx, req)
     }
 
@@ -237,7 +257,8 @@ impl Backend for Checked {
     ) -> Result<Material, BackendError> {
         self.declared(ctx, Call::ExportKey, "export_key")?;
         let material = self.backend.export_key(ctx, id, key)?;
-        self.fits(material.bytes.len(), ErrorKind::Internal, "the material")?;
+        let bytes = material.bytes.len();
+        self.fits(Call::ExportKey, bytes, ErrorKind::Internal, "the material")?;
         Ok(material)
     }
 
@@ -282,13 +303,13 @@ impl Backend for Checked {
         req: &Crypt<'_>,
     ) -> Result<Crypted, BackendError> {
         self.declared(ctx, Call::Crypt, "crypt")?;
-        let request = req.data.len() + length(req.iv) + length(req.aad) + length(req.tag);
-        self.fits(request, ErrorKind::NoSpace, "the request")?;
+        let request = req.data.len() + req.aad.map_or(0, <[u8]>::len);
+        self.fits(Call::Crypt, request, ErrorKind::NoSpace, "the request")?;
+        self.iv_is_taken(req)?;
         iv_fits(req)?;
         let crypted = self.backend.crypt(ctx, id, key, req)?;
-        let answer =
-            crypted.data.len() + length(crypted.iv.as_deref()) + length(crypted.tag.as_deref());
-        self.fits(answer, ErrorKind::Internal, "the answer")?;
+        let answer = crypted.data.len();
+        self.fits(Call::Crypt, answer, ErrorKind::NoSpace, "the answer")?;
         answered(&req.step, is_last(&req.step), crypted.stream.as_ref())?;
         Ok(crypted)
     }
@@ -306,11 +327,10 @@ impl Backend for Checked {
         req: &Sign<'_>,
     ) -> Result<Signed, BackendError> {
         self.declared(ctx, Call::Sign, "sign")?;
-        self.fits(req.input.bytes().len(), ErrorKind::NoSpace, "the request")?;
+        let request = req.input.bytes().len();
+        self.fits(Call::Sign, request, ErrorKind::NoSpace, "the request")?;
         digest_fits(&req.step, &req.input)?;
         let signed = self.backend.sign(ctx, id, key, req)?;
-        let answer = length(signed.signature.as_deref());
-        self.fits(answer, ErrorKind::Internal, "the answer")?;
         answered(
             &req.step,
             signed.signature.is_some(),
@@ -321,8 +341,8 @@ impl Backend for Checked {
 
     fn verify(&self, ctx: &Context<'_>, req: &Verify<'_>) -> Result<Verified, BackendError> {
         self.declared(ctx, Call::Verify, "verify")?;
-        let request = req.public_key.len() + req.input.bytes().len() + length(req.signature);
-        self.fits(request, ErrorKind::NoSpace, "the request")?;
+        let request = req.input.bytes().len();
+        self.fits(Call::Verify, request, ErrorKind::NoSpace, "the request")?;
         digest_fits(&req.step, &req.input)?;
         proof_fits(&req.step, req.signature)?;
         let verified = self.backend.verify(ctx, req)?;
@@ -342,10 +362,9 @@ impl Backend for Checked {
         req: &Mac<'_>,
     ) -> Result<Maced, BackendError> {
         self.declared(ctx, Call::Mac, "mac")?;
-        self.fits(req.data.len(), ErrorKind::NoSpace, "the request")?;
+        let request = req.data.len();
+        self.fits(Call::Mac, request, ErrorKind::NoSpace, "the request")?;
         let maced = self.backend.mac(ctx, id, key, req)?;
-        let answer = maced.mac.as_ref().map_or(0, |mac| mac.len());
-        self.fits(answer, ErrorKind::Internal, "the answer")?;
         answered(&req.step, maced.mac.is_some(), maced.stream.as_ref())?;
         Ok(maced)
     }
@@ -358,8 +377,8 @@ impl Backend for Checked {
         req: &VerifyMac<'_>,
     ) -> Result<Verified, BackendError> {
         self.declared(ctx, Call::VerifyMac, "verify_mac")?;
-        let request = req.data.len() + length(req.mac);
-        self.fits(request, ErrorKind::NoSpace, "the request")?;
+        let request = req.data.len();
+        self.fits(Call::VerifyMac, request, ErrorKind::NoSpace, "the request")?;
         proof_fits(&req.step, req.mac)?;
         let verified = self.backend.verify_mac(ctx, id, key, req)?;
         answered(
@@ -376,12 +395,12 @@ impl Backend for Checked {
         req: &Encapsulate<'_>,
     ) -> Result<Encapsulated, BackendError> {
         self.declared(ctx, Call::Encapsulate, "encapsulate")?;
-        self.fits(req.public_key.len(), ErrorKind::NoSpace, "the request")?;
         let encapsulated = self.backend.encapsulate(ctx, req)?;
         // The secret is there by now: not `Internal`, which promises that
         // nothing changed.
         let bytes = encapsulated.data.len();
-        self.fits(bytes, ErrorKind::OutcomeUnknown, "the answer")?;
+        let unknown = ErrorKind::OutcomeUnknown;
+        self.fits(Call::Encapsulate, bytes, unknown, "the answer")?;
         if bytes == 0 {
             let why = "encapsulate gave a secret and no data for the other party";
             return Err(BackendError::new(ErrorKind::OutcomeUnknown, why));
@@ -397,14 +416,21 @@ impl Backend for Checked {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.declared(ctx, Call::Decapsulate, "decapsulate")?;
-        self.fits(req.data.len(), ErrorKind::NoSpace, "the request")?;
+        let request = req.data.len();
+        self.fits(
+            Call::Decapsulate,
+            request,
+            ErrorKind::NoSpace,
+            "the request",
+        )?;
         self.backend.decapsulate(ctx, id, key, req)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         self.declared(ctx, Call::Random, "random")?;
         // The answer is as large as what is asked.
-        self.fits(bytes as usize, ErrorKind::NoSpace, "the random data")?;
+        let asked = bytes as usize;
+        self.fits(Call::Random, asked, ErrorKind::NoSpace, "the random data")?;
         let random = self.backend.random(ctx, bytes)?;
         if random.len() != bytes as usize {
             let why = format!(
@@ -466,7 +492,7 @@ mod tests {
     use kmipkit::spec::{CryptographicUsageMask, ProtectionStorageMask};
 
     use super::*;
-    use crate::types::{Direction, Feature, KeyClass, KeySpec, RequestId, Storage, Support};
+    use crate::types::{Feature, KeyClass, KeySpec, RequestId, Storage, Support};
 
     /// A backend that answers every call, and counts the calls it gets.
     struct Open {
@@ -936,34 +962,34 @@ mod tests {
         let error = backend.random(&ctx, LIMIT + 1).unwrap_err();
         assert_eq!(error.kind, ErrorKind::NoSpace);
 
-        // The data, the IV, the additional data and the tag count together.
+        // The data and the additional data count together. The IV and the tag
+        // do not: what was encrypted at the limit decrypts.
         let parameters = CryptographicParameters::new();
-        let data = vec![0; limit - 3];
+        let data = vec![0; limit - 1];
         let mut crypt = Crypt::new(Direction::Decrypt, &parameters, &data);
-        crypt.iv = Some(&[1]);
+        (crypt.iv, crypt.tag) = (Some(&[1; 12][..]), Some(&[3; 16][..]));
         crypt.aad = Some(&[2]);
-        crypt.tag = Some(&[3]);
         assert!(backend.crypt(&ctx, &id, &key, &crypt).is_ok());
         crypt.aad = Some(&[2, 2]);
         let error = backend.crypt(&ctx, &id, &key, &crypt).unwrap_err();
         assert_eq!(error.kind, ErrorKind::NoSpace);
 
-        // So do the public key, the data and the signature, and the data
-        // and the MAC.
-        let input = ToSign::Data(&data);
-        let verify = |signature: &[u8]| {
-            let request = Verify::new(&[1], &parameters, input, signature);
+        // Nor does what goes with what is verified, or a public key.
+        let most = vec![0; limit];
+        let more = vec![0; limit + 1];
+        let verify = |data: &[u8]| {
+            let request = Verify::new(&more, &parameters, ToSign::Data(data), &more);
             backend.verify(&ctx, &request).map_err(|error| error.kind)
         };
-        assert!(verify(&[2, 3]).is_ok());
-        assert_eq!(verify(&[2, 3, 4]), Err(ErrorKind::NoSpace));
-        let verify_mac = |mac: &[u8]| {
-            let request = VerifyMac::new(&parameters, &data, mac);
+        assert!(verify(&most).is_ok());
+        assert_eq!(verify(&more), Err(ErrorKind::NoSpace));
+        let verify_mac = |data: &[u8]| {
+            let request = VerifyMac::new(&parameters, data, &more);
             let answer = backend.verify_mac(&ctx, &id, &key, &request);
             answer.map_err(|error| error.kind)
         };
-        assert!(verify_mac(&[1, 2, 3]).is_ok());
-        assert_eq!(verify_mac(&[1, 2, 3, 4]), Err(ErrorKind::NoSpace));
+        assert!(verify_mac(&most).is_ok());
+        assert_eq!(verify_mac(&more), Err(ErrorKind::NoSpace));
         let data = vec![0; limit + 1];
         let sign = Sign::new(&parameters, ToSign::Data(&data));
         let error = backend.sign(&ctx, &id, &key, &sign).unwrap_err();
@@ -973,13 +999,65 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::NoSpace);
         let secret = CreateKey::new(id.clone(), spec(), CryptographicUsageMask::default(), true);
         let to_peer = Encapsulate::new(secret.clone(), &parameters, &data);
-        let error = backend.encapsulate(&ctx, &to_peer).unwrap_err();
-        assert_eq!(error.kind, ErrorKind::NoSpace);
+        assert!(backend.encapsulate(&ctx, &to_peer).is_ok());
         let of_peer = Decapsulate::new(secret, &parameters, &data);
         let error = backend.decapsulate(&ctx, &id, &key, &of_peer);
         assert_eq!(error.unwrap_err().kind, ErrorKind::NoSpace);
 
-        assert_eq!(calls.load(Ordering::Relaxed), 5);
+        assert_eq!(calls.load(Ordering::Relaxed), 6);
+    }
+
+    #[test]
+    fn a_call_that_takes_less_refuses_more_and_the_others_do_not() {
+        let mut capabilities = everything_declared();
+        // One that says more than the whole takes no more than the whole.
+        capabilities.limits = vec![(Call::Crypt, 10), (Call::Mac, LIMIT + 9)];
+        let (backend, calls) = wrap(capabilities, 10);
+        let ctx = context(&[]);
+        let (id, key) = (ObjectId("id".to_owned()), KeyRef(vec![1]));
+        let parameters = CryptographicParameters::new();
+        let data = vec![0; LIMIT as usize + 1];
+        let crypt = |bytes: usize| {
+            let request = Crypt::new(Direction::Encrypt, &parameters, &data[..bytes]);
+            let answer = backend.crypt(&ctx, &id, &key, &request);
+            answer.err().map(|error| error.kind)
+        };
+        let mac = |bytes: usize| {
+            let answer = backend.mac(&ctx, &id, &key, &Mac::new(&parameters, &data[..bytes]));
+            answer.err().map(|error| error.kind)
+        };
+        let whole = LIMIT as usize;
+        assert_eq!((crypt(10), mac(whole)), (None, None));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        let refused = Some(ErrorKind::NoSpace);
+        assert_eq!((crypt(11), mac(whole + 1)), (refused, refused));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_backend_that_chooses_the_iv_is_given_none_to_encrypt_with() {
+        let mut capabilities = everything_declared();
+        capabilities.makes_iv = vec![BlockCipherMode::Gcm.into()];
+        let (backend, calls) = wrap(capabilities, 8);
+        let ctx = context(&[]);
+        let (id, key) = (ObjectId("id".to_owned()), KeyRef(vec![1]));
+        let gcm = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Gcm);
+        let cbc = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Cbc);
+        let crypt = |direction, parameters, iv| {
+            let mut request = Crypt::new(direction, parameters, b"data");
+            request.iv = iv;
+            let answer = backend.crypt(&ctx, &id, &key, &request);
+            answer.err().map(|error| error.kind)
+        };
+        let iv: Option<&[u8]> = Some(&[7; 16]);
+        assert_eq!(
+            crypt(Direction::Encrypt, &gcm, iv),
+            Some(ErrorKind::UnsupportedParameters)
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        assert_eq!(crypt(Direction::Encrypt, &gcm, None), None);
+        assert_eq!(crypt(Direction::Decrypt, &gcm, iv), None);
+        assert_eq!(crypt(Direction::Encrypt, &cbc, iv), None);
     }
 
     #[test]
@@ -1010,22 +1088,20 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_too_large_is_an_internal_error() {
+    fn an_answer_with_too_much_data_is_refused_and_a_signature_is_no_data() {
         let (backend, _) = wrap(everything_declared(), LIMIT as usize + 1);
         let ctx = context(&[]);
         let (id, key) = (ObjectId("id".to_owned()), KeyRef(vec![1]));
         let parameters = CryptographicParameters::new();
         let crypt = Crypt::new(Direction::Encrypt, &parameters, b"data");
         let error = backend.crypt(&ctx, &id, &key, &crypt).unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Internal);
+        assert_eq!(error.kind, ErrorKind::NoSpace);
         let error = backend.export_key(&ctx, &id, &key).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Internal);
         let sign = Sign::new(&parameters, ToSign::Data(b"data"));
-        let error = backend.sign(&ctx, &id, &key, &sign).unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Internal);
+        assert!(backend.sign(&ctx, &id, &key, &sign).is_ok());
         let mac = Mac::new(&parameters, b"data");
-        let error = backend.mac(&ctx, &id, &key, &mac).unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Internal);
+        assert!(backend.mac(&ctx, &id, &key, &mac).is_ok());
     }
 
     /// The secret of such an answer is in the backend, and the error does not

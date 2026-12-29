@@ -35,7 +35,7 @@ that and nothing more:
 | Imports | Symmetric keys, private keys of RSA, of the curves and of ML-KEM, secret data, opaque objects: the types it lists | *Register*, *Import* |
 | Gives a key that may leave | The same | *Get* |
 | Encrypts and decrypts, whole and in pieces | What it takes. Not to decrypt in pieces with a mode that has a tag | *Encrypt*, *Decrypt* |
-| Decrypts with a private key | RSA with *OAEP*, whole data. The other server may have fewer hashes: what it refuses is refused here | *Decrypt* |
+| Decrypts with a private key | RSA with *OAEP*, whole data. The other server may have fewer hashes, and KMIP has no way to ask it: `oaep_hashes` says them | *Decrypt* |
 | Signs | RSA with *PKCS1 v1.5* and *PSS*, and ECDSA, with SHA-2. Each signature is verified here before it is given | *Sign* |
 | Verifies signatures | With OpenSSL, as [the software plugin](plugin-software.md#what-it-signs-with) | None |
 | Makes and verifies MACs | HMAC with SHA-1 and SHA-2. A client can ask for SHA-2 alone: the server refuses SHA-1 ([decision 0034](decisions/0034-macs.md)) | *MAC*, *MAC Verify* |
@@ -123,12 +123,24 @@ an error, and so is a value out of its range.
 | `profile` | none: the standard | `product/version` | What the library `kmipkit` knows of that server: `cosmian_kms/5.30.0`, `utimaco_eskm/8.54.9`. **Give it if it is one of them**: without it a wrong *Digest* is passed on, and pairs are offered that cannot be made |
 | `connections` | 8 | 1 to 256 | How many calls it takes at the same time, each with a connection. There is one more, to ask whether the other server is well, and up to as many again in KMIP 3.0, if it speaks it |
 | `connect_seconds` | 5 | 1 to 600 | How long opening a connection may take. Less than `plugin.timeout_seconds` |
-| `max_message_bytes` | 1048576 (1 MiB) | 1 to 16777216 | The largest data of one call. More is *Server Limit Exceeded*: long data goes in pieces |
+| `max_message_bytes` | 1047552 (1 MiB less 1 KiB) | 1 to 16777216 | The largest data of one call, with its additional data. More is *Server Limit Exceeded*: long data goes in pieces. **Write 1 KiB less than the largest message of the other server**, if it is another than 1 MiB. The request to decrypt is a little longer than the one to encrypt: with more, what was encrypted just under that limit would be refused when it comes back, and with a tag it does not decrypt in pieces here. `check-plugin` finds it |
 | `max_streams` | 64 | 1 to 512 | How many long data may be half way at the same time, of all the clients. Keep it above `streams.max_per_client` of the server (16 unless told), or one client can take them all. The other server has a limit of its own, and this server is one client there |
 | `stream_idle_seconds` | 60 | 1 to 86400 | How long a long data waits for its next piece before the bridge forgets it |
+| `oaep_hashes` | none: the other server does not say, and the server encrypts in any way | a list of `SHA-1`, `SHA-224`, `SHA-256`, `SHA-384` and `SHA-512` | The hashes with which the other server undoes RSA-*OAEP*, if it has **the same one for the data and for the mask, and no label**. The server then refuses to encrypt with the public key of a pair in another way. Without it, what it encrypts so is lost |
+| `identity` | `host`:`port` | a text | Which server the other one is, for this one to refuse to start with another ([`plugin.backend`](configuration.md#the-backend-of-a-catalogue)). **The same in every node** |
 
 A file is taken from the folder of the configuration unless it starts at the
 root.
+
+**The catalogue is of the server at `host` and `port`**, or of the one that `identity` names.
+KMIP gives a server no name that all its nodes share, so this one takes its address, and another
+server at the same address is not noticed.
+
+**If you have [several nodes](nodes.md), write the same `identity` in every one**, a name of
+yours for the other server. Without it, two nodes that reach it by two addresses are taken for
+two backends, and the second does not start. A server that has run already has the address in its
+catalogue: to give it a name later, write that name in
+[`plugin.backend`](configuration.md#the-backend-of-a-catalogue) too, once.
 
 ```yaml
 plugin:

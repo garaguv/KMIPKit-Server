@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{ObjectType, State};
 use kmipkit_server_core::store::{
-    Attribute, JournalKind, KeyRef, Object, ObjectId, Search, SearchKey, Store, StoreError,
-    UNIQUE_NAME,
+    Attribute, AuditLine, JournalKind, KeyRef, Object, ObjectId, Search, SearchKey, Store,
+    StoreError, UNIQUE_NAME,
 };
 use kmipkit_server_postgres::testing::{TestCatalogue, client};
 use kmipkit_server_postgres::{PgStore, PostgresConfig};
@@ -105,6 +105,8 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (10, "0010_audit_door"),
             (11, "0011_tickets"),
             (12, "0012_changes"),
+            (13, "0013_backend"),
+            (14, "0014_journal_key"),
         ]
     );
 
@@ -210,10 +212,10 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
                  ALTER TABLE objects DROP COLUMN activation_date, \
                  DROP COLUMN deactivation_date, DROP COLUMN protect_stop_date, \
                  DROP COLUMN usage_mask, DROP COLUMN key_label; \
-                 ALTER TABLE journal DROP COLUMN key_label; \
+                 ALTER TABLE journal DROP COLUMN key_label, DROP COLUMN key_ref; \
                  DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                  DROP COLUMN place, DROP COLUMN hash; \
-                 ALTER TABLE meta DROP COLUMN home; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
+                 ALTER TABLE meta DROP COLUMN home, DROP COLUMN backend; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
                  DELETE FROM schema_migrations WHERE version > 1; \
                  INSERT INTO audit (tenant, request, operation, object_id, outcome) \
                  SELECT 'default', decode(repeat('0a', 16), 'hex'), done.* FROM (VALUES \
@@ -228,7 +230,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 12);
+    assert_eq!(changes, 14);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -273,15 +275,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (13, '0013_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (15, '0015_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 13,
-            program: 12
+            catalogue: 15,
+            program: 14
         }
     );
     // And it was not touched.
@@ -289,7 +291,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 13);
+    assert_eq!(changes, 15);
 }
 
 #[test]
@@ -529,8 +531,8 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
 
 /// The last schema change is not there, as in the catalogue of the version
 /// before this one.
-const THE_VERSION_BEFORE: &str = "DROP TABLE changes; \
-                                  DELETE FROM schema_migrations WHERE version = 12";
+const THE_VERSION_BEFORE: &str = "ALTER TABLE journal DROP COLUMN key_ref; \
+                                  DELETE FROM schema_migrations WHERE version = 14";
 
 fn changes(catalogue: &TestCatalogue) -> i64 {
     let count = "SELECT count(*) FROM schema_migrations";
@@ -557,7 +559,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
     assert_eq!(alive, StoreError::NodesAlive(2));
     let said = alive.to_string();
     assert!(said.contains("2 other nodes") && said.contains("Stop all of them"));
-    assert_eq!(changes(&catalogue), 11);
+    assert_eq!(changes(&catalogue), 13);
     drop(_two);
 
     // The last of them is stopping when the new one starts.
@@ -569,7 +571,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 12);
+    assert_eq!(changes(&catalogue), 14);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
@@ -631,14 +633,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (13, '0013_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (15, '0015_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 13,
-        program: 12,
+        catalogue: 15,
+        program: 14,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));
@@ -939,4 +941,93 @@ fn a_long_transaction_of_another_database_delays_who_listens() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The line that says that another backend was accepted.
+fn accepted(was: &str) -> AuditLine {
+    kmipkit_server_core::core::backend_accepted(was, "south")
+}
+
+fn lines_of_the_configuration(catalogue: &TestCatalogue) -> Vec<String> {
+    let lines = "SELECT outcome FROM audit WHERE operation = 'Configuration' ORDER BY seq";
+    let lines = catalogue.client().query(lines, &[]).unwrap();
+    lines.iter().map(|line| line.get(0)).collect()
+}
+
+/// A catalogue is of the first backend that says which one it is, and of
+/// another only when whoever runs the server accepts it, which the audit trail
+/// says.
+#[test]
+fn a_catalogue_knows_which_backend_its_keys_are_in() {
+    let catalogue = TestCatalogue::new();
+    let store = PgStore::open(catalogue.config(), "software").unwrap();
+    assert_eq!(store.backend().unwrap(), None);
+    assert_eq!(store.in_backend("default", "north", None).unwrap(), None);
+    assert_eq!(store.in_backend("default", "north", None).unwrap(), None);
+    let Err(StoreError::WrongBackend { catalogue: of, now }) =
+        store.in_backend("default", "south", None)
+    else {
+        panic!("another backend was taken");
+    };
+    assert_eq!((&*of, &*now), ("north", "south"));
+    // The refusal changed nothing, and another server sees the same.
+    drop(store);
+    let another = PgStore::open(catalogue.config(), "software").unwrap();
+    assert_eq!(another.backend().unwrap().as_deref(), Some("north"));
+    assert_eq!(lines_of_the_configuration(&catalogue), [""; 0]);
+    let was = another.in_backend("default", "south", Some(&accepted));
+    assert_eq!(was.unwrap().as_deref(), Some("north"));
+    let again = another.in_backend("default", "south", Some(&accepted));
+    assert_eq!(again.unwrap(), None);
+    assert_eq!(
+        lines_of_the_configuration(&catalogue),
+        [r#"the keys are in the backend "south" now, and were in "north""#]
+    );
+    assert!(another.in_backend("default", "north", None).is_err());
+    assert!(another.in_backend("default", "", Some(&accepted)).is_err());
+}
+
+/// A node with an old file does not take the catalogue from one that is running.
+/// While it goes the new one waits, and then the other backend is accepted.
+#[test]
+fn another_backend_is_not_accepted_under_a_node_that_runs() {
+    let catalogue = TestCatalogue::new();
+    let open = || PgStore::open(catalogue.config(), "software").unwrap();
+    let running = open();
+    running.in_backend("default", "north", None).unwrap();
+    let other = open();
+    let refused = other.in_backend("default", "south", Some(&accepted));
+    let refused = refused.unwrap_err();
+    assert!(
+        matches!(&refused, StoreError::BackendInUse { nodes: 1, .. }),
+        "{refused}"
+    );
+    let said = refused.to_string();
+    assert!(said.contains("1 other nodes") && said.contains("stop all of them"));
+    // Nothing was changed, and the same backend is no change.
+    assert_eq!(running.backend().unwrap().as_deref(), Some("north"));
+    assert_eq!(lines_of_the_configuration(&catalogue), [""; 0]);
+    other
+        .in_backend("default", "north", Some(&accepted))
+        .unwrap();
+
+    std::thread::scope(|scope| {
+        let accepts = scope.spawn(|| other.in_backend("default", "south", Some(&accepted)));
+        std::thread::sleep(Duration::from_millis(700));
+        drop(running);
+        let was = accepts.join().unwrap().unwrap();
+        assert_eq!(was.as_deref(), Some("north"), "nobody is left");
+    });
+    drop(other);
+
+    // Two that start at once with two backends: never both.
+    let (one, two) = (open(), open());
+    let north = |was: &str| kmipkit_server_core::core::backend_accepted(was, "north");
+    let (moved, stayed) = std::thread::scope(|scope| {
+        let moves = scope.spawn(|| one.in_backend("default", "north", Some(&north)));
+        let stays = scope.spawn(|| two.in_backend("default", "south", None));
+        (moves.join().unwrap(), stays.join().unwrap())
+    });
+    assert!(matches!(moved, Err(StoreError::BackendInUse { .. })));
+    assert_eq!(stayed.unwrap(), None);
 }

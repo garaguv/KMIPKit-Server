@@ -160,6 +160,8 @@ plugin:
   timeout_seconds: 30
   # Read what it allows first:
   # may_destroy_later: true
+  # Only to accept another backend than the one the keys are in:
+  # backend: the token with the serial number 0077
   settings:
     master_keys:
       - number: 1
@@ -745,6 +747,7 @@ block is required.
 | `name` | none | The plugin. This program has two: `software`, which keeps the keys itself, sealed inside the catalogue ([`plugin-software.md`](plugin-software.md)), and `kmip`, which keeps them in another KMIP server ([`plugin-kmip.md`](plugin-kmip.md)). With `process`, the name the plugin gives itself. [The program of a vendor](vendor-program.md) has its own |
 | `process` | none | Where the plugin is, if it runs in a process of its own. [See below](#a-plugin-in-another-process) |
 | `timeout_seconds` | 30 | How long one call to the plugin may take, its wait for a place among the calls of the others included. From 1 to 86400. A call that finds no place in nine tenths of that time is answered *Server Limit Exceeded* |
+| `backend` | none | The backend the keys of the catalogue are in, as the backend calls itself. Only to accept another: [see below](#the-backend-of-a-catalogue) |
 | `may_destroy_later` | `false` | For a backend that erases a key some time after it is asked. `true`: *Destroy* is offered with it. `false`: it is not, and the log says so when the server starts. It changes nothing with a backend that erases at once. [Read what it allows](#a-backend-that-erases-later) |
 | `settings` | none | The settings of the plugin, which are its own: the server passes them on and the plugin checks them. Those of `software` are in [`plugin-software.md`](plugin-software.md), "Settings", and those of `kmip` in [`plugin-kmip.md`](plugin-kmip.md#settings) |
 | `libraries_sha256`, `max_message_bytes`, `max_concurrent` | [below](#how-far-the-server-goes-with-it) | How far the server goes with a plugin in a process of its own. An error with any other |
@@ -760,6 +763,43 @@ block is required.
   when the server starts, and stops it.
 - **The plugin of a catalogue is not changed.** To use another, start
   with an empty schema.
+
+### The backend of a catalogue
+
+The catalogue has the objects and the backend has their keys, so the two go together. A
+plugin may say which backend it has, such as the serial number of a token, and the server
+writes it in the catalogue the first time. From then on **it does not start with another**:
+
+```text
+the catalogue: its keys are in the backend "the token with the serial number 0042", and the plugin now has "the token with the serial number 0077", where they would all look lost. ...
+```
+
+Most times the settings of the plugin name the wrong one: correct them. If the keys really are
+in the other too, because they were moved, the token was replaced by a copy, or the backend has
+another name, write what the message says it is now:
+
+```yaml
+plugin:
+  backend: the token with the serial number 0077
+```
+
+The server starts, and the catalogue is of that backend. The audit trail has a line for it, with
+the two names. Then compare the two with `kmipkit-server compare` ([`compare.md`](compare.md)),
+**and take the setting out**: a node that starts first with an old file would take the catalogue
+back. While it is there the server does not start if the backend is not the one it says.
+
+With [several nodes](nodes.md), stop them all first. A server does not change the backend while
+another node runs: it waits 5 seconds for them to go, and then it does not start.
+
+> [!WARNING]
+> **Do not write it to make the message go away.** With a backend that does not have the keys,
+> none can be used. A *Destroy* answers "success", the object says that its key is destroyed,
+> and the key is still in the first backend, with nobody to destroy it.
+
+Of the plugins of this project, `kmip` says the address of the other server, and the PKCS#11
+plugin the serial number or the label of the token. `software` says nothing: its keys are in the
+catalogue. If a plugin that said it no longer does, the server goes on and compares nothing, and
+its log has a `WARN`.
 
 ### A backend that erases later
 

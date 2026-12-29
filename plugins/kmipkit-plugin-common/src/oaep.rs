@@ -6,9 +6,9 @@
 
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::spec::{
-    CryptographicAlgorithm, HashingAlgorithm, MaskGenerator, PaddingMethod,
+    CryptographicAlgorithm, Enumeration, HashingAlgorithm, MaskGenerator, PaddingMethod,
 };
-use kmipkit_plugin::{BackendError, Crypt, Direction, ErrorKind, Step};
+use kmipkit_plugin::{BackendError, Crypt, Direction, ErrorKind, Oaep as Way, Step};
 use openssl::error::ErrorStack;
 use openssl::pkey::{HasPrivate, PKeyRef};
 use openssl::pkey_ctx::PkeyCtx;
@@ -17,6 +17,40 @@ use zeroize::Zeroizing;
 
 use crate::error;
 use crate::signature::{Hash, hash_of};
+
+/// The setting `oaep_hashes`: the ways of a backend that undoes OAEP with one
+/// hash, for the data and for the mask, and with no label. None if it is not
+/// written. The error says what is wrong, and does not quote it.
+pub fn setting(written: Option<&serde_json::Value>) -> Result<Vec<Way>, &'static str> {
+    let Some(written) = written else {
+        return Ok(Vec::new());
+    };
+    let names = written.as_array().into_iter().flatten();
+    let names: Option<Vec<&str>> = names.map(|name| name.as_str()).collect();
+    names.and_then(of_one_hash).ok_or(
+        "\"oaep_hashes\" is a list of SHA-1, SHA-224, SHA-256, SHA-384 and SHA-512, with one at \
+         least",
+    )
+}
+
+/// Its hashes, by the names KMIP gives them. `None` if one is not a hash of these
+/// plugins, or if there is none: that would be a backend that undoes OAEP in every
+/// way.
+fn of_one_hash<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Vec<Way>> {
+    let known = [
+        HashingAlgorithm::Sha1,
+        HashingAlgorithm::Sha224,
+        HashingAlgorithm::Sha256,
+        HashingAlgorithm::Sha384,
+        HashingAlgorithm::Sha512,
+    ];
+    let way = |name: &str| {
+        let hash = known.into_iter().find(|hash| hash.name() == name)?;
+        Some(Way::new(hash, hash))
+    };
+    let ways: Option<Vec<Way>> = names.into_iter().map(way).collect();
+    ways.filter(|ways| !ways.is_empty())
+}
 
 /// The parameters of a decryption.
 pub struct Oaep<'a> {
@@ -91,6 +125,22 @@ impl<'a> Oaep<'a> {
         match run() {
             Ok(()) => Ok(output),
             Err(_) => Err(error(ErrorKind::CryptoFailure, "the data did not decrypt")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_setting_names_the_hashes_as_kmip_does() {
+        let sha256 = HashingAlgorithm::Sha256;
+        let ways = of_one_hash(["SHA-1", "SHA-256"]).unwrap();
+        assert_eq!(ways[1], Way::new(sha256, sha256));
+        assert_eq!(ways.len(), 2);
+        for wrong in [&["SHA-1", "MD5"][..], &["sha256"], &[]] {
+            assert_eq!(of_one_hash(wrong.iter().copied()), None, "{wrong:?}");
         }
     }
 }

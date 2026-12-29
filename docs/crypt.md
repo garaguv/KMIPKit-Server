@@ -111,6 +111,7 @@ key. They are not mixed.
 | A *Tag Length* that is not 12 to 16 | *General Failure* |
 | *Decrypt* with no IV, or no tag, in a mode that needs it | *Invalid Message* |
 | *Encrypt* with no IV and *Random IV* false | *Missing Initialization Vector* |
+| *Encrypt* with an IV, and a backend that always chooses the IV of that mode | *Unsupported Cryptographic Parameters*. Ask without it: the answer has the one it chose |
 | No *Data*, when it comes in one request | *Invalid Message* |
 | *Data* that is the output of another item | *Feature Not Supported* |
 | The data does not decrypt: its tag, its padding or its length | *Cryptographic Failure*, always with the same text |
@@ -122,8 +123,10 @@ key. They are not mixed.
 > **A backend may decrypt with fewer hashes than the server encrypts with**, because
 > the server encrypts and the backend decrypts: SoftHSM has SHA-1 alone. What is
 > encrypted with a hash the backend does not have cannot be read by anybody through
-> this server. Before you encrypt what matters, encrypt something and decrypt it, with
-> the same *Cryptographic Parameters*.
+> this server. The server refuses it if the plugin says what its backend has, and some
+> plugins cannot know: [PKCS#11](plugin-pkcs11.md#settings) and [the KMIP
+> bridge](plugin-kmip.md#settings) have a setting, `oaep_hashes`. Before you encrypt what
+> matters, encrypt something and decrypt it, with the same *Cryptographic Parameters*.
 
 The public key encrypts and the private one decrypts, with *OAEP*. **It is for a
 key or another short secret**, and not for data: a key of 2048 bits with SHA-256
@@ -151,10 +154,30 @@ takes 190 bytes.
 | What is wrong | The answer, in every version |
 |---|---|
 | Another padding, *PKCS1 v1.5* too; another hash; a key of EC; to encrypt, an RSA key of less than 2048 bits | *Unsupported Cryptographic Parameters* |
+| To encrypt with the public key of a pair in a way that its private key does not undo: the backend has not that hash, that mask or a label. The text says which it has | *Unsupported Cryptographic Parameters* |
 | More data than fits: the bytes of the key, less two hashes, less 2 | *Bad Cryptographic Parameters* |
 | An IV, additional data or a tag; parameters of another algorithm | *Bad Cryptographic Parameters* |
 | Data in several requests | *Feature Not Supported* |
 | The data does not decrypt | *Cryptographic Failure*, always with the same text, here and in the log |
+
+## A key that is for one way of use
+
+Some backends fix the mode, the padding or the hash of a key when they make it, and use it in
+no other way. **Give the *Cryptographic Parameters* when you create the key**: it is made for
+them, or refused with *Unsupported Cryptographic Parameters*. If you give none, it is made for
+what the operator wrote in the settings of the plugin, or refused if nothing is written: the
+page of the plugin says how.
+
+- **To know which way a key has**, ask *Get Attributes* for the vendor attribute *Fixed
+  Cryptographic Parameters*, of the *Vendor Identification* `y`. Its value is a structure with
+  the *Cryptographic Parameters*, one after the other if there are several. Both keys of a pair
+  have it. A key that has none is used in any way its backend has.
+- Any other way is *Unsupported Cryptographic Parameters*, before anything is encrypted, and it
+  is the same for signatures, MACs and shared secrets.
+- **It is not in the attribute *Cryptographic Parameters***, which KMIP leaves to the client. If
+  you did not set it, say the parameters in each request.
+
+No plugin of this repository has such a backend: with them, no key has the attribute.
 
 ## Data in several requests
 

@@ -26,7 +26,7 @@ use openssl::x509::X509;
 use super::journal::{self, BUSY_EVERY, Making, NOT_FINISHED};
 use super::operations::{
     Body, Registered, changed, few, first, identifier, invalid, name_taken, named, new_id,
-    no_dates, refusal, retrievable, room, too_large, visible, wrapped_not_asked,
+    no_dates, refusal, retrievable, room, too_large, visible, ways, wrapped_not_asked,
 };
 use super::{Core, TENANT, attributes, catalogue_refusal, material};
 use crate::door::Call;
@@ -433,7 +433,7 @@ impl Core {
         let secret = secret.zip(imported.registered.spec.take());
         let class = secret.as_ref().map(|(secret, _)| secret.class);
         let now = attributes::now();
-        let object = |key: Option<KeyRef>, leaves: bool| {
+        let object = |key: Option<KeyRef>, leaves: bool, fixed: Option<Given>| {
             let registered = &imported.registered;
             let brought = &registered.brought;
             let body = Body {
@@ -443,7 +443,8 @@ impl Core {
                 format: brought.format,
                 shell: Some(brought.shell.clone()),
             };
-            let (wanted, made) = (&registered.wanted, registered.made.clone());
+            let wanted = &registered.wanted;
+            let made = registered.made.iter().cloned().chain(fixed).collect();
             let mut object = self.new_object(call, &id, now, wanted, leaves, made, body);
             object.label = Some(label.clone());
             imported.over(&mut object)?;
@@ -453,7 +454,10 @@ impl Core {
         match secret {
             Some((secret, (spec, usage))) => {
                 let extractable = imported.registered.wanted.extractable;
-                let request = ImportKey::new(label.clone(), spec, usage, extractable, secret);
+                let given = &imported.registered.wanted.given;
+                let parameters = ways(given, &spec, call.version);
+                let mut request = ImportKey::new(label.clone(), spec, usage, extractable, secret);
+                request.parameters = parameters;
                 self.journal_create(
                     &asked,
                     &Making {
@@ -466,7 +470,8 @@ impl Core {
                     |created: &Created| {
                         let key = Some(created.key.clone());
                         // They were written once already, to count them.
-                        let object = object(key, created.facts.extractable);
+                        let fixed = attributes::fixed(&request.parameters, &created.facts)?;
+                        let object = object(key, created.facts.extractable, fixed);
                         Ok(vec![object.map_err(|_| "its attributes cannot be kept")?])
                     },
                     |tx| match free(tx.object(TENANT, &id)?.as_ref()) {
@@ -476,7 +481,7 @@ impl Core {
                 )?;
             }
             None => {
-                let object = match object(None, true) {
+                let object = match object(None, true, None) {
                     Ok(object) => object,
                     Err(refused) => return self.answer(call, &id, Err(refused)),
                 };

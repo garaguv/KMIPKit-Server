@@ -224,6 +224,7 @@ impl Known {
         let curve = spec.curve.and_then(Enumerated::known);
         made.extend(curve.map(material::on_curve));
         made.extend(facts.digests.iter().cloned().map(Given::Digest));
+        made.extend(attributes::fixed(&[], facts)?);
         let rows = made.iter().map(attributes::kept);
         known.rows = rows
             .collect::<Result<_, _>>()
@@ -711,7 +712,8 @@ impl Core {
         }
         let usage = usage.map(counterpart).map(Given::CryptographicUsageMask);
         let made = first!(facts.kept, OriginalCreationDate).map(Given::OriginalCreationDate);
-        for given in [usage, made].into_iter().flatten() {
+        let fixed = attributes::fixed(&[], facts)?;
+        for given in [usage, made, fixed].into_iter().flatten() {
             rows.push(attributes::kept(&given).map_err(|refused| refused.message)?);
         }
         Ok(Ok(Known {

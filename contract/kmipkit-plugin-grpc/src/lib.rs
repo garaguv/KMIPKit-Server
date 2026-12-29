@@ -5,8 +5,8 @@
 //! one says the same, for a plugin that runs in a process of its own: it
 //! adds no call, no field, no error and no default. `proto/plugin.proto` has
 //! the messages and the service, with their rules; [`proto`] is the code
-//! `prost` makes from it. Contract 0.3, and 0.2 and 0.1 with a plugin that speaks no
-//! other ([`SPOKEN`]).
+//! `prost` makes from it. Contract 0.4, and 0.3, 0.2 and 0.1 with a plugin that speaks
+//! no other ([`SPOKEN`]).
 //!
 //! **Nothing here listens or connects.** The two sides that do are written
 //! on top of it.
@@ -133,16 +133,19 @@ pub fn largest_message(max_message_bytes: u32) -> u32 {
 }
 
 /// The versions of the contract a server can speak with these messages: the
-/// one of the package `kmipkit-plugin`, 0.2 and 0.1.
+/// one of the package `kmipkit-plugin`, 0.3, 0.2 and 0.1.
 ///
 /// What 0.2 adds to 0.1, and 0.3 to 0.2, is calls, each with its messages,
 /// and their names among the calls a backend declares. A plugin that speaks
 /// an older one declares none of the new, so it is asked for none, and all
-/// it says is read as before. The other way round there is nothing in
+/// it says is read as before. What 0.4 adds is fields: such a plugin passes
+/// over those of a request, and does not say those of an answer, whose absence
+/// is what it meant. The other way round there is nothing in
 /// common: a plugin that declares a call an older server has never heard of
 /// could not be read, so it says only the version it was written from.
-pub const SPOKEN: [ContractVersion; 3] = [
+pub const SPOKEN: [ContractVersion; 4] = [
     CONTRACT,
+    ContractVersion { major: 0, minor: 3 },
     ContractVersion { major: 0, minor: 2 },
     ContractVersion { major: 0, minor: 1 },
 ];
@@ -160,12 +163,12 @@ pub const SPOKEN: [ContractVersion; 3] = [
 /// use kmipkit_plugin::{CONTRACT, ContractVersion};
 /// use kmipkit_plugin_grpc::agree;
 ///
-/// let next = ContractVersion { major: 0, minor: 4 };
+/// let next = ContractVersion { major: 0, minor: 5 };
 /// assert_eq!(agree(&[CONTRACT], &[next, CONTRACT]).unwrap(), CONTRACT);
 /// let error = agree(&[CONTRACT], &[next]).unwrap_err();
 /// assert_eq!(
 ///     error.to_string(),
-///     "no version of the contract in common: this side speaks 0.3 and the other 0.4"
+///     "no version of the contract in common: this side speaks 0.4 and the other 0.5"
 /// );
 /// ```
 pub fn agree(

@@ -1274,3 +1274,90 @@ fn the_keys_of_the_other_server_are_adopted_as_it_knows_them() {
     let (done, lines) = ask(None, true);
     assert_eq!((done.unwrap().adopted, lines), (0, vec![]));
 }
+
+/// The name of the backend is in the catalogue of whoever has a bridge: with
+/// another text their servers do not start. It is not to change.
+#[test]
+fn the_name_the_bridge_gives_is_the_one_that_catalogues_have() {
+    let other = Other::new();
+    let named = |more: &[(&str, &str)]| open(&other, more).capabilities().identity;
+    let settings = other.settings(&[]);
+    let (_, port) = settings.split_once("\"port\": ").unwrap();
+    let port = port.split(',').next().unwrap();
+    assert_eq!(named(&[]), Some(format!("127.0.0.1:{port}")));
+    assert_eq!(
+        named(&[("identity", "\"the north\"")]).as_deref(),
+        Some("the north")
+    );
+}
+
+/// Adopts what the other server has, and nothing else: how many keys, and how
+/// many were left out.
+fn adopted(near: &Lab) -> (u64, u64) {
+    let asked = kmipkit_server_core::core::adopt::Adoption {
+        owner: "lab".to_owned(),
+        state: None,
+        chosen: Vec::new(),
+        apply: true,
+    };
+    let done = near.core.adopt(&asked, &|| false, &mut |_| {}).unwrap();
+    (done.adopted, done.left_out)
+}
+
+/// A key of the other server that had no name, adopted, and then replaced by an
+/// *Import* whose *Destroy* did not get there: its identifier in both.
+fn replaced_and_not_destroyed(other: &Other, near: &Lab) -> String {
+    let there = other.lab.create().unwrap();
+    assert_eq!(adopted(near), (1, 0));
+    assert_eq!(near.stored(&there).label, None);
+    other.next(Operation::Destroy, Fault::RequestLost);
+    let new = makings::importing(&there, &makings::aes(1), key_attributes(), Some(true));
+    near.import(Version::V2_1, &new).unwrap();
+    let state = other.lab.state(&there);
+    assert_eq!(state, State::PreActive, "the fault was asked");
+    there
+}
+
+/// A key that the other server had with no name is adopted with no label. What an
+/// *Import* puts in its place destroys it. If that fails at first, nothing finds
+/// it by a label, and it is not said to be destroyed while it is there.
+#[test]
+fn a_key_with_no_label_that_is_replaced_is_destroyed_and_not_only_said() {
+    let other = Other::new();
+    let near = near(&other);
+    let there = replaced_and_not_destroyed(&other, &near);
+    // Until it is destroyed it is of the operation: nobody else takes it, and it
+    // is no difference.
+    assert_eq!(adopted(&near), (0, 1));
+    let compared = near.core.compare(&|| false, &mut |_| {}).unwrap();
+    assert_eq!(compared.unknown, 0);
+    near.pass();
+    assert_eq!(other.lab.state(&there), State::Destroyed);
+    // What the row had of the key is forgotten.
+    let kept = near.texts("SELECT object_id FROM journal WHERE key_ref IS NOT NULL");
+    assert!(kept.is_empty(), "{kept:?}");
+    near.settled();
+}
+
+/// The same, of a row that an earlier version of the server left open: it has no
+/// reference, so nobody knows whether the key is there, and nobody says that it
+/// was destroyed. The comparison shows it.
+#[test]
+fn a_row_of_before_does_not_say_that_the_key_was_destroyed() {
+    let other = Other::new();
+    let near = near(&other);
+    let there = replaced_and_not_destroyed(&other, &near);
+    let mut client = near.catalogue.client();
+    client
+        .batch_execute("UPDATE journal SET key_ref = NULL")
+        .unwrap();
+    near.pass();
+    assert_eq!(other.lab.state(&there), State::PreActive);
+    let lines = near.texts("SELECT outcome FROM audit WHERE outcome LIKE 'success: %'");
+    let last = lines.last().unwrap()[0].as_deref().unwrap();
+    assert!(last.contains("it may be left"), "{last}");
+    let compared = near.core.compare(&|| false, &mut |_| {}).unwrap();
+    assert_eq!(compared.unknown, 1);
+    other.lab.destroy(&there).unwrap();
+    near.settled();
+}

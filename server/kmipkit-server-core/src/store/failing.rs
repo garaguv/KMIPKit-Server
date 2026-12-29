@@ -270,6 +270,15 @@ impl Transaction for FailingTransaction<'_> {
         self.write()?.journal_close(tenant, entry, end, error)
     }
 
+    fn journal_key(
+        &mut self,
+        tenant: &str,
+        entry: JournalId,
+        key: &KeyRef,
+    ) -> Result<(), StoreError> {
+        self.write()?.journal_key(tenant, entry, key)
+    }
+
     fn journal_retry(
         &mut self,
         tenant: &str,
