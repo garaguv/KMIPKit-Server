@@ -69,6 +69,9 @@ pub struct SeenLink {
     pub exists: bool,
 }
 
+/// Objects, each with its place among those of the catalogue.
+type Places = Vec<(i64, ObjectId)>;
+
 /// The objects of every client that a search finds, with their places, and how
 /// many there are if they are to be counted. The wall is crossed here.
 fn of_every_client(
@@ -77,7 +80,7 @@ fn of_every_client(
     search: &Search,
     before: Option<i64>,
     count_up_to: Option<u32>,
-) -> Result<(Vec<(i64, ObjectId)>, Option<u32>), StoreError> {
+) -> Result<(Places, Option<u32>), StoreError> {
     let found = tx.find_of_every_client(TENANT, owner, search, before)?;
     let count = match count_up_to {
         // A first page that is not full has them all.
