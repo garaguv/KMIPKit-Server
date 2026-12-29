@@ -243,12 +243,13 @@ pub(super) fn asked(
                 None => possible = false,
                 Some(state) => {
                     let at = StateAt {
-                        state,
+                        states: vec![state],
                         now,
                         // The transition only KMIP 3.0 has (section 4.67).
                         protect_stop: version == Version::V3_0,
                     };
-                    possible &= search.state_at.replace(at).is_none_or(|other| other == at);
+                    let other = search.state_at.replace(at.clone());
+                    possible &= other.is_none_or(|other| other == at);
                 }
             },
             // "A matching candidate object has all of the bits set in its
@@ -354,8 +355,8 @@ mod tests {
         assert_eq!(search.object_type, Some(ObjectType::SymmetricKey.into()));
         let at = search.state_at.unwrap();
         assert_eq!(
-            (at.state, at.now, at.protect_stop),
-            (State::Active, 100, true)
+            (at.states, at.now, at.protect_stop),
+            (vec![State::Active], 100, true)
         );
         let (_, search) = read(&[Given::State(State::Active.into())], Version::V2_0).unwrap();
         assert!(!search.state_at.unwrap().protect_stop);

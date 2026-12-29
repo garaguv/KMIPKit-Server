@@ -205,7 +205,7 @@ fn the_lines_of_before_enter_the_chain() {
                       DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                       DROP COLUMN place, DROP COLUMN hash, DROP COLUMN door; \
                       DROP INDEX objects_by_reference; \
-                      ALTER TABLE objects DROP COLUMN key_label; \
+                      ALTER TABLE objects DROP COLUMN key_label, DROP COLUMN names_lower; \
                       ALTER TABLE journal DROP COLUMN key_label, DROP COLUMN key_ref; \
                       DELETE FROM schema_migrations WHERE version >= 5; \
                       INSERT INTO audit (tenant, request, operation) \
@@ -216,7 +216,7 @@ fn the_lines_of_before_enter_the_chain() {
         let Err(StoreError::Invalid(why)) = PgStore::look(&config) else {
             panic!("it is not this program's yet");
         };
-        assert!(why.contains("lacks 11 schema changes"), "{why}");
+        assert!(why.contains("lacks 12 schema changes"), "{why}");
 
         let store = PgStore::open(&config, "software").unwrap();
         assert_eq!(store.audit_head().unwrap().waiting, 2503);

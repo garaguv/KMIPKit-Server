@@ -83,3 +83,4 @@ record supersedes the old one and both stay.
 | [0103](0103-kmip-from-the-console.md) | KMIP from the console | Accepted; how an operation is asked for is in 0104 |
 | [0104](0104-an-address-for-each-operation-of-kmip.md) | An address for each operation of KMIP in the console | Accepted |
 | [0105](0105-the-overview-of-the-server.md) | The overview of the server | Accepted |
+| [0106](0106-a-list-that-is-filtered-and-looks-by-itself.md) | A list that is filtered, and that looks by itself | Accepted |

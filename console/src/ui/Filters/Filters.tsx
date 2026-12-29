@@ -15,8 +15,7 @@ export interface FiltersProps {
   /** Takes all of them away. */
   onClear: () => void;
   /**
-   * Asks the server with what is written, when the button or Enter are pressed: each time leaves a line in the
-   * audit trail. Without it each filter counts as it is changed, for a list that is here whole.
+   * Asks the server with what is written, when the button or Enter are pressed. Without it each filter counts as it is changed, for a list that is here whole.
    */
   onSubmit?: (() => void) | undefined;
   /** The controls that are seldom used, which open apart, and how many of them the list was filtered by. */

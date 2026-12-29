@@ -1,0 +1,35 @@
+.cell {
+  align-items: center;
+  display: inline-flex;
+  inline-size: fit-content;
+  position: relative;
+}
+
+/* They are over what is beside, for nothing to move when they are seen, and take no room from the cells when they are not. */
+.buttons {
+  background: var(--color-surface);
+  border-radius: var(--radius-small);
+  display: inline-flex;
+  inline-size: fit-content;
+  inset-block: 0;
+  inset-inline-start: 100%;
+  margin-block: auto;
+  block-size: fit-content;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity var(--time-fast) var(--ease);
+}
+
+.cell:hover > .buttons,
+.cell:focus-within > .buttons {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* A finger cannot be over it, and would press what it does not see. "Add filter" does the same. */
+@media (hover: none) {
+  .buttons {
+    display: none;
+  }
+}

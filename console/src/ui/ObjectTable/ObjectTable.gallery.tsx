@@ -8,6 +8,9 @@ const known = {
   object_type: "SymmetricKey",
   algorithm: "AES",
   length: 256,
+  curve: null,
+  certificate_type: null,
+  secret_data_type: null,
   owner: "app",
   initial_date: "2026-12-27T18:20:33Z",
 } as const;

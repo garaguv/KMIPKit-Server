@@ -12,7 +12,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { createContext, use, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 
 import { defaultTenant, tenantsIn } from "#lib/tenant";
 
@@ -23,10 +23,13 @@ import { calls } from "./schema";
 /*
  * Who asks the server, and when.
  *
- * Almost every call leaves a line in the audit trail and prolongs the session, so the page asks when the
+ * Almost every call prolongs the session, and those of one thing leave a line in the audit trail, so the page asks when the
  * user goes to a screen or presses "Refresh", and never by itself: nothing is tried again, nor asked again
  * because the window has the focus. A few calls say only how the server is, leave no line and prolong
  * nothing. They, and no other, are asked on a timer: `everySeconds` is the whole list.
+ *
+ * And a list may be brought up to date by itself while it is seen, if it is in `refreshedEvery`: it says so to the server
+ * (`refresh`), which does not take it for somebody (decision 0106).
  *
  * What the server said of a call is kept under its operationId and what it was given.
  */
@@ -39,6 +42,14 @@ const everySeconds = {
 } as const satisfies Partial<Record<Call, number>>;
 
 export type Watched = keyof typeof everySeconds;
+
+/** The lists that take `refresh`, and in how many seconds each is asked for again. */
+const refreshedEvery: Partial<Record<Call, number>> = { listObjects: 5 };
+/** While nobody answers, each time is twice as long, up to this. */
+const longestSeconds = 60;
+/** The items that a page has, and the most that it may have. */
+const inPage = 50;
+const mostInPage = 200;
 
 const tenantsKey = ["tenants"];
 const none: readonly string[] = [];
@@ -125,7 +136,7 @@ export type Paged = {
 }[Call];
 
 /** What a list may be asked for. Its pages are of `usePages`. */
-export type Filters<Id extends Paged> = Omit<Input<Id>, "cursor" | "limit">;
+export type Filters<Id extends Paged> = Omit<Input<Id>, "cursor" | "limit" | "refresh">;
 
 type ItemOf<Answer> = Answer extends { items: (infer Item)[] } ? Item : never;
 
@@ -161,6 +172,13 @@ export interface List<Id extends Paged> {
     /** Why the next page did not come. What was shown stays. */
     error: ApiError | null;
   };
+  /** How it is brought up to date by itself, for `Live`. */
+  live: {
+    at: number;
+    /** `long` is that more is shown than one question may bring, and `failing` that nobody answers. */
+    state: "on" | "paused" | "failing" | "long";
+    onPause: (paused: boolean) => void;
+  };
 }
 
 /** `undefined`, which changes nothing, unless there is more than one. */
@@ -171,7 +189,7 @@ const firstPage = (data: InfiniteData<unknown> | undefined) =>
 
 /**
  * Asks again for what some calls said, if it is on the screen. If it is not, it is asked for when somebody goes
- * there. A list begins again by its first page, because each one is a line of the audit trail.
+ * there. A list begins again by its first page, because what is after it may be another.
  */
 export function askAgain(client: QueryClient, calls: readonly Call[]) {
   for (const id of calls) {
@@ -198,7 +216,12 @@ const keptMs = 30 * 60_000;
  * Asks for the first page of a list, and for each of the others when somebody wants more. `undefined` waits.
  * Who goes back to the list finds the pages that there were, with nothing asked again. Any other visit begins by the first.
  */
-export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefined): List<Id> {
+export function usePages<Id extends Paged>(
+  id: Id,
+  filters: Filters<Id> | undefined,
+  /** It is brought up to date by itself while it is seen, if its call is one of `refreshedEvery`. */
+  isLive = false,
+): List<Id> {
   const client = useQueryClient();
   // The visit in which this was asked for first: what changes in the address besides asks for nothing.
   const visit = use(VisitContext);
@@ -207,18 +230,81 @@ export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefi
   const mine = first.asked === asked ? first : { asked, visit };
   if (mine !== first) setFirst(mine);
   const queryKey = [id, filters, mine.visit];
-  const { data, error, isFetching, isFetchingNextPage, isFetchNextPageError, ...list } =
-    useInfiniteQuery<Page, ApiError, InfiniteData<Page>, unknown[], string | undefined>({
-      queryKey,
-      queryFn: ({ pageParam: cursor, signal }) =>
-        api[id]({ ...filters, cursor } as Input<Id>, signal) as Promise<Page>,
-      initialPageParam: undefined,
-      getNextPageParam: ({ next }) => next,
-      enabled: filters !== undefined,
-      gcTime: keptMs,
-      staleTime: Infinity,
-    });
+  const {
+    data,
+    dataUpdatedAt,
+    error,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    ...list
+  } = useInfiniteQuery<Page, ApiError, InfiniteData<Page>, unknown[], string | undefined>({
+    queryKey,
+    queryFn: ({ pageParam: cursor, signal }) =>
+      api[id]({ ...filters, cursor } as Input<Id>, signal) as Promise<Page>,
+    initialPageParam: undefined,
+    getNextPageParam: ({ next }) => next,
+    enabled: filters !== undefined,
+    gcTime: keptMs,
+    staleTime: Infinity,
+  });
   const items = data?.pages.flatMap((page) => page.items) ?? [];
+  const shown = items.length;
+  const [paused, onPause] = useState(false);
+  const [failing, setFailing] = useState(false);
+  const every = isLive ? refreshedEvery[id] : undefined;
+  const isLong = shown > mostInPage;
+  const hash = JSON.stringify(queryKey);
+  // Not while something else is being asked for, whose answer this one would take away.
+  const goesOn = every !== undefined && data !== undefined && !paused && !isLong && !isFetching;
+  useEffect(() => {
+    if (!goesOn) return undefined;
+    const stop = new AbortController();
+    const [, given, atVisit] = JSON.parse(hash) as [Id, Filters<Id> | undefined, string];
+    const key = [id, given, atVisit];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    let isAsking = false;
+    const later = () => {
+      clearTimeout(timer);
+      const seconds = Math.min(longestSeconds, every * 2 ** failures);
+      timer = setTimeout(() => void bring(), seconds * 1000);
+    };
+    // All that is seen, in one question: page after page it would not be a list of one moment.
+    async function bring() {
+      // Nobody looks. It goes on when somebody does.
+      if (document.hidden || isAsking) return;
+      isAsking = true;
+      const limit = Math.max(inPage, Math.ceil(shown / inPage) * inPage);
+      const input = { ...given, limit, refresh: true } as unknown as Input<Id>;
+      try {
+        const page = (await api[id](input, stop.signal)) as Page;
+        if (stop.signal.aborted) return;
+        failures = 0;
+        setFailing(false);
+        rememberTenants(client, page);
+        client.setQueryData<InfiniteData<Page>>(key, { pages: [page], pageParams: [undefined] });
+      } catch {
+        if (stop.signal.aborted) return;
+        failures += 1;
+        setFailing(true);
+      } finally {
+        isAsking = false;
+      }
+      later();
+    }
+    const onSeen = () => {
+      if (document.hidden) clearTimeout(timer);
+      else void bring();
+    };
+    document.addEventListener("visibilitychange", onSeen);
+    later();
+    return () => {
+      stop.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onSeen);
+    };
+  }, [client, every, goesOn, hash, id, shown]);
   return {
     data: data && ({ items, pages: data.pages, whole: !list.hasNextPage } as Pages<Id>),
     error: isFetchNextPageError ? null : error,
@@ -228,13 +314,18 @@ export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefi
       void list.refetch();
     },
     foot: {
-      shown: items.length,
+      shown,
       more: list.hasNextPage,
       onMore: () => {
         void list.fetchNextPage();
       },
       busy: isFetching,
       error: isFetchNextPageError ? error : null,
+    },
+    live: {
+      at: dataUpdatedAt,
+      state: isLong ? "long" : paused ? "paused" : failing ? "failing" : "on",
+      onPause,
     },
   };
 }

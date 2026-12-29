@@ -176,7 +176,7 @@ describe("a symmetric key", () => {
     );
     // It is Pre-Active, as KMIP makes it, and what comes next is there.
     expect(screen.getByRole("heading", { name: "payroll" })).toBeInTheDocument();
-    expect(screen.getByText("Not active yet")).toBeInTheDocument();
+    expect(screen.getByText("Pre-Active")).toBeInTheDocument();
     expect(link("Open it")).toHaveAttribute(
       "href",
       "/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
@@ -200,7 +200,7 @@ describe("a symmetric key", () => {
     said = refusedKmip("kmip/refused_not_allowed");
     await userEvent.click(await screen.findByRole("button", { name: "Activate it" }));
     expect(await screen.findByText("KMIP refused it: Activate was not done")).toBeInTheDocument();
-    expect(screen.getByText("Not active yet")).toBeInTheDocument();
+    expect(screen.getByText("Pre-Active")).toBeInTheDocument();
     said = { json: exampleKmip("Activate") };
     await press("Activate it");
     expect(await screen.findByText("It was activated")).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe("a symmetric key", () => {
     await screen.findByRole("alert");
     // The clock of the server says whether it is active already, and nobody asked it.
     expect(screen.getByText("It begins to be used:")).toBeInTheDocument();
-    expect(screen.queryByText("Not active yet")).toBeNull();
+    expect(screen.queryByText("Pre-Active")).toBeNull();
     expect(screen.queryByRole("button", { name: "Activate it" })).toBeNull();
     expect(sent().payload.Attributes).toEqual({
       ActivationDate: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) as string,
@@ -476,7 +476,7 @@ test("a pair is made for what it is for, with how it is used written on both key
   expect(screen.getAllByRole("button", { name: "Activate it" })).toHaveLength(2);
   expect(screen.getByRole("heading", { name: "invoices" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "The public key" })).toBeInTheDocument();
-  expect(screen.getAllByText("Not active yet")).toHaveLength(2);
+  expect(screen.getAllByText("Pre-Active")).toHaveLength(2);
   await expectAccessible(container);
 
   await press("Make another pair");
@@ -620,7 +620,7 @@ describe("a search", () => {
     const table = await screen.findByRole("table", { name: /^Objects of the client operators/ });
     const row = within(table).getByRole("row", { name: /^payroll 2026/ });
     expect(row).toHaveTextContent("Active");
-    expect(row).toHaveTextContent("AES 256");
+    expect(row).toHaveTextContent("AES-256");
     expect(row).toHaveTextContent("6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960");
     expect(screen.getByText("1 of 6 said")).toBeInTheDocument();
     expect(within(table).getAllByRole("link")[0]).toHaveAttribute(

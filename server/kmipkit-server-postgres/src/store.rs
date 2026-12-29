@@ -7,13 +7,13 @@ use std::time::{Duration, Instant, SystemTime};
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{Enumeration, ObjectType, State, Tag};
 use kmipkit_server_core::door::users::USERS_OWNER;
-use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, AuditSearch, Audited, Counted, Database, GoodTicket, InTenant,
-    JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood, KeptTicket, KeyClass, KeyRef,
-    LookedBack, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store, StoreError,
-    Stored, Tenant, TicketPlace, Told, Transaction, Waiting, tenant_name,
+    Attribute, AuditLine, AuditSearch, Audited, By, Counted, Database, Filter, GoodTicket,
+    InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood, KeptTicket, KeyClass,
+    KeyRef, LookedBack, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store,
+    StoreError, Stored, Tenant, Texts, TicketPlace, Told, Transaction, UNIQUE_NAME, Waiting,
+    tenant_name,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -587,6 +587,7 @@ impl Transaction for PgTransaction<'_> {
                     &fields.beside[2],
                     &fields.beside[3],
                     &fields.label,
+                    &fields.names,
                 ],
             );
             if done.map_err(error)? == 0 {
@@ -654,6 +655,7 @@ impl Transaction for PgTransaction<'_> {
                     &fields.beside[2],
                     &fields.beside[3],
                     &fields.label,
+                    &fields.names,
                 ],
             );
             if changed.map_err(error)? == 0 {
@@ -1269,7 +1271,12 @@ struct Fields<'a> {
     /// What a search asks of the object itself, in the order of
     /// [`BESIDE`]: the least number of each, if it has any.
     beside: [Option<i64>; 4],
+    /// Its names, one after another, for who looks for a part of one.
+    names: Option<String>,
 }
+
+/// How many characters of the names of an object are kept to look for a part of them.
+const NAMES_LOOKED_IN: usize = 65_536;
 
 /// The attributes the catalogue keeps beside the state of an object too,
 /// in the columns of its second schema change, by the names the core
@@ -1337,8 +1344,23 @@ impl<'a> Fields<'a> {
                 });
                 of_it.min()
             }),
+            names: names_of(object),
         })
     }
+}
+
+/// The names of an object with U+001F between them, as the schema change 16 puts them.
+fn names_of(object: &Object) -> Option<String> {
+    let names = object.attributes.iter().filter_map(|attribute| {
+        let is_name = attribute.name == UNIQUE_NAME;
+        match &attribute.key {
+            SearchKey::Text(name) if is_name => Some(name.as_str()),
+            _ => None,
+        }
+    });
+    let names: Vec<_> = names.collect();
+    let all = || names.join("\u{1f}").chars().take(NAMES_LOOKED_IN).collect();
+    (!names.is_empty()).then(all)
 }
 
 /// The attributes of an object that was checked by [`Fields::of`].
@@ -1415,7 +1437,7 @@ struct Sought {
 /// The parameters of `sql::FIND_STATE_AT`, in its order.
 struct StateSought {
     now: i64,
-    asked: i64,
+    asked: Vec<i64>,
     before: i64,
     during: i64,
     after: i64,
@@ -1425,9 +1447,9 @@ struct StateSought {
 impl Sought {
     fn of(search: &Search) -> Result<Sought, StoreError> {
         let number = |state: State| i64::from(state.value());
-        let state_at = search.state_at.map(|at| StateSought {
+        let state_at = search.state_at.as_ref().map(|at| StateSought {
             now: at.now,
-            asked: number(at.state),
+            asked: at.states.iter().copied().map(number).collect(),
             before: number(State::PreActive),
             during: number(State::Active),
             after: number(State::Deactivated),
@@ -1437,10 +1459,15 @@ impl Sought {
         // state asked for now: itself, and those a date moves to it. The
         // search says them too, which is no more than `FIND_STATE_AT`
         // says and is what PostgreSQL can count on.
-        let left_for = search.state_at.map(|at| match at.state {
-            State::Active => vec![State::PreActive, State::Active],
-            State::Deactivated => vec![State::PreActive, State::Active, State::Deactivated],
-            state => vec![state],
+        let left_for = search.state_at.as_ref().map(|at| {
+            let each = at.states.iter().flat_map(|state| match state {
+                State::Active => vec![State::PreActive, State::Active],
+                State::Deactivated => {
+                    vec![State::PreActive, State::Active, State::Deactivated]
+                }
+                state => vec![*state],
+            });
+            each.collect::<Vec<_>>()
         });
         let left_in = match (&search.left_in, left_for) {
             (Some(left_in), Some(left_for)) => {
@@ -1525,6 +1552,7 @@ impl Sought {
             s.push(')');
         }
         for condition in &search.conditions {
+            s.push_str(sql::FIND_AND);
             find_part(s, v, sql::FIND_ATTRIBUTE, &condition.name);
             match &condition.matches {
                 Match::Text(text) => find_part(s, v, sql::FIND_TEXT, text),
@@ -1538,12 +1566,99 @@ impl Sought {
             }
             s.push(')');
         }
+        for Filter { denies, by } in &search.filters {
+            s.push_str(match denies {
+                true => sql::FIND_NOT_THAT,
+                false => sql::FIND_THAT,
+            });
+            filtered(by, s, v)?;
+            s.push(')');
+        }
         if let Some(after) = &search.after {
             find_part(s, v, sql::FIND_AFTER, &after.0);
             s.push(')');
         }
         Ok(())
     }
+}
+
+/// Adds to a search what a filter looks at, which is always true or false and never
+/// unknown: it may be denied.
+fn filtered<'a>(
+    by: &'a By,
+    s: &mut String,
+    v: &mut Vec<&'a (dyn ToSql + Sync)>,
+) -> Result<(), StoreError> {
+    let any = |s: &mut String, v: &mut Vec<&'a (dyn ToSql + Sync)>, is, value| {
+        find_part(s, v, is, value);
+        s.push(')');
+    };
+    let parts = |s: &mut String, v: &mut Vec<&'a (dyn ToSql + Sync)>, has, all: &'a [String]| {
+        s.push_str(sql::FIND_NONE);
+        for part in all {
+            find_part(s, v, has, part);
+            s.push_str(sql::FIND_PART_END);
+        }
+    };
+    match by {
+        By::Text(texts) => {
+            parts(s, v, sql::FIND_ID_HAS, texts);
+            s.push_str(sql::FIND_OR);
+            s.push_str(sql::FIND_IF_NAMED);
+            parts(s, v, sql::FIND_NAMES_HAVE, texts);
+            s.push(')');
+        }
+        By::Id(Texts::Are(texts)) => any(s, v, sql::FIND_ID_IS, texts),
+        By::Id(Texts::Have(texts)) => parts(s, v, sql::FIND_ID_HAS, texts),
+        By::Owner(Texts::Are(texts)) => any(s, v, sql::FIND_OWNER_IS, texts),
+        By::Owner(Texts::Have(texts)) => parts(s, v, sql::FIND_OWNER_HAS, texts),
+        By::ObjectType(types) => any(s, v, sql::FIND_TYPE_IS, types),
+        By::Usage(masks) => {
+            find_part(s, v, sql::FIND_BITS, masks);
+            s.push_str(sql::FIND_BITS_ARE);
+        }
+        By::Has(name) => {
+            s.push_str(sql::FIND_NEVER_OR);
+            any(s, v, sql::FIND_ATTRIBUTE, name);
+        }
+        // The names are in the row of the object too.
+        By::AttributeText(name, Texts::Have(texts)) if name == UNIQUE_NAME => {
+            s.push_str(sql::FIND_IF_NAMED);
+            parts(s, v, sql::FIND_NAMES_HAVE, texts);
+            s.push(')');
+        }
+        By::AttributeText(name, texts) => {
+            s.push_str(sql::FIND_NEVER_OR);
+            find_part(s, v, sql::FIND_ATTRIBUTE, name);
+            match texts {
+                Texts::Are(texts) => {
+                    find_part(s, v, sql::FIND_TEXTS, texts);
+                    s.push_str(sql::FIND_TEXTS_END);
+                }
+                Texts::Have(texts) => {
+                    s.push_str(sql::FIND_THAT);
+                    parts(s, v, sql::FIND_TEXT_HAS, texts);
+                    s.push(')');
+                }
+            }
+            s.push(')');
+        }
+        By::AttributeNumber(name, numbers) => {
+            s.push_str(sql::FIND_NEVER_OR);
+            find_part(s, v, sql::FIND_ATTRIBUTE, name);
+            any(s, v, sql::FIND_NUMBERS, numbers);
+            s.push(')');
+        }
+        By::AttributeBetween(name, from, to) => {
+            s.push_str(sql::FIND_NEVER_OR);
+            find_part(s, v, sql::FIND_ATTRIBUTE, name);
+            find_part(s, v, sql::FIND_FROM, from);
+            find_part(s, v, sql::FIND_TO, to);
+            s.push(')');
+        }
+        _ => return Err(unknown("kind of filter")),
+    }
+    Ok(())
 }
 
 /// Adds to a search a constant of sql.rs, the value it compares with, and

@@ -11,14 +11,14 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
-use kmipkit::spec::{KeyFormatType, ObjectType, State};
+use kmipkit::spec::{Enumeration as _, KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, AuditSearch, Change, Condition, Counted, FailingStore, JournalEnd,
-    JournalKind, KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId, RequestId,
-    Search, SearchKey, StateAt, Store, StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting,
-    WatchedStore, watched::Changes,
+    Attribute, AuditLine, AuditSearch, By, Change, Condition, Counted, FailingStore, Filter,
+    JournalEnd, JournalKind, KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId,
+    RequestId, Search, SearchKey, StateAt, Store, StoreError, Stored, Texts, Told, Transaction,
+    UNIQUE_NAME, Waiting, WatchedStore, watched::Changes,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -49,6 +49,7 @@ macro_rules! store_battery {
             a_search_is_of_its_owners_and_in_pages,
             a_search_counts_the_state_as_the_dates_say,
             whoever_operates_the_server_finds_the_objects_of_every_client,
+            whoever_operates_the_server_filters_the_objects,
             text_from_outside_is_never_a_statement,
             a_value_is_stored_whole_or_refused,
             object_audit_and_journal_are_saved_together_or_not_at_all,
@@ -1136,7 +1137,7 @@ pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Op
     add("elsewhere", "alice", OTHER_TENANT);
     let shared = || condition("Label", Match::Text("shared".to_owned()));
     let deactivated = StateAt {
-        state: State::Deactivated,
+        states: vec![State::Deactivated],
         now: 10,
         protect_stop: true,
     };
@@ -1271,6 +1272,115 @@ pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Op
     assert_eq!(page(None, &three, Some(all[7].0)), []);
 }
 
+/// Each filter finds what it says and, denied, all the rest; and no letter of a part of a
+/// text stands for others.
+pub fn whoever_operates_the_server_filters_the_objects(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let mut a = key("Key-A");
+    a.attributes = vec![
+        text(UNIQUE_NAME, "one"),
+        text(UNIQUE_NAME, "\u{d1}and\u{fa} 100%_\\"),
+        number("Length", 256),
+        number("Cryptographic Usage Mask", 0b0011),
+    ];
+    let mut b = key("b");
+    b.owner = "Bob".to_owned();
+    b.object_type = Enumerated::Known(ObjectType::SecretData);
+    // Its search key is a number: it has no text.
+    b.attributes = vec![number(UNIQUE_NAME, 1), number("Length", 128)];
+    let c = key("c");
+    // Of nobody who is shown, and of another tenant.
+    let mut hidden = key("key-hidden");
+    hidden.owner = "(users) alice".to_owned();
+    for object in [&a, &b, &c, &hidden] {
+        insert(store, TENANT, object);
+    }
+    let mut same = key("Key-A");
+    same.attributes = vec![text(UNIQUE_NAME, "one")];
+    insert(store, OTHER_TENANT, &same);
+
+    let texts = |all: &[&str]| all.iter().map(|&one| one.to_owned()).collect::<Vec<_>>();
+    let are = |all: &[&str]| Texts::Are(texts(all));
+    let have = |all: &[&str]| Texts::Have(texts(all));
+    let name = |texts| By::AttributeText(UNIQUE_NAME.to_owned(), texts);
+    let length = || "Length".to_owned();
+    let symmetric = i64::from(ObjectType::SymmetricKey.value());
+    for (by, found) in [
+        (By::Text(texts(&["KEY"])), "a"),
+        (By::Text(texts(&["ON"])), "a"),
+        (By::Text(texts(&["b", "ONE"])), "ba"),
+        (By::Text(texts(&["\u{f1}AND\u{da}"])), "a"),
+        (By::Text(texts(&["100%_\\"])), "a"),
+        (By::Text(texts(&["%"])), "a"),
+        (By::Text(texts(&["o%e"])), ""),
+        (By::Text(texts(&["o_e"])), ""),
+        (By::Text(texts(&["') OR true --"])), ""),
+        (By::Text(Vec::new()), ""),
+        (By::Id(are(&["b", "c", "key-a"])), "cb"),
+        (By::Id(have(&["Y-"])), "a"),
+        (By::Id(are(&[])), ""),
+        (By::Id(have(&[])), ""),
+        (By::Owner(are(&["Bob", "(users) alice"])), "b"),
+        (By::Owner(have(&["LIC"])), "ca"),
+        (By::ObjectType(vec![symmetric, 99]), "ca"),
+        (By::ObjectType(Vec::new()), ""),
+        (By::Usage(vec![0b0001]), "a"),
+        (By::Usage(vec![0b0101, 0b1000]), ""),
+        (By::Usage(vec![0b0100, 0b0011]), "a"),
+        (By::Has(UNIQUE_NAME.to_owned()), "ba"),
+        (By::Has("Nothing".to_owned()), ""),
+        (name(are(&["one", "two"])), "a"),
+        (name(are(&["On"])), ""),
+        (name(are(&[])), ""),
+        (name(have(&["NE"])), "a"),
+        (name(have(&["key"])), ""),
+        (By::AttributeNumber(length(), vec![128, 1]), "b"),
+        (By::AttributeNumber(length(), Vec::new()), ""),
+        (By::AttributeBetween(length(), 128, i64::MAX), "ba"),
+        (By::AttributeBetween(length(), i64::MIN, 255), "b"),
+        (By::AttributeBetween(length(), 2, 1), ""),
+    ] {
+        let page = |denies| {
+            let by = by.clone();
+            let search = Search {
+                filters: vec![Filter { denies, by }],
+                ..search(&[])
+            };
+            let page = change(store, |t| {
+                t.find_of_every_client(TENANT, None, &search, None)
+            });
+            let count = change(store, |t| t.count_of_every_client(TENANT, None, &search, 9));
+            let page = page.expect("searching");
+            assert_eq!(count, Ok(page.len() as u32), "{by:?}", by = search.filters);
+            let ids = page.into_iter().map(|(_, id)| id.0.to_lowercase());
+            ids.map(|id| id.chars().last().unwrap()).collect::<String>()
+        };
+        let rest: String = "cba".chars().filter(|one| !found.contains(*one)).collect();
+        assert_eq!(
+            (page(false), page(true)),
+            (found.to_owned(), rest),
+            "{by:?}"
+        );
+    }
+    // Every one of them.
+    let both = Search {
+        filters: vec![
+            Filter {
+                denies: false,
+                by: By::Text(texts(&["e"])),
+            },
+            Filter {
+                denies: true,
+                by: By::Owner(are(&["Bob"])),
+            },
+        ],
+        ..search(&[])
+    };
+    let found = change(store, |t| t.find_of_every_client(TENANT, None, &both, None));
+    assert_eq!(found.expect("searching").len(), 1);
+}
+
 /// A search by the state of an object at a time counts it as the server
 /// does when it reads the object: every stored state, with every date
 /// before and after that time, in KMIP 2.x and in KMIP 3.0.
@@ -1329,7 +1439,7 @@ pub fn a_search_counts_the_state_as_the_dates_say(opener: &Opener<'_>) {
         for state in STATES {
             let search = Search {
                 state_at: Some(StateAt {
-                    state,
+                    states: vec![state],
                     now: NOW,
                     protect_stop,
                 }),
@@ -1365,7 +1475,7 @@ pub fn a_search_counts_the_state_as_the_dates_say(opener: &Opener<'_>) {
         let search = Search {
             id: Some(first.clone()),
             state_at: Some(StateAt {
-                state,
+                states: vec![state],
                 now: NOW,
                 protect_stop: false,
             }),

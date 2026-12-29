@@ -62,7 +62,8 @@ fn the_table_is_what_the_contract_says() {
             May::Kmip => "kmip",
         };
         assert_eq!(says["x-permission"], may, "{id}");
-        assert_eq!(says["x-audit"], call.line != Line::None, "{id}");
+        let leaves_one = !matches!(call.line, Line::None | Line::IfRefused);
+        assert_eq!(says["x-audit"], leaves_one, "{id}");
         assert_eq!(says["x-prolongs-the-session"], call.prolongs, "{id}");
         assert!(
             says["responses"].get(call.status.to_string()).is_some(),
@@ -79,6 +80,43 @@ fn the_table_is_what_the_contract_says() {
             "{id}"
         );
     }
+}
+
+/// Which calls leave no line, by their names: to take one out of the audit trail is a
+/// decision (0101, points 6 and 7; 0106, point 8).
+#[test]
+fn what_leaves_no_line_is_how_the_server_is_and_the_lists_of_the_tables() {
+    let quiet = |line: Line| {
+        let these = TABLE.iter().filter(move |call| call.line == line);
+        these.map(|call| call.id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        quiet(Line::IfRefused),
+        [
+            "listNodes",
+            "listClients",
+            "listKmipUsers",
+            "listTickets",
+            "listDeniedCertificates",
+            "listObjects",
+            "listJournal",
+            "listAuditLines",
+        ]
+    );
+    assert_eq!(
+        quiet(Line::None),
+        [
+            "getStatus",
+            "getServer",
+            "getPlugin",
+            "getMetrics",
+            "getSummary",
+            "getInfrastructure",
+            "describeConfiguration",
+            "getKmip",
+            "describeKmip",
+        ]
+    );
 }
 
 /// Each call of the table once, with what it needs to be asked: the lab compares the
@@ -195,6 +233,7 @@ fn every_call_answers_as_the_contract_says() {
     for away in [false, true] {
         lab.store.away(away);
         for &(id, method, path, ref body) in asked {
+            let before = lines();
             let (headers, body) = match body {
                 Value::Null => (&LOOKS[..], String::new()),
                 body => (&CHANGES[..], body.to_string()),
@@ -203,12 +242,23 @@ fn every_call_answers_as_the_contract_says() {
             let said = said.expect("an answer");
             testing::fits(method, path, said.status, &said.json());
             let call = TABLE.iter().find(|call| call.id == id).expect(id);
-            if away && matches!(call.line, Line::First | Line::WhenFound) {
+            // A list is read from there, but for those of the file.
+            let of_the_file = ["listClients", "listDeniedCertificates"].contains(&id);
+            let needs_it = match call.line {
+                Line::First | Line::WhenFound => true,
+                Line::IfRefused => !of_the_file,
+                Line::None | Line::OfKmip => false,
+            };
+            if away && needs_it {
                 assert_eq!(said.code(), "catalogue_unavailable", "{id}");
             } else if away && call.line == Line::OfKmip {
                 assert_eq!(said.json()["reason"], "GeneralFailure", "{id}");
             } else {
                 assert_eq!(said.status, call.status, "{id}: {}", said.json());
+            }
+            if !away {
+                let left = i64::from(!matches!(call.line, Line::None | Line::IfRefused));
+                assert_eq!(lines() - before, left, "{id}");
             }
         }
     }

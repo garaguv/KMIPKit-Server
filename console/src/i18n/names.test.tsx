@@ -12,7 +12,7 @@ import { es } from "./names.es";
 const id = "clients[](certificate)";
 const names = {
   ...{ backend: {}, capability: {}, error: {}, node: {}, outcome: {}, reason: {}, run: {} },
-  ...{ task: {}, verification: {} },
+  ...{ secret_data: {}, state_means: {}, task: {}, type: {}, verification: {} },
   journal: { Replace: "Destrucción de una clave que otra ha sustituido" },
   metric: { kmip_requests: "Peticiones atendidas" },
   state: { Destroyed: "Destruido" },
@@ -85,15 +85,27 @@ test("a help that has more than the name is shown", () => {
 });
 
 test("a component says it in the language of the page", () => {
-  function State() {
-    return useNamed()("state", "PreActive", "PreActive");
+  function Type() {
+    return useNamed()("type", "SymmetricKey", "SymmetricKey");
   }
-  renderAlone(<State />);
-  expect(screen.getByText("Not active yet")).toBeInTheDocument();
+  renderAlone(<Type />);
+  expect(screen.getByText("Symmetric key")).toBeInTheDocument();
   act(() => {
     language.choose("es");
   });
-  expect(screen.getByText("Todavía no activo")).toBeInTheDocument();
+  expect(screen.getByText("Clave simétrica")).toBeInTheDocument();
+});
+
+test("a state of an object is said as the standard writes it, the same in every language", () => {
+  expect(en.state).toEqual(es.state);
+  expect(Object.values(en.state).sort()).toEqual([
+    "Active",
+    "Compromised",
+    "Deactivated",
+    "Destroyed",
+    "Destroyed Compromised",
+    "Pre-Active",
+  ]);
 });
 
 test("a sentence of the server is what is said, and never the name: the types refuse it", () => {

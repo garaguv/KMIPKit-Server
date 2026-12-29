@@ -289,7 +289,10 @@ pub fn plant_in(lab: &Lab, tenant: &str, id: &str, owner: &str, attributes: &[At
     let row = |given: &Attribute| store::Attribute {
         name: given.tag().known().unwrap().name().to_owned(),
         value: ttlv::encode(&kept(given).unwrap()).unwrap(),
-        key: store::SearchKey::None,
+        key: match given {
+            Attribute::InitialDate(date) => store::SearchKey::Number(*date),
+            _ => store::SearchKey::None,
+        },
     };
     let object = Object {
         id: ObjectId(id.to_owned()),
@@ -1156,4 +1159,399 @@ fn a_link_to_a_group_says_whether_the_group_is_there() {
             "{object}"
         );
     }
+}
+
+/// The path of a list with these filters, each a field, an op and its values.
+fn by(filters: &[(&str, &str, &[&str])]) -> String {
+    let all = filters
+        .iter()
+        .map(|(field, op, values)| json!({ "field": field, "op": op, "values": values }));
+    raw(&Value::Array(all.collect()).to_string())
+}
+
+/// The same, with any text as the filters.
+fn raw(filter: &str) -> String {
+    let encoded: String = filter.bytes().map(|byte| format!("%{byte:02X}")).collect();
+    format!("/objects?limit=200&filter={encoded}")
+}
+
+/// Whoever wrote a part of a name was told that there was nothing: the parameter `name`
+/// is of the whole of it, as in KMIP.
+#[test]
+fn an_object_is_found_by_a_part_of_its_name() {
+    let lab = lab();
+    let link = &Kmip::of(&lab).create("app", named("repaso enlace"));
+    assert!(ids(&lab.looks("/objects?name=repaso")).is_empty());
+    for part in ["repaso", "REPASO", "so en", "enlace", &link[4..20]] {
+        let found = lab.looks(&by(&[("text", "contains", &[part])]));
+        assert_eq!(ids(&found), std::slice::from_ref(link), "{part}");
+    }
+}
+
+#[test]
+fn a_list_is_filtered_by_what_an_object_is_and_by_what_it_is_not() {
+    let lab = lab();
+    add_tenant(&*lab.store, "acme").unwrap();
+    let kmip = Kmip::of(&lab);
+    let odd = &kmip.create("app", named("100%_a\\b ' OR 1=1 --"));
+    let accents = &kmip.create("app", named("\u{d1}and\u{fa} Pay"));
+    let active = &kmip.create("reports", vec![Attribute::ActivationDate(1_000)]);
+    let [private, public] = &kmip.pair("reports");
+    let secret = &kmip.register("app", password(), named("payroll"));
+    let blob = &kmip.register("app", opaque(), vec![]);
+    let lost = &kmip.create("app", vec![]);
+    kmip.lose(lost);
+    let destroyed = &kmip.create("app", vec![]);
+    assert!(kmip.destroy("app", destroyed));
+    let theirs = &"theirs".to_owned();
+    plant_in(
+        &lab,
+        "acme",
+        theirs,
+        "acme-app",
+        &[Attribute::InitialDate(1_000)],
+    );
+    let every = [
+        theirs, destroyed, lost, blob, secret, public, private, active, accents, odd,
+    ];
+    let but = |these: &[&String]| {
+        let left = every.iter().filter(|one| !these.contains(one));
+        left.copied().collect::<Vec<_>>()
+    };
+    let of = |filters: &[(&str, &str, &[&str])], found: Vec<&String>| {
+        let page = lab.looks(&by(filters));
+        assert_eq!(ids(&page).iter().collect::<Vec<_>>(), found, "{filters:?}");
+        let count = json!({ "count": found.len(), "or_more": false });
+        assert_eq!(page["found"], count, "{filters:?}");
+    };
+    of(&[], every.to_vec());
+    // Each field by what it is, and the rest by what it is not: the two are all of them.
+    for (field, op, denied, values, found) in [
+        (
+            "text",
+            "contains",
+            "does_not_contain",
+            &["pay"][..],
+            vec![secret, accents],
+        ),
+        (
+            "text",
+            "contains",
+            "does_not_contain",
+            &["\u{f1}AND\u{da}"],
+            vec![accents],
+        ),
+        // Each is that letter, and stands for no other.
+        ("text", "contains", "does_not_contain", &["%"], vec![odd]),
+        ("text", "contains", "does_not_contain", &["_"], vec![odd]),
+        ("text", "contains", "does_not_contain", &["\\"], vec![odd]),
+        (
+            "text",
+            "contains",
+            "does_not_contain",
+            &["' OR 1=1 --"],
+            vec![odd],
+        ),
+        ("text", "contains", "does_not_contain", &["p%l"], vec![]),
+        (
+            "text",
+            "contains",
+            "does_not_contain",
+            &[theirs, "0%_A"],
+            vec![theirs, odd],
+        ),
+        ("name", "is", "is_not", &["payroll", "nobody"], vec![secret]),
+        ("name", "is", "is_not", &["Payroll", "pay"], vec![]),
+        (
+            "name",
+            "contains",
+            "does_not_contain",
+            &["PAY"],
+            vec![secret, accents],
+        ),
+        ("name", "contains", "does_not_contain", &[&lost[..]], vec![]),
+        (
+            "name",
+            "exists",
+            "does_not_exist",
+            &[],
+            vec![secret, accents, odd],
+        ),
+        ("id", "is", "is_not", &[&lost[..], "none"], vec![lost]),
+        (
+            "id",
+            "contains",
+            "does_not_contain",
+            &["HEIR"],
+            vec![theirs],
+        ),
+        (
+            "owner",
+            "is",
+            "is_not",
+            &["reports"],
+            vec![public, private, active],
+        ),
+        (
+            "owner",
+            "contains",
+            "does_not_contain",
+            &["ACME"],
+            vec![theirs],
+        ),
+        ("tenant", "is", "is_not", &["acme"], vec![theirs]),
+        (
+            "tenant",
+            "contains",
+            "does_not_contain",
+            &["CM"],
+            vec![theirs],
+        ),
+        ("tenant", "contains", "does_not_contain", &["%"], vec![]),
+        (
+            "object_type",
+            "is",
+            "is_not",
+            &["SecretData", "PublicKey"],
+            vec![secret, public],
+        ),
+        (
+            "state",
+            "is",
+            "is_not",
+            &["Active", "Destroyed"],
+            vec![destroyed, active],
+        ),
+        ("algorithm", "is", "is_not", &["RSA"], vec![public, private]),
+        (
+            "algorithm",
+            "exists",
+            "does_not_exist",
+            &[],
+            but(&[theirs, blob, secret]),
+        ),
+        (
+            "length",
+            "is",
+            "is_not",
+            &["2048", "1"],
+            vec![public, private],
+        ),
+        (
+            "length",
+            "exists",
+            "does_not_exist",
+            &[],
+            but(&[theirs, blob, secret]),
+        ),
+        (
+            "usage",
+            "is",
+            "is_not",
+            &["Sign", "Verify"],
+            vec![public, private],
+        ),
+        ("usage", "is", "is_not", &["Encrypt|Sign"], vec![]),
+        (
+            "usage",
+            "exists",
+            "does_not_exist",
+            &[],
+            but(&[theirs, blob, secret]),
+        ),
+        ("key_gone", "is", "is_not", &["true"], vec![lost]),
+        (
+            "key_gone",
+            "is",
+            "is_not",
+            &["true", "false"],
+            every.to_vec(),
+        ),
+    ] {
+        let rest = but(&found);
+        of(&[(field, op, values)], found);
+        of(&[(field, denied, values)], rest);
+    }
+    of(&[("key_gone", "is", &["false"])], but(&[lost]));
+    of(
+        &[("length", "less", &["2048"])],
+        vec![destroyed, lost, active, accents, odd],
+    );
+    of(&[("length", "at_least", &["2048"])], vec![public, private]);
+    of(&[("length", "at_least", &["2049"])], vec![]);
+    of(&[("length", "less", &["0"])], vec![]);
+    let moment = "1970-01-01T00:16:40Z";
+    of(&[("initial_date", "before", &[moment])], vec![]);
+    of(&[("initial_date", "after", &[moment])], every.to_vec());
+    let later = "1970-01-01T00:16:40.5Z";
+    of(&[("initial_date", "before", &[later])], vec![theirs]);
+    of(&[("initial_date", "after", &[later])], but(&[theirs]));
+    // All of them together, twice of one field too.
+    of(
+        &[
+            ("owner", "is", &["app"]),
+            ("object_type", "is", &["SymmetricKey"]),
+            ("state", "is_not", &["Destroyed"]),
+            ("state", "is", &["PreActive", "Destroyed"]),
+            ("text", "contains", &["a"]),
+            ("name", "exists", &[]),
+            ("key_gone", "is", &["false"]),
+        ],
+        vec![accents, odd],
+    );
+    of(
+        &[
+            ("state", "is", &["Active"]),
+            ("state", "is", &["Destroyed"]),
+        ],
+        vec![],
+    );
+    of(
+        &[("tenant", "is", &["acme"]), ("tenant", "is_not", &["acme"])],
+        vec![],
+    );
+    // And with the parameters that there were.
+    let both = by(&[("state", "is_not", &["PreActive"])]);
+    for (more, found) in [
+        ("state=Active", vec![active.clone()]),
+        ("state=PreActive", vec![]),
+        ("tenant=acme", vec![]),
+        ("owner=reports", vec![active.clone()]),
+    ] {
+        assert_eq!(ids(&lab.looks(&format!("{both}&{more}"))), found, "{more}");
+    }
+    // A cursor is of its filters, and of any limit.
+    let page = by(&[("owner", "is", &["app"])]).replace("limit=200", "limit=2");
+    let first = lab.looks(&page);
+    assert_eq!(items(&first).len(), 2);
+    let next = first["next"].as_str().unwrap();
+    let rest = lab.looks(&format!(
+        "{}&cursor={next}",
+        page.replace("limit=2", "limit=200&refresh=true")
+    ));
+    assert_eq!(items(&rest).len(), 4);
+    let other = by(&[("owner", "is", &["reports"])]);
+    let said = lab.asks("GET", &format!("{other}&cursor={next}"));
+    assert_eq!(said.code(), "bad_cursor");
+}
+
+/// Whoever signed in may send anything: it is refused by its place, which quotes nothing of
+/// it, and the server goes on.
+#[test]
+fn a_filter_that_cannot_be_is_refused_by_its_place() {
+    let lab = lab();
+    let one = |field: &str, op: &str, values: Value| {
+        json!([{ "field": field, "op": op, "values": values }]).to_string()
+    };
+    let many = |count: usize| json!(vec!["a"; count]);
+    let filters = |count: usize| {
+        let filter = json!({ "field": "text", "op": "contains", "values": ["a"] });
+        Value::Array(vec![filter; count]).to_string()
+    };
+    assert_eq!(lab.asks("GET", &raw(&filters(16))).status, 200);
+    assert_eq!(
+        lab.asks("GET", &raw(&one("id", "is", many(32)))).status,
+        200
+    );
+    let longest = one("text", "contains", json!(["\u{f1}".repeat(256)]));
+    assert_eq!(lab.asks("GET", &raw(&longest)).status, 200);
+    for (filter, at) in [
+        ("x".to_owned(), "filter"),
+        ("{}".to_owned(), "filter"),
+        ("null".to_owned(), "filter"),
+        ("[".repeat(300), "filter"),
+        (filters(17), "filter"),
+        ("[1]".to_owned(), "filter[0]"),
+        ("[{}]".to_owned(), "filter[0]"),
+        (r#"[{"field":"id","op":"is"}]"#.to_owned(), "filter[0]"),
+        (
+            r#"[{"field":"id","op":"is","values":["a"],"or":1}]"#.to_owned(),
+            "filter[0]",
+        ),
+        (one("id", "is", json!("a")), "filter[0]"),
+        (one("o.id", "is", json!(["a"])), "filter[0].field"),
+        (one("version", "is", json!(["a"])), "filter[0].field"),
+        (one("id", "=", json!(["a"])), "filter[0].op"),
+        (one("id", "exists", json!([])), "filter[0].op"),
+        (one("text", "is", json!(["a"])), "filter[0].op"),
+        (one("state", "contains", json!(["Act"])), "filter[0].op"),
+        (one("id", "is", json!([])), "filter[0].values"),
+        (one("name", "exists", json!(["a"])), "filter[0].values"),
+        (one("length", "less", json!(["1", "2"])), "filter[0].values"),
+        (one("id", "is", many(33)), "filter[0].values"),
+        (one("id", "is", json!(["a", ""])), "filter[0].values[1]"),
+        (one("id", "is", json!([1])), "filter[0].values[0]"),
+        (one("id", "is", json!(["a\0"])), "filter[0].values[0]"),
+        (
+            one("id", "is", json!(["a".repeat(257)])),
+            "filter[0].values[0]",
+        ),
+        (one("state", "is", json!(["active"])), "filter[0].values[0]"),
+        (
+            one("state", "is", json!(["0x00000002"])),
+            "filter[0].values[0]",
+        ),
+        (
+            one("object_type", "is", json!(["Key"])),
+            "filter[0].values[0]",
+        ),
+        (
+            one("algorithm", "is", json!(["ROT13"])),
+            "filter[0].values[0]",
+        ),
+        (one("usage", "is", json!(["Fly"])), "filter[0].values[0]"),
+        (one("length", "is", json!(["-1"])), "filter[0].values[0]"),
+        (
+            one("length", "at_least", json!(["1e3"])),
+            "filter[0].values[0]",
+        ),
+        (one("key_gone", "is", json!(["yes"])), "filter[0].values[0]"),
+        (
+            one("initial_date", "before", json!(["today"])),
+            "filter[0].values[0]",
+        ),
+    ] {
+        is_wrong(&lab, &raw(&filter), at);
+    }
+}
+
+/// What the list says besides of what kind an object is.
+#[test]
+fn the_list_says_the_kind_of_a_certificate_of_a_secret_datum_and_the_curve_of_a_key() {
+    let lab = lab();
+    let kmip = Kmip::of(&lab);
+    let secret = kmip.register("app", password(), vec![]);
+    let certificate = kmip.register("app", certificate(), vec![]);
+    let plain = kmip.create("app", vec![]);
+    let on = kmipkit::protocol::attributes::CryptographicDomainParameters::curve(
+        kmipkit::spec::RecommendedCurve::P256,
+    );
+    let curve = "of a curve";
+    plant(
+        &lab,
+        curve,
+        "app",
+        &[Attribute::CryptographicDomainParameters(on)],
+    );
+    let page = lab.looks("/objects");
+    for (id, kinds) in [
+        (&*secret, json!([null, null, "Password"])),
+        (&*certificate, json!([null, "X_509", null])),
+        (&*plain, json!([null, null, null])),
+        (curve, json!(["P_256", null, null])),
+    ] {
+        let mut all = items(&page).iter();
+        let item = all.find(|item| item["id"] == id).unwrap();
+        let said = json!([
+            item["curve"],
+            item["certificate_type"],
+            item["secret_data_type"]
+        ]);
+        assert_eq!(said, kinds, "{id}");
+    }
+    // What it was is known once it is destroyed too, and is no secret.
+    assert!(kmip.destroy("app", &secret));
+    let gone = lab.looks(&format!("/objects/{secret}"));
+    assert_eq!(gone["state"], "Destroyed");
+    assert_eq!(gone["secret_data_type"], "Password");
 }

@@ -369,11 +369,11 @@ test("the box to go to asks the server for nothing until one goes somewhere", as
   await userEvent.keyboard("{Enter}");
   expect(router.state.location.pathname).toBe("/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960");
   await goTo("payroll 2026{Enter}");
-  expect(router.state.location.search).toBe("?name=payroll%202026");
+  expect(router.state.location.search).toBe("?query=%22payroll%202026%22");
   // The screen is the same, and one goes on from its beginning.
   await goTo("payroll 2027{Enter}");
   await waitFor(() => {
-    expect(router.state.location.search).toBe("?name=payroll%202027");
+    expect(router.state.location.search).toBe("?query=%22payroll%202027%22");
   });
   expect(screen.getByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
   await goTo("audit{Enter}");

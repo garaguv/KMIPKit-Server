@@ -36,10 +36,16 @@ export interface Names {
   reason: Readonly<Record<string, string>>;
   /** How something that takes long is, by its `RunState`: a comparison, an adoption. */
   run: Readonly<Record<string, string>>;
-  /** The state of an object, by its name in the contract. */
+  /** The kind of a secret datum, by its *Secret Data Type*. */
+  secret_data: Readonly<Record<string, string>>;
+  /** The state of an object, by its name in the contract: that of the standard, the same in every language. */
   state: Readonly<Record<string, string>>;
+  /** What that state is, and what can still be done with the object. */
+  state_means: Readonly<Record<string, string>>;
   /** What takes long and somebody asked for, by its name in the `under_way` of the status. */
   task: Readonly<Record<string, string>>;
+  /** The type of an object, by its name in KMIP: `SymmetricKey`. */
+  type: Readonly<Record<string, string>>;
   /** Whether the audit chain holds, by the `state` of its check. */
   verification: Readonly<Record<string, string>>;
 }

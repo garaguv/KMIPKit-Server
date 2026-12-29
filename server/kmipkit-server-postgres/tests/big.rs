@@ -14,7 +14,7 @@
 use std::time::{Duration, Instant};
 
 use kmipkit::spec::{Enumeration, ObjectType, State, Tag};
-use kmipkit_server_core::store::{Condition, Match, Search, StateAt, Store};
+use kmipkit_server_core::store::{By, Condition, Filter, Match, Search, StateAt, Store, Texts};
 use kmipkit_server_postgres::testing::TestCatalogue;
 
 /// Up to how many objects a search is counted: one more than the default
@@ -43,12 +43,12 @@ fn fill(catalogue: &TestCatalogue, objects: i64) {
     let filled = client.execute(
         &format!(
             "INSERT INTO objects (tenant, id, object_type, state, owner, activation_date, \
-            usage_mask) \
+            usage_mask, names_lower) \
          SELECT 'default', 'big-' || i, \
             CASE WHEN i % 100000 = 7 THEN $2::bigint ELSE $3::bigint END, \
             CASE WHEN i % 250000 = 1 THEN $4::bigint WHEN i % 10 < 7 THEN $5::bigint \
                 WHEN i % 10 < 9 THEN $6::bigint ELSE $7::bigint END, \
-            CASE WHEN i % 4 = 0 THEN 'bob' ELSE 'alice' END, i, {MASK} \
+            CASE WHEN i % 4 = 0 THEN 'bob' ELSE 'alice' END, i, {MASK}, 'key-' || i \
          FROM generate_series(1, $1::bigint) AS i"
         ),
         &[
@@ -119,7 +119,7 @@ fn a_search_in_a_big_catalogue() {
         matches,
     };
     let state = |state| StateAt {
-        state,
+        states: vec![state],
         now: now(objects),
         protect_stop: true,
     };
@@ -266,5 +266,113 @@ fn a_search_in_a_big_catalogue() {
             assert_eq!(found, expected, "{what}");
         }
         assert!(found <= 1000 && counted <= COUNTED as usize);
+    }
+}
+
+/// The filters of the web console, over 100,000 objects unless the variable says more
+/// (docs/decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md).
+#[test]
+#[ignore = "fills a catalogue with a hundred thousand objects: see the top of the file"]
+fn a_filtered_list_of_a_big_catalogue() {
+    let objects = std::env::var("KMIPKIT_SERVER_TEST_BIG");
+    let objects: i64 = objects.map_or(100_000, |objects| objects.parse().expect("a number"));
+    let catalogue = TestCatalogue::new();
+    let store = catalogue.open("big").unwrap();
+    fill(&catalogue, objects);
+    let one = |text: &str| vec![text.to_owned()];
+    let name = |texts| By::AttributeText("Name".to_owned(), texts);
+    let algorithm = |number| By::AttributeNumber("Cryptographic Algorithm".to_owned(), number);
+    let last = format!("KEY-{objects}");
+    let all = objects as usize;
+    // What each finds, up to a page and up to what is counted.
+    type Case = (&'static str, Vec<(bool, By)>, usize);
+    let cases: Vec<Case> = vec![
+        ("nothing asked", vec![], all),
+        (
+            "a part most have",
+            vec![(false, By::Text(one("key-")))],
+            all,
+        ),
+        ("a part one has", vec![(false, By::Text(vec![last]))], 1),
+        (
+            "a part nobody has",
+            vec![(false, By::Text(one("nobody")))],
+            0,
+        ),
+        (
+            "a part nobody has, denied",
+            vec![(true, By::Text(one("nobody")))],
+            all,
+        ),
+        (
+            "16 parts nobody has",
+            vec![(false, By::Text(vec!["%_x".to_owned(); 16]))],
+            0,
+        ),
+        (
+            "a part of a name nobody has",
+            vec![(false, name(Texts::Have(one("nobody"))))],
+            0,
+        ),
+        (
+            "a whole name",
+            vec![(false, name(Texts::Are(one("key-7"))))],
+            1,
+        ),
+        (
+            "a whole identifier",
+            vec![(false, By::Id(Texts::Are(one("big-7"))))],
+            1,
+        ),
+        (
+            "an owner by a part",
+            vec![(false, By::Owner(Texts::Have(one("BOB"))))],
+            all / 4,
+        ),
+        (
+            "another algorithm",
+            vec![(true, algorithm(vec![3]))],
+            all / 1000,
+        ),
+        (
+            "a mask few have",
+            vec![(false, By::Usage(vec![16, 1]))],
+            all / 50,
+        ),
+        (
+            "no such attribute",
+            vec![(false, By::Has("Nothing".to_owned()))],
+            0,
+        ),
+        (
+            "an attribute they lack",
+            vec![(true, By::Has("Name".to_owned()))],
+            0,
+        ),
+        ("16 filters", vec![(true, By::Text(one("nobody"))); 16], all),
+    ];
+    println!(
+        "{:<30} {:>7} {:>10} {:>10}",
+        "filtered by", "found", "the page", "the count"
+    );
+    for (what, filters, expected) in cases {
+        let filters = filters.into_iter();
+        let search = Search {
+            filters: filters.map(|(denies, by)| Filter { denies, by }).collect(),
+            limit: 51,
+            ..Search::default()
+        };
+        let mut transaction = store.begin_adding().unwrap();
+        let begun = Instant::now();
+        let found = transaction.find_of_every_client("default", None, &search, None);
+        let (page, begun) = (begun.elapsed(), Instant::now());
+        let counted = transaction.count_of_every_client("default", None, &search, COUNTED);
+        let count = begun.elapsed();
+        let counted = counted.unwrap() as usize;
+        println!("{what:<30} {counted:>7} {page:>10.1?} {count:>10.1?}");
+        assert_eq!(found.unwrap().len(), expected.min(51), "{what}");
+        assert_eq!(counted, expected.min(COUNTED as usize), "{what}");
+        // Far from the time that a statement has, 30 seconds.
+        assert!(page + count < Duration::from_secs(10), "{what}");
     }
 }

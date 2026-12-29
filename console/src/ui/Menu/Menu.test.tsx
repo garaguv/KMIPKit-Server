@@ -78,3 +78,25 @@ test("what cannot be done says why, the keyboard reaches it, and pressing it doe
   await userEvent.keyboard("{Enter}");
   expect(screen.getByRole("menu")).toBeVisible();
 });
+
+test("those that go together are under one title, and what has to be known is read with it", async () => {
+  const onPress = vi.fn();
+  const hint = "Only for some clients.";
+  const { container } = render(
+    <Menu
+      label="Actions"
+      items={[
+        { label: "Decrypt", group: "Use it", hint, onPress },
+        { label: "Verify", group: "Use it", onPress },
+        { label: "Destroy", group: "Change it", onPress },
+      ]}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  expect(screen.getAllByText("Use it")).toHaveLength(1);
+  expect(screen.getByText("Change it")).toBeVisible();
+  expect(item("Decrypt")).toHaveAccessibleDescription(hint);
+  await expectAccessible(container);
+  await userEvent.keyboard("{Enter}");
+  expect(onPress).toHaveBeenCalledOnce();
+});

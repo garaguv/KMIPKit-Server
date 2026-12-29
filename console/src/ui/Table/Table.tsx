@@ -36,8 +36,22 @@ export interface TableProps<Row> {
   groupOf?: ((row: Row) => string) | undefined;
   /** The screen of a row, if it has one. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
   rowTo?: ((row: Row) => ConsolePath | undefined) | undefined;
+  /** For a list that is brought up to date by itself: what is seen of a row, to mark for a moment one that is new or another. */
+  rowSays?: ((row: Row) => string) | undefined;
   /** What can be done with a row, at its end: a CopyButton, a Menu, a small Button. */
   rowActions?: ((row: Row) => ReactNode) | undefined;
+}
+
+/** Those that say another thing than before, and those that came. What is after all there was is only more of the list. */
+function changedIn(
+  before: readonly (readonly [string, string])[],
+  now: readonly (readonly [string, string])[],
+): Set<string> {
+  const said = new Map(before);
+  const last = now.findLastIndex(([key]) => said.has(key));
+  return new Set(
+    now.filter(([key, says], at) => at <= last && said.get(key) !== says).map(([key]) => key),
+  );
 }
 
 /**
@@ -53,8 +67,13 @@ export function Table<Row>({
   rowKey,
   groupOf,
   rowTo,
+  rowSays,
   rowActions,
 }: TableProps<Row>) {
+  const says = rowSays && rows.map((row) => [rowKey(row), rowSays(row)] as const);
+  const [seen, setSeen] = useState({ says, marked: new Set<string>() });
+  if (JSON.stringify(says) !== JSON.stringify(seen.says))
+    setSeen({ says, marked: changedIn(seen.says ?? says ?? [], says ?? []) });
   const id = useId();
   const t = useTexts();
   const frame = useRef<HTMLDivElement>(null);
@@ -122,7 +141,10 @@ export function Table<Row>({
               </tr>
             )}
             {inGroup.map((row) => (
-              <tr key={rowKey(row)} className={styles.row}>
+              <tr
+                key={rowKey(row)}
+                className={classes(styles.row, seen.marked.has(rowKey(row)) && styles.marked)}
+              >
                 {columns.map((column, index) => {
                   const cell = column.cell(row) ?? <Nothing />;
                   const to = rowTo?.(row);

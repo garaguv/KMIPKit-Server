@@ -8,10 +8,12 @@ use std::time::{Duration, SystemTime};
 use kmipkit::Version;
 use kmipkit::codec;
 use kmipkit::protocol::attributes::{Attribute, Name};
-use kmipkit::spec::Tag;
+use kmipkit::spec::{Enumeration as _, Mask as _, State, Tag};
 use kmipkit::ttlv::{self, Ttlv};
-use kmipkit_server_core::core::look::{Seen, SeenLink};
-use kmipkit_server_core::store::{DEFAULT_TENANT, JournalEntry, JournalId};
+use kmipkit_server_core::core::look::{Seen, SeenLink, Sought};
+use kmipkit_server_core::store::{
+    By, DEFAULT_TENANT, Filter, JournalEntry, JournalId, Texts, UNIQUE_NAME,
+};
 use serde_json::{Value, json};
 
 use super::{Answered, Ask, Refused};
@@ -50,9 +52,18 @@ pub fn list_objects(ask: &Ask<'_>) -> Answered {
         Some("true") => asked.push(Attribute::KeyValuePresent(false)),
         Some(_) => return Err(Refused::bad_request(Some("key_gone"), "can only be true")),
     }
-    let core = &ask.server.core;
-    let whose = (ask.query("tenant"), ask.query("owner"));
-    let page = core.look_at_objects(whose.0, whose.1, &asked, place(ask)?, ask.limit()?)?;
+    let filtered = ask.query("filter").map(filtered).transpose()?;
+    let filtered = filtered.unwrap_or_default();
+    let page = ask.server.core.look_at_objects(&Sought {
+        tenant: ask.query("tenant"),
+        owner: ask.query("owner"),
+        attributes: &asked,
+        filters: &filtered.filters,
+        states: filtered.states.as_deref(),
+        tenants: &|tenant| filtered.tenants.iter().all(|one| one.lets(tenant)),
+        after: place(ask)?,
+        most: ask.limit()?,
+    })?;
     let items = page.objects.iter().map(summary);
     let items = items.collect::<Result<_, _>>()?;
     let next = page.next.map(|place| place.to_string());
@@ -63,6 +74,214 @@ pub fn list_objects(ask: &Ask<'_>) -> Answered {
         |(count, or_more)| json!({ "count": count, "or_more": or_more }),
     );
     Ok(answer)
+}
+
+/// The most filters of a question, the values of all of them, and the characters of one.
+const MOST_FILTERS: usize = 16;
+const MOST_VALUES: usize = 32;
+const LONGEST_VALUE: usize = 256;
+
+/// What the parameter `filter` asks.
+#[derive(Default)]
+struct Filtered {
+    /// What the catalogue is asked.
+    filters: Vec<Filter>,
+    /// The states that its filters leave, if any is of the state.
+    states: Option<Vec<State>>,
+    /// Those of the tenants, whose names are looked at before the catalogue is.
+    tenants: Vec<OfTenants>,
+}
+
+/// A filter of the tenants, whose names are of ASCII.
+struct OfTenants {
+    denies: bool,
+    texts: Texts,
+}
+
+impl OfTenants {
+    fn lets(&self, tenant: &str) -> bool {
+        let is = match &self.texts {
+            Texts::Are(names) => names.iter().any(|name| name == tenant),
+            Texts::Have(parts) => {
+                let tenant = tenant.to_lowercase();
+                let mut parts = parts.iter();
+                parts.any(|part| tenant.contains(&part.to_lowercase()))
+            }
+        };
+        is != self.denies
+    }
+}
+
+/// Reads the parameter `filter`: an array of `ObjectFilter`, and nothing that the
+/// contract does not have. What is wrong is said by its place, and never quoted.
+fn filtered(text: &str) -> Result<Filtered, Refused> {
+    let wrong = |at: &str, why: &str| Refused::bad_request(Some(&format!("filter{at}")), why);
+    let all: Value = serde_json::from_str(text).map_err(|_| wrong("", "is not JSON"))?;
+    let all = all.as_array().ok_or_else(|| wrong("", "is not an array"))?;
+    if all.len() > MOST_FILTERS {
+        return Err(wrong("", &format!("has more than {MOST_FILTERS} filters")));
+    }
+    let (mut read, mut count) = (Filtered::default(), 0);
+    for (number, one) in all.iter().enumerate() {
+        let wrong = |at: &str, why: &str| wrong(&format!("[{number}]{at}"), why);
+        let fields = one.as_object().filter(|fields| fields.len() == 3);
+        let fields = fields.and_then(|all| {
+            let text = |name| all.get(name).and_then(Value::as_str);
+            Some((text("field")?, text("op")?, all.get("values")?.as_array()?))
+        });
+        let why = "has to have a field, an op and its values, and nothing else";
+        let (field, op, given) = fields.ok_or_else(|| wrong("", why))?;
+        count += given.len();
+        if count > MOST_VALUES {
+            let why = format!("there are more than {MOST_VALUES} values in all");
+            return Err(wrong(".values", &why));
+        }
+        let mut values = Vec::new();
+        for (place, value) in given.iter().enumerate() {
+            let good = |value: &&str| {
+                (1..=LONGEST_VALUE).contains(&value.chars().count()) && !value.contains('\0')
+            };
+            let why = format!("has to be a text of 1 to {LONGEST_VALUE} characters");
+            let value = value.as_str().filter(good);
+            values.push(value.ok_or_else(|| wrong(&format!(".values[{place}]"), &why))?);
+        }
+        read.add(field, op, &values, &wrong)?;
+    }
+    Ok(read)
+}
+
+impl Filtered {
+    /// Adds one, or says by `wrong` where it cannot be, and why.
+    fn add(
+        &mut self,
+        field: &str,
+        op: &str,
+        values: &[&str],
+        wrong: &dyn Fn(&str, &str) -> Refused,
+    ) -> Result<(), Refused> {
+        let row = match field {
+            "name" => UNIQUE_NAME,
+            "algorithm" => Tag::CryptographicAlgorithm.name(),
+            "length" => Tag::CryptographicLength.name(),
+            "usage" => Tag::CryptographicUsageMask.name(),
+            "initial_date" => Tag::InitialDate.name(),
+            // An object has this attribute only while its key is gone.
+            "key_gone" => Tag::KeyValuePresent.name(),
+            "text" | "id" | "object_type" | "state" | "owner" | "tenant" => "",
+            _ => return Err(wrong(".field", "is no field that can be filtered")),
+        };
+        let row = row.to_owned();
+        // What it asks, and whether for those that are not so.
+        let (what, denies) = match op {
+            "is_not" => ("is", true),
+            "does_not_contain" => ("contains", true),
+            "does_not_exist" => ("exists", true),
+            op => (op, false),
+        };
+        let fits = match what {
+            "is" => !matches!(field, "text" | "initial_date"),
+            "contains" => matches!(field, "text" | "name" | "id" | "owner" | "tenant"),
+            "exists" => matches!(field, "name" | "algorithm" | "length" | "usage"),
+            "less" | "at_least" => field == "length",
+            "before" | "after" => field == "initial_date",
+            _ => false,
+        };
+        if !fits {
+            return Err(wrong(".op", "is no op of that field"));
+        }
+        let (good, why) = match what {
+            "exists" => (values.is_empty(), "there has to be none"),
+            "is" | "contains" => (!values.is_empty(), "there has to be one at least"),
+            _ => (values.len() == 1, "there has to be one"),
+        };
+        if !good {
+            return Err(wrong(".values", why));
+        }
+        // Each value as a number of KMIP.
+        let numbers = || {
+            let all = values.iter().enumerate().map(|(place, value)| {
+                let why = "cannot be a value of that field";
+                number(field, value).ok_or_else(|| wrong(&format!(".values[{place}]"), why))
+            });
+            all.collect::<Result<Vec<i64>, _>>()
+        };
+        let all = || values.iter().map(|&value| value.to_owned()).collect();
+        let texts = || match what {
+            "is" => Texts::Are(all()),
+            _ => Texts::Have(all()),
+        };
+        let (by, denies) = match (field, what) {
+            (_, "exists") => (By::Has(row), denies),
+            ("text", _) => (By::Text(all()), denies),
+            ("name", _) => (By::AttributeText(row, texts()), denies),
+            ("id", _) => (By::Id(texts()), denies),
+            ("owner", _) => (By::Owner(texts()), denies),
+            ("object_type", _) => (By::ObjectType(numbers()?), denies),
+            ("usage", _) => (By::Usage(numbers()?), denies),
+            ("tenant", _) => {
+                let texts = texts();
+                self.tenants.push(OfTenants { denies, texts });
+                return Ok(());
+            }
+            ("state", _) => {
+                let asked = numbers()?;
+                // An object is in one state: all the filters of it leave a list.
+                let every = || State::ENTRIES.iter().map(|entry| entry.item).collect();
+                let states: &mut Vec<_> = self.states.get_or_insert_with(every);
+                states.retain(|state| asked.contains(&i64::from(state.value())) != denies);
+                return Ok(());
+            }
+            ("key_gone", _) => {
+                let asked = numbers()?;
+                match (asked.contains(&1), asked.contains(&0)) {
+                    // Every object is one of the two, and none is neither.
+                    (true, true) => (By::Id(Texts::Are(Vec::new())), !denies),
+                    (gone, _) => (By::Has(row), denies == gone),
+                }
+            }
+            (_, "less" | "before") => {
+                // No number that can be asked for is the least of all.
+                let to = numbers()?[0].saturating_sub(1);
+                (By::AttributeBetween(row, i64::MIN, to), denies)
+            }
+            (_, "at_least" | "after") => {
+                (By::AttributeBetween(row, numbers()?[0], i64::MAX), denies)
+            }
+            _ => (By::AttributeNumber(row, numbers()?), denies),
+        };
+        self.filters.push(Filter { denies, by });
+        Ok(())
+    }
+}
+
+/// The number that the catalogue has of a value of a field.
+fn number(field: &str, value: &str) -> Option<i64> {
+    match field {
+        "length" => {
+            let digits = value.bytes().all(|byte| byte.is_ascii_digit());
+            value.parse::<i32>().ok().filter(|_| digits).map(i64::from)
+        }
+        "key_gone" => value.parse::<bool>().ok().map(i64::from),
+        "initial_date" => {
+            // KMIP counts whole seconds: that in which a moment falls is before it.
+            let at = super::audit::time(value)?;
+            let seconds = match at.duration_since(SystemTime::UNIX_EPOCH) {
+                Ok(since) => since.as_secs() + u64::from(since.subsec_nanos() > 0),
+                Err(before) => return Some(-i64::try_from(before.duration().as_secs()).ok()?),
+            };
+            i64::try_from(seconds).ok()
+        }
+        _ => {
+            let (parameter, tag, kind) = FILTERS.into_iter().find(|one| one.0 == field)?;
+            Some(match filter(parameter, tag, kind, value).ok()? {
+                Attribute::ObjectType(one) => one.value().into(),
+                Attribute::State(one) => one.value().into(),
+                Attribute::CryptographicAlgorithm(one) => one.value().into(),
+                Attribute::CryptographicUsageMask(mask) => mask.bits().into(),
+                _ => return None,
+            })
+        }
+    }
 }
 
 /// `getObject`: one of them, with its attributes and what is around it.
@@ -157,6 +376,13 @@ fn summary(object: &Seen) -> Answered {
         let found = all.find(|one| one.tag() == tag).map(item).transpose()?;
         Ok(found.map_or(Value::Null, |mut found| found["value"].take()))
     };
+    let named = |tag: Tag, value: Option<u32>| -> Answered {
+        let item = value.map(|value| Ttlv::new(tag, ttlv::Value::Enumeration(value)));
+        let written = item.as_ref().map(json_of).transpose()?;
+        Ok(written.map_or(Value::Null, |mut written| written["value"].take()))
+    };
+    let curve = object.curve.map(|one| one.value());
+    let secret_data_type = object.secret_data_type.map(|one| one.value());
     let names = object.attributes.iter().filter_map(|one| match one {
         Attribute::Name(name) => Some(name.value.as_str()),
         _ => None,
@@ -170,6 +396,9 @@ fn summary(object: &Seen) -> Answered {
         "names": names.collect::<Vec<_>>(),
         "algorithm": first(Tag::CryptographicAlgorithm)?,
         "length": first(Tag::CryptographicLength)?,
+        "curve": named(Tag::RecommendedCurve, curve)?,
+        "certificate_type": first(Tag::CertificateType)?,
+        "secret_data_type": named(Tag::SecretDataType, secret_data_type)?,
         "initial_date": first(Tag::InitialDate)?,
         "key_gone": object.attributes.contains(&Attribute::KeyValuePresent(false)),
     }))

@@ -45,14 +45,17 @@ log. The configuration does not: the settings are in the code that reads the fil
    goes through the console has the line of any request, with that door. **A request that the
    page did not make** (403 `not_from_the_console`) leaves one a minute at most for each client and call, and the metrics count them all: a page
    of somebody else decides how many there are, and would fill a trail that only grows.
+   **The lists of the tables leave none either** since [decision 0106](0106-a-list-that-is-filtered-and-looks-by-itself.md), which says what that
+   costs. What is opened from one of them does.
 7. **The calls that say how the server is, or what whoever asks may do, leave none**: the session, the status, the
    server, the plugin, the metrics, and the descriptions of the settings and of KMIP. They name no other client, no
    object and no key.
    - With PostgreSQL gone no line can be written, and that is when somebody has to see the status.
    - A page asks for the status by itself. Each time would be a line, in a trail that only grows.
    - `kmipkit-server status` and the [metrics](../metrics.md) leave none either.
-8. **What the page asks by itself does not prolong a session**: the session, the status and the metrics, and since
-   [decision 0105](0105-the-overview-of-the-server.md) the summary and the infrastructure. If
+8. **What the page asks by itself does not prolong a session**: the session, the status and the metrics; since
+   [decision 0105](0105-the-overview-of-the-server.md) the summary and the infrastructure; and a list that is brought up to date with
+   `refresh=true` ([decision 0106](0106-a-list-that-is-filtered-and-looks-by-itself.md)). If
    they did, a page left open would never sign out.
 
 ### The configuration

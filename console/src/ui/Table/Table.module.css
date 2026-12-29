@@ -87,6 +87,17 @@
   background: var(--color-page);
 }
 
+/* It was brought by itself, and is another or new: it is seen for a moment. */
+.marked {
+  animation: marked var(--time-mark) var(--ease);
+}
+
+@keyframes marked {
+  from {
+    background: var(--color-accent-soft);
+  }
+}
+
 .row:first-child > .cell {
   border-block-start: 0;
 }

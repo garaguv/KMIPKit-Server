@@ -7,26 +7,20 @@ import { classes } from "../classes";
 import { place } from "../popover";
 import styles from "./Tooltip.module.css";
 
-export type TooltipProps = {
+export interface TooltipProps {
   /** What is said of it, in a sentence. What has to be read is in the page, and not here. */
   hint: string;
   /** It looks as the text around it until it is pointed at or has the focus: where every row has one. */
   quiet?: boolean | undefined;
-} & (
-  | {
-      /** The word that it explains. */
-      children: string;
-      to?: undefined;
-    }
-  | {
-      /** What it explains, that goes somewhere when it is pressed: a StatusBadge that takes to why it is so. */
-      children: ReactNode;
-      to: ConsolePath;
-    }
-);
+  /** Only the mouse shows it, and the keyboard does not stop in it: in the rows of a table, for what another place says to all. */
+  passing?: boolean | undefined;
+  /** What it explains: a word, or with `to` anything that goes somewhere when it is pressed, as a StatusBadge that takes to why it is so. */
+  children: ReactNode;
+  to?: ConsolePath | undefined;
+}
 
 /** A word with an explanation that the mouse, the focus or a finger on it shows. Escape hides it. */
-export function Tooltip({ hint, children, quiet = false, to }: TooltipProps) {
+export function Tooltip({ hint, children, quiet = false, passing = false, to }: TooltipProps) {
   const id = useId();
   const word = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
@@ -58,8 +52,10 @@ export function Tooltip({ hint, children, quiet = false, to }: TooltipProps) {
 
   return (
     <span className={styles.around} onPointerEnter={show} onPointerLeave={hide}>
-      <span ref={word}>
-        {to === undefined ? (
+      <span ref={word} aria-describedby={passing ? id : undefined}>
+        {passing ? (
+          children
+        ) : to === undefined ? (
           <button
             type="button"
             aria-describedby={id}

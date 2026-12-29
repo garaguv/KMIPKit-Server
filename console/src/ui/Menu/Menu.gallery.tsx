@@ -23,5 +23,32 @@ export const gallery: GalleryEntry = {
         </Inline>
       ),
     },
+    {
+      title: "In groups, and with what has to be known before",
+      show: () => (
+        <Menu
+          label="Actions"
+          items={[
+            { label: "Encrypt", group: "Use it", why: "It is not active any more." },
+            {
+              label: "Decrypt",
+              group: "Use it",
+              hint: "Only for some clients.",
+              onPress: () => undefined,
+            },
+            { label: "Destroy", group: "Change it", tone: "danger", onPress: () => undefined },
+          ]}
+        />
+      ),
+    },
+    {
+      title: "A filter, that counts and that does not",
+      show: () => (
+        <Inline>
+          <Menu label="State: Active" items={items} chip="on" />
+          <Menu label="State: Destroyed" items={items} chip="off" />
+        </Inline>
+      ),
+    },
   ],
 };

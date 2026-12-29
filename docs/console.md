@@ -14,25 +14,30 @@ configuration, nor does it run a comparison, adopt keys or accept a catalogue th
 | The [metrics](metrics.md), the same as `/metrics` gives, whether the file has the block `metrics` or not | `getMetrics` | No |
 | [What this node does](#the-overview): its requests of the last hour by minutes, how they went and how long they took, and how many objects there are by type and by state | `getSummary` | No |
 | What this node runs on: the processor, the memory, the disks, PostgreSQL and the plugin; and what listens, on and off | `getInfrastructure` | No |
-| The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
-| The clients of the file: the tenant of each, how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | Yes |
+| The [nodes](nodes.md) that have the catalogue open | `listNodes` | No |
+| The clients of the file: the tenant of each, how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | No |
 | One client, with each of those connections | `getClient` | Yes |
-| The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | Yes |
-| The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | Yes |
-| The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
-| The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one. A page ends when its names take 1 MiB, and says how to go on | `listObjects`, `getObject` | Yes |
-| The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | Yes |
+| The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | No |
+| The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | No |
+| The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | No |
+| The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one. A page ends when its names take 1 MiB, and says how to go on | `listObjects`, `getObject` | The list no, and one of them yes |
+| The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | No |
 | What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
 | An operation of [KMIP](#kmip-from-the-console), and its answer | `askKmip` | That of the operation, as at the door of KMIP |
 | What the operations of KMIP are made of, field by field, in one version | `describeKmip` | No |
 | The [configuration](configuration.md) that the server runs with, what of the file waits for a restart, and why the file was refused if it was read again and it was | `getConfiguration` | Yes |
 | Every setting there is, described | `describeConfiguration` | No |
 | Whether another configuration would be valid. It changes nothing. For a client that may only look, a file or a name that the configuration of the server does not have in the same setting is not looked at, and the answer says which. One is looked at at a time: another meanwhile is told that the server is busy | `validateConfiguration` | Yes |
-| The [audit trail](audit.md), of every tenant, the newest line first, by its tenant, object, client, user, operation, result, request and time | `listAuditLines` | Yes |
+| The [audit trail](audit.md), of every tenant, the newest line first, by its tenant, object, client, user, operation, result, request and time | `listAuditLines` | No |
 | Where its chain ends, and whether it is sent out | `getAuditChain` | Yes |
 | A check of the whole chain, which this node does while the page goes on, and how the last one went | `verifyAudit`, `getAuditVerification` | Yes |
 | The last [comparison](compare.md) with the backend that the server did by itself | `getComparison` | Yes |
 
+- **The list of the objects is filtered** by what each object is, by a part of its name or of its identifier, whatever the capitals, and by what it is not: the
+  parameter `filter` of `listObjects`, of 16 filters at most. The search of a part reads all the names, with no index.
+- **To read a list leaves no line in the audit trail**, and to open one of the things that are in it does. So the trail does not say who looked at the list
+  of the objects, of the clients or of the trail itself: only who signed in, and what they opened, asked of KMIP or changed
+  ([decision 0106](decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md)). What is refused leaves its line, whatever it was.
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone. It shows what every [tenant](tenants.md) has, so a file that gives
   it to a client of another tenant than `default` is refused.
@@ -175,7 +180,8 @@ itself every 10 seconds while somebody sees it, and that leaves no line in the a
 ## The session
 
 - It ends after 15 minutes with no request and after 8 hours in any case
-  (`session_idle_seconds`, `session_longest_seconds`). What the page asks by itself does not keep it open.
+  (`session_idle_seconds`, `session_longest_seconds`). What the page asks by itself does not keep it open: how the server is, and the list of the objects, which it
+  brings up to date every few seconds.
 - It ends when the user signs out, or signs in again in the same browser; when the file is [read again](configuration.md#reading-the-file-again) and the user, its
   password, the console or the certificate is not there; and when the server stops.
 - **It is good on the certificate that made it, and on no other.** One that comes with another is answered as if nobody had
@@ -280,7 +286,7 @@ way from JSON or to it.
 | An operation of KMIP with a field or a value that cannot be, or without one that it needs | 400, `bad_request` |
 | An operation of KMIP that this server does not do in the console, or not in that version | 404, `no_such_operation` |
 | What KMIP refuses, with its *Result Reason* in `reason` | 403, 404, 422 or 500, `kmip_refused` |
-| A call that leaves a line in the audit trail, with PostgreSQL down | 503, `catalogue_unavailable` |
+| A call that leaves a line in the audit trail or reads the catalogue, with PostgreSQL down | 503, `catalogue_unavailable` |
 | A parameter that the call does not have, that is there twice, that is empty or that cannot be read | 400, `bad_request` |
 | The next page of a list, asked of another server, after a restart or with other filters | 400, `bad_cursor` |
 | A request with no `Host`, or with two of a header that is looked at; what is not a path; or a sign-in without its user or its password | 400, `bad_request` |

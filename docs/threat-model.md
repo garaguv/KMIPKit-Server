@@ -122,7 +122,7 @@ browser of somebody who signed in.
 |---|---|---|
 | Learning anything with a certificate that has not the console, is not enrolled, is denied or has expired: the connection ends with nothing read and nothing said | [`door.rs`](../server/kmipkit-server-core/src/door.rs) | `only_the_certificate_of_a_client_with_the_console_is_heard` |
 | With the certificate and no password: any call. One place asks for the session, before it looks at what is asked | [`console.rs`](../server/kmipkit-server/src/console.rs) | `whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else` |
-| Looking at the server with no line in the audit trail, but for what says how the server is; and changing things with `console: look`. One place asks, for every call | [`console/frame.rs`](../server/kmipkit-server/src/console/frame.rs) | `a_call_has_its_line_before_anything_is_done`, `what_the_client_may_not_do_is_refused_and_has_its_line` |
+| Opening an object, a client or the configuration with no line in the audit trail; and changing things with `console: look`. One place asks, for every call | [`console/frame.rs`](../server/kmipkit-server/src/console/frame.rs) | `a_call_has_its_line_before_anything_is_done`, `what_the_client_may_not_do_is_refused_and_has_its_line` |
 | Reading a password, a hash or the token of a session in what the server says of itself | [`calls/server.rs`](../server/kmipkit-server/src/console/calls/server.rs) | `no_secret_is_in_what_the_server_says_of_itself` |
 | Reading a secret of the configuration, or anything that is in a file it names, in what the console is told of it | [`configuration.rs`](../server/kmipkit-server/src/configuration.rs) | `no_secret_leaves` |
 | With `console: look`, learning whether a file is there, what it has or whether a name is known, by asking if a configuration that names it would be valid | [`configuration.rs`](../server/kmipkit-server/src/configuration.rs) | `who_may_only_look_does_not_learn_what_the_machine_has` |
@@ -147,6 +147,9 @@ browser of somebody who signed in.
   - With a certificate that has the console: its client has 16 connections (`limits.max_connections_per_client`), for all its users.
 - **Making a user wait** by guessing with its name, from the same address: through a tunnel, that of everybody who uses it. It takes
   a certificate with the console.
+- **Reading the lists with no trace**, with that certificate and a password: which keys there are, whose and in which state. The audit trail
+  has who signed in and what they opened, and not which lists they read
+  ([decision 0106](decisions/0106-a-list-that-is-filtered-and-looks-by-itself.md)).
 - **Filling the audit trail**, with such a certificate: each try to sign in adds a line, also one that has to wait, and there is no
   limit to how many it makes, as there is none to the requests of KMIP.
 - **Signing in by the file as it was**, for a minute at most: with PostgreSQL down a file that is read again is not taken,
