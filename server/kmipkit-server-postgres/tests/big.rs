@@ -43,12 +43,12 @@ fn fill(catalogue: &TestCatalogue, objects: i64) {
     let filled = client.execute(
         &format!(
             "INSERT INTO objects (tenant, id, object_type, state, owner, activation_date, \
-            usage_mask) \
+            usage_mask, names_lower) \
          SELECT 'default', 'big-' || i, \
             CASE WHEN i % 100000 = 7 THEN $2::bigint ELSE $3::bigint END, \
             CASE WHEN i % 250000 = 1 THEN $4::bigint WHEN i % 10 < 7 THEN $5::bigint \
                 WHEN i % 10 < 9 THEN $6::bigint ELSE $7::bigint END, \
-            CASE WHEN i % 4 = 0 THEN 'bob' ELSE 'alice' END, i, {MASK} \
+            CASE WHEN i % 4 = 0 THEN 'bob' ELSE 'alice' END, i, {MASK}, 'key-' || i \
          FROM generate_series(1, $1::bigint) AS i"
         ),
         &[

@@ -107,7 +107,7 @@ static CALLS: [Call<()>; 3] = [
     Call {
         id: "listThings",
         path: "/things",
-        query: &["name", "cursor", "limit"],
+        query: &["name", "refresh", "cursor", "limit"],
         answer: Answers::Json(|ask| {
             let after = ask.after()?.unwrap_or_default();
             let place = format!("{after}{}", ask.limit()?);

@@ -550,6 +550,7 @@ impl Transaction for PgTransaction<'_> {
                     &fields.beside[2],
                     &fields.beside[3],
                     &fields.label,
+                    &fields.names,
                 ],
             );
             if done.map_err(error)? == 0 {
@@ -617,6 +618,7 @@ impl Transaction for PgTransaction<'_> {
                     &fields.beside[2],
                     &fields.beside[3],
                     &fields.label,
+                    &fields.names,
                 ],
             );
             if changed.map_err(error)? == 0 {
@@ -1232,7 +1234,12 @@ struct Fields<'a> {
     /// What a search asks of the object itself, in the order of
     /// [`BESIDE`]: the least number of each, if it has any.
     beside: [Option<i64>; 4],
+    /// Its names, one after another, for who looks for a part of one.
+    names: Option<String>,
 }
+
+/// How many characters of the names of an object are kept to look for a part of them.
+const NAMES_LOOKED_IN: usize = 65_536;
 
 /// The attributes the catalogue keeps beside the state of an object too,
 /// in the columns of its second schema change, by the names the core
@@ -1300,8 +1307,23 @@ impl<'a> Fields<'a> {
                 });
                 of_it.min()
             }),
+            names: names_of(object),
         })
     }
+}
+
+/// The names of an object with U+001F between them, as the schema change 16 puts them.
+fn names_of(object: &Object) -> Option<String> {
+    let names = object.attributes.iter().filter_map(|attribute| {
+        let is_name = attribute.name == UNIQUE_NAME;
+        match &attribute.key {
+            SearchKey::Text(name) if is_name => Some(name.as_str()),
+            _ => None,
+        }
+    });
+    let names: Vec<_> = names.collect();
+    let all = || names.join("\u{1f}").chars().take(NAMES_LOOKED_IN).collect();
+    (!names.is_empty()).then(all)
 }
 
 /// The attributes of an object that was checked by [`Fields::of`].
@@ -1545,10 +1567,9 @@ fn filtered<'a>(
         By::Text(texts) => {
             parts(s, v, sql::FIND_ID_HAS, texts);
             s.push_str(sql::FIND_OR);
-            find_part(s, v, sql::FIND_ATTRIBUTE, &UNIQUE_NAME);
-            s.push_str(sql::FIND_THAT);
-            parts(s, v, sql::FIND_TEXT_HAS, texts);
-            s.push_str("))");
+            s.push_str(sql::FIND_IF_NAMED);
+            parts(s, v, sql::FIND_NAMES_HAVE, texts);
+            s.push(')');
         }
         By::Id(Texts::Are(texts)) => any(s, v, sql::FIND_ID_IS, texts),
         By::Id(Texts::Have(texts)) => parts(s, v, sql::FIND_ID_HAS, texts),
@@ -1559,8 +1580,18 @@ fn filtered<'a>(
             find_part(s, v, sql::FIND_BITS, masks);
             s.push_str(sql::FIND_BITS_ARE);
         }
-        By::Has(name) => any(s, v, sql::FIND_ATTRIBUTE, name),
+        By::Has(name) => {
+            s.push_str(sql::FIND_NEVER_OR);
+            any(s, v, sql::FIND_ATTRIBUTE, name);
+        }
+        // The names are in the row of the object too.
+        By::AttributeText(name, Texts::Have(texts)) if name == UNIQUE_NAME => {
+            s.push_str(sql::FIND_IF_NAMED);
+            parts(s, v, sql::FIND_NAMES_HAVE, texts);
+            s.push(')');
+        }
         By::AttributeText(name, texts) => {
+            s.push_str(sql::FIND_NEVER_OR);
             find_part(s, v, sql::FIND_ATTRIBUTE, name);
             match texts {
                 Texts::Are(texts) => {
@@ -1576,11 +1607,13 @@ fn filtered<'a>(
             s.push(')');
         }
         By::AttributeNumber(name, numbers) => {
+            s.push_str(sql::FIND_NEVER_OR);
             find_part(s, v, sql::FIND_ATTRIBUTE, name);
             any(s, v, sql::FIND_NUMBERS, numbers);
             s.push(')');
         }
         By::AttributeBetween(name, from, to) => {
+            s.push_str(sql::FIND_NEVER_OR);
             find_part(s, v, sql::FIND_ATTRIBUTE, name);
             find_part(s, v, sql::FIND_FROM, from);
             find_part(s, v, sql::FIND_TO, to);

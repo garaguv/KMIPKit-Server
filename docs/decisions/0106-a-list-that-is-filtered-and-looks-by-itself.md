@@ -23,9 +23,10 @@ was asked for: each question left a line in the audit trail for ever and prolong
    Capitals are compared with `pg_c_utf8`, which every PostgreSQL 18 has, and not as the database was made.
 5. **It is bounded**: 16 filters, 32 values in all, 256 characters each.
    The time of each statement is that of `catalogue.statement_timeout_seconds`, as always.
-6. **There is no index for a part of a name.** That of PostgreSQL (`pg_trgm`) is an extension that not every server has, and a catalogue that
-   could not be opened for a search of the console would be a bad exchange. Without it PostgreSQL reads the names of the tenant. The times
-   that were measured are [below](#how-long-it-takes).
+6. **The names of an object are in its row too, in small letters** (schema change 16, `names_lower`), and a part of one is looked for there: all of them are read, with
+   no index. An index for it (`pg_trgm`) is an extension that not every server has, and a catalogue that could not be opened for a search of the console would
+   be a bad exchange. In the table of the attributes the names are one row in twenty, and to read them took more than a second with 100,000 objects.
+   Of the names of an object the first 65,536 characters are kept: beyond that a part is not found, and the whole name is.
 7. **The list is not read in a serializable transaction.** PostgreSQL would remember all that it read, and a request of KMIP that writes
    there meanwhile could be made to begin again. With a list that is read every few seconds that would be all day. So a list may have an object as it was a
    moment after another, which is what a list that goes on by itself is.
@@ -55,11 +56,29 @@ was asked for: each question left a line in the audit trail for ever and prolong
 
 ## How long it takes
 
-Measured below.
+A server of a lab, not built to be fast, with 100,009 objects and 1.9 million rows of attributes, on a machine that was busy with other work, 2026-12-29. The
+whole answer of `listObjects`, with its count: the first time, and then the middle one of three.
+
+| Asked | Found | First | Then |
+|---|---|---|---|
+| Nothing, a page of 50 | More than 10,000 | 205 ms | 150 ms |
+| Nothing, one of 200, as the page brings it up to date | More than 10,000 | 651 ms | 540 ms |
+| A part of a name that one has | 1 | 100 ms | 84 ms |
+| A part that nobody has | 0 | 107 ms | 89 ms |
+| A part that nearly all have | More than 10,000 | 189 ms | 203 ms |
+| A state | More than 10,000 | 695 ms | 202 ms |
+| A type | 1 | 40 ms | 37 ms |
+| Not AES, which nearly all are | 5 | 722 ms | 647 ms |
+| That have no name | 0 | 2.6 s | 329 ms |
+| Six things at once | 2,184 | 2.8 s | 995 ms |
+| 16 filters of parts, 32 values | 0 | 142 ms | 125 ms |
+
+`tests/big.rs` measures the statements again, with no server: `cargo test -p kmipkit-server-postgres --test big -- --ignored --nocapture a_filtered`.
 
 ## Consequences
 
 - Points 6 and 7 of [decision 0101](0101-the-api-of-the-console.md) are of all but these lists, and point 7 of decision 0102 has one more call on a timer, which is the first
   that names objects.
-- A search for a part of a name reads all the names of a tenant. With millions of objects it may end at the time limit, and
-  then it is an index or a table of names in small letters, by a change of the schema.
+- **The schema of the catalogue goes from 15 to 16**, and a program of before does not open it.
+- A search for a part of a name reads the row of every object of a tenant. With millions of them it takes seconds, each time the list is brought up to date, and may
+  end at the time limit.

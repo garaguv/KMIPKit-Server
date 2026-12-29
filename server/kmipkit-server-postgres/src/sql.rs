@@ -59,8 +59,10 @@ pub(crate) const FORGET_OBJECTS: &str = "\
 pub(crate) const INSERT_OBJECT: &str = "\
     INSERT INTO objects \
         (tenant, id, object_type, state, owner, key_ref, key_class, key_format, public_part, \
-        activation_date, deactivation_date, protect_stop_date, usage_mask, key_label) \
-    SELECT $1::text, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14 \
+        activation_date, deactivation_date, protect_stop_date, usage_mask, key_label, \
+        names_lower) \
+    SELECT $1::text, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
+        lower($15::text COLLATE pg_catalog.pg_c_utf8) \
     WHERE EXISTS (SELECT 1 FROM tenants WHERE name = $1 AND closed_at IS NULL)";
 
 pub(crate) const INSERT_ATTRIBUTE: &str = "\
@@ -82,7 +84,8 @@ pub(crate) const UPDATE_OBJECT: &str = "\
     UPDATE objects SET version = version + 1, object_type = $4, state = $5, owner = $6, \
         key_ref = $7, key_class = $8, key_format = $9, public_part = $10, \
         activation_date = $11, deactivation_date = $12, protect_stop_date = $13, \
-        usage_mask = $14, key_label = $15 \
+        usage_mask = $14, key_label = $15, \
+        names_lower = lower($16::text COLLATE pg_catalog.pg_c_utf8) \
     WHERE tenant = $1 AND id = $2 AND version = $3";
 
 pub(crate) const DELETE_ATTRIBUTES: &str =
@@ -188,6 +191,11 @@ pub(crate) const FIND_WHOLE: &str = " AND a.value = $";
 /// it looks at, and `)`.
 pub(crate) const FIND_THAT: &str = " AND (";
 pub(crate) const FIND_NOT_THAT: &str = " AND NOT (";
+/// Before what is asked of an attribute, and never so: no place is less than zero. With an OR
+/// PostgreSQL reads those that have it once, and remembers them. Without it, it counts on
+/// finding a page of them soon, and looks at the attributes of each object, one by one, when
+/// there are few or none: ten times longer (decision 0106).
+pub(crate) const FIND_NEVER_OR: &str = "o.seq < 0 OR ";
 pub(crate) const FIND_ID_IS: &str = "o.id = ANY ($";
 pub(crate) const FIND_OWNER_IS: &str = "o.owner = ANY ($";
 pub(crate) const FIND_TYPE_IS: &str = "o.object_type = ANY ($";
@@ -205,11 +213,15 @@ pub(crate) const FIND_NUMBERS: &str = " AND a.number_key = ANY ($";
 /// letter that stands for others. The collation is in every PostgreSQL 18, and not that of the
 /// database, which may know the capitals of ASCII alone.
 pub(crate) const FIND_NONE: &str = "false";
+/// Before the names of an object, which may have none, for the whole to be true or false.
+pub(crate) const FIND_IF_NAMED: &str = "o.names_lower IS NOT NULL AND (";
 pub(crate) const FIND_OR: &str = " OR ";
 pub(crate) const FIND_ID_HAS: &str = "\
     \x20OR strpos(lower(o.id COLLATE pg_catalog.pg_c_utf8), lower($";
 pub(crate) const FIND_OWNER_HAS: &str = "\
     \x20OR strpos(lower(o.owner COLLATE pg_catalog.pg_c_utf8), lower($";
+/// The names of the object, which are in small letters already.
+pub(crate) const FIND_NAMES_HAVE: &str = " OR strpos(o.names_lower, lower($";
 pub(crate) const FIND_TEXT_HAS: &str = "\
     \x20OR strpos(lower(a.text_key COLLATE pg_catalog.pg_c_utf8), lower($";
 pub(crate) const FIND_PART_END: &str = "::text COLLATE pg_catalog.pg_c_utf8)) > 0";

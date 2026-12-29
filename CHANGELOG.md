@@ -1124,4 +1124,4 @@ released yet.
 - **The list of the objects of the web console finds by a part of a name**, whatever the capitals, by one of several values and by what an
   object is not: the parameter `filter` of `listObjects` (decision 0106). It says the curve of a key, the kind of a certificate and the kind
   of a secret datum, and the page brings the list up to date by itself. **To read a list of the console no longer leaves a line in the audit trail**; to open
-  what is in it does.
+  what is in it does. The schema of the catalogue goes from 15 to 16, and there is no way back.
