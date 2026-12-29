@@ -176,6 +176,7 @@ export const es: typeof en = {
     byOperation: "Peticiones por operación",
     connections: "Conexiones abiertas",
     failed: "Rechazadas o fallidas",
+    failedShort: "Fallidas",
     failedOf: (failed, all) =>
       `${number(failed)} de ${count(all, { one: "petición", many: "de peticiones", other: "peticiones" })}`,
     failures: "Por qué se rechazaron o fallaron",
@@ -189,7 +190,7 @@ export const es: typeof en = {
     none: "Aún ninguna",
     nothing: "Nadie ha pedido nada en este tiempo.",
     now: "Peticiones por segundo",
-    of: "De la operación",
+    of: "Operación",
     operation: "Operación",
     others: (some) => `Ver ${count(some, { one: "más", other: "más" })} en las métricas`,
     p95: "El 95 % tarda",

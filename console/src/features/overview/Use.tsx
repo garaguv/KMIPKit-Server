@@ -6,13 +6,14 @@ import {
   BarList,
   Card,
   DataView,
-  Grid,
   Inline,
   LineChart,
   Link,
   Moment,
   Section,
   Select,
+  Split,
+  Stack,
   StatList,
   Table,
   Text,
@@ -49,15 +50,20 @@ export function Use() {
     >
       <DataView answer={summary} what={t.use.what} empty="never">
         {(now) => (
-          <>
-            <Numbers {...now} />
-            <Line requests={now.requests} />
-            <Grid size="large">
+          <Split
+            aside={
+              <>
+                <Objects objects={now.objects} />
+                {now.requests.failures.length > 0 && <Failures {...now.requests} />}
+              </>
+            }
+          >
+            <Stack gap="huge">
+              <Numbers {...now} />
+              <Line requests={now.requests} />
               <Operations {...now.requests} />
-              <Objects objects={now.objects} />
-              {now.requests.failures.length > 0 && <Failures {...now.requests} />}
-            </Grid>
-          </>
+            </Stack>
+          </Split>
         )}
       </DataView>
     </Section>
@@ -129,12 +135,6 @@ function Line({ requests: { minutes, operations } }: { requests: Requests }) {
     }));
   return (
     <>
-      <LineChart
-        label={t.use.line}
-        points={points}
-        format={(value) => number(rounded(value))}
-        waiting={t.use.soon}
-      />
       {operations.length > 1 && (
         <Select
           label={t.use.of}
@@ -146,6 +146,12 @@ function Line({ requests: { minutes, operations } }: { requests: Requests }) {
           ]}
         />
       )}
+      <LineChart
+        label={t.use.line}
+        points={points}
+        format={(value) => number(rounded(value))}
+        waiting={t.use.soon}
+      />
     </>
   );
 }
@@ -173,7 +179,7 @@ function Operations({ operations }: Requests) {
             },
             {
               key: "failed",
-              label: t.use.failed,
+              label: t.use.failedShort,
               align: "end",
               cell: ({ work }) => number(work.failed),
             },

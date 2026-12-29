@@ -254,7 +254,7 @@ test("the line is of all the operations, or of the one that is chosen", async ()
   open({ json: well });
   const now = () => screen.getByRole("figure").textContent;
   const all = (await screen.findByRole("figure")).textContent;
-  await userEvent.selectOptions(screen.getByLabelText("Of the operation"), "Create");
+  await userEvent.selectOptions(screen.getByLabelText("Operation"), "Create");
   expect(now()).not.toBe(all);
 });
 

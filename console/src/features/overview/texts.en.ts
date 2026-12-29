@@ -181,6 +181,7 @@ export const en = {
     byOperation: "Requests by operation",
     connections: "Connections open",
     failed: "Refused or failed",
+    failedShort: "Failed",
     failedOf: (failed: number, all: number) =>
       `${number(failed)} of ${count(all, { one: "request", other: "requests" })}`,
     failures: "Why they were refused or failed",
@@ -194,7 +195,7 @@ export const en = {
     none: "None yet",
     nothing: "Nobody has asked for anything in this time.",
     now: "Requests per second",
-    of: "Of the operation",
+    of: "Operation",
     operation: "Operation",
     others: (some: number) =>
       `See ${count(some, { one: "other", other: "others" })} in the metrics`,
