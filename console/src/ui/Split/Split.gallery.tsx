@@ -33,6 +33,33 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "An aside longer than what is beside it, and what comes next",
+      show: () => (
+        <Split
+          aside={
+            <Section level={4} title="What to watch">
+              <KeyValueList
+                aside
+                items={["One", "Two", "Three", "Four", "Five"].map((label) => ({
+                  label,
+                  value: "Fine",
+                }))}
+              />
+            </Section>
+          }
+          after={
+            <Section level={4} title="Each of them">
+              <Text>It begins under the first part, and not under the aside.</Text>
+            </Section>
+          }
+        >
+          <Section level={4} title="How many">
+            <Text>Short.</Text>
+          </Section>
+        </Split>
+      ),
+    },
+    {
       title: "A form, and beside it what will come of it, which stays in sight",
       show: () => (
         <Split

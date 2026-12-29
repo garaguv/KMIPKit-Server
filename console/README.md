@@ -100,7 +100,7 @@ The same thing has the same name in every component.
 - **`why`** is the reason for which an item of a `Menu` cannot be done now, read in the menu itself.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with. In a window of
   1280 px there is room for both. In a narrower one it goes under the rest, or before it with `asideFirst`, which is for what one
-  has to see. What is long, as a list that grows, goes under both columns and not in one of them.
+  has to see. What comes next, as a list that grows, is its `after`: put after the `Split`, it would leave a hole under what is shorter than the aside.
 - **`facts`** of a `PageHeader` are what one has to see of a thing in any window: whose it is, its identifier.
 - **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
 - **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.

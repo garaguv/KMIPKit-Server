@@ -95,8 +95,35 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
           <Stack gap="vast">
             <Life object={it} />
             <Notes object={it} />
-            {/* The parts go under both columns: they are long, and what is beside is seen before them in any window. */}
-            <Split aside={<Facts object={it} />}>
+            {/* The parts are long, so what is beside is seen before them in any window. */}
+            <Split
+              aside={<Facts object={it} />}
+              after={
+                <Tabs
+                  label={t.parts}
+                  value={parts.find((part) => part === address.get("part")) ?? "attributes"}
+                  onChange={(part) => {
+                    setAddress(
+                      (now) => {
+                        const next = new URLSearchParams(now);
+                        next.set("part", part);
+                        return next;
+                      },
+                      { replace: true },
+                    );
+                  }}
+                  tabs={[
+                    {
+                      value: "attributes",
+                      label: t.attributes,
+                      content: <Attributes object={it} secrets={secrets} offers={offers} />,
+                    },
+                    { value: "links", label: t.links, content: <Links links={it.links} /> },
+                    { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
+                  ]}
+                />
+              }
+            >
               {waits !== undefined && (
                 <DataView answer={waits} what={t.whatCanBeDone} empty="never">
                   {() => null}
@@ -104,29 +131,6 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
               )}
               {(asks === undefined || kmip !== undefined) && <Uses object={it} kmip={kmip} />}
             </Split>
-            <Tabs
-              label={t.parts}
-              value={parts.find((part) => part === address.get("part")) ?? "attributes"}
-              onChange={(part) => {
-                setAddress(
-                  (now) => {
-                    const next = new URLSearchParams(now);
-                    next.set("part", part);
-                    return next;
-                  },
-                  { replace: true },
-                );
-              }}
-              tabs={[
-                {
-                  value: "attributes",
-                  label: t.attributes,
-                  content: <Attributes object={it} secrets={secrets} offers={offers} />,
-                },
-                { value: "links", label: t.links, content: <Links links={it.links} /> },
-                { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
-              ]}
-            />
           </Stack>
         )}
       </DataView>
