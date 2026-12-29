@@ -1090,12 +1090,13 @@ released yet.
   length, use and whether the backend lost the key; each with its attributes and whether what it links to is there; and the
   operations that are half done. Never a key, nor the *Digest* of a secret, nor what a client wrote of one in an attribute.
 - **KMIP from the web console**, with `console.kmip: true` ([`docs/console.md`](docs/console.md#kmip-from-the-console), decision
-  0103): a request in the JSON of the standard, asked as the client and the user that signed in, with what they may at the door of
-  KMIP. A key that is secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material`
-  (false) is `true`.
+  0103): each operation has its address, `POST /api/v1/kmip/operations/Create`, which takes its fields as plain JSON and
+  gives those of its answer, and the server makes the message (decision 0104). It is asked as the client and the user that signed in,
+  with what they may at the door of KMIP. What KMIP refuses is an error as any other of the API, with its *Result Reason*. A key that is
+  secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material` (false) is `true`.
 - **The web console is told what KMIP is made of** (`describeKmip`): for a version, each operation that the server performs, with
-  its fields and what they are made of, and who may write each attribute. The forms of KMIP are drawn from it. An answer with a key
-  is now written as JSON with no copy of the key left in memory.
+  its fields and what they are made of, and who may write each attribute. The forms of KMIP are drawn from it. A key that comes
+  or goes as JSON leaves no copy in memory.
 - **The web console is told the configuration**: what the server runs with, what of the file waits for a restart, why the file
   was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
   nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only
