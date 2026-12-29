@@ -1,9 +1,9 @@
 import { Alert, Code, Inline, Prose, Stack, StatusBadge, Text } from "#ui";
 
 import { useAround, useSay } from "./around";
-import { beside, defaultOf, isAsItComes, type Setting } from "./settings";
+import { beside, defaultOf, everySetting, isAsItComes, type Setting } from "./settings";
 import { useTexts } from "./texts";
-import { same, type Value, valueAt } from "./tree";
+import { isIn, same, type Value, valueAt } from "./tree";
 
 export interface FactsProps {
   setting: Setting;
@@ -27,6 +27,11 @@ export function Facts({ setting, path, value, page }: FactsProps) {
     .filter((it) => valueAt(whole.tree, it) === undefined);
   // The places of a list move when something is put or taken out: what is there now may be another.
   const alone = !path.includes("[") && setting.kind !== "block" && setting.kind !== "one_of";
+  // What is the same in a whole group is said once, at its head, and in each only what is not.
+  const group = whole.settings.find(({ key }) => key !== null && isIn(path, key));
+  const isGroup = group?.key === path;
+  const hasMarks =
+    editable && isGroup && everySetting([group]).some((it) => it !== group && it.required);
   const [inFile, now] = [valueAt(file, path), valueAt(running, path)];
   return (
     <Stack gap="small">
@@ -71,9 +76,16 @@ export function Facts({ setting, path, value, page }: FactsProps) {
             {limit}
           </Text>
         ))}
-        <Text size="small" muted inline>
-          {t.effect[setting.takes_effect]}
-        </Text>
+        {(isGroup || setting.takes_effect !== group?.takes_effect) && (
+          <Text size="small" muted inline>
+            {isGroup ? t.effect.ofAll[setting.takes_effect] : t.effect.ofOne[setting.takes_effect]}
+          </Text>
+        )}
+        {hasMarks && (
+          <Text size="small" muted inline>
+            {t.default.marked}
+          </Text>
+        )}
         {setting.page !== page && (
           <Text size="small" muted inline>
             {t.page(setting.page)}
@@ -132,6 +144,7 @@ function Texts({ setting }: Pick<FactsProps, "setting">) {
 function AboutDefault({ setting, value }: Pick<FactsProps, "setting" | "value">) {
   const t = useTexts();
   const say = useSay();
+  const { editable } = useAround();
   const without = say.text(setting, "without")?.text;
   const other = "default" in setting ? defaultOf(setting) : undefined;
 
@@ -141,7 +154,8 @@ function AboutDefault({ setting, value }: Pick<FactsProps, "setting" | "value">)
       return same(value, other) ? t.default.same : t.default.other(say.value(setting, other));
     }
     if (value !== undefined) {
-      if (setting.required) return t.default.required;
+      // Its control is marked, and the head of the group says of what.
+      if (setting.required) return editable ? undefined : t.default.required;
       return without === undefined ? undefined : t.default.without(without);
     }
     if (setting.required) return t.default.missing;

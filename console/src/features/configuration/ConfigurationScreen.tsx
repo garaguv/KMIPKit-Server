@@ -25,7 +25,6 @@ import {
   RefreshButton,
   Stack,
   Text,
-  useToast,
 } from "#ui";
 
 import { AroundContext } from "./around";
@@ -138,7 +137,6 @@ function Changed({
   const { missing, goTo, goAgain, group, onChoose, addressOf } = usePlace(whole);
   const [asked, ask] = useAsked();
   const changes = edit.changed ? changesOf(whole, edit.file) : [];
-  const toast = useToast();
   const validate = useValidateConfiguration();
   const change = useChangeConfiguration();
   /** What was wrong when it was checked. */
@@ -159,10 +157,6 @@ function Changed({
 
   async function check() {
     setFound(undefined);
-    if (!edit.changed) {
-      toast({ tone: "info", title: t.nothingChanged });
-      return;
-    }
     const { asked } = edit;
     try {
       const validation = await validate.mutateAsync(asked);
@@ -189,6 +183,7 @@ function Changed({
           key={form}
           long
           submitLabel={t.submit}
+          idle={!edit.changed}
           onSubmit={check}
           changed={edit.changed}
           errors={found?.errors}

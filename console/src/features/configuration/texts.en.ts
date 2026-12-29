@@ -51,6 +51,7 @@ export const en = {
     missing: "Not written, and the file is not valid without it.",
     none: "Not written.",
     other: (value: string) => `Its default is ${value}.`,
+    marked: "* The file is not valid without it.",
     required: "The file is not valid without it.",
     same: "It is the default.",
     unwritten: (what: string) => `Not written: ${what}`,
@@ -70,8 +71,11 @@ export const en = {
     title: "Discard the changes?",
   },
   effect: {
-    read_again: "Needs no restart.",
-    restart: "Needs a restart.",
+    ofAll: {
+      read_again: "What is changed here needs no restart.",
+      restart: "What is changed here needs a restart.",
+    },
+    ofOne: { read_again: "It needs no restart.", restart: "It needs a restart." },
   },
   file: {
     changed: {

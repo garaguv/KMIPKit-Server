@@ -445,7 +445,9 @@ test("who may only look sees values, and what each is", async () => {
   expect(row).toHaveTextContent("Waits for a restartThe file says: 512");
   expect(row).toHaveTextContent("It is the default.");
   expect(row).toHaveTextContent("At least 1.");
-  expect(row).toHaveTextContent("Needs a restart.");
+  // What is of the whole group is said once.
+  expect(row).not.toHaveTextContent("restart.");
+  expect(screen.getAllByText("What is changed here needs a restart.")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Check the change" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Read the file again" })).toBeNull();
   expect(screen.getByText(/To change something, the client needs/)).toBeInTheDocument();
@@ -545,10 +547,9 @@ test("a change is checked, then said what it does, and then done, in that order"
   const asked = serveWith(good());
   draw(change, "limits.max_depth");
   await at("limits.max_depth");
-  await userEvent.click(screen.getByRole("button", { name: "Check the change" }));
-  expect(await within(screen.getByRole("log")).findByText("Nothing is changed.")).toBeVisible();
-  expect(asked.filter((it) => it.method === "POST")).toEqual([]);
-  placed("limits.max_depth")?.focus();
+  // With nothing changed there is nothing to press.
+  expect(screen.getByText("Nothing is changed.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Check the change" })).toBeNull();
   await changeDepth();
   const dialog = await screen.findByRole("dialog", { name: "Write this change in the file?" });
   expect(
@@ -560,7 +561,9 @@ test("a change is checked, then said what it does, and then done, in that order"
   await userEvent.click(within(dialog).getByRole("button", { name: "Write it in the file" }));
   expect(await screen.findByText("The change is in the file")).toBeInTheDocument();
   expect(screen.getByText("1 setting of it waiting for a restart.")).toBeInTheDocument();
-  expect(screen.queryByText(/not saved/)).toBeNull();
+  expect(screen.getByText("Nothing is changed.")).toBeInTheDocument();
+  // The button that was pressed is not there any more.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   const posts = asked.filter((it) => it.method === "POST");
   expect(posts.map((it) => it.path.split("/").at(-1))).toEqual(["validate", "change", "change"]);
   // From what the file says, with what waits for a restart, and each secret as it came.
@@ -918,4 +921,15 @@ test("while the server runs with what the file says, that is what is said of it"
   draw(look);
   expect(await screen.findByText("The server runs with what its file says")).toBeInTheDocument();
   expect(screen.getByText("/etc/kmipkit-server/server.yaml")).toBeInTheDocument();
+});
+
+test("in a group each setting says only what is not of all of them", async () => {
+  serveWith();
+  draw(change, "console.address");
+  await at("console.address");
+  expect(screen.getByText("What is changed here needs a restart.")).toBeVisible();
+  expect(screen.getAllByText("It needs no restart.")).toHaveLength(3);
+  expect(screen.queryByText("It needs a restart.")).toBeNull();
+  expect(screen.getAllByText("* The file is not valid without it.")).toHaveLength(1);
+  expect(screen.queryByText("The file is not valid without it.")).toBeNull();
 });

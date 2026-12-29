@@ -53,6 +53,7 @@ export const es: typeof en = {
     missing: "Sin escribir, y el fichero no es válido sin él.",
     none: "Sin escribir.",
     other: (value) => `Por defecto es ${value}.`,
+    marked: "* El fichero no es válido sin él.",
     required: "El fichero no es válido sin él.",
     same: "Es lo que tiene por defecto.",
     unwritten: (what) => `Sin escribir: ${what}`,
@@ -72,8 +73,11 @@ export const es: typeof en = {
     title: "¿Descartar los cambios?",
   },
   effect: {
-    read_again: "No necesita reinicio.",
-    restart: "Necesita un reinicio.",
+    ofAll: {
+      read_again: "Lo que se cambie aquí no necesita un reinicio.",
+      restart: "Lo que se cambie aquí necesita un reinicio.",
+    },
+    ofOne: { read_again: "No necesita un reinicio.", restart: "Necesita un reinicio." },
   },
   file: {
     changed: {
