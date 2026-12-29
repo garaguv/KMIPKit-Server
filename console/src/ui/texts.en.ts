@@ -6,7 +6,6 @@ const { count, exact, number } = formats.en;
 export const en = {
   appShell: {
     menu: "Menu",
-    notices: "Notices of the server",
     screens: "Screens",
     skip: "Skip to the content",
   },
@@ -121,6 +120,7 @@ export const en = {
     yes: "Yes",
   },
   language: "Language",
+  languageNow: (name: string) => `Language: ${name}`,
   lineChart: {
     value: "Value",
     values: "The values",
@@ -201,6 +201,7 @@ export const en = {
     text: "Its text, in PEM",
     what: "What it is",
   },
+  profile: "Profile",
   refresh: "Refresh",
   searchInput: { clear: (label: string) => `Empty: ${label}` },
   secret: { notSet: "Not set", set: "Set, and not shown" },
@@ -239,5 +240,11 @@ export const en = {
       `It has ${exact(bytes, "size")}, and there is room for ${exact(most, "size")}.`,
     wholePath: "The path has to begin at the root: /",
   },
-  themes: { dark: "Dark", light: "Light", system: "System", theme: "Theme" },
+  themes: {
+    change: { dark: "Change to the light theme", light: "Change to the dark theme" },
+    dark: "Dark",
+    light: "Light",
+    system: "System",
+    theme: "Theme",
+  },
 };

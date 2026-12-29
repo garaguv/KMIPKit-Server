@@ -57,6 +57,13 @@
   cursor: not-allowed;
 }
 
+/* At the end of its line, whatever the length of the word. */
+.chosen {
+  display: flex;
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-medium);
+}
+
 .refused {
   display: grid;
   max-inline-size: var(--size-column);

@@ -103,7 +103,9 @@ The same thing has the same name in every component.
   1280 px there is room for both. In a narrower one it goes under the rest, or before it with `asideFirst`, which is for what one
   has to see. What comes next, as a list that grows, is its `after`: put after the `Split`, it would leave a hole under what is shorter than the aside.
 - **`facts`** of a `PageHeader` are what one has to see of a thing in any window: whose it is, its identifier.
-- **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
+- **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`, a flag.
+- **`compact`** is a choice of the whole page as a button alone: the flag of `LanguageSwitch`, the sun or the moon of `ThemeSwitch`.
+- **`chosen`** is the item of a `Menu` that is so now, in one that is a list of which one is always chosen.
 - **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.
 - **`size`** of a `LineChart` says its weight too: `large` is the one for which the screen is opened, and `small` those that are only there.
 - **`marks`** are what the list of `Panes` says of a part, each in two or three words: "1 waits".
@@ -198,7 +200,8 @@ for `t.` and the name, and fails if nothing uses a text.
 
 1. Its line in [`src/i18n/language.ts`](src/i18n/language.ts). The typecheck then says every file that lacks it: the
    `texts.fr.ts` of each folder, `names.fr.ts` and `formats.ts`.
-2. `src/i18n/help.fr.ts`, copied from `help.es.ts`: the English of each pair stays, and the other half is
+2. Its flag in `src/ui/LanguageSwitch/Flag.tsx`, which the typecheck asks for too, drawn there in a few lines.
+3. `src/i18n/help.fr.ts`, copied from `help.es.ts`: the English of each pair stays, and the other half is
    translated. It goes in `named`, in `names.ts`, with the help in English after it, and in `others`, in
    `help.test.ts`, which then lists what is missing.
 
@@ -365,6 +368,14 @@ Besides:
   stays while another is looked at, and going to a `path` that is inside chooses it.
 - **From anywhere to a screen or to an object** one goes with the `Jump` of the bar (Ctrl+K). A new screen is in it by its
   line in `screens.tsx`, and a new form of KMIP by its line in `src/features/kmip/tasks.ts`.
+- **How the server is has four words**, the same in the bar, in the overview and in the nodes: "Available", "Available, with
+  warnings", "Unavailable" (it answers, and cannot serve) and "Unreachable" (it does not say how it is).
+- **What the server is for** is the `EnvironmentLabel` beside them, "Not for production", with the notices of the server
+  whole behind it.
+- **Who is here** is the `Profile` at the foot of the navigation, with what they may do, when the session ends, the
+  language, the theme, the way out, and the version and the licence of the server.
+- **The mark of the `Logo`** is one drawing, in `src/ui/Logo/mark.ts` and in `src/app/icon.svg`: a test compares both. The name
+  beside it is what the server says.
 - **What the server is built on** (`product.built_on`) is always in sight, at the foot: its licence asks for it.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`. Where its state is not known, it is given none.

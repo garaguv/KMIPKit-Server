@@ -28,7 +28,7 @@ export function SignInScreen({ product, ended, kept }: SignInScreenProps) {
   }
 
   return (
-    <PlainPage rack product={product} title={t.title} description={t.description}>
+    <PlainPage plate product={product} title={t.title} description={t.description}>
       {ended && (
         <Alert tone="info" title={t.ended} announce>
           {kept !== undefined && <Text>{t.kept(kept)}</Text>}

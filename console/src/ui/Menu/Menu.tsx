@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ToggleEvent, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactElement, type ToggleEvent, useId, useRef } from "react";
 
 import { Button } from "../Button/Button";
 import { classes } from "../classes";
@@ -10,7 +10,10 @@ import styles from "./Menu.module.css";
 export type MenuItem = {
   /** What it does, with a verb. No two of a menu are the same. */
   label: string;
-  icon?: IconName | undefined;
+  /** Or a small drawing that is no icon: the flag of a language. */
+  icon?: IconName | ReactElement | undefined;
+  /** Whether it is the one chosen, in a menu of which one is always. Nothing where each does something. */
+  chosen?: boolean | undefined;
 } & (
   | {
       onPress: () => void;
@@ -33,10 +36,12 @@ export interface MenuProps {
   items: readonly MenuItem[];
   /** Three points and no text: for a row, where there is no room. */
   iconOnly?: boolean | undefined;
+  /** What its button has in the place of the three points: what is chosen in it now. */
+  mark?: ReactElement | undefined;
 }
 
 /** Several actions under one button. One or two are a Button each. */
-export function Menu({ label, items, iconOnly = false }: MenuProps) {
+export function Menu({ label, items, iconOnly = false, mark }: MenuProps) {
   const id = useId();
   const around = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -45,12 +50,14 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
     menu.current?.togglePopover(false);
   };
   const all = () =>
-    Array.from(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    Array.from(menu.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? []);
 
   function onToggle({ currentTarget, newState }: ToggleEvent<HTMLDivElement>) {
     if (newState !== "open" || around.current === null) return;
     place(currentTarget, around.current);
-    all()[0]?.focus({ preventScroll: true });
+    const items = all();
+    const chosen = items.find((it) => it.ariaChecked === "true");
+    (chosen ?? items[0])?.focus({ preventScroll: true });
     // It does not go with the page.
     window.addEventListener("scroll", close, { capture: true, once: true });
   }
@@ -68,8 +75,8 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
 
   return (
     <span ref={around} className={styles.around}>
-      {iconOnly ? (
-        <IconButton icon="more" label={label} size="small" opens={id} />
+      {iconOnly || mark !== undefined ? (
+        <IconButton icon={mark ?? "more"} label={label} size="small" opens={id} />
       ) : (
         <Button icon="chevron-down" label={label} opens={id} />
       )}
@@ -88,11 +95,12 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
         onToggle={onToggle}
         onKeyDown={onKeyDown}
       >
-        {items.map(({ label: action, onPress, icon, tone = "neutral", why }, at) => (
+        {items.map(({ label: action, onPress, icon, tone = "neutral", why, chosen }, at) => (
           <button
             key={action}
             type="button"
-            role="menuitem"
+            role={chosen === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={chosen}
             tabIndex={-1}
             aria-disabled={why === undefined ? undefined : true}
             aria-labelledby={why === undefined ? undefined : `${id}what${at}`}
@@ -104,7 +112,7 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
               onPress();
             }}
           >
-            {icon !== undefined && <Icon name={icon} />}
+            {typeof icon === "string" ? <Icon name={icon} /> : icon}
             {why === undefined ? (
               action
             ) : (
@@ -113,6 +121,11 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
                 <span id={`${id}why${at}`} className={styles.why}>
                   {why}
                 </span>
+              </span>
+            )}
+            {chosen === true && (
+              <span className={styles.chosen}>
+                <Icon name="check" />
               </span>
             )}
           </button>

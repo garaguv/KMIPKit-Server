@@ -12,10 +12,9 @@ import { Modal } from "../Dialog/Modal";
 import { Icon, type IconName } from "../Icon/Icon";
 import { IconButton } from "../IconButton/IconButton";
 import { hasJumped } from "../Jump/Jump";
-import { LanguageSwitch } from "../LanguageSwitch/LanguageSwitch";
+import { Logo } from "../Logo/Logo";
 import { ProductContext } from "../product";
 import { useTexts } from "../texts";
-import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
 import styles from "./AppShell.module.css";
 
 export interface NavItem {
@@ -42,21 +41,17 @@ export interface AppShellProps {
   product: string;
   /** The screens, in the order they are looked for. */
   items: readonly NavItem[];
-  /** How the server is, always in sight in the bar. */
+  /** How the server is and what it is for, always in sight in the bar. */
   status?: ReactNode;
   /** The way to any place by its name, in the bar whatever the window is: a Jump. */
   jump?: ReactNode;
-  /** Who is here, and how to leave. In a narrow window it is in the menu, and so are the language and the theme. */
+  /** Who is here, at the foot of the navigation: a Profile. In a phone it is in the menu, with the navigation. */
   account?: ReactNode;
-  /** Under the navigation: the version, and the way to the licence. In a narrow window it is in the menu. */
-  foot?: ReactNode;
   /**
    * What the server is built on, with its licence and its source, as it says it. Its licence asks for it to be always in
-   * sight: it is under the navigation and, in a narrow window, at the foot of the page.
+   * sight: it is at the foot of the window.
    */
   builtOn?: string | undefined;
-  /** What the server says at each start, over every screen: a line of the first, and all of them when it is pressed. */
-  notices?: readonly string[] | undefined;
   /** The screen. */
   children: ReactNode;
 }
@@ -95,9 +90,7 @@ export function AppShell({
   status,
   jump,
   account,
-  foot,
   builtOn,
-  notices = [],
   children,
 }: AppShellProps) {
   const t = useTexts();
@@ -186,15 +179,8 @@ export function AppShell({
           </div>
         ))}
       </nav>
-      {foot !== undefined && <div className={styles.foot}>{foot}</div>}
+      {account !== undefined && <div className={styles.account}>{account}</div>}
     </>
-  );
-
-  const choices = (
-    <div className={styles.choices}>
-      <LanguageSwitch />
-      <ThemeSwitch />
-    </div>
   );
 
   return (
@@ -220,47 +206,20 @@ export function AppShell({
               }}
             />
           </div>
-          <p className={styles.product}>{product}</p>
-          {status}
-          {jump !== undefined && <div className={styles.jump}>{jump}</div>}
-          <div className={styles.end}>
-            {account}
-            {choices}
+          <div className={styles.product}>
+            <Logo size="small" product={product} />
           </div>
+          {status !== undefined && <div className={styles.status}>{status}</div>}
+          {jump !== undefined && <div className={styles.jump}>{jump}</div>}
         </header>
-        <div className={styles.side}>
-          {navigation()}
-          {builtOn !== undefined && (
-            <p lang="en" className={styles.built}>
-              {builtOn}
-            </p>
-          )}
-        </div>
+        <div className={styles.side}>{navigation()}</div>
         <div className={styles.content}>
-          {notices.length > 0 && (
-            <aside aria-label={t.appShell.notices} className={styles.notices}>
-              {/* As the server says them. */}
-              <details lang="en">
-                <summary className={styles.notice}>
-                  <Icon name="warning" label={t.states.warning} />
-                  <span className={styles.first}>{notices[0]}</span>
-                  <Icon name="chevron-down" />
-                </summary>
-                {notices.slice(1).map((notice) => (
-                  <p key={notice} className={styles.other}>
-                    {notice}
-                  </p>
-                ))}
-              </details>
-            </aside>
-          )}
           <main id={mainId} ref={main} tabIndex={-1} className={styles.main}>
             {children}
           </main>
         </div>
-        {/* The same line in its other place: one of the two is seen. */}
         {builtOn !== undefined && (
-          <footer lang="en" className={styles.page}>
+          <footer lang="en" className={styles.built}>
             {builtOn}
           </footer>
         )}
@@ -268,8 +227,6 @@ export function AppShell({
           <div className={styles.inside}>
             <IconButton icon="close" label={t.close} onPress={closeMenu} />
             {navigation(closeMenu)}
-            {account}
-            {choices}
           </div>
         </Modal>
       </div>

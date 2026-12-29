@@ -32,9 +32,7 @@ function Sample() {
       items={items}
       status={<p>Serving</p>}
       account={<p>ana</p>}
-      foot={<p>1.0.0</p>}
       builtOn="It is built on a core (AGPL-3.0-only)."
-      notices={["Not for production.", "It has one maintainer."]}
     >
       <PageHeader title="A screen" />
       <Button
@@ -50,7 +48,6 @@ function Sample() {
 test("it has its landmarks, and the screen that is shown is marked", async () => {
   const { container } = render(<Sample />, { at: "/objects/12" });
   expect(screen.getByRole("banner")).toHaveTextContent("Example KMS");
-  expect(screen.getByRole("complementary")).toHaveTextContent("Not for production.");
   expect(screen.getByRole("main")).toHaveTextContent("A screen");
   const nav = screen.getByRole("navigation", { name: "Screens" });
   expect(within(nav).getByRole("link", { name: "Objects" })).toHaveAttribute(
@@ -76,22 +73,12 @@ test("the screens are in groups, each with its title, and one may have none", ()
   expect(within(nav).getByText("Keys")).toBeInTheDocument();
 });
 
-test("what it is built on is in sight without pressing anything, in each of its two places", () => {
+test("what it is built on is in sight without pressing anything, at the foot of the window", () => {
   render(<Sample />);
   const built = "It is built on a core (AGPL-3.0-only).";
-  expect(screen.getAllByText(built)).toHaveLength(2);
+  expect(screen.getByText(built)).toBeInTheDocument();
   expect(screen.getByRole("contentinfo")).toHaveTextContent(built);
   expect(screen.getByRole("contentinfo")).toHaveAttribute("lang", "en");
-});
-
-test("the notices of the server are a line that opens", async () => {
-  render(<Sample />);
-  const notices = screen.getByRole("complementary", { name: "Notices of the server" });
-  const [all] = within(notices).getAllByRole("group");
-  expect(all).not.toHaveAttribute("open");
-  await userEvent.click(within(notices).getByText("Not for production."));
-  expect(all).toHaveAttribute("open");
-  expect(within(notices).getByText("It has one maintainer.")).toBeVisible();
 });
 
 test("the first Tab is the link that skips to the content", async () => {
@@ -112,13 +99,11 @@ test("the focus goes to the heading when the route changes, and not when the pag
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });
 
-test("the menu has the navigation, who is here and the two choices, and closes when a screen is chosen", async () => {
+test("the menu has the navigation and who is here, and closes when a screen is chosen", async () => {
   render(<Sample />);
   await userEvent.click(screen.getByRole("button", { name: "Menu" }));
   const drawer = screen.getByRole("dialog", { name: "Menu" });
   expect(drawer).toHaveTextContent("ana");
-  expect(within(drawer).getByRole("combobox", { name: "Language" })).toBeInTheDocument();
-  expect(within(drawer).getByRole("combobox", { name: "Theme" })).toBeInTheDocument();
   await userEvent.click(within(drawer).getByRole("link", { name: "Objects" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(where()).toBe("/objects");

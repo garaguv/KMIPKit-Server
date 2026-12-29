@@ -10,17 +10,24 @@ test("the choice is put on the page and kept, and every switch says it", async (
   render(
     <>
       <ThemeSwitch />
-      <ThemeSwitch />
+      <ThemeSwitch compact />
     </>,
   );
-  const [one, other] = screen.getAllByRole("combobox", { name: "Theme" });
-  if (one === undefined || other === undefined) throw new Error("There are not two.");
-  expect(one).toHaveDisplayValue("System");
+  expect(screen.getByRole("radio", { name: "System" })).toBeChecked();
   expect(onPage()).toBeUndefined();
-  await userEvent.selectOptions(one, "Dark");
+  await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
   expect(onPage()).toBe("dark");
-  expect(other).toHaveDisplayValue("Dark");
   expect(localStorage.getItem("theme")).toBe("dark");
-  await userEvent.selectOptions(other, "System");
+  expect(screen.getByRole("button", { name: "Change to the light theme" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "System" }));
   expect(onPage()).toBeUndefined();
+});
+
+test("the button goes to the other theme, and back to that of the system", async () => {
+  render(<ThemeSwitch compact />);
+  await userEvent.click(screen.getByRole("button", { name: "Change to the dark theme" }));
+  expect(onPage()).toBe("dark");
+  await userEvent.click(screen.getByRole("button", { name: "Change to the light theme" }));
+  expect(onPage()).toBeUndefined();
+  expect(localStorage.getItem("theme")).toBe("system");
 });

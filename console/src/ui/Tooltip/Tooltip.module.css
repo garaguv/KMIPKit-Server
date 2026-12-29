@@ -23,6 +23,18 @@
   text-decoration: underline dotted;
 }
 
+/* What is inside has its own look. */
+.goes {
+  border-radius: var(--radius-small);
+  color: inherit;
+  display: flex;
+  text-decoration: none;
+}
+
+.goes:hover {
+  text-decoration: underline;
+}
+
 @keyframes appear {
   from {
     opacity: 0;

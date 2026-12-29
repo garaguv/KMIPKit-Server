@@ -13,6 +13,12 @@ afterEach(() => {
     throw new Error(`\`serve\` does not say what this answers: ${asked.join(", ")}`);
 });
 
+// jsdom has no media, so the system is light; and `theme.ts` asks as soon as it is imported.
+if (typeof window !== "undefined") {
+  window.matchMedia = (media) =>
+    Object.assign(new EventTarget(), { matches: false, media }) as MediaQueryList;
+}
+
 if (typeof document !== "undefined") {
   const [{ language }, { theme }] = await Promise.all([
     import("#i18n"),

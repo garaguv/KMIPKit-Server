@@ -919,6 +919,12 @@ released yet.
     leaves it in the middle of the window.
 - **A new look for the web console**: one graphite with a single accent, its own letters, which the server gives, the
   navigation in groups, and a mark for each key, cut by its identifier, that is the same wherever the key appears.
+  - One signs in beside the logo and the name that the server gives itself, with the language and the theme a press away
+    from the title: a flag, and a sun or a moon.
+  - The bar says how the server is with four words, "Available", "Available, with warnings", "Unavailable" and "Unreachable",
+    each with what it means, and that it is not for production, with the notices of the server behind.
+  - Who is signed in is at the foot of the navigation. There they see what they may do and when the session ends, choose the
+    language and the theme, and sign out.
   - KMIP goes by task, with a search among all its operations. Beside the form of a new object it says in words what will be
     made, and once made what comes next. A key to use is chosen by its mark and its name, and what comes back is beside what
     was given. What KMIP refuses and what nobody answers are told apart: with no answer it may have been done.

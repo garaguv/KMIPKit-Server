@@ -15,15 +15,28 @@ export const es: typeof en = {
       lost: "Lo que se ha cambiado en esta pantalla no se ha guardado, y se pierde.",
       title: "¿Cerrar sesión sin guardar?",
     },
+    client: "Cliente",
+    ends: "La sesión termina",
+    endsIn: (idle, longest) =>
+      idle < longest
+        ? `En ${duration(idle)} si no se usa la página, y en ${duration(longest)} en cualquier caso`
+        : `En ${duration(longest)}`,
+    may: "Puede",
+    mayDo: (what) =>
+      [
+        what.includes("change") ? "Mirar y hacer cambios" : "Mirar, sin cambiar nada",
+        ...(what.includes("kmip") ? ["usar KMIP"] : []),
+      ].join("; "),
     signOut: "Cerrar sesión",
     signOutFailed: (why) => `No se ha podido cerrar la sesión: ${why}`,
-    who: (user, client) => `${user}, de ${client}`,
+    user: "Usuario",
   },
   components: "Componentes",
   broken: {
     page: "No se ha podido mostrar la página: hay que volver a cargarla",
     title: "La consola ha fallado",
   },
+  environment: { notForProduction: "No apto para producción", notices: "Avisos del servidor" },
   gate: {
     asking: "Preguntando al servidor quién hay aquí",
     failed: "No se ha podido preguntar al servidor quién hay aquí",
@@ -74,10 +87,19 @@ export const es: typeof en = {
     overview: "Resumen",
   },
   server: {
-    noAnswer: "Sin respuesta",
-    notServing: "Fuera de servicio",
-    serving: "En servicio",
-    withProblems: "En servicio, con problemas",
+    available: { label: "Disponible", means: "Da servicio, y nada va mal que el servidor sepa." },
+    unavailable: {
+      label: "No disponible",
+      means: "Responde, pero ahora no puede atender a sus clientes: el resumen dice por qué.",
+    },
+    unreachable: {
+      label: "Sin conexión",
+      means: "No dice cómo está: puede que esté parado, o que la red no llegue hasta él.",
+    },
+    withWarnings: {
+      label: "Disponible, con avisos",
+      means: "Da servicio, pero algo va mal: el resumen dice qué.",
+    },
   },
   sessionEnds: {
     idle: (seconds) => `La sesión termina en ${duration(seconds)} si no se usa la página.`,

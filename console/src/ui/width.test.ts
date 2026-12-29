@@ -61,3 +61,11 @@ test("cards with bars or a chart are as high as what they have", () => {
 test("a control beside one with a longer hint is not stretched", () => {
   expect(rulesOf("Field", ".field")).toContain("align-content: start");
 });
+
+test("the plate and the card where one signs in are as wide and as high as each other", () => {
+  const pair = rulesOf("PlainPage", ".withPlate");
+  expect(pair).toContain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)");
+  // Each is stretched to the higher of the two.
+  expect(pair + rulesOf("PlainPage", ".pair")).not.toMatch(/align-items|place-items/);
+  expect(rulesOf("PlainPage", ".withPlate > *")).toContain("min-block-size: ");
+});

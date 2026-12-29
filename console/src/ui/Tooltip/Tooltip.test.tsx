@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { expectAccessible, render, screen, userEvent } from "#test";
+import { expectAccessible, render, screen, userEvent, where } from "#test";
 
 import { Tooltip } from "./Tooltip";
 
@@ -26,5 +26,21 @@ test("the mouse shows it, and it stays while the mouse is over it", async () => 
   await userEvent.hover(screen.getByRole("tooltip"));
   expect(screen.getByRole("tooltip")).toBeVisible();
   await userEvent.unhover(screen.getByRole("tooltip"));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("one that goes somewhere is a link that the focus explains", async () => {
+  render(
+    <Tooltip hint="Something needs a look." to="/nodes">
+      <b>With warnings</b>
+    </Tooltip>,
+  );
+  await userEvent.tab();
+  const link = screen.getByRole("link", { name: "With warnings" });
+  expect(link).toHaveFocus();
+  expect(link).toHaveAccessibleDescription("Something needs a look.");
+  expect(screen.getByRole("tooltip")).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  expect(where()).toBe("/nodes");
   expect(screen.queryByRole("tooltip")).toBeNull();
 });

@@ -1,0 +1,68 @@
+.group {
+  border: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  padding: 0 0 var(--space-tiny);
+}
+
+/* As many in a line as fit, each as wide as the others. */
+.track {
+  background: var(--color-sunken);
+  border-radius: var(--radius-medium);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--line-strong);
+  padding: var(--line-strong);
+}
+
+.segment {
+  align-items: center;
+  border: var(--line) solid transparent;
+  border-radius: var(--radius-small);
+  color: var(--color-text-soft);
+  cursor: pointer;
+  display: flex;
+  flex: 1 1 auto;
+  font-size: var(--text-small);
+  gap: var(--space-small);
+  justify-content: center;
+  min-block-size: var(--size-control-small);
+  padding: 0 var(--space-small);
+  position: relative;
+  transition:
+    background-color var(--time-fast) var(--ease),
+    color var(--time-fast) var(--ease);
+  white-space: nowrap;
+}
+
+.segment:hover {
+  color: var(--color-text);
+}
+
+/* The chosen one is told by its surface, its line and its weight. */
+.segment:has(:checked) {
+  background: var(--color-surface);
+  border-color: var(--color-line-control);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.segment:has(:focus-visible) {
+  outline: var(--line-strong) solid var(--color-focus);
+  outline-offset: var(--line);
+}
+
+/* It is all over its segment, and is not seen: the keyboard and a screen reader have it. */
+.input {
+  appearance: none;
+  cursor: pointer;
+  inset: 0;
+  margin: 0;
+  outline-color: transparent;
+  position: absolute;
+}

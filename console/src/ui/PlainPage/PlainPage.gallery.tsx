@@ -8,10 +8,10 @@ export const gallery: GalleryEntry = {
     "A page with nothing around, for before there is somebody: signing in, or why the console cannot be used. Every other screen is inside AppShell.",
   samples: [
     {
-      title: "Where one signs in, with the cabinet of keys if there is room",
+      title: "Where one signs in, with the logo beside it if there is room",
       page: true,
       show: () => (
-        <PlainPage rack product="Example KMS" title="Sign in">
+        <PlainPage plate product="Example KMS" title="Sign in">
           <Text>The user and the password go here.</Text>
         </PlainPage>
       ),

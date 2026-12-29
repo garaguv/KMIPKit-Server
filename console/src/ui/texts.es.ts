@@ -7,7 +7,6 @@ const { count, exact, number } = formats.es;
 export const es: typeof en = {
   appShell: {
     menu: "Menú",
-    notices: "Avisos del servidor",
     screens: "Pantallas",
     skip: "Saltar al contenido",
   },
@@ -118,6 +117,7 @@ export const es: typeof en = {
     yes: "Sí",
   },
   language: "Idioma",
+  languageNow: (name) => `Idioma: ${name}`,
   lineChart: {
     value: "Valor",
     values: "Los valores",
@@ -193,6 +193,7 @@ export const es: typeof en = {
     text: "Su texto, en PEM",
     what: "Qué es",
   },
+  profile: "Perfil",
   refresh: "Actualizar",
   searchInput: { clear: (label) => `Vaciar: ${label}` },
   secret: { notSet: "Sin definir", set: "Definido, y no se muestra" },
@@ -229,5 +230,11 @@ export const es: typeof en = {
     tooLong: (most, bytes) => `Tiene ${exact(bytes, "size")}, y caben ${exact(most, "size")}.`,
     wholePath: "La ruta tiene que empezar en la raíz: /",
   },
-  themes: { dark: "Oscuro", light: "Claro", system: "Sistema", theme: "Tema" },
+  themes: {
+    change: { dark: "Cambiar al tema claro", light: "Cambiar al tema oscuro" },
+    dark: "Oscuro",
+    light: "Claro",
+    system: "Sistema",
+    theme: "Tema",
+  },
 };

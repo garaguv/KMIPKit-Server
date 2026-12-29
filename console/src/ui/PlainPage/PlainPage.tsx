@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
 
 import { classes } from "../classes";
-import { Divider } from "../Divider/Divider";
-import { Inline } from "../Inline/Inline";
 import { LanguageSwitch } from "../LanguageSwitch/LanguageSwitch";
+import { Logo } from "../Logo/Logo";
 import { PageHeader } from "../PageHeader/PageHeader";
 import { ProductContext } from "../product";
 import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
-import { KeyRack } from "./KeyRack";
 import styles from "./PlainPage.module.css";
 
 export interface PlainPageProps {
@@ -15,8 +13,8 @@ export interface PlainPageProps {
   product?: string | undefined;
   title: string;
   description?: string | undefined;
-  /** The cabinet of keys beside it: only where one signs in. */
-  rack?: boolean | undefined;
+  /** The logo beside it, as large as it is: only where one signs in. */
+  plate?: boolean | undefined;
   children: ReactNode;
 }
 
@@ -25,27 +23,28 @@ export function PlainPage({
   product = "",
   title,
   description,
-  rack = false,
+  plate = false,
   children,
 }: PlainPageProps) {
   return (
     <ProductContext value={product}>
-      <main className={classes(styles.page, rack && styles.withRack)}>
-        {rack && (
-          <div className={styles.rack}>
-            <KeyRack />
+      <main className={styles.page}>
+        <div className={classes(styles.pair, plate && styles.withPlate)}>
+          <div className={styles.product}>
+            <Logo product={product} size={plate ? "large" : "medium"} />
           </div>
-        )}
-        <div className={styles.place}>
-          <div className={styles.box}>
-            {product !== "" && <p className={styles.product}>{product}</p>}
-            <PageHeader title={title} description={description} />
+          <div className={styles.card}>
+            <PageHeader
+              title={title}
+              description={description}
+              status={
+                <div className={styles.choices}>
+                  <LanguageSwitch compact />
+                  <ThemeSwitch compact />
+                </div>
+              }
+            />
             {children}
-            <Divider />
-            <Inline>
-              <LanguageSwitch />
-              <ThemeSwitch />
-            </Inline>
           </div>
         </div>
       </main>

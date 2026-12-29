@@ -18,7 +18,7 @@ export const materialOf = (state = ""): Material => materials[state] ?? "unknown
  * identifiers that only differ in their last letter to be cut in another way. It is to tell keys apart by the eye, and
  * no more: two may have the same blade.
  */
-function numberOf(text: string): number {
+export function numberOf(text: string): number {
   let hash = 0x811c9dc5;
   for (const byte of new TextEncoder().encode(text)) hash = Math.imul(hash ^ byte, 0x01000193);
   hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
