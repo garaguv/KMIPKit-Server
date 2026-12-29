@@ -129,6 +129,10 @@ pub(crate) const COUNT: &str = "SELECT count(*) FROM (SELECT 1 FROM objects o WH
 pub(crate) const EVERY_CLIENT: &str = "\
     SELECT o.id, o.seq FROM objects o WHERE o.tenant = $1 \
         AND o.owner NOT LIKE '(%' AND ($2::text IS NULL OR o.owner = $2)";
+/// Which of some identifiers they have.
+pub(crate) const THOSE_OF_EVERY_CLIENT: &str = "\
+    SELECT o.id FROM objects o WHERE o.tenant = $1 AND o.id = ANY ($2) \
+        AND o.owner NOT LIKE '(%'";
 /// Before it to count, with `FIND_COUNTED_TO` and `FIND_COUNTED` after it.
 pub(crate) const FIND_COUNT_OF: &str = "SELECT count(*) FROM (";
 /// Followed by the number of its parameter.

@@ -28,6 +28,8 @@ pub struct FailingStore {
     then_away: AtomicBool,
     /// How many pieces of the chain are read before the next one waits.
     pieces: AtomicU64,
+    /// How many times the objects of every client were asked for.
+    questions: AtomicU64,
 }
 
 impl FailingStore {
@@ -41,6 +43,7 @@ impl FailingStore {
             away: AtomicBool::new(false),
             then_away: AtomicBool::new(false),
             pieces: AtomicU64::new(u64::MAX),
+            questions: AtomicU64::new(0),
         }
     }
 
@@ -86,6 +89,11 @@ impl FailingStore {
     /// waits, until this is said again.
     pub fn pieces_of_the_chain(&self, pieces: u64) {
         self.pieces.store(pieces, Ordering::SeqCst);
+    }
+
+    /// How many questions there have been about the objects of every client.
+    pub fn questions(&self) -> u64 {
+        self.questions.load(Ordering::SeqCst)
     }
 
     /// How many writes there have been since the last
@@ -292,8 +300,18 @@ impl Transaction for FailingTransaction<'_> {
         search: &Search,
         before: Option<i64>,
     ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.store.questions.fetch_add(1, Ordering::SeqCst);
         self.read()?
             .find_of_every_client(tenant, owner, search, before)
+    }
+
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.store.questions.fetch_add(1, Ordering::SeqCst);
+        self.read()?.those_of_every_client(tenant, ids)
     }
 
     fn count_of_every_client(

@@ -1068,3 +1068,31 @@ fn an_identifier_that_no_object_has_leaves_no_line_that_says_success_of_it() {
     let there = (Some("there".to_owned()), "success".to_owned());
     assert_eq!(lines_of_objects(&lab), [nobody(), nobody(), there]);
 }
+
+#[test]
+fn the_links_of_an_object_are_looked_for_in_one_question() {
+    let lab = lab();
+    let link = |id: &str| Attribute::Link(Link::new(LinkType::PublicKeyLink, id));
+    plant(&lab, "there", "app", &[]);
+    plant(&lab, "server's", "(server)", &[]);
+    let mut links = vec![link("there"), link("server's"), link("there")];
+    links.extend((0..500).map(|n| link(&format!("none-{n}"))));
+    plant(&lab, "many", "app", &links);
+    let before = lab.store.questions();
+    let object = lab.looks("/objects/many");
+    // For the object, and for all of its links.
+    assert_eq!(lab.store.questions() - before, 2);
+    let links = object["links"].as_array().unwrap();
+    let exists = |link: &Value| link["exists"].as_bool().unwrap();
+    assert_eq!(
+        links.iter().map(exists).collect::<Vec<_>>()[..4],
+        [true, false, true, false]
+    );
+    assert_eq!(
+        (
+            links.len(),
+            links.iter().filter(|link| exists(link)).count()
+        ),
+        (503, 2)
+    );
+}

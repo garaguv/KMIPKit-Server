@@ -509,6 +509,15 @@ pub trait Transaction {
         before: Option<i64>,
     ) -> Result<Vec<(i64, ObjectId)>, StoreError>;
 
+    /// Which of these identifiers an object of the tenant has, whoever the client is
+    /// that has it, as [`find_of_every_client`](Transaction::find_of_every_client)
+    /// finds them. For whoever operates the server.
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError>;
+
     /// How many [`find_of_every_client`](Transaction::find_of_every_client)
     /// finds in all, counted up to `most`.
     fn count_of_every_client(

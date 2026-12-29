@@ -1190,6 +1190,27 @@ pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Op
         assert_eq!(page(None, &by_id(identifier), None).len(), found);
     }
 
+    let those = |tenant, ids: &[&str]| {
+        let there = change(store, |t| t.those_of_every_client(tenant, ids)).expect("asking");
+        let mut there: Vec<_> = there.into_iter().map(|id| id.0).collect();
+        there.sort_unstable();
+        there
+    };
+    let asked = [
+        "b1",
+        "u1",
+        "a1",
+        "none",
+        "server",
+        "a1",
+        "elsewhere",
+        "a\0",
+        "",
+    ];
+    assert_eq!(those(TENANT, &asked), ["a1", "b1"]);
+    assert_eq!(those(OTHER_TENANT, &asked), ["elsewhere"]);
+    assert!(those(TENANT, &[]).is_empty());
+
     // A page goes on from the last one of the page before, also when that one
     // is gone and there are others meanwhile.
     let three = Search { limit: 3, ..every };

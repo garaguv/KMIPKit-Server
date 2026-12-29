@@ -394,6 +394,14 @@ impl Transaction for WatchedTransaction<'_> {
             .find_of_every_client(tenant, owner, search, before)
     }
 
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.inner.those_of_every_client(tenant, ids)
+    }
+
     fn count_of_every_client(
         &mut self,
         tenant: &str,

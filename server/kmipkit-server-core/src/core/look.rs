@@ -9,6 +9,8 @@
 //! What it gives has no field for a key, its reference or what the catalogue
 //! keeps of the object, so nothing of them can be shown by mistake.
 
+use std::collections::HashSet;
+
 use kmipkit::Version;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, Link};
@@ -142,22 +144,6 @@ fn of_every_client(
     Ok((found, count))
 }
 
-/// Whether an object of a client of this tenant has this identifier.
-fn is_there(tx: &mut dyn Transaction, tenant: &str, id: &str) -> Result<bool, StoreError> {
-    // No identifier has a zero byte, nor can the catalogue be asked for one.
-    if id.contains('\0') {
-        return Ok(false);
-    }
-    let search = Search {
-        id: Some(ObjectId(id.to_owned())),
-        limit: 1,
-        ..Search::default()
-    };
-    Ok(!tx
-        .find_of_every_client(tenant, None, &search, None)?
-        .is_empty())
-}
-
 impl Core {
     /// The objects that are all of `asked`, as a *Locate* of KMIP 3.0 reads it,
     /// destroyed or not: of this tenant and of this client, or of all; those after
@@ -233,10 +219,9 @@ impl Core {
     /// or it is of no client.
     pub fn look_at_object(&self, tenant: &str, id: &str) -> Result<Option<SeenWhole>, StoreError> {
         self.transact(|tx| {
-            if !is_there(tx, tenant, id)? {
+            let Some(id) = tx.those_of_every_client(tenant, &[id])?.pop() else {
                 return Ok(None);
-            }
-            let id = ObjectId(id.to_owned());
+            };
             let Some(stored) = tx.object(tenant, &id)? else {
                 return Ok(None);
             };
@@ -246,21 +231,26 @@ impl Core {
                 let uses = tx.counted(tenant, &id)?;
                 attributes::add_counters(&mut object.attributes, &uses);
             }
-            // shortcut: a question for each link; one for all when an object with
-            // hundreds is too slow.
-            let mut links = Vec::new();
-            for (kind, end) in object.attributes.iter().filter_map(link) {
+            let ends: Vec<_> = object.attributes.iter().filter_map(link).collect();
+            let ids: Vec<_> = ends.iter().filter_map(|(_, end)| identified(end)).collect();
+            let there = match ids.is_empty() {
+                true => Vec::new(),
+                false => tx.those_of_every_client(tenant, &ids)?,
+            };
+            let there: HashSet<_> = there.into_iter().map(|id| id.0).collect();
+            let links = ends.into_iter().filter_map(|(kind, end)| {
                 let (id, exists) = match end {
                     Identifier::Id(id) | Identifier::Reference(id) => {
-                        let exists = is_there(tx, tenant, &id)?;
+                        let exists = there.contains(&id);
                         (id, exists)
                     }
                     Identifier::Name(name) => (name, false),
                     // Of the request it came in: it names nothing now.
-                    _ => continue,
+                    _ => return None,
                 };
-                links.push(SeenLink { kind, id, exists });
-            }
+                Some(SeenLink { kind, id, exists })
+            });
+            let links = links.collect();
             let half_done = tx.journal_open_on(tenant, &id)?;
             Ok(Some(SeenWhole {
                 object,
@@ -290,6 +280,14 @@ fn name_bytes(attribute: &Given) -> usize {
     match attribute {
         Given::Name(name) => written(&name.value) + 3,
         _ => 0,
+    }
+}
+
+/// What the end of a link names, if it is by an identifier.
+fn identified(end: &Identifier) -> Option<&str> {
+    match end {
+        Identifier::Id(id) | Identifier::Reference(id) => Some(id),
+        _ => None,
     }
 }
 
@@ -349,7 +347,11 @@ mod tests {
             found
         };
         assert_eq!(
-            all(&["find_of_every_client", "count_of_every_client"]),
+            all(&[
+                "find_of_every_client",
+                "those_of_every_client",
+                "count_of_every_client"
+            ]),
             [
                 "kmipkit-server-core/src/core/look.rs",
                 "kmipkit-server-core/src/store.rs",
