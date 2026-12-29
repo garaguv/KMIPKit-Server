@@ -12,6 +12,7 @@ export function formatsIn(language: string) {
   const plurals = new Intl.PluralRules(language);
   const instants = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "long" });
   const parts = new Intl.NumberFormat(language, { style: "percent" });
+  const lists = new Intl.ListFormat(language);
   // In numbers, and not "yesterday": 30 hours ago may be of another day.
   const relative = new Intl.RelativeTimeFormat(language);
   const justNow = new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(0, "second");
@@ -30,6 +31,9 @@ export function formatsIn(language: string) {
     /** A number and its thing, in the form that goes with it: `count(3, { one: "key", other: "keys" })`. */
     count: (value: number, forms: Forms) =>
       `${numbers.format(value)} ${forms[plurals.select(value)] ?? forms.other}`,
+
+    /** Some words, one after another: "read, use and destroy". */
+    list: (words: readonly string[]) => lists.format(words),
 
     /** A part of the whole, from 0 to 1: 0.37 → "37%". */
     percent: (part: number) => parts.format(part),

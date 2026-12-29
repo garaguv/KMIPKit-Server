@@ -44,6 +44,8 @@ export interface FieldControl {
 }
 
 export interface FieldProps extends FieldOptions {
+  /** What is drawn before the label and says nothing more: the KeyMark of an object. */
+  mark?: ReactNode;
   /** The control goes before its label, in the same line: Checkbox and Switch. */
   beside?: boolean | undefined;
   /** As wide as a line of a text: what has several. */
@@ -64,6 +66,7 @@ export function Field({
   unfinished,
   required = false,
   labelHidden = false,
+  mark,
   beside = false,
   wide = false,
   onlyHere = false,
@@ -78,6 +81,7 @@ export function Field({
       htmlFor={id}
       className={labelHidden ? hidden.hidden : classes(styles.label, !beside && styles.strong)}
     >
+      {mark !== undefined && <span className={styles.mark}>{mark}</span>}
       {label}
       {/* The control says to a screen reader that it is required. */}
       {required && <span aria-hidden> *</span>}

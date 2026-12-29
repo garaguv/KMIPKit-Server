@@ -11,6 +11,14 @@
   justify-self: start;
 }
 
+/* In the line of the text, and as far from it as in a table. */
+.mark {
+  display: inline-flex;
+  inline-size: fit-content;
+  margin-inline-end: var(--space-small);
+  vertical-align: middle;
+}
+
 .under {
   max-inline-size: var(--size-field);
 }

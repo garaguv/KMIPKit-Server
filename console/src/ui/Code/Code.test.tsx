@@ -9,6 +9,11 @@ test("in a text it is code", () => {
   expect(screen.getByRole("code")).toHaveTextContent("console.address");
 });
 
+test("quiet, it is code all the same", () => {
+  render(<Code quiet>UniqueIdentifier</Code>);
+  expect(screen.getByRole("code")).toHaveTextContent("UniqueIdentifier");
+});
+
 test("a block keeps its lines, has a name and is reached by keyboard", async () => {
   render(
     <Code block label="The configuration">

@@ -102,3 +102,9 @@ test("an instant says its zone, and a number is that of the language", () => {
   expect(es.dateTime("2026-12-27T18:20:33Z")).toMatch(/dic.*2026/);
   expect([en.number(1234567), es.number(1234567)]).toEqual(["1,234,567", "1.234.567"]);
 });
+
+test("some words go one after another, as each language joins them", () => {
+  expect(en.list(["read", "use"])).toBe("read and use");
+  expect(es.list(["leer", "usar", "destruir"])).toBe("leer, usar y destruir");
+  expect(es.list(["leer", "importar"])).toBe("leer e importar");
+});

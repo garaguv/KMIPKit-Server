@@ -8,3 +8,40 @@
   min-inline-size: 0;
   padding: var(--space-huge);
 }
+
+/* What is pressed is the card, though the link is its title. */
+.goes {
+  gap: var(--space-medium);
+  position: relative;
+  transition:
+    border-color var(--time-fast) var(--ease),
+    transform var(--time-fast) var(--ease);
+}
+
+.goes a {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.goes a::after {
+  border-radius: var(--radius-large);
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.goes > svg {
+  color: var(--color-text-muted);
+}
+
+.goes:hover {
+  border-color: var(--color-line-control);
+}
+
+.goes:hover a {
+  text-decoration: underline;
+}
+
+.goes:active {
+  transform: scale(var(--press));
+}
