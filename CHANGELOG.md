@@ -1066,6 +1066,10 @@ released yet.
   0103): a request in the JSON of the standard, asked as the client and the user that signed in, with what they may at the door of
   KMIP. A key that is secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material`
   (false) is `true`.
+- **The web console is told the configuration**: what the server runs with, what of the file waits for a restart, why the file
+  was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
+  nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only
+  look, no file is opened and no name is looked up that the configuration of the server does not have in the same setting.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also
