@@ -17,9 +17,11 @@ export const en = {
   can: {
     description: "What the plugin says of itself, with the limits of the server applied.",
     destroy: "Destroying",
+    finding: "What the backend knows of them",
     keeps: "Attributes it keeps",
     keepsMeans:
       "The backend applies them by itself: the server tells it of each change before it writes it.",
+    keys: "The keys",
     labels: "Labels",
     largest: "The largest message",
     listing: "Listing",
@@ -27,18 +29,20 @@ export const en = {
     protection: "Protection",
     protectionMeans: "How the keys are protected, as the Protection Storage Mask of KMIP says it.",
     storage: "Where the keys are",
+    talking: "How the server speaks with it",
     title: "What it can do",
     understands: "Features it understands",
     understandsMeans:
       "What was added to the contract and cannot be ignored safely. The server does not send what is not here.",
   },
-  description: "Where the keys are, through which plugin, and what it can do.",
+  description: "The plugin through which the server reaches the keys.",
   health: {
-    degraded: "It works, and says that something is wrong",
-    down: "It does not answer: what needs a key fails, and the server answers what the catalogue knows",
-    journal: "See the journal",
-    settling: "It is back, and is not used until what was left half done is settled",
+    degraded: "The backend works, and says that something is wrong",
+    down: "The backend does not answer",
+    ok: "The backend works",
+    settling: "The backend is back, and is not used yet",
   },
+  journal: "See the journal",
   loaded: {
     caption: "Each library, with the SHA-256 of its file",
     description: "The ones the plugin says it has loaded.",
@@ -46,9 +50,12 @@ export const en = {
     sha256: "SHA-256",
     title: "Libraries of others",
   },
+  means: {
+    down: "What needs a key fails, and the server answers what the catalogue knows.",
+    settling: "The server first settles what was left half done.",
+  },
   plugin: {
     apart: (user: number) => `In a process of its own, of the user ${user}`,
-    backend: "Its backend",
     contract: "Versions of the contract",
     inside: "Inside the server",
     name: "Name",
@@ -83,5 +90,7 @@ export const en = {
     none: "None but those that every plugin answers.",
     title: "Its calls",
   },
+  through: (name: string, version: string) =>
+    `The server uses it through the plugin ${name} ${version}.`,
   title: "Backend",
 };
