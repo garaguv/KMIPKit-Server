@@ -13,12 +13,16 @@ export const en = {
     },
     by: "Asked for by",
     description:
-      "Each line has in its hash that of the one before, so one that is changed, taken out, put in or moved does not fit. The check reads every line, stops at the first that does not fit, and changes nothing.",
+      "Each line has in its hash that of the one before, so one that is changed, taken out, put in or moved does not fit. The check reads them all and changes nothing.",
     ended: "Ended",
     fits: "The whole chain fits",
     goes: "Checking the chain",
-    limits:
-      "The server says this of itself, and does not compare the chain with what was sent out: if somebody cut the end and corrected where it ends, what is left fits here. Whoever has to know it from outside runs the command `audit verify` of the server, with the files where the lines were sent.\n\nNothing shows a line that was taken out of the database before it got its place, in about its first second.",
+    limits: {
+      description:
+        "The server says this of itself. A chain whose end was cut may fit here, and the command audit verify sees it from outside.",
+      title: "What this check does not see",
+      why: "It does not compare the chain with what was sent out: if somebody cut the end and corrected where it ends, what is left fits here. Whoever has to know it from outside runs the command `audit verify` of the server, with the files where the lines were sent.\n\nNothing shows a line that was taken out of the database before it got its place, in about its first second.",
+    },
     lines: "Lines read",
     never: {
       description: '"Check the whole chain" reads all of it, and says whether it fits.',
@@ -30,7 +34,7 @@ export const en = {
       all === null
         ? `${count(lines, { one: "line", other: "lines" })} read when it was last asked. "Refresh" asks again.`
         : `${number(lines)} of ${count(all, { one: "line", other: "lines" })} when it was last asked. "Refresh" asks again.`,
-    title: "Whether it holds",
+    title: "Is the chain whole?",
     unread: {
       title: "It could not be read to the end",
       what: "Nobody knows whether the chain fits. Check it again when what stopped it is mended.",
@@ -39,7 +43,7 @@ export const en = {
     what: "the last check of the chain",
     who: (client: string, user: string) => `${user}, of ${client}`,
   },
-  cost: 'A filter has to be the whole text, letter by letter. The server goes from the newest line back, 100,000 at most each time, so to find something rare takes long, and "Show more" several times. With a date in "Since" it stops there.',
+  cost: 'The newest first. A filter is the whole text, letter by letter. The server looks through 100,000 lines at most each time: for something rare press "Show more", or give a date in "Since", where it stops.',
   description: "Who asked for what, when, and how it ended.",
   end: {
     description: "The last line that has its place in the chain, and where the lines are sent.",
@@ -99,7 +103,6 @@ export const en = {
     waits: "It waits for it, about a second",
   },
   lines: {
-    description: "The newest first, each as it was written.",
     lookedAt: (lines: number, backTo: string | null) => {
       const looked = `Looked at ${count(lines, { one: "line", other: "lines" })}`;
       return backTo === null ? `${looked}.` : `${looked}, back to ${dateTime(backTo)}.`;

@@ -14,6 +14,9 @@ export const filterNames = [
 
 export type FilterName = (typeof filterNames)[number];
 
+/** Those that are always seen. The others open apart. */
+export const inSight: readonly FilterName[] = ["object", "client", "operation", "result"];
+
 /** How a line may have ended, as the contract names it. */
 export const results = ["success", "failed", "unknown", "intention"] as const;
 

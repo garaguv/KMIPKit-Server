@@ -45,6 +45,8 @@ test("each line says who, what, by which door and how it ended, as the trail has
   expect(byItself.getByText("Done")).toBeInTheDocument();
   expect(screen.getByText("About to be tried", { ignore: "option" })).toBeInTheDocument();
   expect(screen.getByText(/^11 in all\. Looked at 11 lines, back to Dec 27, 2026/)).toBeVisible();
+  const [day] = screen.getAllByRole("heading", { level: 2 });
+  expect(day).toHaveTextContent(/^Sunday, December 27, 2026/);
   await expectAccessible(container);
 });
 
@@ -87,6 +89,40 @@ test("what the address asks for is asked, said and written in the controls", asy
   ).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Client" })).toHaveValue("app one");
   expect(screen.getByRole("combobox", { name: "How it ended" })).toHaveValue("failed");
+  // The date is not one of those in sight.
+  expect(screen.getByText("More filters: 1 in use")).toBeInTheDocument();
+  expect(await screen.findByRole("combobox", { name: "User" })).toBeInTheDocument();
+});
+
+test("one filter is taken away, and the rest stay", async () => {
+  serve({
+    [`${audit}?client=app&result=failed`]: { json: lines },
+    [`${audit}?client=app`]: { json: lines },
+  });
+  render(<AuditScreen />, { at: "/audit?client=app&result=failed" });
+  await list();
+  await userEvent.click(screen.getByRole("button", { name: "Take away How it ended: Failed" }));
+  expect(where()).toBe("/audit?client=app");
+  await list();
+});
+
+test("what is pasted with spaces or dashes is asked for without them", async () => {
+  const request = "15d334978ef5bf4d9da745a91103d937";
+  const asked = serve({
+    [audit]: { json: lines },
+    [`${audit}?object=c4d81f07&request=${request}`]: { json: lines },
+  });
+  render(<AuditScreen />, { at: "/audit" });
+  await list();
+  await userEvent.click(screen.getByRole("textbox", { name: "Object" }));
+  await userEvent.paste(" c4d81f07 ");
+  await userEvent.click(screen.getByText("More filters"));
+  await userEvent.click(await screen.findByRole("textbox", { name: "Request" }));
+  await userEvent.paste("15d33497-8ef5-bf4d-9da7-45a91103d937 ");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(where()).toBe(`/audit?object=c4d81f07&request=${request}`);
+  await list();
+  expect(asked).toHaveLength(2);
 });
 
 test("nothing is asked while it is written, and searching again asks again", async () => {
@@ -102,6 +138,10 @@ test("nothing is asked while it is written, and searching again asks again", asy
   await userEvent.keyboard("{Enter}");
   expect(await screen.findByText("There is no line like that")).toBeInTheDocument();
   expect(where()).toBe("/audit?operation=journal%3A+Create");
+  // What it was filtered by is said though nothing is found.
+  expect(
+    screen.getByRole("button", { name: "Take away Operation: journal: Create" }),
+  ).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(asked).toHaveLength(3);
   await userEvent.click(screen.getByRole("button", { name: "Clear the filters" }));

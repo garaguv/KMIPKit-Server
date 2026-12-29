@@ -5,6 +5,7 @@ import {
   Button,
   Code,
   DataView,
+  Disclosure,
   ErrorState,
   Identifier,
   Inline,
@@ -14,6 +15,7 @@ import {
   Prose,
   RefreshButton,
   Section,
+  Split,
   Stack,
   Text,
 } from "#ui";
@@ -27,7 +29,7 @@ export function Chain() {
   const begin = useVerifyAudit();
   const chain = useAuditChain();
   return (
-    <Stack>
+    <Stack gap="vast">
       <Section
         title={t.check.title}
         description={t.check.description}
@@ -58,7 +60,9 @@ export function Chain() {
           >
             {(last) => (check.underWay ? <Checking last={last} /> : <Checked last={last} />)}
           </DataView>
-          <Prose>{t.check.limits}</Prose>
+          <Disclosure title={t.check.limits.title} description={t.check.limits.description}>
+            <Prose>{t.check.limits.why}</Prose>
+          </Disclosure>
         </Stack>
       </Section>
       <Section
@@ -104,9 +108,25 @@ function Checked({ last }: { last: Verification }) {
   const { number } = useFormats();
   const { state, by, why, place, hash } = last;
   return (
-    <Stack gap="medium">
+    <Split
+      aside={
+        <KeyValueList
+          aside
+          items={[
+            {
+              label: t.check.ended,
+              value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
+            },
+            { label: t.check.by, value: by === null ? null : t.check.who(by.client, by.user) },
+            { label: t.check.lines, value: number(last.lines) },
+            { label: t.check.place, value: place === null ? null : number(place) },
+            { label: t.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
+          ]}
+        />
+      }
+    >
       {state === "fits" && (
-        <Alert tone="success" title={t.check.fits} announce>
+        <Alert tone="success" title={t.check.fits} filled announce>
           <Text>{last.has_key ? t.withKey : t.withoutKey}</Text>
         </Alert>
       )}
@@ -114,6 +134,7 @@ function Checked({ last }: { last: Verification }) {
         <Alert
           tone={state === "broken" ? "danger" : "warning"}
           title={t.check[state].title}
+          filled
           announce
         >
           <Stack gap="small">
@@ -122,19 +143,7 @@ function Checked({ last }: { last: Verification }) {
           </Stack>
         </Alert>
       )}
-      <KeyValueList
-        items={[
-          {
-            label: t.check.ended,
-            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
-          },
-          { label: t.check.by, value: by === null ? null : t.check.who(by.client, by.user) },
-          { label: t.check.lines, value: number(last.lines) },
-          { label: t.check.place, value: place === null ? null : number(place) },
-          { label: t.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
-        ]}
-      />
-    </Stack>
+    </Split>
   );
 }
 
