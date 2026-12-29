@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { type FilterField, readQuery, suggest, type Suggestion } from "#lib/filters";
 import { cut, visible } from "#lib/visible";
@@ -30,6 +30,8 @@ export function QueryInput({ fields, text, value, onChange }: QueryInputProps) {
   const [caret, setCaret] = useState(value.length);
   const [open, setOpen] = useState(false);
   const [marked, setMarked] = useState(-1);
+  /** Where to go on writing after the last suggestion that was taken. */
+  const [taken, setTaken] = useState<{ at: number }>();
   // What cannot be read is said when it is asked for, and not while it is half written.
   const [asked, setAsked] = useState(value);
   const read = readQuery(asked, fields, text.field);
@@ -41,6 +43,13 @@ export function QueryInput({ fields, text, value, onChange }: QueryInputProps) {
     if (isOpen) list.current?.children[marked]?.scrollIntoView({ block: "nearest" });
   }, [isOpen, marked]);
 
+  // Before the next key, which would find the place moved under it if this waited for a frame.
+  useLayoutEffect(() => {
+    if (taken === undefined) return;
+    box.current?.focus();
+    box.current?.setSelectionRange(taken.at, taken.at);
+  }, [taken]);
+
   const write = (next: string, at: number) => {
     setWritten(next);
     setCaret(at);
@@ -50,11 +59,7 @@ export function QueryInput({ fields, text, value, onChange }: QueryInputProps) {
   const take = ({ insert }: Suggestion) => {
     const at = from + insert.length;
     write(written.slice(0, from) + insert + written.slice(to), at);
-    // The browser puts what was written first, and then the place in it.
-    requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(at, at);
-    });
+    setTaken({ at });
   };
   const ask = (query: string) => {
     setOpen(false);

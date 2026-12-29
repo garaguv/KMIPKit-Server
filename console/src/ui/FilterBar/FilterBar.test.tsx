@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { expect, test } from "vitest";
 
-import { expectAccessible, render, screen, userEvent, within } from "#test";
+import { expectAccessible, fireEvent, render, screen, userEvent, within } from "#test";
 
 import { FilterBar, type Filtered, filtersOf } from "./FilterBar";
 import { fields } from "./FilterBar.gallery";
@@ -55,6 +55,18 @@ test("what may come next is offered, taken with the keyboard, and asked with Ent
     { field: "text", op: "contains", values: ["pay"] },
   ]);
   expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("what is taken does not move later the place in which one writes", async () => {
+  draw();
+  await userEvent.click(bar());
+  await userEvent.keyboard("sta{ArrowDown}");
+  fireEvent.keyDown(bar(), { key: "Enter" });
+  expect(bar()).toHaveValue("state");
+  expect(bar()).toHaveProperty("selectionStart", 5);
+  await userEvent.keyboard("{Home}");
+  await new Promise(requestAnimationFrame);
+  expect(bar()).toHaveProperty("selectionStart", 0);
 });
 
 test("Escape puts away what is offered, and the arrows go round and back to what is written", async () => {

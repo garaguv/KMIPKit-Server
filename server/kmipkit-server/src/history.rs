@@ -108,7 +108,7 @@ impl From<Kind> for Work {
         Work {
             count: kind.count,
             failed: kind.failed,
-            mean: (timed > 0).then(|| kind.sum / timed as f64),
+            mean: (timed > 0).then_some(kind.sum / timed as f64),
             p95: bound
                 .filter(|_| timed > 0)
                 .and_then(|at| BOUNDS.get(at).copied()),
