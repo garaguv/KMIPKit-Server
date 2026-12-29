@@ -71,8 +71,16 @@ async function openAll() {
       );
       if (closed.length === 0) break;
       await act(async () => {
-        closed.forEach((it) => (it.open = true));
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // What is inside is drawn when the browser says that it opened, which on a machine with work takes its time.
+        await Promise.all(
+          Array.from(closed, (it) => {
+            const opened = new Promise((resolve) => {
+              it.addEventListener("toggle", resolve, { once: true });
+            });
+            it.open = true;
+            return opened;
+          }),
+        );
       });
     }
   }
