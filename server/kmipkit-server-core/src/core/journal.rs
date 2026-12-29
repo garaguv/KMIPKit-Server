@@ -334,7 +334,7 @@ impl Core {
                 let refused = self.backend_failed(asked, id, row, &error, true);
                 let why = self.not_of_that_length(making, &error);
                 let message = why.unwrap_or(refused.message);
-                return Err(Refusal { message, ..refused });
+                return Err(Refusal::new(refused.reason, message));
             }
         };
         // How many times this request has written its row since it opened it.

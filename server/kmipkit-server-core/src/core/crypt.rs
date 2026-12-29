@@ -990,10 +990,7 @@ impl Core {
                 {
                     let why =
                         "a Block Cipher Mode is needed: neither the request nor the key has one";
-                    Refusal {
-                        message: why.to_owned(),
-                        ..backend_refusal(&error, false)
-                    }
+                    refusal(backend_refusal(&error, false).reason, why)
                 }
                 _ => backend_refusal(&error, false),
             }
