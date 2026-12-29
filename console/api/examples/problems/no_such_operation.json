@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "code": "no_such_operation",
+  "detail": "this server does not do that operation of KMIP 3.0 in the console"
+}

@@ -9,7 +9,7 @@ info:
   description: |
     Both sides are built from this document: the page (`console/`) and the server. The
     reasons are in decision 0101 (`docs/decisions/0101-the-api-of-the-console.md`), those of the calls of
-    KMIP in decision 0103, and who may use the console in decision 0100. Nothing of it is released.
+    KMIP in decisions 0103 and 0104, and who may use the console in decision 0100. Nothing of it is released.
 
     What is said here once holds for every call.
 
@@ -63,9 +63,9 @@ info:
     The calls with `x-audit: false` leave none. They say how the server is, or what whoever asks may do. They
     name no other client, no object and no key, and they answer while the catalogue does not.
 
-    `sendKmip` is a request of KMIP, and leaves what any request does: a line for each operation, with its own
-    name (`Create`), and `console json` as its door. It has the line `console: sendKmip` only if it is refused
-    before that, with a problem, or if KMIP cannot read it, with its *Result Reason*: it has no operation then.
+    `askKmip` is a request of KMIP, and leaves what any request does: a line with the name of the operation
+    (`Create`), and `console json` as its door, whether KMIP does it or refuses it. It has the line `console: askKmip`
+    only if it is refused before KMIP has it: any problem but `kmip_refused`.
 
     ## Errors
 
@@ -82,7 +82,9 @@ info:
     | 403 | `not_allowed` | The client has `look`, and the call needs `change` |
     | 403 | `changes_off` | The server does not let the console change anything |
     | 403 | `kmip_off` | The server does not let the console ask for operations of KMIP |
+    | 403, 404, 422, 500 | `kmip_refused` | KMIP did not do the operation. `reason` has its *Result Reason*, and `askKmip` says the status of each |
     | 404 | `not_found` | There is no such client or object |
+    | 404 | `no_such_operation` | This server does not do that operation of KMIP in that version, or not in the console |
     | 404 | `no_such_call` | No call of this server has that path. One of this contract that is not built yet is answered so. No call has `PUT`, so a `PUT` asks whether there is one: this, or 405 |
     | 405 | `method_not_allowed` | `Allow` says which are |
     | 409 | `busy` | The server is doing this, or something that excludes it, for somebody. Ask again later |
@@ -120,7 +122,7 @@ info:
 
     - **A time** is RFC 3339 in UTC: `2026-12-27T18:20:33Z`, with as many decimals as are known. How
       long something takes is a whole number of seconds, and its name ends in `_seconds`. What is of KMIP,
-      `attributes` and its messages, is as KMIP writes it: a date is `2026-12-27T18:20:33+00:00`, and bytes are
+      `attributes` and what `askKmip` takes and gives, is as KMIP writes it: a date is `2026-12-27T18:20:33+00:00`, and bytes are
       hexadecimal digits in upper case.
     - **The names of KMIP** are those of its JSON, which the configuration file has too:
       `SymmetricKey`, `PreActive`, `DiscoverVersions`. The one exception is the audit trail, which is
@@ -153,7 +155,7 @@ info:
 
     ## What an answer never has
 
-    With one exception, `sendKmip`, which has rules of its own: it says them.
+    With one exception, `askKmip`, which has rules of its own: it says them.
 
     - The material of a key, wrapped or not, nor the reference the plugin gave of it.
     - A password, the hash of one, a ticket or the hash of its value, the token of a session.
@@ -167,8 +169,8 @@ info:
 
     ## What is not here
 
-    A call of its own for an operation of KMIP: `sendKmip` carries them all. The restart of the server: whatever
-    runs it does that.
+    What each operation of KMIP takes and gives: `askKmip` is the address of all of them, and `kmip.openapi.json`,
+    beside this document, has each with its own. The restart of the server: whatever runs it does that.
 servers:
   - url: /api/v1
     description: The same origin as the page.
@@ -728,19 +730,46 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Kmip" }
         default: { $ref: "#/components/responses/Problem" }
+
+  /kmip/operations/{operation}:
     post:
-      operationId: sendKmip
-      summary: Send a request of KMIP, as who is signed in
+      operationId: askKmip
+      summary: Do an operation of KMIP, as who is signed in
       description: |
-        The body is a *Request Message* of KMIP 2.0, 2.1 or 3.0 in the JSON of the standard (KMIP Profiles, "JSON
-        Profile"), as at the door over HTTPS, and the answer is its *Response Message*. It is the same core: the same
-        permissions, objects, limits and audit trail.
+        The body has the fields of the operation as plain JSON, by their names and in any order, and the answer has
+        those of its answer: `{}` if it has none. The server makes the message of KMIP. `describeKmip` says which fields
+        each operation has, and `kmip.openapi.json` has the schemas of those of KMIP 3.0.
 
-        **The status is 200 whenever KMIP has an answer, a refusal too.** Whether it was done is in the *Result
-        Status* of each item. The problems of this API are only for what does not get to KMIP.
+        | In KMIP | In the JSON |
+        |---|---|
+        | A structure | An object with its fields |
+        | An enumeration, a text, an identifier | A text |
+        | A date | RFC 3339, with its time zone |
+        | Bytes | Hexadecimal digits |
+        | A mask | The list of its names |
+        | A number that JSON may round: 2^52 or more | Its hexadecimal, `"0x…"`, as in the JSON of KMIP |
+        | A field that may be there several times | The list of its values, with one too |
+        | A value that is not of the usual type for its field | `{ "type": "NameReference", "value": "payroll" }` |
 
-        **Who asks is who is signed in**, and the message does not say it. One with a credential in its header is
-        *Authentication Not Successful*, whole.
+        **The usual type** is the first of the `values` that `describeKmip` gives for the field that the JSON can be: a type is
+        said only where the value alone would be taken for one of another. An attribute that an object has once may be a
+        list of two dates in a *Locate*: from one to the other.
+
+        **What cannot be is 400 `bad_request`, and KMIP is not asked**: a field that the operation does not have, one that is
+        missing, or a value that is not of its type. `errors` says where: `Attributes.CryptographicLength`, `Attributes.Name[1]`.
+
+        **What KMIP does not do is `kmip_refused`**, with the *Result Reason* in `reason` and the *Result Message* in `detail`:
+
+        | *Result Reason* | Status |
+        |---|---|
+        | `PermissionDenied`, `AuthenticationNotSuccessful` | 403 |
+        | `ItemNotFound`, `ObjectNotFound`, and any other whose name ends in `NotFound` | 404 |
+        | `GeneralFailure`, `CryptographicFailure` | 500 |
+        | Any other | 422 |
+
+        It is the same core as at the doors of KMIP: the same permissions, objects, limits and audit trail. An operation that the
+        client may not ask for is `kmip_refused`, *Permission Denied*. `limits.max_request_bytes` is of this JSON, and of
+        the message that is made of it. **The server does not try an operation again**: if no answer comes, nobody knows whether it was done.
 
         **It carries no secret out unless the configuration has `console.kmip_secret_material: true`:**
 
@@ -752,15 +781,21 @@ paths:
         - *Login* gives no ticket here, with the setting or without it.
 
         What *Decrypt* and *RNG Retrieve* answer is data and no object, and is given: the server does not know what it is.
-
-        *Set Endpoint Role* is *Operation Not Supported*, as over HTTPS. A batch is taken, with
-        `limits.max_batch_items`, and a page does not need one: it sends an operation at a time.
       tags: [kmip]
       x-stage: 3
       x-permission: kmip
       x-audit: true
       x-prolongs-the-session: true
       parameters:
+        - name: operation
+          in: path
+          required: true
+          description: "Its name in the JSON of KMIP: `CreateKeyPair`. One that is not done here is `no_such_operation`."
+          schema: { type: string, minLength: 1 }
+        - name: version
+          in: query
+          description: The version of KMIP that it is asked in.
+          schema: { default: "3.0", $ref: "#/components/schemas/KmipVersion" }
         - name: owner
           in: query
           x-stage: 4
@@ -776,13 +811,13 @@ paths:
           answered, and the page keeps none of it.
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/KmipItem" }
+            schema: { $ref: "#/components/schemas/KmipValues" }
       responses:
         "200":
-          description: What KMIP answers.
+          description: It is done.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/KmipItem" }
+              schema: { $ref: "#/components/schemas/KmipValues" }
         default: { $ref: "#/components/responses/Problem" }
 
   /kmip/description:
@@ -790,7 +825,7 @@ paths:
       operationId: describeKmip
       summary: The operations of KMIP, field by field
       description: |
-        For a page to draw a form for any operation, and to read any answer, knowing none. It has every operation
+        For a page to draw a form for any operation, and to show any answer, knowing none. It has every operation
         that this server performs through the console, in one version, and everything they are made of: none that
         `getKmip` offers is missing.
 
@@ -1191,7 +1226,9 @@ components:
             - not_allowed
             - changes_off
             - kmip_off
+            - kmip_refused
             - not_found
+            - no_such_operation
             - no_such_call
             - method_not_allowed
             - busy
@@ -1214,6 +1251,7 @@ components:
           type: array
           description: Only with `bad_request` and `configuration_invalid`.
           items: { $ref: "#/components/schemas/Finding" }
+        reason: { type: string, description: "Only with `kmip_refused`: the *Result Reason*, as the JSON of KMIP writes it, `PermissionDenied`." }
     SignedOut:
       type: object
       description: A `Problem` with the code `not_signed_in`, and the name of the product.
@@ -1237,8 +1275,8 @@ components:
         path:
           type: [string, "null"]
           description: >-
-            The place, as the errors of the server write it: `clients[1].name`. `null` if it is of the
-            whole.
+            The place, as the errors of the server write it: `clients[1].name`, `Attributes.CryptographicLength`. `null` if
+            it is of the whole.
         why: { $ref: "#/components/schemas/Sentence" }
     Sentence:
       type: string
@@ -2312,6 +2350,10 @@ components:
             attributes_of_a_search: { type: integer, minimum: 1, description: "`locate.maximum_attributes`." }
             rsa_bits: { type: integer, minimum: 1, description: "`key_pairs.rsa_max_bits`." }
             random_bytes: { type: integer, minimum: 1, description: "`random.max_bytes`." }
+    KmipValues:
+      type: object
+      description: The fields of an operation or of its answer, by their names, as plain values. `askKmip` says how each is written.
+      additionalProperties: true
     KmipDescription:
       type: object
       required: [version, operations, attributes, objects, structures, enumerations, masks]
@@ -2352,7 +2394,7 @@ components:
           additionalProperties: { type: array, items: { type: string } }
         masks:
           type: object
-          description: "The names of the bits of each. In a message they go joined: `Encrypt|Decrypt`."
+          description: "The names of the bits of each. In `attributes` of `getObject` they are joined: `Encrypt|Decrypt`."
           additionalProperties: { type: array, items: { type: string } }
     KmipValue:
       type: object

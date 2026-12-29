@@ -8,7 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
 import type { components } from "../src/api/schema.ts";
-import { kmipChild, kmipReply, kmipSecrets } from "../src/lib/kmip.ts";
+import { kmipSecrets } from "../src/lib/kmip.ts";
 import {
   api,
   callsOf,
@@ -18,6 +18,7 @@ import {
   readContract,
   type Schema,
 } from "./contract.ts";
+import { kmipDocument, objectOf } from "./kmip-openapi.ts";
 
 type Schemas = components["schemas"];
 type Setting = Schemas["Setting"];
@@ -54,13 +55,18 @@ export async function checkerOf(
     const refuse: Refuse = (what) => found.push(what);
     const answers = readExamples(examples, refuse);
     examplesFit(contract, misfits, answers, refuse);
-    if (found.length === 0) meaning(answers, pages, refuse);
+    if (found.length === 0) meaning(contract, answers, pages, refuse);
     return found;
   };
 }
 
 /** What the schemas cannot say: that the examples agree among themselves, and with the pages. */
-function meaning(answers: ReadonlyMap<string, unknown>, pages: Texts, refuse: Refuse) {
+function meaning(
+  contract: Contract,
+  answers: ReadonlyMap<string, unknown>,
+  pages: Texts,
+  refuse: Refuse,
+) {
   const answer = (name: string) => answers.get(`v1/${name}.json`);
   const { settings } = answer("configuration/description.GET") as Schemas["Description"];
   settingsHold(settings, pages, refuse);
@@ -70,11 +76,13 @@ function meaning(answers: ReadonlyMap<string, unknown>, pages: Texts, refuse: Re
   }
 
   const kmip = answer("kmip/description.GET") as Kmip;
-  kmipHolds(kmip, refuse);
+  const lacks: string[] = [];
+  kmipHolds(kmip, (what) => lacks.push(what));
+  lacks.forEach(refuse);
   const { attributes } = answer("objects/_id.GET") as Schemas["ObjectDetail"];
   for (const item of attributes) attributeFits(item, kmip, "objects/_id", refuse);
   noSecret(attributes, kmipSecrets(kmip), refuse);
-  kmipAnswers(answers, kmip, refuse);
+  if (lacks.length === 0) kmipAnswers(contract, answers, kmip, refuse);
 }
 
 /** What the head of the document says of every call and of every text, and OpenAPI does not know. */
@@ -165,7 +173,11 @@ function closed(schema: unknown, part = false): unknown {
 }
 
 /** Gives the function that says what of a value does not fit a schema of the contract, closed. */
-export function fitter({ components }: Contract): (schema: Schema, value: unknown) => string[] {
+export function fitter({
+  components,
+}: {
+  components: Pick<Contract["components"], "schemas">;
+}): (schema: Schema, value: unknown) => string[] {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
   ajv.addFormat("password", true);
@@ -214,15 +226,18 @@ function examplesFit(
       if (name !== `problems/${code}.json`) refuse(`${name}: its code is ${code}`);
       look(name, schema(code === "not_signed_in" ? "SignedOut" : "Problem"));
     }
-    if (name.startsWith("kmip/")) look(name, schema("KmipItem"));
+    if (name.startsWith("kmip/"))
+      look(name, schema(name.startsWith("kmip/refused") ? "Problem" : "KmipValues"));
   }
   for (const name of left) refuse(`${name}: it is of no call`);
-  for (const [code, status] of codesOf(contract)) {
+  for (const [code, statuses] of codesOf(contract)) {
     const name = `problems/${code}.json`;
     const problem = answers.get(name) as Schemas["Problem"] | undefined;
     if (problem === undefined) refuse(`${code}: there is no ${name}`);
-    else if (problem.status !== status)
-      refuse(`${name}: its status is ${problem.status}, and that of the table is ${status}`);
+    else if (!statuses.includes(problem.status))
+      refuse(
+        `${name}: its status is ${problem.status}, and that of the table is ${statuses.join()}`,
+      );
   }
 }
 
@@ -477,35 +492,50 @@ function noSecret(items: Item[], secrets: ReadonlySet<string>, refuse: Refuse) {
   }
 }
 
-/** What is offered is described, and has an answer; and every answer can be read, or says why it is a refusal. */
-function kmipAnswers(answers: ReadonlyMap<string, unknown>, kmip: Kmip, refuse: Refuse) {
-  const operations = new Map(kmip.operations.map((it) => [it.name, it]));
-  for (const name of (answers.get("v1/kmip.GET.json") as Schemas["Kmip"]).operations)
-    if (!operations.has(name)) refuse(`${name}: it is offered, and nothing describes it`);
+/** The status of what KMIP refuses, by its *Result Reason*: the table of `askKmip`. */
+const statusOf = (reason: string) =>
+  /^(?:PermissionDenied|AuthenticationNotSuccessful)$/.test(reason)
+    ? 403
+    : reason.endsWith("NotFound")
+      ? 404
+      : /^(?:GeneralFailure|CryptographicFailure)$/.test(reason)
+        ? 500
+        : 422;
 
-  /** The one of a *Create* is the example of the call. */
-  const fileOf = (name: string) => (name === "Create" ? "v1/kmip.POST.json" : `kmip/${name}.json`);
-  for (const name of operations.keys())
-    if (!answers.has(fileOf(name)))
-      refuse(`${name}: it is described, and there is no ${fileOf(name)}`);
+/** The example of the call is the answer of a *Create*, and any other has a file with its name. */
+export const kmipFile = (operation: string) =>
+  operation === "Create" ? "v1/kmip/operations/_operation.POST.json" : `kmip/${operation}.json`;
+
+/** What is offered is described, and has an answer that is of it; and every refusal says why. */
+function kmipAnswers(
+  contract: Contract,
+  answers: ReadonlyMap<string, unknown>,
+  kmip: Kmip,
+  refuse: Refuse,
+) {
+  const names = kmip.operations.map(({ name }) => name);
+  for (const name of (answers.get("v1/kmip.GET.json") as Schemas["Kmip"]).operations)
+    if (!names.includes(name)) refuse(`${name}: it is offered, and nothing describes it`);
+
+  const misfits = fitter(kmipDocument(kmip, contract));
+  for (const { name, response } of kmip.operations) {
+    const file = kmipFile(name);
+    if (!answers.has(file)) refuse(`${name}: it is described, and there is no ${file}`);
+    else
+      for (const what of misfits(objectOf(kmip, response), answers.get(file)))
+        refuse(`${file}: ${what}`);
+  }
 
   for (const [file, answer] of answers) {
-    if (!file.startsWith("kmip/") && file !== "v1/kmip.POST.json") continue;
-    const message = answer as Item;
-    const name = kmipChild(message, "BatchItem", "Operation")?.value;
-    const operation = operations.get(name as string);
-    const reply = kmipReply(message);
-    if (operation === undefined || reply === undefined) {
-      refuse(`${file}: nothing can read it`);
-      continue;
-    }
-    const refused = file.startsWith("kmip/refused");
-    if ((reply.status !== "Success") !== refused) refuse(`${file}: it says ${reply.status}`);
-    else if (!refused) {
-      if (file !== fileOf(operation.name)) refuse(`${file}: it is the answer of ${operation.name}`);
-      fieldsFit(reply.payload, operation.response, kmip, file, refuse);
-    } else if (reply.reason === undefined || reply.message === undefined)
-      refuse(`${file}: it does not say why`);
+    if (/^kmip\/(?!refused)/.test(file) && !names.some((name) => kmipFile(name) === file))
+      refuse(`${file}: it is of no operation`);
+    const { code, status, reason } = answer as Schemas["Problem"];
+    if (file.startsWith("kmip/refused") && code !== "kmip_refused")
+      refuse(`${file}: its code is ${code}`);
+    if (code !== "kmip_refused") continue;
+    if (reason === undefined) refuse(`${file}: it does not say why`);
+    else if (status !== statusOf(reason))
+      refuse(`${file}: its status is ${status}, and that of ${reason} is ${statusOf(reason)}`);
   }
 }
 

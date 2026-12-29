@@ -1,230 +1,50 @@
 {
-  "tag": "ResponseMessage",
-  "value": [
-    {
-      "tag": "ResponseHeader",
-      "value": [
-        {
-          "tag": "ProtocolVersion",
-          "value": [
-            {
-              "tag": "ProtocolVersionMajor",
-              "type": "Integer",
-              "value": 3
-            },
-            {
-              "tag": "ProtocolVersionMinor",
-              "type": "Integer",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "tag": "TimeStamp",
-          "type": "DateTime",
-          "value": "2026-12-27T18:20:33+00:00"
-        },
-        {
-          "tag": "ServerCorrelationValue",
-          "type": "TextString",
-          "value": "4C1F7A20B95E3D68-5127"
-        }
-      ]
+  "UniqueIdentifier": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13",
+  "Attributes": {
+    "UniqueIdentifier": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13",
+    "ObjectType": "PrivateKey",
+    "State": "Active",
+    "ActivationDate": "2026-12-20T16:05:00+00:00",
+    "AlwaysSensitive": true,
+    "CryptographicAlgorithm": "RSA",
+    "CryptographicLength": 3072,
+    "CryptographicUsageMask": [
+      "Sign"
+    ],
+    "Extractable": false,
+    "Fresh": true,
+    "InitialDate": "2026-12-20T16:03:05+00:00",
+    "KeyFormatType": "PKCS_1",
+    "LastChangeDate": "2026-12-20T16:05:00+00:00",
+    "LeaseTime": 3600,
+    "Name": [
+      "invoices 2026"
+    ],
+    "NeverExtractable": true,
+    "ObjectClass": "User",
+    "OriginalCreationDate": "2026-12-20T16:03:05+00:00",
+    "ProtectionStorageMask": [
+      "Software"
+    ],
+    "PublicKeyLink": [
+      "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3"
+    ],
+    "RandomNumberGenerator": {
+      "RNGAlgorithm": "Unspecified"
     },
-    {
-      "tag": "BatchItem",
-      "value": [
-        {
-          "tag": "Operation",
-          "type": "Enumeration",
-          "value": "GetAttributes"
-        },
-        {
-          "tag": "ResultStatus",
-          "type": "Enumeration",
-          "value": "Success"
-        },
-        {
-          "tag": "ResponsePayload",
-          "value": [
-            {
-              "tag": "UniqueIdentifier",
-              "type": "Identifier",
-              "value": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13"
-            },
-            {
-              "tag": "Attributes",
-              "value": [
-                {
-                  "tag": "UniqueIdentifier",
-                  "type": "Identifier",
-                  "value": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13"
-                },
-                {
-                  "tag": "ObjectType",
-                  "type": "Enumeration",
-                  "value": "PrivateKey"
-                },
-                {
-                  "tag": "State",
-                  "type": "Enumeration",
-                  "value": "Active"
-                },
-                {
-                  "tag": "ActivationDate",
-                  "type": "DateTime",
-                  "value": "2026-12-20T16:05:00+00:00"
-                },
-                {
-                  "tag": "AlwaysSensitive",
-                  "type": "Boolean",
-                  "value": true
-                },
-                {
-                  "tag": "CryptographicAlgorithm",
-                  "type": "Enumeration",
-                  "value": "RSA"
-                },
-                {
-                  "tag": "CryptographicLength",
-                  "type": "Integer",
-                  "value": 3072
-                },
-                {
-                  "tag": "CryptographicUsageMask",
-                  "type": "Integer",
-                  "value": "Sign"
-                },
-                {
-                  "tag": "Extractable",
-                  "type": "Boolean",
-                  "value": false
-                },
-                {
-                  "tag": "Fresh",
-                  "type": "Boolean",
-                  "value": true
-                },
-                {
-                  "tag": "InitialDate",
-                  "type": "DateTime",
-                  "value": "2026-12-20T16:03:05+00:00"
-                },
-                {
-                  "tag": "KeyFormatType",
-                  "type": "Enumeration",
-                  "value": "PKCS_1"
-                },
-                {
-                  "tag": "LastChangeDate",
-                  "type": "DateTime",
-                  "value": "2026-12-20T16:05:00+00:00"
-                },
-                {
-                  "tag": "LeaseTime",
-                  "type": "Interval",
-                  "value": 3600
-                },
-                {
-                  "tag": "Name",
-                  "type": "TextString",
-                  "value": "invoices 2026"
-                },
-                {
-                  "tag": "NeverExtractable",
-                  "type": "Boolean",
-                  "value": true
-                },
-                {
-                  "tag": "ObjectClass",
-                  "type": "Enumeration",
-                  "value": "User"
-                },
-                {
-                  "tag": "OriginalCreationDate",
-                  "type": "DateTime",
-                  "value": "2026-12-20T16:03:05+00:00"
-                },
-                {
-                  "tag": "ProtectionStorageMask",
-                  "type": "Integer",
-                  "value": "Software"
-                },
-                {
-                  "tag": "PublicKeyLink",
-                  "type": "Reference",
-                  "value": "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3"
-                },
-                {
-                  "tag": "RandomNumberGenerator",
-                  "value": [
-                    {
-                      "tag": "RNGAlgorithm",
-                      "type": "Enumeration",
-                      "value": "Unspecified"
-                    }
-                  ]
-                },
-                {
-                  "tag": "Sensitive",
-                  "type": "Boolean",
-                  "value": true
-                },
-                {
-                  "tag": "ShortUniqueIdentifier",
-                  "type": "ByteString",
-                  "value": "D3D5CCD56CD04C9AD3F5E192BCCDFA97487C1206A0362F7B43502757F28AE183"
-                },
-                {
-                  "tag": "Attribute",
-                  "value": [
-                    {
-                      "tag": "VendorIdentification",
-                      "type": "TextString",
-                      "value": "example"
-                    },
-                    {
-                      "tag": "AttributeName",
-                      "type": "TextString",
-                      "value": "department"
-                    },
-                    {
-                      "tag": "AttributeValue",
-                      "type": "TextString",
-                      "value": "billing"
-                    }
-                  ]
-                },
-                {
-                  "tag": "CertifyCounter",
-                  "type": "LongInteger",
-                  "value": 0
-                },
-                {
-                  "tag": "DecryptCounter",
-                  "type": "LongInteger",
-                  "value": 0
-                },
-                {
-                  "tag": "EncryptCounter",
-                  "type": "LongInteger",
-                  "value": 0
-                },
-                {
-                  "tag": "SignCounter",
-                  "type": "LongInteger",
-                  "value": 5120
-                },
-                {
-                  "tag": "SignatureVerifyCounter",
-                  "type": "LongInteger",
-                  "value": 0
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    }
-  ]
+    "Sensitive": true,
+    "ShortUniqueIdentifier": "D3D5CCD56CD04C9AD3F5E192BCCDFA97487C1206A0362F7B43502757F28AE183",
+    "Attribute": [
+      {
+        "VendorIdentification": "example",
+        "AttributeName": "department",
+        "AttributeValue": "billing"
+      }
+    ],
+    "CertifyCounter": 0,
+    "DecryptCounter": 0,
+    "EncryptCounter": 0,
+    "SignCounter": 5120,
+    "SignatureVerifyCounter": 0
+  }
 }
