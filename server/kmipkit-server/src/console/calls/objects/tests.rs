@@ -1017,3 +1017,35 @@ fn a_page_of_objects_with_many_names_ends_before_it_is_full() {
     assert_eq!((items(&page).len(), page["next"].is_null()), (1, false));
     assert_eq!(items(&page)[0]["id"], "large");
 }
+
+/// The lines of the console that are of `getObject`: the object, and how it went.
+fn lines_of_objects(lab: &Lab) -> Vec<(Option<String>, String)> {
+    let lines =
+        "SELECT object_id, outcome FROM audit WHERE operation = 'console: getObject' ORDER BY seq";
+    let lines = lab
+        .catalogue
+        .look(|client| client.query(lines, &[]))
+        .unwrap();
+    lines
+        .iter()
+        .map(|line| (line.get(0), line.get(1)))
+        .collect()
+}
+
+#[test]
+fn the_line_of_an_object_says_the_tenant_it_is_of() {
+    let lab = lab();
+    add_tenant(&*lab.store, "acme").unwrap();
+    plant(&lab, "same", "app", &[]);
+    plant_in(&lab, "acme", "same", "acme-app", &[]);
+    for query in ["", "?tenant=default", "?tenant=acme"] {
+        lab.looks(&format!("/objects/same{query}"));
+    }
+    let same = |outcome: &str| (Some("same".to_owned()), outcome.to_owned());
+    let expected = [
+        same("success"),
+        same("success"),
+        same("success: of the tenant \"acme\""),
+    ];
+    assert_eq!(lines_of_objects(&lab), expected);
+}
