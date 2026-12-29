@@ -5,7 +5,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
-use kmipkit::spec::{Enumeration, State, Tag};
+use kmipkit::spec::{Enumeration, ObjectType, State, Tag};
+use kmipkit_server_core::door::users::USERS_OWNER;
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
@@ -733,6 +734,23 @@ impl Transaction for PgTransaction<'_> {
         let ids: Vec<_> = ids.iter().filter(|id| !id.contains('\0')).collect();
         self.step(|client| {
             let rows = client.query(sql::THOSE_OF_EVERY_CLIENT, &[&tenant, &ids]);
+            let rows = rows.map_err(error)?;
+            rows.iter().map(|row| Ok(ObjectId(get(row, 0)?))).collect()
+        })
+    }
+
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        let ids: Vec<_> = ids.iter().filter(|id| !id.contains('\0')).collect();
+        let group = i64::from(ObjectType::Group.value());
+        let gone = [State::Destroyed, State::DestroyedCompromised];
+        let gone = gone.map(|state| i64::from(state.value())).to_vec();
+        self.step(|client| {
+            let values: [&(dyn ToSql + Sync); 5] = [&tenant, &ids, &group, &gone, &USERS_OWNER];
+            let rows = client.query(sql::GROUPS_OF_EVERY_CLIENT, &values);
             let rows = rows.map_err(error)?;
             rows.iter().map(|row| Ok(ObjectId(get(row, 0)?))).collect()
         })

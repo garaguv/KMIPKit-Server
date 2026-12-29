@@ -314,6 +314,15 @@ impl Transaction for FailingTransaction<'_> {
         self.read()?.those_of_every_client(tenant, ids)
     }
 
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.store.questions.fetch_add(1, Ordering::SeqCst);
+        self.read()?.groups_of_every_client(tenant, ids)
+    }
+
     fn count_of_every_client(
         &mut self,
         tenant: &str,

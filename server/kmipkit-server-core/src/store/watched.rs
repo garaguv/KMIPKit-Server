@@ -402,6 +402,14 @@ impl Transaction for WatchedTransaction<'_> {
         self.inner.those_of_every_client(tenant, ids)
     }
 
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.inner.groups_of_every_client(tenant, ids)
+    }
+
     fn count_of_every_client(
         &mut self,
         tenant: &str,

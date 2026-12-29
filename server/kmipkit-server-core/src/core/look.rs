@@ -98,7 +98,8 @@ pub struct SeenLink {
     pub kind: String,
     /// What it names.
     pub id: String,
-    /// Whether [`Core::look_at_object`] finds it.
+    /// Whether it is there: an object that [`Core::look_at_object`] finds, or a group
+    /// that is not destroyed. Not of one that is named by its *Name*.
     pub exists: bool,
 }
 
@@ -232,17 +233,30 @@ impl Core {
                 attributes::add_counters(&mut object.attributes, &uses);
             }
             let ends: Vec<_> = object.attributes.iter().filter_map(link).collect();
-            let ids: Vec<_> = ends.iter().filter_map(|(_, end)| identified(end)).collect();
-            let there = match ids.is_empty() {
-                true => Vec::new(),
-                false => tx.those_of_every_client(tenant, &ids)?,
+            // Each where it lives: a group is of the users that KMIP made, and of no
+            // client. One question for each of the two.
+            let of = |groups: bool| -> Vec<&str> {
+                let ends = ends
+                    .iter()
+                    .filter(|(kind, _)| is_of_a_group(kind) == groups);
+                ends.filter_map(|(_, end)| identified(end)).collect()
             };
-            let there: HashSet<_> = there.into_iter().map(|id| id.0).collect();
+            let (objects, groups) = (of(false), of(true));
+            let mut there = HashSet::new();
+            if !objects.is_empty() {
+                let found = tx.those_of_every_client(tenant, &objects)?.into_iter();
+                there.extend(found.map(|id| (false, id.0)));
+            }
+            if !groups.is_empty() {
+                let found = tx.groups_of_every_client(tenant, &groups)?.into_iter();
+                there.extend(found.map(|id| (true, id.0)));
+            }
             let links = ends.into_iter().filter_map(|(kind, end)| {
                 let (id, exists) = match end {
                     Identifier::Id(id) | Identifier::Reference(id) => {
-                        let exists = there.contains(&id);
-                        (id, exists)
+                        let end = (is_of_a_group(&kind), id);
+                        let exists = there.contains(&end);
+                        (end.1, exists)
                     }
                     Identifier::Name(name) => (name, false),
                     // Of the request it came in: it names nothing now.
@@ -281,6 +295,12 @@ fn name_bytes(attribute: &Given) -> usize {
         Given::Name(name) => written(&name.value) + 3,
         _ => 0,
     }
+}
+
+/// Whether a link of this kind is to a group of users. That to a credential is of a
+/// user, which is not shown here.
+fn is_of_a_group(kind: &str) -> bool {
+    kind == Tag::GroupLink.wire_name()
 }
 
 /// What the end of a link names, if it is by an identifier.
@@ -350,6 +370,7 @@ mod tests {
             all(&[
                 "find_of_every_client",
                 "those_of_every_client",
+                "groups_of_every_client",
                 "count_of_every_client"
             ]),
             [

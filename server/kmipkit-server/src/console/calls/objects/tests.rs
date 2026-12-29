@@ -583,7 +583,8 @@ fn what_is_of_no_client_is_not_there() {
             (0, &json!(0))
         );
     }
-    let link = json!([{ "type": "GroupLink", "id": group, "exists": false }]);
+    // It is said that the group is there, and no more of it.
+    let link = json!([{ "type": "GroupLink", "id": group, "exists": true }]);
     assert_eq!(lab.looks(&format!("/objects/{key}"))["links"], link);
     let long = "x".repeat(1024);
     let strange = [
@@ -1103,4 +1104,54 @@ fn the_links_of_an_object_are_looked_for_in_one_question() {
         ),
         (503, 2)
     );
+}
+
+/// A group is of no client: it is looked for among those of the users, in the tenant of
+/// the object alone.
+#[test]
+fn a_link_to_a_group_says_whether_the_group_is_there() {
+    let lab = lab();
+    add_tenant(&*lab.store, "acme").unwrap();
+    let kmip = Kmip::of(&lab);
+    let [there, gone] = ["there", "gone"].map(|name| {
+        let request = CreateGroupRequest {
+            attributes: named(name),
+        };
+        kmip.asks("manager", Operation::CreateGroup, &request)
+            .remove(0)
+    });
+    assert!(kmip.destroy("manager", &gone));
+    let key = kmip.create("app", vec![]);
+    let to = |id: &str| Attribute::GroupLink(Identifier::Reference(id.to_owned()));
+    // One that is an object of a client is no group; one by its name is not looked for.
+    let by_name = Attribute::GroupLink(Identifier::Name("there".to_owned()));
+    for link in [to(&there), to(&gone), to("nobody"), to(&key), by_name] {
+        kmip.add("app", &key, link);
+    }
+    let before = lab.store.questions();
+    let object = lab.looks(&format!("/objects/{key}"));
+    assert_eq!(lab.store.questions() - before, 2);
+    let link = |id: &str, exists: bool| json!({ "type": "GroupLink", "id": id, "exists": exists });
+    let expected = [
+        link(&there, true),
+        link(&gone, false),
+        link("nobody", false),
+        link(&key, false),
+        link("there", false),
+    ];
+    assert_eq!(object["links"], json!(expected));
+
+    // The same identifier, from an object of another tenant.
+    let link = Attribute::Link(Link::new(LinkType::PublicKeyLink, &*key));
+    plant_in(&lab, "acme", "theirs", "acme-app", &[link]);
+    plant_in(&lab, "acme", "with a group", "acme-app", &[to(&there)]);
+    for object in ["theirs", "with%20a%20group"] {
+        let object = lab.looks(&format!("/objects/{object}?tenant=acme"));
+        let links = object["links"].as_array().unwrap();
+        assert_eq!(
+            (links.len(), &links[0]["exists"]),
+            (1, &json!(false)),
+            "{object}"
+        );
+    }
 }

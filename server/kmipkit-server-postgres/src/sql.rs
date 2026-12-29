@@ -133,6 +133,11 @@ pub(crate) const EVERY_CLIENT: &str = "\
 pub(crate) const THOSE_OF_EVERY_CLIENT: &str = "\
     SELECT o.id FROM objects o WHERE o.tenant = $1 AND o.id = ANY ($2) \
         AND o.owner NOT LIKE '(%'";
+/// Which of some identifiers a group (`$3`) made by KMIP has that is not in these
+/// states. Their owners begin with `(users) `, which `$5` has.
+pub(crate) const GROUPS_OF_EVERY_CLIENT: &str = "\
+    SELECT o.id FROM objects o WHERE o.tenant = $1 AND o.id = ANY ($2) \
+        AND o.object_type = $3 AND o.state <> ALL ($4) AND starts_with(o.owner, $5)";
 /// Before it to count, with `FIND_COUNTED_TO` and `FIND_COUNTED` after it.
 pub(crate) const FIND_COUNT_OF: &str = "SELECT count(*) FROM (";
 /// Followed by the number of its parameter.

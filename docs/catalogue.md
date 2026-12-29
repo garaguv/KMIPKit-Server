@@ -71,7 +71,7 @@ The exact text of the interface is in the code:
 | `insert_object`, `object`, `replace_object`, `delete_object` | Creating, reading, changing and removing an object with its attributes |
 | `name_taken` | Whether an object that is not destroyed has a name |
 | `find_objects`, `count_objects` | *Locate*: a page of the objects a search asks for, the newest first, and how many there are, counted up to a number |
-| `find_of_every_client`, `count_of_every_client` | The same for the [web console](console.md): whoever the client is that has them. No operation of KMIP asks for it |
+| `find_of_every_client`, `count_of_every_client`, `those_of_every_client`, `groups_of_every_client` | The same for the [web console](console.md): whoever the client is that has them, and which of some identifiers are there, of an object or of a group of users. No operation of KMIP asks for it |
 | `journal_open`, `journal_close`, `journal_retry`, `journal_open_on`, `journal_due_all_tenants` | The journal: an operation that goes to the backend, and the task that finishes or undoes what was left |
 | `audit`, `audit_of_object` | The audit trail |
 | `add_tenant`, `close_tenant`, `forget_objects` | The tenants, for the operator |

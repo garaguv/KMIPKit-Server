@@ -518,6 +518,15 @@ pub trait Transaction {
         ids: &[&str],
     ) -> Result<Vec<ObjectId>, StoreError>;
 
+    /// Which of these identifiers a group of the tenant has that KMIP made, for the
+    /// users of any client, and that is not destroyed. For whoever operates the
+    /// server too.
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError>;
+
     /// How many [`find_of_every_client`](Transaction::find_of_every_client)
     /// finds in all, counted up to `most`.
     fn count_of_every_client(

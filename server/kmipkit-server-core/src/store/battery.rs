@@ -1210,6 +1210,44 @@ pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Op
     assert_eq!(those(TENANT, &asked), ["a1", "b1"]);
     assert_eq!(those(OTHER_TENANT, &asked), ["elsewhere"]);
     assert!(those(TENANT, &[]).is_empty());
+    // A group is of the users of a client, and nothing else that is there is one.
+    for (identifier, owner, tenant, state) in [
+        ("group", "(users) alice", TENANT, State::Active),
+        ("destroyed", "(users) alice", TENANT, State::Destroyed),
+        (
+            "compromised",
+            "(users) alice",
+            TENANT,
+            State::DestroyedCompromised,
+        ),
+        ("of nobody", "alice", TENANT, State::Active),
+        ("theirs", "(users) alice", OTHER_TENANT, State::Active),
+    ] {
+        let mut group = key(identifier);
+        group.object_type = ObjectType::Group.into();
+        (group.owner, group.state) = (owner.to_owned(), state.into());
+        insert(store, tenant, &group);
+    }
+    let groups = |tenant| {
+        let asked = [
+            "group",
+            "destroyed",
+            "compromised",
+            "of nobody",
+            "theirs",
+            "u1",
+            "a1",
+            "a\0",
+        ];
+        let there = change(store, |t| t.groups_of_every_client(tenant, &asked));
+        there
+            .expect("asking")
+            .into_iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(groups(TENANT), ["group"]);
+    assert_eq!(groups(OTHER_TENANT), ["theirs"]);
 
     // A page goes on from the last one of the page before, also when that one
     // is gone and there are others meanwhile.

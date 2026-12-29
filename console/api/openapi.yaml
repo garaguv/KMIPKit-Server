@@ -2266,7 +2266,12 @@ components:
                 properties:
                   type: { type: string, description: "`PublicKeyLink`." }
                   id: { type: string }
-                  exists: { type: boolean, description: "Whether `getObject` would find it." }
+                  exists:
+                    type: boolean
+                    description: >-
+                      Whether it is there: an object that `getObject` would find or, with `GroupLink`, a group of the
+                      users that KMIP made that is not destroyed, which `getObject` does not give. One that is named by
+                      its *Name* and not by its identifier is `false`: it is not looked for.
             half_done:
               description: The operation that is open on it in the journal. `null` if there is none.
               oneOf:

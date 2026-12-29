@@ -1395,7 +1395,7 @@ export interface components {
             };
             /** @description The links among its attributes. KMIP does not look for the other end, and this does. It is of the tenant of this object: nothing links two. */
             links: {
-                /** @description Whether `getObject` would find it. */
+                /** @description Whether it is there: an object that `getObject` would find or, with `GroupLink`, a group of the users that KMIP made that is not destroyed, which `getObject` does not give. One that is named by its *Name* and not by its identifier is `false`: it is not looked for. */
                 exists: boolean;
                 id: string;
                 /** @description `PublicKeyLink`. */
