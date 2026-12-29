@@ -46,23 +46,6 @@ export function MetricsScreen() {
         {(now) => (
           <Stack gap="vast">
             <First now={now} history={history} />
-            <Grid size="large">
-              {now.items
-                .filter((it) => groupOf(it.name) === "requests")
-                .map((metric) =>
-                  metric.type === "histogram" ? (
-                    <HowLong key={metric.name} level={2} metric={metric} />
-                  ) : hasLabels(metric) ? (
-                    <ByLabel key={metric.name} level={2} metric={metric} />
-                  ) : (
-                    metric.name !== requests && (
-                      <Line key={metric.name} metric={metric} now={now} history={history} />
-                    )
-                  ),
-                )
-                // How long they take goes first.
-                .reverse()}
-            </Grid>
             {names
               .filter((name) => name !== "requests")
               .map((name) => (
@@ -81,7 +64,7 @@ export function MetricsScreen() {
   );
 }
 
-/** What one comes for: how much the node is asked and, beside it, what deserves an alarm. */
+/** What one comes for: how much the node is asked and, beside it, what deserves an alarm; then how long it takes. */
 function First({ now, history }: { now: Metrics; history: readonly Seen[] }) {
   const t = useTexts();
   const alarms = (
@@ -90,9 +73,34 @@ function First({ now, history }: { now: Metrics; history: readonly Seen[] }) {
     </Section>
   );
   const metric = now.items.find((it) => it.name === requests);
-  if (metric === undefined || metric.type === "histogram") return alarms;
+  const rest = (
+    <Grid size="large">
+      {now.items
+        .filter((it) => groupOf(it.name) === "requests")
+        .map((metric) =>
+          metric.type === "histogram" ? (
+            <HowLong key={metric.name} level={2} metric={metric} />
+          ) : hasLabels(metric) ? (
+            <ByLabel key={metric.name} level={2} metric={metric} />
+          ) : (
+            metric.name !== requests && (
+              <Line key={metric.name} metric={metric} now={now} history={history} />
+            )
+          ),
+        )
+        // How long they take goes first.
+        .reverse()}
+    </Grid>
+  );
+  if (metric === undefined || metric.type === "histogram")
+    return (
+      <>
+        {alarms}
+        {rest}
+      </>
+    );
   return (
-    <Split asideFirst aside={alarms}>
+    <Split asideFirst aside={alarms} after={rest}>
       <Section title={t.groups.requests} description={t.kept}>
         <Requests metric={metric} now={now} history={history} />
         <Inline gap="tiny">

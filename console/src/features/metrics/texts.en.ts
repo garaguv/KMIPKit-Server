@@ -48,8 +48,12 @@ export const en = {
   since: "What is counted is of this node, since it started:",
   sinceItStarted: (name: string) => `${name}, since it started`,
   soFar: (total: number) => `${number(total)} since it started`,
-  soon: (total: number) =>
-    `${number(total)} since it started. The line begins with the next answer, in 15 seconds.`,
+  soon: (total: number, answers: number) =>
+    `${number(total)} since it started. ${
+      answers > 1
+        ? `The line begins after ${number(answers)} more answers, and one comes every 15 seconds.`
+        : "The line begins with the next answer, and one comes every 15 seconds."
+    }`,
   title: "Metrics",
   took: {
     all: "All",

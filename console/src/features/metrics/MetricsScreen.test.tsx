@@ -147,7 +147,9 @@ test("the lines grow with what comes, and a counter is said by the minute", asyn
   await screen.findByText("Connections open, of 256 at most");
   expect(asked).toHaveLength(1);
   // Before there is a line, what is known already.
-  expect(figure("Requests answered, in a minute")).toHaveTextContent("41,637 since it started");
+  expect(figure("Requests answered, in a minute")).toHaveTextContent(
+    "41,637 since it started. The line begins after 2 more answers",
+  );
   expect(figure("Connections let in, in a minute")).toHaveTextContent("1,834 since it started");
   expect(figure("Connections open, of 256 at most")).toHaveTextContent(
     "9The line begins with the second value.",
@@ -163,6 +165,10 @@ test("the lines grow with what comes, and a counter is said by the minute", asyn
   };
   await pass(15);
   expect(asked).toHaveLength(2);
+  // One rate is known, and a line needs two.
+  expect(figure("Requests answered, in a minute")).toHaveTextContent(
+    "The line begins with the next answer, and one comes every 15 seconds.",
+  );
   expect(figure("Connections open, of 256 at most")).toHaveTextContent("11");
   expect(figure("Connections let in, in a minute")).toHaveTextContent("40");
   expect(tile("Connections refused in 5 minutes")).toHaveTextContent("3");
@@ -173,6 +179,10 @@ test("the lines grow with what comes, and a counter is said by the minute", asyn
   // The same answer again is no other moment.
   await pass(15);
   expect(tile("Connections refused in 5 minutes")).toHaveTextContent("3");
+  expect(figure("Requests answered, in a minute")).toHaveTextContent("The line begins with");
+  said = { json: later(45) };
+  await pass(15);
+  expect(figure("Requests answered, in a minute")).not.toHaveTextContent("The line begins");
 });
 
 test("what the server adds is there by itself, with its own text", async () => {

@@ -18,13 +18,15 @@ export function Requests({ metric, now, history }: RequestsProps) {
   const t = useTexts();
   const named = useNamed();
   const { number } = useFormats();
+  const points = lineOf(history, metric);
   return (
     <LineChart
       size="large"
       label={t.perMinute(named("metric", requests, metric.help))}
-      points={lineOf(history, metric)}
+      points={points}
       format={(value) => number(Math.round(value * 10) / 10)}
-      waiting={t.soon(nowOf(now, requests) ?? 0)}
+      // Each point is what was done between two answers, and a line needs two: that is the third answer.
+      waiting={t.soon(nowOf(now, requests) ?? 0, 2 - points.length)}
     />
   );
 }

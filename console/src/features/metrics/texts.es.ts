@@ -49,8 +49,12 @@ export const es: typeof en = {
   since: "Lo que se cuenta es de este nodo, desde que arrancó:",
   sinceItStarted: (name) => `${name}, desde que arrancó`,
   soFar: (total) => `${number(total)} desde que arrancó`,
-  soon: (total) =>
-    `${number(total)} desde que arrancó. La línea empieza con la próxima respuesta, en 15 segundos.`,
+  soon: (total, answers) =>
+    `${number(total)} desde que arrancó. ${
+      answers > 1
+        ? `La línea empieza cuando lleguen ${number(answers)} respuestas más, y llega una cada 15 segundos.`
+        : "La línea empieza con la próxima respuesta, y llega una cada 15 segundos."
+    }`,
   title: "Métricas",
   took: {
     all: "Todas",
