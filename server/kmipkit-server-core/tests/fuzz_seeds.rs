@@ -297,12 +297,29 @@ fn to_the_console() {
     for cookies in ["theme=dark", "__Host-console=0", "=; ;a=b=c"] {
         corpus.add(&[&[5][..], cookies.as_bytes()].concat());
     }
-    for operation in [Operation::Get, Operation::Login, Operation::Query] {
-        let item = RequestBatchItem::new(operation, Vec::new());
-        let request = RequestMessage::new(Version::V3_0, vec![item]);
-        let request = ttlv::encode(&request.encode().unwrap()).unwrap();
-        let (_, body) = http::written(Encoding::Json, &request);
-        corpus.add(&[&[6], &body[..]].concat());
+    for (operation, body) in [
+        (Operation::Get, r#"{"UniqueIdentifier":"a"}"#),
+        (Operation::Login, "{}"),
+        (Operation::Query, r#"{"QueryFunction":["QueryOperations"]}"#),
+        (
+            Operation::Create,
+            r#"{"ObjectType":"SymmetricKey","Attributes":{"CryptographicLength":256,
+                "CryptographicUsageMask":["Encrypt","0x80000000"],"Name":["a\u0041\n"],
+                "ActivationDate":"2026-12-28T10:00:00Z","UsageLimits":
+                {"UsageLimitsTotal":"0x1000000000000000","UsageLimitsUnit":"Byte"},
+                "GroupLink":[{"type":"NameReference","value":"b"}]}}"#,
+        ),
+        (
+            Operation::Register,
+            r#"{"ObjectType":"SecretData","Attributes":{},"SecretData":{"SecretDataType":
+                "Password","KeyBlock":{"KeyFormatType":"Raw","KeyValue":{"KeyMaterial":"2A"}}}}"#,
+        ),
+    ] {
+        // Which operation, as the fuzzer reads it.
+        let mut all = Operation::ENTRIES.iter();
+        let which = all.position(|entry| entry.item == operation).unwrap();
+        let which = u8::try_from(which).unwrap();
+        corpus.add(&[&[6, which], body.as_bytes()].concat());
     }
 }
 
