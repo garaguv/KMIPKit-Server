@@ -29,28 +29,54 @@ function goesTo({ code }: Reason, { backend, comparison }: Status): Goes[] {
   return Object.hasOwn(screens, code) ? [code] : [];
 }
 
-/** What is wrong, each with why and with where to go: first what makes the server not serve. */
-export function Wrong({ status }: { status: Status }) {
+/** From what does most harm to what does least. One that this page does not know goes first: nobody knows how bad it is. */
+const worst: readonly string[] = [
+  "catalogue",
+  "restored",
+  "audit",
+  "backend",
+  "keys",
+  "configuration",
+  "comparison",
+];
+const byHarm = (reasons: readonly Reason[]) =>
+  reasons.toSorted((one, other) => worst.indexOf(one.code) - worst.indexOf(other.code));
+
+/** Whether the server serves, before anything else; and under it what is wrong, each with why and with where to go. */
+export function Answer({ status }: { status: Status }) {
   const t = useTexts();
   const { can_serve, cannot_serve, degraded } = status;
-  return (
-    <>
-      {cannot_serve.length > 0 && (
-        <Section title={t.wrong.cannotServe}>
+  if (!can_serve) {
+    return (
+      <Stack gap="huge">
+        <Alert lead filled tone="danger" title={t.answer.notServing}>
           <Reasons of={cannot_serve} tone="danger" status={status} />
-        </Section>
-      )}
-      {degraded.length > 0 && (
-        <Section title={can_serve ? t.wrong.degraded : t.wrong.besides}>
-          <Reasons of={degraded} tone="warning" status={status} />
-        </Section>
-      )}
-    </>
+        </Alert>
+        {degraded.length > 0 && (
+          <Section title={t.answer.besides}>
+            <Reasons of={degraded} tone="warning" status={status} />
+          </Section>
+        )}
+      </Stack>
+    );
+  }
+  if (degraded.length === 0) {
+    return (
+      <Alert lead tone="success" title={t.answer.serving}>
+        <Text>{t.answer.well}</Text>
+      </Alert>
+    );
+  }
+  return (
+    <Stack gap="huge">
+      <Alert lead tone="warning" title={t.answer.servingWith(degraded.length)} />
+      <Reasons of={degraded} tone="warning" status={status} />
+    </Stack>
   );
 }
 
 interface ReasonsProps {
-  of: Reason[];
+  of: readonly Reason[];
   tone: "danger" | "warning";
   status: Status;
 }
@@ -60,15 +86,14 @@ function Reasons({ of, tone, status }: ReasonsProps) {
   const named = useNamed();
   const { restored } = status;
   return (
-    <Stack gap="small">
-      {of.map((reason) => {
+    <Stack>
+      {byHarm(of).map((reason) => {
         const { code, text } = reason;
         const title = named("reason", code, text);
         return (
           <Alert
             key={code + text}
             tone={tone}
-            filled={tone === "danger"}
             title={title}
             actions={goesTo(reason, status).map((it) => (
               <Link key={it} to={screens[it]}>

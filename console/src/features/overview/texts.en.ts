@@ -12,23 +12,16 @@ interface Found {
 }
 
 export const en = {
+  answer: {
+    besides: "What is wrong besides",
+    notServing: "The server is not serving",
+    serving: "The server is serving",
+    servingWith: (things: number) =>
+      `The server is serving, with ${count(things, { one: "thing", other: "things" })} to look at`,
+    well: "Nothing is wrong, as far as the server knows.",
+  },
   catalogue:
     "It is mended outside of the console: PostgreSQL, or the network to it. Until it answers nobody can sign in, and only this screen, the backend and the metrics can be seen.",
-  description: "Whether the server can serve, and what needs a look.",
-  health: {
-    asked: "Last asked",
-    backend: "The backend",
-    comparison: "The last comparison",
-    found: ({ objects, gone, back, different, unknown }: Found) =>
-      gone + back + different + unknown === 0
-        ? `The catalogue and the backend agree: ${count(objects, { one: "object", other: "objects" })} with a key.`
-        : `Of ${count(objects, { one: "object", other: "objects" })} with a key: ${number(gone)} gone, ${number(different)} different and ${number(back)} back. Keys that no object has: ${number(unknown)}.`,
-    neverCompared: "None has ended yet.",
-    seeBackend: "See the backend",
-    seeComparison: "See the comparison",
-    serves: "The server",
-    underWay: "Under way",
-  },
   mend: {
     audit: "See the audit trail",
     backend: "See the backend",
@@ -38,6 +31,18 @@ export const en = {
     keys: "See the comparison",
     restored: "Compare it and accept it",
     settling: "See what was left half done",
+  },
+  now: {
+    asked: "Last asked",
+    backend: "The backend",
+    comparison: "The last comparison",
+    found: ({ objects, gone, back, different, unknown }: Found) =>
+      gone + back + different + unknown === 0
+        ? `The catalogue and the backend agree: ${count(objects, { one: "object", other: "objects" })} with a key.`
+        : `Of ${count(objects, { one: "object", other: "objects" })} with a key: ${number(gone)} gone, ${number(different)} different and ${number(back)} back. Keys that no object has: ${number(unknown)}.`,
+    neverCompared: "None has ended yet.",
+    title: "Right now",
+    underWay: "Under way",
   },
   restored: {
     compared: "It was compared, and can be accepted.",
@@ -54,15 +59,29 @@ export const en = {
     started: "Started",
     title: "The server",
     vendor: "Vendor",
-    version: "Version",
     versions: "Versions of KMIP",
     what: "what the server is",
   },
   status: "how the server is",
   title: "Overview",
-  wrong: {
-    besides: "What is wrong besides",
-    cannotServe: "Why it cannot serve",
-    degraded: "What is wrong, though it serves",
+  use: {
+    atMost: (most: number) => `of ${number(most)} at most`,
+    byOperation: "Requests by operation",
+    connections: "Connections open",
+    metrics: "See the metrics",
+    none: "None",
+    nothing: "Nobody has asked for anything since it started.",
+    objects: "Objects with a key",
+    objectsHint: "In the last comparison",
+    oldest: "Oldest open operation",
+    oldestHint: "In the journal",
+    others: "The others",
+    perMinute: "Requests in a minute, since this screen was opened",
+    requests: "Requests since it started",
+    title: "How much it is used",
+    unknown: "Not known now",
+    what: "the numbers of the server",
+    wrong: (some: number) =>
+      some === 0 ? "None was refused or failed" : `${number(some)} refused or failed`,
   },
 };
