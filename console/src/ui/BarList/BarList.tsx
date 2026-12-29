@@ -1,6 +1,9 @@
 import { useFormats } from "#i18n";
 
+import type { ConsolePath } from "#lib/path";
+
 import { classes } from "../classes";
+import { Link } from "../Link/Link";
 import styles from "./BarList.module.css";
 
 export interface Bar {
@@ -10,6 +13,8 @@ export interface Bar {
   short?: string | undefined;
   /** It is not negative. */
   value: number;
+  /** Where the things that are counted are: its label is the link. */
+  to?: ConsolePath | undefined;
 }
 
 export interface BarListProps {
@@ -33,7 +38,9 @@ export function BarList({ label, items, format, upright = false }: BarListProps)
         const part = longest === 0 ? 0 : (item.value / longest) * 100;
         return (
           <li key={item.label} className={styles.item}>
-            <span className={styles.label}>{item.label}</span>
+            <span className={styles.label}>
+              {item.to === undefined ? item.label : <Link to={item.to}>{item.label}</Link>}
+            </span>
             {upright && (
               <span aria-hidden className={styles.short}>
                 {item.short ?? item.label}

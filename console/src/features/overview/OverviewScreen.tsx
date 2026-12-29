@@ -1,37 +1,30 @@
 import { useStatus } from "#api";
-import { DataView, PageHeader, Split, Stack } from "#ui";
+import { DataView, PageHeader, Stack } from "#ui";
 
-import { Answer, UnderWay } from "./Answer";
-import { ServerFacts, StatusFacts } from "./Facts";
-import { Numbers } from "./Numbers";
+import { About } from "./About";
+import { Answer } from "./Answer";
+import { Last } from "./Last";
+import { Machine } from "./Machine";
 import { useTexts } from "./texts";
+import { Use } from "./Use";
 
-/** Whether it serves, and what is wrong; then how much it is used, and beside it what it is. */
+/** Whether it serves, and what is wrong; how much it is used; what it runs on; and what it is. It comes again by itself. */
 export function OverviewScreen() {
   const t = useTexts();
   const status = useStatus();
   return (
     <>
       <PageHeader title={t.title} />
-      <Split
-        aside={
-          <>
-            {status.data !== undefined && <StatusFacts status={status.data} />}
-            <ServerFacts />
-          </>
-        }
-      >
+      <Stack gap="vast">
         <DataView answer={status} what={t.status} empty="never">
-          {(now) => (
-            <Stack gap="huge">
-              {/* What it was is no answer to how it is. */}
-              <Answer status={now} isOld={status.error !== null} />
-              <UnderWay tasks={now.under_way} />
-            </Stack>
-          )}
+          {/* What it was is no answer to how it is. */}
+          {(now) => <Answer status={now} isOld={status.error !== null} />}
         </DataView>
-        <Numbers />
-      </Split>
+        <Use />
+        <Machine />
+        {status.data !== undefined && <Last status={status.data} />}
+        <About />
+      </Stack>
     </>
   );
 }

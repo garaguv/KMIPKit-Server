@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import type { Schemas } from "#api";
 import type { Sentence } from "#lib/sentence";
@@ -26,13 +26,18 @@ const compared = status.comparison.last;
 if (compared === null) throw new Error("The example has a comparison.");
 const { found } = compared;
 
-const metrics = example("getMetrics");
+const summary = example("getSummary");
+const infrastructure = example("getInfrastructure");
 
-function open(now: Said, numbers: Said = { json: metrics }) {
+function open(
+  now: Said,
+  { use = summary, machine = infrastructure }: { use?: object; machine?: object } = {},
+) {
   const asked = serve({
     "GET /api/v1/status": now,
-    "GET /api/v1/server": { json: example("getServer") },
-    "GET /api/v1/metrics": numbers,
+    "GET /api/v1/server": { json: { ...example("getServer"), in_lab: true } },
+    "GET /api/v1/summary": { json: use },
+    "GET /api/v1/infrastructure": { json: machine },
   });
   return { asked, ...render(<OverviewScreen />) };
 }
@@ -42,9 +47,7 @@ const texts = (role: string, options = {}) =>
 
 test("whether it serves is said first, and then what is wrong, each with why it is so and where it is mended", async () => {
   const { container } = open({ json: status });
-  expect(
-    await screen.findByText("The server is serving, with 2 things to look at"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Available, with warnings")).toBeInTheDocument();
   expect(screen.getByText("The configuration file could not be read again")).toBeInTheDocument();
   const why = screen.getByText(/^the configuration was not read again: .*name: is missing$/);
   expect(why).toHaveAttribute("lang", "en");
@@ -62,26 +65,24 @@ test("whether it serves is said first, and then what is wrong, each with why it 
   expect(keys).toHaveTextContent("The backend lacks keys");
   expect(file).toHaveTextContent("The configuration file");
   expect(screen.getByText(/^Of 1,200 objects with a key: 1 gone, 0 different/)).toBeInTheDocument();
-  // What it is, which comes apart.
-  expect(await screen.findByText("127.0.0.1:9464")).toBeInTheDocument();
-  expect(screen.getByText(/^It is built on /)).toHaveAttribute("lang", "en");
+  await screen.findByRole("table", { name: "What listens and what the server uses" });
   await expectAccessible(container);
 });
 
 test("when all is well it takes a line, and nothing is said to be wrong", async () => {
   const last = { ...compared, found: { ...found, gone: 0 } };
   open({ json: { ...well, comparison: { ...well.comparison, last } } });
-  expect(await screen.findByText("The server is serving")).toBeInTheDocument();
-  expect(screen.getByText(/^Nothing is wrong/)).toBeInTheDocument();
-  expect(screen.queryByRole("img", { name: "Warning" })).toBeNull();
-  expect(screen.getByText("Working")).toBeInTheDocument();
+  expect(await screen.findByText("Available")).toBeInTheDocument();
+  expect(screen.getByText(/nothing is wrong/)).toBeInTheDocument();
+  expect(await screen.findByText("Working")).toBeInTheDocument();
   expect(
     screen.getByText("The catalogue and the backend agree: 1,200 objects with a key."),
   ).toBeInTheDocument();
   expect(texts("heading", { level: 2 })).toEqual([
-    "How much it is used",
-    "Right now",
-    "The server",
+    "KMIP",
+    "Infrastructure",
+    "Services",
+    "Under way, and the last things",
   ]);
 });
 
@@ -100,7 +101,7 @@ test("a server that cannot serve says why before what else is wrong", async () =
       restored: { why: said("the timeline changed"), compared: false },
     },
   });
-  await screen.findByText("The server is not serving");
+  await screen.findByText("Unavailable");
   expect(texts("heading", { level: 2 })[0]).toBe("What is wrong besides");
   // PostgreSQL is mended outside of the console.
   expect(screen.getByText(/^It is mended outside of the console: PostgreSQL/)).toBeInTheDocument();
@@ -128,13 +129,8 @@ test("a restored catalogue that was compared can be accepted", async () => {
 test("a reason that the page does not know is said by the server, once, and goes nowhere", async () => {
   open({ json: { ...well, degraded: [{ code: "clock", text: said("the clocks disagree") }] } });
   expect(await screen.findByText("the clocks disagree")).toBeInTheDocument();
-  await screen.findByText("Requests since it started");
-  expect(screen.getAllByRole("link").map((it) => it.getAttribute("href"))).toEqual([
-    "/metrics",
-    "/journal",
-    "/backend",
-    "/comparison",
-  ]);
+  const [first] = screen.getAllByRole("link").map((it) => it.getAttribute("href"));
+  expect(first).toBe("/metrics");
 });
 
 test("what is under way goes to where one sees it", async () => {
@@ -149,24 +145,18 @@ test("what is under way goes to where one sees it", async () => {
     "href",
     "/audit?view=chain",
   );
-  // Before the numbers, however narrow the window is.
-  expect(
-    screen
-      .getByText("Under way")
-      .compareDocumentPosition(screen.getByRole("heading", { name: "How much it is used" })),
-  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.getByRole("link", { name: "The adoption of keys of the backend" })).toHaveAttribute(
     "href",
     "/comparison?view=adoption",
   );
-  expect(screen.getByText("None has ended yet.")).toBeInTheDocument();
+  expect(screen.queryByText("The last comparison with the backend")).toBeNull();
 });
 
 test("in Spanish, and what the server says stays as it says it", async () => {
   language.choose("es");
   open({ json: status });
   expect(
-    await screen.findByText("El servidor da servicio, y hay 2 cosas que mirar"),
+    await screen.findByText("El servidor da servicio, y hay 2 cosas que mirar."),
   ).toBeInTheDocument();
   expect(
     screen.getByText("El fichero de configuración no se ha podido volver a leer"),
@@ -183,19 +173,16 @@ test("when it stops answering nobody says that it serves: only what it was, and 
   let now: Said = { json: status };
   serve({
     "GET /api/v1/status": () => now,
-    "GET /api/v1/server": { json: { ...example("getServer"), in_lab: true } },
-    "GET /api/v1/metrics": { json: metrics },
+    "GET /api/v1/summary": { json: summary },
+    "GET /api/v1/infrastructure": { json: infrastructure },
   });
   render(<OverviewScreen />);
   await pass(1);
-  expect(screen.getByText("The server is serving, with 2 things to look at")).toBeInTheDocument();
-  expect(screen.getByText("It is a laboratory")).toBeInTheDocument();
+  expect(screen.getByText("Available, with warnings")).toBeInTheDocument();
   now = { status: 503, code: "catalogue_unavailable" };
   await pass(16);
-  expect(screen.queryByText(/^The server is serving/)).toBeNull();
-  expect(
-    screen.getByText("The server does not answer, and nobody knows whether it serves"),
-  ).toBeInTheDocument();
+  expect(screen.queryByText(/^Available/)).toBeNull();
+  expect(screen.getByText("Unreachable: the server does not answer")).toBeInTheDocument();
   expect(
     screen.getByText(/^The last time that it answered it was serving, with 2 things to look at:/),
   ).toHaveTextContent(/2026/);
@@ -207,17 +194,21 @@ test("while it comes it says so, and each part fails by itself", async () => {
   let now: Said = { status: 500, code: "internal", detail: "it failed" };
   serve({
     "GET /api/v1/status": () => now,
-    "GET /api/v1/server": { status: 503, code: "catalogue_unavailable", detail: "no route" },
-    "GET /api/v1/metrics": { status: 429, code: "too_many_requests" },
+    "GET /api/v1/summary": { status: 429, code: "too_many_requests" },
+    "GET /api/v1/infrastructure": {
+      status: 503,
+      code: "catalogue_unavailable",
+      detail: "no route",
+    },
   });
   render(<OverviewScreen />);
   expect(screen.getAllByRole("status").map((it) => it.textContent)).toEqual([
     "Loading how the server is",
-    "Loading the numbers of the server",
-    "Loading what the server is",
+    "Loading how much the server is used",
+    "Loading what the server runs on",
   ]);
-  await screen.findByText("Could not load what the server is");
-  await screen.findByText("Could not load the numbers of the server");
+  await screen.findByText("Could not load what the server runs on");
+  await screen.findByText("Could not load how much the server is used");
   const [first, , third] = await screen.findAllByRole("alert");
   expect(first).toHaveTextContent("The server failed, and its log says why.");
   expect(third).toHaveTextContent("The catalogue of the server does not answer.");
@@ -225,87 +216,136 @@ test("while it comes it says so, and each part fails by itself", async () => {
   const [again] = screen.getAllByRole("button", { name: "Try again" });
   if (again === undefined) throw new Error("There is no button.");
   await userEvent.click(again);
-  expect(await screen.findByText("The server is serving")).toBeInTheDocument();
+  expect(await screen.findByText("Available")).toBeInTheDocument();
 });
 
-test("how much it is used: a few numbers, and what was asked for by operation", async () => {
+const cells = (row: HTMLElement) =>
+  within(row)
+    .getAllByRole("cell")
+    .map((it) => it.textContent);
+
+test("how much it is used now, how it goes and what there is, with a way to the objects", async () => {
   open({ json: well });
-  const bars = within(await screen.findByRole("list", { name: "Requests by operation" }));
-  expect(bars.getAllByRole("listitem").map((it) => it.textContent)).toEqual([
-    "Get30,215",
-    "Sign5,120",
-    "SignatureVerify5,098",
-    "Create1,204",
-  ]);
+  await screen.findByRole("table", { name: "Requests by operation" });
   expect(texts("definition").slice(0, 8)).toEqual([
-    "41,637",
-    "4 refused or failed",
-    "1,200",
-    "In the last comparison",
+    "18.4",
+    "Peak: 61",
+    "< 1%",
+    expect.stringMatching(/^\d+ of [\d,]+ requests$/),
+    "≤ 10 ms",
+    expect.stringMatching(/^On average: /),
     "9",
     "of 256 at most",
-    "12.5 seconds",
-    "In the journal",
   ]);
-  // There is one answer yet, and no line comes of one.
-  expect(screen.queryByText(/^Requests in a minute/)).toBeNull();
+  expect(screen.getByText("In the last hour, in the node 5f3a91c2.")).toBeInTheDocument();
+  expect(screen.getByRole("figure")).toHaveTextContent(/^Requests per second, on average/);
+  const get = screen.getByRole("row", { name: /^Get / });
+  expect(cells(get).slice(2)).toEqual(["2.1 ms", "≤ 5 ms"]);
+  const byState = within(screen.getByRole("list", { name: "By state" }));
+  expect(byState.getAllByRole("listitem")[1]).toHaveTextContent("Active1,065");
+  expect(screen.getByRole("link", { name: "Private keys" })).toHaveAttribute(
+    "href",
+    "/objects?object_type=PrivateKey",
+  );
+  expect(screen.getByText(/^Permission Denied: /)).toBeInTheDocument();
 });
 
-test("for how long an operation is open is said, and what the catalogue does not say is not known", async () => {
-  const change = (name: string, samples: { labels: object; value: number }[]) => ({
-    ...metrics,
-    items: metrics.items.map((it) => (it.name === name ? { ...it, samples } : it)),
-  });
-  const late = change("kmipkit_journal_oldest_seconds", [{ labels: {}, value: 7200 }]);
-  const { unmount } = open({ json: well }, { json: late });
-  expect(await screen.findByRole("link", { name: "2 hours" })).toHaveAttribute("href", "/journal");
-  unmount();
-  open({ json: well }, { json: change("kmipkit_comparison_objects", []) });
-  expect(await screen.findByText("Not known now")).toBeInTheDocument();
+test("the line is of all the operations, or of the one that is chosen", async () => {
+  open({ json: well });
+  const now = () => screen.getByRole("figure").textContent;
+  const all = (await screen.findByRole("figure")).textContent;
+  await userEvent.selectOptions(screen.getByLabelText("Of the operation"), "Create");
+  expect(now()).not.toBe(all);
 });
 
-test("ten operations have eight bars and the others, and a server that nobody asked says so", async () => {
-  const requests = (samples: object[]) => ({
-    json: {
-      ...metrics,
-      items: [{ name: "kmipkit_requests_total", type: "counter", help: "", samples }],
+test("a server that has just started and nobody asks for anything has no number made up", async () => {
+  const none = { count: 0, failed: 0, mean_seconds: null, p95_seconds: null };
+  const use = {
+    ...summary,
+    objects: null,
+    requests: {
+      per_second: { now: 0, most: 0 },
+      seconds: 4,
+      all: none,
+      failures: [],
+      operations: [],
+      minutes: [{ at: summary.at, seconds: 4, count: 0, failed: 0, operations: {} }],
     },
-  });
-  const ten = Array.from({ length: 10 }, (_, at) => ({
-    labels: { operation: `Op${at}`, result: "success" },
-    value: 10 + at,
-  }));
-  const { unmount } = open({ json: well }, requests(ten));
-  const bars = await screen.findByRole("list", { name: "Requests by operation" });
-  expect(within(bars).getAllByRole("listitem")).toHaveLength(9);
-  expect(within(bars).getByText("The others").parentElement).toHaveTextContent("21");
-  unmount();
-  open({ json: well }, requests([]));
-  expect(await screen.findByText(/^Nobody has asked for anything/)).toBeInTheDocument();
-  expect(screen.getByText("None was refused or failed")).toBeInTheDocument();
+  };
+  const unknown = {
+    ...infrastructure,
+    processor: { within: "machine", cores: null, used: null, used_by_server: null, load: null },
+    memory: { within: "machine", total_bytes: null, used_bytes: null, server_bytes: null },
+    disks: [],
+    files: { open: null, most: null },
+    postgresql: null,
+  };
+  open({ json: well }, { use, machine: unknown });
+  expect(await screen.findByText(/^They have not been counted yet/)).toBeInTheDocument();
+  expect(screen.getByText("Nobody has asked for anything in this time.")).toBeInTheDocument();
+  expect(screen.getByText("The line begins with the second minute")).toBeInTheDocument();
+  expect(screen.getByText("In 4 seconds, since the node 5f3a91c2 started.")).toBeInTheDocument();
+  expect(screen.queryByText("Why they were refused or failed")).toBeNull();
+  expect(await screen.findAllByText("Not known here")).toHaveLength(4);
+  expect(screen.getByText("It does not answer")).toBeInTheDocument();
 });
 
-describe("with a clock", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  test("the requests in a minute are a line once there are two values of it", async () => {
-    vi.useFakeTimers();
-    let seconds = 0;
-    serve({
-      "GET /api/v1/status": { json: well },
-      "GET /api/v1/server": { json: example("getServer") },
-      "GET /api/v1/metrics": () => {
-        seconds += 15;
-        const at = new Date(Date.parse(metrics.at) + seconds * 1000).toISOString();
-        return { json: { ...metrics, at } };
+test("what is nearly full is a warning, and a limit of the system is said", async () => {
+  const { container } = open(
+    { json: well },
+    {
+      machine: {
+        ...infrastructure,
+        memory: { within: "limit", total_bytes: 100, used_bytes: 95, server_bytes: 90 },
       },
-    });
-    render(<OverviewScreen />);
-    await pass(16);
-    expect(screen.queryByText(/^Requests in a minute/)).toBeNull();
-    await pass(15);
-    expect(screen.getByText(/^Requests in a minute/)).toBeInTheDocument();
-  });
+    },
+  );
+  expect(await screen.findByText("What this server may use")).toBeInTheDocument();
+  const memory = screen.getByText("95 bytes of 100 bytes");
+  expect(within(memory).getByRole("img", { name: "Nearly full" })).toBeInTheDocument();
+  // The disk of the audit trail, which is at 87 %.
+  const disk = screen.getByText("12.5 GB free");
+  expect(within(disk).getByRole("img", { name: "Filling up" })).toBeInTheDocument();
+  await expectAccessible(container);
+});
+
+test("each service says how it is, and what is off how it is turned on", async () => {
+  open({ json: well });
+  const table = within(
+    await screen.findByRole("table", { name: "What listens and what the server uses" }),
+  );
+  const row = (name: RegExp) => cells(table.getByRole("row", { name }));
+  expect(row(/^KMIP over TLS/)).toEqual([
+    "Active",
+    "0.0.0.0:5696",
+    "KMIP in TTLV, TLS 1.2 and 1.3",
+    "9 of 256",
+  ]);
+  expect(row(/^KMIP over HTTPS/)[3]).toBe("With KMIP over TLS");
+  expect(row(/^Metrics/).slice(2)).toEqual(["HTTP, without TLS", "Not counted"]);
+  expect(row(/^Status socket/)).toEqual(["Off", "Turn it on in the configuration", "—", "—"]);
+  expect(table.getByRole("link", { name: "Turn it on in the configuration" })).toHaveAttribute(
+    "href",
+    "/configuration?setting=status_socket",
+  );
+  expect(row(/^Plugin/)[1]).toBe("Inside of the server");
+});
+
+test("what the server is comes when somebody opens it, and is not asked before", async () => {
+  const { asked } = open({ json: well });
+  await screen.findByRole("table", { name: "What listens and what the server uses" });
+  expect(asked.some(({ path }) => path === "/api/v1/server")).toBe(false);
+  await userEvent.click(screen.getByText("More about this server"));
+  expect(await screen.findByText("It is a laboratory")).toBeInTheDocument();
+  expect(screen.getByText(/^It is built on /)).toHaveAttribute("lang", "en");
+});
+
+test("the numbers come again by themselves", async () => {
+  vi.useFakeTimers();
+  const { asked } = open({ json: well });
+  await pass(1);
+  await pass(10);
+  const times = (path: string) => asked.filter((it) => it.path === path).length;
+  expect([times("/api/v1/summary"), times("/api/v1/infrastructure")]).toEqual([2, 2]);
+  vi.useRealTimers();
 });

@@ -127,6 +127,8 @@ export const en = {
     waiting: "The line begins with the second value.",
     when: "When",
   },
+  /** How full something is, where the colour says it. */
+  meter: { danger: "Nearly full", warning: "Filling up" },
   listFoot: {
     all: (shown: number) => `${number(shown)} in all.`,
     failed: "The next ones did not come",

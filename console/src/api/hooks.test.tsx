@@ -19,7 +19,7 @@ const hookOf = (id: Call) =>
   `use${id.replace(/^(get|list)(?=[A-Z])/, "").replace(/^./, (it) => it.toUpperCase())}`;
 
 test("every call of the contract has its hook", () => {
-  expect(ids).toHaveLength(36);
+  expect(ids).toHaveLength(38);
   expect(Object.keys(hooks)).toEqual(expect.arrayContaining(ids.map(hookOf)));
 });
 

@@ -124,6 +124,8 @@ export const es: typeof en = {
     waiting: "La línea empieza con el segundo valor.",
     when: "Cuándo",
   },
+  /** How full something is, where the colour says it. */
+  meter: { danger: "Casi lleno", warning: "Se está llenando" },
   listFoot: {
     all: (shown) => `${number(shown)} en total.`,
     failed: "No han llegado los siguientes",

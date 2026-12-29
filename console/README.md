@@ -410,8 +410,8 @@ whole (`runComparison` is `useRunComparison`, `describeKmip` is `useDescribeKmip
 thing is `Schemas["Client"]`.
 
 **To look.** It asks once, when the screen opens, and again only with `RefreshButton`. It has no timer, and that is
-on purpose: almost every call leaves a line in the audit trail and prolongs the session. The status, the metrics
-and the session do neither, and are the only ones that are asked for by themselves.
+on purpose: almost every call leaves a line in the audit trail and prolongs the session. The session, the status, the metrics
+and the two of the overview, the summary and the infrastructure, do neither, and are the only ones that are asked for by themselves.
 
 ```tsx
 const { id } = useParams();

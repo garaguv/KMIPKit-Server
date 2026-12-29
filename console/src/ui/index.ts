@@ -55,6 +55,7 @@ export { Link } from "./Link/Link";
 export { ListFoot } from "./ListFoot/ListFoot";
 export { MaskInput } from "./MaskInput/MaskInput";
 export { Menu, type MenuItem } from "./Menu/Menu";
+export { Meter } from "./Meter/Meter";
 export { Moment } from "./Moment/Moment";
 export { Name } from "./Name/Name";
 export { NoWayBack } from "./NoWayBack/NoWayBack";

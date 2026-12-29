@@ -23,6 +23,18 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "Each goes to what it counts",
+      show: () => (
+        <BarList
+          label="Objects by state"
+          items={[
+            { label: "Active", value: 1065, to: "/objects?state=Active" },
+            { label: "Destroyed", value: 118, to: "/objects?state=Destroyed" },
+          ]}
+        />
+      ),
+    },
+    {
       title: "How long the requests took",
       show: () => (
         <BarList
