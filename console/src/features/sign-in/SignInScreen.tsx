@@ -26,7 +26,7 @@ export function SignInScreen({ product, ended }: SignInScreenProps) {
   }
 
   return (
-    <PlainPage product={product} title={t.title} description={t.description}>
+    <PlainPage rack product={product} title={t.title} description={t.description}>
       {ended && <Alert tone="info" title={t.ended} announce />}
       <Form submitLabel={t.submit} onSubmit={send}>
         <TextInput

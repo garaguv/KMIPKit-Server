@@ -1,0 +1,25 @@
+/* It looks at its own room, and not at the window: the navigation takes a part of it. */
+.around {
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.split {
+  display: grid;
+  gap: var(--space-vast);
+}
+
+.main,
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-vast);
+  min-inline-size: 0;
+}
+
+@container (width >= 960px) {
+  .split {
+    gap: var(--space-page);
+    grid-template-columns: minmax(0, 1fr) var(--size-aside);
+  }
+}

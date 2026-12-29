@@ -1,0 +1,42 @@
+/* It is dark inside of a cabinet, whatever the theme of the page. */
+.cabinet {
+  align-items: center;
+  background: var(--color-surface);
+  border-inline-end: var(--line) solid var(--color-line);
+  color-scheme: dark;
+  display: flex;
+  justify-content: center;
+  padding: var(--space-page);
+}
+
+.rack {
+  block-size: 100%;
+  inline-size: 100%;
+  max-block-size: var(--size-column-large);
+}
+
+.brass {
+  fill: var(--color-brass);
+  fill-rule: evenodd;
+  stroke: var(--color-brass-edge);
+  stroke-width: 0.75;
+}
+
+.steel {
+  fill: var(--color-steel);
+  fill-rule: evenodd;
+  stroke: var(--color-steel-edge);
+  stroke-width: 0.75;
+}
+
+.bar {
+  stroke: var(--color-line-control);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.hook {
+  stroke: var(--color-steel-edge);
+  stroke-linecap: round;
+  stroke-width: 2;
+}

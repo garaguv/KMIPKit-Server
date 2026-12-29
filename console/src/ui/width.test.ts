@@ -15,6 +15,7 @@ test.each([
   ["Code", "inline"],
   ["IconButton", "button"],
   ["Identifier", "identifier"],
+  ["KeyMark", "mark"],
   ["Link", "link"],
   ["Menu", "around"],
   ["Moment", "moment"],
