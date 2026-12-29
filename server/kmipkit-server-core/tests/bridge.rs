@@ -1179,6 +1179,7 @@ fn the_keys_of_the_other_server_are_adopted_as_it_knows_them() {
     let ask = |state, apply| {
         let asked = kmipkit_server_core::core::adopt::Adoption {
             owner: "lab".to_owned(),
+            tenant: "default".to_owned(),
             state,
             chosen: Vec::new(),
             apply,
@@ -1296,6 +1297,7 @@ fn the_name_the_bridge_gives_is_the_one_that_catalogues_have() {
 fn adopted(near: &Lab) -> (u64, u64) {
     let asked = kmipkit_server_core::core::adopt::Adoption {
         owner: "lab".to_owned(),
+        tenant: "default".to_owned(),
         state: None,
         chosen: Vec::new(),
         apply: true,

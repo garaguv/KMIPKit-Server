@@ -25,7 +25,7 @@ And then the same with `--apply`.
 
 | | |
 |---|---|
-| `--owner <client>` | Whose they are from then on: the name of a client in [`clients`](configuration.md). Always needed. **Only that client sees them** |
+| `--owner <client>` | Whose they are from then on: the name of a client in [`clients`](configuration.md). Always needed. **Only that client sees them**. They are of its [tenant](tenants.md) |
 | `--state <state>` | `pre-active`, `active` or `deactivated`: the state of all those of this run. Needed if the backend does not know the state of its keys, as a PKCS#11 token. Refused if it does, as the KMIP bridge: each key has the state it says |
 | `--key <name>` | Only this key, by its label or by what the backend calls it. As many times as needed. Without it, every key that no object has |
 | `--apply` | To do it |

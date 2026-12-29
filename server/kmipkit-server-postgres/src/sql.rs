@@ -7,9 +7,9 @@
 //!   statement that is put together, the search, joins the constants of
 //!   this file and the numbers of its own parameters. No text of a client
 //!   is ever part of it: the name of an attribute is a parameter too.
-//! - Every statement names the tenant, as its first parameter. The one
-//!   that does not is for the server's own task, and its name ends in
-//!   `ALL_TENANTS`.
+//! - Every statement names the tenant, as its first parameter. Those
+//!   that do not are for the server's own tasks and for its operator, and
+//!   their names end in `ALL_TENANTS`.
 
 pub(crate) const BEGIN: &str = "BEGIN ISOLATION LEVEL SERIALIZABLE";
 
@@ -25,11 +25,40 @@ pub(crate) const BEGIN_TURN: &str = "\
 
 pub(crate) const CLOCK_ALL_TENANTS: &str = "SELECT clock_timestamp()";
 
+// The tenants (docs/decisions/0089-tenants.md).
+
+pub(crate) const TENANTS_ALL_TENANTS: &str =
+    "SELECT name, added_at, closed_at FROM tenants ORDER BY added_at, name";
+
+pub(crate) const TENANT_HAS: &str =
+    "SELECT count(*), count(key_ref) FROM objects WHERE tenant = $1";
+
+pub(crate) const ADD_TENANT_ALL_TENANTS: &str = "INSERT INTO tenants (name) VALUES ($1)";
+
+pub(crate) const CLOSE_TENANT_ALL_TENANTS: &str =
+    "UPDATE tenants SET closed_at = COALESCE(closed_at, clock_timestamp()) WHERE name = $1";
+
+/// Nobody comes in by one of a tenant that was closed.
+pub(crate) const END_TICKETS_OF: &str = "DELETE FROM tickets WHERE tenant = $1";
+
+/// Some of the objects of a tenant that is being removed: those with no key
+/// and, if `$2`, the others too; and none that has an operation open.
+pub(crate) const FORGET_OBJECTS: &str = "\
+    DELETE FROM objects WHERE tenant = $1 AND id IN ( \
+        SELECT o.id FROM objects o WHERE o.tenant = $1 AND ($2 OR o.key_ref IS NULL) \
+            AND NOT EXISTS (SELECT 1 FROM journal j \
+                WHERE j.tenant = $1 AND j.object_id = o.id AND j.phase = 'open') \
+        ORDER BY o.seq LIMIT $3::bigint) \
+    RETURNING id, CASE WHEN key_ref IS NOT NULL THEN COALESCE(key_label, id) END";
+
+/// Nothing, if the tenant is not one in use: whatever each node believes, no
+/// object is added to one that was closed.
 pub(crate) const INSERT_OBJECT: &str = "\
     INSERT INTO objects \
         (tenant, id, object_type, state, owner, key_ref, key_class, key_format, public_part, \
         activation_date, deactivation_date, protect_stop_date, usage_mask, key_label) \
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)";
+    SELECT $1::text, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14 \
+    WHERE EXISTS (SELECT 1 FROM tenants WHERE name = $1 AND closed_at IS NULL)";
 
 pub(crate) const INSERT_ATTRIBUTE: &str = "\
     INSERT INTO attributes (tenant, object_id, position, name, value, text_key, number_key) \
@@ -124,7 +153,9 @@ pub(crate) const FIND_ATTRIBUTE: &str = "\
     \x20AND EXISTS (SELECT 1 FROM attributes a \
     WHERE a.tenant = $1 AND a.object_id = o.id AND a.name = $";
 /// Each followed by the number of its parameter.
-pub(crate) const FIND_TEXT: &str = " AND a.text_key = $";
+/// The expression of `attributes_by_text`, which has the rows of each tenant
+/// apart: no tenant has a space in its name.
+pub(crate) const FIND_TEXT: &str = " AND a.tenant || ' ' || a.text_key = $1 || ' ' || $";
 pub(crate) const FIND_NUMBER: &str = " AND a.number_key = $";
 pub(crate) const FIND_FROM: &str = " AND a.number_key >= $";
 pub(crate) const FIND_TO: &str = " AND a.number_key <= $";
@@ -138,9 +169,14 @@ pub(crate) const FIND_OFFSET: &str = " OFFSET $";
 pub(crate) const FIND_COUNTED_TO: &str = " LIMIT $";
 pub(crate) const FIND_COUNTED: &str = ") AS counted";
 
+/// No row, if it is a creation and the tenant is not one in use: the backend is
+/// not asked for a key that no object could have ([`INSERT_OBJECT`]).
 pub(crate) const JOURNAL_OPEN: &str = "\
     INSERT INTO journal (tenant, object_id, kind, due_at, key_label) \
-    VALUES ($1, $2, $3, clock_timestamp() + $4::bigint * interval '1 millisecond', $5) \
+    SELECT $1::text, $2, $3::text, \
+        clock_timestamp() + $4::bigint * interval '1 millisecond', $5 \
+    WHERE $3::text NOT IN ('create', 'import') \
+        OR EXISTS (SELECT 1 FROM tenants WHERE name = $1 AND closed_at IS NULL) \
     RETURNING seq";
 
 pub(crate) const JOURNAL_KEY: &str = "\
@@ -180,19 +216,28 @@ macro_rules! journal_entry {
 pub(crate) const JOURNAL_OPEN_ON: &str = journal_entry!("tenant = $1 AND object_id = $2");
 
 /// The object whose key has this label, or that an open operation is about.
-/// Without a label of its own, a key has the identifier of its object.
-pub(crate) const LABELLED: &str = "\
-    SELECT id FROM objects WHERE tenant = $1 \
-        AND (key_label = $2 OR (id = $2 AND key_label IS NULL)) \
+/// Without a label of its own, a key has the identifier of its object. One that
+/// has a key goes before one that has none: the client of an Import may give the
+/// identifier of an object of another tenant, which is its label, to a
+/// certificate.
+pub(crate) const LABELLED_ALL_TENANTS: &str = "\
+    SELECT o.tenant, o.id, o.key_ref IS NOT NULL FROM objects o WHERE o.key_label = $1 \
     UNION ALL \
-    SELECT object_id FROM journal WHERE tenant = $1 AND phase = 'open' \
-        AND (key_label = $2 OR (object_id = $2 AND key_label IS NULL)) \
-    LIMIT 1";
+    SELECT o.tenant, o.id, o.key_ref IS NOT NULL \
+    FROM tenants t JOIN objects o ON t.name = o.tenant AND o.id = $1 \
+    WHERE o.key_label IS NULL \
+    UNION ALL \
+    SELECT j.tenant, j.object_id, true FROM journal j WHERE j.phase = 'open' \
+        AND (j.key_label = $1 OR (j.object_id = $1 AND j.key_label IS NULL)) \
+    ORDER BY 3 DESC LIMIT 1";
 
-pub(crate) const OBJECT_OF_KEY: &str = "\
-    SELECT id FROM objects WHERE tenant = $1 AND key_ref = $2 \
+pub(crate) const IDENTIFIED_ALL_TENANTS: &str =
+    "SELECT o.tenant, o.id FROM tenants t JOIN objects o ON t.name = o.tenant AND o.id = $1";
+
+pub(crate) const OBJECT_OF_KEY_ALL_TENANTS: &str = "\
+    SELECT tenant, id FROM objects WHERE key_ref = $1 \
     UNION ALL \
-    SELECT object_id FROM journal WHERE tenant = $1 AND phase = 'open' AND key_ref = $2 \
+    SELECT tenant, object_id FROM journal WHERE phase = 'open' AND key_ref = $1 \
     LIMIT 1";
 
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
@@ -251,8 +296,8 @@ pub(crate) const OBJECTS_WITH_KEY: &str = "\
     ORDER BY id LIMIT $3::bigint";
 
 /// Which of these references an object has.
-pub(crate) const KNOWN_KEYS: &str =
-    "SELECT key_ref FROM objects WHERE tenant = $1 AND key_ref = ANY($2)";
+pub(crate) const KNOWN_KEYS_ALL_TENANTS: &str =
+    "SELECT key_ref FROM objects WHERE key_ref = ANY($1)";
 
 // The nodes of a server that are alive, which the locks of their connections
 // say, and the change of the schema, which waits for them to be gone (decision
@@ -393,17 +438,17 @@ pub(crate) const INSERT_CHANGE: &str = "\
 /// What was saved after a place, up to the oldest transaction that goes on:
 /// one that began before others may be saved after them. There is always a
 /// row, which says how far it is and when.
-pub(crate) const CHANGES: &str = "\
+pub(crate) const CHANGES_ALL_TENANTS: &str = "\
     WITH now AS MATERIALIZED ( \
         SELECT pg_snapshot_xmin(pg_current_snapshot()) AS oldest, clock_timestamp() AS at) \
     SELECT now.oldest::text, now.at, told.xid::text, told.place, told.object, told.owner, \
-        told.changed, told.gone, told.replaced \
+        told.changed, told.gone, told.replaced, told.tenant \
     FROM now LEFT JOIN LATERAL ( \
         SELECT changes.*, objects.owner FROM changes \
-        JOIN objects ON objects.tenant = changes.tenant AND objects.id = changes.object \
-        WHERE changes.tenant = $1 AND (changes.xid, changes.place) > ($2::text::xid8, $3) \
+        JOIN objects ON (objects.tenant, objects.id) = (changes.tenant, changes.object) \
+        WHERE (changes.xid, changes.place) > ($1::text::xid8, $2) \
             AND changes.xid < now.oldest \
-        ORDER BY changes.xid, changes.place LIMIT $4) AS told ON true \
+        ORDER BY changes.xid, changes.place LIMIT $3) AS told ON true \
     ORDER BY told.xid, told.place";
 
 pub(crate) const FORGET_CHANGES_ALL_TENANTS: &str =
@@ -518,17 +563,33 @@ mod tests {
             }
         }
         // Those of the chain, of the place of the catalogue and of its backend, of
-        // its clock and of the nodes, which are of the server.
+        // its clock, of the nodes and of the tenants, which are of the server.
         let of_the_server = [
-            "CHAIN_", "META_", "HOME_", "BACKEND_", "WHOLE_", "CLOCK_", "NODE",
+            "CHAIN_",
+            "META_",
+            "HOME_",
+            "BACKEND_",
+            "WHOLE_",
+            "CLOCK_",
+            "NODE",
+            "TENANTS_",
+            "ADD_TENANT_",
+            "CLOSE_TENANT_",
         ];
         all_tenants.retain(|name| !of_the_server.iter().any(|start| name.starts_with(start)));
         assert_eq!(
             all_tenants,
             [
+                // The backend is compared with the whole catalogue.
+                "LABELLED_ALL_TENANTS",
+                "IDENTIFIED_ALL_TENANTS",
+                "OBJECT_OF_KEY_ALL_TENANTS",
                 "JOURNAL_DUE_ALL_TENANTS",
                 "AUDIT_STAMPS_ALL_TENANTS",
+                "KNOWN_KEYS_ALL_TENANTS",
                 "WAITING_ALL_TENANTS",
+                // Told to each listener by its tenant (`WatchedStore`).
+                "CHANGES_ALL_TENANTS",
                 "FORGET_CHANGES_ALL_TENANTS",
                 "END_CHANGES_ALL_TENANTS",
                 "END_TICKETS_ALL_TENANTS",

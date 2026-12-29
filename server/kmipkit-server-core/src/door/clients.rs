@@ -7,7 +7,7 @@
 //! (`docs/decisions/0014-a-client-is-an-enrolled-certificate.md` and
 //! `docs/decisions/0062-the-identity-of-the-clients.md`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{Enumeration, Operation, ResultReason, State};
@@ -18,6 +18,8 @@ use openssl::pkey::{PKey, Public};
 use openssl::x509::{X509, X509Name, X509NameRef};
 
 use super::passwords::{PasswordHash, User};
+use crate::core::of_tenant;
+use crate::store::DEFAULT_TENANT;
 
 /// What the audit trail says of a user the configuration does not have. The
 /// text the client sent is not written: people type passwords where their name
@@ -222,10 +224,15 @@ impl PartialEq for Enrolment {
 }
 
 /// The certificates that were enrolled, each with the name of its client;
-/// those that are denied; and the users of each client.
+/// those that are denied; and the users of each client, and its tenant.
+///
+/// The name of a client is of one client in the whole server, whatever its
+/// tenant.
 #[derive(Default)]
 pub struct Clients {
     enrolled: Vec<(Enrolment, String)>,
+    /// The tenants of the clients that are not of the default one.
+    tenants: HashMap<String, String>,
     denied: Vec<Enrolment>,
     users: HashMap<String, Vec<User>>,
     /// The clients that may have users made by KMIP, each with what the users
@@ -278,6 +285,34 @@ impl Clients {
         self.enrolled.iter().any(|(_, client)| client == name)
     }
 
+    /// Makes the client one of this tenant. Without it, it is of the default
+    /// one.
+    pub fn put_in(&mut self, client: &str, tenant: impl Into<String>) {
+        self.tenants.insert(client.to_owned(), tenant.into());
+    }
+
+    /// The tenant of a client: whoever proves to be the client is of it, and of
+    /// no other.
+    pub fn tenant_of(&self, client: &str) -> &str {
+        self.tenants
+            .get(client)
+            .map_or(DEFAULT_TENANT, String::as_str)
+    }
+
+    /// The clients of a tenant.
+    pub fn in_tenant(&self, tenant: &str) -> Vec<&str> {
+        let clients = self.enrolled.iter().map(|(_, client)| client.as_str());
+        clients
+            .filter(|client| self.tenant_of(client) == tenant)
+            .collect()
+    }
+
+    /// The tenants its clients are of, each once, but for the default one.
+    pub fn tenants(&self) -> BTreeSet<&str> {
+        let tenants = self.tenants.values().map(String::as_str);
+        tenants.filter(|tenant| *tenant != DEFAULT_TENANT).collect()
+    }
+
     /// Lets the client have users made by KMIP. One in a group with one of
     /// these names may ask for its operations, if the client may too; one
     /// that is in none may ask for nothing.
@@ -301,9 +336,12 @@ impl Clients {
         Some(*change && self.console_changes)
     }
 
-    /// The clients that may have users made by KMIP.
-    pub(super) fn making_users(&self) -> Vec<&str> {
-        self.groups.keys().map(String::as_str).collect()
+    /// The clients that may have users made by KMIP, each after its tenant.
+    pub(super) fn making_users(&self) -> Vec<(&str, &str)> {
+        let clients = self.groups.keys().map(String::as_str);
+        clients
+            .map(|client| (self.tenant_of(client), client))
+            .collect()
     }
 
     /// Whether the client may have users made by KMIP.
@@ -358,8 +396,9 @@ impl Clients {
             let with = permissions.states.iter().filter(|(name, _)| name == client);
             let with = with.flat_map(|(_, all)| all.iter().map(|one| one.wire_name().to_owned()));
             let text = format!(
-                "client {client:?}, {}; it may ask for {}; it processes with keys that are not \
+                "client {client:?}{}, {}; it may ask for {}; it processes with keys that are not \
                  Active: {}",
+                of_tenant(self.tenant_of(client)),
                 enrolment.text(),
                 names(may.collect()),
                 names(with.collect())
@@ -768,6 +807,32 @@ mod tests {
         let serial = serial_of(stolen);
         clients.deny(Enrolment::issuer_and_serial_number(&pem, &serial, &pem).unwrap());
         assert_eq!(client_of(&clients, &twin), Err("is denied"));
+    }
+
+    #[test]
+    fn a_client_is_of_the_tenant_it_is_put_in_or_of_the_default_one() {
+        let mut clients = Clients::default();
+        for (number, name) in ["app", "lab", "old"].into_iter().enumerate() {
+            clients.enrol(name, Enrolment::Fingerprint([number as u8; 32]));
+            clients.allow_made_users(name, Vec::new());
+        }
+        clients.put_in("app", "acme");
+        clients.put_in("old", DEFAULT_TENANT);
+        let of = ["app", "lab", "old"].map(|name| clients.tenant_of(name));
+        assert_eq!(of, ["acme", DEFAULT_TENANT, DEFAULT_TENANT]);
+        assert_eq!(clients.in_tenant("acme"), ["app"]);
+        assert_eq!(clients.in_tenant(DEFAULT_TENANT), ["lab", "old"]);
+        // What has to be asked of the catalogue.
+        assert_eq!(Vec::from_iter(clients.tenants()), ["acme"]);
+        assert!(clients.making_users().contains(&("acme", "app")));
+        // A change of tenant is a change of the file, and is audited.
+        let written = clients.written(&WrittenPermissions::default());
+        assert!(
+            written[0]
+                .0
+                .starts_with("client \"app\" of the tenant acme, ")
+        );
+        assert!(written[2].0.starts_with("client \"lab\", "));
     }
 
     #[test]

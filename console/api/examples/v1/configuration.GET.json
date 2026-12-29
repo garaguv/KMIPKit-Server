@@ -52,6 +52,7 @@
       },
       {
         "name": "app",
+        "tenant": "default",
         "issuer_and_subject_of": "clients/app.pem",
         "operations": [
           "DiscoverVersions",

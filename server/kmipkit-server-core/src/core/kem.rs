@@ -29,7 +29,7 @@ use super::operations::{
     Body, Wanted, activated, first, identifier, invalid, made_here, made_now, named, new_id,
     no_dates, refusal, too_large, wanted, ways,
 };
-use super::{Core, TENANT, attributes, material, outcome};
+use super::{Core, attributes, material, outcome};
 use crate::door::Call;
 use crate::store::{AuditLine, JournalKind};
 
@@ -230,7 +230,7 @@ impl Core {
             let mechanism = Mechanism::of(kept)?;
             let parameters = mechanism.settled(asked.parameters.as_ref(), kept)?;
             attributes::made_for(kept, &parameters)?;
-            self.pair_is_for(kept, &parameters)?;
+            self.pair_is_for(call.tenant, kept, &parameters)?;
             // The secret has no algorithm: it is as safe as the key that shares it.
             let of_the_key = kept.iter().filter(|one| one.tag() != Tag::QuantumSafe);
             attributes::quantum_safe(asked.secret.given.iter().chain(of_the_key))?;
@@ -325,7 +325,7 @@ impl Core {
                 let usage = usage.is_none();
                 self.shared(call, &id, &asked.secret, created, what, usage)
             },
-            |tx| tx.audit(TENANT, std::slice::from_ref(&of_the_key)),
+            |tx| tx.audit(call.tenant, std::slice::from_ref(&of_the_key)),
         );
         if let Err(refused) = made {
             let said = said(Some(&refused));

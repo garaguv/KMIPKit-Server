@@ -28,8 +28,8 @@ use kmipkit_plugin::{KeyRef, StateChange};
 
 use super::{
     AT_ONCE, Asked, AuditLine, Core, JournalEnd, JournalEntry, JournalId, JournalKind, ObjectId,
-    Saved, StoreError, Stored, TENANT, Transaction, attributes, catalogue_refusal, has_row,
-    outcome, own_context, own_line, own_request, passing, told,
+    Saved, StoreError, Stored, Transaction, attributes, catalogue_refusal, has_row, outcome,
+    own_context, own_line, own_request, passing, told,
 };
 use crate::core::states::Change;
 
@@ -61,7 +61,7 @@ impl Core {
             if let Err(refused) = change.apply(&mut object) {
                 return Ok(Err(refused));
             }
-            tx.replace_object(TENANT, stored.version, &object)?;
+            tx.replace_object(asked.tenant, stored.version, &object)?;
             Ok(Ok(((change, key), Some(outcome(None)))))
         };
         let (_working, row, (change, (label, key))) =
@@ -80,7 +80,7 @@ impl Core {
             let noted = match &heard {
                 Ok(()) => self.change(|tx| {
                     let note = "the backend was told";
-                    tx.journal_close(TENANT, row, JournalEnd::Done, Some(note))
+                    tx.journal_close(asked.tenant, row, JournalEnd::Done, Some(note))
                 }),
                 Err(error) => {
                     log::warn!(
@@ -89,7 +89,7 @@ impl Core {
                         asked.correlation,
                         id.0
                     );
-                    self.transact(|tx| tx.journal_retry(TENANT, row, &told(error), AT_ONCE))
+                    self.transact(|tx| tx.journal_retry(asked.tenant, row, &told(error), AT_ONCE))
                 }
             };
             if let Err(error) = noted {
@@ -109,10 +109,10 @@ impl Core {
         // 3. The catalogue says so, with the result and the end of the row.
         let line = asked.line(id, Some(outcome(None)));
         let saved = self.save(
-            |tx| note_state(tx, TENANT, id, row, &change, &line),
-            |tx, ()| self.hold(tx, row),
+            |tx| note_state(tx, asked.tenant, id, row, &change, &line),
+            |tx, ()| self.hold(tx, asked.tenant, row),
             |tx, ()| {
-                let stored = tx.object(TENANT, id)?;
+                let stored = tx.object(asked.tenant, id)?;
                 // If the task did it instead, the reason of a Revoke or of
                 // a Deactivate is lost, and the client is not told that it is there.
                 let reason = change.set.iter().find(|set| {
@@ -139,7 +139,7 @@ impl Core {
                     id.0
                 );
                 let why = format!("the catalogue did not save the change of state: {error}");
-                let _ = self.transact(|tx| tx.journal_retry(TENANT, row, &why, AT_ONCE));
+                let _ = self.transact(|tx| tx.journal_retry(asked.tenant, row, &why, AT_ONCE));
                 Err(catalogue_refusal(
                     "the catalogue failed after the backend changed the state: the server \
                      finishes it",
@@ -164,7 +164,7 @@ impl Core {
             return self.end(entry, JournalEnd::Done, note);
         };
         let (request, deadline) = (own_request(), self.deadline());
-        let context = own_context(request, deadline);
+        let context = own_context(&entry.tenant, request, deadline);
         let facts = self.gate.call_always(deadline, |backend| {
             backend.describe_key(&context, &label, &key)
         });

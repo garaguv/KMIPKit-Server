@@ -5,6 +5,7 @@
 //! decisions 0069 and 0084). Whoever changes an object does it through a transaction,
 //! so nobody has to remember to tell.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
@@ -12,8 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
-    Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
+    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
+    KeyRef, News, Object, ObjectId, Place, Search, Store, StoreError, Stored, Tenant, Told,
+    Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -69,8 +71,8 @@ impl Read {
 pub struct WatchedStore {
     inner: Box<dyn Store>,
     describe: fn(&[Change]) -> Vec<Told>,
-    tenant: &'static str,
-    listeners: Mutex<Vec<SyncSender<Changes>>>,
+    /// Each with the tenant whose changes it is told.
+    listeners: Mutex<Vec<(String, SyncSender<Changes>)>>,
     /// `None` until somebody listens. Whoever has it reads, for all.
     read: Mutex<Option<Read>>,
     /// Something was saved here since the last time.
@@ -82,16 +84,11 @@ pub struct WatchedStore {
 
 impl WatchedStore {
     /// Around `inner`, with nobody listening. `describe` says what there is to
-    /// tell of what a transaction wrote. Of the changes of `tenant`.
-    pub fn new(
-        inner: Box<dyn Store>,
-        tenant: &'static str,
-        describe: fn(&[Change]) -> Vec<Told>,
-    ) -> WatchedStore {
+    /// tell of what a transaction wrote.
+    pub fn new(inner: Box<dyn Store>, describe: fn(&[Change]) -> Vec<Told>) -> WatchedStore {
         WatchedStore {
             inner,
             describe,
-            tenant,
             listeners: Mutex::default(),
             read: Mutex::default(),
             new: AtomicBool::new(false),
@@ -99,18 +96,19 @@ impl WatchedStore {
         }
     }
 
-    /// What is saved from now on, in any node, once [`hear`](Self::hear) reads
-    /// it. It ends when something may have been missed.
-    pub fn listen(&self) -> Result<Receiver<Changes>, StoreError> {
+    /// What is saved from now on in this tenant, in any node, once
+    /// [`hear`](Self::hear) reads it. It ends when something may have been missed.
+    pub fn listen(&self, tenant: &str) -> Result<Receiver<Changes>, StoreError> {
         let mut read = self.read();
         // Those that went away are known by sending.
-        self.send(&Arc::default());
+        self.listeners()
+            .retain(|(_, tell)| tell.try_send(Arc::default()).is_ok());
         if let Some(read) = read.as_mut() {
             // The others are told first what this one has not to hear.
             self.read_on(read);
         }
         if read.is_none() || self.listeners().is_empty() {
-            let news = self.inner.changes(self.tenant, (0, 0), 0)?;
+            let news = self.inner.changes((0, 0), 0)?;
             *read = Some(Read {
                 until: news.until,
                 at: news.at,
@@ -118,7 +116,7 @@ impl WatchedStore {
             });
         }
         let (tell, told) = sync_channel(MOST_WAITING);
-        self.listeners().push(tell);
+        self.listeners().push((tenant.to_owned(), tell));
         Ok(told)
     }
 
@@ -145,7 +143,7 @@ impl WatchedStore {
             return;
         }
         loop {
-            let news = match self.inner.changes(self.tenant, read.until, MOST_READ) {
+            let news = match self.inner.changes(read.until, MOST_READ) {
                 Ok(news) if !read.missed(&news) => news,
                 Ok(_) => {
                     log::warn!("nobody read the changes for too long: whoever listens is let go");
@@ -158,7 +156,7 @@ impl WatchedStore {
             };
             read.until = news.until;
             if !news.told.is_empty() {
-                self.send(&Arc::new(news.told));
+                self.send(news.told);
             }
             if !news.more {
                 (read.at, read.here) = (news.at, Instant::now());
@@ -170,7 +168,7 @@ impl WatchedStore {
     /// Forgets the changes that everybody had the time to read. Every node does
     /// it, now and then.
     pub fn forget_the_old(&self) -> Result<(), StoreError> {
-        let news = self.inner.changes(self.tenant, (0, 0), 0)?;
+        let news = self.inner.changes((0, 0), 0)?;
         let mut old = self.old.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((at, until)) = *old {
             // Not those of a catalogue that is another one now.
@@ -185,10 +183,19 @@ impl WatchedStore {
         Ok(())
     }
 
-    /// To all that listen, but for those that went away or do not read.
-    fn send(&self, changes: &Changes) {
-        let mut listeners = self.listeners();
-        listeners.retain(|tell| tell.try_send(Arc::clone(changes)).is_ok());
+    /// To those that listen, each what is of its tenant, but for those that went
+    /// away or do not read. What another tenant does never fills the queue of one.
+    fn send(&self, told: Vec<(String, Told)>) {
+        let mut of: HashMap<String, Vec<Told>> = HashMap::new();
+        for (tenant, told) in told {
+            of.entry(tenant).or_default().push(told);
+        }
+        let of: HashMap<String, Changes> = of.into_iter().map(|(t, all)| (t, all.into())).collect();
+        self.listeners()
+            .retain(|(tenant, tell)| match of.get(tenant) {
+                Some(changes) => tell.try_send(Arc::clone(changes)).is_ok(),
+                None => true,
+            });
     }
 
     /// Also while nobody listens here: somebody may in another node.
@@ -202,7 +209,7 @@ impl WatchedStore {
         })
     }
 
-    fn listeners(&self) -> MutexGuard<'_, Vec<SyncSender<Changes>>> {
+    fn listeners(&self) -> MutexGuard<'_, Vec<(String, SyncSender<Changes>)>> {
         let listeners = self.listeners.lock();
         listeners.unwrap_or_else(PoisonError::into_inner)
     }
@@ -225,8 +232,16 @@ impl Store for WatchedStore {
         Ok(self.watched(self.inner.begin_adding()?))
     }
 
-    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
-        self.inner.changes(tenant, after, most)
+    fn tenants(&self) -> Result<Vec<Tenant>, StoreError> {
+        self.inner.tenants()
+    }
+
+    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError> {
+        self.inner.tenant_has(tenant)
+    }
+
+    fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
+        self.inner.changes(after, most)
     }
 
     fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
@@ -262,8 +277,8 @@ impl Store for WatchedStore {
         self.inner.objects_with_key(tenant, after, most)
     }
 
-    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
-        self.inner.known_keys(tenant, keys)
+    fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
+        self.inner.known_keys(keys)
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {
@@ -407,16 +422,33 @@ impl Transaction for WatchedTransaction<'_> {
         self.inner.journal_open_on(tenant, object)
     }
 
-    fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError> {
-        self.inner.labelled(tenant, label)
+    fn labelled(&mut self, label: &ObjectId) -> Result<Option<InTenant>, StoreError> {
+        self.inner.labelled(label)
     }
 
-    fn object_of_key(
+    fn identified(&mut self, id: &ObjectId) -> Result<Vec<InTenant>, StoreError> {
+        self.inner.identified(id)
+    }
+
+    fn object_of_key(&mut self, key: &KeyRef) -> Result<Option<InTenant>, StoreError> {
+        self.inner.object_of_key(key)
+    }
+
+    fn add_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
+        self.inner.add_tenant(tenant)
+    }
+
+    fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
+        self.inner.close_tenant(tenant)
+    }
+
+    fn forget_objects(
         &mut self,
         tenant: &str,
-        key: &KeyRef,
-    ) -> Result<Option<ObjectId>, StoreError> {
-        self.inner.object_of_key(tenant, key)
+        with_keys: bool,
+        most: u32,
+    ) -> Result<Vec<(ObjectId, Option<ObjectId>)>, StoreError> {
+        self.inner.forget_objects(tenant, with_keys, most)
     }
 
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError> {
@@ -501,7 +533,7 @@ impl Transaction for WatchedTransaction<'_> {
             let listeners = self.store.listeners();
             _ = listeners
                 .iter()
-                .any(|tell| tell.try_send(Arc::default()).is_ok());
+                .any(|(_, tell)| tell.try_send(Arc::default()).is_ok());
         }
         saved
     }

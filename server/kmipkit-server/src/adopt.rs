@@ -11,6 +11,7 @@ use std::time::Duration;
 use kmipkit::spec::State;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::core::adopt::{Adopted, Adoption};
+use kmipkit_server_core::store::DEFAULT_TENANT;
 
 use crate::compare;
 
@@ -104,6 +105,8 @@ impl Words {
         });
         Ok(Adoption {
             owner: all(OWNER).next().unwrap_or_default(),
+            // That of its owner, which the server knows.
+            tenant: DEFAULT_TENANT.to_owned(),
             state: state.transpose()?,
             chosen: all(KEY).collect(),
             apply: all(APPLY).next().is_some(),
@@ -125,14 +128,18 @@ pub fn ask(path: &str, words: &Words) -> ExitCode {
 }
 
 /// Adopts, and writes a line for each key as it is done, and one at the end.
-pub fn tell(core: &Core, is_client: &dyn Fn(&str) -> bool, stop: &AtomicBool, asks: &UnixStream) {
+pub fn tell(
+    core: &Core,
+    tenant_of: &dyn Fn(&str) -> Option<String>,
+    stop: &AtomicBool,
+    asks: &UnixStream,
+) {
     compare::telling(stop, asks, |over, say| {
         let asked = Words::heard(asks).and_then(|words| words.asked());
-        let done = asked.and_then(|asked| {
+        let done = asked.and_then(|mut asked| {
             // Of a client nobody has, no one would ever see them.
-            if !is_client(&asked.owner) {
-                return Err(format!("no client is called {:?}", asked.owner));
-            }
+            asked.tenant = tenant_of(&asked.owner)
+                .ok_or_else(|| format!("no client is called {:?}", asked.owner))?;
             let done = core.adopt(&asked, over, &mut |line| say(line))?;
             if asked.apply && done.adopted > 0 {
                 let (many, owner) = (done.adopted, &asked.owner);

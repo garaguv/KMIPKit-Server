@@ -20,6 +20,7 @@ use kmipkit_server_core::door::{
     sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
+use kmipkit_server_core::store::{DEFAULT_TENANT, tenant_name};
 use kmipkit_server_grpc::Socket;
 use kmipkit_server_postgres::PostgresConfig;
 use saphyr_parser::{Event, Parser, ScalarStyle};
@@ -704,6 +705,12 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
             let why = format!("no client is called {USERS_OWNER}and something else");
             return Err(client.wrong("name", &why));
         }
+        let mut of_the_operator = true;
+        if let Some(tenant) = client.text("tenant")? {
+            tenant_name(&tenant).map_err(|why| client.wrong("tenant", why))?;
+            of_the_operator = tenant == DEFAULT_TENANT;
+            clients.put_in(&name, tenant);
+        }
         let operations = operations(&mut client)?;
         let mut states = Vec::new();
         for state in client.list("process_with_keys")? {
@@ -752,6 +759,12 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
             if !client_has_users {
                 let why = "the client has no users, and the console asks for the password of one: \
                            nobody could get in";
+                return Err(client.wrong("console", why));
+            }
+            // It shows what every tenant has (decision 0089, point 21).
+            if !of_the_operator {
+                let why = "the client is of a tenant, and the console shows what all of them have: \
+                           it is for a client of `default`";
                 return Err(client.wrong("console", why));
             }
             clients.give_console(&name, change);

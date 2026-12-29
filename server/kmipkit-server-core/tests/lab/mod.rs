@@ -40,7 +40,8 @@ pub mod asks;
 mod keeper;
 pub mod makings;
 pub mod other;
-pub use keeper::{Descriptions, Keeper};
+pub use keeper::{ASTRAY, Descriptions, Keeper};
+pub use kmipkit_server_core::core::tenants::add_tenant;
 pub use kmipkit_server_core::core::{Core, Settings};
 pub use kmipkit_server_core::door::testing::{Desk, cheap_hash};
 pub use kmipkit_server_core::door::{
@@ -48,7 +49,7 @@ pub use kmipkit_server_core::door::{
 };
 pub use kmipkit_server_core::gate::{Cut, Cuts, FailingBackend, Gate, Stop};
 pub use kmipkit_server_core::store::{
-    FailingStore, JournalEnd, JournalKind, Object, Store, Transaction,
+    DEFAULT_TENANT, FailingStore, JournalEnd, JournalKind, Object, Store, Transaction,
 };
 pub use kmipkit_server_postgres::testing::TestCatalogue;
 
@@ -68,6 +69,9 @@ pub struct Lab {
     pub cuts: Cuts,
     pub core: Arc<Core>,
     pub desk: Desk,
+    /// The tenant of its clients, and that of what [`objects`](Lab::objects) and
+    /// the others that look say.
+    pub tenant: &'static str,
 }
 
 /// What a client was answered: the reason of a failure.
@@ -157,7 +161,17 @@ impl Lab {
             cuts,
             core,
             desk,
+            tenant: DEFAULT_TENANT,
         }
+    }
+
+    /// Its clients are of another tenant from now on, [`ACME`], which is added,
+    /// but for [`NEIGHBOUR`] and its manager, which stay in the default one.
+    pub fn moved(mut self) -> Lab {
+        add_tenant(&*self.store, ACME).unwrap();
+        self.tenant = ACME;
+        self.desk = desk_of(&self.core, self.tenant);
+        self
     }
 
     /// A *Login* of the client `lab`: its ticket, for so many requests.
@@ -184,8 +198,9 @@ impl Lab {
     /// Another node of the server: a core of its own, on the same catalogue
     /// and the same backend.
     pub fn node(&self) -> Lab {
-        let (store, cuts, core, desk) =
+        let (store, cuts, core, _) =
             started(&self.catalogue, Arc::clone(&self.truth), &self.settings);
+        let desk = desk_of(&core, self.tenant);
         Lab {
             catalogue: Arc::clone(&self.catalogue),
             plugin: Arc::clone(&self.plugin),
@@ -197,6 +212,7 @@ impl Lab {
             cuts,
             core,
             desk,
+            tenant: self.tenant,
         }
     }
 
@@ -207,6 +223,7 @@ impl Lab {
         let backend = opened(&*self.plugin, self.descriptions.as_ref());
         let (store, cuts, core, desk) = started(&self.catalogue, backend, &self.settings);
         (self.store, self.cuts, self.core, self.desk) = (store, cuts, core, desk);
+        self.desk = desk_of(&self.core, self.tenant);
     }
 
     // --- What a client asks ----------------------------------------------------
@@ -224,7 +241,7 @@ impl Lab {
         change: impl FnOnce(&mut ttlv::Ttlv),
     ) -> ResponseMessage {
         let mut request = request.clone();
-        if client == MANAGER && request.header.credentials.is_empty() {
+        if [MANAGER, THEIR_MANAGER].contains(&client) && request.header.credentials.is_empty() {
             request.header.credentials.push(of_the_manager());
         }
         let client = Client::new(client, [7; 32], "CN=a client", "CN=the authority");
@@ -316,8 +333,22 @@ impl Lab {
     pub fn stored(&self, id: &str) -> Object {
         let id = kmipkit_server_core::store::ObjectId(id.to_owned());
         let mut transaction = self.store.begin().unwrap();
-        let stored = transaction.object(Context::DEFAULT_TENANT, &id).unwrap();
+        let stored = transaction.object(self.tenant, &id).unwrap();
         stored.unwrap().object
+    }
+
+    /// Every row the catalogue has of a tenant, but for the journal and the audit
+    /// trail: what nothing that is done in another one changes.
+    pub fn all_of(&self, tenant: &str) -> Vec<Vec<Option<String>>> {
+        let mut all = Vec::new();
+        for table in ["objects", "attributes", "names", "counters", "tickets"] {
+            let rows = format!(
+                "SELECT '{table}', (r.*)::text FROM {table} r WHERE tenant = '{tenant}' \
+                 ORDER BY 2"
+            );
+            all.extend(self.texts(&rows));
+        }
+        all
     }
 
     pub fn state(&self, id: &str) -> State {
@@ -533,20 +564,28 @@ impl Lab {
     /// The objects of the catalogue: identifier, state, and whether the
     /// catalogue has a reference to a key.
     pub fn objects(&self) -> Vec<(String, State, bool)> {
-        let sql = "SELECT id, state::text, (key_ref IS NOT NULL)::text FROM objects ORDER BY seq";
+        let sql = format!(
+            "SELECT id, state::text, (key_ref IS NOT NULL)::text FROM objects \
+             WHERE tenant = '{}' ORDER BY seq",
+            self.tenant
+        );
         let object = |row: Vec<Option<String>>| {
             let state = row[1].as_ref().unwrap().parse::<u32>().unwrap();
             let state = State::ENTRIES.iter().find(|entry| entry.value == state);
             let has_key = row[2].as_deref() == Some("true");
             (row[0].clone().unwrap(), state.unwrap().item, has_key)
         };
-        self.texts(sql).into_iter().map(object).collect()
+        self.texts(&sql).into_iter().map(object).collect()
     }
 
     /// The rows of the journal, the oldest first: kind, phase, and the
     /// last note.
     pub fn rows(&self) -> Vec<(String, String, String)> {
-        let sql = "SELECT kind, phase, coalesce(last_error, '') FROM journal ORDER BY seq";
+        let sql = format!(
+            "SELECT kind, phase, coalesce(last_error, '') FROM journal \
+             WHERE tenant = '{}' ORDER BY seq",
+            self.tenant
+        );
         let row = |row: Vec<Option<String>>| {
             let mut texts = row.into_iter().map(Option::unwrap);
             (
@@ -555,7 +594,7 @@ impl Lab {
                 texts.next().unwrap(),
             )
         };
-        self.texts(sql).into_iter().map(row).collect()
+        self.texts(&sql).into_iter().map(row).collect()
     }
 
     /// The phase of each row of the journal.
@@ -566,14 +605,17 @@ impl Lab {
     /// The audit trail: client, operation, whether it names an object,
     /// and the outcome.
     pub fn audit(&self) -> Vec<(String, String, bool, String)> {
-        let sql = "SELECT coalesce(client, '-'), operation, (object_id IS NOT NULL)::text, \
-                   coalesce(outcome, '-') FROM audit ORDER BY seq";
+        let sql = format!(
+            "SELECT coalesce(client, '-'), operation, (object_id IS NOT NULL)::text, \
+             coalesce(outcome, '-') FROM audit WHERE tenant = '{}' ORDER BY seq",
+            self.tenant
+        );
         let line = |row: Vec<Option<String>>| {
             let texts: Vec<String> = row.into_iter().map(Option::unwrap).collect();
             let object = texts[2] == "true";
             (texts[0].clone(), texts[1].clone(), object, texts[3].clone())
         };
-        self.texts(sql).into_iter().map(line).collect()
+        self.texts(&sql).into_iter().map(line).collect()
     }
 
     /// Time passes for the open rows of the journal.
@@ -620,6 +662,10 @@ impl Lab {
             of_objects,
             "the keys of the backend, and of the objects"
         );
+        if let Some(descriptions) = &self.descriptions {
+            let astray = descriptions.lock().unwrap().get(ASTRAY).cloned();
+            assert_eq!(astray, None);
+        }
         // An object that is destroyed has no key. One that is not may
         // have none: the catalogue keeps a public key and a certificate.
         for (id, state, has_key) in self.objects() {
@@ -691,9 +737,33 @@ pub fn started_on(
         Gate::new(Box::new(backend)),
         settings.clone(),
     ));
-    let (clients, permissions) = who();
-    let desk = Desk::with_users(clients, Box::new(permissions), Box::new(Arc::clone(&core)));
+    let desk = desk_of(&core, DEFAULT_TENANT);
     (store, cuts, core, desk)
+}
+
+/// The tenant of the labs that have more than the default one.
+pub const ACME: &str = "acme";
+/// A client that is always of the default tenant, whose users another makes.
+pub const NEIGHBOUR: &str = "neighbour";
+pub const THEIR_MANAGER: &str = "the manager of the neighbours";
+
+/// The door of a core, whose clients are of this tenant but for those of
+/// [`NEIGHBOUR`].
+fn desk_of(core: &Arc<Core>, tenant: &str) -> Desk {
+    let (mut clients, mut permissions) = who();
+    let mut names = vec!["lab", "other", "reader", "importer", MANAGER];
+    names.extend(["Deactivated", "Compromised"]);
+    names
+        .into_iter()
+        .for_each(|name| clients.put_in(name, tenant));
+    let all: Vec<Operation> = Operation::ENTRIES.iter().map(|entry| entry.item).collect();
+    for name in [NEIGHBOUR, THEIR_MANAGER] {
+        permissions.allow(name, all.clone());
+    }
+    let user = clients.add_user(THEIR_MANAGER, "admin", cheap_hash("password"));
+    user.unwrap();
+    clients.allow_made_users(THEIR_MANAGER, Vec::new());
+    Desk::with_users(clients, Box::new(permissions), Box::new(Arc::clone(core)))
 }
 
 /// The clients of the lab and what each may, with no certificate.

@@ -70,6 +70,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
         "names",
         "objects",
         "schema_migrations",
+        "tenants",
         "tickets",
     ];
     assert_eq!(tables(&mut client), expected);
@@ -106,6 +107,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (12, "0012_changes"),
             (13, "0013_backend"),
             (14, "0014_journal_key"),
+            (15, "0015_tenants"),
         ]
     );
 
@@ -204,6 +206,9 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
     transaction.commit().expect("saved");
     drop(store);
     let mut client = catalogue.client();
+    client
+        .batch_execute(THE_VERSION_BEFORE)
+        .expect("one identifier, one object");
     let first = "UPDATE attributes SET text_key = 'shared' WHERE name = 'Name'; \
                  ALTER TABLE audit DROP COLUMN user_name, DROP COLUMN door; \
                  DROP TABLE names; DROP INDEX objects_by_owner, objects_by_reference; \
@@ -229,7 +234,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 14);
+    assert_eq!(changes, 15);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -274,15 +279,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (15, '0015_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (16, '0016_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 15,
-            program: 14
+            catalogue: 16,
+            program: 15
         }
     );
     // And it was not touched.
@@ -290,7 +295,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 15);
+    assert_eq!(changes, 16);
 }
 
 #[test]
@@ -387,7 +392,10 @@ fn an_error_of_the_server_does_not_repeat_the_row() {
     let store = catalogue.open("software").expect("opening");
     catalogue
         .client()
-        .batch_execute("ALTER TABLE objects ADD CONSTRAINT refuses_all CHECK (state < 0)")
+        .batch_execute(
+            "ALTER TABLE objects ADD CONSTRAINT refuses_all CHECK (state < 0); \
+             INSERT INTO tenants (name) VALUES ('tenant-MARK')",
+        )
         .expect("a table that refuses every object");
     let object = Object {
         id: ObjectId("id-MARK".to_owned()),
@@ -530,8 +538,20 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
 
 /// The last schema change is not there, as in the catalogue of the version
 /// before this one.
-const THE_VERSION_BEFORE: &str = "ALTER TABLE journal DROP COLUMN key_ref; \
-                                  DELETE FROM schema_migrations WHERE version = 14";
+const THE_VERSION_BEFORE: &str = "\
+    DROP TABLE tenants; \
+    ALTER TABLE objects ADD CONSTRAINT objects_id PRIMARY KEY (id); \
+    ALTER TABLE attributes DROP CONSTRAINT attributes_position, \
+        ADD CONSTRAINT attributes_position PRIMARY KEY (object_id, position); \
+    DROP INDEX journal_one_open; \
+    CREATE UNIQUE INDEX journal_one_open ON journal (object_id) WHERE phase = 'open'; \
+    DROP INDEX attributes_by_text; \
+    CREATE INDEX attributes_by_text ON attributes USING hash (text_key); \
+    DROP STATISTICS attributes_texts; \
+    CREATE STATISTICS attributes_texts (mcv) ON name, text_key FROM attributes; \
+    ALTER TABLE changes DROP CONSTRAINT changes_one, \
+        ADD CONSTRAINT changes_one PRIMARY KEY (tenant, xid, place); \
+    DELETE FROM schema_migrations WHERE version = 15";
 
 fn changes(catalogue: &TestCatalogue) -> i64 {
     let count = "SELECT count(*) FROM schema_migrations";
@@ -558,7 +578,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
     assert_eq!(alive, StoreError::NodesAlive(2));
     let said = alive.to_string();
     assert!(said.contains("2 other nodes") && said.contains("Stop all of them"));
-    assert_eq!(changes(&catalogue), 13);
+    assert_eq!(changes(&catalogue), 14);
     drop(_two);
 
     // The last of them is stopping when the new one starts.
@@ -570,7 +590,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 14);
+    assert_eq!(changes(&catalogue), 15);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
@@ -603,14 +623,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (15, '0015_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (16, '0016_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 15,
-        program: 14,
+        catalogue: 16,
+        program: 15,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));
@@ -887,12 +907,7 @@ fn a_restore_that_is_cut_leaves_nothing_or_what_does_not_open() {
 fn a_long_transaction_of_another_database_delays_who_listens() {
     let catalogue = TestCatalogue::new();
     let store = catalogue.open("software").expect("the catalogue");
-    let place = || {
-        store
-            .changes("default", (0, 0), 0)
-            .expect("the place")
-            .until
-    };
+    let place = || store.changes((0, 0), 0).expect("the place").until;
     let mut config = catalogue.config().clone();
     assert_ne!(config.database, "postgres");
     config.database = "postgres".to_owned();

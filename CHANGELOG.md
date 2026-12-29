@@ -1055,3 +1055,14 @@ released yet.
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also
   while it has to wait.
+- **Tenants** (decision 0089, [`docs/tenants.md`](docs/tenants.md)): several organisations in one server that do not
+  know of each other. What one has, its objects, names, identifiers, users and defaults, does not exist
+  for another. **A server with none configured works as it did.**
+  - `kmipkit-server tenant add`, `tenant list` and `tenant remove`, and `tenant` in a client of the configuration
+    file. A file that names a tenant that nobody added is refused, and `validate` asks the catalogue for it.
+  - **Removing one asks what becomes of its keys**, `--keys destroy` or `--keys leave`, and does nothing without
+    `--apply`.
+  - The schema of the catalogue goes from 14 to 15 when the server starts. **It makes two indexes again: the first
+    start of a big catalogue takes longer.** As with every change of the schema, there is no way back but a copy.
+  - The [web console](docs/console.md) shows what all of them have, so only a client of `default` may have it.
+  - A copy is of the whole server, and so is the chain of the audit trail. One tenant alone cannot be taken out.

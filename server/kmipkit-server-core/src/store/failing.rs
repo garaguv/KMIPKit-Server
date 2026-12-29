@@ -5,8 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket, KeyRef, News,
-    Object, ObjectId, Place, Search, Store, StoreError, Stored, Told, Transaction, Waiting,
+    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
+    KeyRef, News, Object, ObjectId, Place, Search, Store, StoreError, Stored, Tenant, Told,
+    Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -117,8 +118,16 @@ impl Store for FailingStore {
         }))
     }
 
-    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
-        self.there()?.changes(tenant, after, most)
+    fn tenants(&self) -> Result<Vec<Tenant>, StoreError> {
+        self.there()?.tenants()
+    }
+
+    fn tenant_has(&self, tenant: &str) -> Result<(u64, u64), StoreError> {
+        self.there()?.tenant_has(tenant)
+    }
+
+    fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
+        self.there()?.changes(after, most)
     }
 
     fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
@@ -156,8 +165,8 @@ impl Store for FailingStore {
         self.there()?.objects_with_key(tenant, after, most)
     }
 
-    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
-        self.there()?.known_keys(tenant, keys)
+    fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
+        self.there()?.known_keys(keys)
     }
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
@@ -302,16 +311,33 @@ impl Transaction for FailingTransaction<'_> {
         self.read()?.journal_open_on(tenant, object)
     }
 
-    fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError> {
-        self.read()?.labelled(tenant, label)
+    fn labelled(&mut self, label: &ObjectId) -> Result<Option<InTenant>, StoreError> {
+        self.read()?.labelled(label)
     }
 
-    fn object_of_key(
+    fn identified(&mut self, id: &ObjectId) -> Result<Vec<InTenant>, StoreError> {
+        self.read()?.identified(id)
+    }
+
+    fn object_of_key(&mut self, key: &KeyRef) -> Result<Option<InTenant>, StoreError> {
+        self.read()?.object_of_key(key)
+    }
+
+    fn add_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
+        self.write()?.add_tenant(tenant)
+    }
+
+    fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
+        self.write()?.close_tenant(tenant)
+    }
+
+    fn forget_objects(
         &mut self,
         tenant: &str,
-        key: &KeyRef,
-    ) -> Result<Option<ObjectId>, StoreError> {
-        self.read()?.object_of_key(tenant, key)
+        with_keys: bool,
+        most: u32,
+    ) -> Result<Vec<(ObjectId, Option<ObjectId>)>, StoreError> {
+        self.write()?.forget_objects(tenant, with_keys, most)
     }
 
     fn journal_due_all_tenants(&mut self, limit: u32) -> Result<Vec<JournalEntry>, StoreError> {

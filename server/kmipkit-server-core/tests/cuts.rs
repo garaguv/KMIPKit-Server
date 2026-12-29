@@ -8,6 +8,10 @@
 //! `every_operation_is_asked_and_its_steps_are_in_the_documentation`. What a
 //! cut leaves in each case, and what the client is told, is in
 //! `docs/journal.md` and in the tests it names.
+//!
+//! All of it is done in one tenant beside another that has objects with the same
+//! identifiers and the same names, and operations open on them: they are never in
+//! the way, and stay as they are.
 
 mod lab;
 use lab::asks::{ASKS, Ask, client, version};
@@ -105,6 +109,38 @@ fn each(calls: &[&'static str]) -> Vec<&'static str> {
     each
 }
 
+/// Makes the neighbours have what the tenant of the lab has: an object with each
+/// identifier and with the same names, and no key, and an operation open on it.
+fn mirrored(lab: &Lab) {
+    let made = format!(
+        "WITH here AS ( \
+             INSERT INTO objects (tenant, id, object_type, state, owner) \
+             SELECT 'default', id, 8, 1, '{NEIGHBOUR}' FROM objects WHERE tenant = '{ACME}' \
+             ON CONFLICT DO NOTHING RETURNING id), \
+         named AS ( \
+             INSERT INTO names (tenant, name_hash, object_id) \
+             SELECT 'default', name_hash, object_id FROM names \
+             WHERE tenant = '{ACME}' AND object_id IN (SELECT id FROM here) \
+             ON CONFLICT DO NOTHING) \
+         INSERT INTO journal (tenant, object_id, kind, due_at) \
+         SELECT 'default', id, 'state', clock_timestamp() + interval '1 year' FROM here"
+    );
+    let done = lab.catalogue.look(|client| client.batch_execute(&made));
+    done.unwrap();
+}
+
+/// What the neighbours have is as [`mirrored`] left it.
+fn beside_as_it_was(lab: &Lab, why: &str) {
+    let touched = lab.texts(&format!(
+        "SELECT j.object_id FROM journal j LEFT JOIN objects o \
+             ON o.tenant = 'default' AND o.id = j.object_id AND o.version = 1 AND o.state = 1 \
+             AND o.owner = '{NEIGHBOUR}' \
+         WHERE j.tenant = 'default' \
+             AND (o.id IS NULL OR j.phase <> 'open' OR j.attempts <> 0)"
+    ));
+    assert!(touched.is_empty(), "{why}: what another tenant has");
+}
+
 /// How a write of the catalogue is cut.
 #[derive(Debug, Clone, Copy)]
 enum Write {
@@ -174,6 +210,7 @@ impl Ends {
     fn check(&self, lab: &Lab, old: &[String], told: Option<bool>, why: &str) {
         lab.cuts.forget();
         lab.settled();
+        beside_as_it_was(lab, why);
         let left = what_there_is(lab, old);
         let failed = self.failed.contains(&left);
         let right = match told {
@@ -192,7 +229,7 @@ impl Ends {
 fn cut_each(kinds: &[&str]) {
     let mut cut = 0;
     for ask in ASKS {
-        let mut lab = Lab::keeping();
+        let mut lab = Lab::keeping().moved();
         let (steps, before, done) = whole(&lab, ask);
         if !steps.rows.iter().any(|row| kinds.contains(&row.as_str())) {
             continue;
@@ -218,6 +255,7 @@ fn cut_each(kinds: &[&str]) {
             for how in WRITES {
                 let old = ids(&lab);
                 let item = (ask.item)(&lab, version);
+                mirrored(&lab);
                 how.cut(&lab, write);
                 let told = lab.one("lab", version, item);
                 how.over(&mut lab);
@@ -234,6 +272,7 @@ fn cut_each(kinds: &[&str]) {
                 let why = format!("{name}: {call} {how:?}");
                 let old = ids(&lab);
                 let item = (ask.item)(&lab, version);
+                mirrored(&lab);
                 lab.cuts.next(call, how);
                 let told = lab.one("lab", version, item);
                 ends.check(&lab, &old, Some(told.is_ok()), &why);
@@ -245,6 +284,7 @@ fn cut_each(kinds: &[&str]) {
             let leave = |lab: &Lab| {
                 let old = ids(lab);
                 let item = (ask.item)(lab, version);
+                mirrored(lab);
                 lab.cuts.next(steps.calls.last().unwrap(), left.clone());
                 let told = Some(lab.one("lab", version, item).is_ok());
                 assert_eq!(lab.phases().last().unwrap(), "open", "{name}");

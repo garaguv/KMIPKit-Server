@@ -25,7 +25,7 @@ use super::attributes::{self, Asked, At, Changed};
 use super::operations::{
     attribute_bytes, first, identifier, invalid, named, no_dates, refusal, room, too_large, visible,
 };
-use super::{Core, TENANT, catalogue_refusal, journal};
+use super::{Core, catalogue_refusal, journal};
 use crate::door::Call;
 use crate::store::{Object, Stored};
 
@@ -162,11 +162,12 @@ impl Core {
         Ok(payload)
     }
 
-    /// Every attribute of an object that has a value, as `version` says them:
+    /// Every attribute of an object that has a value, as the version of `call` says them:
     /// what is kept with it ([`attributes::all`]), and since KMIP 3.0 its
     /// counters, "SHALL be present for Certificates, Certificate Requests,
     /// Private keys, Public keys and Symmetric keys" (section 4.13).
-    pub(super) fn said_of(&self, object: &Object, version: Version) -> Result<Vec<Given>, Refusal> {
+    pub(super) fn said_of(&self, call: &Call<'_>, object: &Object) -> Result<Vec<Given>, Refusal> {
+        let version = call.version;
         let mut said = attributes::all(object, version, attributes::now())?;
         let counts = matches!(
             object.object_type.known(),
@@ -179,7 +180,7 @@ impl Core {
             )
         );
         if version == Version::V3_0 && counts {
-            let counted = self.transact(|tx| tx.counted(TENANT, &object.id));
+            let counted = self.transact(|tx| tx.counted(call.tenant, &object.id));
             let counted = counted.map_err(|error| {
                 log::error!("the counters of an object: {error}");
                 catalogue_refusal("the catalogue is not available")
@@ -201,7 +202,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
-            let said = self.said_of(&stored.object, call.version)?;
+            let said = self.said_of(call, &stored.object)?;
             let response = GetAttributeListResponse {
                 unique_identifier: Identifier::Id(id.0.clone()),
                 attribute_references: attributes::listed(&said, call.version),

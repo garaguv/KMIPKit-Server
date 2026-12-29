@@ -682,7 +682,7 @@ impl Core {
         };
         let name = begun.as_ref().map(|(name, _)| *name);
         let (done, backend) = answer
-            .inspect_err(|error| self.heard(piece.id, error))
+            .inspect_err(|error| self.heard(call.tenant, piece.id, error))
             .map_err(|error| not_done(call, piece, name.as_ref(), &error))?;
 
         let goes_on = match ends {
