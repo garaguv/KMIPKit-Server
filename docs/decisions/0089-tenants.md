@@ -123,6 +123,10 @@ writes, and keep nobody out.
 - The schema goes from 14 to 15. It makes two indexes and a primary key again: on a catalogue with many objects the first
   start takes longer.
 - A creation asks one row more of PostgreSQL, in a statement it already made.
+- **A serializable transaction of somebody else that writes, and stays open while the server makes many of its own**,
+  can make the creations of a tenant added meanwhile fail, *General Failure*, until it ends: PostgreSQL joins what it
+  remembers of old transactions, and sees conflicts that are not. Nothing is kept of a creation that fails so. It was
+  seen with the tests, beside others in the same PostgreSQL. The transactions of the server are short.
 - **Two nodes whose files disagree on the tenant of a client** each go by their own. Nothing crosses: at each moment the
   client is of one, and finds what that one has. The page says to change them together.
 - Who administers the server, PostgreSQL or the backend is of all the tenants. This separates clients.
