@@ -105,7 +105,7 @@ const publicOf = (pair: NewPair): KmipValues => ({
 
 function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
   const t = useTexts();
-  const { ask, outcome } = useOperation();
+  const { ask, outcome, mended } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewPair>(() => ({
     privateName: "",
@@ -124,6 +124,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
   const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewPair>) => {
     setPair({ ...pair, ...part });
+    mended(part);
   };
   const chosen = algorithms.find(({ name }) => name === pair.algorithm);
   const parameters = parametersOf(pair.algorithm, pair.length, pair.purpose);

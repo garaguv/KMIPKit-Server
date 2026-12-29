@@ -3,7 +3,17 @@ import { describe, expect, test } from "vitest";
 
 import { language } from "#i18n";
 import { type KmipField, kmipRequest, type KmipValues } from "#lib/kmip";
-import { certificate, example, fireEvent, render, screen, userEvent, waitFor, within } from "#test";
+import {
+  certificate,
+  example,
+  expectAccessible,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from "#test";
 
 import { Form } from "../Form/Form";
 import { KmipFields } from "./KmipFields";
@@ -140,6 +150,22 @@ describe("each kind of value has its control, and gives what goes in the message
     await type(box(), "-1");
     expect(given()).toEqual({ UniqueIdentifier: -1 });
   });
+});
+
+test("what may be of several types has its name over the box, and not only for a screen reader", async () => {
+  const { container } = render(
+    <KmipFields
+      kmip={kmip}
+      of="Encrypt.request"
+      fields={requestOf("Encrypt").filter(({ tag }) => tag === "UniqueIdentifier")}
+      value={{}}
+      onChange={() => undefined}
+    />,
+  );
+  const [label] =
+    screen.getByRole<HTMLInputElement>("textbox", { name: "UniqueIdentifier" }).labels ?? [];
+  expect(label?.className).not.toMatch(/hidden/);
+  await expectAccessible(container);
 });
 
 test("a structure that may be left out is not there until something is written in it, and then it is asked for whole", async () => {

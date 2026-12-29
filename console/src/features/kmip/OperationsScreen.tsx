@@ -4,11 +4,9 @@ import { useNamed } from "#i18n";
 import { Code, EmptyState, Filters, NotTaken, SearchInput, Select, Stack, Table, Text } from "#ui";
 
 import { Described, KmipPage } from "./KmipPage";
+import { lettersOf } from "./operations";
 import { useTexts } from "./texts";
 import { useVersion, versions } from "./version";
-
-/** Whoever looks for "re-key" or "signature verify" finds ReKey and SignatureVerify. */
-const lettersOf = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Every operation that the server describes in a version of KMIP, and a search among them. */
 export function OperationsScreen() {

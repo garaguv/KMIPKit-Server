@@ -40,8 +40,8 @@ export const es: typeof en = {
     byIdIn: (id, tenant) => `El objeto con el identificador ${id} en la organización ${tenant}`,
     byName: (name) => `Los objetos con el nombre ${name}`,
     hintOfTenants:
-      "Una pantalla por su nombre, o un objeto por su identificador o por uno de sus nombres, entero. Un identificador se busca en la organización default, y hay una línea para cada una de las demás.",
-    hint: "Una pantalla por su nombre, o un objeto por su identificador o por uno de sus nombres, entero.",
+      "Una pantalla o algo que hacer, por su nombre, o un objeto por su identificador o por uno de sus nombres, entero. Un identificador se busca en la organización default, y hay una línea para cada una de las demás.",
+    hint: "Una pantalla o algo que hacer, por su nombre, o un objeto por su identificador o por uno de sus nombres, entero.",
   },
   mayNot: {
     title: "Sin acceso a la consola",

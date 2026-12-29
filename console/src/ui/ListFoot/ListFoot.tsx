@@ -23,10 +23,21 @@ export interface ListFootProps {
   error?: Failure | null | undefined;
   /** How far the server looked, when it does not look at all there is: "Looked at 100,000 lines, back to 3 May". */
   hint?: string | undefined;
+  /** What to say in the place of how many are shown, where those that came are not what is seen. */
+  count?: string | undefined;
 }
 
 /** Under a list that comes in pages: how many are shown, and the way to see more, or that there are no more. */
-export function ListFoot({ shown, found, more, onMore, busy = false, error, hint }: ListFootProps) {
+export function ListFoot({
+  shown,
+  found,
+  more,
+  onMore,
+  busy = false,
+  error,
+  hint,
+  count,
+}: ListFootProps) {
   const t = useTexts();
   const say = useFailureText();
   const foot = useRef<HTMLDivElement>(null);
@@ -47,7 +58,7 @@ export function ListFoot({ shown, found, more, onMore, busy = false, error, hint
       <div className={styles.line}>
         <div ref={foot} role="status" tabIndex={-1}>
           <Text size="small" muted>
-            {more ? t.listFoot.shown(shown, found ?? undefined) : t.listFoot.all(shown)}
+            {count ?? (more ? t.listFoot.shown(shown, found ?? undefined) : t.listFoot.all(shown))}
             {hint !== undefined && ` ${hint}`}
           </Text>
         </div>

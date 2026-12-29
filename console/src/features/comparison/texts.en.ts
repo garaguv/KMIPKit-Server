@@ -104,6 +104,7 @@ export const en = {
     would: (some: number) => `${keys(some)} would be adopted`,
   },
   adoption: "Keys to adopt",
+  adoptsNot: "This server does not adopt yet the keys that no object has.",
   afterRestore: {
     title: "The catalogue is that of a copy, so this means something else",
     what: "Unknown is a key that was made since the copy. Gone, one that was destroyed since. Different, one whose state changed since. If the backend keeps no states, nothing shows a key that was revoked since, and once the catalogue is accepted it can be used as before.",

@@ -38,8 +38,8 @@ export const en = {
       `The object with the identifier ${id} in the tenant ${tenant}`,
     byName: (name: string) => `The objects with the name ${name}`,
     hintOfTenants:
-      "A screen by its name, or an object by its identifier or by one of its names, whole. An identifier is looked for in the tenant default, and there is a line for each other tenant.",
-    hint: "A screen by its name, or an object by its identifier or by one of its names, whole.",
+      "A screen or something to do by its name, or an object by its identifier or by one of its names, whole. An identifier is looked for in the tenant default, and there is a line for each other tenant.",
+    hint: "A screen or something to do by its name, or an object by its identifier or by one of its names, whole.",
   },
   mayNot: {
     title: "You may not use the console",

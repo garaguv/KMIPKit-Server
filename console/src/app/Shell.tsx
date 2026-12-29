@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Outlet, useLocation } from "react-router";
 
 import { useSession, useTenants, VisitContext } from "#api";
+import { useKmipPlaces } from "#features/kmip";
 import { isUuid, mended } from "#lib/identifier";
 import { defaultTenant, objectPath } from "#lib/tenant";
 import { AppShell, Jump, type JumpPlace, type NavItem } from "#ui";
@@ -50,6 +52,8 @@ export function Shell() {
   const { product, notices } = useSession();
   const tenants = useTenants().all;
   const { key } = useLocation();
+  const [looks, setLooks] = useState(false);
+  const kmip = useKmipPlaces(looks);
   const items: NavItem[] = screens.map(({ name, group, icon, to }) => ({
     label: t.screens[name],
     group: group && t.groups[group],
@@ -68,8 +72,11 @@ export function Shell() {
       jump={
         <Jump
           hint={tenants.length > 0 ? t.jump.hintOfTenants : t.jump.hint}
-          places={items}
-          otherwise={(text) => objectsOf(text, t, tenants)}
+          places={[...items, ...kmip.forms]}
+          otherwise={(text) => [...kmip.like(text), ...objectsOf(text, t, tenants)]}
+          onOpen={() => {
+            setLooks(true);
+          }}
         />
       }
       account={<Account />}

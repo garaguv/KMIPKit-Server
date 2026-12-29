@@ -73,7 +73,8 @@ export function useAskObject() {
 }
 
 // KMIP.
-export const useKmip = () => useAnswer("getKmip", {});
+/** With `false` it waits. */
+export const useKmip = (asks = true) => useAnswer("getKmip", asks ? {} : undefined);
 export const useDescribeKmip = (version: Input<"describeKmip">["version"] = "3.0") =>
   useAnswer("describeKmip", { version });
 

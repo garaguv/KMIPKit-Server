@@ -5,4 +5,5 @@ export { KmipScreen } from "./KmipScreen";
 export { OperationScreen } from "./OperationScreen";
 export { OperationsScreen } from "./OperationsScreen";
 export { RegisterScreen } from "./RegisterScreen";
+export { useKmipPlaces } from "./tasks";
 export { UseScreen } from "./UseScreen";

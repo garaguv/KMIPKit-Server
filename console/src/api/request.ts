@@ -146,9 +146,9 @@ export async function request<Result>(
  * Whether the server has what is at a path, with a method that nothing in the contract has: it is refused with nothing done
  * and no line in the audit trail, and how says whether there is something there.
  */
-export async function isThere(path: ApiPath, signal: AbortSignal): Promise<boolean> {
+export async function isThere(path: ApiPath): Promise<boolean> {
   try {
-    await request("PUT", path, { body: {}, signal });
+    await request("PUT", path, { body: {} });
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 0) throw error;
     return error.code !== "no_such_call";
