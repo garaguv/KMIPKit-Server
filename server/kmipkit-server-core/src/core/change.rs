@@ -205,6 +205,7 @@ impl Core {
                 raw_xml: Raw::default(),
                 extensions: Vec::new(),
                 unread_attributes: Vec::new(),
+                message_extensions: Vec::new(),
             };
             let failed = |_| catalogue_refusal("the server failed");
             let payload = response.encode(call.version).map_err(failed)?;

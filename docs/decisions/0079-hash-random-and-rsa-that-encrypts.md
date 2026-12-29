@@ -80,9 +80,11 @@ Three profiles ask for what the server did not have (KMIP Profiles 2.0, 2.1 and
   4, 6, 8 and 10 decrypt that same data, and pass, and so do all of 3.0, which have
   a symbol there. So the profile is said, as *Basic Cryptographic Server* is with
   CS-BC-M-13.
+  (2026-12-29: the player of KMIPKit after 1.5.1 lets that data vary, and they pass.)
 - **The battery of KMIPKit says that three hashes are wrong with *RSA-OAEP*.** It names
   SHA-256, SHA-384 or SHA-512 and says nothing of the mask, and expects a mask with
   the same hash. The standard says SHA-1. When it names the mask, it passes.
+  (2026-12-29: the battery of 1.5.0 names it.)
 - **The *Advanced Cryptographic Server* of KMIP 3.0 is not whole.** *Decapsulate*
   uses a private key to make a new *Secret Data*, and the contract has no call for
   it. It needs a new version of the contract.

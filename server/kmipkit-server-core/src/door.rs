@@ -461,8 +461,8 @@ impl Door {
         let https = settings.https.as_ref().map(|https| {
             let mut naming = Naming::default();
             // INTEROP (2026-12-27, Cosmian KMS and others): with the setting,
-            // a name that differs from KMIP's in underscores and a hexadecimal
-            // number shorter than its width are read, because such servers and
+            // a name that differs from KMIP's in underscores or in upper and lower
+            // case and a hexadecimal number shorter than its width are read, because such servers and
             // their clients write them. The Profiles define neither (2.1,
             // section 5.4.1.1). What is written does not change.
             naming.strict_reading = !https.accept_other_forms;

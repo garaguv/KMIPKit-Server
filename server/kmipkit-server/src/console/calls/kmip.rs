@@ -8,6 +8,11 @@ use kmipkit::spec::Enumeration as _;
 use kmipkit_server_core::door::console::KmipAnswer;
 use serde_json::json;
 
+#[path = "kmip/description.rs"]
+mod description;
+
+pub use description::describe_kmip;
+
 use super::{Answered, Answers, Ask, Call, Line, May, Refused, Server};
 
 /// `sendKmip`: the one call whose answer may have a key.

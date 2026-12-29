@@ -345,7 +345,7 @@ XML ([decision 0077](decisions/0077-kmip-over-https.md)).
 |---|---|---|
 | `address` | none | The address and port, another than `listen.address`: a port has one of the two |
 | `path` | `/kmip` | The path of the requests, the one the Profiles recommend |
-| `accept_other_forms` | `false` | Whether JSON and XML are read also in two forms that other programs write and the Profiles do not define: a name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`). What the server writes does not change |
+| `accept_other_forms` | `false` | Whether JSON and XML are read also in two forms that other programs write and the Profiles do not define: a name that differs only in underscores or in upper and lower case (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`). What the server writes does not change |
 
 **It is another way in to the same server, and nothing more.** The certificate of the
 server, its TLS, the authorities, the clients, their users, what each may do and the

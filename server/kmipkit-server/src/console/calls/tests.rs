@@ -12,8 +12,6 @@ use crate::console::tests::{CHANGES, LOOKS};
 /// The calls of the contract that are not built yet. One that is built goes out of
 /// here, and nothing comes in but with a new call of the contract.
 const NOT_BUILT: &[&str] = &[
-    // kmip
-    "describeKmip",
     // Those that change something, which come after.
     "changeConfiguration",
     "readConfigurationAgain",
@@ -121,6 +119,12 @@ fn every_call_answers_as_the_contract_says() {
         ("listJournal", "GET", "/journal", Value::Null),
         ("getKmip", "GET", "/kmip", Value::Null),
         ("sendKmip", "POST", "/kmip", kmip::tests::a_message()),
+        (
+            "describeKmip",
+            "GET",
+            "/kmip/description?version=3.0",
+            Value::Null,
+        ),
         ("getConfiguration", "GET", "/configuration", Value::Null),
         (
             "describeConfiguration",

@@ -7,6 +7,7 @@
 //! the user is, and until when, is decided here.
 
 use std::borrow::Cow;
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::ops::Deref;
 use std::sync::atomic::Ordering;
@@ -14,10 +15,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kmipkit::Secret;
-use kmipkit::codec::{Naming, json};
+use kmipkit::codec::{self, Naming, json};
 use kmipkit::spec::{Enumeration, Operation};
 use kmipkit::transport::listener::{Connection, HttpRequest, Listener};
-use kmipkit::ttlv;
+use kmipkit::ttlv::{self, Ttlv};
 use kmipkit_plugin::Client;
 use openssl::memcmp;
 use openssl::rand::rand_bytes;
@@ -606,17 +607,13 @@ impl Kmip<'_> {
         }
         let secrets = self.gives_secrets();
         // What is looked at is what is written, and nothing is before.
-        //
-        // shortcut: `json::encode` grows its text and leaves the copies that it outgrew in
-        // memory that is freed and not erased, as at the door over HTTPS. What is here is
-        // erased. When the library has one that writes in a buffer it is given, use it.
         let written = |response: &[u8]| {
             let mut limits = ttlv::Limits::default();
             limits.max_message_size = response.len();
             let answer = ttlv::decode_with(response, &limits).map_err(|e| e.to_string())?;
             match withheld::found(&answer, secrets) {
                 Some(tag) => Err(format!("it has a secret, in its {}", tag.name())),
-                None => json::encode(&answer).map_err(|error| error.to_string()),
+                None => in_json(&answer).map_err(|error| error.to_string()),
             }
         };
         let text = written(&response).or_else(|why| {
@@ -628,8 +625,7 @@ impl Kmip<'_> {
             );
             written(&responder.refuse_untold())
         });
-        let text = Secret::new(text.unwrap_or_default().into_bytes());
-        Ok(KmipAnswer(text))
+        Ok(KmipAnswer(Secret::new(text.unwrap_or_default())))
     }
 
     /// A message in JSON, as its bytes in TTLV. The library reads it, with the limits
@@ -661,6 +657,11 @@ impl Kmip<'_> {
         all
     }
 
+    /// Every operation that this server performs in the console, whoever asks.
+    pub fn performed(&self) -> Vec<Operation> {
+        self.visit.shared.responder.performed_in_the_console(true)
+    }
+
     /// Whether an answer may have the material of a key that is secret, not wrapped.
     pub fn gives_secrets(&self) -> bool {
         self.visit.clients().console_has_secrets()
@@ -669,6 +670,30 @@ impl Kmip<'_> {
     /// The limits of the door, which are those of every door.
     pub fn limits(&self) -> &Limits {
         &self.visit.shared.limits
+    }
+}
+
+/// A message in JSON. It may have a key, so it is written in memory that has room for
+/// all of it from the start: one that grew would leave copies that nobody erases.
+fn in_json(message: &Ttlv) -> Result<Vec<u8>, codec::Error> {
+    let (names, mut length) = (Naming::default(), Counted(0));
+    json::encode_to(&mut length, message, &names)?;
+    let mut text = Vec::with_capacity(length.0);
+    json::encode_to(&mut text, message, &names)?;
+    Ok(text)
+}
+
+/// Counts the bytes that are written in it, and keeps none.
+struct Counted(usize);
+
+impl io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
