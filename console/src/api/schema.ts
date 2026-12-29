@@ -508,6 +508,8 @@ export interface paths {
          *
          *     The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
          *     is compared whole and exactly: there is no search by a part of it.
+         *
+         *     **A page may have fewer than `limit` and a `next`**: it ends when its names take 1 MiB.
          */
         get: operations["listObjects"];
         put?: never;
@@ -530,7 +532,7 @@ export interface paths {
         };
         /**
          * One object, with its attributes and never its key
-         * @description Its lines of the audit trail are `listAuditLines` with `object` and `tenant`. One that is of no client is `not_found`, as in the list. **An identifier is of one object in its tenant**, and another tenant may have it too: whoever has the object from a list gives the `tenant` it had there.
+         * @description What its clients did with it is in `listAuditLines` with `object` and `tenant`. That somebody looked at it here is a line of the tenant `default`, as all those of the console, whose outcome has the tenant of the object if it is another. One that is of no client is `not_found`, as in the list. **An identifier is of one object in its tenant**, and another tenant may have it too: whoever has the object from a list gives the `tenant` it had there.
          */
         get: operations["getObject"];
         put?: never;
