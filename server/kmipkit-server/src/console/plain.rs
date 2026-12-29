@@ -117,7 +117,7 @@ impl Wrong {
 #[derive(Clone)]
 struct Field {
     tag: Tag,
-    /// The forms that its value may have, the usual one first.
+    /// The forms that its value may have, the usual one first. There is one at least.
     forms: Vec<Form>,
     required: bool,
     /// Whether there may be several: then they are a list, though there is one.
@@ -241,7 +241,13 @@ impl Plain {
             match field.tag {
                 Some(tag) => {
                     let forms = field.forms.iter().filter(|form| is_defined(form));
-                    vec![of(tag, forms.copied().collect())]
+                    let forms: Vec<_> = forms.copied().collect();
+                    // One that can be nothing but what the standard does not define is
+                    // none: every field has a form.
+                    match forms.is_empty() {
+                        true => Vec::new(),
+                        false => vec![of(tag, forms)],
+                    }
                 }
                 None => {
                     let structures = structures_of(field).0.into_iter();

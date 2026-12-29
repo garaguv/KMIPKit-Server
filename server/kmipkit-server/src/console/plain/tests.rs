@@ -737,6 +737,7 @@ impl Plain {
     /// Writes and reads the least of a structure with each of its fields in each of its
     /// forms, twice if it may be, and goes inside. The forms that were seen.
     fn goes_and_comes(&self, fields: &[Field], in_attributes: bool, seen: &mut BTreeSet<String>) {
+        assert!(fields.iter().all(|field| !field.forms.is_empty()));
         for (field, form) in fields
             .iter()
             .flat_map(|field| field.forms.iter().map(move |form| (field, form)))
