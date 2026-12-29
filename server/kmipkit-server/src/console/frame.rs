@@ -12,6 +12,7 @@
 
 use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
+use kmipkit_server_core::counts::SUCCESS;
 use kmipkit_server_core::door::console::{Connected, Line as Written, NotIn, SignedIn, Visit};
 use kmipkit_server_core::door::{Clients, Numbers, Permissions};
 use kmipkit_server_core::store::StoreError;
@@ -366,7 +367,7 @@ impl<S> Frame<S> {
             ask.after()?;
         }
         if call.line == Line::First {
-            line(value(&ask.path, "id"), kmipkit_server_core::counts::SUCCESS)?;
+            line(value(&ask.path, "id"), &ask.may_be_asked())?;
         }
         (call.answer)(&ask).map(|answer| (call.status, answer))
     }
@@ -393,6 +394,20 @@ impl<S> Frame<S> {
 }
 
 impl<S> Ask<'_, S> {
+    /// What the line of a call says before it is done: that it may be asked, and of
+    /// which client. Not in the place of the object, which is an identifier. A name
+    /// that the file does not have is not written: it is whatever somebody sent.
+    fn may_be_asked(&self) -> String {
+        let Some(name) = value(&self.path, "name") else {
+            return SUCCESS.to_owned();
+        };
+        let mut all = self.clients().enrolled().iter();
+        match all.any(|(_, client)| client == name) {
+            true => format!("{SUCCESS}: of the client {name:?}"),
+            false => format!("{SUCCESS}: of a client that is not there"),
+        }
+    }
+
     /// What the question is, for its cursors: all of it but the cursor.
     fn question_of(&self, id: &str) -> String {
         let asked: Vec<_> = self
