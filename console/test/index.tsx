@@ -32,6 +32,7 @@ export const session: Session = {
   client: { name: "operations" },
   user: { name: "ana" },
   may: ["look"],
+  tenants: ["default"],
   notices: [],
   ends_in: { idle_seconds: 900, longest_seconds: 28800 },
 };

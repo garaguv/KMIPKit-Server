@@ -1668,6 +1668,8 @@ export interface components {
                 source: string | null;
                 version: string;
             };
+            /** @description The [tenants](../../docs/tenants.md) of the clients of the file, `default` first, which is always there. An answer may name another: one that was removed, or that the file no longer has. */
+            tenants: string[];
             user: {
                 name: string;
             };

@@ -39,8 +39,8 @@ const tenantsKey = ["tenants"];
 const none: readonly string[] = [];
 
 /**
- * Keeps the tenants besides `default` that an answer names. No call says which there are, and to ask for a list leaves a
- * line in the audit trail.
+ * Keeps the tenants besides `default` that an answer names. The session says those of the file, and what is of one that was
+ * removed names it still.
  */
 function rememberTenants(client: QueryClient, answer: unknown) {
   const known = client.getQueryData<readonly string[]>(tenantsKey) ?? none;
@@ -48,24 +48,10 @@ function rememberTenants(client: QueryClient, answer: unknown) {
   if (all.size > known.length) client.setQueryData(tenantsKey, [...all].sort());
 }
 
-export interface Tenants {
-  /** Those that were seen in this session, or none if there is only `default`: most servers have one, and it is not named. */
-  all: readonly string[];
-  /** The tenant of something, to be said beside it. `undefined` if there is only `default`. */
-  of: (tenant: string) => string | undefined;
-}
-
-/** The tenants of the server, as far as what it answered names them. */
-export function useTenants(): Tenants {
-  const { data: others = none } = useQuery<readonly string[]>({
-    queryKey: tenantsKey,
-    queryFn: skipToken,
-  });
-  const isAlone = others.length === 0;
-  return {
-    all: isAlone ? none : [defaultTenant, ...others],
-    of: (tenant) => (isAlone ? undefined : tenant),
-  };
+/** The tenants besides `default` that what the server answered names. For `useTenants`, which has those of the session too. */
+export function useSeenTenants(): readonly string[] {
+  const { data = none } = useQuery<readonly string[]>({ queryKey: tenantsKey, queryFn: skipToken });
+  return data;
 }
 
 export function newQueryClient(): QueryClient {

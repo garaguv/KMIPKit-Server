@@ -16,6 +16,10 @@
     "change",
     "kmip"
   ],
+  "tenants": [
+    "default",
+    "acme"
+  ],
   "notices": [
     "KMIPKit-Server is NOT FOR PRODUCTION: it has had no external audit, and it must not hold keys that protect anything real.",
     "It does not cover: a stolen certificate, which is the client until the file denies it and is read again (no CRL and no OCSP is asked); and whoever administers this machine or its database, who can use or change what is in them."

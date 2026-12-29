@@ -1295,7 +1295,7 @@ components:
         password: { type: string, minLength: 1, format: password }
     Session:
       type: object
-      required: [product, client, user, may, notices, ends_in]
+      required: [product, client, user, may, tenants, notices, ends_in]
       properties:
         product:
           type: object
@@ -1328,6 +1328,13 @@ components:
             `console.allow_changes: true`; and `kmip` if the configuration has `console.kmip: true`: then
             `getKmip` says what.
           items: { type: string, enum: [look, change, kmip] }
+        tenants:
+          type: array
+          description: >-
+            The [tenants](../../docs/tenants.md) of the clients of the file, `default` first, which is always there. An answer
+            may name another: one that was removed, or that the file no longer has.
+          minItems: 1
+          items: { type: string }
         notices:
           type: array
           description: What the server prints at each start. There may be none.

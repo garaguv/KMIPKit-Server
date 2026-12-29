@@ -1,8 +1,10 @@
 import { type QueryClient, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createContext, use } from "react";
 
+import { defaultTenant } from "#lib/tenant";
+
 import { api, type Schemas } from "./calls";
-import { useWatched, watchedKey } from "./queries";
+import { useSeenTenants, useWatched, watchedKey } from "./queries";
 import { ApiError } from "./request";
 
 export type Session = Schemas["Session"];
@@ -93,3 +95,21 @@ export function useSession(): Session {
 
 /** Whether who is here may do it. The page does not show what they may not; the server refuses it anyway. */
 export const useMay = (what: May) => useSession().may.includes(what);
+
+export interface Tenants {
+  /** Those of the server, or none if there is only `default`: most servers have one, and it is not named. */
+  all: readonly string[];
+  /** The tenant of something, to be said beside it. `undefined` if there is only `default`. */
+  of: (tenant: string) => string | undefined;
+}
+
+/** The tenants of the server: those the session says, which are of its file, and any other that an answer named. */
+export function useTenants(): Tenants {
+  const all = new Set([...useSession().tenants, ...useSeenTenants()]);
+  all.delete(defaultTenant);
+  const isAlone = all.size === 0;
+  return {
+    all: isAlone ? [] : [defaultTenant, ...[...all].sort()],
+    of: (tenant) => (isAlone ? undefined : tenant),
+  };
+}

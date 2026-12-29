@@ -17,6 +17,7 @@ use kmipkit::Secret;
 use kmipkit::transport::listener::HttpRequest;
 use kmipkit_server_core::counts::{Done, SUCCESS};
 use kmipkit_server_core::door::console::{Answer, Body, NotIn, Page, SignedIn, Visit};
+use kmipkit_server_core::store::DEFAULT_TENANT;
 use serde_json::{Value, json};
 
 use frame::{Call, Frame, Refused, may, unaudited};
@@ -508,11 +509,14 @@ impl<S: Send + Sync> Console<S> {
 
     /// What the page needs to know to show what its user may see.
     fn session(&self, visit: &Visit<'_>, signed_in: &SignedIn) -> Told {
+        let others = visit.clients().tenants().into_iter();
+        let tenants = [DEFAULT_TENANT].into_iter().chain(others);
         let session = json!({
             "product": self.product,
             "client": { "name": visit.client() },
             "user": { "name": signed_in.user },
             "may": may(visit),
+            "tenants": tenants.collect::<Vec<_>>(),
             "notices": self.notices,
             "ends_in": {
                 "idle_seconds": signed_in.idle_left.as_secs(),

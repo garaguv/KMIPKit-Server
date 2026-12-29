@@ -141,4 +141,5 @@ log. The configuration does not: the settings are in the code that reads the fil
 - An identifier is unique in its [tenant](0089-tenants.md) and not in the catalogue. So whatever names an object says its tenant,
   and `getObject` is told which with `tenant`, `default` unless it is given. `listObjects`, `listJournal` and `listAuditLines` give
   those of every tenant, or of one. The name of a client is unique in the server: `Client` says its tenant, and what is asked
-  under a client needs no more.
+  under a client needs no more. The session says the tenants of the file, so that the page knows from the beginning
+  whether there is more than one.

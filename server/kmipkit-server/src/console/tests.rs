@@ -1592,6 +1592,7 @@ fn whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else() 
         "client": { "name": "admin" },
         "user": { "name": "ana" },
         "may": ["look", "change"],
+        "tenants": ["default"],
         "notices": ["a notice"],
         "ends_in": { "idle_seconds": 900, "longest_seconds": 28800 },
     });

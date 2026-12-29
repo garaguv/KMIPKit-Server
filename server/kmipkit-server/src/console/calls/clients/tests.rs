@@ -870,10 +870,17 @@ fn a_client_of_another_tenant_is_shown_with_what_is_of_that_one() {
         (names, house.tickets("").0.len())
     };
     assert_eq!(has(&house), (vec!["before".to_owned()], 1));
+    assert_eq!(house.lab.looks("/session")["tenants"], json!(["default"]));
     house.reads_again(|clients| clients.put_in("house", "acme"));
     let tenants = ["default", "acme", "default", "default"];
     assert_eq!(of(&house.lab.looks("/clients"), "tenant"), tenants);
     assert_eq!(house.lab.looks("/clients/house")["tenant"], "acme");
+    // The session says which there are, of the file: also with the catalogue away.
+    let mut browser = house.lab.console.signed_in(&house.lab.console.admin);
+    house.lab.store.away(true);
+    let session = browser.session().json();
+    house.lab.store.away(false);
+    assert_eq!(session["tenants"], json!(["default", "acme"]));
     assert_eq!(has(&house), (vec![], 0));
     house.robot("after");
     house.logs_in(("eve", OF_EVE), &LoginRequest::default());
