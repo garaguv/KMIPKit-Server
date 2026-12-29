@@ -10,6 +10,23 @@ export const gallery: GalleryEntry = {
     "Something to know before going on, in the page until it is over. What is said once, after an action, is a toast; a view that could not be loaded is an ErrorState.",
   samples: [
     {
+      title: "The answer for which the screen is opened, and the same when nothing is served",
+      show: () => (
+        <Stack>
+          <Alert lead tone="success" title="The server is serving">
+            <Text>Nothing is wrong.</Text>
+          </Alert>
+          <Alert lead filled tone="danger" title="The server is not serving">
+            <Alert
+              tone="danger"
+              title="The catalogue does not answer"
+              actions={<Button label="Try again" size="small" />}
+            />
+          </Alert>
+        </Stack>
+      ),
+    },
+    {
       title: "Filled, for what stops the server",
       show: () => (
         <Alert filled tone="danger" title="The catalogue does not answer.">

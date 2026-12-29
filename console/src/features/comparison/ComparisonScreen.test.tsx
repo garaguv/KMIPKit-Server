@@ -63,39 +63,65 @@ const section = async (name: string) => within(await screen.findByRole("region",
 
 test("first whether they agree and how many of each, and then each difference with what to do", async () => {
   const { container, asked } = draw();
-  const here = await section("Asked for here");
-  expect(await here.findByText("The catalogue and the backend do not agree")).toBeInTheDocument();
-  expect(here.getByText(/^1,200 objects with a key, and 1,200 keys in the backend/)).toBeVisible();
+  const [answer] = await screen.findAllByText("The catalogue and the backend do not agree");
+  expect(answer?.closest("[role=alert]")).toBeInTheDocument();
+  expect(
+    screen.getByText(/^1,200 objects with a key, and 1,200 keys in the backend/),
+  ).toBeVisible();
 
-  const gone = await section("Gone");
-  expect(gone.getByText(/^Look for the key in the backend/)).toBeInTheDocument();
-  expect(gone.getByRole("link", { name: /^2a9e46f8/ })).toHaveAttribute(
+  const objects = await section("Objects that do not agree with the backend");
+  const [, gone, different] = objects.getAllByRole("row");
+  expect(gone).toHaveTextContent(/Gone.*the object says so already.*Look for the key/);
+  expect(objects.getByRole("link", { name: /^2a9e46f8/ })).toHaveAttribute(
     "href",
     "/objects/2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
   );
-  expect(gone.getByText("The object says so already")).toBeInTheDocument();
+  expect(different).toHaveTextContent(
+    "State: Active in the catalogue, Deactivated in the backend.",
+  );
+  // What holds for all of them is said once.
+  expect(objects.getByText(/^The object keeps its state/)).toBeInTheDocument();
+  expect(objects.getByText(/a key is used only if both allow it\.$/)).toBeInTheDocument();
 
-  const different = await section("Different");
-  const row = different.getAllByRole("row").at(-1) ?? container;
-  expect(row).toHaveTextContent(/State.*Active.*Deactivated/);
-
-  const unknown = await section("Unknown");
+  const unknown = await section("Keys that no object has");
   expect(unknown.getByText("Symmetric, AES, 256 bits")).toBeInTheDocument();
   expect(unknown.getByText("It never leaves")).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Back" })).toBeNull();
+  expect(objects.queryByText("Back")).toBeNull();
   expect(asked()).toEqual(["GET /api/v1/comparison/run"]);
   await expectAccessible(container);
 });
 
+test("the answer is that of the comparison that ended last, and says which it is", async () => {
+  const own = (ended_at: string) => ({
+    comparison: { ...status.comparison, last: { ended_at, found: counts } },
+  });
+  const { unmount } = draw({ status: own("2026-12-27T18:10:40Z") });
+  expect(await screen.findAllByText("Asked for here by vera, of operators.")).toHaveLength(2);
+  // That of the server says in a line what it found, and is not another copy.
+  const last = await section("The server compares by itself");
+  expect(last.getByText("The catalogue and the backend agree")).toBeInTheDocument();
+  expect(last.getByText("1 day")).toBeInTheDocument();
+  unmount();
+
+  draw({ status: own("2026-12-27T18:10:42Z") });
+  expect(await screen.findByText("Compared by the server itself.")).toBeInTheDocument();
+  expect(screen.getAllByText("The catalogue and the backend agree")).toHaveLength(1);
+  expect(screen.queryByText("What it found")).toBeNull();
+});
+
 test("the comparison of the server is that of the status, with the way to the objects whose key is gone", async () => {
-  draw();
-  const last = await section("What the server compares by itself");
-  expect(await last.findByRole("link", { name: "1" })).toHaveAttribute(
+  draw({ run: { json: { ...run, state: "never", found: null, differences: [] } } });
+  expect(await screen.findByRole("link", { name: "1" })).toHaveAttribute(
     "href",
     "/objects?key_gone=true",
   );
-  expect(last.getByText("Not known")).toBeInTheDocument();
-  expect(last.getByText("1 day")).toBeInTheDocument();
+  expect(screen.getByText("Not known")).toBeInTheDocument();
+});
+
+test("a comparison that found nothing says so, and shows no number", async () => {
+  draw({ run: { json: { ...run, found: counts, differences: [] } } });
+  expect(await screen.findByText("It found no difference.")).toBeInTheDocument();
+  expect(screen.queryByText("They are not what the catalogue says")).toBeNull();
 });
 
 test.each([
@@ -108,8 +134,7 @@ test.each([
     last: { ended_at: "2026-12-27T07:04:52Z", found: { ...counts, ...some } },
   };
   draw({ status: { comparison }, run: { json: { ...run, state: "never", found: null } } });
-  const last = await section("What the server compares by itself");
-  expect(await last.findByText(title)).toBeInTheDocument();
+  expect(await screen.findByText(title)).toBeInTheDocument();
 });
 
 test("the server has not compared yet, or could not, and nobody asked for it here", async () => {
@@ -121,7 +146,7 @@ test("the server has not compared yet, or could not, and nobody asked for it her
   unmount();
   const failed = says("the backend lists no keys: Unavailable");
   draw({ status: { comparison: { ...none, failed } }, run: never });
-  expect(await screen.findByText("The last one did not get to its end")).toBeInTheDocument();
+  expect(await screen.findByText(/^The last comparison of the server did not/)).toBeInTheDocument();
   expect(screen.getByText(failed)).toHaveAttribute("lang", "en");
 });
 
@@ -130,7 +155,7 @@ test("one that did not end says why, and that there may be more", async () => {
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("It was stopped before its end");
   expect(alert).toHaveTextContent("there may be more");
-  expect(await section("Gone")).toBeDefined();
+  expect(screen.getByRole("row", { name: /Look for the key/ })).toBeInTheDocument();
 });
 
 test("what the backend does not say is told in the words of the server, and what is left out is counted", async () => {
@@ -141,9 +166,9 @@ test("what the backend does not say is told in the words of the server, and what
     { kind: "back", object: "c" },
   ];
   draw({ run: { json: { ...run, differences, differences_left_out: 1200 } } });
-  expect((await section("Different")).getByText(text)).toHaveAttribute("lang", "en");
+  expect(await screen.findByText(text)).toHaveAttribute("lang", "en");
   expect(screen.getByRole("link", { name: "a/b" })).toHaveAttribute("href", "/objects/a%2Fb");
-  expect((await section("Back")).getByText(/^There is nothing to do/)).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /Nothing: the next/ })).toHaveTextContent("Back");
   expect(screen.getByText(/^1,200 more were found and are not here/)).toBeInTheDocument();
 });
 
@@ -159,18 +184,20 @@ test("while it comes, and when it fails", async () => {
 
 test("who may only look is offered nothing to change, and what was asked for here is asked when it is opened", async () => {
   const { asked } = draw({ as: ["look"], run: { status: 403, code: "changes_off" } });
-  await section("What the server compares by itself");
+  await section("The server compares by itself");
   expect(screen.queryByRole("button", { name: "Compare now" })).toBeNull();
   expect(asked()).toEqual([]);
-  await userEvent.click(screen.getByText("Asked for here"));
+  await userEvent.click(screen.getByText("Each difference"));
   expect(await screen.findByRole("alert")).toHaveTextContent("changes_off");
   expect(asked()).toEqual(["GET /api/v1/comparison/run"]);
 });
 
 test("who may only look sees the differences, and is not offered to adopt", async () => {
   draw({ as: ["look"] });
-  await userEvent.click(await screen.findByText("Asked for here"));
-  expect((await section("Unknown")).queryByRole("button", { name: "Adopt" })).toBeNull();
+  await userEvent.click(await screen.findByText("Each difference"));
+  expect(
+    (await section("Keys that no object has")).queryByRole("button", { name: "Adopt" }),
+  ).toBeNull();
   expect(screen.queryByRole("button", { name: "Compare now" })).toBeNull();
 });
 
@@ -231,9 +258,10 @@ test("one that cannot be stopped says why while it goes on", async () => {
 test("in Spanish, with the names of KMIP as they are", async () => {
   language.choose("es");
   draw();
-  const different = await section("Distintas");
-  expect(different.getByText("Deactivated")).toBeInTheDocument();
-  expect(different.getByText("En el catálogo")).toBeInTheDocument();
+  const objects = await section("Objetos que no coinciden con el backend");
+  expect(
+    objects.getByText("State: Active en el catálogo, Deactivated en el backend."),
+  ).toBeInTheDocument();
   const [first] = await screen.findAllByText("El catálogo y el backend no coinciden");
   expect(first).toBeInTheDocument();
 });
@@ -247,7 +275,9 @@ describe("a catalogue that was restored from a copy", () => {
     expect(screen.getByText(/^First compare it with the backend/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Accept this catalogue" })).toBeDisabled();
     expect(await screen.findByText(/so this means something else$/)).toBeInTheDocument();
-    expect((await section("Unknown")).queryByRole("button", { name: "Adopt" })).toBeNull();
+    expect(
+      (await section("Keys that no object has")).queryByRole("button", { name: "Adopt" }),
+    ).toBeNull();
   });
 
   test("who may only look is told who may accept it", async () => {
@@ -291,7 +321,7 @@ describe("a catalogue that was restored from a copy", () => {
 
 test("a key that no object has goes to the adoption, by what the backend calls it", async () => {
   draw();
-  const unknown = await section("Unknown");
+  const unknown = await section("Keys that no object has");
   serve({
     "GET /api/v1/status": { json: status },
     "GET /api/v1/adoption": { json: example("getAdoption") },

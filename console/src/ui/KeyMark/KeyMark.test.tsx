@@ -28,7 +28,7 @@ test("every state that has a name has its metal, and another has none", () => {
 });
 
 test("the state changes the metal and not the cuts, and only what is compromised is broken", () => {
-  const path = (state: string) => {
+  const path = (state?: string) => {
     const { container, unmount } = render(<KeyMark identifier="7" state={state} />);
     const drawn = container.querySelector("path")?.getAttribute("d");
     unmount();
@@ -36,6 +36,7 @@ test("the state changes the metal and not the cuts, and only what is compromised
   };
   expect(path("Active")).toBe(drawingOf("7"));
   expect(path("Destroyed")).toBe(path("Active"));
+  expect(path()).toBe(path("Active"));
   expect(path("Compromised")).not.toBe(path("Active"));
   expect(path("Compromised")).not.toMatch(/NaN|undefined/);
 });

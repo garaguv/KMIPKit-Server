@@ -25,6 +25,11 @@ test("each line says when, what, to what, who and how it ended", () => {
   for (const said of [/2026/, "Sign", "91b2e7d4", "app", "Done"]) {
     expect(within(first ?? list).getByText(said)).toBeInTheDocument();
   }
+  // Its chevron and the blade of the object, and the line without an object has no blade.
+  const drawings = screen
+    .getAllByRole("listitem")
+    .map((it) => it.querySelectorAll('[viewBox="0 0 46 16"]').length);
+  expect(drawings).toEqual([1, 0]);
 });
 
 test("where nobody is known no room is kept for who, and one alone that is not known leaves its own", () => {

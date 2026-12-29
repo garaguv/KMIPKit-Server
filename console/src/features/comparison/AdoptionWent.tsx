@@ -10,6 +10,7 @@ import {
   KeyValueList,
   Link,
   Moment,
+  Split,
   Stack,
   StatusBadge,
   Table,
@@ -34,44 +35,51 @@ export function AdoptionWent({
   const { number } = useFormats();
   const { asked, by, done } = last;
   return (
-    <Stack gap="medium">
-      <Answer last={last} onApply={onApply} />
-      <KeyValueList
-        items={[
-          ...(asked === null
-            ? []
-            : [
-                { label: t.adopt.owner, value: <Code>{asked.owner}</Code> },
-                {
-                  label: t.adopt.state,
-                  value:
-                    asked.state === null ? (
-                      t.adopt.stateOfBackend
-                    ) : (
-                      <StatusBadge kind="state" name={asked.state} />
-                    ),
-                },
-                {
-                  label: t.adopt.which,
-                  value: asked.keys.length === 0 ? t.adopt.all : t.adopt.chosen(asked.keys.length),
-                },
-              ]),
-          ...(done === null
-            ? []
-            : [
-                { label: t.adopt.listed, value: number(done.listed) },
-                { label: t.adopt.known, value: number(done.known) },
-                { label: t.adopt.leftOut, value: number(done.left_out) },
-              ]),
-          { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
-          {
-            label: t.ended,
-            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
-          },
-        ]}
-      />
-      <AdoptionLines last={last} />
-    </Stack>
+    <Split
+      aside={
+        <KeyValueList
+          aside
+          items={[
+            ...(asked === null
+              ? []
+              : [
+                  { label: t.adopt.owner, value: <Code>{asked.owner}</Code> },
+                  {
+                    label: t.adopt.state,
+                    value:
+                      asked.state === null ? (
+                        t.adopt.stateOfBackend
+                      ) : (
+                        <StatusBadge kind="state" name={asked.state} />
+                      ),
+                  },
+                  {
+                    label: t.adopt.which,
+                    value:
+                      asked.keys.length === 0 ? t.adopt.all : t.adopt.chosen(asked.keys.length),
+                  },
+                ]),
+            ...(done === null
+              ? []
+              : [
+                  { label: t.adopt.listed, value: number(done.listed) },
+                  { label: t.adopt.known, value: number(done.known) },
+                  { label: t.adopt.leftOut, value: number(done.left_out) },
+                ]),
+            { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
+            {
+              label: t.ended,
+              value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
+            },
+          ]}
+        />
+      }
+    >
+      <Stack gap="huge">
+        <Answer last={last} onApply={onApply} />
+        <AdoptionLines last={last} />
+      </Stack>
+    </Split>
   );
 }
 

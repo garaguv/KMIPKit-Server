@@ -26,7 +26,7 @@ export function ComparisonScreen() {
     setDraft((before) => ({
       ...before,
       which: "some",
-      keys: before.keys.includes(key) ? before.keys : [...before.keys, key],
+      keys: [...before.keys.filter((it) => it !== "" && it !== key), key],
     }));
     show("adoption");
   };

@@ -26,7 +26,7 @@ function open(is: Said = { json: plugin }, has: Said = { json: server }) {
 
 test("the plugin, its calls and what it can do, each with what it means", async () => {
   const { container, asked } = open();
-  expect(await screen.findByText("Working")).toBeInTheDocument();
+  expect(await screen.findByText("The backend works")).toBeInTheDocument();
   expect(screen.getByText("Inside the server")).toBeInTheDocument();
   expect(screen.getByText("of 64 at once")).toBeInTheDocument();
   expect(screen.getByText("30 seconds")).toBeInTheDocument();
@@ -57,16 +57,16 @@ test("the plugin, its calls and what it can do, each with what it means", async 
 
 const why = "the token does not answer" as Sentence;
 test.each<[Schemas["BackendState"]["state"], string, string]>([
+  ["down", "The backend does not answer", "El backend no responde"],
   [
-    "down",
-    "It does not answer: what needs a key fails, and the server answers what the catalogue knows",
-    "No responde: lo que necesita una clave falla, y el servidor responde lo que sabe el catálogo",
+    "degraded",
+    "The backend works, and says that something is wrong",
+    "El backend funciona, y dice que algo va mal",
   ],
-  ["degraded", "It works, and says that something is wrong", "Funciona, y dice que algo va mal"],
   [
     "settling",
-    "It is back, and is not used until what was left half done is settled",
-    "Ha vuelto, y no se usa hasta que se termine lo que quedó a medias",
+    "The backend is back, and is not used yet",
+    "El backend ha vuelto, y todavía no se usa",
   ],
 ])("a backend that is %s says why, in both languages", async (state, english, spanish) => {
   const { unmount } = open({ json: { ...plugin, backend: { state, why } } });

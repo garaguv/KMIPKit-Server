@@ -1,6 +1,6 @@
 import {
   type Schemas,
-  useComparisonRun,
+  type useComparisonRun,
   useMay,
   useRunComparison,
   useStopComparison,
@@ -13,7 +13,6 @@ import {
   DataView,
   ErrorState,
   Inline,
-  KeyValueList,
   Moment,
   Progress,
   RefreshButton,
@@ -22,16 +21,21 @@ import {
   Text,
 } from "#ui";
 
-import { Counts } from "./Counts";
 import { Differences } from "./Differences";
 import { useTexts } from "./texts";
 
 /** The comparison that somebody asks for here, which says each difference and not only how many. */
-export function Run({ onAdopt }: { onAdopt: (key: string) => void }) {
+export function Run({
+  run,
+  onAdopt,
+}: {
+  run: ReturnType<typeof useComparisonRun>;
+  /** Chooses a key of the backend to make an object of it. Without it, it is not offered. */
+  onAdopt?: (key: string) => void;
+}) {
   const t = useTexts();
   const named = useNamed();
   const may = useMay("change");
-  const run = useComparisonRun();
   const begin = useRunComparison();
   const stop = useStopComparison();
   const adopting = useUnderWay("adoption");
@@ -92,7 +96,7 @@ export function Run({ onAdopt }: { onAdopt: (key: string) => void }) {
                 <Differences
                   found={last.differences}
                   leftOut={last.differences_left_out}
-                  onAdopt={may ? onAdopt : undefined}
+                  onAdopt={onAdopt}
                 />
               )}
             </Stack>
@@ -114,7 +118,7 @@ function Comparing({ last }: { last: Last }) {
 
 function Ended({ last }: { last: Last }) {
   const t = useTexts();
-  const { state, by, why, found } = last;
+  const { state, by, why, found, differences, differences_left_out, ended_at } = last;
   return (
     <Stack gap="medium">
       {(state === "failed" || state === "stopped") && (
@@ -129,16 +133,13 @@ function Ended({ last }: { last: Last }) {
           </Stack>
         </Alert>
       )}
-      {found !== null && <Counts found={found} announce />}
-      <KeyValueList
-        items={[
-          { label: t.by, value: by === null ? null : t.who(by.client, by.user) },
-          {
-            label: t.ended,
-            value: last.ended_at === null ? null : <Moment at={last.ended_at} />,
-          },
-        ]}
-      />
+      <Inline>
+        {by !== null && <Text inline>{t.run.by(t.who(by.client, by.user))}</Text>}
+        {ended_at !== null && <Moment at={ended_at} />}
+      </Inline>
+      {found !== null && differences.length + differences_left_out === 0 && (
+        <Text>{t.run.nothing}</Text>
+      )}
     </Stack>
   );
 }

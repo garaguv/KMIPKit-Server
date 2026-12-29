@@ -10,8 +10,8 @@ import {
   RefreshButton,
   Section,
   Stack,
+  Split,
   StatList,
-  StatusBadge,
   Table,
   Text,
 } from "#ui";
@@ -34,11 +34,12 @@ export function BackendScreen() {
       />
       <DataView answer={plugin} what={t.plugin.what} empty="never">
         {(it) => (
-          <Stack>
-            <Health backend={it.backend} />
-            <WhatItIs plugin={it} />
-            <Calls calls={it.calls} />
-            <Capabilities capabilities={it.capabilities} />
+          <Stack gap="vast">
+            <Health plugin={it} />
+            <Split aside={<WhatItIs plugin={it} />}>
+              <Calls calls={it.calls} />
+              <Capabilities capabilities={it.capabilities} />
+            </Split>
           </Stack>
         )}
       </DataView>
@@ -76,34 +77,36 @@ export function BackendScreen() {
   );
 }
 
-const tones = { settling: "info", degraded: "warning", down: "danger" } as const;
+const tones = { ok: "success", settling: "info", degraded: "warning", down: "danger" } as const;
 
-/** What it means that the backend is not well, and why it is so. When it is well there is nothing to say. */
-function Health({ backend: { state, why } }: { backend: Plugin["backend"] }) {
+/** Whether the backend works, what it means if it does not, and why it is so. */
+function Health({ plugin: { name, version, backend } }: { plugin: Plugin }) {
   const t = useTexts();
-  if (state === "ok") return null;
+  const { state, why } = backend;
   return (
     <Alert
+      lead
       tone={tones[state]}
       title={t.health[state]}
-      actions={state === "settling" && <Link to="/journal">{t.health.journal}</Link>}
+      actions={state === "settling" && <Link to="/journal">{t.journal}</Link>}
     >
-      {why !== null && <Text fromServer>{why}</Text>}
+      <Stack gap="tiny">
+        {(state === "down" || state === "settling") && <Text>{t.means[state]}</Text>}
+        {why !== null && <Text fromServer>{why}</Text>}
+        <Text>{t.through(name, version)}</Text>
+      </Stack>
     </Alert>
   );
 }
 
 function WhatItIs({ plugin }: { plugin: Plugin }) {
   const t = useTexts();
-  const { name, vendor, version, contract, process, backend } = plugin;
+  const { name, vendor, version, contract, process } = plugin;
   return (
     <Section title={t.plugin.title}>
       <KeyValueList
+        aside
         items={[
-          {
-            label: t.plugin.backend,
-            value: <StatusBadge kind="backend" name={backend.state} />,
-          },
           { label: t.plugin.name, value: name },
           { label: t.plugin.vendor, value: vendor },
           { label: t.plugin.version, value: version },
@@ -138,7 +141,12 @@ function Calls({ calls }: { calls: Plugin["calls"] }) {
     >
       <StatList
         items={[
-          { label: t.calls.running, value: number(running), hint: t.calls.atOnce(at_once) },
+          {
+            label: t.calls.running,
+            value: number(running),
+            hint: t.calls.atOnce(at_once),
+            lead: true,
+          },
           { label: t.calls.waiting, value: number(waiting), hint: t.calls.turn },
           {
             label: t.calls.timeout,

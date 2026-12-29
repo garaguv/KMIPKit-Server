@@ -18,7 +18,7 @@ export interface KeyMarkProps {
  * identifier has always the same one. A screen reader says nothing of it: the identifier and the state are said.
  */
 export function KeyMark({ identifier, state, size = "medium" }: KeyMarkProps) {
-  const material = materialOf(state);
+  const material = state === undefined ? "unknown" : materialOf(state);
   return (
     <svg
       aria-hidden

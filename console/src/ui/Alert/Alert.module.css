@@ -34,6 +34,22 @@
   gap: var(--space-small) var(--space-large);
 }
 
+/* The answer of the screen. What it has inside may be other alerts, which are as they are. */
+.lead > svg,
+.lead > .text > .title {
+  font-size: var(--text-huge);
+  line-height: var(--leading-tight);
+}
+
+.lead > .text > .title {
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.lead > .text > .more {
+  margin-block-start: var(--space-small);
+}
+
 /* What stops the server, or the work: a box that is seen before anything else. */
 .filled {
   border-radius: var(--radius-large);

@@ -21,11 +21,27 @@ const status = example("getStatus");
 const [entry] = journal.items;
 const id = "7be4d093-16fc-4a8e-9c52-d8a03f6e21b7";
 
-function draw(answer: Said | (() => Promise<Said>), now: Partial<typeof status> = {}) {
+/** What the server counts: how many are open, and for how many seconds the oldest. */
+function counted(open: number, oldest: number) {
+  const values = { kmipkit_journal_open: open, kmipkit_journal_oldest_seconds: oldest };
+  const metrics = example("getMetrics");
+  const items = Object.entries(values).map(([name, value]) => ({
+    ...metrics.items.find((it) => it.name === name),
+    samples: [{ labels: {}, value }],
+  }));
+  return { json: { ...metrics, items } };
+}
+
+function draw(
+  answer: Said | (() => Promise<Said>),
+  now: Partial<typeof status> = {},
+  metrics: Said = { json: example("getMetrics") },
+) {
   const asked = serve({
     [look]: answer,
     [`${look}?cursor=two`]: { json: { items: [{ ...entry, id: 2 }], next: null } },
     "GET /api/v1/status": { json: { ...status, ...now } },
+    "GET /api/v1/metrics": metrics,
   });
   return { asked, ...render(<JournalScreen />, { at: "/journal" }) };
 }
@@ -62,6 +78,31 @@ test.each([
   expect(screen.getByRole("link", { name: id })).toHaveAttribute("href", `/objects/${id}`);
 });
 
+test("how much waits, for how long and whether it is normal come first", async () => {
+  const first = draw({ json: journal });
+  expect(
+    await screen.findByText("1 operation is half done, for 12.5 seconds at most"),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/^That is normal/)).toBeInTheDocument();
+  first.unmount();
+
+  const second = draw({ json: journal }, {}, counted(3, 7200));
+  expect(
+    await screen.findByText("3 operations are half done, and that is too long: 2 hours"),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/^Something keeps the server from settling it/)).toBeInTheDocument();
+  second.unmount();
+
+  // What the list has ended since, and the page does not ask for it by itself.
+  const third = draw({ json: journal }, {}, counted(0, 0));
+  expect(await screen.findByText(/^Nothing was half done the last time/)).toBeInTheDocument();
+  third.unmount();
+
+  // Without the numbers there is the list all the same.
+  draw({ json: journal }, {}, { status: 500, code: "internal" });
+  expect(await screen.findByText("Creating a key")).toBeInTheDocument();
+});
+
 test("there may be more", async () => {
   draw({ json: { ...journal, next: "two" } });
   await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
@@ -87,6 +128,8 @@ test("what keeps the server from settling it is said, with where to go", async (
   const { unmount } = draw({ json: journal }, { backend: { state: "down", why } });
   expect(await screen.findByText(/^The backend is down/)).toBeInTheDocument();
   expect(screen.getByText("the socket of the plugin does not answer")).toBeInTheDocument();
+  // It is not normal then, whatever its age is.
+  expect(screen.queryByText(/^That is normal/)).toBeNull();
   expect(screen.getByRole("link", { name: "Go to the backend" })).toHaveAttribute(
     "href",
     "/backend",

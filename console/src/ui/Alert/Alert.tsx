@@ -17,6 +17,8 @@ export interface AlertProps {
   actions?: ReactNode;
   /** In a box of its colour: only for what stops the server, or what one came to do. If all shout, none is heard. */
   filled?: boolean | undefined;
+  /** The answer for which the screen is opened, in large letters and before anything else. One in each screen. */
+  lead?: boolean | undefined;
   /** It appears because of what the user did: a screen reader says it at once. */
   announce?: boolean | undefined;
 }
@@ -28,15 +30,16 @@ export function Alert({
   children,
   actions,
   filled = false,
+  lead = false,
   announce = false,
 }: AlertProps) {
   const t = useTexts();
   return (
     <div
-      className={classes(styles.alert, styles[tone], filled && styles.filled)}
+      className={classes(styles.alert, styles[tone], filled && styles.filled, lead && styles.lead)}
       role={announce ? "alert" : undefined}
     >
-      <Icon name={stateIcons[tone]} label={t.states[tone]} />
+      <Icon name={stateIcons[tone]} label={t.states[tone]} size={lead ? "large" : "medium"} />
       <div className={styles.text}>
         <p className={styles.title}>{title}</p>
         {children !== undefined && children !== false && (
