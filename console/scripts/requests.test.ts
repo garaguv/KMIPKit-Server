@@ -62,7 +62,7 @@ test.each(Object.keys(calls) as Call[])(
       return Promise.resolve(Response.json({}));
     });
     await (page[id] as (input: object) => Promise<unknown>)(given[id] ?? {});
-    expect(sent.map(refuse)).toEqual([undefined]);
+    expect(sent.map((it) => refuse(it))).toEqual([undefined]);
   },
 );
 

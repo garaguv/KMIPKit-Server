@@ -97,7 +97,7 @@ fn whether_there_is_a_call_is_asked_with_no_line_and_does_not_prolong_the_sessio
         session["ends_in"]["idle_seconds"].as_u64().unwrap()
     };
     let before = (lab.trail.lines(), done(&lab));
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     for (path, status, code) in [
         ("/nothing", 404, "no_such_call"),
         ("/things", 405, "method_not_allowed"),
@@ -108,7 +108,9 @@ fn whether_there_is_a_call_is_asked_with_no_line_and_does_not_prolong_the_sessio
         assert_eq!((said.status, &*said.code()), (status, code), "{path}");
     }
     assert_eq!((lab.trail.lines(), done(&lab)), before);
-    assert!(idle(&mut browser) < 900);
+    // It has gone on since the sign-in, 900 seconds less these two.
+    let left = idle(&mut browser);
+    assert!(left <= 897, "{left}");
     // It is for who has signed in, and for the page of the console alone.
     let mut stranger = lab.browser(&lab.admin);
     for path in ["/api/v1/nothing", "/api/v1/things"] {
@@ -118,7 +120,32 @@ fn whether_there_is_a_call_is_asked_with_no_line_and_does_not_prolong_the_sessio
         assert_eq!(said.code(), "not_from_the_console", "{path}");
     }
     browser.looks_at("/things");
-    assert_eq!(idle(&mut browser), 900);
+    assert!(idle(&mut browser) > left);
+}
+
+/// Its body is of the size of any other, nobody looks at what it has, and nothing of it
+/// is left.
+#[test]
+fn what_comes_with_a_put_is_looked_at_by_nobody() {
+    const MOST: usize = 4000;
+    let lab = Lab::with(|limits| limits.max_request_bytes = MOST, |_| {});
+    let mut browser = lab.signed_in(&lab.admin);
+    let before = (lab.trail.lines(), done(&lab));
+    let secret = "what-somebody-sent";
+    let body = secret.repeat(MOST / secret.len());
+    for (path, code) in [
+        ("/nothing", "no_such_call"),
+        ("/things/a", "method_not_allowed"),
+    ] {
+        let said = browser.asks("PUT", &format!("/api/v1{path}"), &CHANGES, &body);
+        let said = said.expect("an answer");
+        assert_eq!(said.code(), code);
+        assert!(!said.text().contains(secret));
+    }
+    let large = "x".repeat(MOST + 1);
+    let said = browser.asks("PUT", "/api/v1/nothing", &CHANGES, &large);
+    assert_eq!(said.expect("an answer").code(), "too_large");
+    assert_eq!((lab.trail.lines(), done(&lab)), before);
 }
 
 #[test]

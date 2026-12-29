@@ -5,7 +5,8 @@ import type { components } from "../src/api/schema.ts";
 import { kmipReply, kmipRequest } from "../src/lib/kmip.ts";
 import { fitter } from "./check-contract.ts";
 import { callsOf, codesOf, readContract } from "./contract.ts";
-import { least, mockServer } from "./mock.ts";
+import { answerOf, least, mockServer } from "./mock.ts";
+import { refuserOf } from "./requests.ts";
 
 const contract = readContract();
 const calls = callsOf(contract);
@@ -201,4 +202,34 @@ test("an object is of the tenant that is asked for", () => {
   const tenantOf = (query: string) => server("GET", `/api/v1/objects/7${query}`).body;
   expect(tenantOf("")).toMatchObject({ tenant: "default" });
   expect(tenantOf("?tenant=acme")).toMatchObject({ tenant: "acme" });
+});
+
+test("whether there is a call is told as the real server tells it, and in its order", () => {
+  const refuse = refuserOf(contract);
+  const written = {
+    host: "127.0.0.1:5173",
+    origin: "http://127.0.0.1:5173",
+    "content-type": "application/json",
+    "x-kmipkit-console": "1",
+  };
+  const asks = (server: ReturnType<typeof mockServer>, path: string, more: object = {}) => {
+    const sent = { method: "PUT", target: `/api/v1${path}`, headers: written, text: "{}", ...more };
+    return (answerOf(server, refuse, sent).body as Schemas["Problem"]).code;
+  };
+  const here = signedIn();
+  expect(asks(here, "/nothing")).toBe("no_such_call");
+  expect(asks(here, "/adoption")).toBe("method_not_allowed");
+  const referer = at("mock=adoptKeys:no_such_call");
+  expect(asks(here, "/adoption", { headers: { ...written, referer } })).toBe("no_such_call");
+  // Nobody looks at what comes with it.
+  expect(asks(here, "/adoption", { text: "not JSON" })).toBe("method_not_allowed");
+  expect(asks(here, "/session")).toBe("method_not_allowed");
+  expect(asks(here, "/nothing", { method: "PATCH" })).toBe("method_not_allowed");
+  // The checks of the door come before, and the path only for who has signed in.
+  for (const missing of ["x-kmipkit-console", "origin"] as const)
+    expect(asks(here, "/nothing", { headers: { ...written, [missing]: undefined } })).toBe(
+      "not_from_the_console",
+    );
+  const stranger = mockServer(contract);
+  for (const path of ["/nothing", "/adoption"]) expect(asks(stranger, path)).toBe("not_signed_in");
 });

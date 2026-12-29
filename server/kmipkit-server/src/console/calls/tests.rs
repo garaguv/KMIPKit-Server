@@ -157,6 +157,31 @@ fn every_call_answers_as_the_contract_says() {
     let asked_for: BTreeSet<_> = asked.iter().map(|(id, ..)| *id).collect();
     let table: BTreeSet<_> = TABLE.iter().map(|call| call.id).collect();
     assert_eq!(asked_for, table, "ask here each call of the table");
+    // A PUT asks whether there is a call, and gets to none: no call has it.
+    assert!(TABLE.iter().all(|call| call.method != "PUT"));
+    assert!(CALLS.values().all(|call| call.method != "PUT"));
+    let mut browser = lab.console.signed_in(&lab.console.admin);
+    let lines = || {
+        let count = "SELECT count(*) FROM audit WHERE operation NOT LIKE 'console: sign%'";
+        let count = lab.catalogue.look(|client| client.query_one(count, &[]));
+        count.unwrap().get::<_, i64>(0)
+    };
+    let before = lines();
+    for (id, _, path, body) in asked {
+        let said = browser.asks(
+            "PUT",
+            &format!("/api/v1{path}"),
+            &CHANGES,
+            &body.to_string(),
+        );
+        let said = said.expect("an answer");
+        assert_eq!(
+            (said.status, &*said.code()),
+            (405, "method_not_allowed"),
+            "{id}"
+        );
+    }
+    assert_eq!(lines(), before);
     // One after another in one session, with the catalogue there and then away: what
     // leaves a line is not done, and the rest is answered as before.
     let mut browser = lab.console.signed_in(&lab.console.admin);

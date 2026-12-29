@@ -29,7 +29,7 @@ import {
   readContract,
   type Schema,
 } from "./contract.ts";
-import { refuserOf } from "./requests.ts";
+import { refuserOf, type Sent } from "./requests.ts";
 
 type Schemas = components["schemas"];
 type Task = Schemas["Status"]["under_way"][number];
@@ -194,7 +194,7 @@ export function mockServer(contract = readContract()) {
     }
   }
 
-  return (method: string, target: string, body?: unknown, screen?: string): Answer => {
+  const answers = (method: string, target: string, body?: unknown, screen?: string): Answer => {
     const [path = "", query] = target.split("?");
     if (path === "/api/v1/session") return session(method, body);
     if (user === undefined) return problem("not_signed_in");
@@ -248,6 +248,20 @@ export function mockServer(contract = readContract()) {
       ...(state === "slow" && { after: slowSeconds }),
     };
   };
+  return Object.assign(answers, { isSignedIn: () => user !== undefined });
+}
+
+/** What a request is answered, as it came: refused as the real server refuses it, or by the examples. */
+export function answerOf(
+  server: ReturnType<typeof mockServer>,
+  refuse: ReturnType<typeof refuserOf>,
+  sent: Sent,
+): Answer {
+  const { method, target, headers, text } = sent;
+  const refusal = refuse(sent, server.isSignedIn());
+  if (refusal !== undefined) return problem(refusal.code, mine(refusal.detail));
+  const body: unknown = text === "" || method === "PUT" ? undefined : JSON.parse(text);
+  return server(method, target, body, headers.referer as string | undefined);
 }
 
 async function answer(
@@ -262,11 +276,7 @@ async function answer(
   for await (const part of request) parts.push(part as Buffer);
   const text = Buffer.concat(parts).toString("utf8");
   const { method = "GET", url: target = "/", headers } = request;
-  const refusal = method === "PUT" ? undefined : refuse({ method, target, headers, text });
-  const said: Answer =
-    refusal === undefined
-      ? server(method, target, text === "" ? undefined : JSON.parse(text), headers.referer)
-      : problem(refusal.code, mine(refusal.detail));
+  const said = answerOf(server, refuse, { method, target, headers, text });
   if (said.after !== undefined) await setTimeout(said.after * 1000);
   response.statusCode = said.status;
   response.setHeader("Cache-Control", "no-store");
