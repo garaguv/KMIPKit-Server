@@ -4,7 +4,7 @@ import { globSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { Validator } from "@seriousme/openapi-schema-validator";
-import { Ajv2020 } from "ajv/dist/2020.js";
+import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
 import type { components } from "../src/api/schema.ts";
@@ -172,12 +172,14 @@ function closed(schema: unknown, part = false): unknown {
   return whole;
 }
 
-/** Gives the function that says what of a value does not fit a schema of the contract, closed. */
-export function fitter({
-  components,
-}: {
+interface Schemed {
   components: Pick<Contract["components"], "schemas">;
-}): (schema: Schema, value: unknown) => string[] {
+}
+
+/** Gives the function that says what of a value does not fit a schema of the contract, closed, as Ajv says it. */
+export function validatorOf({
+  components,
+}: Schemed): (schema: Schema, value: unknown) => ErrorObject[] {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
   ajv.addFormat("password", true);
@@ -194,11 +196,17 @@ export function fitter({
   });
   return (schema, value) => {
     const fits = ajv.compile(closed(schema) as object);
-    if (fits(value)) return [];
-    return (fits.errors ?? [])
+    return fits(value) ? [] : (fits.errors ?? []);
+  };
+}
+
+/** The same, each in a line. */
+export function fitter(contract: Schemed): (schema: Schema, value: unknown) => string[] {
+  const errorsOf = validatorOf(contract);
+  return (schema, value) =>
+    errorsOf(schema, value)
       .slice(0, 6)
       .map((it) => `${it.instancePath || "/"} ${it.message} ${JSON.stringify(it.params)}`);
-  };
 }
 
 /** Each call has its example and each example its call, and it fits. */

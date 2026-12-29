@@ -427,7 +427,7 @@ test("a form that was being written when the session ended is as it was for who 
   serve({
     "GET /api/v1/session": () => (isHere ? { json: mine } : signedOut),
     "GET /api/v1/status": () => (isHere ? { json: example("getStatus") } : signedOut),
-    "POST /api/v1/kmip": signedOut,
+    "POST /api/v1/kmip/operations/*": signedOut,
     "POST /api/v1/session": () => {
       isHere = true;
       return { json: mine };
@@ -453,7 +453,7 @@ test("whoever else signs in finds nothing of what was being written", async () =
   const of = (name: string) => ({ json: { ...session, may: ["look", "kmip"], user: { name } } });
   serve({
     "GET /api/v1/session": () => (who === "" ? signedOut : of(who)),
-    "POST /api/v1/kmip": signedOut,
+    "POST /api/v1/kmip/operations/*": signedOut,
     "POST /api/v1/session": () => {
       who = "eve";
       return of(who);

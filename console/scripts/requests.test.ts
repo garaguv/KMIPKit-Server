@@ -3,7 +3,6 @@ import { expect, test, vi } from "vitest";
 
 import { api as page, type Call, type Schemas } from "../src/api/calls.ts";
 import { calls } from "../src/api/schema.ts";
-import { kmipRequest } from "../src/lib/kmip.ts";
 import { readTexts } from "./check-contract.ts";
 import { refuserOf, type Sent } from "./requests.ts";
 
@@ -13,11 +12,11 @@ const example = (name: string) => JSON.parse(examples.get(`v1/${name}.json`) ?? 
 
 const { version, configuration } = example("configuration.GET") as Schemas["Configuration"];
 const { asked } = example("adoption.GET") as Schemas["Adoption"];
-const kmip = example("kmip/description.GET") as Schemas["KmipDescription"];
 
 /** What the page gives to each call that takes something. */
 const given: Partial<Record<Call, object>> = {
   adoptKeys: asked ?? {},
+  askKmip: { operation: "Destroy", version: "2.1", body: { UniqueIdentifier: "6f0c3a52" } },
   changeConfiguration: { version, configuration, apply: true },
   describeKmip: { version: "3.0" },
   getClient: { name: "a client/of 100 %" },
@@ -32,7 +31,6 @@ const given: Partial<Record<Call, object>> = {
     owner: "",
   },
   listTickets: { name: "ñ" },
-  sendKmip: kmipRequest(kmip, "Destroy", { UniqueIdentifier: "6f0c3a52" }),
   signIn: { user: "vera", password: "a password" },
   validateConfiguration: { version, configuration },
 };
@@ -86,6 +84,7 @@ const without = ({ headers, ...sent }: Sent, name: string, value?: string): Sent
   ...sent,
   headers: { ...headers, [name]: value },
 });
+const ping = "/api/v1/kmip/operations/Ping";
 const credentials = { user: "a", password: "b" };
 
 test.each<[string, Sent, string]>([
@@ -110,7 +109,14 @@ test.each<[string, Sent, string]>([
   ["too large a page", { ...look, target: "/api/v1/objects?limit=201" }, "bad_request"],
   ["what cannot be decoded", { ...look, target: "/api/v1/objects?name=%E0%A4" }, "bad_request"],
   ["no version of KMIP", { ...look, target: "/api/v1/kmip/description" }, "bad_request"],
-  ["what is built after", { ...change, target: "/api/v1/kmip?owner=app" }, "bad_request"],
+  [
+    "what is built after",
+    { ...change, target: "/api/v1/kmip/operations/Ping?owner=app" },
+    "bad_request",
+  ],
+  ["another version", { ...change, target: `${ping}?version=1.4` }, "bad_request"],
+  ["an operation that is none", { ...change, target: `${ping}Pong` }, "no_such_operation"],
+  ["fields that are no object", { ...change, target: ping, text: "[]" }, "bad_request"],
   ["no body", { ...change, text: "" }, "bad_request"],
   ["a body that is not JSON", { ...change, text: "{" }, "bad_request"],
   ["a field that nobody knows", { ...change, text: '{"force":true}' }, "bad_request"],
@@ -126,6 +132,73 @@ test.each<[string, Sent, string]>([
   ],
 ])("it refuses %s", (_, sent, code) => {
   expect(refuse(sent)?.code).toBe(code);
+});
+
+const attributes = { CryptographicAlgorithm: "AES", CryptographicLength: 256 };
+
+test.each<[string, string, object, string | null]>([
+  ["a field that the operation has not", "Ping", { Colour: "red" }, "Colour"],
+  ["one that is missing", "Create", { ObjectType: "SymmetricKey" }, "Attributes"],
+  ["no object of KMIP", "Register", { ObjectType: "OpaqueObject", Attributes: {} }, null],
+  [
+    "a value of another type",
+    "Create",
+    {
+      ObjectType: "SymmetricKey",
+      Attributes: { ...attributes, CryptographicLength: "256" },
+    },
+    "Attributes.CryptographicLength",
+  ],
+  [
+    "a name that is not one of the enumeration",
+    "Create",
+    { ObjectType: "SymmetricKey", Attributes: { CryptographicAlgorithm: "AAES" } },
+    "Attributes.CryptographicAlgorithm",
+  ],
+  [
+    "a mask that is joined, as in a message",
+    "Locate",
+    { Attributes: { CryptographicUsageMask: "Encrypt|Decrypt" } },
+    "Attributes.CryptographicUsageMask",
+  ],
+  ["one of several", "Locate", { Attributes: { Name: ["a", 1] } }, "Attributes.Name[1]"],
+  [
+    "one value where there may be several",
+    "Locate",
+    { Attributes: { Name: "a" } },
+    "Attributes.Name",
+  ],
+  [
+    "a date with no time zone",
+    "Locate",
+    { Attributes: { ActivationDate: "2026-12-29T10:00:00" } },
+    "Attributes.ActivationDate",
+  ],
+  ["bytes that are not whole", "RNGSeed", { Data: "abc" }, "Data"],
+])("an operation of KMIP says where it has %s", (_, operation, body, path) => {
+  const target = `/api/v1/kmip/operations/${operation}`;
+  expect(refuse({ ...change, target, text: JSON.stringify(body) })).toMatchObject({
+    code: "bad_request",
+    errors: [{ path }],
+  });
+});
+
+test("an operation of KMIP is taken with every way of writing a value", () => {
+  const taken = (operation: string, body: object) =>
+    refuse({
+      ...change,
+      target: `/api/v1/kmip/operations/${operation}`,
+      text: JSON.stringify(body),
+    });
+  const dates = ["2026-12-01T00:00:00Z", "2026-12-28T00:00:00+01:00"];
+  const link = { type: "NameReference", value: "payroll" };
+  const UsageLimits = { UsageLimitsTotal: "0x1000000000000000", UsageLimitsUnit: "Byte" };
+  expect(taken("Locate", { Attributes: { ...attributes, InitialDate: dates } })).toBeUndefined();
+  expect(taken("Locate", { Attributes: { GroupLink: [link], UsageLimits } })).toBeUndefined();
+  expect(taken("Destroy", { UniqueIdentifier: link })).toBeUndefined();
+  // A name that the standard does not give, as that of another maker, is its number.
+  const Attributes = { CryptographicAlgorithm: "0x80000001", CryptographicUsageMask: [] };
+  expect(taken("Create", { ObjectType: "SymmetricKey", Attributes })).toBeUndefined();
 });
 
 test("a `+` of a query is a plus and never a space", () => {

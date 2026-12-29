@@ -10,8 +10,8 @@
 // any other code of the contract, for all that the screen asks for; `?mock=runComparison:busy`, for one call.
 // `?mock=validateConfiguration:none` is a configuration with nothing wrong, for what comes after it to be seen.
 // `?mock=runComparison:no_such_call` is a server that has not that call.
-// What KMIP refuses is no error of the call: `?mock=sendKmip:refused`, or any other of api/examples/kmip/.
-import { readdirSync, readFileSync } from "node:fs";
+// What KMIP refuses is `?mock=askKmip:kmip_refused`, or any other refusal of api/examples/kmip/: `askKmip:refused_not_found`.
+import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -19,7 +19,7 @@ import { setTimeout } from "node:timers/promises";
 import type { Plugin } from "vite";
 
 import type { components } from "../src/api/schema.ts";
-import { kmipChild, type KmipItem } from "../src/lib/kmip.ts";
+import { kmipFile } from "./check-contract.ts";
 import {
   api,
   callsOf,
@@ -29,7 +29,7 @@ import {
   readContract,
   type Schema,
 } from "./contract.ts";
-import { refuserOf, type Sent } from "./requests.ts";
+import { operationIn, refuserOf, type Sent } from "./requests.ts";
 
 type Schemas = components["schemas"];
 type Task = Schemas["Status"]["under_way"][number];
@@ -63,6 +63,7 @@ const refusedUsers: Readonly<Record<string, string>> = {
 /** What the mock says of itself, in the place of what the example of a problem says. */
 const mine = (detail: string) => ({ detail: detail as Schemas["Sentence"], errors: [] });
 
+const isExample = (name: string) => existsSync(join(api, "examples", name));
 const read = (name: string): unknown =>
   JSON.parse(readFileSync(join(api, "examples", name), "utf8"));
 
@@ -125,13 +126,6 @@ export function mockServer(contract = readContract()) {
     example: `v1${it.path.replaceAll(/\{(\w+)\}/g, "_$1")}`,
   }));
   const codes = codesOf(contract);
-  /** The answers of KMIP by their name: that of each operation, and those that refuse it (`refused…`). */
-  const kmipAnswers = new Map([
-    ["Create", "v1/kmip.POST.json"],
-    ...readdirSync(join(api, "examples", "kmip")).map(
-      (file) => [file.replace(/\.json$/, ""), `kmip/${file}`] as const,
-    ),
-  ]);
   let user: string | undefined;
   const whole = read("v1/session.GET.json") as Schemas["Session"];
   const may = (): Schemas["Session"]["may"] => (user === "look" ? ["look"] : whole.may);
@@ -213,9 +207,11 @@ export function mockServer(contract = readContract()) {
 
     const state = stateOf(call.id, screen) ?? "";
     if (codes.has(state)) return problem(state);
-    const refusal =
-      call.id === "sendKmip" && state.startsWith("refused") ? kmipAnswers.get(state) : undefined;
-    if (!["", "none", "slow"].includes(state) && refusal === undefined)
+    if (call.id === "askKmip" && /^refused_\w+$/.test(state) && isExample(`kmip/${state}.json`)) {
+      const refusal = read(`kmip/${state}.json`) as Schemas["Problem"];
+      return { status: refusal.status, body: refusal };
+    }
+    if (!["", "none", "slow"].includes(state))
       return problem(
         "bad_request",
         mine(
@@ -229,13 +225,14 @@ export function mockServer(contract = readContract()) {
     // While it is under way, it is as when it began.
     const as = task !== undefined && method === "GET" && isUnderWay(task) ? "POST" : method;
     let file = `${call.example}.${as}.json`;
-    if (call.id === "sendKmip") {
-      const operation = kmipChild(body as KmipItem | undefined, "BatchItem", "Operation")?.value;
-      const name = typeof operation === "string" ? operation : "";
-      const own = refusal ?? kmipAnswers.get(name);
-      if (own === undefined)
-        return problem("bad_request", mine(`The mock has no answer of KMIP to ${name}.`));
-      file = own;
+    if (call.id === "askKmip") {
+      const operation = operationIn(path);
+      file = kmipFile(operation);
+      if (!/^[A-Za-z]+$/.test(operation) || !isExample(file))
+        return problem(
+          "no_such_operation",
+          mine(`The mock has no answer of KMIP to ${operation}.`),
+        );
     }
     const answer = ofNow(call.id, read(file), body, new URLSearchParams(query));
     const nothing = () => ({
@@ -259,7 +256,10 @@ export function answerOf(
 ): Answer {
   const { method, target, headers, text } = sent;
   const refusal = refuse(sent, server.isSignedIn());
-  if (refusal !== undefined) return problem(refusal.code, mine(refusal.detail));
+  if (refusal !== undefined) {
+    const { code, detail, errors = [] } = refusal;
+    return problem(code, { ...mine(detail), errors: errors as Schemas["Finding"][] });
+  }
   const body: unknown = text === "" || method === "PUT" ? undefined : JSON.parse(text);
   return server(method, target, body, headers.referer as string | undefined);
 }

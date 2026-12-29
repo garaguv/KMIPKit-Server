@@ -36,7 +36,7 @@ when you go to another screen.
 | `/objects?mock=catalogue_unavailable`         | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
 | `/comparison?mock=runComparison:busy`         | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
 | `/comparison?mock=runComparison:no_such_call` | A server that does not have that call yet                                                                                               |
-| `/objects?mock=sendKmip:refused`              | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
+| `/objects?mock=askKmip:kmip_refused`          | KMIP refuses what it is asked: it gives no secret. Or `askKmip:refused_not_found`, `askKmip:refused_not_allowed`                        |
 
 The example of a configuration has something to mend. With `/configuration?mock=validateConfiguration:none` nothing is
 wrong, and what the change would do is seen. The metrics move at each answer, for their lines to be seen.
@@ -44,28 +44,29 @@ wrong, and what the change would do is seen. The metrics move at each answer, fo
 **Open `/components` first.** It is the gallery: every component, in all its variants and states. It is
 how to find what exists before something is written twice. It is only in the development build.
 
-| Command             | What it does                                                                                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`       | The page, the gallery and the examples, and it changes as you write                                                                                |
-| `npm run build`     | Makes `dist/`, which goes inside the server. It is never committed                                                                                 |
-| `npm run preview`   | Gives `dist/` with the examples, **under the same security policy as the server**. What works with `dev` and not here breaks a rule of that policy |
-| `npm run check`     | Everything the CI checks, the build too                                                                                                            |
-| `npm run format`    | Writes the files as prettier wants them                                                                                                            |
-| `npm run api:types` | Writes `src/api/schema.ts`, the types and the list of the calls, from the contract                                                                 |
+| Command                | What it does                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`          | The page, the gallery and the examples, and it changes as you write                                                                                |
+| `npm run build`        | Makes `dist/`, which goes inside the server. It is never committed                                                                                 |
+| `npm run preview`      | Gives `dist/` with the examples, **under the same security policy as the server**. What works with `dev` and not here breaks a rule of that policy |
+| `npm run check`        | Everything the CI checks, the build too                                                                                                            |
+| `npm run format`       | Writes the files as prettier wants them                                                                                                            |
+| `npm run api:types`    | Writes `src/api/schema.ts`, the types and the list of the calls, from the contract                                                                 |
+| `npm run kmip:openapi` | Writes `api/kmip.openapi.json`, each operation of KMIP with its address and its schemas, from the description in `api/examples/`                   |
 
 ## The folders, and what each may do
 
 `npm run lint` fails on any breach. A comment does not turn a rule off: an exception is written in
 [`eslint.folders.js`](eslint.folders.js), where it is seen.
 
-| Folder                 | What is in it                                                                      | What it may import                                                       | What only it may do                                              |
-| ---------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `src/ui/`              | The components                                                                     | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
-| `src/api/`             | A function and a hook for each call of the server                                  | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
-| `src/features/<name>/` | The screens, a folder for each                                                     | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
-| `src/app/`             | The shell, the routes, the gate of the session                                     | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
-| `src/i18n/`            | The languages: how a text is found, and how a failure is said                      | itself, `#lib`, react                                                    |                                                                  |
-| `src/lib/`             | Small helpers: how a number or a date is written, a path, bytes, a message of KMIP | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
+| Folder                 | What is in it                                                                    | What it may import                                                       | What only it may do                                              |
+| ---------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/ui/`              | The components                                                                   | itself, `#i18n`, `#lib`, react, react-router                             | HTML elements, CSS, `className`, `style`                         |
+| `src/api/`             | A function and a hook for each call of the server                                | itself, `#lib`, react                                                    | `fetch`; and TanStack Query, in `queries.ts` and for the session |
+| `src/features/<name>/` | The screens, a folder for each                                                   | itself, `#ui`, `#api`, `#i18n`, `#lib`, react, the hooks of react-router |                                                                  |
+| `src/app/`             | The shell, the routes, the gate of the session                                   | itself, `#ui`, `#api`, `#i18n`, `#lib`, `#features`, react, react-router |                                                                  |
+| `src/i18n/`            | The languages: how a text is found, and how a failure is said                    | itself, `#lib`, react                                                    |                                                                  |
+| `src/lib/`             | Small helpers: how a number or a date is written, a path, bytes, a value of KMIP | itself                                                                   | `localStorage`, in `kept.ts`: the theme and the language         |
 
 So a screen cannot have a `<div>`, a class, a colour, a `fetch` or a text of its own, nor use the inside of a
 component or of another screen. What it lacks is added to `src/ui/`, for every screen.
@@ -242,7 +243,7 @@ A form is made from what the server describes, and each kind of thing has its co
 | `@object`                                     | Its fields, and over them a `PemInput` for a certificate or a key of a pair, which fills them  |
 
 **`KmipFields` is that second table**: it is given the description, some fields of it (those of a request, or of one
-structure), what they are `of` (`"Revoke.request"`, to find their help) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
+structure), what they are `of` (`"Revoke.request"`, to find their help) and their values, which go to `useAskKmip` as they are. What the server finds wrong is at its control if the `Form` has it in `errors`. A screen that asks for a few things in other words puts
 its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
@@ -348,7 +349,7 @@ Besides:
   may have no items and a `next`, so the list is empty only when it has neither.
 - **What the server gives as `null`** is given as it is to a `Table` or a `KeyValueList`, which say that there is none.
 - **A secret is a `Secret`**, which takes no value, and one that can be given is a `SecretInput`, which has it
-  inside. A message of KMIP is a `JsonTree`, which has to be told the tags that are secrets.
+  inside. The answer of an operation of KMIP is a `JsonTree`, which has to be told the tags that are secrets.
 - **What a program calls a thing** is an `Identifier`: it is cut when it does not fit, said whole and copied. The
   screen of a row is the `rowTo` of its Table, and then its first cell is the link and what copies it goes in
   `rowActions`.
@@ -492,13 +493,13 @@ const begin = useRunComparison();
 
 `useUnderWay("adoption")` says it of any of the three with no other question.
 
-**KMIP.** `useSendKmip` gives a function that does an operation, by the name and the fields of the standard and with
-plain values. `useKmip` says which ones may be asked for, and is asked only if `useMay("kmip")`.
+**KMIP.** `useAskKmip` gives a function that does an operation, by the name and the fields of the standard and with
+plain values, which the server makes a message of KMIP of. `useKmip` says which ones may be asked for, and is asked only if `useMay("kmip")`.
 
 ```tsx
-const send = useSendKmip();
+const ask = useAskKmip();
 
-const { values } = await send("Create", {
+const made = await ask("Create", {
   ObjectType: "SymmetricKey",
   Attributes: {
     CryptographicAlgorithm: "AES",
@@ -507,22 +508,23 @@ const { values } = await send("Create", {
     Name: [name],
   },
 });
-navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
+navigate(`/objects/${encodeURIComponent(kmipText(made.UniqueIdentifier))}`);
 ```
 
 - **If KMIP refuses it, the promise fails** with a `KmipError`, whose `code` is the _Result Reason_. So a form or a
-  dialog says it as any other failure.
-- The order of the fields, and the type of each, are in the description that the server gives of KMIP
+  dialog says it as any other failure. What the server refuses before KMIP has it is an `ApiError`, as that of any call, and
+  with no `problem` in it nobody answered: it may have been done.
+- The fields of each, and their types, are in the description that the server gives of KMIP
   (`useDescribeKmip`), from which the general form is drawn too. How each kind of value is written is in
-  [`src/lib/kmip.ts`](src/lib/kmip.ts): a mask is a list of names, bytes are hexadecimal, a date is a `Date`, and what may
-  be several times is a list. A value that is not of the usual type says its own:
+  [`src/lib/kmip.ts`](src/lib/kmip.ts): a mask is a list of names, bytes are hexadecimal, a date is a `Date` or its text, and what may
+  be there several times is a list, with one too. A value that is not of the usual type says its own:
   `{ type: "NameReference", value: "payroll" }`.
 - It is in KMIP 3.0 unless a third argument says another version.
-- In a test, `exampleKmip("Encrypt")` and `refusedKmip()` of `#test` are what the server answers.
+- In a test, `exampleKmip("Encrypt")` and `refusedKmip()` of `#test` are what the server answers, to `"POST /api/v1/kmip/operations/*"`,
+  and `lastKmip(asked)` is the last operation that was asked for: it fails if it is not what the contract takes.
 - Of `#lib/kmip` too: `kmipAttributes(description, object.attributes)` reads the attributes that `useObject` gives, and
   `kmipText` writes any value in a line.
-- **What comes back may be a secret.** No cache has it: do not put it in one. `payload` is the answer as it came, for
-  `JsonTree` to show it whole, with `secrets={kmipSecrets(description, operation)}`: what is in those tags is not drawn.
+- **What comes back may be a secret.** No cache has it: do not put it in one. `JsonTree` shows it whole, with `secrets={kmipSecrets(description, operation)}`: what is in those tags is not drawn.
 
 ## What is checked
 
@@ -535,6 +537,7 @@ navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
 | `check:ui`                  | A component without its test, its entry in the gallery or its line in `index.ts`                                                                                      |
 | `check:contract`            | A contract that is not valid, and an example that does not fit it: [how](api/README.md#how-it-is-checked)                                                             |
 | `check:api`                 | `src/api/schema.ts` when it is not that of the contract                                                                                                               |
+| `check:kmip`                | `api/kmip.openapi.json` when it is not the one that the description of KMIP makes, or is not valid OpenAPI                                                            |
 | `test`                      | Among others, a call of the contract with no hook, a text that nothing uses, what `axe` finds in every sample of the gallery, and a contrast under AA in either theme |
 | `check:dist`                | In what was built: a script or a style inside the page, a `data:` address, another place, the gallery, the examples                                                   |
 

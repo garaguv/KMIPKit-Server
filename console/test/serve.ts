@@ -11,6 +11,7 @@ export type Said =
       code?: string;
       detail?: string;
       errors?: { path: string | null; why: string }[];
+      reason?: string;
       retryAfter?: number;
       product?: { name: string };
     };
@@ -38,8 +39,8 @@ export const notYet: Said = { status: 404, code: "no_such_call", detail: "there 
 
 /**
  * Stands for the server: `{ "GET /api/v1/nodes": { json: [] } }`. An answer may be a function, to say
- * another thing each time, and may give a promise, to say it later. What nobody foresaw fails the test. Gives
- * the list of what was asked.
+ * another thing each time, and may give a promise, to say it later. `*` at the end is any name there, with any query:
+ * `POST /api/v1/kmip/operations/*`. What nobody foresaw fails the test. Gives the list of what was asked.
  */
 export function serve(
   answers: Record<string, Said | ((asked: Asked) => Said | Promise<Said>)>,
@@ -56,7 +57,9 @@ export function serve(
     if (asked.method === "PUT" && answers[`PUT ${path}`] === undefined)
       return problemOf({ status: 405, code: "method_not_allowed" });
     if (asked.method !== "PUT") all.push(asked);
-    const answer = answers[`${asked.method} ${path}`];
+    const answer =
+      answers[`${asked.method} ${path}`] ??
+      answers[`${asked.method} ${path.replace(/[^/]*$/, "*")}`];
     if (answer === undefined) {
       unforeseen.push(`${asked.method} ${path}`);
       throw new Error("The test does not say what this call answers.");

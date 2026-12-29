@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { fromHex, isReadable, toBase64, toText } from "#lib/bytes";
 import { kmipSecrets, kmipText, type KmipValue, type KmipValues, makesNoObject } from "#lib/kmip";
 import { useFormats } from "#i18n";
-import type { KmipAnswer, Schemas } from "#api";
+import type { Schemas } from "#api";
 import {
   Alert,
   Arrival,
@@ -29,7 +29,7 @@ import { isOfTheClient } from "./uses";
 export interface AnswerProps {
   description: Description;
   operation: string;
-  answer: KmipAnswer;
+  answer: KmipValues;
   /** What was done: "The key is made". */
   title: string;
   /** What a person calls each thing that it has, by its tag. */
@@ -63,10 +63,10 @@ export function Answer({
   whole = false,
 }: AnswerProps) {
   const t = useTexts();
-  const { ValidityIndicator: validity } = answer.values;
+  const { ValidityIndicator: validity } = answer;
   const fields = description.operations.find(({ name }) => name === operation)?.response ?? [];
   const read = fields.flatMap(({ tag, values: [form] }) => {
-    const value = tag === null ? undefined : answer.values[tag];
+    const value = tag === null ? undefined : answer[tag];
     if (tag === null || form === undefined || value === undefined || form.type === "Structure")
       return [];
     const word = words?.[tag];
@@ -79,7 +79,7 @@ export function Answer({
         <Value
           {...{ tag, label, value, objects }}
           isText={operation === "Decrypt"}
-          isElsewhere={namesNoObject(operation, answer.values)}
+          isElsewhere={namesNoObject(operation, answer)}
           type={form.type}
         />
       ),
@@ -88,11 +88,7 @@ export function Answer({
   // What it gave goes before with which key: nobody came for that.
   if (!whole) read.sort((a, b) => Number(a.isObject) - Number(b.isObject));
   const tree = (
-    <JsonTree
-      label={t.answer.whole}
-      value={answer.payload}
-      secrets={kmipSecrets(description, operation)}
-    />
+    <JsonTree label={t.answer.whole} value={answer} secrets={kmipSecrets(description, operation)} />
   );
   const isOne = operation === "MACVerify" || operation === "SignatureVerify";
   // An operation that verifies is done also when what it looks at is wrong.

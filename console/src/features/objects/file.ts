@@ -1,6 +1,6 @@
 import { ApiError, type Schemas } from "#api";
 import { fromHex, toBase64 } from "#lib/bytes";
-import { kmipChild, type KmipItem } from "#lib/kmip";
+import { kmipAt, type KmipValues } from "#lib/kmip";
 import { canBeTyped } from "#lib/visible";
 
 import type { ObjectDetail } from "./operations";
@@ -33,22 +33,21 @@ const pem = (kind: string, bytes: Uint8Array) =>
 /** What goes in the file, of what a *Get* answered. */
 export function contentOf(
   { object_type }: ObjectDetail,
-  payload: KmipItem[],
+  answer: KmipValues,
 ): string | Uint8Array<ArrayBuffer> {
-  const object = kmipChild({ tag: "ResponsePayload", value: payload }, object_type);
-  const block = kmipChild(object, "KeyBlock");
-  const { value } =
-    kmipChild(object, "CertificateValue") ??
-    kmipChild(object, "OpaqueDataValue") ??
-    kmipChild(block, "KeyValue", "KeyMaterial") ??
-    {};
+  const object = answer[object_type];
+  const block = kmipAt(object, "KeyBlock");
+  const value =
+    kmipAt(object, "CertificateValue") ??
+    kmipAt(object, "OpaqueDataValue") ??
+    kmipAt(block, "KeyValue", "KeyMaterial");
   const bytes = typeof value === "string" ? fromHex(value) : undefined;
   if (bytes === undefined) throw new ApiError(200, "unexpected_answer");
   if (object_type === "Certificate") return pem("CERTIFICATE", bytes);
   const known = kinds[object_type];
   if (known === undefined) return bytes;
   // A PEM that says another thing than what it has is read as something else.
-  const format = kmipChild(block, "KeyFormatType")?.value;
+  const format = kmipAt(block, "KeyFormatType");
   const kind = typeof format === "string" ? known[format] : undefined;
   if (kind === undefined) throw new ApiError(200, "unexpected_answer");
   return pem(kind, bytes);

@@ -43,7 +43,7 @@ export interface KmipFieldsProps {
   fields: readonly KmipField[];
   /** What they are of, by which their help is found: `Revoke.request`, `RevocationReason`. */
   of: string;
-  /** What is written: it goes to `useSendKmip` as it is. An attribute that is `undefined` is there to be filled. */
+  /** What is written: it goes to `useAskKmip` as it is. An attribute that is `undefined` is there to be filled. */
   value: KmipValues;
   /** Takes what is right, and only that. A structure in which nothing is written is not there. */
   onChange: (value: KmipValues) => void;
@@ -55,11 +55,17 @@ export function KmipFields(props: KmipFieldsProps) {
 }
 
 interface FieldsProps extends KmipFieldsProps {
+  /** The place of the structure that they are in: `RevocationReason`. There is none for those of the operation. */
+  path?: string | undefined;
   /** What is required in them is. In a structure that may be left out it is once something is written there. */
   needed: boolean;
 }
 
-function Fields({ kmip, fields, of, value, onChange, needed }: FieldsProps) {
+/** The place of a field, as the server writes it: `Attributes.CryptographicLength`. */
+const placeOf = (path: string | undefined, tag: string) =>
+  path === undefined ? tag : `${path}.${tag}`;
+
+function Fields({ kmip, fields, of, value, onChange, needed, path }: FieldsProps) {
   const t = useTexts();
   const object = kmip.objects.find((it) => it.object_type === value.ObjectType);
   const ofObject = fields.some(({ tag }) => tag === null);
@@ -85,6 +91,7 @@ function Fields({ kmip, fields, of, value, onChange, needed }: FieldsProps) {
           kmip={kmip}
           field={{ ...field, tag }}
           of={of}
+          path={placeOf(path, tag)}
           needed={needed}
           value={value[tag]}
           onChange={(given) => {
@@ -103,6 +110,7 @@ function Fields({ kmip, fields, of, value, onChange, needed }: FieldsProps) {
         key={object.tag}
         kmip={kmip}
         object={object}
+        path={placeOf(path, object.tag)}
         value={value[object.tag]}
         onChange={(given) => {
           set(object.tag, given);
@@ -113,7 +121,7 @@ function Fields({ kmip, fields, of, value, onChange, needed }: FieldsProps) {
 }
 
 /** What every control of a value takes. */
-interface ValueProps extends Pick<FieldOptions, "label" | "labelHidden" | "hint"> {
+interface ValueProps extends Pick<FieldOptions, "label" | "labelHidden" | "hint" | "path"> {
   kmip: KmipDescription;
   required: boolean;
   /** `undefined` is that nothing is written, or that it is wrong. */
@@ -121,7 +129,7 @@ interface ValueProps extends Pick<FieldOptions, "label" | "labelHidden" | "hint"
   onChange: (value: KmipValue | undefined) => void;
 }
 
-interface DescribedProps extends Pick<ValueProps, "kmip" | "value" | "onChange"> {
+interface DescribedProps extends Pick<ValueProps, "kmip" | "value" | "onChange" | "path"> {
   field: KmipField & { tag: string };
   of: string;
   needed: boolean;
@@ -168,6 +176,7 @@ function Several({
   kmip,
   label,
   hint,
+  path,
   forms,
   secret,
   value,
@@ -182,7 +191,8 @@ function Several({
     setItems(next, given);
     onChange(given);
   };
-  const list = { label, hint, value: items, onChange: change, addLabel: t.kmipFields.add(label) };
+  const addLabel = t.kmipFields.add(label);
+  const list = { label, hint, path, value: items, onChange: change, addLabel };
   const [form, another] = forms;
 
   if (form !== undefined && another === undefined) {
@@ -192,6 +202,7 @@ function Several({
         <CheckboxGroup
           label={label}
           hint={hint}
+          path={path}
           options={names.map((name) => ({ value: name, label: name }))}
           value={listOf(value).map(String)}
           onChange={change}
@@ -210,6 +221,7 @@ function Several({
             <InStructure
               kmip={kmip}
               of={form.of}
+              path={block.path}
               needed
               value={block.value}
               onChange={block.onChange}
@@ -228,6 +240,7 @@ function Several({
           required
           label={item.label}
           labelHidden={item.labelHidden}
+          path={item.path}
           value={item.value}
           onChange={item.onChange}
         />
@@ -358,6 +371,7 @@ function OfForm({ kmip, form, secret, value, onChange, ...field }: FormProps) {
             label={field.label}
             labelHidden={field.labelHidden}
             hint={field.hint}
+            path={field.path}
             bits={kmip.masks[of] ?? []}
             value={listOf(value).map(String).join("|")}
             onChange={(bits) => {
@@ -443,6 +457,7 @@ function Structure({
   label,
   labelHidden,
   hint,
+  path,
   required,
   value,
   onChange,
@@ -450,17 +465,18 @@ function Structure({
   // After this it is of whoever writes: it does not close when what is inside is emptied.
   const [open] = useState(required || value !== undefined);
   const inside = isFields(value) ? value : undefined;
-  const list = { kmip, label, labelHidden, hint, value: inside };
+  const list = { kmip, label, labelHidden, hint, path, value: inside };
   if (of === "@attribute") return <AnAttribute {...list} required={required} onChange={onChange} />;
   const give = (next: KmipValues) => {
     onChange(required || Object.keys(next).length > 0 ? next : undefined);
   };
   if (of === "@attributes") return <Attributes {...list} onChange={give} />;
   return (
-    <Disclosure title={label} description={hint} open={open}>
+    <Disclosure title={label} description={hint} open={open} path={path}>
       <InStructure
         kmip={kmip}
         of={of}
+        path={path}
         needed={required || value !== undefined}
         value={inside}
         onChange={give}
@@ -469,7 +485,7 @@ function Structure({
   );
 }
 
-interface InStructureProps extends Pick<FieldsProps, "kmip" | "needed" | "onChange"> {
+interface InStructureProps extends Pick<FieldsProps, "kmip" | "needed" | "onChange" | "path"> {
   of: string | null;
   value: KmipValue | undefined;
 }
@@ -511,6 +527,13 @@ function Attributes({
       isMany(tag) && isList(one) ? one.map((each) => ({ tag, value: each })) : { tag, value: one },
     ),
   );
+  /** Its place is by its name, and by its number among those of that name. One with nothing yet is not sent. */
+  const pathOf = (one: Chosen) => {
+    const place = placeOf(group.path, one.tag);
+    if (!isMany(one.tag)) return place;
+    const sent = chosen.filter((it) => it.tag === one.tag && it.value !== undefined);
+    return sent.includes(one) ? `${place}[${sent.indexOf(one)}]` : undefined;
+  };
   return (
     <ItemList
       {...group}
@@ -538,6 +561,7 @@ function Attributes({
         <OfAttribute
           kmip={kmip}
           tag={item.value.tag}
+          path={pathOf(item.value)}
           label={item.label}
           value={item.value.value}
           onChange={(one) => {
@@ -571,7 +595,7 @@ function AnAttribute({
     onChange(given);
   };
   return (
-    <FieldGroup {...group} required={required}>
+    <FieldGroup {...group} required={required} onlyHere>
       {!isAlone && (
         <Select
           label={t.kmipFields.attribute}
@@ -593,6 +617,7 @@ function AnAttribute({
           key={tag}
           kmip={kmip}
           tag={tag}
+          path={placeOf(group.path, tag)}
           label={tag}
           value={value?.[tag]}
           onChange={(one) => {
@@ -607,25 +632,25 @@ function AnAttribute({
 function OfAttribute({
   tag,
   ...rest
-}: Pick<ValueProps, "kmip" | "label" | "value" | "onChange"> & { tag: string }) {
+}: Pick<ValueProps, "kmip" | "label" | "value" | "onChange" | "path"> & { tag: string }) {
   const hintOf = useHint();
   const { values = [], secret = false, summary } = attributeOf(rest.kmip, tag) ?? {};
   const hint = hintOf("@attributes", tag, summary);
   return <Value {...rest} hint={hint} forms={values} secret={secret} required />;
 }
 
-interface AnObjectProps extends Pick<ValueProps, "kmip" | "value" | "onChange"> {
+interface AnObjectProps extends Pick<ValueProps, "kmip" | "value" | "onChange" | "path"> {
   object: KmipDescription["objects"][number];
 }
 
 /** An object, field by field. A PEM has all of a certificate or of a key, and fills them. */
-function AnObject({ kmip, object: { tag, structure }, value, onChange }: AnObjectProps) {
+function AnObject({ kmip, object: { tag, structure }, path, value, onChange }: AnObjectProps) {
   const t = useTexts();
   // It goes with what it filled: when the form is emptied, or something of it is changed by hand.
   const [pem, setPem] = useDraft(value, (): Pem | undefined => undefined);
   const accept = pemsOf(tag);
   return (
-    <Disclosure title={tag} open>
+    <Disclosure title={tag} open path={path}>
       {accept.length > 0 && (
         <PemInput
           label={t.kmipFields.pem}
@@ -639,7 +664,14 @@ function AnObject({ kmip, object: { tag, structure }, value, onChange }: AnObjec
           }}
         />
       )}
-      <InStructure kmip={kmip} of={structure} needed value={value} onChange={onChange} />
+      <InStructure
+        kmip={kmip}
+        of={structure}
+        path={path}
+        needed
+        value={value}
+        onChange={onChange}
+      />
     </Disclosure>
   );
 }

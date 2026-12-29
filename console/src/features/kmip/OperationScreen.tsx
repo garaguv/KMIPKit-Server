@@ -1,17 +1,9 @@
 import { useState } from "react";
 import { useParams } from "react-router";
 
-import {
-  isPublic,
-  type KmipItem,
-  kmipPayload,
-  kmipSecrets,
-  kmipText,
-  type KmipValues,
-} from "#lib/kmip";
+import { isPublic, kmipSecrets, kmipText, type KmipValue, type KmipValues } from "#lib/kmip";
 import { identifierOf } from "#lib/identifier";
 import { isGrave, oneWaysIn } from "#lib/oneWay";
-import type { KmipAnswer } from "#api";
 import { useNamed } from "#i18n";
 import {
   ConfirmDialog,
@@ -97,14 +89,23 @@ function General({ kmip, description, version, operation }: GeneralProps) {
   // The server lets a secret out, and which object has one nobody knows until it is here.
   const mayBeSecret = kmip.secret_material && response.some(({ tag }) => tag === null);
 
-  const { ask, outcome } = useOperation((answer) => {
+  const { ask, outcome, wrong } = useOperation((answer) => {
     if (!mayBeSecret) return answer;
-    saveFile(`${operation}.json`, JSON.stringify(answer.payload, null, 2));
+    saveFile(`${operation}.json`, JSON.stringify(answer, null, 2));
     return withNoSecret(description, operation, answer);
   });
 
   const { UniqueIdentifier: id } = value;
-  const asked = typeof id === "string" ? { ...value, UniqueIdentifier: identifierOf(id) } : value;
+  const asked: KmipValues = {
+    // What has to be there is there with nothing in it: the *Attributes* of a *Locate* that asks for all.
+    ...Object.fromEntries(
+      request.flatMap(({ tag, required, values: [form] }) =>
+        required && tag !== null && form?.type === "Structure" ? [[tag, nothing]] : [],
+      ),
+    ),
+    ...value,
+    ...(typeof id === "string" && { UniqueIdentifier: identifierOf(id) }),
+  };
 
   async function send() {
     if ((await ask(operation, asked, version)) === undefined) return;
@@ -129,6 +130,7 @@ function General({ kmip, description, version, operation }: GeneralProps) {
       <Form
         key={round}
         submitLabel={t.operation.send(operation)}
+        errors={wrong}
         submitTone={isLast ? "danger" : undefined}
         changed={Object.keys(value).length > 0}
         onSubmit={async () => {
@@ -181,7 +183,7 @@ function General({ kmip, description, version, operation }: GeneralProps) {
             <DownloadButton
               label={t.operation.save}
               file={`${operation}.json`}
-              content={JSON.stringify(outcome.answer.payload, null, 2)}
+              content={JSON.stringify(outcome.answer, null, 2)}
             />
           )}
         </>
@@ -191,16 +193,20 @@ function General({ kmip, description, version, operation }: GeneralProps) {
 }
 
 /** The answer without what may be a secret of an object: not hidden, but gone. */
-function withNoSecret(description: Description, operation: string, { payload }: KmipAnswer) {
+function withNoSecret(description: Description, operation: string, answer: KmipValues): KmipValues {
   const secrets = kmipSecrets(description, operation);
-  const without = (items: readonly KmipItem[]): KmipItem[] =>
-    items.map((item) =>
-      isPublic(item.tag)
-        ? item
-        : secrets.has(item.tag)
-          ? { ...item, value: "" }
-          : { ...item, value: Array.isArray(item.value) ? without(item.value) : item.value },
+  const without = (value: KmipValue | undefined): KmipValue | undefined =>
+    Array.isArray(value)
+      ? (value as readonly KmipValue[]).map((it) => without(it) ?? it)
+      : typeof value === "object"
+        ? inside(value as KmipValues)
+        : value;
+  const inside = (values: KmipValues): KmipValues =>
+    Object.fromEntries(
+      Object.entries(values).map(([tag, value]) => [
+        tag,
+        isPublic(tag) ? value : secrets.has(tag) ? "" : without(value),
+      ]),
     );
-  const clean = without(payload);
-  return { payload: clean, values: kmipPayload(description, operation, clean) };
+  return inside(answer);
 }

@@ -5,11 +5,11 @@ import { expectAccessible, render, screen, userEvent } from "#test";
 import { JsonTree } from "./JsonTree";
 
 const message = {
-  tag: "ResponseMessage",
-  value: [
-    { tag: "Operation", type: "Enumeration", value: "Get" },
-    { tag: "KeyMaterial", type: "ByteString", value: "00ff" },
-  ],
+  SymmetricKey: {
+    UniqueIdentifier: { type: "Enumeration", value: "IDPlaceholder" },
+    KeyFormatType: "Raw",
+    KeyMaterial: "00ff",
+  },
 };
 
 test("it is text, whatever the server says", () => {
@@ -21,11 +21,14 @@ test("it is text, whatever the server says", () => {
 test("its parts close and open", async () => {
   const { container } = render(<JsonTree label="The answer" value={message} secrets="none" />);
   expect(screen.getByRole("list", { name: "The answer" })).toBeInTheDocument();
-  expect(screen.getByText("Operation").closest("li")).toHaveTextContent("OperationGetEnumeration");
-  await userEvent.click(screen.getByText("ResponseMessage"));
-  expect(screen.queryByText("Operation")).toBeNull();
-  await userEvent.click(screen.getByText("ResponseMessage"));
-  expect(screen.getByText("Operation")).toBeInTheDocument();
+  expect(screen.getByText("KeyFormatType").closest("li")).toHaveTextContent("KeyFormatTypeRaw");
+  expect(screen.getByText("UniqueIdentifier").closest("li")).toHaveTextContent(
+    "UniqueIdentifierIDPlaceholderEnumeration",
+  );
+  await userEvent.click(screen.getByText("SymmetricKey"));
+  expect(screen.queryByText("KeyFormatType")).toBeNull();
+  await userEvent.click(screen.getByText("SymmetricKey"));
+  expect(screen.getByText("KeyFormatType")).toBeInTheDocument();
   await expectAccessible(container);
 });
 
@@ -39,7 +42,7 @@ test("a secret is said to be there, and is neither in the page nor in what is co
   await user.click(screen.getByRole("button", { name: "Copy: The answer" }));
   const copied = await navigator.clipboard.readText();
   expect(copied).not.toContain("00ff");
-  expect(copied).toContain('"value": "Get"');
+  expect(copied).toContain('"KeyFormatType": "Raw"');
 });
 
 test("a value that is very long is cut, and says how long it is", () => {
