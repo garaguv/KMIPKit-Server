@@ -291,7 +291,10 @@ impl Lab {
         Lab::with(|_| {}, |_| {})
     }
 
-    fn with(limits: impl FnOnce(&mut Limits), sessions: impl FnOnce(&mut Settings)) -> Lab {
+    pub(crate) fn with(
+        limits: impl FnOnce(&mut Limits),
+        sessions: impl FnOnce(&mut Settings),
+    ) -> Lab {
         Lab::behind(&[], limits, sessions)
     }
 
@@ -545,7 +548,7 @@ impl Said {
         found
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8(self.body.clone()).unwrap()
     }
 
