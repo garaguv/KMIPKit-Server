@@ -10,6 +10,17 @@
 }
 
 .toast {
-  border-radius: var(--radius-medium);
+  animation: rise var(--time-open) var(--ease);
+  background: var(--color-raised);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-large);
   box-shadow: var(--shadow-raised);
+  padding: var(--space-large);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-small));
+  }
 }

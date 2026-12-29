@@ -13,10 +13,17 @@
   text-decoration: underline dotted;
 }
 
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 /* The code puts it beside its word: the place that the browser gives it is the middle of the window. */
 .tip {
+  animation: appear var(--time-fast) var(--ease);
   background: var(--color-raised);
-  border: var(--line) solid var(--color-line-control);
+  border: var(--line) solid var(--color-line);
   border-radius: var(--radius-medium);
   box-shadow: var(--shadow-raised);
   color: var(--color-text);

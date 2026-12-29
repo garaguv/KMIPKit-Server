@@ -1,7 +1,7 @@
 .list {
   background: var(--color-surface);
   border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-large);
 }
 
 .item + .item {
@@ -14,12 +14,24 @@
   align-items: center;
   cursor: pointer;
   display: grid;
-  gap: var(--space-tiny) var(--space-medium);
+  gap: var(--space-tiny) var(--space-large);
   grid-auto-columns: minmax(0, 3fr);
   grid-auto-flow: column;
   grid-template-columns: var(--size-icon) minmax(0, 5fr);
   min-block-size: var(--size-row);
-  padding: var(--space-tiny) var(--space-medium);
+  padding: var(--space-tiny) var(--space-large);
+  transition: background-color var(--time-fast) var(--ease);
+}
+
+/* The corners of the list, less its line. */
+.item:first-child .line {
+  border-start-end-radius: var(--radius-large);
+  border-start-start-radius: var(--radius-large);
+}
+
+.item:last-child > :not([open]) > .line {
+  border-end-end-radius: var(--radius-large);
+  border-end-start-radius: var(--radius-large);
 }
 
 .line:hover {
@@ -28,7 +40,7 @@
 
 .line > svg {
   color: var(--color-text-muted);
-  transition: transform var(--time-fast);
+  transition: transform var(--time-fast) var(--ease);
 }
 
 [open] > .line > svg {
@@ -36,7 +48,7 @@
 }
 
 .title {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
 }
 
 .title,
@@ -51,7 +63,9 @@
 
 .details {
   border-block-start: var(--line) solid var(--color-line);
-  padding: var(--space-medium) var(--space-large);
+  /* Under what the line says, after its icon. */
+  padding: var(--space-large);
+  padding-inline-start: calc(2 * var(--space-large) + var(--size-icon));
 }
 
 /* A narrow window: two columns, and what was done is beside when. */

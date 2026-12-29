@@ -15,8 +15,11 @@
   max-inline-size: var(--size-field);
 }
 
+/* Quieter than what is written under it, and near it. */
 .strong {
-  font-weight: var(--weight-strong);
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
 }
 
 .under.wide {
@@ -77,16 +80,29 @@
   border-radius: var(--radius-medium);
   inline-size: 100%;
   min-block-size: var(--size-control);
-  padding: 0 var(--space-small);
+  padding: 0 var(--space-medium);
+  transition: border-color var(--time-fast) var(--ease);
 }
 
-.box[aria-invalid="true"] {
+.box:hover:not(:disabled) {
+  border-color: var(--color-text-muted);
+}
+
+.box::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.box[aria-invalid="true"],
+.box[aria-invalid="true"]:hover {
   border-color: var(--color-danger);
 }
 
 .box:disabled {
   background: var(--color-sunken);
+  border-color: transparent;
   color: var(--color-text-muted);
+  cursor: not-allowed;
 }
 
 /* A box and what goes with it, in the same line. */
@@ -110,7 +126,7 @@
 }
 
 .inside {
-  border-inline-start: var(--line-strong) solid var(--color-line);
+  border-inline-start: var(--line) solid var(--color-line);
   display: grid;
   gap: var(--space-large);
   margin-inline-start: var(--space-small);

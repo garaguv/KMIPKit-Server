@@ -16,6 +16,8 @@ export interface Stat {
   hint?: string | undefined;
   /** What the number means, if it is good or bad news. */
   tone?: Exclude<StateTone, "neutral"> | undefined;
+  /** The one for which the screen is opened: it is large, and the others are quiet. One in each list, the first. */
+  lead?: boolean | undefined;
 }
 
 export interface StatListProps {
@@ -27,8 +29,8 @@ export function StatList({ items }: StatListProps) {
   const t = useTexts();
   return (
     <dl className={styles.list}>
-      {items.map(({ label, value, hint, tone }) => (
-        <div key={label} className={styles.stat}>
+      {items.map(({ label, value, hint, tone, lead = false }) => (
+        <div key={label} className={classes(styles.stat, lead && styles.lead)}>
           <dt className={styles.label}>{label}</dt>
           <dd className={styles.value}>
             {tone !== undefined && (

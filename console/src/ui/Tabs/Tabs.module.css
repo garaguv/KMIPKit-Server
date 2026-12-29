@@ -1,7 +1,7 @@
 .tabs {
   display: flex;
   flex-direction: column;
-  gap: var(--space-large);
+  gap: var(--space-huge);
   min-inline-size: 0;
 }
 
@@ -10,7 +10,7 @@
   border-block-end: var(--line) solid var(--color-line);
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-tiny);
+  gap: 0 var(--space-huge);
 }
 
 .tab {
@@ -20,18 +20,24 @@
   color: var(--color-text-muted);
   cursor: pointer;
   inline-size: fit-content;
+  /* Over the line of the list. */
+  margin-block-end: calc(-1 * var(--line));
   min-block-size: var(--size-control);
-  padding: 0 var(--space-medium);
+  padding: 0;
+  transition:
+    border-color var(--time-fast) var(--ease),
+    color var(--time-fast) var(--ease);
   white-space: nowrap;
 }
 
 .tab:hover {
-  background: var(--color-sunken);
+  border-block-end-color: var(--color-line-control);
   color: var(--color-text);
 }
 
-.chosen {
+.chosen,
+.chosen:hover {
   border-block-end-color: var(--color-accent);
-  color: var(--color-accent);
-  font-weight: var(--weight-strong);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
 }

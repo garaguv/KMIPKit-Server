@@ -145,7 +145,11 @@ function End({ end }: { end: Schemas["AuditChain"] }) {
   return (
     <Stack gap="medium">
       {failing !== null && (
-        <Alert tone={stops ? "danger" : "warning"} title={stops ? t.end.stops : t.end.failing}>
+        <Alert
+          tone={stops ? "danger" : "warning"}
+          filled={stops}
+          title={stops ? t.end.stops : t.end.failing}
+        >
           <Text fromServer>{failing}</Text>
         </Alert>
       )}

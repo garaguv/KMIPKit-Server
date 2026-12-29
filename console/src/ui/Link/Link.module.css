@@ -3,6 +3,8 @@
   color: var(--color-accent);
   inline-size: fit-content;
   overflow-wrap: anywhere;
+  text-underline-offset: var(--line-strong);
+  transition: color var(--time-fast) var(--ease);
 }
 
 .link:hover {

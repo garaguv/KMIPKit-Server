@@ -57,6 +57,10 @@ export function LineChart({ label, points, format }: LineChartProps) {
               <span>{write(0)}</span>
             </div>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={styles.drawing}>
+              <polygon
+                points={[...points.map((it) => `${x(it)},${y(it)}`), "100,100", "0,100"].join(" ")}
+                className={styles.area}
+              />
               <path
                 d={points.map((it, at) => `${at === 0 ? "M" : "L"}${x(it)} ${y(it)}`).join("")}
                 className={styles.line}

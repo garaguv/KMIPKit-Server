@@ -5,6 +5,7 @@
   font-weight: var(--weight-strong);
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .one {
@@ -20,6 +21,7 @@
 }
 
 .four {
-  color: var(--color-text-muted);
+  color: var(--color-text-soft);
   font-size: var(--text-medium);
+  font-weight: var(--weight-medium);
 }

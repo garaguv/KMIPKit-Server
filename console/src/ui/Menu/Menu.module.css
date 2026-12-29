@@ -5,9 +5,10 @@
 
 /* The code puts it under its button: the place that the browser gives it is the middle of the window. */
 .menu {
+  animation: open var(--time-open) var(--ease);
   background: var(--color-raised);
-  border: var(--line) solid var(--color-line-control);
-  border-radius: var(--radius-medium);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-large);
   box-shadow: var(--shadow-raised);
   color: var(--color-text);
   inset: auto;
@@ -16,11 +17,18 @@
   padding: var(--space-tiny);
 }
 
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--space-tiny)));
+  }
+}
+
 .item {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-medium);
   cursor: pointer;
   display: flex;
   gap: var(--space-small);
@@ -28,6 +36,7 @@
   min-block-size: var(--size-control);
   padding: 0 var(--space-medium);
   text-align: start;
+  transition: background-color var(--time-fast) var(--ease);
 }
 
 .item:hover,

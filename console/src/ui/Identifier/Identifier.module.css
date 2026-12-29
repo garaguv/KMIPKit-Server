@@ -12,7 +12,14 @@
 /* A column of a table is as wide as what it has: here it has to be told when to cut. */
 td .identifier,
 th .identifier {
-  max-inline-size: var(--size-column);
+  max-inline-size: var(--size-identifier);
+}
+
+@media (width < 960px) {
+  td .identifier,
+  th .identifier {
+    max-inline-size: var(--size-column);
+  }
 }
 
 /* The link, when there is one, is cut as what it has inside. */

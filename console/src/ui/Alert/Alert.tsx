@@ -15,15 +15,27 @@ export interface AlertProps {
   children?: ReactNode;
   /** Buttons or links to do it. */
   actions?: ReactNode;
+  /** In a box of its colour: only for what stops the server, or what one came to do. If all shout, none is heard. */
+  filled?: boolean | undefined;
   /** It appears because of what the user did: a screen reader says it at once. */
   announce?: boolean | undefined;
 }
 
 /** Something to know before going on, in the page and until it is over. What is said once is a toast. */
-export function Alert({ tone, title, children, actions, announce = false }: AlertProps) {
+export function Alert({
+  tone,
+  title,
+  children,
+  actions,
+  filled = false,
+  announce = false,
+}: AlertProps) {
   const t = useTexts();
   return (
-    <div className={classes(styles.alert, styles[tone])} role={announce ? "alert" : undefined}>
+    <div
+      className={classes(styles.alert, styles[tone], filled && styles.filled)}
+      role={announce ? "alert" : undefined}
+    >
       <Icon name={stateIcons[tone]} label={t.states[tone]} />
       <div className={styles.text}>
         <p className={styles.title}>{title}</p>

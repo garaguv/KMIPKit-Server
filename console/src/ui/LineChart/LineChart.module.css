@@ -17,15 +17,15 @@
 }
 
 .last {
-  font-size: var(--text-large);
+  font-size: var(--text-huge);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
 }
 
 .plot {
   color: var(--color-text-muted);
   display: grid;
-  font-size: var(--text-small);
+  font-size: var(--text-tiny);
   font-variant-numeric: tabular-nums;
   gap: var(--space-tiny) var(--space-small);
   grid-template-columns: auto minmax(0, 1fr);
@@ -40,7 +40,7 @@
 }
 
 .drawing {
-  block-size: calc(2 * var(--size-row));
+  block-size: calc(3 * var(--size-row));
   border-block: var(--line) solid var(--color-line);
   inline-size: 100%;
   overflow: visible;
@@ -54,6 +54,11 @@
   stroke-width: var(--line-strong);
   /* The drawing is stretched, and the line is not. */
   vector-effect: non-scaling-stroke;
+}
+
+/* From the line to the 0. */
+.area {
+  fill: var(--color-accent-soft);
 }
 
 .found {

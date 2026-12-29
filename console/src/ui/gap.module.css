@@ -22,3 +22,7 @@
 .huge {
   gap: var(--space-huge);
 }
+
+.vast {
+  gap: var(--space-vast);
+}

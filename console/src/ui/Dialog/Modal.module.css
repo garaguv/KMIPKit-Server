@@ -5,18 +5,40 @@
 }
 
 .modal::backdrop {
+  animation: appear var(--time-open) var(--ease);
   background: var(--color-backdrop);
 }
 
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-small));
+  }
+}
+
+@keyframes enter {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
 .middle {
+  animation: rise var(--time-open) var(--ease);
   border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-large);
   box-shadow: var(--shadow-raised);
   inline-size: min(var(--size-dialog), calc(100% - 2 * var(--space-large)));
   margin: auto;
 }
 
 .side {
+  animation: enter var(--time-open) var(--ease);
   block-size: 100dvh;
   border: 0;
   inline-size: var(--size-column);

@@ -68,6 +68,7 @@ function Reasons({ of, tone, status }: ReasonsProps) {
           <Alert
             key={code + text}
             tone={tone}
+            filled={tone === "danger"}
             title={title}
             actions={goesTo(reason, status).map((it) => (
               <Link key={it} to={screens[it]}>

@@ -1,20 +1,20 @@
 .part {
   background: var(--color-surface);
   border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-large);
   min-inline-size: 0;
 }
 
 .head {
   align-items: center;
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-large);
   cursor: pointer;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-small);
   list-style: none;
   min-block-size: var(--size-row);
-  padding: var(--space-small) var(--space-medium);
+  padding: var(--space-small) var(--space-large);
 }
 
 .head::-webkit-details-marker {
@@ -22,11 +22,12 @@
 }
 
 .head:hover {
-  background: var(--color-sunken);
+  background: var(--color-page);
 }
 
 .head > svg {
-  transition: rotate var(--time-fast);
+  color: var(--color-text-muted);
+  transition: rotate var(--time-fast) var(--ease);
 }
 
 .part[open] > .head > svg {
@@ -42,7 +43,7 @@
 }
 
 .title {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-medium);
 }
 
 .description {

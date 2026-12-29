@@ -1,37 +1,42 @@
 .badge {
+  /* It has no box: the icon has the colour, and the word too when something is wrong. */
   align-items: center;
-  border-radius: var(--radius-round);
   display: inline-flex;
-  font-size: var(--text-small);
-  font-weight: var(--weight-strong);
-  gap: var(--space-tiny);
+  font-weight: var(--weight-medium);
+  gap: var(--space-small);
   inline-size: fit-content;
-  min-block-size: var(--size-control-small);
-  padding: 0 var(--space-small) 0 var(--space-tiny);
   white-space: nowrap;
 }
 
+.word {
+  color: var(--color-text);
+}
+
+.warning > .word,
+.danger > .word {
+  color: inherit;
+}
+
 .neutral {
-  background: var(--color-sunken);
   color: var(--color-text-muted);
 }
 
+.neutral > .word {
+  color: var(--color-text-soft);
+}
+
 .success {
-  background: var(--color-success-soft);
   color: var(--color-success);
 }
 
 .warning {
-  background: var(--color-warning-soft);
   color: var(--color-warning);
 }
 
 .danger {
-  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
 .info {
-  background: var(--color-info-soft);
   color: var(--color-info);
 }

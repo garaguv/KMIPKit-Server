@@ -8,6 +8,18 @@ export const gallery: GalleryEntry = {
     "The few numbers for which one opens a screen. If there are more than six, they are not a few: a Table or a KeyValueList.",
   samples: [
     {
+      title: "One leads, and the others are quiet",
+      show: () => (
+        <StatList
+          items={[
+            { label: "Different", value: "3", tone: "warning", lead: true },
+            { label: "Compared", value: "1,200" },
+            { label: "Only in the catalogue", value: "1" },
+          ]}
+        />
+      ),
+    },
+    {
       title: "With a hint, with a state, and with a link to what is counted",
       show: () => (
         <StatList
