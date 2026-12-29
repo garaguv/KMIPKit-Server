@@ -53,3 +53,11 @@ test("a secret is not seen", async () => {
   await userEvent.type(box, "a");
   expect(said()).toBe("61");
 });
+
+test("what was there is a text where one is expected, and hexadecimal if it is none or another form is", () => {
+  const { unmount } = render(<Sample start="61c3b1" />);
+  expect(screen.getByRole("textbox", { name: "The bytes: Text" })).toHaveValue("añ");
+  unmount();
+  render(<Sample start="61c3b1" form="hexadecimal" />);
+  expect(screen.getByRole("textbox", { name: "The bytes: Hexadecimal" })).toHaveValue("61c3b1");
+});
