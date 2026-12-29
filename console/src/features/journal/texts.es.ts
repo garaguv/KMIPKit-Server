@@ -2,10 +2,13 @@ import { formats } from "#i18n";
 
 import type { en } from "./texts.en";
 
-const { count } = formats.es;
+const { count, duration } = formats.es;
+
+const operations = (open: number) => count(open, { one: "operación", other: "operaciones" });
 
 export const es: typeof en = {
   backend: "Ir al backend",
+  comparison: "Ir a la comparación",
   description:
     "Lo que cambia a la vez en el backend y en el catálogo, desde que empieza hasta que los dos dicen lo mismo.",
   ended:
@@ -26,6 +29,7 @@ export const es: typeof en = {
     why: "Por qué no está resuelto",
   },
   first: "Sin mirar todavía",
+  how: "Cómo termina",
   kinds: {
     Attributes: {
       operator:
@@ -62,21 +66,34 @@ export const es: typeof en = {
         "Pregunta al backend el estado de la clave, y escribe ese en el catálogo. Si es un compromiso va al revés: el catálogo ya lo tiene, nadie usa la clave, y el servidor se lo dice al backend hasta que se entere.",
     },
   },
+  late: {
+    title: (open, seconds) =>
+      `Hay ${operations(open)} a medias, y es demasiado tiempo: ${duration(seconds)}`,
+    what: "Algo impide que el servidor lo resuelva. Cada línea dice el motivo al abrirla.",
+  },
   none: {
     description:
       "Aquí está una operación mientras cambia el backend y el catálogo, y la que se cortó en medio hasta que el servidor la resuelve. No hay nada que hacer.",
     title: "No hay nada a medias",
   },
-  restored: {
-    go: "Ir a la comparación",
-    title: "El catálogo se restauró de una copia, y nada de esto se resuelve",
-    what: "Esto es lo que la copia tenía a medias. Terminó hace tiempo, y el catálogo no sabe cómo. Cuando se acepte el catálogo, todo se cierra como fallido y al backend no se le dice nada.",
+  normal: {
+    title: (open, seconds) =>
+      `Hay ${operations(open)} a medias, desde hace ${duration(seconds)} como mucho`,
+    what: "Es lo normal: el servidor lo resuelve por sí mismo, y no hay nada que hacer.",
   },
   rule: "El servidor resuelve todo esto por sí mismo, cada pocos segundos, y nadie puede hacerlo a mano: una operación que no se llegó a contestar como hecha se deshace si creaba una clave, y se termina si la destruía. Mientras tanto, otra operación sobre el mismo objeto espera, y falla si espera demasiado.",
+  settled: {
+    title: "No había nada a medias la última vez que el servidor contó",
+    what: "La lista es la de cuando se pidió. «Actualizar» la vuelve a pedir.",
+  },
   stopped: {
     down: {
       title: "El backend está caído, y nada de esto se termina hasta que responda",
       what: "Lo que hay que hacer es recuperar el backend. Entonces el servidor termina esto por sí mismo, antes de usar el backend para otra cosa.",
+    },
+    restored: {
+      title: "El catálogo se restauró de una copia, y nada de esto se resuelve",
+      what: "Esto es lo que la copia tenía a medias. Terminó hace tiempo, y el catálogo no sabe cómo. Cuando se acepte el catálogo, todo se cierra como fallido y al backend no se le dice nada.",
     },
     settling: {
       title: "El backend ha vuelto, y el servidor está resolviendo esto ahora",

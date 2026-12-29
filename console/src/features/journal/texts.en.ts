@@ -1,9 +1,12 @@
 import { formats } from "#i18n";
 
-const { count } = formats.en;
+const { count, duration } = formats.en;
+
+const operations = (open: number) => count(open, { one: "operation is", other: "operations are" });
 
 export const en = {
   backend: "Go to the backend",
+  comparison: "Go to the comparison",
   description:
     "What changes in the backend and in the catalogue at once, from when it begins until both say the same.",
   ended:
@@ -24,6 +27,7 @@ export const en = {
     why: "Why it is not settled",
   },
   first: "Not looked at yet",
+  how: "How it ends",
   kinds: {
     Attributes: {
       operator:
@@ -59,21 +63,34 @@ export const en = {
         "It asks the backend for the state of the key, and writes that one in the catalogue. A compromise is the other way: the catalogue has it already, nobody uses the key, and the server tells the backend until it hears.",
     },
   },
+  late: {
+    title: (open: number, seconds: number) =>
+      `${operations(open)} half done, and that is too long: ${duration(seconds)}`,
+    what: "Something keeps the server from settling it. Each line says why when it is opened.",
+  },
   none: {
     description:
       "Here is an operation while it changes the backend and the catalogue, and one that was cut in between until the server settles it. There is nothing to do.",
     title: "Nothing is half done",
   },
-  restored: {
-    go: "Go to the comparison",
-    title: "The catalogue was restored from a copy, and nothing here is settled",
-    what: "This is what the copy had half done. It ended long ago, and the catalogue does not know how. When the catalogue is accepted, all of it is closed as failed and the backend is told nothing.",
+  normal: {
+    title: (open: number, seconds: number) =>
+      `${operations(open)} half done, for ${duration(seconds)} at most`,
+    what: "That is normal: the server settles it by itself, and there is nothing to do.",
   },
   rule: "The server settles all this by itself, every few seconds, and nobody can do it by hand: an operation that was not answered as done is undone if it made a key, and finished if it destroyed one. Meanwhile another operation on the same object waits, and fails if it waits too long.",
+  settled: {
+    title: "Nothing was half done the last time the server counted",
+    what: "The list is of when it was asked for. “Refresh” asks for it again.",
+  },
   stopped: {
     down: {
       title: "The backend is down, and nothing here is settled until it answers",
       what: "What there is to do is to bring the backend back. The server settles this by itself then, before it uses the backend for anything else.",
+    },
+    restored: {
+      title: "The catalogue was restored from a copy, and nothing here is settled",
+      what: "This is what the copy had half done. It ended long ago, and the catalogue does not know how. When the catalogue is accepted, all of it is closed as failed and the backend is told nothing.",
     },
     settling: {
       title: "The backend is back, and the server is settling this now",
