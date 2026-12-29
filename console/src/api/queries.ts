@@ -98,13 +98,14 @@ export const useAnswer = <Id extends Call>(
  * or that no call was given; if nobody says it, it is offered and the call itself will say why not.
  */
 export function useDoes(call: Call | undefined): boolean | undefined {
+  // Several calls may have one path, and what is said is of the path.
+  const path = call && (`/api/v1${calls[call][1]}` as ApiPath);
   const { data, error } = useQuery({
-    queryKey: ["does", call],
-    queryFn:
-      call === undefined
-        ? skipToken
-        : ({ signal }) => isThere(`/api/v1${calls[call][1]}` as ApiPath, signal),
+    queryKey: ["does", path],
+    // Without the signal: who leaves the screen before the answer comes does not make it be asked again.
+    queryFn: path === undefined ? skipToken : () => isThere(path),
     staleTime: Infinity,
+    gcTime: Infinity,
   });
   return data ?? (error === null ? undefined : true);
 }

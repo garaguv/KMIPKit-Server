@@ -194,9 +194,9 @@ export function KeyInput({ kmip, operation, keys, chosen, id, setId }: KeyInputP
         value={own}
         onChange={setId}
       />
-      {isMore && (
+      {isMore && !more && (
         <Text size="small" muted>
-          {t.key.shown(shown.length, all.length)}
+          {t.key.shown(all.length)}
         </Text>
       )}
       {protects && !more && all.every(({ state }) => state !== "Active") && (
@@ -204,7 +204,9 @@ export function KeyInput({ kmip, operation, keys, chosen, id, setId }: KeyInputP
           {t.key.noneActive(all.length)}
         </Text>
       )}
-      {more && <ListFoot {...pages.foot} />}
+      {more && (
+        <ListFoot {...pages.foot} count={t.key.lookedAt(pages.foot.shown, kmip.client, usage)} />
+      )}
       {isLost && (
         <Text size="small" muted>
           {t.key.leftOut(lost)}

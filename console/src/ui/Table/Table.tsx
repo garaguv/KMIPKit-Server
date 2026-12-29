@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { ConsolePath } from "#lib/path";
 
@@ -34,8 +34,6 @@ export interface TableProps<Row> {
   rowKey: (row: Row) => string;
   /** The title that a row goes under. Those of one title come together. */
   groupOf?: ((row: Row) => string) | undefined;
-  /** As long as its rows, and the page is what scrolls: for one thing whole, and not for a list that grows. */
-  whole?: boolean | undefined;
   /** The screen of a row, if it has one. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
   rowTo?: ((row: Row) => ConsolePath | undefined) | undefined;
   /** What can be done with a row, at its end: a CopyButton, a Menu, a small Button. */
@@ -43,8 +41,9 @@ export interface TableProps<Row> {
 }
 
 /**
- * Rows of the same kind of thing. When it does not fit, it scrolls by itself and not the page, and the titles of
- * the columns stay. In a narrow window it is still a table, with fewer columns, for its rows to be compared.
+ * Rows of the same kind of thing. It is as long as they are, and what scrolls is the page, with the titles of the columns
+ * in sight. In a narrow window it is still a table, with fewer columns, for its rows to be compared; if it is wider than its
+ * place, it scrolls sideways by itself, and then its titles go with the rows.
  */
 export function Table<Row>({
   caption,
@@ -53,12 +52,26 @@ export function Table<Row>({
   rows,
   rowKey,
   groupOf,
-  whole = false,
   rowTo,
   rowActions,
 }: TableProps<Row>) {
   const id = useId();
   const t = useTexts();
+  const frame = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const [isWide, setIsWide] = useState(false);
+  // What scrolls sideways keeps its titles for itself, so the frame only does when it has to: no style sheet can ask it.
+  useLayoutEffect(() => {
+    const measure = () => {
+      setIsWide((table.current?.offsetWidth ?? 0) > (frame.current?.clientWidth ?? 0));
+    };
+    const watcher = new ResizeObserver(measure);
+    for (const it of [frame, table]) if (it.current !== null) watcher.observe(it.current);
+    measure();
+    return () => {
+      watcher.disconnect();
+    };
+  }, []);
   const look = ({ align = "start", hideNarrow = false }: TableColumn<Row>) =>
     classes(styles[align], hideNarrow && styles.wide);
   const groups: { title: string | undefined; rows: Row[] }[] = [];
@@ -69,16 +82,15 @@ export function Table<Row>({
     else groups.push({ title, rows: [row] });
   }
   return (
-    // It scrolls, so the keyboard has to reach it.
     <div
+      ref={frame}
       role="region"
       aria-labelledby={id}
-      tabIndex={0}
-      // The shell brings it back to where it was.
-      data-scrolls
-      className={classes(styles.frame, whole && styles.whole)}
+      // If it scrolls, the keyboard has to reach it.
+      tabIndex={isWide ? 0 : undefined}
+      className={classes(styles.frame, isWide && styles.sideways)}
     >
-      <table className={styles.table}>
+      <table ref={table} className={styles.table}>
         <caption id={id} className={captionHidden ? undefined : styles.caption}>
           {captionHidden ? <VisuallyHidden>{caption}</VisuallyHidden> : caption}
         </caption>

@@ -86,6 +86,8 @@
   --size-bar: 3.5rem;
   /* That of what the server is built on, in a narrow window: two lines, or three in a phone. */
   --size-foot: 3.5rem;
+  /* What is stuck at the top of what scrolls: the bar. Where there is more, or nothing, it is said there. */
+  --size-stuck: var(--size-bar);
   --size-icon: 1rem;
   --size-icon-large: 1.5rem;
   --size-mark: 1.125rem;

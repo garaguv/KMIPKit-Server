@@ -88,6 +88,8 @@ export const es: typeof en = {
     askAgain: "Se puede volver a pedir: no crea ningún objeto ni cambia ninguno.",
     look: (client) => `Ver los objetos de ${client}`,
     notDone: (operation) => `${operation} no se ha hecho`,
+    needsMode: (where) =>
+      `Ni la petición ni la clave dicen el modo de cifrado por bloques (Block Cipher Mode), y hace falta uno. Se elige en «${where}».`,
     lookFirst:
       "Puede que se haya hecho. Antes de volver a pedirlo hay que mirar si es así: pedido dos veces, puede hacerse dos veces.",
     reason: "Result Reason",
@@ -180,8 +182,10 @@ export const es: typeof en = {
     past: (state) =>
       `Su estado es «${state}»: solo se hace para un cliente que tenga ese estado en process_with_keys.`,
     search: "Buscar una clave por su nombre",
-    shown: (shown, all) =>
-      `${shown} de ${all} claves. Para ver las demás, hay que escribir parte del nombre.`,
+    lookedAt: (objects, client, usage) =>
+      `Se ha mirado entre los ${objects} objetos más recientes de ${client} con ${usage} entre sus usos. Para ver otros de ellos, hay que escribir parte del nombre, o mostrar más.`,
+    shown: (all) =>
+      `${count(all, { one: "clave puede", other: "claves pueden" })} hacerlo. Para ver las demás, hay que escribir parte del nombre.`,
     write: "Escribir su identificador",
   },
   leaves: {
@@ -202,6 +206,8 @@ export const es: typeof en = {
     bits: (bits) => `${bits} bits`,
     is: (bits) => `Tiene ${bits} bits.`,
     label: "Longitud",
+    ofBytes:
+      "En bytes enteros: un múltiplo de 8. La última palabra sobre cuáles admite la tiene el backend.",
     other: "Otra",
     refused: "El servidor ha rechazado esta longitud. Hay que elegir otra.",
     unit: "bits",
@@ -304,6 +310,7 @@ export const es: typeof en = {
       description: "Se buscan por su nombre en KMIP, y por lo que hacen, en inglés.",
       title: "No hay ninguna operación así",
     },
+    one: "Operación de KMIP",
     operation: "Operación",
     others: (client, names) =>
       `El servidor tiene también estas, y ${client} no puede pedirlas: ${names}.`,

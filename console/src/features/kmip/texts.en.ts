@@ -114,6 +114,8 @@ export const en = {
     askAgain: "It can be asked for again: it makes no object and changes none.",
     look: (client: string) => `See the objects of ${client}`,
     notDone: (operation: string) => `${operation} was not done`,
+    needsMode: (where: string) =>
+      `Neither the request nor the key says the Block Cipher Mode, and one is needed. Choose it under “${where}”.`,
     lookFirst:
       "It may have been done. Before asking for it again, look at whether it was: asked for twice, it may be done twice.",
     reason: "Result Reason",
@@ -207,8 +209,10 @@ export const en = {
     past: (state: string) =>
       `Its state is “${state}”: it is only done for a client whose process_with_keys has that state.`,
     search: "Look for a key by its name",
-    shown: (shown: number, all: number) =>
-      `${shown} of ${all} keys. Write a part of the name to see the others.`,
+    lookedAt: (objects: number, client: string, usage: string) =>
+      `Looked at the newest ${objects} of ${client} with ${usage} among their uses. Write a part of a name to see others of them, or show more.`,
+    shown: (all: number) =>
+      `${count(all, { one: "key", other: "keys" })} can do it. Write a part of the name to see the others.`,
     write: "Write its identifier",
   },
   leaves: {
@@ -226,6 +230,7 @@ export const en = {
     bits: (bits: number) => `${bits} bits`,
     is: (bits: number) => `It has ${bits} bits.`,
     label: "Length",
+    ofBytes: "In whole bytes: a multiple of 8. The backend has the last word on which it takes.",
     other: "Another",
     refused: "The server refused this length. Choose another.",
     unit: "bits",
@@ -299,6 +304,7 @@ export const en = {
       description: "They are looked for by their name in KMIP, and by what they do in English.",
       title: "No operation is like that",
     },
+    one: "Operation of KMIP",
     operation: "Operation",
     others: (client: string, names: string) =>
       `The server has these too, and ${client} may not ask for them: ${names}.`,

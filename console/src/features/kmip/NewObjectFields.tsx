@@ -114,7 +114,14 @@ export function LengthInput({
     actions: <Tag name="CryptographicLength" />,
   };
   const other = (
-    <NumberInput {...about} unit={t.length.unit} minimum={1} value={value} onChange={onChange} />
+    <NumberInput
+      {...about}
+      // Only an HMAC has usual lengths, and any other. Its limits are of the backend, which does not say them.
+      {...(usual.length > 0 ? { hint: t.length.ofBytes } : { minimum: 1 })}
+      unit={t.length.unit}
+      value={value}
+      onChange={onChange}
+    />
   );
   if (lengths.length === 0 && usual.length === 0) return other;
   if (lengths.length === 0)

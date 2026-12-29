@@ -103,11 +103,9 @@ const attributesOf = (key: NewKey): KmipValues => ({
   ActivationDate: activationOf(key.when),
 });
 
-const cipherAsked = ({ algorithm, length = 0 }: NewKey) => `${algorithm} ${length}`;
-
 function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   const t = useTexts();
-  const { ask, outcome } = useOperation();
+  const { ask, outcome, mended } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewKey>(() => ({
     name: "",
@@ -120,10 +118,9 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   const [key, setKey] = useState(start);
   const [made, setMade] = useState<{ answer: KmipAnswer; attributes: KmipValues }>();
   const [isAgain, setIsAgain] = useState(false);
-  /** The algorithm and the length that were asked for the last time. */
-  const [asked, setAsked] = useState<string>();
   const change = (part: Partial<NewKey>) => {
     setKey({ ...key, ...part });
+    mended(part);
   };
   const chosen = algorithms.find(({ name }) => name === key.algorithm);
 
@@ -169,7 +166,6 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
         changed={differs(key, start)}
         onSubmit={async () => {
           const attributes = attributesOf(key);
-          setAsked(cipherAsked(key));
           const answer = await ask("Create", {
             ObjectType: "SymmetricKey",
             Attributes: attributes,
@@ -202,7 +198,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
                   key={chosen.name}
                   lengths={chosen.lengths}
                   usual={usualLengths(chosen)}
-                  refused={isOfLength(outcome) && asked === cipherAsked(key)}
+                  refused={isOfLength(outcome)}
                   value={key.length}
                   onChange={(bits) => {
                     change({ length: bits });

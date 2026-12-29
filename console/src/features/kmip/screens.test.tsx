@@ -66,6 +66,15 @@ function draw(ui: ReactNode, answers: Answers = {}, around: Around = {}) {
   return { asked, sent: () => lastSent(asked), ...render(ui, { ...signedIn, ...around }) };
 }
 
+/** What `sendKmip` answers when KMIP refuses something with a message. */
+const refusedFor = (why: string) =>
+  JSON.parse(
+    JSON.stringify(refusedKmip()).replace(
+      /("tag":"ResultMessage","type":"TextString","value":")[^"]*/,
+      `$1${why}`,
+    ),
+  ) as unknown;
+
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 const link = (name: string) => screen.getByRole("link", { name });
 
@@ -335,13 +344,40 @@ describe("a symmetric key", () => {
     });
   });
 
+  test("that is refused says why until what it speaks of is changed, or anything if it speaks of nothing", async () => {
+    let why = "an object of this server has that Name";
+    draw(<CreateKeyScreen />, { "POST /api/v1/kmip": () => ({ json: refusedFor(why) }) });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await userEvent.type(name, "payroll");
+    const refusal = async () => {
+      await press("Make the key");
+      expect(await screen.findByRole("alert")).toHaveTextContent(why);
+    };
+    await refusal();
+    await userEvent.click(screen.getByRole("checkbox", { name: "WrapKey" }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await userEvent.type(name, "2");
+    expect(screen.queryByRole("alert")).toBeNull();
+    why = "the backend is asleep";
+    await refusal();
+    await userEvent.click(screen.getByRole("checkbox", { name: "UnwrapKey" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("whose answer never came goes on saying that it may have been made, whatever is changed", async () => {
+    draw(<CreateKeyScreen />, {
+      "POST /api/v1/kmip": () => Promise.reject(new TypeError("no network")),
+    });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await press("Make the key");
+    const silent = "There is no answer, and it is not known whether it was done";
+    expect(await screen.findByText(silent)).toBeVisible();
+    await userEvent.type(name, "2");
+    expect(screen.getByText(silent)).toBeVisible();
+  });
+
   test("of an HMAC has the usual lengths of its hash first, and a length that is refused says so", async () => {
-    const refused = JSON.parse(
-      JSON.stringify(refusedKmip()).replace(
-        /("tag":"ResultMessage","type":"TextString","value":")[^"]*/,
-        "$1the backend does not make HMAC-SHA512 of 7 bits",
-      ),
-    ) as unknown;
+    const refused = refusedFor("the backend does not make HMAC-SHA512 of 7 bits");
     draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: refused } });
     await userEvent.selectOptions(
       await screen.findByRole("combobox", { name: "Algorithm" }),
@@ -356,6 +392,9 @@ describe("a symmetric key", () => {
     ).toEqual(["512 bits", "1024 bits", "Another"]);
     await userEvent.selectOptions(lengths, "Another");
     const box = screen.getByRole("textbox", { name: "Length" });
+    // Which it takes is of the backend, and it is not said as if it were known.
+    expect(box).toHaveAccessibleDescription(/^bits In whole bytes.*The backend has the last word/);
+    expect(box).not.toHaveAccessibleDescription(/at least/i);
     await userEvent.type(box, "7");
     await press("Make the key");
     expect(await screen.findByText(/^The server refused this length/)).toBeInTheDocument();
@@ -792,6 +831,53 @@ describe("a key on a small text", () => {
     expect(await screen.findByRole("radio", { name: "payroll" })).toBeChecked();
   });
 
+  test("is chosen among the first of many, and one count says what was looked at", async () => {
+    const [object] = example("listObjects").items;
+    const many = Array.from({ length: 50 }, (_, at) => ({
+      ...object,
+      id: `id-${at}`,
+      names: [`key ${at}`],
+      state: at < 4 ? "Destroyed" : "Active",
+    }));
+    draw(
+      <UseScreen />,
+      { [objects("Encrypt")]: { json: { ...example("listObjects"), items: many, next: "2" } } },
+      at("Encrypt"),
+    );
+    expect(await screen.findAllByRole("radio")).toHaveLength(6);
+    expect(
+      screen.getByText(/^Looked at the newest 50 of operators with Encrypt among their uses/),
+    ).toBeVisible();
+    expect(screen.queryByText(/46|50 shown/)).toBeNull();
+  });
+
+  test.each(["Encrypt", "Decrypt"])(
+    "that says no mode is told where to choose one: %s",
+    async (operation) => {
+      const why = "a Block Cipher Mode is needed: neither the request nor the key has one";
+      const [object] = example("listObjects").items;
+      const items = [{ ...object, id: "a-1", names: ["payroll"], state: "Active" }];
+      language.choose("es");
+      draw(
+        <UseScreen />,
+        {
+          [objects(operation)]: { json: { ...example("listObjects"), items } },
+          "POST /api/v1/kmip": { json: refusedFor(why) },
+        },
+        at(operation),
+      );
+      await userEvent.click(await screen.findByRole("radio", { name: "payroll" }));
+      const [box] = screen.getAllByRole("textbox", { name: /^(Texto|Lo que se cifró|Los bytes)/ });
+      if (box === undefined) throw new Error("There is nowhere to write.");
+      await userEvent.type(box, "00");
+      await press(operation === "Encrypt" ? "Cifrar" : "Descifrar");
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Se elige en «De otra forma que la que dice la clave».");
+      expect(alert).toHaveTextContent(why);
+      expect(screen.getByText("De otra forma que la que dice la clave")).toBeInTheDocument();
+    },
+  );
+
   test("is found by its name among many, and one that is not active says what comes of it", async () => {
     const [object] = example("listObjects").items;
     if (object === undefined) throw new Error("The example has no objects.");
@@ -811,7 +897,7 @@ describe("a key on a small text", () => {
     );
     expect(await screen.findAllByRole("radio")).toHaveLength(6);
     expect(screen.queryByRole("radio", { name: "key 0" })).toBeNull();
-    expect(screen.getByText(/^6 of 9 keys/)).toBeInTheDocument();
+    expect(screen.getByText(/^9 keys can do it/)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox"), "KEY 0");
     await userEvent.click(screen.getByRole("radio", { name: "key 0" }));
     expect(screen.getByText(/^Its state is “Deactivated”, and only an active key/)).toBeVisible();

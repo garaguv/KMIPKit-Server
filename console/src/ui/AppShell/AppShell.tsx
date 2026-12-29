@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   NavigationType,
   NavLink as RouterLink,
@@ -64,33 +64,20 @@ export interface AppShellProps {
 /** What whoever uses the page does to move by themselves: the page does not move under them after that. */
 const moves = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
-/** What scrolls in a page: itself, and the tables that have a scroll of their own, in their order. */
-const scrolling = (main: Element | null): Element[] => [
-  document.documentElement,
-  ...(main?.querySelectorAll("[data-scrolls]") ?? []),
-];
-
 /**
  * Goes to a place of the page now, and again each time that the page grows until it gets there: the rows of a list are
  * drawn after its screen. Gives what stops it.
  */
-function scrollOnceItReaches(heights: readonly number[], grows: Element | null) {
+function scrollOnceItReaches(height: number, grows: Element | null) {
+  const page = document.documentElement;
   const stop = () => {
     watcher.disconnect();
     for (const it of moves) window.removeEventListener(it, stop);
   };
-  /** Whether all of it is where it was. */
   const go = () => {
-    const all = scrolling(grows);
-    return heights
-      .map((height, at) => {
-        const one = all[at];
-        if (one === undefined) return height === 0;
-        if (one.scrollTop !== height) one.scrollTop = height;
-        // Where it stays is some part of a pixel away.
-        return one.scrollTop >= height - 1;
-      })
-      .every(Boolean);
+    if (page.scrollTop !== height) page.scrollTop = height;
+    // Where it stays is some part of a pixel away.
+    return page.scrollTop >= height - 1;
   };
   const watcher = new ResizeObserver(() => {
     if (go()) stop();
@@ -122,12 +109,32 @@ export function AppShell({
   };
 
   // A page that changes without being loaded says nothing to a screen reader: the focus does.
-  // Who goes back finds it where it was, the tables too: at that height, once what is there reaches it.
+  // Who goes back finds it where it was: at that height, once what is there reaches it.
   const { pathname, key, ...location } = useLocation();
   const state: unknown = location.state;
   const isBack = useNavigationType() === NavigationType.Pop;
   const shown = useRef({ pathname, key });
-  const heights = useRef(new Map<string, number[]>());
+  const heights = useRef(new Map<string, number>());
+  // A screen that is shorter than the one before moves the page as soon as it is drawn, which is before the effect that
+  // follows: that move is not of the address that was left.
+  const drawn = useRef(key);
+  useLayoutEffect(() => {
+    drawn.current = key;
+  }, [key]);
+  // The browser would move the screen that is still drawn to the place of the one that comes. It does it for a page that is
+  // loaded again.
+  useEffect(() => {
+    const leaveTo = (whom: ScrollRestoration) => () => {
+      history.scrollRestoration = whom;
+    };
+    const toBrowser = leaveTo("auto");
+    leaveTo("manual")();
+    window.addEventListener("pagehide", toBrowser);
+    return () => {
+      toBrowser();
+      window.removeEventListener("pagehide", toBrowser);
+    };
+  }, []);
   useEffect(() => {
     const before = shown.current;
     let stop: (() => void) | undefined;
@@ -140,16 +147,12 @@ export function AppShell({
       if (height !== undefined) stop = scrollOnceItReaches(height, main.current);
     }
     const keep = () => {
-      heights.current.set(
-        key,
-        scrolling(main.current).map((it) => it.scrollTop),
-      );
+      if (drawn.current === key) heights.current.set(key, document.documentElement.scrollTop);
     };
-    // What is inside of the page says that it scrolls on its way down alone.
-    window.addEventListener("scroll", keep, { passive: true, capture: true });
+    window.addEventListener("scroll", keep, { passive: true });
     return () => {
       stop?.();
-      window.removeEventListener("scroll", keep, { capture: true });
+      window.removeEventListener("scroll", keep);
     };
   }, [pathname, key, state, isBack]);
 

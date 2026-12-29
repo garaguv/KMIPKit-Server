@@ -385,9 +385,13 @@ test("what the server does not do yet is one calm sentence, with no button that 
     without: ["/comparison/run", "/adoption", "/restored/accept"],
     status: { restored: { why: says("it was restored"), compared: true } },
   });
+  expect(
+    await screen.findByText("This server does not adopt yet the keys that no object has."),
+  ).toBeVisible();
   const part = await section("Each difference");
   expect(part.getByText("This server does not do this yet.")).toBeInTheDocument();
-  expect(screen.queryByRole("tab", { name: "Adoption" })).toBeNull();
+  // One part alone is not chosen.
+  expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByRole("button", { name: /Compare|Try again|Accept/ })).toBeNull();
   expect(screen.queryByText(/^Could not load/)).toBeNull();
   // What it does is there all the same.

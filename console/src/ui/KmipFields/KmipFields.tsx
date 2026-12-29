@@ -249,9 +249,9 @@ function Value({ forms, ...props }: SomeProps) {
 
 const nameOf = ({ type, of }: KmipForm) => (type === "Structure" ? (of ?? type) : type);
 
-function OfForms({ forms, value, onChange, hint, ...props }: SomeProps) {
+function OfForms({ forms, value, onChange, hint, labelHidden, ...props }: SomeProps) {
   const t = useTexts();
-  const { kmip, label, labelHidden, required } = props;
+  const { kmip, label, required } = props;
   // The type that was chosen stays when what is written goes away.
   const [at, setAt] = useDraft(value, (it) => {
     const form = it === undefined ? undefined : kmipForm(kmip, forms, it);
@@ -276,8 +276,8 @@ function OfForms({ forms, value, onChange, hint, ...props }: SomeProps) {
         <OfForm
           key={at}
           {...props}
+          // The group has the name too, and between it and what is written is its type.
           label={form.type === "Structure" ? nameOf(form) : label}
-          labelHidden
           form={form}
           value={value !== undefined && isKmipTyped(value) ? value.value : value}
           onChange={(plain) => {

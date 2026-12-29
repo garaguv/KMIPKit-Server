@@ -271,7 +271,7 @@ function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: 
       </Form>
       <Section title={t.result.title}>
         {outcome === undefined && <Text muted>{t.result.none}</Text>}
-        <Fate operation={name} client={kmip.client} outcome={outcome} />
+        <Fate operation={name} client={kmip.client} outcome={outcome} modeIn={t.parameters.title} />
         {outcome?.kind === "done" && (
           <>
             {isOld && <Text>{t.result.old}</Text>}

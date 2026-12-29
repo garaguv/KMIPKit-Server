@@ -278,6 +278,36 @@ test("who goes back to a list finds its pages with nothing asked, and any other 
   expect(asked).toHaveLength(4);
 });
 
+test("whether the server does a call is asked once in a session for each path, however long after", async () => {
+  vi.useFakeTimers();
+  let asked = 0;
+  serve({
+    "PUT /api/v1/adoption": () => {
+      asked += 1;
+      return notYet;
+    },
+  });
+  let isHere = true;
+  function Part() {
+    useDoes("adoptKeys");
+    // It is of the same path.
+    useDoes("stopAdoption");
+    return null;
+  }
+  const page = () => <ApiProvider>{isHere && <Part />}</ApiProvider>;
+  const { rerender } = render(page());
+  // Who leaves before the answer comes does not make it be asked again.
+  for (const minutes of [0, 1, 60]) {
+    isHere = false;
+    rerender(page());
+    await pass(minutes * 60);
+    isHere = true;
+    rerender(page());
+    await pass(1);
+  }
+  expect(asked).toBe(1);
+});
+
 test("whether the server does a call is asked once, and what nobody says is taken as done", async () => {
   serve({ "PUT /api/v1/adoption": notYet, "PUT /api/v1/restored/accept": failed });
   const { now } = drawHook(() => [

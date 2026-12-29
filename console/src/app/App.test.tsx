@@ -366,6 +366,36 @@ test("the box to go to asks the server for nothing until one goes somewhere", as
   expect(await screen.findByRole("heading", { level: 1, name: "Audit trail" })).toHaveFocus();
 });
 
+test("the box to go to finds what is begun from a screen and the operations of KMIP, those that the client may", async () => {
+  const mine: Session = { ...session, may: ["look", "kmip"] };
+  const operations = ["Create", "Encrypt", "ReKey"];
+  serve({
+    "GET /api/v1/session": { json: mine },
+    "GET /api/v1/kmip": { json: { ...example("getKmip"), operations } },
+  });
+  const { router } = open("/metrics");
+  await screen.findByRole("heading", { level: 1, name: "Metrics" });
+  await userEvent.keyboard("{Control>}k{/Control}");
+  const box = screen.getByRole("searchbox", { name: "Go to" });
+  const dialog = within(screen.getByRole("dialog", { name: "Go to" }));
+  const found = async (text: string) => {
+    await userEvent.clear(box);
+    await userEvent.type(box, text);
+    return dialog.queryAllByRole("link").map((it) => it.getAttribute("href"));
+  };
+  await waitFor(async () => {
+    expect(await found("re-key")).toContain("/kmip/operations/ReKey");
+  });
+  expect(await found("key pair")).not.toContain("/kmip/create-pair");
+  expect(await found("encrypt")).toEqual(
+    expect.arrayContaining(["/kmip/use/Encrypt", "/kmip/operations/Encrypt"]),
+  );
+  // As KMIP says it, though the page has another word.
+  expect((await found("create a key"))[0]).toBe("/kmip/create");
+  await userEvent.keyboard("{Enter}");
+  expect(router.state.location.pathname).toBe("/kmip/create");
+});
+
 test("an identifier is looked for in the tenant of every server, and in each other that was seen", async () => {
   serve({ "GET /api/v1/session": { json: session } });
   const { router } = open("/");

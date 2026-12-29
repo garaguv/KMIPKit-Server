@@ -160,7 +160,7 @@ function sizeOf({ type, pem, bytes, algorithm, length }: NewObject) {
 
 function Register({ kmip, description }: { kmip: Kmip; description: Description }) {
   const t = useTexts();
-  const { ask, outcome } = useOperation();
+  const { ask, outcome, mended } = useOperation();
   const [object, setObject] = useState(start);
   const [made, setMade] = useState<{ type: Type; answer: KmipAnswer; attributes: KmipValues }>();
   // The controls that had a secret are drawn again, with nothing of it.
@@ -168,6 +168,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
   const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewObject>) => {
     setObject({ ...object, ...part });
+    mended(part);
   };
   const { type, pem } = object;
   const described = allTypes.filter((it) =>

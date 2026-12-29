@@ -28,6 +28,8 @@ export interface JumpProps {
   places: readonly JumpPlace[];
   /** Where what is written may take besides, as it is: an object with that identifier. It asks the server for nothing. */
   otherwise?: ((text: string) => readonly JumpPlace[]) | undefined;
+  /** Somebody is going to look for something: for who has to ask for some of the places. */
+  onOpen?: (() => void) | undefined;
 }
 
 /** What it leaves with the address: that the page is to be gone on from its beginning, though the screen is the same. */
@@ -39,7 +41,7 @@ export const hasJumped = (state: unknown) =>
  * Goes to a screen, or to a thing, by its name: with its button or with Ctrl+K. What is found are links: Tab and the
  * arrows go through them, and Enter in the box follows the first.
  */
-export function Jump({ hint, places, otherwise }: JumpProps) {
+export function Jump({ hint, places, otherwise, onOpen }: JumpProps) {
   const t = useTexts();
   const id = useId();
   const navigate = useNavigate();
@@ -70,6 +72,9 @@ export function Jump({ hint, places, otherwise }: JumpProps) {
       window.removeEventListener("keydown", onKey);
     };
   }, []);
+  useEffect(() => {
+    if (open) onOpen?.();
+  }, [open, onOpen]);
 
   const asked = text.trim();
   const found = [

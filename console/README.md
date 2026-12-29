@@ -364,7 +364,7 @@ Besides:
 - **Many parts of one thing** are `Panes`, with their list at the side; two to five are `Tabs`. What is half written in one
   stays while another is looked at, and going to a `path` that is inside chooses it.
 - **From anywhere to a screen or to an object** one goes with the `Jump` of the bar (Ctrl+K). A new screen is in it by its
-  line in `screens.tsx`.
+  line in `screens.tsx`, and a new form of KMIP by its line in `src/features/kmip/tasks.ts`.
 - **What the server is built on** (`product.built_on`) is always in sight, at the foot: its licence asks for it.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`. Where its state is not known, it is given none.
@@ -451,7 +451,7 @@ const lines = useAuditLines({ client, operation });
 ```
 
 "Refresh" begins again by the first page, and so does each new visit to the screen. Who goes _back_ to it finds the pages that
-there were and its place, also that of a table with a scroll of its own, and nothing is asked again. A filter that is `undefined` or
+there were and its place, and nothing is asked again. A filter that is `undefined` or
 an empty text is not sent.
 
 **To change something.** `mutateAsync` gives a promise, which is what `Form` and `ConfirmDialog` wait for: while it is

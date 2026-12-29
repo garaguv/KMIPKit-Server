@@ -138,9 +138,8 @@ test("a call that the server does not have yet is another thing than what it doe
   });
   expect((await failure(request("GET", "/api/v1/adoption"))).code).toBe("no_such_call");
   expect((await failure(request("GET", "/api/v1/objects/7"))).code).toBe("not_found");
-  const { signal } = new AbortController();
-  expect(await isThere("/api/v1/adoption", signal)).toBe(false);
-  expect(await isThere("/api/v1/comparison/run", signal)).toBe(true);
+  expect(await isThere("/api/v1/adoption")).toBe(false);
+  expect(await isThere("/api/v1/comparison/run")).toBe(true);
 });
 
 test("whoever asks how the server is does not wait as long as the rest, and is told when nobody answers another", async () => {
