@@ -1,0 +1,21 @@
+/*
+ * What takes the focus because it came, and not to be pressed: a line at its side, and not the outline of what can be. The
+ * outline is there without a colour, for who has the system draw its own.
+ */
+.arrived {
+  position: relative;
+}
+
+.arrived:focus-visible {
+  outline-color: transparent;
+}
+
+.arrived:focus-visible::before {
+  background: var(--color-focus);
+  border-radius: var(--radius-round);
+  content: "";
+  inline-size: var(--line-strong);
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--space-medium));
+  position: absolute;
+}

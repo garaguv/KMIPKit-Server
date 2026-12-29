@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useFailureText } from "#i18n";
 
 import { Alert } from "../Alert/Alert";
+import arrival from "../arrived.module.css";
 import { Button } from "../Button/Button";
 import { classes } from "../classes";
 import { afterWriting, type Refused, refusedIn } from "../Field/refused";
@@ -105,7 +106,7 @@ export function PlainForm({
   }
 
   const said = failure !== undefined && (
-    <div ref={why} tabIndex={long ? -1 : undefined}>
+    <div ref={why} tabIndex={long ? -1 : undefined} className={arrival.arrived}>
       <Alert tone="danger" title={failure.text} announce>
         {failure.detail !== undefined && <Text fromServer>{failure.detail}</Text>}
       </Alert>
@@ -137,7 +138,7 @@ export function PlainForm({
       }}
     >
       {refused.length > 0 && (
-        <div ref={summary} tabIndex={-1}>
+        <div ref={summary} tabIndex={-1} className={arrival.arrived}>
           <Alert tone="danger" title={t.form.errors(refused.length)}>
             <ul className={styles.findings}>
               {refused.map((it) => (

@@ -51,7 +51,7 @@ ol {
   padding: 0;
 }
 
-/* The focus is always seen, and looks the same everywhere. No component takes it away. */
+/* The focus is always seen, and looks the same everywhere, but for a box that takes it because it came (arrived.module.css). */
 :focus-visible {
   outline: var(--line-strong) solid var(--color-focus);
   outline-offset: var(--line);
