@@ -133,7 +133,9 @@ function Looked({
                 </Text>
                 <NotYet />
               </Inline>
-            ) : <Prose muted>{t.look}</Prose>}
+            ) : (
+              <Prose muted>{t.look}</Prose>
+            )}
             <CheckFile
               key={version}
               asked={{
