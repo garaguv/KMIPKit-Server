@@ -22,6 +22,8 @@ export interface ButtonProps {
   submit?: boolean | undefined;
   /** The id of the menu that it shows and hides. Menu has its own: this is for the components of ui/. */
   opens?: string | undefined;
+  /** Whether what it shows and hides, just after it, is shown. */
+  expanded?: boolean | undefined;
 }
 
 /** Does something here. What goes to another screen is a Link. */
@@ -36,6 +38,7 @@ export function Button({
   disabled = false,
   submit = false,
   opens,
+  expanded,
 }: ButtonProps) {
   const drawn = busy ? "busy" : done ? "check" : icon;
   return (
@@ -45,6 +48,7 @@ export function Button({
       disabled={disabled}
       aria-disabled={busy || undefined}
       aria-haspopup={opens === undefined ? undefined : "menu"}
+      aria-expanded={expanded}
       popoverTarget={opens}
       onClick={(event) => {
         if (busy) event.preventDefault();

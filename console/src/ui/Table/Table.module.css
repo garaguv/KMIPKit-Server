@@ -12,6 +12,10 @@
   scroll-padding-block-start: var(--size-control);
 }
 
+.whole {
+  max-block-size: none;
+}
+
 .table {
   /* Each cell has its own line, for that of the titles to stay with them. */
   border-collapse: separate;

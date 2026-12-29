@@ -1,7 +1,6 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../Button/Button";
-import { Disclosure } from "../Disclosure/Disclosure";
 import { Icon } from "../Icon/Icon";
 import { useTexts } from "../texts";
 import { VisuallyHidden } from "../VisuallyHidden";
@@ -28,7 +27,12 @@ export function Filters({ applied, onClear, onSubmit, more, children }: FiltersP
   const t = useTexts();
   const form = useRef<HTMLFormElement>(null);
   const chips = useRef<HTMLDivElement>(null);
+  const apart = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
+  // It opens when one of them comes into use, and after that it is of whoever uses the page.
+  const isUsed = more !== undefined && more.inUse > 0;
+  const [rest, setRest] = useState({ open: isUsed, isUsed });
+  if (rest.isUsed !== isUsed) setRest({ open: isUsed || rest.open, isUsed });
   const said = applied.map(({ label, value }) => `${label}: ${value}`);
   useEffect(() => {
     // What was pressed goes away with its filter, and takes the focus of who pressed it.
@@ -46,6 +50,11 @@ export function Filters({ applied, onClear, onSubmit, more, children }: FiltersP
       role="search"
       aria-label={t.filters.label}
       className={styles.filters}
+      // The browser goes to what is wrong at once, before React draws: it has to be seen by then.
+      onInvalidCapture={() => {
+        if (apart.current !== null) apart.current.hidden = false;
+        setRest({ ...rest, open: true });
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit?.();
@@ -53,17 +62,24 @@ export function Filters({ applied, onClear, onSubmit, more, children }: FiltersP
     >
       <div className={styles.controls}>
         {children}
-        {onSubmit !== undefined && (
-          <div className={styles.submit}>
-            <Button submit icon="search" label={t.filters.submit} />
-          </div>
-        )}
+        <div className={styles.buttons}>
+          {onSubmit !== undefined && <Button submit icon="search" label={t.filters.submit} />}
+          {more !== undefined && (
+            <Button
+              label={t.filters.more(more.inUse)}
+              tone="quiet"
+              icon="chevron-down"
+              expanded={rest.open}
+              onPress={() => {
+                setRest({ ...rest, open: !rest.open });
+              }}
+            />
+          )}
+        </div>
       </div>
       {more !== undefined && (
-        <div className={styles.more}>
-          <Disclosure title={t.filters.more(more.inUse)} open={more.inUse > 0}>
-            <div className={styles.controls}>{more.controls}</div>
-          </Disclosure>
+        <div ref={apart} hidden={!rest.open}>
+          <div className={styles.controls}>{more.controls}</div>
         </div>
       )}
       {/* A screen reader says it when it changes. */}

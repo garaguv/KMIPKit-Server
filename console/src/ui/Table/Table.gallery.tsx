@@ -62,7 +62,7 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
-      title: "In groups, each with its title",
+      title: "In groups, each with its title, and as long as it is",
       show: () => (
         <Table
           caption="Three keys, by their state"
@@ -70,6 +70,7 @@ export const gallery: GalleryEntry = {
           rows={rows}
           rowKey={({ id }) => id}
           groupOf={({ state }) => state}
+          whole
         />
       ),
     },

@@ -81,6 +81,7 @@ test("the rest open apart, say how many are in use, and are open when one of the
   await userEvent.click(screen.getByText("More filters"));
   expect(await screen.findByRole("searchbox", { name: "Owner" })).toBeVisible();
   await userEvent.click(screen.getByText("More filters"));
+  expect(screen.queryByRole("searchbox", { name: "Owner" })).toBeNull();
   rerender(sample(1));
   expect(screen.getByText("More filters: 1 in use")).toBeInTheDocument();
   expect(await screen.findByRole("searchbox", { name: "Owner" })).toBeVisible();
@@ -95,4 +96,22 @@ test("what counts as it is written has no button, and Enter does nothing", async
   await userEvent.type(screen.getByRole("searchbox"), "{Enter}");
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("what is wrong in the rest is shown when it is sent", async () => {
+  const onSubmit = vi.fn();
+  render(
+    <Filters
+      applied={[]}
+      onClear={nothing}
+      onSubmit={onSubmit}
+      more={{ inUse: 0, controls: <input aria-label="Request" required /> }}
+    >
+      <SearchInput label="Client" value="" onChange={nothing} />
+    </Filters>,
+  );
+  expect(screen.queryByRole("textbox", { name: "Request" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Request" })).toBeVisible();
 });

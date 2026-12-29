@@ -18,19 +18,22 @@
 }
 
 /* Beside the controls and not beside their hints: it goes down what a label takes, and it has none. */
-.controls > .submit {
+.controls > .buttons {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+  max-inline-size: 100%;
   padding-block-start: calc(var(--text-small) * var(--leading-text) + var(--space-tiny));
-}
-
-/* Closed, it is as wide as its title. */
-.more:not(:has([open])) {
-  inline-size: fit-content;
 }
 
 /* Only for a screen reader: it takes no room among the rest. */
 .said {
   position: absolute;
+}
+
+.controls > .buttons:empty {
+  display: none;
 }
 
 .applied {

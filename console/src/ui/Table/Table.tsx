@@ -34,6 +34,8 @@ export interface TableProps<Row> {
   rowKey: (row: Row) => string;
   /** The title that a row goes under. Those of one title come together. */
   groupOf?: ((row: Row) => string) | undefined;
+  /** As long as its rows, and the page is what scrolls: for one thing whole, and not for a list that grows. */
+  whole?: boolean | undefined;
   /** The screen of a row. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
   rowTo?: ((row: Row) => ConsolePath) | undefined;
   /** What can be done with a row, at its end: a CopyButton, a Menu, a small Button. */
@@ -51,6 +53,7 @@ export function Table<Row>({
   rows,
   rowKey,
   groupOf,
+  whole = false,
   rowTo,
   rowActions,
 }: TableProps<Row>) {
@@ -67,7 +70,12 @@ export function Table<Row>({
   }
   return (
     // It scrolls, so the keyboard has to reach it.
-    <div role="region" aria-labelledby={id} tabIndex={0} className={styles.frame}>
+    <div
+      role="region"
+      aria-labelledby={id}
+      tabIndex={0}
+      className={classes(styles.frame, whole && styles.whole)}
+    >
       <table className={styles.table}>
         <caption id={id} className={captionHidden ? undefined : styles.caption}>
           {captionHidden ? <VisuallyHidden>{caption}</VisuallyHidden> : caption}
