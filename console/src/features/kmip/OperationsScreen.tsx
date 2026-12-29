@@ -1,5 +1,6 @@
 import { useSearchParams } from "react-router";
 
+import { useNamed } from "#i18n";
 import { Code, EmptyState, Filters, SearchInput, Select, Stack, Table, Text } from "#ui";
 
 import { Described, KmipPage } from "./KmipPage";
@@ -12,6 +13,7 @@ const lettersOf = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu
 /** Every operation that the server describes in a version of KMIP, and a search among them. */
 export function OperationsScreen() {
   const t = useTexts();
+  const named = useNamed();
   const [version, setVersion] = useVersion();
   // In the address, to be there for who comes back from an operation.
   const [address, setAddress] = useSearchParams();
@@ -49,7 +51,7 @@ export function OperationsScreen() {
               const may = operations.filter(({ name }) => kmip.operations.includes(name));
               const others = operations.filter(({ name }) => !kmip.operations.includes(name));
               const found = may.filter(({ name, summary }) =>
-                lettersOf(`${name} ${summary}`).includes(lettersOf(sought)),
+                lettersOf(`${name} ${named("kmip", name, summary)}`).includes(lettersOf(sought)),
               );
               return (
                 <Stack gap="medium">
@@ -71,9 +73,10 @@ export function OperationsScreen() {
                         {
                           key: "summary",
                           label: t.operations.does,
-                          cell: ({ name, summary }) => (
-                            <Text fromServer>{withoutName(name, summary)}</Text>
-                          ),
+                          cell: ({ name, summary }) => {
+                            const does = named("kmip", name, summary);
+                            return <Text fromServer={does === summary}>{does}</Text>;
+                          },
                         },
                       ]}
                       rows={found}
@@ -96,12 +99,4 @@ export function OperationsScreen() {
       )}
     </KmipPage>
   );
-}
-
-/** What it does, without its name before it, which the row says already. */
-function withoutName(name: string, summary: string) {
-  const at = summary.indexOf(":");
-  return at > 0 && lettersOf(summary.slice(0, at)) === lettersOf(name)
-    ? summary.slice(at + 1).trim()
-    : summary;
 }

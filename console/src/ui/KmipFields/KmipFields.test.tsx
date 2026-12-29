@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
 
+import { language } from "#i18n";
 import { type KmipField, kmipRequest, type KmipValues } from "#lib/kmip";
 import { certificate, example, fireEvent, render, screen, userEvent, waitFor, within } from "#test";
 
@@ -16,14 +17,14 @@ const field = (type: string, more: Partial<KmipField> = {}, of: string | null = 
 });
 
 /** Draws some fields, and gives what they have given the last time. */
-function draw(fields: readonly KmipField[], start: KmipValues = {}) {
+function draw(fields: readonly KmipField[], start: KmipValues = {}, of = "It.request") {
   const seen = { value: start };
   function Sample() {
     const [value, setValue] = useState(start);
     seen.value = value;
     return (
       <Form submitLabel="Send" onSubmit={() => undefined}>
-        <KmipFields kmip={kmip} fields={fields} value={value} onChange={setValue} />
+        <KmipFields kmip={kmip} fields={fields} of={of} value={value} onChange={setValue} />
       </Form>
     );
   }
@@ -287,3 +288,15 @@ test.each(kmip.operations.map(({ name, request }) => [name, request] as const))(
     }
   },
 );
+
+test("a field has its help in the language of the page, and none if it has only its name", async () => {
+  language.choose("es");
+  const { container } = draw(requestOf("Revoke"), { RevocationReason: {} }, "Revoke.request");
+  await openAll(container);
+  expect(screen.getByRole("group", { name: "UniqueIdentifier" })).toHaveAccessibleDescription(
+    "El identificador del objeto que se revoca.",
+  );
+  expect(screen.getByText(/^Cuándo se comprometió la clave/)).toBeInTheDocument();
+  expect(screen.getByText("RevocationMessage")).toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/Revocation Message\.|Unix|ID Placeholder/);
+});

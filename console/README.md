@@ -155,6 +155,8 @@ for `t.` and the name, and fails if nothing uses a text.
   named("capability", `call.${call}`, call); // what the plugin can do, with its field before
   named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
   named("setting", setting.id, value.summary, { value: value.value });
+  named("kmip", "Create", operation.summary);
+  named("kmip", "Create.request.Attributes", field.summary); // empty, if it has only the name of the field
   ```
 
   A state is most often shown with its badge, which has the tone too. Its `kind` is `state` for that of an object,
@@ -166,9 +168,23 @@ for `t.` and the name, and fails if nothing uses a text.
   <StatusBadge kind="state" name={object.state} />
   ```
 
-  Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
-  is not, because the server says it in English already. The types refuse a `Sentence` of the
-  contract as a name.
+  Its texts are in `src/i18n/names.*.ts`, and what is there in English has to be in each language. The types
+  refuse a `Sentence` of the contract as a name.
+
+- **The help of the server**, of each setting and of each operation, field and attribute of KMIP, is in
+  `src/i18n/help.*.ts`: by its name, the English of the server **and** what the page says for it.
+
+  ```ts
+  Activate: ["Lets an object be used.", "Permite que un objeto se empiece a usar."],
+  ```
+
+  It is used only while the server says that same English. A newer server, or a plugin of somebody else, that says
+  another thing is shown in English: an old translation could say what is no longer so. `npm run test` lists every
+  help of the examples of the contract that a language lacks, has of another English or has left over, and fails.
+  - `help.en.ts` has the few that the page says better in English too, because its control is not what the server
+    thought of: "in seconds since the Unix epoch" beside a calendar. An empty one is not shown, in any language.
+  - A help that has only the name of its field ("Rotate Date.") is not shown, and needs no translation.
+  - An error, a notice or a line of the log is not help, and stays as the server says it.
 
 - **A failure** is said with `useFailureText()`, by its `code`. `DataView`, `Form`, `ConfirmDialog` and
   `ErrorState` do it already.
@@ -177,8 +193,13 @@ for `t.` and the name, and fails if nothing uses a text.
   "Hay que leerlo otra vez".
 - The gallery, the tests and the errors of a programmer are in English.
 
-**Another language**: its line in [`src/i18n/language.ts`](src/i18n/language.ts), and the typecheck says every
-file that lacks it.
+**Another language**, French for example:
+
+1. Its line in [`src/i18n/language.ts`](src/i18n/language.ts). The typecheck then says every file that lacks it: the
+   `texts.fr.ts` of each folder, `names.fr.ts` and `formats.ts`.
+2. `src/i18n/help.fr.ts`, copied from `help.es.ts`: the English of each pair stays, and the other half is
+   translated. It goes in `named`, in `names.ts`, with the help in English after it, and in `others`, in
+   `help.test.ts`, which then lists what is missing.
 
 ## The controls, and what each is for
 
@@ -220,7 +241,7 @@ A form is made from what the server describes, and each kind of thing has its co
 | `@object`                                     | Its fields, and over them a `PemInput` for a certificate or a key of a pair, which fills them  |
 
 **`KmipFields` is that second table**: it is given the description, some fields of it (those of a request, or of one
-structure) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
+structure), what they are `of` (`"Revoke.request"`, to find their help) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
 its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take

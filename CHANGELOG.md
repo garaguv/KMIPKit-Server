@@ -980,6 +980,10 @@ released yet.
     then it is written. What can shut somebody out says so and asks to type the name of the file.
   - If the server may not write its file, the page gives the difference to make it by hand. If the file changed meanwhile,
     it begins again from what the file says and keeps what was written where it still fits.
+- **In Spanish, the web console has the help of the server in Spanish too**: what each setting does and what can go
+  wrong with it, and what each operation, field and attribute of KMIP is. The Spanish is used only while the server
+  says the English that it was written from: what a newer server says in another way is shown in English. A help that
+  has only the name of its field is not shown any more, in either language.
 - **Behind a balancer the server can know the address of each client** (decision 0085):
   `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
   Without the setting nothing changes. A connection from one that is named and does not say it is closed.

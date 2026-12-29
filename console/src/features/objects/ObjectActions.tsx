@@ -124,7 +124,13 @@ function OperationDialog({ object, description, operation, open, onClose }: Oper
         ({ tag }) => tag !== "UniqueIdentifier" && tag?.endsWith("ProtectionStorageMasks") !== true,
       );
   const form = fields.length > 0 && (
-    <KmipFields kmip={description} fields={fields} value={values} onChange={setValues} />
+    <KmipFields
+      kmip={description}
+      fields={fields}
+      of={`${operation}.request`}
+      value={values}
+      onChange={setValues}
+    />
   );
 
   async function confirm() {
