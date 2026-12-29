@@ -266,7 +266,7 @@ fn a_ticket_is_good_in_every_node() {
 fn who_listens_hears_every_node() {
     let one = Lab::new();
     let two = one.node();
-    let listening = one.core.listen();
+    let listening = one.core.listen("default");
     // Any transaction of the whole PostgreSQL may delay it, of another test too.
     let heard = |count: usize| {
         let mut all = Vec::new();

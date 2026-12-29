@@ -47,7 +47,7 @@ fn unknown_and_gone(found: &[Difference]) -> (Vec<String>, Vec<String>) {
     for difference in found {
         match difference {
             Difference::Unknown { label, .. } => unknown.push(label.clone().unwrap().0),
-            Difference::Gone { object, .. } => gone.push(object.0.clone()),
+            Difference::Gone { object, .. } => gone.push(object.1.0.clone()),
             _ => {}
         }
     }
@@ -140,7 +140,7 @@ fn what_a_copy_has_half_done_is_never_settled() {
     assert_eq!(unknown_and_gone(&found), (vec![made.clone()], vec![]));
     let states = |found: &Difference| {
         matches!(found, Difference::Different { object, what }
-            if object.0 == told && what[0].contains("Compromised here and Active"))
+            if object.1.0 == told && what[0].contains("Compromised here and Active"))
     };
     assert!(found.iter().any(states), "{found:?}");
     assert_eq!(lab.rows(), before);
@@ -226,6 +226,7 @@ fn the_keys_made_since_the_copy_are_adopted_after_the_yes() {
     compare(&lab.core);
     let mut asked = Adoption {
         owner: "lab".to_owned(),
+        tenant: "default".to_owned(),
         state: None,
         chosen: Vec::new(),
         apply: false,
@@ -272,7 +273,7 @@ fn a_catalogue_of_yesterday_with_a_backend_of_today() {
     );
     let moved = |found: &&Difference| {
         matches!(found, Difference::Different { object, what }
-            if object.0 == revoked && what[0].contains("Active here and Deactivated"))
+            if object.1.0 == revoked && what[0].contains("Active here and Deactivated"))
     };
     assert_eq!(found.iter().filter(moved).count(), 1, "{found:?}");
     assert_eq!(found.len(), 5);

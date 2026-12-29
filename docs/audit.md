@@ -105,7 +105,7 @@ Each line is a JSON object:
 | `place` | Its place in the chain. **To discard the repeated ones, look at this** |
 | `number` | Its number in the table. Some are left out: a transaction that was not saved had them |
 | `at_microseconds` | When, since 1970-01-01 UTC |
-| `tenant`, `client`, `user`, `operation`, `object`, `outcome` | As in the table: `null` is none |
+| `tenant`, `client`, `user`, `operation`, `object`, `outcome` | As in the table: `null` is none. The chain is one for all the [tenants](tenants.md#the-audit-trail) |
 | `door` | Only with version 2: the door the request came by and the encoding of its messages, `tls ttlv`, `https ttlv`, `https json` or `https xml`, or `console json` for the [web console](console.md). The lines of what the server does by itself, and those from before the server wrote it, are of version 1 |
 | `request` | The number of the request, in hexadecimal |
 | `line_hash`, `hash` | The hash of the line, and that of the chain |

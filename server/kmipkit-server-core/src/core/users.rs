@@ -24,7 +24,7 @@ use kmipkit::ttlv::Ttlv;
 use super::operations::{
     identifier, invalid, missing, name_taken, named, new_id, refusal, room, too_large, visible,
 };
-use super::{Core, TENANT, attributes, catalogue_refusal, journal, locate, material, outcome};
+use super::{Core, attributes, catalogue_refusal, journal, locate, material, no_tenant, outcome};
 use crate::door::clients::UNKNOWN_USER;
 use crate::door::users::users_owner;
 use crate::door::{Call, MadeUser, PasswordHash, Who};
@@ -73,11 +73,11 @@ fn is_there(object: &Object) -> bool {
     )
 }
 
-/// The objects of the users of this client, of this type, that have this
+/// The objects of the users of this client, in its tenant, of this type, that have this
 /// attribute and are not destroyed: two at most.
 fn having(
     tx: &mut dyn Transaction,
-    client: &str,
+    (tenant, client): (&str, &str),
     object_type: ObjectType,
     attribute: &Given,
 ) -> Result<Vec<ObjectId>, StoreError> {
@@ -93,16 +93,16 @@ fn having(
         limit: 2,
         ..Search::default()
     };
-    tx.find_objects(TENANT, &search)
+    tx.find_objects(tenant, &search)
 }
 
 /// An object of the users of this client that is not destroyed.
 fn of_users(
     tx: &mut dyn Transaction,
-    client: &str,
+    (tenant, client): (&str, &str),
     id: &ObjectId,
 ) -> Result<Option<Object>, StoreError> {
-    let object = tx.object(TENANT, id)?.map(|stored| stored.object);
+    let object = tx.object(tenant, id)?.map(|stored| stored.object);
     let owner = users_owner(client);
     Ok(object.filter(|object| object.owner == owner && is_there(object)))
 }
@@ -137,10 +137,11 @@ impl Core {
             said,
             credential.kept,
             |tx| {
-                // A certificate says who a connection is of: it is of one.
+                // A certificate says who a connection is of: it is of one, in
+                // all the tenants (decision 0089, point 6).
                 for client in clients.iter().flatten() {
                     if let Some(digest) = &digest
-                        && !having(tx, client, ObjectType::Certificate, digest)?.is_empty()
+                        && !having(tx, *client, ObjectType::Certificate, digest)?.is_empty()
                     {
                         let why = "this certificate is a credential already";
                         return Ok(Err(refusal(ResultReason::InvalidField, why)));
@@ -197,12 +198,12 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let (credentials, groups) = (described.credentials.clone(), described.groups.clone());
-        let client = call.client.to_owned();
+        let client = (call.tenant, call.client);
         self.make(call, ObjectType::User, described, Vec::new(), None, |tx| {
             let refused = |why| Ok(Err(refusal(ResultReason::InvalidAttributeValue, why)));
             let mut passwords = 0;
             for id in &credentials {
-                match of_users(tx, &client, id)? {
+                match of_users(tx, client, id)? {
                     Some(object) if of_type(&object, ObjectType::PasswordCredential) => {
                         passwords += 1;
                     }
@@ -210,7 +211,7 @@ impl Core {
                     _ => return refused("a Credential Link names no credential"),
                 }
                 let of = link(id, Given::CredentialLink);
-                if !having(tx, &client, ObjectType::User, &of)?.is_empty() {
+                if !having(tx, client, ObjectType::User, &of)?.is_empty() {
                     return refused("a Credential Link names the credential of another user");
                 }
             }
@@ -218,7 +219,7 @@ impl Core {
                 return refused("a user has one password at most here");
             }
             for id in &groups {
-                let group = of_users(tx, &client, id)?;
+                let group = of_users(tx, client, id)?;
                 if !group.is_some_and(|object| of_type(&object, ObjectType::Group)) {
                     return refused("a Group Link names no group");
                 }
@@ -354,13 +355,13 @@ impl Core {
             Ok(made) => made,
             Err(refused) => return self.refuse(call, refused),
         };
-        let line = done_line(call, Some(&object.id));
+        let (line, tenant) = (done_line(call, Some(&object.id)), call.tenant);
         let done = self.transact(|tx| {
             if let Err(refused) = allowed(tx)? {
                 return Ok(Err(refused));
             }
-            tx.insert_object(TENANT, &object)?;
-            tx.audit(TENANT, std::slice::from_ref(&line))?;
+            tx.insert_object(tenant, &object)?;
+            tx.audit(tenant, std::slice::from_ref(&line))?;
             Ok(Ok(()))
         });
         match done {
@@ -368,6 +369,7 @@ impl Core {
             Ok(Err(refused)) => return self.refuse(call, refused),
             // Nothing of the transaction was saved, its line neither.
             Err(StoreError::NameTaken) => return self.refuse(call, name_taken()),
+            Err(StoreError::NoTenant) => return self.refuse(call, no_tenant()),
             Err(error) => {
                 // The object and its line are saved together or not at all, and
                 // a commit that is cut does not say which.
@@ -398,21 +400,22 @@ impl Core {
     /// after the user: one that had a certificate and a password would be left
     /// with one of the two.
     pub(super) fn destroy_made(&self, call: &Call<'_>, id: &ObjectId) -> Result<(), Refusal> {
+        let (tenant, client) = (call.tenant, call.client);
         let done = self.transact(|tx| {
-            let stored = tx.object(TENANT, id)?;
+            let stored = tx.object(tenant, id)?;
             let object = match unmade(call, stored.as_ref()) {
                 Ok(object) => object,
                 Err(refused) => return Ok(Err(refused)),
             };
             for make in [Given::CredentialLink, Given::GroupLink] {
-                if !having(tx, call.client, ObjectType::User, &link(id, make))?.is_empty() {
+                if !having(tx, (tenant, client), ObjectType::User, &link(id, make))?.is_empty() {
                     let why = "a user has this: destroy the user first";
                     return Ok(Err(refusal(ResultReason::PermissionDenied, why)));
                 }
             }
             let version = stored.as_ref().map_or(0, |stored| stored.version);
-            tx.replace_object(TENANT, version, &object)?;
-            tx.audit(TENANT, &[done_line(call, Some(id))])?;
+            tx.replace_object(tenant, version, &object)?;
+            tx.audit(tenant, &[done_line(call, Some(id))])?;
             Ok(Ok(()))
         });
         match done {
@@ -429,7 +432,7 @@ impl Core {
     /// The user that is this one, if there is one and no more.
     pub(super) fn find_user(
         &self,
-        clients: &[&str],
+        clients: &[(&str, &str)],
         who: &Who<'_>,
     ) -> Result<Option<MadeUser>, Refusal> {
         self.transact(|tx| who_is(tx, clients, who))
@@ -440,15 +443,15 @@ impl Core {
     }
 
     /// The users of a client that KMIP made and are not destroyed, the newest
-    /// first: `most` at most, after this one.
+    /// first: `most` at most, after this one. `client`: after its tenant.
     pub fn made_users(
         &self,
-        client: &str,
+        client: (&str, &str),
         after: Option<&ObjectId>,
         most: u32,
     ) -> Result<Vec<SeenUser>, StoreError> {
         let search = Search {
-            owners: vec![users_owner(client)],
+            owners: vec![users_owner(client.1)],
             object_type: Some(ObjectType::User.into()),
             left_in: Some(locate::ON_LINE.to_vec()),
             after: after.cloned(),
@@ -457,7 +460,7 @@ impl Core {
         };
         self.transact(|tx| {
             let mut seen = Vec::new();
-            for id in tx.find_objects(TENANT, &search)? {
+            for id in tx.find_objects(client.0, &search)? {
                 seen.extend(see_user(tx, client, id)?);
             }
             Ok(seen)
@@ -486,31 +489,31 @@ pub struct SeenUser {
 /// The user that is this one, if there is one and no more.
 pub(super) fn who_is(
     tx: &mut dyn Transaction,
-    clients: &[&str],
+    clients: &[(&str, &str)],
     who: &Who<'_>,
 ) -> Result<Option<MadeUser>, StoreError> {
     let mut found = Vec::new();
     // One search for each client: one of several owners reads every object of
     // the catalogue.
-    for client in clients {
+    for client in clients.iter().copied() {
         match who {
             Who::Name(name) => {
                 let name = Given::Name(Name::new(*name));
                 let users = having(tx, client, ObjectType::User, &name)?;
-                found.extend(users.into_iter().map(|user| (*client, user)));
+                found.extend(users.into_iter().map(|user| (client, user)));
             }
             Who::Certificate(hash) => {
                 let digest = material::certificate_digest(hash.to_vec());
                 for of in having(tx, client, ObjectType::Certificate, &digest)? {
                     let of = link(&of, Given::CredentialLink);
                     let users = having(tx, client, ObjectType::User, &of)?;
-                    found.extend(users.into_iter().map(|user| (*client, user)));
+                    found.extend(users.into_iter().map(|user| (client, user)));
                 }
             }
         }
     }
     match &found[..] {
-        [(client, user)] => read_user(tx, client, user),
+        [(client, user)] => read_user(tx, *client, user),
         // Two would not say who asks: the rules let nobody make them.
         _ => Ok(None),
     }
@@ -532,7 +535,7 @@ fn name_of(group: &Object) -> Result<Option<String>, Refusal> {
 /// A user as it is written, also one that nobody can come in as.
 fn see_user(
     tx: &mut dyn Transaction,
-    client: &str,
+    client: (&str, &str),
     id: ObjectId,
 ) -> Result<Option<SeenUser>, StoreError> {
     let Some(object) = of_users(tx, client, &id)? else {
@@ -576,7 +579,7 @@ fn see_user(
 /// nobody, and not a user that needs one less.
 fn read_user(
     tx: &mut dyn Transaction,
-    client: &str,
+    client: (&str, &str),
     id: &ObjectId,
 ) -> Result<Option<MadeUser>, StoreError> {
     let unreadable = |_| unreadable(id);
@@ -584,7 +587,7 @@ fn read_user(
         return Ok(None);
     };
     let mut user = MadeUser {
-        client: client.to_owned(),
+        client: client.1.to_owned(),
         name: String::new(),
         password: None,
         has_certificate: false,

@@ -43,10 +43,10 @@ The exact text of the interface is in the code:
    at once, above all on a small catalogue. So a change that lost keeps the
    others waiting until it is over, those of [another node](nodes.md) too, and those
    that only read do not wait ([`performance.md`](performance.md#many-creations-at-once)).
-4. **A query names its tenant.** It is the first argument of every
-   method. The exceptions are `journal_due_all_tenants`, for the
-   server's own task, and `accept_restored` and `journal_open_all_tenants`,
-   for its operator. What belongs to another tenant is not there.
+4. **A query names its [tenant](tenants.md).** It is the first argument of every
+   method that a request of a client uses. What belongs to another tenant is not
+   there, and its identifiers and names are free. The methods with no tenant are of
+   the server's own tasks and of its operator.
 5. **A value is stored whole or refused.** See "Sizes and shapes".
 6. **A catalogue belongs to one plugin**
    ([decision 0007](decisions/0007-one-server-one-plugin.md)). It is
@@ -61,6 +61,11 @@ The exact text of the interface is in the code:
    `name_taken` is a look, for whoever wants to know before it does
    something costly.
 
+8. **Nothing is added to a tenant that is not there.** `insert_object`, and
+   `journal_open` of a creation, answer `NoTenant` if nobody added it or it was
+   closed: the statement itself asks it
+   ([decision 0089](decisions/0089-tenants.md)).
+
 | Part of `Transaction` | For |
 |---|---|
 | `insert_object`, `object`, `replace_object`, `delete_object` | Creating, reading, changing and removing an object with its attributes |
@@ -69,6 +74,8 @@ The exact text of the interface is in the code:
 | `find_of_every_client`, `count_of_every_client` | The same for the [web console](console.md): whoever the client is that has them. No operation of KMIP asks for it |
 | `journal_open`, `journal_close`, `journal_retry`, `journal_open_on`, `journal_due_all_tenants` | The journal: an operation that goes to the backend, and the task that finishes or undoes what was left |
 | `audit`, `audit_of_object` | The audit trail |
+| `add_tenant`, `close_tenant`, `forget_objects` | The tenants, for the operator |
+| `labelled`, `identified`, `object_of_key` | Whose a key of the backend is, in all the tenants |
 | `commit` | Saving all of it |
 
 `Store` has four methods more, apart from any transaction, for the chain of the
@@ -111,13 +118,20 @@ whole of it once,
 [`0010_audit_door.sql`](../server/kmipkit-server-postgres/migrations/0010_audit_door.sql)
 the door of an audit line,
 [`0011_tickets.sql`](../server/kmipkit-server-postgres/migrations/0011_tickets.sql)
-the tickets of *Login*, and
+the tickets of *Login*,
 [`0012_changes.sql`](../server/kmipkit-server-postgres/migrations/0012_changes.sql)
-what is told to who listens.
+what is told to who listens,
+[`0013_backend.sql`](../server/kmipkit-server-postgres/migrations/0013_backend.sql)
+the backend the keys are in,
+[`0014_journal_key.sql`](../server/kmipkit-server-postgres/migrations/0014_journal_key.sql)
+the key that a row of the journal is to destroy, and
+[`0015_tenants.sql`](../server/kmipkit-server-postgres/migrations/0015_tenants.sql)
+the tenants, with what makes the identifiers and the texts of each its own.
 
 | Table | What it holds |
 |---|---|
 | `meta` | One row: the name of the plugin the catalogue was made with, the backend its keys are in, if the plugin says it ([`configuration.md`](configuration.md#the-backend-of-a-catalogue)), and the place it was last accepted in, to know a copy that was restored ([`backup.md`](backup.md)) |
+| `tenants` | One row per [tenant](tenants.md), with `default`: its name, when it was added and, if it is being removed or was, since when. No row is ever taken out |
 | `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, and its usage mask |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
@@ -129,8 +143,8 @@ what is told to who listens.
 | `audit_chain` | One row: where the chain ends, up to where it was sent out, and which key it was begun with, told by a hash that says nothing of the key |
 | `schema_migrations` | Which schema changes have been applied |
 
-- **The identifier of an object is unique in the whole catalogue**,
-  whatever the tenant. It is also the label of the key in the backend, except
+- **The identifier of an object is unique in its tenant.** The server makes it at
+  random, and then it is also the label of the key in the backend, except
   of an object that was imported: the client chose its identifier, and the
   server the label, which is `key_label`
   ([decision 0065](decisions/0065-import-and-export.md)). To look for the key of
@@ -154,7 +168,8 @@ what is told to who listens.
 - **A date is a number**, as KMIP counts it. Every date KMIP can write
   fits, which is not true of the date type of PostgreSQL.
 - **The journal has one open row per object.** A second operation on the
-  same object is told `Busy`.
+  same object is told `Busy`, and not one on the object of another tenant with
+  that identifier.
 - **A row of the journal is due at a time.** Until then it belongs to the
   request that opened it. After that, the task of a server takes it
   (`journal_take`), and it is of that one until another time. An

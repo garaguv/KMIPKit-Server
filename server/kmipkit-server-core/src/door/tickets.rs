@@ -19,8 +19,8 @@ use openssl::sha::sha256;
 use super::passwords::PasswordHash;
 use crate::store::KeptTicket;
 
-/// Where the tickets are kept: the catalogue. An error is that it could not be
-/// asked.
+/// Where the tickets of the clients of a tenant are kept: the catalogue. An
+/// error is that it could not be asked.
 pub trait TicketKeeper {
     /// [`keep_ticket`](crate::store::Transaction::keep_ticket).
     fn keep(
@@ -260,7 +260,7 @@ impl InMemory {
 }
 
 #[cfg(test)]
-impl TicketKeeper for InMemory {
+impl TicketKeeper for &InMemory {
     fn keep(
         &self,
         new: &KeptTicket,
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_ticket_is_of_its_client_and_its_certificate_until_its_time_comes() {
-        let (tickets, kept) = (Tickets::new(HOUR, 4), InMemory::default());
+        let (tickets, kept) = (Tickets::new(HOUR, 4), &InMemory::default());
         let give = |asked: &LoginRequest| tickets.give(&kept, "lab", &holder("ana"), asked);
         let ticket = give(&asked(Some(LeaseTime::Interval(60)), None)).unwrap();
         let other = give(&asked(None, None)).unwrap();
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn what_a_ticket_cannot_be_is_refused() {
-        let (tickets, kept) = (Tickets::new(HOUR, 4), InMemory::default());
+        let (tickets, kept) = (Tickets::new(HOUR, 4), &InMemory::default());
         let give = |asked: &LoginRequest| {
             let given = tickets.give(&kept, "lab", &holder("ana"), asked);
             given.map(drop).map_err(|refusal| refusal.reason)
@@ -374,7 +374,7 @@ mod tests {
     /// server checks the password with.
     #[test]
     fn what_is_kept_of_a_ticket_is_no_secret() {
-        let (tickets, kept) = (Tickets::new(HOUR, 4), InMemory::default());
+        let (tickets, kept) = (Tickets::new(HOUR, 4), &InMemory::default());
         let password = PasswordHash::with("the password of ana", 1).unwrap();
         let mut ana = holder("ana");
         ana.user = Some(("ana".to_owned(), Some(verifier(&password))));

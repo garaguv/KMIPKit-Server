@@ -27,15 +27,17 @@ use super::import::chosen;
 use super::journal::own_request;
 use super::material::ml_kem::Set;
 use super::operations::{first, new_id, room};
-use super::{Core, TENANT, attributes, material, outcome};
+use super::{Core, attributes, material, outcome};
 use crate::store::{Attribute, AuditLine, Object, StoreError, Transaction};
 
 /// What whoever runs the server asks for.
 #[derive(Debug, Clone)]
 pub struct Adoption {
-    /// The client the objects are of from then on. The caller knows that it
-    /// is one: nobody but it sees them.
+    /// The client the objects are of from then on, and its tenant. The caller
+    /// knows that it is one: nobody but it sees them.
     pub owner: String,
+    /// The tenant of that client.
+    pub tenant: String,
     /// The state of the keys, *Pre-Active*, *Active* or *Deactivated*, for a
     /// backend that keeps none. One that does says it of each key.
     pub state: Option<State>,
@@ -515,23 +517,23 @@ impl Core {
             .filter_map(|link| chosen(link.linked_object).ok())
             .collect();
 
-        let request = own_request();
+        let (request, tenant) = (own_request(), asked.tenant.as_str());
         let made = self.transact(|tx| {
-            if tx.object_of_key(TENANT, &found.key)?.is_some() {
+            if tx.object_of_key(&found.key)?.is_some() {
                 return Ok(Fate::Known);
             }
             if let Some(label) = label
-                && let Some(id) = tx.labelled(TENANT, label)?
-                && tx.journal_open_on(TENANT, &id)?.is_some()
+                && let Some((theirs, id)) = tx.labelled(label)?
+                && tx.journal_open_on(&theirs, &id)?.is_some()
             {
                 return Ok(Fate::Changing);
             }
-            let id = self.first_free(tx, &ids, &rehearsed.ids, &new_key)?;
+            let id = self.first_free(tx, tenant, &ids, &rehearsed.ids, &new_key)?;
             let (mut names, mut taken) = (Vec::new(), Vec::new());
             for name in &known.names {
                 match rehearsed.names.contains(&name.value)
                     || names.contains(name)
-                    || tx.name_taken(TENANT, &name.value)?
+                    || tx.name_taken(tenant, &name.value)?
                 {
                     true => taken.push(name.value.clone()),
                     false => names.push(name.clone()),
@@ -541,7 +543,7 @@ impl Core {
             let mut more: Vec<Given> = names.iter().cloned().map(Given::Name).collect();
             let mut public = None;
             if let Some(Ok(half)) = &half {
-                let its = self.first_free(tx, &linked, &rehearsed.ids, &new_public)?;
+                let its = self.first_free(tx, tenant, &linked, &rehearsed.ids, &new_public)?;
                 let link = |of, id: &ObjectId| Given::Link(Link::new(of, id.0.as_str()));
                 more.push(link(LinkType::PublicKeyLink, &its));
                 let back = [link(LinkType::PrivateKeyLink, &id)];
@@ -555,7 +557,7 @@ impl Core {
                 for object in &objects {
                     // It was free in this transaction: another took it
                     // since, and may have taken the key. Look again.
-                    tx.insert_object(TENANT, object)
+                    tx.insert_object(tenant, object)
                         .map_err(|error| match error {
                             StoreError::AlreadyExists => StoreError::Conflict,
                             other => other,
@@ -579,7 +581,7 @@ impl Core {
                         )),
                     });
                 }
-                tx.audit(TENANT, &lines)?;
+                tx.audit(tenant, &lines)?;
             }
             let names = names.into_iter().map(|name| name.value).collect();
             Ok(Fate::Made {
@@ -639,14 +641,15 @@ impl Core {
     fn first_free(
         &self,
         tx: &mut dyn Transaction,
+        tenant: &str,
         ids: &[ObjectId],
         rehearsed: &HashSet<ObjectId>,
         new: &ObjectId,
     ) -> Result<ObjectId, StoreError> {
         for id in ids {
             if !rehearsed.contains(id)
-                && tx.object(TENANT, id)?.is_none()
-                && tx.journal_open_on(TENANT, id)?.is_none()
+                && tx.object(tenant, id)?.is_none()
+                && tx.journal_open_on(tenant, id)?.is_none()
             {
                 return Ok(id.clone());
             }
@@ -703,7 +706,7 @@ impl Core {
         if !signs {
             return Ok(Err("the key may not sign, and nothing else proves it"));
         }
-        if asked.apply && !self.is_proved(found, facts, spki, stop)? {
+        if asked.apply && !self.is_proved((&asked.tenant, found), facts, spki, stop)? {
             return Ok(Err("no signature of the key proved it"));
         }
         let mut rows = Vec::new();
@@ -736,7 +739,7 @@ impl Core {
     /// and not the backend, which is who says that they go together.
     fn is_proved(
         &self,
-        found: &Found,
+        (tenant, found): (&str, &Found),
         facts: &KeyFacts,
         spki: &[u8],
         stop: &dyn Fn() -> bool,
@@ -751,7 +754,7 @@ impl Core {
         // It says what it is for: a signature of it is of no use elsewhere.
         let mut text = b"KMIPKit-Server: which is the public key of this key? ".to_vec();
         text.extend(own_request().0);
-        let signed = self.ask(stop, |backend, context| {
+        let signed = self.ask(tenant, stop, |backend, context| {
             let request = Sign::new(&parameters, ToSign::Data(&text));
             backend.sign(context, &asked_as(found), &found.key, &request)
         })?;

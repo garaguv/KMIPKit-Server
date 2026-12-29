@@ -265,6 +265,8 @@ fn with_what_it_takes(file: &Value, setting: &Setting, place: &str, value: Value
             with(&file, "plugin.settings.seal_with", Some(value))
         }
         "clients[].name" => with(&file, "clients[0].kmip_users", None),
+        // The console is for a client of `default` alone.
+        "clients[].tenant" => with(&file, "clients[0].console", None),
         // A session does not last longer with no request than at most.
         "console.session_idle_seconds" => with(
             &file,
@@ -380,6 +382,10 @@ fn texts(pattern: &str) -> (Vec<String>, Vec<String>) {
         "^[0-9A-Fa-f:.]+(/[0-9]+)?$" => (
             &["10.0.1.0/24", "::1", "2001:DB8::/32"],
             &["", "balancer.example.com", "10.0.1.0/", "10.0.1.0/24/8"],
+        ),
+        "^[A-Za-z0-9._-]{1,64}$" => (
+            &["acme", "A.b_c-9", &"t".repeat(64)],
+            &["", "a b", "é", &"t".repeat(65)],
         ),
         other => panic!("say here what fits {other}, and what does not"),
     };
@@ -513,6 +519,12 @@ fn what_only_a_text_says_is_so() {
             from
         );
     }
+    // The console shows what every tenant has: a client of one has not got it.
+    if config::HAS_CONSOLE {
+        let of = |tenant: &str| with(&whole, "clients[0].tenant", Some(tenant.into()));
+        files.read(&of("default")).map(drop).unwrap();
+        assert_eq!(files.wrong(&of("acme")).0, "clients[0].console");
+    }
     // And the operations that a group is not offered are those it may never have.
     let may = "clients[0].kmip_users.groups[0].operations";
     for made in MAKE_USERS.map(|one| one.wire_name()) {
@@ -550,6 +562,10 @@ fn a_default_is_what_there_is_without_the_setting() {
             if needs(other, setting.path()) && file.pointer(&pointer(&its)).is_some() {
                 file = with(&file, &its, None);
             }
+        }
+        // The console is for a client of `default` alone.
+        if setting.id() == "clients[].tenant" {
+            file = with(&file, "clients[0].console", None);
         }
         let is_done = |value: Option<Value>| {
             let read = files.read(&with(&file, place, value));

@@ -54,8 +54,9 @@ pub fn list_kmip_users(ask: &Ask<'_>) -> Answered {
     let (_, client) = asked(ask)?;
     let (limit, after) = (ask.limit()?, ask.after()?.map(ObjectId));
     let core = &ask.server.core;
+    let of = (ask.clients().tenant_of(client), client.as_str());
     // One more, to know whether there is another page.
-    let mut users = core.made_users(client, after.as_ref(), limit + 1)?;
+    let mut users = core.made_users(of, after.as_ref(), limit + 1)?;
     let more = users.len() > limit as usize;
     users.truncate(limit as usize);
     let next = users.last().filter(|_| more).map(|user| user.id.0.clone());

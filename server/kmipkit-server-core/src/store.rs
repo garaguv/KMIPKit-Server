@@ -24,11 +24,12 @@
 //!    `Conflict`: two transactions that check a rule and then write cannot
 //!    both pass.
 //! 4. **A client's query names its tenant.** It is the first argument of
-//!    every method but three, [`journal_due_all_tenants`], which is for the
-//!    server's own task and says so in its name, and
-//!    [`accept_restored`](Transaction::accept_restored) and
-//!    [`journal_open_all_tenants`](Store::journal_open_all_tenants), for its operator. What belongs to another
-//!    tenant is not there: not found, not listed, not changed.
+//!    every method a request of a client uses. What belongs to another
+//!    tenant is not there: not found, not listed, not changed; an identifier
+//!    or a name that another tenant has is free. The methods with no tenant are
+//!    of the server's own tasks and of its operator, and each says so: no answer
+//!    to a client comes of one of them, with the exception of decision 0089,
+//!    point 6.
 //! 5. **A value is stored whole or refused.** What the catalogue cannot hold
 //!    answers [`StoreError::Invalid`], which says what and why. Nothing is
 //!    cut, and nothing is changed on the way.
@@ -44,6 +45,11 @@
 //!    cannot have the same name twice either. Of two objects that had one
 //!    name before there was this rule, the newer keeps its attribute, and
 //!    is changed in everything else as any other.
+//! 8. **Nothing is added to a tenant that is not there** (decision 0089).
+//!    [`insert_object`](Transaction::insert_object), and
+//!    [`journal_open`](Transaction::journal_open) of a creation, answer
+//!    [`StoreError::NoTenant`] if nobody added the tenant, or if it was closed
+//!    since: the catalogue sees to it, whatever each server believes.
 //!
 //! # Key material
 //!
@@ -61,6 +67,7 @@ use std::time::{Duration, SystemTime};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::spec::{KeyFormatType, ObjectType, State};
+use kmipkit_plugin::Context;
 pub use kmipkit_plugin::{KeyClass, KeyRef, ObjectId, RequestId};
 
 #[cfg(feature = "testing")]
@@ -80,6 +87,34 @@ use chain::{AuditHead, Chained};
 /// 2.1, section 4.32: "Names SHALL be unique within a given key
 /// management server").
 pub const UNIQUE_NAME: &str = "Name";
+
+/// The tenant that is always there, of the clients whose configuration says
+/// none, and of what the server does for no tenant.
+pub const DEFAULT_TENANT: &str = Context::DEFAULT_TENANT;
+
+/// An object, told from any other of the server: its tenant and its identifier.
+pub type InTenant = (String, ObjectId);
+
+/// A tenant of the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tenant {
+    /// Its name, which nobody else ever has.
+    pub name: String,
+    /// When it was added.
+    pub added: SystemTime,
+    /// Since when it is being removed, or is. `None`: it is in use.
+    pub closed: Option<SystemTime>,
+}
+
+/// Why no tenant can be called so. The name is in every line of the audit
+/// trail, in the configuration and in commands.
+pub fn tenant_name(name: &str) -> Result<(), &'static str> {
+    let good = |byte: u8| byte.is_ascii_alphanumeric() || b"._-".contains(&byte);
+    match (1..=64).contains(&name.len()) && name.bytes().all(good) {
+        true => Ok(()),
+        false => Err("the name of a tenant has from 1 to 64 letters, digits, '.', '_' and '-'"),
+    }
+}
 
 /// What a client that listens may be told of an object: names, and never a
 /// value.
@@ -104,8 +139,9 @@ pub type Place = (u64, i32);
 /// What changed since a [`Place`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct News {
-    /// The changes, in order, of objects that are there still.
-    pub told: Vec<Told>,
+    /// The changes, in order, of objects that are there still, each with the
+    /// tenant of its object.
+    pub told: Vec<(String, Told)>,
     /// Where to go on from.
     pub until: Place,
     /// When this was read, by the clock of the catalogue.
@@ -175,10 +211,14 @@ pub trait Store: Send + Sync {
     /// is decided in it.
     fn begin_adding(&self) -> Result<Box<dyn Transaction + '_>, StoreError>;
 
-    /// The changes that were saved after a place, `most` at most: only those
+    /// The tenants, the first that was added before the others, and those that
+    /// were closed too.
+    fn tenants(&self) -> Result<Vec<Tenant>, StoreError>;
+
+    /// The changes of every tenant that were saved after a place, `most` at most: only those
     /// with no transaction before them that goes on, whoever's it is, so that
     /// none is skipped. With 0, how far it is alone.
-    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError>;
+    fn changes(&self, after: Place, most: u32) -> Result<News, StoreError>;
 
     /// Forgets the changes of the transactions before the one of this place.
     fn forget_changes(&self, before: Place) -> Result<(), StoreError>;
@@ -225,8 +265,8 @@ pub trait Store: Send + Sync {
         most: u32,
     ) -> Result<Vec<ObjectId>, StoreError>;
 
-    /// Which of these references an object of the tenant has.
-    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError>;
+    /// Which of these references an object has, of any tenant.
+    fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError>;
 
     // --- A catalogue that was restored -----------------------------------------
 
@@ -297,8 +337,12 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
         (**self).begin_adding()
     }
 
-    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
-        (**self).changes(tenant, after, most)
+    fn tenants(&self) -> Result<Vec<Tenant>, StoreError> {
+        (**self).tenants()
+    }
+
+    fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
+        (**self).changes(after, most)
     }
 
     fn forget_changes(&self, before: Place) -> Result<(), StoreError> {
@@ -334,8 +378,8 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
         (**self).objects_with_key(tenant, after, most)
     }
 
-    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
-        (**self).known_keys(tenant, keys)
+    fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
+        (**self).known_keys(keys)
     }
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
@@ -365,9 +409,9 @@ pub trait Transaction {
     // --- Objects ---------------------------------------------------------------
 
     /// Adds an object, at version 1. [`StoreError::AlreadyExists`] if an
-    /// object has that identifier, in any tenant;
+    /// object of the tenant has that identifier;
     /// [`StoreError::NameTaken`] if another object of the tenant has one
-    /// of its names (rule 7).
+    /// of its names (rule 7); [`StoreError::NoTenant`] (rule 8).
     fn insert_object(&mut self, tenant: &str, object: &Object) -> Result<(), StoreError>;
 
     /// The object and its version. `None` if this tenant has no such
@@ -461,8 +505,10 @@ pub trait Transaction {
     /// `label` is what the key is called in the backend, when it is not the
     /// identifier of the object.
     ///
-    /// [`StoreError::Busy`] if the object already has an operation open, in
-    /// any tenant: an object has one at a time.
+    /// [`StoreError::Busy`] if the object already has an operation open: an
+    /// object has one at a time. [`StoreError::NoTenant`] if it is a
+    /// [`Create`](JournalKind::Create) or an [`Import`](JournalKind::Import)
+    /// (rule 8).
     fn journal_open(
         &mut self,
         tenant: &str,
@@ -530,16 +576,48 @@ pub trait Transaction {
         object: &ObjectId,
     ) -> Result<Option<JournalEntry>, StoreError>;
 
-    /// The object whose key has this label in the backend
-    /// ([`Object::label`]), or that an open operation is about with it.
-    fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError>;
+    /// The object, of any tenant, whose key has this label in the backend
+    /// ([`Object::label`]), or that an open operation is about with it; or else
+    /// one that had such a key. For what compares the backend with the
+    /// catalogue, never for the request of a client.
+    fn labelled(&mut self, label: &ObjectId) -> Result<Option<InTenant>, StoreError>;
 
-    /// The object of the tenant whose key has this reference, or that an open
+    /// The objects with this identifier, of any tenant. For the same.
+    fn identified(&mut self, id: &ObjectId) -> Result<Vec<InTenant>, StoreError>;
+
+    /// The object, of any tenant, whose key has this reference, or that an open
     /// operation is about which is to destroy it. A key has one
     /// object: whoever adds one for a key that was there asks this first, in
-    /// the same transaction.
-    fn object_of_key(&mut self, tenant: &str, key: &KeyRef)
-    -> Result<Option<ObjectId>, StoreError>;
+    /// the same transaction. Never for the request of a client.
+    fn object_of_key(&mut self, key: &KeyRef) -> Result<Option<InTenant>, StoreError>;
+
+    // --- The tenants, for the operator of the server ----------------------------
+
+    /// Adds a tenant. [`StoreError::AlreadyExists`] if there is one called so,
+    /// or there was; [`StoreError::Invalid`] if none can be
+    /// ([`tenant_name`]).
+    fn add_tenant(&mut self, tenant: &str) -> Result<(), StoreError>;
+
+    /// Closes a tenant, for ever: nothing is added to it from now on (rule 8),
+    /// and its tickets end. It may be closed already.
+    /// [`StoreError::NotFound`] if there is no such tenant.
+    fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError>;
+
+    /// How many objects a tenant has, how many of them have a key, and how many
+    /// operations that are open have no object: creations, whose keys the backend
+    /// may have. Once it is closed, a creation this did not see is never saved.
+    fn tenant_has(&mut self, tenant: &str) -> Result<(u64, u64, u64), StoreError>;
+
+    /// Removes objects of a tenant, `most` at most, the oldest first, as
+    /// [`delete_object`](Transaction::delete_object) does: those with no key
+    /// and, if `with_keys`, the others too. An object with an operation open is
+    /// left. It answers which, each with the label of its key if it had one.
+    fn forget_objects(
+        &mut self,
+        tenant: &str,
+        with_keys: bool,
+        most: u32,
+    ) -> Result<Vec<(ObjectId, Option<ObjectId>)>, StoreError>;
 
     /// The open operations whose time has come, of **every tenant**, the
     /// longest due first, `limit` at most. For the server's own task, never
@@ -648,9 +726,9 @@ pub trait Transaction {
 /// What the catalogue knows of an object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Object {
-    /// Its *Unique Identifier*. No two objects of a catalogue share it,
-    /// whatever their tenants: it is also the label of the key in the
-    /// backend.
+    /// Its *Unique Identifier*. No two objects of a tenant share it. The
+    /// server makes it at random, but for that of an *Import*, and then it is
+    /// also the label of the key in the backend.
     pub id: ObjectId,
     /// What it is.
     pub object_type: Enumerated<ObjectType>,
@@ -943,6 +1021,8 @@ pub enum StoreError {
     /// Another object of the tenant has this name, or the object would
     /// have it twice.
     NameTaken,
+    /// Nobody added this tenant to the catalogue, or it was closed.
+    NoTenant,
     /// Another change won. Nothing was overwritten: read again, and try the
     /// whole transaction again.
     Conflict,
@@ -1004,6 +1084,9 @@ impl fmt::Display for StoreError {
             StoreError::NameTaken => {
                 f.write_str("the catalogue already has an object of that name")
             }
+            StoreError::NoTenant => f.write_str(
+                "the catalogue has no such tenant, or it was removed: nothing is added to it",
+            ),
             StoreError::Conflict => {
                 f.write_str("another change to the catalogue won: read again and retry")
             }

@@ -27,7 +27,7 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{Ttlv, Value};
 
 use super::operations::{identifier, invalid, refusal, too_large};
-use super::{Core, TENANT, attributes, catalogue_refusal, users};
+use super::{Core, attributes, catalogue_refusal, users};
 use crate::door::users::users_owner;
 use crate::door::{Call, Operations};
 use crate::store::{Condition, Match, ObjectId, Search, StateAt};
@@ -181,7 +181,7 @@ impl Core {
         let found = self.transact(|tx| {
             let found = match search.limit {
                 0 => Vec::new(),
-                _ => tx.find_objects(TENANT, search)?,
+                _ => tx.find_objects(call.tenant, search)?,
             };
             // A page that is not full is the last one: what was left out
             // and what it has are all there is.
@@ -191,7 +191,7 @@ impl Core {
                 true => Some(search.offset.saturating_add(length)),
                 false => {
                     // One more than it tells: to know that there are more.
-                    let counted = tx.count_objects(TENANT, search, most.saturating_add(1))?;
+                    let counted = tx.count_objects(call.tenant, search, most.saturating_add(1))?;
                     (counted <= most).then_some(u64::from(counted))
                 }
             };

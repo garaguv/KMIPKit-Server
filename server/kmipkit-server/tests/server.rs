@@ -958,6 +958,181 @@ fn two_nodes_are_one_server_and_one_is_enough() {
     assert_eq!(ended, Some(0), "{said}");
 }
 
+/// Two organisations with the same names in one server, which has two nodes: from
+/// the command that adds one to the command that removes it.
+#[test]
+fn two_organisations_are_apart_until_one_is_removed() {
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let app = folder.authority.issue("app");
+    let alone = folder.served(&catalogue) + "status_socket: s\n";
+    let with = |tenant: &str| {
+        let client = format!(
+            "  - name: app\n    tenant: {tenant}\n    certificate_sha256: {}\n    \
+             operations: {OPERATIONS}\ncatalogue:\n",
+            app.fingerprint()
+        );
+        alone.replace("catalogue:\n", &client)
+    };
+    let both = with("acme");
+    let command = |arguments: &[&str]| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_kmipkit-server"));
+        let program = program.current_dir(&folder.path).arg("tenant");
+        let output = program.args(arguments).output().unwrap();
+        let said = [output.stdout, output.stderr].concat();
+        (output.status.code(), String::from_utf8(said).unwrap())
+    };
+
+    // No tenant is made by being named: neither by the file, nor by what checks it.
+    folder.refused(&with("\"a b\""), "clients[1].tenant: the name of a tenant");
+    folder.refused(&both, "the tenants of its clients: ");
+    let said = does_not_start(&folder, &both);
+    assert!(
+        said.contains("has no tenant \"acme\", which is that of app"),
+        "{said}"
+    );
+    folder.refused(&both, "the catalogue has no tenant \"acme\"");
+    let (code, said) = command(&["add", "server.yaml", "acme"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.starts_with("acme: added. "), "{said}");
+    for (name, why) in [
+        ("acme", "already has"),
+        ("default", "already has"),
+        ("a b", "from 1 to"),
+    ] {
+        let (code, said) = command(&["add", "server.yaml", name]);
+        assert!(code == Some(1) && said.contains(why), "{said}");
+    }
+    assert_eq!(folder.validate(&both), None);
+
+    // The same name in the two, through two nodes.
+    let (one, mut said_by_one, mut log_of_one, first) = folder.start(&both);
+    let elsewhere = both.replace("status_socket: s\n", "");
+    let (two, said_by_two, mut log_of_two, second) = folder.start(&elsewhere);
+    let as_app = |port| {
+        let tls = TlsConfig::new()
+            .ca_pem(folder.authority.pem())
+            .identity_pem(app.certificate_pem(), app.key_pem());
+        Client::builder("127.0.0.1").port(port).tls(tls).connect()
+    };
+    let create = |client: &mut Client| {
+        let key = client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);
+        let key = key.cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT);
+        let made = key.name("the payroll key").send();
+        made.map(|made| made.unique_identifier)
+    };
+    let mut lab = connect(&folder, first);
+    let mut theirs = as_app(first).unwrap();
+    let mut elsewhere = as_app(second).unwrap();
+    let ids = [create(&mut lab).unwrap(), create(&mut theirs).unwrap()];
+    let missing = Some(ResultReason::ObjectNotFound);
+    assert_eq!(refused(lab.get(ids[1].clone()).send()), missing);
+    assert_eq!(refused(elsewhere.get(ids[0].clone()).send()), missing);
+    for (client, id) in [(&mut lab, &ids[0]), (&mut elsewhere, &ids[1])] {
+        let found = client.locate().name("the payroll key").send().unwrap();
+        assert_eq!(found.unique_identifiers, std::slice::from_ref(id));
+    }
+    let list = || {
+        let (code, said) = command(&["list", "server.yaml"]);
+        assert_eq!(code, Some(0), "{said}");
+        said
+    };
+    folder.write("server.yaml", &with("globex"), 0o600);
+    let said = list();
+    assert!(said.starts_with("default: in use since "), "{said}");
+    assert!(said.contains("\nacme: in use since "), "{said}");
+    assert!(
+        said.contains(": 1 objects, 1 with a key; 0 clients here\n"),
+        "{said}"
+    );
+    assert!(said.contains("\nglobex: NOT IN THE CATALOGUE"), "{said}");
+    // Nor is it read again.
+    let line = read_again(&one, &mut said_by_one, &mut log_of_one);
+    assert!(
+        line.contains("NOT READ AGAIN") && line.contains("\"globex\""),
+        "{line}"
+    );
+    theirs.get(ids[1].clone()).send().unwrap();
+
+    // To remove one, its clients go first, and what becomes of the keys is said.
+    let (code, said) = command(&["remove", "s", "acme"]);
+    assert!(
+        code == Some(1) && said.contains("has to be said: --keys"),
+        "{said}"
+    );
+    let (code, said) = command(&["remove", "s", "acme", "--keys", "destroy"]);
+    assert_eq!(code, Some(0), "{said}");
+    let would = "done: nothing was changed. acme has 1 objects, 1 of them with a key, which would \
+                 be DESTROYED. The file has clients of it, to be taken out first: app. --apply";
+    assert!(said.starts_with(would), "{said}");
+    let destroy = ["remove", "s", "acme", "--keys", "destroy", "--apply"];
+    let (code, said) = command(&destroy);
+    assert!(
+        code == Some(4) && said.contains("has clients of it: app"),
+        "{said}"
+    );
+    folder.write("server.yaml", &alone, 0o600);
+    let line = read_again(&one, &mut said_by_one, &mut log_of_one);
+    assert!(line.contains("1 connections closed"), "{line}");
+    assert!(theirs.get(ids[1].clone()).send().is_err());
+    let (code, said) = command(&["remove", "s", "acme", "--keys", "leave", "--apply"]);
+    assert!(
+        code == Some(4) && said.contains("in the catalogue"),
+        "{said}"
+    );
+    for (tenant, why) in [
+        ("default", "is not removed"),
+        ("globex", "there is no tenant"),
+    ] {
+        let (code, said) = command(&["remove", "s", tenant, "--keys", "destroy", "--apply"]);
+        assert!(code == Some(4) && said.contains(why), "{said}");
+    }
+    let (code, said) = command(&destroy);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(said, "done: acme is removed: 1 objects, 1 keys DESTROYED\n");
+
+    // The other node still lets its client in, which finds nothing and adds
+    // nothing. And it can start again with that file.
+    assert_eq!(refused(elsewhere.get(ids[1].clone()).send()), missing);
+    let denied = Some(ResultReason::PermissionDenied);
+    assert_eq!(refused(create(&mut elsewhere)), denied);
+    lab.get(ids[0].clone()).send().unwrap();
+    stop(two, said_by_two, &mut log_of_two);
+    let connected = "\"app\" of the tenant acme connected";
+    assert!(log_of_two.contains(connected), "{log_of_two}");
+    let file = both.replace("status_socket: s\n", "");
+    let (two, said_by_two, mut log_of_two, _) = folder.start(&file);
+    stop(two, said_by_two, &mut log_of_two);
+    assert!(
+        log_of_two.contains("ERROR the tenant \"acme\" WAS REMOVED"),
+        "{log_of_two}"
+    );
+    let said = list();
+    assert!(said.contains("\nacme: removed, "), "{said}");
+    assert!(
+        command(&["add", "server.yaml", "acme"])
+            .1
+            .contains("already has")
+    );
+    stop(one, said_by_one, &mut log_of_one);
+
+    // The chain is one, with the lines of the two, and what was refused says whose
+    // it was.
+    let (ended, said) = audit_verify(&folder, &alone, &[]);
+    assert_eq!(ended, Some(0), "{said}");
+    let mut sql = catalogue.client();
+    let mut lines = |tenant: &str, operation: &str| -> Vec<Option<String>> {
+        let lines = "SELECT outcome FROM audit WHERE tenant = $1 AND operation = $2 ORDER BY seq";
+        let lines = sql.query(lines, &[&tenant, &operation]).unwrap();
+        lines.iter().map(|line| line.get(0)).collect()
+    };
+    assert_eq!(lines("acme", "Add Tenant"), [Some("success".to_owned())]);
+    let refused = Some("failed: PermissionDenied".to_owned());
+    assert_eq!(lines("acme", "Create").last(), Some(&refused));
+    assert!(!lines("default", "Create").contains(&refused));
+    let ended = lines("acme", "Remove Tenant").pop().flatten();
+    assert!(ended.is_some_and(|ended| ended.starts_with("success: nothing of it is left")));
+}
+
 /// The balancer of `docs/nodes.md`, HAProxy, with the file that is written
 /// there, in front of two nodes at the addresses it says. The job `balancer`
 /// of `.github/workflows/ci.yml` makes the network with those addresses.
@@ -3824,6 +3999,8 @@ fn anything_else_on_the_command_line_is_how_to_use_it() {
         vec!["metrics"],
         vec!["hash-password", "a password"],
         vec!["key", "adopt"],
+        vec!["tenant", "add", "a.yaml"],
+        vec!["tenant", "remove", "socket"],
         vec!["check-plugin"],
         vec!["audit", "verify"],
         vec!["audit", "a.yaml"],

@@ -15,8 +15,10 @@ use kmipkit::protocol::attributes::{Attribute as Given, Link};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{Enumeration, Tag};
 
-use super::{Core, TENANT, attributes, locate};
-use crate::store::{JournalEntry, KeyClass, ObjectId, Search, StoreError, Stored, Transaction};
+use super::{Core, attributes, locate};
+use crate::store::{
+    DEFAULT_TENANT, JournalEntry, KeyClass, ObjectId, Search, StoreError, Stored, Transaction,
+};
 
 /// What is shown of an object.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,11 +83,11 @@ fn of_every_client(
     before: Option<i64>,
     count_up_to: Option<u32>,
 ) -> Result<(Places, Option<u32>), StoreError> {
-    let found = tx.find_of_every_client(TENANT, owner, search, before)?;
+    let found = tx.find_of_every_client(DEFAULT_TENANT, owner, search, before)?;
     let count = match count_up_to {
         // A first page that is not full has them all.
         Some(_) if found.len() < search.limit as usize => u32::try_from(found.len()).ok(),
-        Some(most) => Some(tx.count_of_every_client(TENANT, owner, search, most)?),
+        Some(most) => Some(tx.count_of_every_client(DEFAULT_TENANT, owner, search, most)?),
         None => None,
     };
     Ok((found, count))
@@ -144,7 +146,7 @@ impl Core {
             // one for all of them when a page is too slow.
             let mut objects = Vec::with_capacity(places.len());
             for (_, id) in places {
-                if let Some(stored) = tx.object(TENANT, &id)? {
+                if let Some(stored) = tx.object(DEFAULT_TENANT, &id)? {
                     objects.push(seen(stored, now)?);
                 }
             }
@@ -164,13 +166,13 @@ impl Core {
                 return Ok(None);
             }
             let id = ObjectId(id.to_owned());
-            let Some(stored) = tx.object(TENANT, &id)? else {
+            let Some(stored) = tx.object(DEFAULT_TENANT, &id)? else {
                 return Ok(None);
             };
             let counted = attributes::is_counted(&stored.object);
             let mut object = seen(stored, attributes::now())?;
             if counted {
-                let uses = tx.counted(TENANT, &id)?;
+                let uses = tx.counted(DEFAULT_TENANT, &id)?;
                 attributes::add_counters(&mut object.attributes, &uses);
             }
             // shortcut: a question for each link; one for all when an object with
@@ -188,7 +190,7 @@ impl Core {
                 };
                 links.push(SeenLink { kind, id, exists });
             }
-            let half_done = tx.journal_open_on(TENANT, &id)?;
+            let half_done = tx.journal_open_on(DEFAULT_TENANT, &id)?;
             Ok(Some(SeenWhole {
                 object,
                 links,

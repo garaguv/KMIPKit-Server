@@ -2,14 +2,14 @@
 //! server gives a key it makes when the client that asks for it leaves it out
 //! (`docs/decisions/0078-the-rest-of-the-baseline-server.md`).
 //!
-//! It changes what the server does for **every** client, so it is off unless
+//! It changes what the server does for **every** client of a tenant, so it is off unless
 //! [`Settings::set_defaults`](super::Settings::set_defaults) says otherwise.
 //! The setting wins: when it is off, what an operation left is there and is
 //! not used.
 //!
-//! The defaults are one row of the catalogue, an object of an owner no client
-//! can be, and are read from it each time they are needed: what one server
-//! sets, another on the same catalogue has.
+//! The defaults are one row of the catalogue for each tenant, an object of an
+//! owner no client can be, and are read from it each time they are needed: what
+//! one server sets, another on the same catalogue has.
 
 use std::time::UNIX_EPOCH;
 
@@ -26,9 +26,9 @@ use openssl::asn1::Asn1Time;
 use super::material::ml_kem::Set;
 use super::operations::{bits, first, invalid, new_id, refusal, too_large};
 use super::users::done_line;
-use super::{Core, TENANT, attributes, catalogue_refusal};
+use super::{Core, attributes, catalogue_refusal, no_tenant, of_tenant};
 use crate::door::{Call, SERVER_OWNER};
-use crate::store::{Object, Search, StoreError, Stored, Transaction};
+use crate::store::{Object, Search, Store as _, StoreError, Stored, Transaction};
 
 /// The version they are kept in: the one that can write every value of the
 /// other two.
@@ -167,15 +167,15 @@ fn filled(own: &[Given], both: &[Given], defaults: &[Given]) -> Vec<Given> {
     own.iter().cloned().chain(added).collect()
 }
 
-/// The row of the defaults, if an operation set them.
-fn row(tx: &mut dyn Transaction) -> Result<Option<Stored>, StoreError> {
+/// The row of the defaults of a tenant, if an operation set them.
+fn row(tx: &mut dyn Transaction, tenant: &str) -> Result<Option<Stored>, StoreError> {
     let search = Search {
         owners: vec![SERVER_OWNER.to_owned()],
         limit: 1,
         ..Search::default()
     };
-    match tx.find_objects(TENANT, &search)?.first() {
-        Some(id) => tx.object(TENANT, id),
+    match tx.find_objects(tenant, &search)?.first() {
+        Some(id) => tx.object(tenant, id),
         None => Ok(None),
     }
 }
@@ -189,11 +189,14 @@ fn read(object: &Object) -> Option<DefaultsInformation> {
 
 impl Core {
     /// The defaults an operation set, if the configuration lets one.
-    pub(super) fn defaults_set(&self) -> Result<Option<DefaultsInformation>, Refusal> {
+    pub(super) fn defaults_set(
+        &self,
+        tenant: &str,
+    ) -> Result<Option<DefaultsInformation>, Refusal> {
         if !self.settings.set_defaults {
             return Ok(None);
         }
-        let row = self.transact(row).map_err(|error| {
+        let row = self.transact(|tx| row(tx, tenant)).map_err(|error| {
             log::error!("the defaults of the catalogue: {error}");
             catalogue_refusal("the catalogue is not available")
         })?;
@@ -206,9 +209,10 @@ impl Core {
     /// it leaves out.
     pub(super) fn with_defaults<const N: usize>(
         &self,
+        tenant: &str,
         asked: [(ObjectType, Vec<Given>); N],
     ) -> Result<[Vec<Given>; N], Refusal> {
-        let Some(defaults) = self.defaults_set()? else {
+        let Some(defaults) = self.defaults_set(tenant)? else {
             return Ok(asked.map(|(_, own)| own));
         };
         let both: Vec<_> = asked.iter().flat_map(|(_, own)| own.clone()).collect();
@@ -242,17 +246,18 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         // One row, which is there or not, with its line of the audit trail.
+        let tenant = call.tenant;
         let done = self.change(|tx| {
-            let id = match (row(tx)?, &new) {
+            let id = match (row(tx, tenant)?, &new) {
                 (None, None) => None,
                 (Some(old), None) => {
-                    tx.delete_object(TENANT, old.version, &old.object.id)?;
+                    tx.delete_object(tenant, old.version, &old.object.id)?;
                     Some(old.object.id)
                 }
                 (Some(old), Some((_, kept))) => {
                     let mut object = old.object;
                     object.public = Some(kept.clone());
-                    tx.replace_object(TENANT, old.version, &object)?;
+                    tx.replace_object(tenant, old.version, &object)?;
                     Some(object.id)
                 }
                 (None, Some((id, kept))) => {
@@ -268,19 +273,23 @@ impl Core {
                         label: None,
                         attributes: Vec::new(),
                     };
-                    tx.insert_object(TENANT, &object)?;
+                    tx.insert_object(tenant, &object)?;
                     Some(object.id)
                 }
             };
-            tx.audit(TENANT, &[done_line(call, id.as_ref())])
+            tx.audit(tenant, &[done_line(call, id.as_ref())])
         });
+        if done == Err(StoreError::NoTenant) {
+            return self.refuse(call, no_tenant());
+        }
         if let Err(error) = done {
             log::error!("request {}: the catalogue: {error}", call.correlation);
             return Err(catalogue_refusal("the catalogue is not available"));
         }
         log::warn!(
-            "request {}: THE DEFAULTS OF THE KEYS OF EVERY CLIENT were {} by {:?}, user {:?}",
+            "request {}: THE DEFAULTS OF THE KEYS OF EVERY CLIENT{} were {} by {:?}, user {:?}",
             call.correlation,
+            of_tenant(tenant),
             if new.is_some() { "set" } else { "taken out" },
             call.client,
             call.user.unwrap_or("none")
@@ -288,14 +297,24 @@ impl Core {
         Ok(Vec::new())
     }
 
-    /// Says in the log of a server that starts what an operation left.
+    /// Says in the log of a server that starts what an operation left, in each
+    /// tenant.
     pub(super) fn tell_defaults(&self) {
+        match self.store.tenants() {
+            Ok(tenants) => tenants
+                .iter()
+                .for_each(|one| self.tell_defaults_of(&one.name)),
+            Err(error) => log::warn!("the defaults of the catalogue: {error}"),
+        }
+    }
+
+    fn tell_defaults_of(&self, tenant: &str) {
         let found = self.transact(|tx| {
-            let Some(row) = row(tx)? else {
+            let Some(row) = row(tx, tenant)? else {
                 return Ok(None);
             };
             // A line for each time they were set, all of them successes.
-            Ok(tx.audit_of_object(TENANT, &row.object.id)?.pop())
+            Ok(tx.audit_of_object(tenant, &row.object.id)?.pop())
         });
         let line = match found {
             Ok(Some(line)) => line,
@@ -318,7 +337,8 @@ impl Core {
                  objects.set_defaults is false"
             }
         };
-        log::warn!("{what}. Set by {client:?}, user {user:?}, on {at}");
+        let of = of_tenant(tenant);
+        log::warn!("{what}. Set by {client:?}{of}, user {user:?}, on {at}");
     }
 }
 

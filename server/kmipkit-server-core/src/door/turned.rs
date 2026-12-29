@@ -188,6 +188,9 @@ impl Turned {
                     let item = RequestBatchItem::new(*tell, written(get.encode(version))?);
                     let (correlation, request) = responder.correlation();
                     let mut call = Call {
+                        // Whose changes it is told: were it another now, the
+                        // connection would be closed.
+                        tenant: known.clients.tenant_of(client),
                         client,
                         user: self.of.user(),
                         door: Way::TlsTtlv,

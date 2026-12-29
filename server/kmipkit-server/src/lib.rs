@@ -33,6 +33,8 @@
 //! `kmipkit-server restored <file>` says that the catalogue was restored from a
 //! copy, and `kmipkit-server restored accept <socket>` that the server may use
 //! it, once it was compared: `docs/backup.md`.
+//! `kmipkit-server tenant` adds a tenant, lists them and removes one:
+//! `docs/tenants.md`.
 //! `kmipkit-server metrics <socket>` writes its metrics: `docs/metrics.md`.
 //! `kmipkit-server check-plugin <file>` checks the plugin of a file against
 //! the contract, through its process: `docs/plugin-author.md`.
@@ -90,6 +92,7 @@ mod reload;
 mod restored;
 pub mod settings;
 mod status;
+mod tenant;
 
 pub use plugin::BuiltIn;
 pub use product::Product;
@@ -117,6 +120,10 @@ usage: kmipkit-server run <configuration file>
        kmipkit-server key adopt <status_socket of the server>
            --owner <client> [--state pre-active|active|deactivated]
            [--key <name or label>]... [--apply]
+       kmipkit-server tenant add <configuration file> <name>
+       kmipkit-server tenant list <configuration file>
+       kmipkit-server tenant remove <status_socket of the server> <name>
+           --keys destroy|leave [--apply]
        kmipkit-server restored <configuration file>
        kmipkit-server restored accept <status_socket of the server>
        kmipkit-server check-plugin <file with the block plugin>
@@ -192,13 +199,21 @@ pub fn main(product: &Product) -> ExitCode {
             Ok(words) => return adopt::ask(socket, &words),
             Err(error) => Err(error),
         },
+        ["tenant", "add", file, name] => tenant::add(Path::new(file), name, plugins),
+        ["tenant", "list", file] => tenant::list(Path::new(file), plugins),
+        ["tenant", "remove", socket, name, asked @ ..] => match tenant::read(name, asked) {
+            Ok(asked) => return tenant::ask(socket, &asked),
+            Err(error) => Err(error),
+        },
         ["restored", "accept", socket] => restored::accept(socket),
         ["restored", file] => restored::mark(Path::new(file), plugins),
         ["hash-password"] => password::hash(),
         ["check-plugin", file, asked @ ..] => check_asked(asked)
             .and_then(|(json, endurance)| check_plugin(plugins, Path::new(file), json, endurance)),
         ["validate", file] => {
-            config::load(Path::new(file), plugins).map(|_| println!("{file}: valid"))
+            let loaded = config::load(Path::new(file), plugins);
+            let checked = loaded.and_then(|config| tenant::check_file(&config));
+            checked.map(|()| println!("{file}: valid"))
         }
         ["audit", "verify", file, sent @ ..] => return audit::verify(Path::new(file), sent),
         ["create-master-key", file] => create_master_key(file),
@@ -435,6 +450,9 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     };
     let catalogue = PgStore::open(&config.catalogue, &owner)
         .map_err(|error| format!("the catalogue: {error}"))?;
+    let tenants = catalogue.tenants();
+    let tenants = tenants.map_err(|error| format!("the catalogue: {error}"))?;
+    tenant::check(&config.clients, &tenants)?;
     let catalogue = Arc::new(catalogue);
     let backend = plugin::open(&*plugin, &config.plugin.settings)
         .map_err(|error| format!("the plugin {name}: {error}"))?;
@@ -556,8 +574,9 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
                 status.run(&stop, how, measured, |asked, asks| match asked {
                     Asked::Compare => compare::tell(&core, &stop, asks),
                     Asked::Adopt => {
-                        adopt::tell(&core, &|client| door.has_client(client), &stop, asks);
+                        adopt::tell(&core, &|client| door.tenant_of(client), &stop, asks);
                     }
+                    Asked::RemoveTenant => tenant::tell(&core, &door, &stop, asks),
                     Asked::Restored => restored::tell(&core, asks),
                     // Answered already.
                     Asked::Metrics => {}

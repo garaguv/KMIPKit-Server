@@ -24,6 +24,7 @@ use openssl::asn1::Asn1Time;
 use openssl::pkey::PKey;
 use openssl::x509::{X509, X509Ref};
 
+use crate::core::of_tenant;
 use crate::counts::Done;
 
 pub mod balancer;
@@ -402,6 +403,8 @@ struct Open {
     /// Its certificate, in DER.
     certificate: Vec<u8>,
     client: String,
+    /// The tenant of that client, when it came.
+    tenant: String,
     /// The client of the user made by KMIP its certificate is of, if it is.
     made: Option<String>,
     peer: String,
@@ -536,13 +539,26 @@ impl Door {
         Numbers::of(&self.shared, console.map(|(_, console)| &**console))
     }
 
-    /// Whether there is a client called so, as the file was last read.
-    pub fn has_client(&self, name: &str) -> bool {
-        locked(&self.shared.inside).known.clients.has_client(name)
+    /// The tenant of the client called so, if there is one, as the file was last
+    /// read.
+    pub fn tenant_of(&self, client: &str) -> Option<String> {
+        let known = Arc::clone(&locked(&self.shared.inside).known);
+        let clients = &known.clients;
+        clients
+            .has_client(client)
+            .then(|| clients.tenant_of(client).to_owned())
+    }
+
+    /// The clients of a tenant, as the file was last read.
+    pub fn in_tenant(&self, tenant: &str) -> Vec<String> {
+        let known = Arc::clone(&locked(&self.shared.inside).known);
+        let clients = known.clients.in_tenant(tenant).into_iter();
+        clients.map(str::to_owned).collect()
     }
 
     /// Replaces the clients and what each may do. A connection whose
-    /// certificate is no longer of the same client is closed: a request it is
+    /// certificate is no longer of the same client, or whose client is of
+    /// another tenant, is closed: a request it is
     /// waiting for ends, and its answer is not sent. Returns how many were.
     pub fn replace(&self, clients: Clients, permissions: Box<dyn Permissions>) -> usize {
         let mut inside = locked(&self.shared.inside);
@@ -563,11 +579,17 @@ impl Door {
                 {
                     clients::NO_CONSOLE
                 }
+                Ok(client) if known.clients.tenant_of(&client.name) != connection.tenant => {
+                    "is of a client of another tenant now"
+                }
                 Ok(_) => return true,
                 Err(why) => why,
             };
             let (peer, client) = (&connection.peer, &connection.client);
-            log::warn!("{peer}: {client:?}: its certificate, SHA-256 {fingerprint}, {why}: closed");
+            let of = of_tenant(&connection.tenant);
+            log::warn!(
+                "{peer}: {client:?}{of}: its certificate, SHA-256 {fingerprint}, {why}: closed"
+            );
             connection.closer.close();
             false
         });
@@ -828,6 +850,8 @@ impl Place {
         };
         // From here on the connection is of that user and of nobody else.
         let of_user = made.is_some().then(|| openssl::sha::sha256(&certificate));
+        // The client and its tenant, for the log.
+        let who;
         let (identity, fingerprint, number) = {
             let mut inside = locked(&shared.inside);
             let clients = &inside.known.clients;
@@ -850,11 +874,14 @@ impl Place {
                     return;
                 }
             };
+            let tenant = clients.tenant_of(&identity.name).to_owned();
+            who = format!("{:?}{}", identity.name, of_tenant(&tenant));
             let number = inside.count;
             inside.count += 1;
             let open = Open {
                 certificate: certificate.clone(),
                 client: identity.name.clone(),
+                tenant,
                 made,
                 peer: peer.clone(),
                 console: console.is_some(),
@@ -871,7 +898,7 @@ impl Place {
             let open = of_client.entry(client.to_owned()).or_default();
             if *open >= most {
                 count(&places.counts.too_many_of_the_client);
-                log::warn!("{peer}: {client:?} has {most} connections open: one more was closed");
+                log::warn!("{peer}: {who} has {most} connections open: one more was closed");
                 return;
             }
             *open += 1;
@@ -883,7 +910,7 @@ impl Place {
             By::Https => " over HTTPS",
             By::Console(_) => " to the console",
         };
-        log::debug!("{peer}: {client:?} connected{over}, certificate SHA-256 {fingerprint}");
+        log::debug!("{peer}: {who} connected{over}, certificate SHA-256 {fingerprint}");
         // A request that had arrived when its certificate was denied is not
         // performed.
         let known = || {
@@ -906,7 +933,7 @@ impl Place {
                 Ok(Some(request)) => Secret::new(request),
                 Ok(None) => break,
                 Err(Transport::Framing(error)) => {
-                    log::info!("{peer}: {client:?} sent what is not a request: {error}");
+                    log::info!("{peer}: {who} sent what is not a request: {error}");
                     let _ = connection.reply(&shared.responder.refuse_unread(&error));
                     break;
                 }
@@ -916,20 +943,20 @@ impl Place {
                 Err(Transport::DecodeText { error, .. }) => {
                     let (path, encoding) = (&error.path, connection.encoding());
                     log::info!(
-                        "{peer}: {client:?} sent {encoding:?} that is not a request: at {path:?}"
+                        "{peer}: {who} sent {encoding:?} that is not a request: at {path:?}"
                     );
                     if let Err(error) = connection.reply(&shared.responder.refuse_text(&error)) {
-                        break log::debug!("{peer}: {client:?}: {error}");
+                        break log::debug!("{peer}: {who}: {error}");
                     }
                     continue;
                 }
                 // Its text quotes what was read, which may be the rest of
                 // a message with a key in it.
                 Err(Transport::Http(_)) => {
-                    break log::info!("{peer}: {client:?} sent what is not a request of HTTP");
+                    break log::info!("{peer}: {who} sent what is not a request of HTTP");
                 }
                 // Silence for too long, or a connection cut.
-                Err(error) => break log::debug!("{peer}: {client:?}: {error}"),
+                Err(error) => break log::debug!("{peer}: {who}: {error}"),
             };
             let answering = Answering::start(&shared);
             if shared.stopping.load(Ordering::SeqCst) {
@@ -937,20 +964,20 @@ impl Place {
             }
             let Some(now) = known() else { break };
             if !is_valid() {
-                break log::warn!("{peer}: {client:?}: its certificate has expired: closed");
+                break log::warn!("{peer}: {who}: its certificate has expired: closed");
             }
             session.door = way(matches!(by, By::Https), connection.encoding());
             let response = shared
                 .responder
                 .respond(&now, &identity, &mut session, &request);
             if let Err(error) = reply(&mut connection, &shared.responder, &response) {
-                break log::debug!("{peer}: {client:?}: {error}");
+                break log::debug!("{peer}: {who}: {error}");
             }
             drop(answering);
             let Some(turned) = session.turned.take() else {
                 continue;
             };
-            log::info!("{peer}: {client:?} listens");
+            log::info!("{peer}: {who} listens");
             // Often enough for the other end, whose patience may be as long.
             let beat = shared.limits.idle_timeout / 3;
             // It makes no other request: its certificate is looked at here.
@@ -958,10 +985,10 @@ impl Place {
             let known = || known().filter(|_| goes_on());
             let responder = &shared.responder;
             if let Err(why) = turned.serve(responder, &mut connection, &identity, beat, known) {
-                break log::info!("{peer}: {client:?} listens no more: {why}");
+                break log::info!("{peer}: {who} listens no more: {why}");
             }
         }
-        log::debug!("{peer}: {client:?} is gone");
+        log::debug!("{peer}: {who} is gone");
     }
 }
 

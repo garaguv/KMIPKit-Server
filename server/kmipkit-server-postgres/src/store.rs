@@ -9,9 +9,10 @@ use kmipkit::spec::{Enumeration, State, Tag};
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, Audited, GoodTicket, JournalEnd, JournalEntry, JournalId, JournalKind,
-    KeptGood, KeptTicket, KeyClass, KeyRef, Match, News, Node, Object, ObjectId, Place, Search,
-    SearchKey, Store, StoreError, Stored, TicketPlace, Told, Transaction, Waiting,
+    Attribute, AuditLine, Audited, GoodTicket, InTenant, JournalEnd, JournalEntry, JournalId,
+    JournalKind, KeptGood, KeptTicket, KeyClass, KeyRef, Match, News, Node, Object, ObjectId,
+    Place, Search, SearchKey, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction,
+    Waiting, tenant_name,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -267,11 +268,25 @@ impl Store for PgStore {
         })
     }
 
-    fn changes(&self, tenant: &str, after: Place, most: u32) -> Result<News, StoreError> {
+    fn tenants(&self) -> Result<Vec<Tenant>, StoreError> {
+        self.chain(|client| {
+            let rows = client.query(sql::TENANTS_ALL_TENANTS, &[]);
+            let tenant = |row: &Row| {
+                Ok(Tenant {
+                    name: get(row, 0)?,
+                    added: get(row, 1)?,
+                    closed: get(row, 2)?,
+                })
+            };
+            rows.map_err(error)?.iter().map(tenant).collect()
+        })
+    }
+
+    fn changes(&self, after: Place, most: u32) -> Result<News, StoreError> {
         let number = |text: String| text.parse::<u64>().map_err(|_| shape());
         self.chain(|client| {
             let (xid, place) = (after.0.to_string(), after.1);
-            let rows = client.query(sql::CHANGES, &[&tenant, &xid, &place, &i64::from(most)]);
+            let rows = client.query(sql::CHANGES_ALL_TENANTS, &[&xid, &place, &i64::from(most)]);
             let rows = rows.map_err(error)?;
             let first = rows.first().ok_or_else(shape)?;
             let mut news = News {
@@ -286,13 +301,14 @@ impl Store for PgStore {
                     continue;
                 };
                 last = (number(xid)?, get(row, 3)?);
-                news.told.push(Told {
+                let told = Told {
                     object: ObjectId(get(row, 4)?),
                     owner: get(row, 5)?,
                     changed: get(row, 6)?,
                     gone: get(row, 7)?,
                     replaced: get::<Option<_>>(row, 8)?.map(ObjectId),
-                });
+                };
+                news.told.push((get(row, 9)?, told));
             }
             // A page that is full: there may be more. With none asked for, how far
             // it is.
@@ -341,10 +357,10 @@ impl Store for PgStore {
         })
     }
 
-    fn known_keys(&self, tenant: &str, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
+    fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         let keys: Vec<&[u8]> = keys.iter().map(|key| &key.0[..]).collect();
         self.chain(|client| {
-            let rows = client.query(sql::KNOWN_KEYS, &[&tenant, &keys]);
+            let rows = client.query(sql::KNOWN_KEYS_ALL_TENANTS, &[&keys]);
             let rows = rows.map_err(error)?;
             Ok(rows.iter().map(|row| KeyRef(row.get(0))).collect())
         })
@@ -506,7 +522,9 @@ impl Transaction for PgTransaction<'_> {
                     &fields.label,
                 ],
             );
-            done.map_err(error)?;
+            if done.map_err(error)? == 0 {
+                return Err(StoreError::NoTenant);
+            }
             insert_attributes(client, tenant, object)?;
             insert_names(client, tenant, object, Vec::new())
         })
@@ -711,7 +729,7 @@ impl Transaction for PgTransaction<'_> {
             if let Some(label) = label {
                 name("the label of the key", label)?;
             }
-            let row = client.query_one(
+            let row = client.query_opt(
                 sql::JOURNAL_OPEN,
                 &[
                     &tenant,
@@ -721,7 +739,8 @@ impl Transaction for PgTransaction<'_> {
                     &label,
                 ],
             );
-            Ok(JournalId(get(&row.map_err(error)?, 0)?))
+            let row = row.map_err(error)?.ok_or(StoreError::NoTenant)?;
+            Ok(JournalId(get(&row, 0)?))
         })
     }
 
@@ -811,24 +830,71 @@ impl Transaction for PgTransaction<'_> {
         })
     }
 
-    fn labelled(&mut self, tenant: &str, label: &ObjectId) -> Result<Option<ObjectId>, StoreError> {
+    fn labelled(&mut self, label: &ObjectId) -> Result<Option<InTenant>, StoreError> {
         self.step(|client| {
             text("a label", &label.0)?;
-            let row = client.query_opt(sql::LABELLED, &[&tenant, &label.0]);
-            Ok(row.map_err(error)?.map(|row| ObjectId(row.get(0))))
+            let row = client.query_opt(sql::LABELLED_ALL_TENANTS, &[&label.0]);
+            row.map_err(error)?.as_ref().map(in_tenant).transpose()
         })
     }
 
-    fn object_of_key(
+    fn identified(&mut self, id: &ObjectId) -> Result<Vec<InTenant>, StoreError> {
+        self.step(|client| {
+            text("an identifier", &id.0)?;
+            let rows = client.query(sql::IDENTIFIED_ALL_TENANTS, &[&id.0]);
+            rows.map_err(error)?.iter().map(in_tenant).collect()
+        })
+    }
+
+    fn object_of_key(&mut self, key: &KeyRef) -> Result<Option<InTenant>, StoreError> {
+        self.step(|client| {
+            let row = client.query_opt(sql::OBJECT_OF_KEY_ALL_TENANTS, &[&key.0]);
+            row.map_err(error)?.as_ref().map(in_tenant).transpose()
+        })
+    }
+
+    fn add_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
+        self.step(|client| {
+            tenant_name(tenant).map_err(|why| StoreError::Invalid(why.to_owned()))?;
+            let added = client.execute(sql::ADD_TENANT_ALL_TENANTS, &[&tenant]);
+            added.map(drop).map_err(error)
+        })
+    }
+
+    fn close_tenant(&mut self, tenant: &str) -> Result<(), StoreError> {
+        self.step(|client| {
+            let closed = client.execute(sql::CLOSE_TENANT_ALL_TENANTS, &[&tenant]);
+            if closed.map_err(error)? == 0 {
+                return Err(StoreError::NotFound);
+            }
+            let ended = client.execute(sql::END_TICKETS_OF, &[&tenant]);
+            ended.map(drop).map_err(error)
+        })
+    }
+
+    fn tenant_has(&mut self, tenant: &str) -> Result<(u64, u64, u64), StoreError> {
+        self.step(|client| {
+            let row = client.query_one(sql::TENANT_HAS, &[&tenant]);
+            let row = row.map_err(error)?;
+            let count = |column| unsigned(get(&row, column)?);
+            Ok((count(0)?, count(1)?, count(2)?))
+        })
+    }
+
+    fn forget_objects(
         &mut self,
         tenant: &str,
-        key: &KeyRef,
-    ) -> Result<Option<ObjectId>, StoreError> {
+        with_keys: bool,
+        most: u32,
+    ) -> Result<Vec<(ObjectId, Option<ObjectId>)>, StoreError> {
         self.step(|client| {
-            let row = client.query_opt(sql::OBJECT_OF_KEY, &[&tenant, &key.0]);
-            row.map_err(error)?
-                .map(|row| get(&row, 0).map(ObjectId))
-                .transpose()
+            let values: [&(dyn ToSql + Sync); 3] = [&tenant, &with_keys, &i64::from(most)];
+            let rows = client.query(sql::FORGET_OBJECTS, &values);
+            let gone = |row: &Row| {
+                let label: Option<String> = get(row, 1)?;
+                Ok((ObjectId(get(row, 0)?), label.map(ObjectId)))
+            };
+            rows.map_err(error)?.iter().map(gone).collect()
         })
     }
 
@@ -1516,6 +1582,11 @@ fn attribute(row: &Row) -> Result<Attribute, StoreError> {
     })
 }
 
+/// The tenant of an object and its identifier, the first two columns.
+fn in_tenant(row: &Row) -> Result<InTenant, StoreError> {
+    Ok((get(row, 0)?, ObjectId(get(row, 1)?)))
+}
+
 fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
     let kind = match get::<&str>(row, 3)? {
         "create" => JournalKind::Create,
@@ -1566,7 +1637,7 @@ pub(crate) fn error(failure: postgres::Error) -> StoreError {
     }
     if *code == SqlState::UNIQUE_VIOLATION {
         match database.constraint() {
-            Some("objects_id" | "objects_tenant_id") => return StoreError::AlreadyExists,
+            Some("objects_tenant_id" | "tenants_name") => return StoreError::AlreadyExists,
             Some("journal_one_open") => return StoreError::Busy,
             Some("names_unique") => return StoreError::NameTaken,
             _ => {}
@@ -1595,7 +1666,93 @@ fn why_not(client: &mut Client, exists: &str, key: &[&(dyn ToSql + Sync)]) -> St
 
 #[cfg(test)]
 mod tests {
+    use kmipkit_server_core::store::{Condition, DEFAULT_TENANT};
+
     use super::*;
+    use crate::testing::TestCatalogue;
+
+    /// How many pages PostgreSQL reads to find what a client asks for is the same
+    /// whatever another tenant has with the same texts and the same identifier:
+    /// neither the answer nor the time it takes says anything of it (decision
+    /// 0089).
+    #[test]
+    fn a_request_reads_nothing_of_another_tenant() {
+        let catalogue = TestCatalogue::new();
+        let store = catalogue.open("software").expect("a catalogue");
+        let mut client = catalogue.client();
+        let search = Search {
+            owners: vec!["app".to_owned()],
+            conditions: vec![Condition {
+                name: "Comment".to_owned(),
+                matches: Match::Text("payroll".to_owned()),
+            }],
+            limit: 10,
+            ..Search::default()
+        };
+        let sought = Sought::of(&search).expect("a search");
+        let mut pages = || -> i64 {
+            client.batch_execute("ANALYZE").expect("counted");
+            let tenant = "acme";
+            let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant];
+            let find = sought.statement(sql::FIND, &search, &mut values);
+            let find = find.expect("a statement") + sql::FIND_ORDER;
+            let id = "0";
+            let mut read = 0;
+            for (statement, values) in [
+                (find.as_str(), &values[..]),
+                (sql::SELECT_OBJECT, &[&tenant, &id]),
+                (sql::SELECT_ATTRIBUTES, &[&tenant, &id]),
+                (sql::JOURNAL_OPEN_ON, &[&tenant, &id]),
+            ] {
+                let plan = format!("EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) {statement}");
+                let plan = client.query(&plan, values).expect("a plan");
+                // The first line that has them is of the whole statement.
+                let mut lines = plan.iter().map(|row| row.get::<_, String>(0));
+                let pages = lines.find(|line| line.trim().starts_with("Buffers: "));
+                let pages = pages.unwrap_or_default();
+                let words = pages.split(['=', ' ']);
+                read += words
+                    .filter_map(|word| word.parse::<i64>().ok())
+                    .sum::<i64>();
+            }
+            read
+        };
+        let before = pages();
+        let mut transaction = store.begin().expect("begin");
+        for number in 0..1500 {
+            let object = Object {
+                id: ObjectId(number.to_string()),
+                object_type: Enumerated::Known(kmipkit::spec::ObjectType::SymmetricKey),
+                state: Enumerated::Known(State::PreActive),
+                owner: "app".to_owned(),
+                key: None,
+                class: None,
+                format: None,
+                public: None,
+                label: None,
+                attributes: vec![Attribute {
+                    name: "Comment".to_owned(),
+                    value: Vec::new(),
+                    key: SearchKey::Text("payroll".to_owned()),
+                }],
+            };
+            let kind = JournalKind::State;
+            transaction
+                .insert_object(DEFAULT_TENANT, &object)
+                .and_then(|()| {
+                    let minute = Duration::from_secs(60);
+                    transaction.journal_open(DEFAULT_TENANT, &object.id, None, kind, minute)
+                })
+                .expect("an object of another");
+        }
+        transaction.commit().expect("saved");
+        let after = pages();
+        // An index is deeper with more rows: some pages, and not one a row.
+        assert!(
+            after <= before + 24,
+            "{before} pages before and {after} after"
+        );
+    }
 
     /// The second schema change fills the four columns from the
     /// attributes of these very names.

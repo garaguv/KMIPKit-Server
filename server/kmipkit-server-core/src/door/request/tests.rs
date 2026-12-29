@@ -29,8 +29,8 @@ impl Operations for &'static Stub {
         &[Operation::Create, Operation::Get, Operation::Destroy]
     }
 
-    fn tickets(&self) -> Option<&dyn TicketKeeper> {
-        Some(&self.tickets)
+    fn tickets<'a>(&'a self, _: &'a str) -> Option<Box<dyn TicketKeeper + 'a>> {
+        Some(Box::new(&self.tickets))
     }
 
     fn profiles(&self) -> &[ProfileName] {
@@ -121,8 +121,8 @@ impl Operations for InMemory {
         Err(not_supported(call.item.operation))
     }
 
-    fn tickets(&self) -> Option<&dyn TicketKeeper> {
-        Some(self)
+    fn tickets<'a>(&'a self, _: &'a str) -> Option<Box<dyn TicketKeeper + 'a>> {
+        Some(Box::new(self))
     }
 }
 
@@ -885,8 +885,8 @@ impl Operations for &'static Audited {
         Ok(())
     }
 
-    fn tickets(&self) -> Option<&dyn TicketKeeper> {
-        Some(&self.1)
+    fn tickets<'a>(&'a self, _: &'a str) -> Option<Box<dyn TicketKeeper + 'a>> {
+        Some(Box::new(&self.1))
     }
 }
 

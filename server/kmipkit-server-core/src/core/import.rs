@@ -28,7 +28,7 @@ use super::operations::{
     Body, Registered, changed, few, first, identifier, invalid, name_taken, named, new_id,
     no_dates, refusal, retrievable, room, too_large, visible, ways, wrapped_not_asked,
 };
-use super::{Core, TENANT, attributes, catalogue_refusal, material};
+use super::{Core, attributes, catalogue_refusal, material, no_tenant};
 use crate::door::Call;
 use crate::store::{JournalKind, Object, StoreError, Stored};
 
@@ -411,10 +411,12 @@ impl Core {
             }
             Ok(())
         };
-        let looked = self.transact(|tx| tx.object(TENANT, &id)).map_err(|error| {
-            log::error!("request {}: the catalogue: {error}", call.correlation);
-            catalogue_refusal("the catalogue is not available")
-        });
+        let looked = self
+            .transact(|tx| tx.object(call.tenant, &id))
+            .map_err(|error| {
+                log::error!("request {}: the catalogue: {error}", call.correlation);
+                catalogue_refusal("the catalogue is not available")
+            });
         let ready = looked.and_then(|stored| {
             free(stored.as_ref())?;
             // The names of what is replaced are free.
@@ -474,7 +476,7 @@ impl Core {
                         let object = object(key, created.facts.extractable, fixed);
                         Ok(vec![object.map_err(|_| "its attributes cannot be kept")?])
                     },
-                    |tx| match free(tx.object(TENANT, &id)?.as_ref()) {
+                    |tx| match free(tx.object(call.tenant, &id)?.as_ref()) {
                         Ok(()) => Ok(()),
                         Err(_) => Err(StoreError::AlreadyExists),
                     },
@@ -505,10 +507,10 @@ impl Core {
         let deadline = Instant::now() + self.settings.call_timeout;
         let kept = loop {
             let kept = self.change(|tx| {
-                if tx.journal_open_on(TENANT, id)?.is_some() {
+                if tx.journal_open_on(call.tenant, id)?.is_some() {
                     return Err(StoreError::Busy);
                 }
-                if free(tx.object(TENANT, id)?.as_ref()).is_err() {
+                if free(tx.object(call.tenant, id)?.as_ref()).is_err() {
                     return Err(StoreError::AlreadyExists);
                 }
                 self.put(tx, asked, object)
@@ -529,6 +531,7 @@ impl Core {
             // Nothing of the transaction was saved, its line neither.
             Err(StoreError::NameTaken) => self.answer(call, id, Err(name_taken())),
             Err(StoreError::AlreadyExists) => self.answer(call, id, Err(already_there())),
+            Err(StoreError::NoTenant) => self.answer(call, id, Err(no_tenant())),
             Err(StoreError::Busy) => self.answer(call, id, Err(catalogue_refusal(NOT_FINISHED))),
             Err(error) => {
                 // The object and its line are saved together or not at all, and

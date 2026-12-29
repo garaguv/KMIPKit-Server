@@ -17,7 +17,7 @@ use rustix::process::umask;
 
 use crate::audit::Trail;
 use crate::reload::Reload;
-use crate::{adopt, compare, complain, restored};
+use crate::{adopt, compare, complain, restored, tenant};
 
 const CAN_SERVE: &str = "can serve";
 const BACKEND: &str = "backend: ";
@@ -267,6 +267,8 @@ pub enum Asked {
     Compare,
     /// To adopt keys of the backend: which, it says next.
     Adopt,
+    /// To remove a tenant: which, and what becomes of its keys, it says next.
+    RemoveTenant,
     /// To use a catalogue that was restored from a copy.
     Restored,
     /// The metrics.
@@ -288,6 +290,7 @@ fn asked(mut asks: &UnixStream) -> Option<Asked> {
     match said {
         said if said == compare::ASKED.as_bytes() => Some(Asked::Compare),
         said if said == adopt::ASKED.as_bytes() => Some(Asked::Adopt),
+        said if said == tenant::ASKED.as_bytes() => Some(Asked::RemoveTenant),
         said if said == restored::ASKED.as_bytes() => Some(Asked::Restored),
         said if said == METRICS.as_bytes() => Some(Asked::Metrics),
         _ => None,

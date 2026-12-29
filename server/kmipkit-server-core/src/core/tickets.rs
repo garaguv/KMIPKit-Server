@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use kmipkit::s2c::Refusal;
 
-use super::{Begins, Core, TENANT, catalogue_refusal, users};
+use super::{Begins, Core, catalogue_refusal, users};
 use crate::door::{Clients, TicketKeeper, Who, verifier};
 use crate::store::{GoodTicket, KeptTicket, StoreError, TicketPlace, Transaction};
 
@@ -42,9 +42,10 @@ impl Core {
         if self.held().is_some() {
             return Ok((Vec::new(), None));
         }
+        let tenant = clients.tenant_of(client);
         self.transact(|tx| {
             // One more, to know whether there is another page.
-            let mut read = tx.good_tickets(TENANT, client, after, most.saturating_add(1))?;
+            let mut read = tx.good_tickets(tenant, client, after, most.saturating_add(1))?;
             let more = read.len() > most as usize;
             read.truncate(most as usize);
             let next = read.last().filter(|_| more).map(|(last, _)| {
@@ -64,7 +65,9 @@ impl Core {
                         of_the_file => {
                             if !made.contains_key(name) {
                                 let user = match clients.makes_users(client) {
-                                    true => users::who_is(tx, &[client], &Who::Name(name))?,
+                                    true => {
+                                        users::who_is(tx, &[(tenant, client)], &Who::Name(name))?
+                                    }
                                     false => None,
                                 };
                                 // One of the file has the name, but for who comes
@@ -85,7 +88,13 @@ impl Core {
     }
 }
 
-impl TicketKeeper for Core {
+/// The tickets of the clients of a tenant.
+pub(super) struct OfTenant<'a> {
+    pub(super) core: &'a Core,
+    pub(super) tenant: &'a str,
+}
+
+impl TicketKeeper for OfTenant<'_> {
     fn keep(
         &self,
         ticket: &KeptTicket,
@@ -94,21 +103,26 @@ impl TicketKeeper for Core {
         most: u32,
     ) -> Result<bool, Refusal> {
         // Two at once are counted one after the other.
-        self.of_tickets(
-            |tx| tx.keep_ticket(TENANT, ticket, lasts, longest, most),
-            Begins::InTurn(self.turns.begin()),
+        self.core.of_tickets(
+            |tx| tx.keep_ticket(self.tenant, ticket, lasts, longest, most),
+            Begins::InTurn(self.core.turns.begin()),
         )
     }
 
     fn find(&self, value: &[u8; 32]) -> Result<Option<(KeptTicket, bool)>, Refusal> {
-        self.of_tickets(|tx| tx.ticket(TENANT, value), Begins::Alone)
+        self.core
+            .of_tickets(|tx| tx.ticket(self.tenant, value), Begins::Alone)
     }
 
     fn take(&self, value: &[u8; 32]) -> Result<bool, Refusal> {
-        self.of_tickets(|tx| tx.use_ticket(TENANT, value), Begins::Adding)
+        self.core
+            .of_tickets(|tx| tx.use_ticket(self.tenant, value), Begins::Adding)
     }
 
     fn end(&self, value: &[u8; 32], longest: Duration) -> Result<bool, Refusal> {
-        self.of_tickets(|tx| tx.end_ticket(TENANT, value, longest), Begins::Adding)
+        self.core.of_tickets(
+            |tx| tx.end_ticket(self.tenant, value, longest),
+            Begins::Adding,
+        )
     }
 }

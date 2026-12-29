@@ -24,8 +24,11 @@ use kmipkit_plugin::{
 
 use super::journal::{own_context, own_request, passing};
 use super::operations::first;
-use super::{Core, TENANT, attributes, material, told};
-use crate::store::{AuditLine, Object, ObjectId, Store as _, StoreError, Stored, Transaction};
+use super::{Core, attributes, material, of_tenant, told};
+use crate::store::{
+    AuditLine, DEFAULT_TENANT, InTenant, Object, ObjectId, Store as _, StoreError, Stored,
+    Transaction,
+};
 
 /// How many keys are read at once, of the catalogue and of the backend.
 const PAGE: u32 = 100;
@@ -43,6 +46,12 @@ const MOST_LINES: u64 = 100;
 
 const STOPPED: &str = "it was stopped before its end";
 
+/// An object as a line of a report names it: that of a tenant that was added
+/// says which.
+pub(super) fn named((tenant, id): &InTenant) -> String {
+    format!("{}{}", id.0, of_tenant(tenant))
+}
+
 /// Something the catalogue and the backend do not say alike. Its text is a
 /// line of the report, and has no reference.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,19 +59,19 @@ pub enum Difference {
     /// The backend has no key for an object that has one.
     Gone {
         /// The object.
-        object: ObjectId,
+        object: InTenant,
         /// Whether its *Key Value Present* says so already.
         noted: bool,
     },
     /// The object says its key is gone, and the backend has it.
     Back {
         /// The object.
-        object: ObjectId,
+        object: InTenant,
     },
     /// The key is there, and is not what the catalogue says.
     Different {
         /// The object.
-        object: ObjectId,
+        object: InTenant,
         /// What is different.
         what: Vec<String>,
     },
@@ -81,18 +90,19 @@ impl fmt::Display for Difference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Difference::Gone { object, noted } => {
-                write!(f, "gone: {}: the backend does not have its key", object.0)?;
+                let object = named(object);
+                write!(f, "gone: {object}: the backend does not have its key")?;
                 f.write_str(match noted {
                     true => ", and Key Value Present says so",
                     false => ". The server asks again before it notes it",
                 })
             }
             Difference::Back { object } => {
-                let id = &object.0;
-                write!(f, "back: {id}: the backend has its key again")
+                let object = named(object);
+                write!(f, "back: {object}: the backend has its key again")
             }
             Difference::Different { object, what } => {
-                write!(f, "different: {}: {}", object.0, what.join("; "))
+                write!(f, "different: {}: {}", named(object), what.join("; "))
             }
             // What the backend wrote is quoted, with its control characters
             // escaped.
@@ -181,7 +191,7 @@ impl fmt::Display for Compared {
 #[derive(Default)]
 pub(super) struct Watched {
     /// The keys the backend said once it does not have.
-    suspects: HashMap<ObjectId, Suspect>,
+    suspects: HashMap<InTenant, Suspect>,
     /// The last comparison that got to its end, and when.
     ended: Option<(Instant, Compared)>,
     /// Why the last one did not.
@@ -278,24 +288,30 @@ impl Core {
         tell: &mut dyn FnMut(&Difference),
     ) -> Result<Compared, String> {
         let mut compared = Compared::default();
-        let mut after = None;
-        loop {
-            let page = self.store.objects_with_key(TENANT, after.as_ref(), PAGE);
-            let page = page.map_err(catalogue)?;
-            for id in &page {
-                compared.objects += 1;
-                match self.compare_object(id, stop)? {
-                    None => compared.changing += 1,
-                    Some(None) => {}
-                    Some(Some(difference)) => {
-                        compared.count(&difference);
-                        tell(&difference);
+        // Of all the tenants: the backend is one, and does not know of them.
+        for tenant in self.store.tenants().map_err(catalogue)? {
+            let mut after = None;
+            loop {
+                let page = self
+                    .store
+                    .objects_with_key(&tenant.name, after.as_ref(), PAGE);
+                let page = page.map_err(catalogue)?;
+                for id in &page {
+                    compared.objects += 1;
+                    let object = (tenant.name.clone(), id.clone());
+                    match self.compare_object(&object, stop)? {
+                        None => compared.changing += 1,
+                        Some(None) => {}
+                        Some(Some(difference)) => {
+                            compared.count(&difference);
+                            tell(&difference);
+                        }
                     }
                 }
-            }
-            match page.into_iter().last() {
-                Some(last) => after = Some(last),
-                None => break,
+                match page.into_iter().last() {
+                    Some(last) => after = Some(last),
+                    None => break,
+                }
             }
         }
         if !self.gate.capabilities().declares(Declared::ListKeys) {
@@ -321,14 +337,14 @@ impl Core {
     ) -> Result<u64, String> {
         let (mut listed, mut after) = (0, None);
         loop {
-            let page = self.ask(stop, |backend, context| {
+            let page = self.ask(DEFAULT_TENANT, stop, |backend, context| {
                 backend.list_keys(context, after.as_ref(), PAGE)
             })?;
             let page =
                 page.map_err(|error| format!("the backend lists no keys: {}", told(&error)))?;
             listed += page.keys.len() as u64;
             let keys: Vec<_> = page.keys.iter().map(|found| found.key.clone()).collect();
-            let known = self.store.known_keys(TENANT, &keys).map_err(catalogue)?;
+            let known = self.store.known_keys(&keys).map_err(catalogue)?;
             let known: HashSet<KeyRef> = known.into_iter().collect();
             for found in page.keys {
                 let known = known.contains(&found.key);
@@ -348,14 +364,16 @@ impl Core {
     /// anything is.
     fn compare_object(
         &self,
-        id: &ObjectId,
+        object: &InTenant,
         stop: &dyn Fn() -> bool,
     ) -> Result<Option<Option<Difference>>, String> {
-        let Some((before, key)) = self.at_rest(id)? else {
+        let Some((before, key)) = self.at_rest(object)? else {
             return Ok(None);
         };
+        let id = object;
         let object = id.clone();
-        let difference = match self.describe(before.object.label(), &key, stop)? {
+        let of = (id.0.as_str(), before.object.label());
+        let difference = match self.describe(of, &key, stop)? {
             Err(error) if error.kind == ErrorKind::KeyNotFound => Some(Difference::Gone {
                 object,
                 noted: noted(&before.object),
@@ -382,12 +400,12 @@ impl Core {
 
     /// The object and the reference of its key, if it has one and no
     /// operation is open on it.
-    fn at_rest(&self, id: &ObjectId) -> Result<Option<(Stored, KeyRef)>, String> {
+    fn at_rest(&self, (tenant, id): &InTenant) -> Result<Option<(Stored, KeyRef)>, String> {
         // What a copy has open nobody is changing: it ended long ago.
         let held = self.held().is_some();
-        let read = self.transact(|tx| match tx.journal_open_on(TENANT, id)? {
+        let read = self.transact(|tx| match tx.journal_open_on(tenant, id)? {
             Some(_) if !held => Ok(None),
-            _ => tx.object(TENANT, id),
+            _ => tx.object(tenant, id),
         });
         let stored = read.map_err(catalogue)?;
         Ok(stored.and_then(|stored| {
@@ -490,10 +508,10 @@ impl Core {
         // By its reference first: a key with no label, which an *Import* replaced
         // and the journal is to destroy, is known by nothing else.
         let by_reference = self.transact(|tx| {
-            let Some(id) = tx.object_of_key(TENANT, &found.key)? else {
+            let Some((tenant, id)) = tx.object_of_key(&found.key)? else {
                 return Ok(None);
             };
-            Ok(Some(tx.journal_open_on(TENANT, &id)?.is_some()))
+            Ok(Some(tx.journal_open_on(&tenant, &id)?.is_some()))
         });
         match by_reference.map_err(catalogue)? {
             Some(true) if self.held().is_none() => return Ok(Whose::Changing),
@@ -505,26 +523,30 @@ impl Core {
         // again later when there is such a backend.
         let identifier = its_identifier(&found.facts);
         let look = |tx: &mut dyn Transaction, labelled: bool, name: &ObjectId| {
-            let id = match labelled {
-                true => tx.labelled(TENANT, name)?,
-                false => Some(name.clone()),
+            let found = match labelled {
+                true => Vec::from_iter(tx.labelled(name)?),
+                false => tx.identified(name)?,
             };
-            let Some(id) = id else { return Ok(None) };
-            let open = tx.journal_open_on(TENANT, &id)?.is_some();
-            Ok(Some((tx.object(TENANT, &id)?, open)))
+            let mut looked = Vec::new();
+            for (tenant, id) in found {
+                let open = tx.journal_open_on(&tenant, &id)?.is_some();
+                looked.push((tx.object(&tenant, &id)?, open, tenant));
+            }
+            Ok(looked)
         };
         let label = found.id.iter().map(|label| (true, label));
-        // By its identifier too: whoever adopted it may have kept it.
+        // By its identifier too: whoever adopted it may have kept it, for any of
+        // the tenants.
+        let mut all = Vec::new();
         for (labelled, name) in label.chain(identifier.iter().map(|id| (false, id))) {
-            let looked = match self.transact(|tx| look(tx, labelled, name)) {
-                Ok(looked) => looked,
+            match self.transact(|tx| look(tx, labelled, name)) {
+                Ok(looked) => all.extend(looked.into_iter().map(|one| (labelled, one))),
                 // A name no object of this server can have.
-                Err(StoreError::Invalid(_)) => None,
+                Err(StoreError::Invalid(_)) => {}
                 Err(error) => return Err(catalogue(error)),
-            };
-            let Some((stored, open)) = looked else {
-                continue;
-            };
+            }
+        }
+        for (labelled, (stored, open, tenant)) in all {
             // What a copy has open nobody is changing: it ended long ago.
             if open && labelled && self.held().is_none() {
                 return Ok(Whose::Changing);
@@ -538,7 +560,7 @@ impl Core {
                 Some(key) if *key == found.key => return Ok(Whose::Known),
                 // Another reference of the same key, or another key.
                 Some(key) => {
-                    let theirs = self.describe(object.label(), key, stop)?;
+                    let theirs = self.describe((&tenant, object.label()), key, stop)?;
                     let (name, class) = (&found.facts.backend_id, found.facts.spec.class);
                     let same =
                         |facts: KeyFacts| facts.backend_id == *name && facts.spec.class == class;
@@ -551,31 +573,34 @@ impl Core {
                 }
             }
         }
-        Ok(match self.describe(&asked_as(found), &found.key, stop)? {
-            Err(error) if error.kind == ErrorKind::KeyNotFound => Whose::Gone,
-            now => Whose::Nobody {
-                note,
-                now: now.map(Box::new),
+        Ok(
+            match self.describe((DEFAULT_TENANT, &asked_as(found)), &found.key, stop)? {
+                Err(error) if error.kind == ErrorKind::KeyNotFound => Whose::Gone,
+                now => Whose::Nobody {
+                    note,
+                    now: now.map(Box::new),
+                },
             },
-        })
+        )
     }
 
     fn describe(
         &self,
-        label: &ObjectId,
+        (tenant, label): (&str, &ObjectId),
         key: &KeyRef,
         stop: &dyn Fn() -> bool,
     ) -> Result<Result<KeyFacts, BackendError>, String> {
-        self.ask(stop, |backend, context| {
+        self.ask(tenant, stop, |backend, context| {
             backend.describe_key(context, label, key)
         })
     }
 
-    /// One call of the comparison or of the adoption, again if the backend
-    /// could not answer it. The error is that it did not, or that it is to
+    /// One call of the comparison or of the adoption, about a key of this tenant
+    /// or of nobody, again if the backend could not answer it. The error is that it did not, or that it is to
     /// stop.
     pub(super) fn ask<T>(
         &self,
+        tenant: &str,
         stop: &dyn Fn() -> bool,
         call: impl Fn(&dyn Backend, &Context<'_>) -> Result<T, BackendError>,
     ) -> Result<Result<T, BackendError>, String> {
@@ -585,7 +610,7 @@ impl Core {
                 return Err(STOPPED.to_owned());
             }
             let (start, deadline) = (Instant::now(), self.deadline());
-            let context = own_context(own_request(), deadline);
+            let context = own_context(tenant, own_request(), deadline);
             let answer = self.gate.call(deadline, |backend| call(backend, &context));
             // Its place in the backend is for whoever waits for one.
             let took = start.elapsed();
@@ -685,15 +710,15 @@ impl Core {
 
     /// The backend answered a request about the key of an object. If it says
     /// it has no such key, the task looks again.
-    pub(super) fn heard(&self, object: &ObjectId, error: &BackendError) {
+    pub(super) fn heard(&self, tenant: &str, object: &ObjectId, error: &BackendError) {
         if error.kind == ErrorKind::KeyNotFound {
             // With no room for it, the next comparison finds it.
-            self.suspect(object, false);
+            self.suspect(&(tenant.to_owned(), object.clone()), false);
         }
     }
 
     /// Whether there was room for it.
-    fn suspect(&self, object: &ObjectId, counted: bool) -> bool {
+    fn suspect(&self, object: &InTenant, counted: bool) -> bool {
         let suspects = &mut self.watched().suspects;
         if let Some(there) = suspects.get_mut(object) {
             there.counted |= counted;
@@ -712,7 +737,7 @@ impl Core {
     /// it says the same, the object says so from then on.
     pub fn confirm(&self, stop: &AtomicBool) {
         let after = self.settings.compare_confirm_after;
-        let due = |(id, suspect): (&ObjectId, &Suspect)| {
+        let due = |(id, suspect): (&InTenant, &Suspect)| {
             (suspect.since.elapsed() >= after).then(|| (id.clone(), suspect.counted))
         };
         let due: Vec<_> = self.watched().suspects.iter().filter_map(due).collect();
@@ -727,11 +752,11 @@ impl Core {
                         compared.gone += 1;
                     }
                     if gone {
-                        lost.push(id.0);
+                        lost.push(named(&id));
                     }
                 }
                 Err(why) => {
-                    log::info!("the key of {} is looked for again later: {why}", id.0);
+                    log::info!("the key of {} is looked for again later: {why}", named(&id));
                     // All of them wait: what failed is not about this key.
                     for suspect in self.watched().suspects.values_mut() {
                         suspect.since = Instant::now();
@@ -752,12 +777,12 @@ impl Core {
     }
 
     /// Whether the key is gone, and it is this look that noted it.
-    fn second_look(&self, id: &ObjectId, stop: &dyn Fn() -> bool) -> Result<bool, String> {
+    fn second_look(&self, id: &InTenant, stop: &dyn Fn() -> bool) -> Result<bool, String> {
         let Some((stored, key)) = self.at_rest(id)? else {
             // Destroyed, or being changed: it is the journal's.
             return Ok(false);
         };
-        match self.describe(stored.object.label(), &key, stop)? {
+        match self.describe((&id.0, stored.object.label()), &key, stop)? {
             Err(error) if error.kind == ErrorKind::KeyNotFound => {
                 self.note(id, true).map_err(catalogue)
             }
@@ -769,12 +794,12 @@ impl Core {
         }
     }
 
-    fn note_back(&self, id: &ObjectId) {
+    fn note_back(&self, id: &InTenant) {
         match self.note(id, false) {
-            Ok(true) => log::warn!("the backend has the key of {} again", id.0),
+            Ok(true) => log::warn!("the backend has the key of {} again", named(id)),
             Ok(false) => {}
             // The next comparison finds it again.
-            Err(error) => log::warn!("the key of {} is back: {error}", id.0),
+            Err(error) => log::warn!("the key of {} is back: {error}", named(id)),
         }
     }
 
@@ -785,17 +810,17 @@ impl Core {
     /// "The value of Key Value Present SHALL NOT be modified by either the
     /// client or the server" (KMIP 2.1, section 4.28): it is never changed
     /// from one value to the other.
-    fn note(&self, id: &ObjectId, gone: bool) -> Result<bool, StoreError> {
+    fn note(&self, (tenant, id): &InTenant, gone: bool) -> Result<bool, StoreError> {
         let request = own_request();
         self.transact(|tx| {
-            let Some(stored) = tx.object(TENANT, id)? else {
+            let Some(stored) = tx.object(tenant, id)? else {
                 return Ok(false);
             };
             let mut object = stored.object;
             // An operation that began since may be what took the key away.
             if object.key.is_none()
                 || noted(&object) == gone
-                || tx.journal_open_on(TENANT, id)?.is_some()
+                || tx.journal_open_on(tenant, id)?.is_some()
             {
                 return Ok(false);
             }
@@ -807,7 +832,7 @@ impl Core {
                 attributes::set(rows, attribute)
                     .map_err(|refused| StoreError::Invalid(refused.message))?;
             }
-            tx.replace_object(TENANT, stored.version, &object)?;
+            tx.replace_object(tenant, stored.version, &object)?;
             let outcome = match gone {
                 true => "success: the backend does not have the key: Key Value Present is false",
                 false => "success: the backend has the key again: Key Value Present is taken away",
@@ -821,7 +846,7 @@ impl Core {
                 object: Some(id.clone()),
                 outcome: Some(outcome.to_owned()),
             };
-            tx.audit(TENANT, &[line])?;
+            tx.audit(tenant, &[line])?;
             Ok(true)
         })
     }

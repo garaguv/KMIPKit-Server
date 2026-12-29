@@ -25,7 +25,7 @@ use super::attributes::{self, Asked, At, Changed};
 use super::operations::{
     attribute_bytes, first, identifier, invalid, named, no_dates, refusal, room, too_large, visible,
 };
-use super::{Core, TENANT, catalogue_refusal, journal};
+use super::{Core, catalogue_refusal, journal};
 use crate::door::Call;
 use crate::store::{Object, Stored};
 
@@ -162,7 +162,7 @@ impl Core {
         Ok(payload)
     }
 
-    /// Every attribute of an object that has a value, as `version` says them:
+    /// Every attribute of an object that has a value, as the version of `call` says them:
     /// what is kept with it ([`attributes::all`]), and since KMIP 3.0 its
     /// counters, "SHALL be present for Certificates, Certificate Requests,
     /// Private keys, Public keys and Symmetric keys" (section 4.13). Without what
@@ -174,7 +174,7 @@ impl Core {
             attributes::untold(object.object_type, &mut said);
         }
         if version == Version::V3_0 && attributes::is_counted(object) {
-            let counted = self.transact(|tx| tx.counted(TENANT, &object.id));
+            let counted = self.transact(|tx| tx.counted(call.tenant, &object.id));
             let counted = counted.map_err(|error| {
                 log::error!("the counters of an object: {error}");
                 catalogue_refusal("the catalogue is not available")
