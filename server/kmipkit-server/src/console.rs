@@ -67,7 +67,7 @@ const COOKIE: &str = "__Host-console";
 /// What is counted besides the calls of the [`frame`], and the reasons one is
 /// refused: every `code` of the contract.
 const CALLS: [&str; 4] = ["page", "getSession", "signIn", "signOut"];
-const CODES: [&str; 23] = [
+const CODES: [&str; 24] = [
     "bad_request",
     "bad_cursor",
     "not_signed_in",
@@ -77,6 +77,7 @@ const CODES: [&str; 23] = [
     "changes_off",
     "kmip_off",
     "not_found",
+    "no_such_call",
     "method_not_allowed",
     "busy",
     "configuration_changed",
@@ -282,8 +283,11 @@ fn check(request: &HttpRequest) -> Result<&str, Told> {
     }
     let path = path_of(request);
     // `OPTIONS` among them: whoever asks whether another site may ask is told
-    // nothing.
-    if !["GET", "HEAD", "POST", "DELETE"].contains(&request.method.as_str()) {
+    // nothing. No call has `PUT`: the page asks with it whether there is a call at a
+    // path, and is told after the same checks as anything else, if it signed in.
+    let asks_what_there_is = request.method == "PUT" && is_of_the_api(path) && path != SESSION;
+    let known = ["GET", "HEAD", "POST", "DELETE"].contains(&request.method.as_str());
+    if !known && !asks_what_there_is {
         return Err(Told::method_not_allowed(methods(path)));
     }
     let Some(host) = one(request, "host")?.filter(|host| !host.is_empty()) else {

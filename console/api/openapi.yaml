@@ -83,7 +83,7 @@ info:
     | 403 | `changes_off` | The server does not let the console change anything |
     | 403 | `kmip_off` | The server does not let the console ask for operations of KMIP |
     | 404 | `not_found` | There is no such client or object |
-    | 404 | `no_such_call` | No call of this server has that path. One of this contract that is not built yet is answered so |
+    | 404 | `no_such_call` | No call of this server has that path. One of this contract that is not built yet is answered so. No call has `PUT`, so a `PUT` asks whether there is one: this, or 405 |
     | 405 | `method_not_allowed` | `Allow` says which are |
     | 409 | `busy` | The server is doing this, or something that excludes it, for somebody. Ask again later |
     | 409 | `configuration_changed` | The file is not the one that was read: read it again |

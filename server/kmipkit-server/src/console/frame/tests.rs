@@ -109,6 +109,14 @@ fn whether_there_is_a_call_is_asked_with_no_line_and_does_not_prolong_the_sessio
     }
     assert_eq!((lab.trail.lines(), done(&lab)), before);
     assert!(idle(&mut browser) < 900);
+    // It is for who has signed in, and for the page of the console alone.
+    let mut stranger = lab.browser(&lab.admin);
+    for path in ["/api/v1/nothing", "/api/v1/things"] {
+        let said = stranger.asks("PUT", path, &CHANGES, "").expect("an answer");
+        assert_eq!(said.code(), "not_signed_in", "{path}");
+        let said = browser.asks("PUT", path, &LOOKS, "").expect("an answer");
+        assert_eq!(said.code(), "not_from_the_console", "{path}");
+    }
     browser.looks_at("/things");
     assert_eq!(idle(&mut browser), 900);
 }
