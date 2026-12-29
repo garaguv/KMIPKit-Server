@@ -43,6 +43,7 @@ use super::tickets::{Holder, Not, TicketKeeper, Tickets, verifier};
 use super::turned::{Of, Turned};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
 use crate::core::attributes::unknown_generator;
+use crate::core::of_tenant;
 use crate::counts::{Done, SUCCESS};
 use crate::store::{Changes, Object, Told};
 
@@ -93,9 +94,10 @@ pub trait Operations: Send + Sync {
     }
 
     /// What changes in the catalogue from now on, in any node, for a client
-    /// that listens (decisions 0069 and 0084). It ends if the client may have
-    /// missed something.
-    fn listen(&self) -> Receiver<Changes> {
+    /// of this tenant that listens (decisions 0069 and 0084). It ends if the
+    /// client may have missed something.
+    fn listen(&self, tenant: &str) -> Receiver<Changes> {
+        let _ = tenant;
         channel().1
     }
 
@@ -121,22 +123,29 @@ pub trait Operations: Send + Sync {
         Ok(())
     }
 
-    /// The user made by KMIP that is this one, among those of `clients`. An
-    /// error is that the catalogue could not be asked: then it is nobody.
-    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+    /// The user made by KMIP that is this one, among those of `clients`, each
+    /// after its tenant. An error is that the catalogue could not be asked: then
+    /// it is nobody.
+    fn made_user(
+        &self,
+        clients: &[(&str, &str)],
+        who: &Who<'_>,
+    ) -> Result<Option<MadeUser>, Refusal> {
         let _ = (clients, who);
         Ok(None)
     }
 
-    /// Where the tickets of *Login* are kept. `None` if there is nowhere: then
-    /// nobody logs in.
-    fn tickets(&self) -> Option<&dyn TicketKeeper> {
+    /// Where the tickets of *Login* of the clients of a tenant are kept. `None`
+    /// if there is nowhere: then nobody logs in.
+    fn tickets<'a>(&'a self, tenant: &'a str) -> Option<Box<dyn TicketKeeper + 'a>> {
+        let _ = tenant;
         None
     }
 
-    /// The defaults of the server, which *Query* says: those a *Set Defaults*
-    /// left.
-    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
+    /// The defaults of the server for the clients of a tenant, which *Query*
+    /// says: those a *Set Defaults* of one of them left.
+    fn defaults(&self, tenant: &str) -> Result<Option<DefaultsInformation>, Refusal> {
+        let _ = tenant;
         Ok(None)
     }
 
@@ -148,12 +157,12 @@ pub trait Operations: Send + Sync {
         false
     }
 
-    /// Undoes what the items of a request of `client` changed, which
-    /// they wrote in [`Call::undo`]: all of it or nothing. `user` and
-    /// `door` are those of [`Call`].
+    /// Undoes what the items of a request of a client changed, which
+    /// they wrote in [`Call::undo`]: all of it or nothing. `client` is its tenant
+    /// and its name, and `user` and `door` those of [`Call`].
     fn undo(
         &self,
-        client: &str,
+        client: (&str, &str),
         user: Option<&str>,
         door: Way,
         request: RequestId,
@@ -232,8 +241,8 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         (**self).profiles()
     }
 
-    fn listen(&self) -> Receiver<Changes> {
-        (**self).listen()
+    fn listen(&self, tenant: &str) -> Receiver<Changes> {
+        (**self).listen(tenant)
     }
 
     fn hear(&self) {
@@ -248,16 +257,20 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
         (**self).audit_console(lines)
     }
 
-    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+    fn made_user(
+        &self,
+        clients: &[(&str, &str)],
+        who: &Who<'_>,
+    ) -> Result<Option<MadeUser>, Refusal> {
         (**self).made_user(clients, who)
     }
 
-    fn tickets(&self) -> Option<&dyn TicketKeeper> {
-        (**self).tickets()
+    fn tickets<'a>(&'a self, tenant: &'a str) -> Option<Box<dyn TicketKeeper + 'a>> {
+        (**self).tickets(tenant)
     }
 
-    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
-        (**self).defaults()
+    fn defaults(&self, tenant: &str) -> Result<Option<DefaultsInformation>, Refusal> {
+        (**self).defaults(tenant)
     }
 
     fn undoes(&self, operation: Operation) -> bool {
@@ -266,7 +279,7 @@ impl<T: Operations + ?Sized> Operations for std::sync::Arc<T> {
 
     fn undo(
         &self,
-        client: &str,
+        client: (&str, &str),
         user: Option<&str>,
         door: Way,
         request: RequestId,
@@ -291,6 +304,10 @@ impl Operations for NoOperations {
 
 /// One item of a batch, for whatever performs it.
 pub struct Call<'a> {
+    /// The tenant of the client that asks. Everything the operation reads and
+    /// writes is of it, and nothing of another is ever said: what another has is
+    /// as what does not exist (decision 0089).
+    pub tenant: &'a str,
     /// The name of the client that asks.
     pub client: &'a str,
     /// The user of KMIP the request is of, for the audit trail alone: what
@@ -510,13 +527,14 @@ impl Responder {
                 session.turned = response.batch_items.iter().any(turns).then(|| Turned {
                     version: response.header.version,
                     of,
-                    changes: self.operations.listen(),
+                    changes: self.operations.listen(known.clients.tenant_of(client)),
                 });
                 response
             }
             Err((version, refusal)) => {
                 log::info!(
-                    "request {correlation} of {client:?} refused: {}",
+                    "request {correlation} of {client:?}{} refused: {}",
+                    of_tenant(known.clients.tenant_of(client)),
                     refusal.message
                 );
                 let response = refused(version, &correlation, refusal);
@@ -642,6 +660,7 @@ impl Responder {
                     let MadeUser { name, password, .. } = user.clone();
                     (name, password, user.has_certificate)
                 };
+                let client = (known.clients.tenant_of(client), client);
                 let found = self.operations.made_user(&[client], &who);
                 let found = found.map_err(|refusal| refusal.message)?;
                 let found = found.filter(|found| proof(found) == proof(user));
@@ -669,10 +688,11 @@ impl Responder {
         request: &RequestMessage,
     ) -> Asker {
         let client = identity.name.as_str();
+        let tenant = known.clients.tenant_of(client);
         let users = known.clients.users_of(client);
         let makes_users = known.clients.makes_users(client);
         let find = |who: &Who<'_>| match makes_users {
-            true => self.operations.made_user(&[client], who),
+            true => self.operations.made_user(&[(tenant, client)], who),
             false => Ok(None),
         };
         // The catalogue failed: nobody knows who asks.
@@ -737,11 +757,11 @@ impl Responder {
             // one that logged in (decision 0078).
             [Credential::Ticket(ticket)] => {
                 let certificate = &identity.certificate_sha256;
-                let keeper = match self.keeper() {
+                let keeper = match self.keeper(tenant) {
                     Ok(keeper) => keeper,
                     Err(refusal) => return unknown(refusal),
                 };
-                let look = || self.tickets.good(keeper, client, certificate, ticket);
+                let look = || self.tickets.good(&*keeper, client, certificate, ticket);
                 let good = match self.guard.ticket(client, session.from, look) {
                     Ok(good) => good,
                     Err(not) => return unknown(not.refusal()),
@@ -845,6 +865,7 @@ impl Responder {
         (correlation, number): (&str, RequestId),
     ) -> ResponseMessage {
         let client = identity.name.as_str();
+        let tenant = known.clients.tenant_of(client);
         let has_users = !known.clients.users_of(client).is_empty();
         let makes_users = known.clients.makes_users(client);
         let (user, login) = (asker.user.as_deref(), asker.login.as_ref());
@@ -865,8 +886,9 @@ impl Responder {
         let header = &request.header;
         let version = header.version;
         log::debug!(
-            "request {correlation} of {client:?}: KMIP {version}, {} items, client correlation \
+            "request {correlation} of {client:?}{}: KMIP {version}, {} items, client correlation \
              value {:?}",
+            of_tenant(tenant),
             request.batch_items.len(),
             header.client_correlation_value
         );
@@ -892,6 +914,7 @@ impl Responder {
             for item in &request.batch_items {
                 let began = Instant::now();
                 let call = Call {
+                    tenant,
                     client,
                     user,
                     door: asker.door,
@@ -964,6 +987,7 @@ impl Responder {
         for item in &request.batch_items {
             let began = Instant::now();
             let mut call = Call {
+                tenant,
                 client,
                 user,
                 door: asker.door,
@@ -1015,9 +1039,13 @@ impl Responder {
             self.count(&answered, began);
             written += whole.saturating_sub(alone);
             if !answered.is_success() && undo {
-                let undone =
-                    self.operations
-                        .undo(client, user, asker.door, number, &steps.borrow());
+                let undone = self.operations.undo(
+                    (tenant, client),
+                    user,
+                    asker.door,
+                    number,
+                    &steps.borrow(),
+                );
                 let earlier = response.batch_items.len() - 1;
                 match undone {
                     // The items before it say so, each with the payload
@@ -1143,8 +1171,8 @@ impl Responder {
                         Refusal::new(ResultReason::PermissionDenied, why)
                     })?;
                     self.guard.logged_in(call.client, call.from);
-                    let (keeper, client) = (self.keeper()?, call.client);
-                    let ticket = self.tickets.give(keeper, client, holder, &request)?;
+                    let (keeper, client) = (self.keeper(call.tenant)?, call.client);
+                    let ticket = self.tickets.give(&*keeper, client, holder, &request)?;
                     let response = LoginResponse {
                         ticket,
                         raw_ttlv: Raw::default(),
@@ -1159,10 +1187,10 @@ impl Responder {
                 .map_err(invalid)
                 .and_then(|request| {
                     let certificate = &call.identity.certificate_sha256;
-                    let keeper = self.keeper()?;
+                    let keeper = self.keeper(call.tenant)?;
                     let end = || {
                         let ticket = &request.ticket;
-                        self.tickets.end(keeper, call.client, certificate, ticket)
+                        self.tickets.end(&*keeper, call.client, certificate, ticket)
                     };
                     let ended = self.guard.ticket(call.client, call.from, end);
                     ended.map_err(Not::refusal)?;
@@ -1205,9 +1233,9 @@ impl Responder {
         })
     }
 
-    /// Where the tickets are.
-    fn keeper(&self) -> Result<&dyn TicketKeeper, Refusal> {
-        self.operations.tickets().ok_or_else(|| {
+    /// Where the tickets of the clients of a tenant are.
+    fn keeper<'a>(&'a self, tenant: &'a str) -> Result<Box<dyn TicketKeeper + 'a>, Refusal> {
+        self.operations.tickets(tenant).ok_or_else(|| {
             let why = "this server has nowhere to keep a ticket";
             Refusal::new(ResultReason::FeatureNotSupported, why)
         })
@@ -1288,7 +1316,9 @@ impl Responder {
                     let request = SetDefaultsRequest {
                         // Empty, and not left out, when there are none
                         // (TC-MD-1).
-                        defaults_information: Some(self.operations.defaults()?.unwrap_or_default()),
+                        defaults_information: Some(
+                            self.operations.defaults(call.tenant)?.unwrap_or_default(),
+                        ),
                     };
                     // What this version cannot write is left out, as an
                     // attribute is.

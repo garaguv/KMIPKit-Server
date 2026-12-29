@@ -242,13 +242,16 @@ impl Core {
             few(own.len(), &self.settings)?;
             Ok(attributes::merged(&common, &own))
         };
-        let [private, public] = self.with_defaults([
-            (
-                ObjectType::PrivateKey,
-                half(request.private_key_attributes)?,
-            ),
-            (ObjectType::PublicKey, half(request.public_key_attributes)?),
-        ])?;
+        let [private, public] = self.with_defaults(
+            call.tenant,
+            [
+                (
+                    ObjectType::PrivateKey,
+                    half(request.private_key_attributes)?,
+                ),
+                (ObjectType::PublicKey, half(request.public_key_attributes)?),
+            ],
+        )?;
         let (private, public) = (self.half(&private)?, self.half(&public)?);
         let asked = self.pair_of(call.version, private, public, attributes::now())?;
         // Together: a Name in the Common Attributes would be of two objects.

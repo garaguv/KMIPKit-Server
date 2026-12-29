@@ -31,6 +31,9 @@ who asks at a time.
 | `different` | The key is there and is not what the catalogue says: its class, its algorithm, its length, whether it may leave, or an attribute the backend keeps, such as its state. Or the backend does not say what it is | See [below](#a-state-or-a-fact-that-is-different) |
 | `unknown` | The backend has a key that no object has: it is of somebody else, or was left there | If nobody uses it, destroy it with the tools of the backend. If a client of this server is to use it, [adopt it](adopt.md) |
 
+The backend is compared with all the [tenants](tenants.md) at once, and a line says the tenant of its
+object, but for `default`: `gone: 6f0c... of the tenant acme: ...`.
+
 It ends with:
 
 | | |

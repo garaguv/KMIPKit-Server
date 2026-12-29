@@ -43,6 +43,7 @@ pg_dump --format=custom --schema=kmipkit --file=kmipkit.dump \
 ```
 
 - The server may be running: the copy is of one moment.
+- It is of all the [tenants](tenants.md#copies). One alone cannot be taken out, nor put back.
 - `kmipkit` is `catalogue.schema`. The format `custom` matters: `pg_restore`
   says so if the file was cut, and a file of SQL that was cut is restored up to
   where it goes.
@@ -128,6 +129,8 @@ stop the server first, as step 1 says.
 | A key was replaced twice | Two `unknown` | The key of the copy has its name again: who looks for the name finds the old key |
 | Attributes and names changed | Nothing, but those the backend keeps | They are those of the copy |
 | A [user made by KMIP](configuration.md#users-made-by-kmip) was destroyed | **Nothing shows it** | **It lets the user in again**, with the password it had. *Destroy* it again before you let the others in |
+| A [tenant](tenants.md) was added | **Nothing**: the server does not start with a file that names it. Add it again before step 9; its keys are `unknown` | Nothing |
+| A tenant was removed | `gone`, of each key that was destroyed with it | **It is there again**, with its users. Remove it again before you let the others in |
 | With the software plugin, a key was destroyed | **Nothing**: the key was in the catalogue, and came back with it | *Destroy* it again |
 
 An identifier the server gave since is not given again: they are random.

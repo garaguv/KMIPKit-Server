@@ -136,5 +136,6 @@ log. The configuration does not: the settings are in the code that reads the fil
   server, which no client of KMIP can see.
 - A field can be added and the page passes over it. What is taken away or means another thing is another version of the
   path, `/api/v2`.
-- If an identifier comes to be unique in a part of the catalogue and not in all of it, `getObject` needs to be told which part.
-  It can be a parameter with a default.
+- An identifier is unique in its [tenant](0089-tenants.md) and not in the catalogue. So whoever makes the server answer
+  `listObjects`, `getObject` and `listClients` has to give the tenant of each, and `getObject` has to be told which: it can be a
+  parameter with a default. The lines of the trail and of the journal have it already.

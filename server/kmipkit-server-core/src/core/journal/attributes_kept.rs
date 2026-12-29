@@ -16,8 +16,8 @@ use kmipkit_plugin::AttributeChange;
 
 use super::{
     AT_ONCE, Asked, Core, JournalEnd, JournalEntry, JournalKind, Object, ObjectId, Saved,
-    StoreError, Stored, TENANT, Transaction, attributes, catalogue_refusal, has_row, outcome,
-    own_context, own_line, own_request, passing,
+    StoreError, Stored, Transaction, attributes, catalogue_refusal, has_row, outcome, own_context,
+    own_line, own_request, passing,
 };
 use crate::core::attributes::Changed;
 
@@ -75,7 +75,7 @@ impl Core {
         let line = asked.line(id, Some(outcome(None)));
         let saved = self.save(
             |tx| {
-                let stored = tx.object(TENANT, id)?.ok_or(StoreError::NotFound)?;
+                let stored = tx.object(asked.tenant, id)?.ok_or(StoreError::NotFound)?;
                 let mut object = stored.object;
                 let rows = &mut object.attributes;
                 rows.retain(|row| !change.delete.iter().any(|tag| row.name == tag.name()));
@@ -84,15 +84,15 @@ impl Core {
                     attributes::set(rows, set)
                         .map_err(|refused| StoreError::Invalid(refused.message))?;
                 }
-                tx.replace_object(TENANT, stored.version, &object)?;
-                tx.audit(TENANT, std::slice::from_ref(&line))?;
-                tx.journal_close(TENANT, row, JournalEnd::Done, None)
+                tx.replace_object(asked.tenant, stored.version, &object)?;
+                tx.audit(asked.tenant, std::slice::from_ref(&line))?;
+                tx.journal_close(asked.tenant, row, JournalEnd::Done, None)
             },
-            |tx, ()| self.hold(tx, row),
+            |tx, ()| self.hold(tx, asked.tenant, row),
             // Not whether the row is open: a task may have ended it as
             // something that was not done.
             |tx, ()| {
-                let stored = tx.object(TENANT, id)?;
+                let stored = tx.object(asked.tenant, id)?;
                 Ok(stored.is_some_and(|stored| {
                     let rows = &stored.object.attributes;
                     let gone = |tag: &Tag| !rows.iter().any(|row| row.name == tag.name());
@@ -113,7 +113,7 @@ impl Core {
                     id.0
                 );
                 let why = format!("the catalogue did not save the change: {error}");
-                let _ = self.transact(|tx| tx.journal_retry(TENANT, row, &why, AT_ONCE));
+                let _ = self.transact(|tx| tx.journal_retry(asked.tenant, row, &why, AT_ONCE));
                 Err(catalogue_refusal(
                     "the catalogue failed after the backend changed the attribute: the server \
                      finishes it",
@@ -138,7 +138,7 @@ impl Core {
             return self.end(entry, JournalEnd::Done, note);
         };
         let (request, deadline) = (own_request(), self.deadline());
-        let context = own_context(request, deadline);
+        let context = own_context(&entry.tenant, request, deadline);
         let facts = self.gate.call_always(deadline, |backend| {
             backend.describe_key(&context, &label, &key)
         });

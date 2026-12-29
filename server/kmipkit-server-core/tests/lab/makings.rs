@@ -761,7 +761,7 @@ pub fn the_comparison_is_right_about_every_key(lab: &Lab) {
     let context = Context::new(RequestId([0; 16]), deadline);
     lab.truth.destroy_key(&context, &object, &key).unwrap();
     let gone = Difference::Gone {
-        object,
+        object: (Context::DEFAULT_TENANT.to_owned(), object),
         noted: false,
     };
     assert_eq!(compared().1, [gone]);
@@ -830,6 +830,7 @@ pub fn a_key_the_backend_had_is_adopted_once(lab: &Lab) {
     }
     let asked = |apply| Adoption {
         owner: "lab".to_owned(),
+        tenant: "default".to_owned(),
         state: (!keeps_state).then_some(State::Active),
         chosen: labels.clone(),
         apply,

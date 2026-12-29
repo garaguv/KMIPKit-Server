@@ -15,9 +15,9 @@ use crate::store::{AuditLine, StoreError};
 /// What became of a line, for the thread that waits for it.
 type Written = Arc<OnceLock<Result<(), StoreError>>>;
 
-/// A line, and the counter of its object it adds one to, if it is the line of
-/// a use that is counted: both are saved, or neither.
-pub(super) type Line = (AuditLine, Option<Tag>);
+/// A line, with its tenant before it, and the counter of its object it adds one
+/// to, if it is the line of a use that is counted: both are saved, or neither.
+pub(super) type Line = (String, AuditLine, Option<Tag>);
 
 #[derive(Default)]
 pub(super) struct Trail {
@@ -120,7 +120,7 @@ mod tests {
             object: None,
             outcome: Some("success".to_owned()),
         };
-        (line, None)
+        ("default".to_owned(), line, None)
     }
 
     /// Writes line 0, which `save` holds until the others wait, and then
@@ -132,7 +132,7 @@ mod tests {
         let (trail, groups) = (Trail::default(), Mutex::new(Vec::new()));
         let save = |lines: &[Line]| {
             groups.lock().unwrap().push(lines.len());
-            while lines[0].0.request.0[0] == 0 && trail.lock().lines.len() < others.into() {
+            while lines[0].1.request.0[0] == 0 && trail.lock().lines.len() < others.into() {
                 std::thread::sleep(Duration::from_millis(1));
             }
             save(lines)
@@ -181,7 +181,7 @@ mod tests {
     fn a_line_the_catalogue_cannot_hold_fails_alone() {
         let bad = || StoreError::Invalid("a text".to_owned());
         let (answers, _) = at_once(4, |lines| {
-            let holds = lines.iter().all(|line| line.0.request.0[0] != 2);
+            let holds = lines.iter().all(|line| line.1.request.0[0] != 2);
             holds.then_some(()).ok_or_else(bad)
         });
         assert_eq!(answers, [Ok(()), Ok(()), Err(bad()), Ok(()), Ok(())]);

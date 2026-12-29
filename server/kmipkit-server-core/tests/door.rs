@@ -671,6 +671,21 @@ fn a_certificate_that_is_denied_loses_its_connections() {
     assert_eq!(lab.door.replace(Clients::default(), nobody), 1);
     assert!(is_closed(&mut kept));
     lab.has_connections(0);
+
+    // The same client, that is of another tenant now: what it was at is of the
+    // one before.
+    let same = || may("lab", &[Operation::Query]);
+    lab.door.replace(clients("lab"), same());
+    let mut moved = lab.connect(&lab.lab).unwrap();
+    assert!(exchange(&mut moved, &query).is_some());
+    assert_eq!(lab.door.replace(clients("lab"), same()), 0);
+    let mut elsewhere = clients("lab");
+    elsewhere.put_in("lab", "acme");
+    assert_eq!(lab.door.replace(elsewhere, same()), 1);
+    assert!(is_closed(&mut moved));
+    assert_eq!(lab.door.tenant_of("lab").as_deref(), Some("acme"));
+    assert_eq!(lab.door.in_tenant("acme"), ["lab"]);
+    assert_eq!(lab.door.tenant_of("nobody"), None);
 }
 
 /// Over a connection: the password is asked for with each request, and the
@@ -864,7 +879,7 @@ impl Operations for Quiet {
         Ok(Vec::new())
     }
 
-    fn listen(&self) -> Receiver<Changes> {
+    fn listen(&self, _: &str) -> Receiver<Changes> {
         let (tell, told) = channel();
         self.0.lock().unwrap().push(tell);
         told

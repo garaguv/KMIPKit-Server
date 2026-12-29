@@ -9,9 +9,9 @@
 
 use std::sync::{MutexGuard, PoisonError};
 
+use super::Core;
 use super::journal::{own_line, own_request};
-use super::{Core, TENANT};
-use crate::store::{AuditLine, JournalEntry, Store as _, StoreError};
+use crate::store::{AuditLine, DEFAULT_TENANT, JournalEntry, Store as _, StoreError};
 
 /// The operation of the line of the audit trail that says that a copy was
 /// accepted.
@@ -122,7 +122,7 @@ impl Core {
                     left.len()
                 )),
             };
-            tx.audit(TENANT, &[line])?;
+            tx.audit(DEFAULT_TENANT, &[line])?;
             Ok(left)
         });
         // Whatever it answered, the catalogue says what is true.

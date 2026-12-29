@@ -14,6 +14,7 @@ kmipkit-server status status.sock            # whether it can serve, and what is
 kmipkit-server metrics status.sock           # its metrics, for Prometheus
 kmipkit-server compare status.sock           # what the catalogue and the backend do not say alike
 kmipkit-server key adopt status.sock --owner c  # what keys of the backend would be of the client c
+kmipkit-server tenant list server.yaml       # the tenants, if there are more than one
 kmipkit-server audit verify server.yaml      # whether the audit trail is what was written
 ```
 
@@ -48,7 +49,9 @@ with.
 ## How it starts
 
 1. It reads the file, and the files it names. What is wrong in them stops
-   the server here, and `validate` says the same without starting anything.
+   the server here, and `validate` says the same without starting anything. If
+   a client has a [`tenant`](tenants.md), both ask the catalogue whether there is
+   such a one: `validate` needs PostgreSQL then, and only then.
    Not looked at yet: whether a file with a master key, or with a key of the
    KMIP bridge, is there, which the plugin says when it opens.
 2. If the plugin runs in a process of its own, it connects to it, looks at
@@ -107,6 +110,7 @@ clients:
     certificate_sha256: "5F:2A:91:0C:7E:44:B8:D3:19:6A:E0:57:C2:8B:3D:F1:04:9E:63:AA:71:0B:CD:25:86:F4:1E:D9:38:57:C0:6B"
     operations: [DiscoverVersions, Query]
   - name: app
+    tenant: default
     issuer_and_subject_of: clients/app.pem
     operations: [DiscoverVersions, Query, Interop, Log]
     process_with_keys: []
@@ -432,6 +436,7 @@ key, nobody gets in.
 | Setting | What it is |
 |---|---|
 | `name` | The name of the client, of your choice. It is what the log says, and who owns what the client creates. 1024 bytes at most, 1016 with `kmip_users`, and written once. It does not start with `(users) `, which the server keeps for itself |
+| `tenant` | The [tenant](tenants.md) of the client, which `kmipkit-server tenant add` made before. Without it, `default`, which is the only one of a server that has no others |
 | `certificate_sha256` | Enrols one certificate: its SHA-256 fingerprint, 64 hexadecimal digits, with or without `:` |
 | `issuer_and_serial_number` | Enrols one certificate too, by two things: `issuer_file`, a PEM file with the certificate of the authority that signed it and nothing else, which must be one of `client_ca_file`; and `serial_number`, in hexadecimal, with or without `:` |
 | `issuer_and_subject_of` | Enrols a certificate and those that renew it: a PEM file with a certificate of the client. Two clients cannot have the same subject from the same authority, in whatever file |
@@ -439,7 +444,7 @@ key, nobody gets in.
 | `process_with_keys` | Special permissions, none unless they are written: `Deactivated` and `Compromised`, the states other than *Active* in which the client may still decrypt with its keys. Never encrypt. See below |
 | `users` | The users of the client, each with a `name` and a `password_hash`. None unless they are written, and then each request has to give one. See [below](#users-and-passwords) |
 | `kmip_users` | Users of the client can be made with KMIP 3.0. Off unless it is written. See [below](#users-made-by-kmip) |
-| `console` | Whether the users of the client may sign in to the [web console](#console-the-web-console): `look`, or `change`, which looks too. None unless it is written. It needs `users` and the block `console`. **It is of the whole server**, and not of what is of this client |
+| `console` | Whether the users of the client may sign in to the [web console](#console-the-web-console): `look`, or `change`, which looks too. None unless it is written. It needs `users` and the block `console`. **It is of the whole server**, and not of what is of this client. It is for a client of the tenant `default` alone |
 
 Each client has `certificate_sha256`, `issuer_and_serial_number` or
 `issuer_and_subject_of`, one of the three.
@@ -1010,7 +1015,7 @@ The block is optional.
 | `lease_time_seconds` | 3600 | The *Lease Time* of every object made from then on: the longest lease the server would give for it, which a *Check* is held to. The server grants no lease yet (*Obtain Lease*), so today it is what a client reads and no more. From 1 to 4294967295 |
 | `max_attributes` | 1000 | The most attributes an object may have. Those the server gives are counted when a client adds one more, and not when the object is made. More is *Server Limit Exceeded*; an object that has more already keeps them, and may lose some. From 1 to 10000 |
 | `max_attribute_bytes` | 1048576 (1 MiB) | The most bytes the attributes of an object may have together, counted in the same way. From 1 to 4294967295 |
-| `set_defaults` | `false` | `true`: the operation *Set Defaults* is performed, for the clients that have `SetDefaults` in their `operations`, and the defaults it set are used. `false`: neither, and *Query* does not offer it |
+| `set_defaults` | `false` | `true`: the operation *Set Defaults* is performed, for the clients that have `SetDefaults` in their `operations`, and the defaults it set are used for the clients of its [tenant](tenants.md). `false`: neither, and *Query* does not offer it |
 
 > [!WARNING]
 > **With `set_defaults: true`, a client changes the keys of every other client.** The
@@ -1149,7 +1154,7 @@ enrolled and does not get in until then.
   password as the same user out and in. If the lines cannot be written the change
   is not made, the server says it in the same way and tries again every minute.
 - **The connections of a certificate that is no longer the same client are
-  closed.** What it had asked for and was being done ends, and is not answered. The
+  closed**, and so are those of a client that is of another [tenant](tenants.md) now. What it had asked for and was being done ends, and is not answered. The
   other connections stay, with their new permissions from the next request on.
 - A lab does not read its file again: `SIGHUP` ends it.
 
@@ -1263,6 +1268,7 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
 - **No list of revoked certificates (CRL) and no OCSP.** What an authority revoked
   still gets in, until the file denies it.
 - One certificate, or one issuer and subject, per client.
+- No quota for a [tenant](tenants.md#what-they-do-share): the limits are of a client, or of the server.
 - The wrong passwords are counted in the memory of the server: they are forgotten
   when it stops, and [several nodes](nodes.md) do not add theirs: with N of them,
   whoever guesses has N times the guesses.

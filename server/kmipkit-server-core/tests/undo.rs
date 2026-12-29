@@ -111,7 +111,7 @@ fn what_the_items_before_a_failure_changed_is_put_back() {
 fn who_listens_is_told_what_is_put_back() {
     let lab = lab();
     let id = lab.create().unwrap();
-    let listening = lab.core.listen();
+    let listening = lab.core.listen("default");
     undone(&lab, vec![activate_item(V, Some(&id)), failing(&id)]);
     assert_eq!(lab.state(&id), State::PreActive);
     let mut told = Vec::new();
@@ -205,9 +205,13 @@ fn an_undo_that_is_not_saved_leaves_the_items_done_and_says_so() {
         after: lab.stored(&id),
     }];
     lab.activate(&id).unwrap();
-    let refused = lab
-        .core
-        .undo("lab", None, Way::default(), RequestId([0; 16]), &steps);
+    let refused = lab.core.undo(
+        ("default", "lab"),
+        None,
+        Way::default(),
+        RequestId([0; 16]),
+        &steps,
+    );
     assert!(refused.is_err());
     assert_eq!(lab.state(&id), State::Active);
     // The line of what is undone has the user of the request.
@@ -219,7 +223,7 @@ fn an_undo_that_is_not_saved_leaves_the_items_done_and_says_so() {
         });
     let steps: Vec<_> = steps.collect();
     let undone = lab.core.undo(
-        "lab",
+        ("default", "lab"),
         Some("ana"),
         Way::HttpsJson,
         RequestId([0; 16]),

@@ -150,6 +150,7 @@ sees that two nodes do not write over each other:
   one it is connected to at once, and in another about a second later. **A transaction that goes on for
   long delays it**, also one of another program in another database of the same PostgreSQL. It comes when that one ends,
   and nothing is lost.
+- The [tenants](tenants.md). One that is removed in a node has nothing added by any other from that moment on.
 - The users and the groups made by KMIP. One that is destroyed does not come in
   through another node.
 - One operation at a time on one object. A request waits for another, whatever
@@ -182,6 +183,12 @@ sees that two nodes do not write over each other:
 > in through every node that has not read the file again**. Change the file in all of them,
 > send `SIGHUP` to all of them, and look at the `status` of each
 > ([configuration](configuration.md#reading-the-file-again)).
+>
+> **The same goes for the [tenant](tenants.md) of a client.** While two files disagree, the client
+> is of one tenant in a node and of another in the other: it finds the keys of the one and then those of
+> the other, and what it creates is left in the tenant of the node it was connected to. Nothing of
+> one is seen in the other. Take the client out of every file first, and put it back in all with its
+> new tenant.
 
 These act on the catalogue or the backend, so they are for all the nodes though
 you say them to one:

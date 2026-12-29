@@ -120,7 +120,7 @@ impl Operations for Kept {
 
     /// Any certificate that is not enrolled is that of a user of `admin`, as long
     /// as the test says so.
-    fn made_user(&self, _: &[&str], _: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+    fn made_user(&self, _: &[(&str, &str)], _: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
         let made = self.0.makes_users.load(Ordering::SeqCst).then(|| MadeUser {
             client: "admin".to_owned(),
             name: "made".to_owned(),

@@ -7,7 +7,8 @@ A page, served by the server itself, for whoever operates it.
 screens, and the server does not answer yet what they ask for: each says that the server does not have it.
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
-  somebody who should see what is of one client alone.
+  somebody who should see what is of one client alone. It shows what every [tenant](tenants.md) has, so a file that gives
+  it to a client of another tenant than `default` is refused.
 - **This page is about its door**: how it is opened, who gets in, the session and what is refused. What the
   calls give is in decisions 0101 and 0103.
 - **It is not in a program unless it is built in**, and not open unless the file says so.

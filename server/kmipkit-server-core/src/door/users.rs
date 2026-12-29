@@ -57,8 +57,9 @@ impl<'a> Manager<'a> {
         users.iter().any(|user| user.name == name)
     }
 
-    /// The clients that may have users made by KMIP.
-    pub fn clients(&self) -> Vec<&'a str> {
+    /// The clients that may have users made by KMIP, of every tenant, each
+    /// after its tenant.
+    pub fn clients(&self) -> Vec<(&'a str, &'a str)> {
         self.clients.making_users()
     }
 }
@@ -92,7 +93,7 @@ impl Permissions for OfGroups<'_> {
 /// How the owner of the users of a client starts. No client may be called so.
 pub const USERS_OWNER: &str = "(users) ";
 
-/// The owner of what an operation set for the whole server. No client is
+/// The owner of what an operation set for every client of a tenant. No client is
 /// called so.
 pub const SERVER_OWNER: &str = "(server)";
 

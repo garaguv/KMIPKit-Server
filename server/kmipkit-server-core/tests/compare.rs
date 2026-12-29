@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use kmipkit_plugin::{CreateKey, KeySpec};
 use kmipkit_plugin_fake::Fault;
 use kmipkit_server_core::core::compare::{Compared, Difference};
+use kmipkit_server_core::store::InTenant;
 
 mod lab;
 use lab::makings::{aes, importing, pair, registered};
@@ -96,6 +97,11 @@ fn what_is_the_same_is_no_difference_in_many_pages() {
     lab.settled();
 }
 
+/// An object of the default tenant.
+fn here(id: &str) -> InTenant {
+    (Context::DEFAULT_TENANT.to_owned(), ObjectId(id.to_owned()))
+}
+
 #[test]
 fn a_key_that_is_gone_is_said_once_the_backend_says_it_twice() {
     let slow = lab(FakePlugin::new(), Duration::from_secs(3600));
@@ -103,7 +109,7 @@ fn a_key_that_is_gone_is_said_once_the_backend_says_it_twice() {
     lose(&slow, &id);
     let before = slow.stored(&id);
     let gone = |noted| Difference::Gone {
-        object: ObjectId(id.clone()),
+        object: here(&id),
         noted,
     };
     // The report changes nothing, and the task not yet.
@@ -174,7 +180,7 @@ fn a_fault_of_a_moment_changes_nothing_and_a_key_that_comes_back_is_said() {
     lab.core.compare_now(&GOING);
     lab.core.confirm(&GOING);
     assert_eq!(present(&lab, V, &id), Some(false));
-    let object = ObjectId(id.clone());
+    let object = here(&id);
     assert_eq!(compared(&lab).1, [Difference::Back { object }]);
     assert_eq!(
         present(&lab, V, &id),
@@ -489,7 +495,7 @@ fn an_imported_key_is_compared_by_its_own_label() {
         let (label, key) = (stored.label().clone(), stored.key.unwrap());
         lab.truth.destroy_key(&context(), &label, &key).unwrap();
         let gone = Difference::Gone {
-            object: ObjectId("payroll".to_owned()),
+            object: here("payroll"),
             noted: false,
         };
         assert!(compared(&lab).1.contains(&gone));

@@ -18,13 +18,14 @@ use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
-use kmipkit_plugin::{BackendError, Call as Declared, Context, DestroyKind, ErrorKind, Health};
+use kmipkit_plugin::{BackendError, Call as Declared, DestroyKind, ErrorKind, Health};
 
 use crate::door::console::Line;
 use crate::door::{self, Call, MAKE_USERS, MadeUser, Operations, Step, TicketKeeper, Way, Who};
 use crate::gate::Gate;
 use crate::store::{
-    AuditLine, Changes, ObjectId, Store, StoreError, Told, Transaction, WatchedStore,
+    AuditLine, Changes, DEFAULT_TENANT, InTenant, ObjectId, Store, StoreError, Told, Transaction,
+    WatchedStore,
 };
 use kmipkit_plugin::RequestId;
 
@@ -51,6 +52,7 @@ pub mod restored;
 mod signing;
 mod states;
 mod tell;
+pub mod tenants;
 mod tickets;
 mod trail;
 mod turn;
@@ -67,8 +69,14 @@ const OBJECT_TYPES: [ObjectType; 6] = [
     ObjectType::OpaqueObject,
 ];
 
-/// The one tenant, while the server has one.
-const TENANT: &str = Context::DEFAULT_TENANT;
+/// What the log says of who is of this tenant: nothing of the default one, as
+/// when there is no other.
+pub(crate) fn of_tenant(tenant: &str) -> String {
+    match tenant {
+        DEFAULT_TENANT => String::new(),
+        tenant => format!(" of the tenant {tenant}"),
+    }
+}
 
 /// How many times a transaction that lost to another is tried again
 /// (decision 0012: `Conflict` is ordinary), each after a wait twice as
@@ -226,7 +234,7 @@ pub struct Core {
     /// The catalogue says the same to every node, by the time a row of the
     /// journal is due; this says it exactly, inside one process, so that
     /// the task never calls the backend about a key while a request does.
-    working: Mutex<HashSet<ObjectId>>,
+    working: Mutex<HashSet<InTenant>>,
     /// The data in several requests that is half way.
     streams: Mutex<crypt::Streams>,
     /// The lines of the audit trail that wait to be written.
@@ -335,7 +343,7 @@ impl Core {
             false => Health::Ok,
         };
         let core = Core {
-            store: WatchedStore::new(store, TENANT, tell::describe),
+            store: WatchedStore::new(store, tell::describe),
             gate,
             settings,
             operations,
@@ -649,50 +657,68 @@ impl Core {
     }
 
     /// Takes an object for this thread, if no other thread of the process
-    /// has it. Dropping the answer gives it back.
-    fn work_on(&self, id: &ObjectId) -> Option<Working<'_>> {
+    /// has it. Dropping the answer gives it back. Whoever has one of another
+    /// tenant with the same identifier is not in the way.
+    fn work_on(&self, tenant: &str, id: &ObjectId) -> Option<Working<'_>> {
+        let object = (tenant.to_owned(), id.clone());
         let mut working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
-        working.insert(id.clone()).then(|| Working {
-            core: self,
-            id: id.clone(),
-        })
+        working
+            .insert(object.clone())
+            // Made only if it was free: dropping it gives the object back.
+            .then(|| Working { core: self, object })
     }
 
-    /// Takes an object as a request does while it works on it, until the
-    /// answer is dropped.
+    /// Takes an object of the default tenant as a request does while it works on
+    /// it, until the answer is dropped.
     #[cfg(feature = "testing")]
     pub fn take(&self, id: &ObjectId) -> impl Drop + '_ {
-        self.work_on(id).expect("nobody has the object")
+        let taken = self.work_on(DEFAULT_TENANT, id);
+        taken.expect("nobody has the object")
     }
 
     /// Writes one line of the audit trail by itself: for what changes
     /// nothing in the backend. What cannot be audited is refused. The
     /// lines of the requests that end at once are written together
     /// ([`trail`]).
-    fn audit_line(&self, line: &AuditLine) -> Result<(), Refusal> {
-        self.audit_use(line, None)
+    fn audit_line(&self, tenant: &str, line: &AuditLine) -> Result<(), Refusal> {
+        self.audit_use(tenant, line, None)
     }
 
     /// The same, for the line of a use of a key, which is counted with it.
-    fn audit_use(&self, line: &AuditLine, counter: Option<Tag>) -> Result<(), Refusal> {
+    fn audit_use(
+        &self,
+        tenant: &str,
+        line: &AuditLine,
+        counter: Option<Tag>,
+    ) -> Result<(), Refusal> {
         self.trail
-            .write((line.clone(), counter), |lines| {
-                let mut uses = BTreeMap::new();
-                for (line, counter) in lines {
+            .write((tenant.to_owned(), line.clone(), counter), |lines| {
+                // By tenant, and always in the order of their names, as the
+                // counters of each are written in theirs: two servers that add to
+                // the same ones never wait each for the other.
+                let mut all: BTreeMap<_, (Vec<_>, BTreeMap<_, _>)> = BTreeMap::new();
+                for (tenant, line, counter) in lines {
+                    let (lines, uses) = all.entry(tenant.as_str()).or_default();
+                    lines.push(line.clone());
                     if let (Some(id), Some(counter)) = (&line.object, counter) {
                         *uses.entry((id, counter.name())).or_insert(0) += 1;
                     }
                 }
-                let uses = uses.into_iter();
-                let uses: Vec<_> = uses.map(|((id, name), n)| (id.clone(), name, n)).collect();
-                let lines: Vec<_> = lines.iter().map(|(line, _)| line.clone()).collect();
+                let of = |uses: BTreeMap<(&ObjectId, _), i64>| -> Vec<_> {
+                    let uses = uses.into_iter();
+                    uses.map(|((id, name), n)| (id.clone(), name, n)).collect()
+                };
+                let all = all.into_iter();
+                let all: Vec<_> = all.map(|(t, (lines, uses))| (t, lines, of(uses))).collect();
                 let add = |tx: &mut dyn Transaction| {
-                    tx.audit(TENANT, &lines)?;
-                    // The commit of a use that is counted nowhere is as it was.
-                    match uses.is_empty() {
-                        true => Ok(()),
-                        false => tx.count(TENANT, &uses),
+                    for (tenant, lines, uses) in &all {
+                        tx.audit(tenant, lines)?;
+                        // The commit of a use that is counted nowhere is as it was.
+                        if !uses.is_empty() {
+                            tx.count(tenant, uses)?;
+                        }
                     }
+                    Ok(())
                 };
                 self.tried(add, Begins::Adding)
             })
@@ -712,13 +738,13 @@ impl Core {
         let request = journal::own_request();
         let line = |change: &String| configured(request, change.clone());
         let lines: Vec<_> = changes.iter().map(line).collect();
-        self.transact(|tx| tx.audit(TENANT, &lines))
+        self.transact(|tx| tx.audit(DEFAULT_TENANT, &lines))
             .map_err(|error| error.to_string())
     }
 
     /// Whether the catalogue can be read and written now.
     pub fn catalogue_attends(&self) -> Result<(), String> {
-        let attends = self.transact(|tx| tx.audit(TENANT, &[]));
+        let attends = self.transact(|tx| tx.audit(DEFAULT_TENANT, &[]));
         attends.map_err(|error| error.to_string())
     }
 
@@ -762,14 +788,14 @@ enum Saved<T> {
 /// An object that a thread of this process is changing in the backend.
 struct Working<'a> {
     core: &'a Core,
-    id: ObjectId,
+    object: InTenant,
 }
 
 impl Drop for Working<'_> {
     fn drop(&mut self) {
         let working = &self.core.working;
         let mut working = working.lock().unwrap_or_else(PoisonError::into_inner);
-        working.remove(&self.id);
+        working.remove(&self.object);
     }
 }
 
@@ -845,7 +871,7 @@ impl Operations for Core {
     }
 
     fn audit(&self, call: &Call<'_>, refused: Option<&Refusal>) -> Result<(), Refusal> {
-        self.audit_line(&AuditLine {
+        let line = AuditLine {
             request: call.request,
             client: Some(call.client.to_owned()),
             user: call.user.map(str::to_owned),
@@ -853,11 +879,12 @@ impl Operations for Core {
             operation: call.item.operation.to_string(),
             object: None,
             outcome: Some(outcome(refused)),
-        })
+        };
+        self.audit_line(call.tenant, &line)
     }
 
-    fn listen(&self) -> Receiver<Changes> {
-        self.store.listen().unwrap_or_else(|error| {
+    fn listen(&self, tenant: &str) -> Receiver<Changes> {
+        self.store.listen(tenant).unwrap_or_else(|error| {
             log::error!("nobody can listen: the changes cannot be read: {error}");
             // One that ended already: the client has to come back.
             std::sync::mpsc::channel().1
@@ -888,23 +915,29 @@ impl Operations for Core {
             outcome: Some(line.outcome.to_owned()),
         };
         let lines: Vec<_> = lines.iter().map(line).collect();
-        self.transact(|tx| tx.audit(TENANT, &lines))
+        // The console is of whoever operates the server: its clients are of
+        // no other tenant (decision 0089, point 21).
+        self.transact(|tx| tx.audit(DEFAULT_TENANT, &lines))
             .map_err(|error| {
                 log::error!("the audit trail cannot be written for the console: {error}");
                 error.to_string()
             })
     }
 
-    fn made_user(&self, clients: &[&str], who: &Who<'_>) -> Result<Option<MadeUser>, Refusal> {
+    fn made_user(
+        &self,
+        clients: &[(&str, &str)],
+        who: &Who<'_>,
+    ) -> Result<Option<MadeUser>, Refusal> {
         self.find_user(clients, who)
     }
 
-    fn tickets(&self) -> Option<&dyn TicketKeeper> {
-        Some(self)
+    fn tickets<'a>(&'a self, tenant: &'a str) -> Option<Box<dyn TicketKeeper + 'a>> {
+        Some(Box::new(tickets::OfTenant { core: self, tenant }))
     }
 
-    fn defaults(&self) -> Result<Option<DefaultsInformation>, Refusal> {
-        self.defaults_set()
+    fn defaults(&self, tenant: &str) -> Result<Option<DefaultsInformation>, Refusal> {
+        self.defaults_set(tenant)
     }
 
     fn undoes(&self, operation: Operation) -> bool {
@@ -913,7 +946,7 @@ impl Operations for Core {
 
     fn undo(
         &self,
-        client: &str,
+        client: (&str, &str),
         user: Option<&str>,
         door: Way,
         request: RequestId,
@@ -956,6 +989,12 @@ fn backend_refusal(error: &BackendError, creating: bool) -> Refusal {
 /// What a client is told when the catalogue fails.
 fn catalogue_refusal(what: &str) -> Refusal {
     Refusal::new(ResultReason::GeneralFailure, what)
+}
+
+/// What a client is told when its tenant was closed, or nobody added it.
+fn no_tenant() -> Refusal {
+    let why = "the tenant of this client was removed from the server: nothing is added to it";
+    Refusal::new(ResultReason::PermissionDenied, why)
 }
 
 /// The text of a backend's error, for the journal: with nothing a text of
