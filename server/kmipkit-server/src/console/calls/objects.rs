@@ -11,7 +11,7 @@ use kmipkit::protocol::attributes::{Attribute, Name};
 use kmipkit::spec::Tag;
 use kmipkit::ttlv::{self, Ttlv};
 use kmipkit_server_core::core::look::{Seen, SeenLink};
-use kmipkit_server_core::store::{JournalEntry, JournalId};
+use kmipkit_server_core::store::{DEFAULT_TENANT, JournalEntry, JournalId};
 use serde_json::{Value, json};
 
 use super::{Answered, Ask, Refused};
@@ -51,7 +51,8 @@ pub fn list_objects(ask: &Ask<'_>) -> Answered {
         Some(_) => return Err(Refused::bad_request(Some("key_gone"), "can only be true")),
     }
     let core = &ask.server.core;
-    let page = core.look_at_objects(ask.query("owner"), &asked, place(ask)?, ask.limit()?)?;
+    let whose = (ask.query("tenant"), ask.query("owner"));
+    let page = core.look_at_objects(whose.0, whose.1, &asked, place(ask)?, ask.limit()?)?;
     let items = page.objects.iter().map(summary);
     let items = items.collect::<Result<_, _>>()?;
     let next = page.next.map(|place| place.to_string());
@@ -66,8 +67,10 @@ pub fn list_objects(ask: &Ask<'_>) -> Answered {
 
 /// `getObject`: one of them, with its attributes and what is around it.
 pub fn get_object(ask: &Ask<'_>) -> Answered {
-    let whole = ask.server.core.look_at_object(ask.in_path("id"))?;
-    let whole = whole.ok_or_else(|| Refused::not_found("no client has such an object"))?;
+    let tenant = ask.query("tenant").unwrap_or(DEFAULT_TENANT);
+    let whole = (ask.server.core).look_at_object(tenant, ask.in_path("id"))?;
+    let why = "no client of that tenant has such an object";
+    let whole = whole.ok_or_else(|| Refused::not_found(why))?;
     let object = &whole.object;
     let key = object
         .key
@@ -92,7 +95,7 @@ pub fn list_journal(ask: &Ask<'_>) -> Answered {
     let after = place(ask)?.map(JournalId);
     // One more, to know whether there are more.
     let store = &ask.server.store;
-    let mut open = store.journal_open_all_tenants(after, limit + 1)?;
+    let mut open = store.journal_open_all_tenants(ask.query("tenant"), after, limit + 1)?;
     let more = open.len() > limit as usize;
     open.truncate(limit as usize);
     let next = open
@@ -159,6 +162,7 @@ fn summary(object: &Seen) -> Answered {
         _ => None,
     });
     Ok(json!({
+        "tenant": object.tenant,
         "id": object.id.0,
         "object_type": first(Tag::ObjectType)?,
         "state": first(Tag::State)?,

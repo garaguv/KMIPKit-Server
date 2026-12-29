@@ -401,12 +401,14 @@ impl Store for PgStore {
 
     fn journal_open_all_tenants(
         &self,
+        tenant: Option<&str>,
         after: Option<JournalId>,
         most: u32,
     ) -> Result<Vec<JournalEntry>, StoreError> {
         let after = after.map_or(0, |after| after.0);
         self.chain(|client| {
-            let rows = client.query(sql::JOURNAL_OPEN_ALL_TENANTS, &[&after, &i64::from(most)]);
+            let values: [&(dyn ToSql + Sync); 3] = [&after, &i64::from(most), &tenant];
+            let rows = client.query(sql::JOURNAL_OPEN_ALL_TENANTS, &values);
             rows.map_err(error)?.iter().map(journal_entry).collect()
         })
     }

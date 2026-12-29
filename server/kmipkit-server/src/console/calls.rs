@@ -106,9 +106,9 @@ pub static TABLE: &[Call<Server>] = &[
     call("listTickets", "GET", "/clients/{name}/tickets", &["cursor", "limit"], LOOK, Line::First, true, clients::list_tickets),
     call("listDeniedCertificates", "GET", "/denied-certificates", &[], LOOK, Line::First, true, clients::list_denied_certificates),
     // objects
-    call("listObjects", "GET", "/objects", &["owner", "object_type", "state", "name", "algorithm", "length", "usage", "key_gone", "cursor", "limit"], LOOK, Line::First, true, objects::list_objects),
-    call("getObject", "GET", "/objects/{id}", &[], LOOK, Line::First, true, objects::get_object),
-    call("listJournal", "GET", "/journal", &["cursor", "limit"], LOOK, Line::First, true, objects::list_journal),
+    call("listObjects", "GET", "/objects", &["tenant", "owner", "object_type", "state", "name", "algorithm", "length", "usage", "key_gone", "cursor", "limit"], LOOK, Line::First, true, objects::list_objects),
+    call("getObject", "GET", "/objects/{id}", &["tenant"], LOOK, Line::First, true, objects::get_object),
+    call("listJournal", "GET", "/journal", &["tenant", "cursor", "limit"], LOOK, Line::First, true, objects::list_journal),
     // audit
     // kmip
     call("getKmip", "GET", "/kmip", &[], May::Kmip, Line::None, true, kmip::get_kmip),

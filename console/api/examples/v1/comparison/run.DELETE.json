@@ -11,6 +11,7 @@
   "differences": [
     {
       "kind": "gone",
+      "tenant": "default",
       "object": "2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
       "noted": true
     }

@@ -1102,6 +1102,56 @@ fn it_is_asked_as_who_signed_in_and_an_object_of_another_client_is_not_there() {
     assert!(!(0..lines.len()).any(of_the_call));
 }
 
+/// The page shows what every tenant has, and KMIP in it is of that of the client.
+#[test]
+fn an_object_of_another_tenant_is_not_there_for_kmip() {
+    use super::super::objects::tests::{plant, plant_in};
+
+    let lab = lab();
+    kmipkit_server_core::core::tenants::add_tenant(&*lab.store, "acme").unwrap();
+    // The owner is called as who asks: what keeps them apart is the tenant alone.
+    plant_in(&lab, "acme", "theirs", "admin", &[]);
+    assert_eq!(lab.looks("/objects/theirs?tenant=acme")["owner"], "admin");
+    let mut browser = lab.console.signed_in(&lab.console.admin);
+    for secrets in [false, true] {
+        lets_in(&lab.console, secrets);
+        for version in VERSIONS {
+            let both = ["theirs", "nobody's"].map(|of| {
+                let attributes = GetAttributesRequest {
+                    unique_identifier: Some(id(of)),
+                    attribute_references: Vec::new(),
+                };
+                let destroy = DestroyRequest {
+                    unique_identifier: Some(id(of)),
+                };
+                let by_id = locate(vec![A::UniqueIdentifier(id(of))]);
+                let requests = [
+                    item(version, Operation::Get, &get(of)),
+                    item(version, Operation::Export, &export(of)),
+                    item(version, Operation::GetAttributes, &attributes),
+                    item(version, Operation::Destroy, &destroy),
+                    item(version, Operation::Locate, &by_id),
+                ];
+                requests.map(|request| asks(&mut browser, version, request).1)
+            });
+            assert_eq!(both[0], both[1]);
+            assert_eq!(reason(&both[0][0]), Some(ResultReason::ObjectNotFound));
+        }
+    }
+    // One of its own with that identifier is the one it has, and the other stays.
+    plant(&lab, "theirs", "admin", &[]);
+    let destroy = DestroyRequest {
+        unique_identifier: Some(id("theirs")),
+    };
+    let (_, answer) = asks(&mut browser, V, item(V, Operation::Destroy, &destroy));
+    assert_eq!(reason(&answer), None, "{answer:?}");
+    let state = |query: &str| lab.looks(&format!("/objects/theirs{query}"))["state"].clone();
+    assert_eq!(
+        (state(""), state("?tenant=acme")),
+        (json!("Destroyed"), json!("PreActive"))
+    );
+}
+
 #[test]
 fn a_message_that_says_who_asks_is_refused_whole_and_no_ticket_is_given() {
     let lab = lab();

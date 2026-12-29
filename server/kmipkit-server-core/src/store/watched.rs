@@ -291,10 +291,11 @@ impl Store for WatchedStore {
 
     fn journal_open_all_tenants(
         &self,
+        tenant: Option<&str>,
         after: Option<JournalId>,
         most: u32,
     ) -> Result<Vec<JournalEntry>, StoreError> {
-        self.inner.journal_open_all_tenants(after, most)
+        self.inner.journal_open_all_tenants(tenant, after, most)
     }
 }
 

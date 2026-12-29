@@ -17,12 +17,14 @@ use kmipkit::spec::{Enumeration, Tag};
 
 use super::{Core, attributes, locate};
 use crate::store::{
-    DEFAULT_TENANT, JournalEntry, KeyClass, ObjectId, Search, StoreError, Stored, Transaction,
+    InTenant, JournalEntry, KeyClass, ObjectId, Search, Store as _, StoreError, Stored, Transaction,
 };
 
 /// What is shown of an object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
+    /// Its tenant: another may have an object with the same identifier.
+    pub tenant: String,
     /// Its identifier.
     pub id: ObjectId,
     /// Which change of the object this is.
@@ -60,7 +62,7 @@ pub struct SeenWhole {
     pub half_done: Option<JournalEntry>,
 }
 
-/// A link of an object to another.
+/// A link of an object to another of its tenant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeenLink {
     /// Its attribute in KMIP 3.0, as KMIP writes it in JSON: `PublicKeyLink`.
@@ -72,29 +74,49 @@ pub struct SeenLink {
 }
 
 /// Objects, each with its place among those of the catalogue.
-type Places = Vec<(i64, ObjectId)>;
+type Places = Vec<(i64, InTenant)>;
 
-/// The objects of every client that a search finds, with their places, and how
-/// many there are if they are to be counted. The wall is crossed here.
+/// The objects of every client of these tenants that a search finds, with their
+/// places, and how many there are if they are to be counted. The wall is crossed here.
+//
+// shortcut: a question for each tenant, by the index that begins with it; one for all,
+// with an index of its own, when a server has hundreds.
 fn of_every_client(
     tx: &mut dyn Transaction,
+    tenants: &[String],
     owner: Option<&str>,
     search: &Search,
     before: Option<i64>,
     count_up_to: Option<u32>,
 ) -> Result<(Places, Option<u32>), StoreError> {
-    let found = tx.find_of_every_client(DEFAULT_TENANT, owner, search, before)?;
+    let mut found = Places::new();
+    for tenant in tenants {
+        let of_it = tx.find_of_every_client(tenant, owner, search, before)?;
+        let of_it = of_it.into_iter();
+        found.extend(of_it.map(|(place, id)| (place, (tenant.clone(), id))));
+    }
+    // The places are of the whole catalogue: the newest first, whose ever it is.
+    found.sort_unstable_by_key(|(place, _)| std::cmp::Reverse(*place));
+    found.truncate(search.limit as usize);
     let count = match count_up_to {
         // A first page that is not full has them all.
         Some(_) if found.len() < search.limit as usize => u32::try_from(found.len()).ok(),
-        Some(most) => Some(tx.count_of_every_client(DEFAULT_TENANT, owner, search, most)?),
+        Some(most) => {
+            let mut count = 0;
+            for tenant in tenants {
+                if count < most {
+                    count += tx.count_of_every_client(tenant, owner, search, most - count)?;
+                }
+            }
+            Some(count)
+        }
         None => None,
     };
     Ok((found, count))
 }
 
-/// Whether an object of a client has this identifier.
-fn is_there(tx: &mut dyn Transaction, id: &str) -> Result<bool, StoreError> {
+/// Whether an object of a client of this tenant has this identifier.
+fn is_there(tx: &mut dyn Transaction, tenant: &str, id: &str) -> Result<bool, StoreError> {
     // No identifier has a zero byte, nor can the catalogue be asked for one.
     if id.contains('\0') {
         return Ok(false);
@@ -104,15 +126,18 @@ fn is_there(tx: &mut dyn Transaction, id: &str) -> Result<bool, StoreError> {
         limit: 1,
         ..Search::default()
     };
-    Ok(!of_every_client(tx, None, &search, None, None)?.0.is_empty())
+    Ok(!tx
+        .find_of_every_client(tenant, None, &search, None)?
+        .is_empty())
 }
 
 impl Core {
     /// The objects that are all of `asked`, as a *Locate* of KMIP 3.0 reads it,
-    /// destroyed or not: of this client, or of all; those after the place where
-    /// the page before ended, `most` at most.
+    /// destroyed or not: of this tenant and of this client, or of all; those after
+    /// the place where the page before ended, `most` at most.
     pub fn look_at_objects(
         &self,
+        tenant: Option<&str>,
         owner: Option<&str>,
         asked: &[Given],
         after: Option<i64>,
@@ -134,10 +159,17 @@ impl Core {
                 found,
             });
         }
+        let tenants = match tenant {
+            Some(tenant) => vec![tenant.to_owned()],
+            None => {
+                let all = self.store.tenants()?.into_iter();
+                all.map(|tenant| tenant.name).collect()
+            }
+        };
         let count_most = self.settings.locate_count_most;
         self.transact(|tx| {
             let count = after.is_none().then(|| count_most.saturating_add(1));
-            let (mut places, count) = of_every_client(tx, owner, &search, after, count)?;
+            let (mut places, count) = of_every_client(tx, &tenants, owner, &search, after, count)?;
             let more = places.len() > most as usize;
             places.truncate(most as usize);
             let next = places.last().filter(|_| more).map(|(place, _)| *place);
@@ -145,9 +177,9 @@ impl Core {
             // shortcut: two questions for each object, 400 for the longest page;
             // one for all of them when a page is too slow.
             let mut objects = Vec::with_capacity(places.len());
-            for (_, id) in places {
-                if let Some(stored) = tx.object(DEFAULT_TENANT, &id)? {
-                    objects.push(seen(stored, now)?);
+            for (_, (tenant, id)) in places {
+                if let Some(stored) = tx.object(&tenant, &id)? {
+                    objects.push(seen(tenant, stored, now)?);
                 }
             }
             Ok(SeenPage {
@@ -158,21 +190,21 @@ impl Core {
         })
     }
 
-    /// An object of any client, in any state. `None` if there is none, or it is
-    /// of no client.
-    pub fn look_at_object(&self, id: &str) -> Result<Option<SeenWhole>, StoreError> {
+    /// An object of any client of this tenant, in any state. `None` if there is none,
+    /// or it is of no client.
+    pub fn look_at_object(&self, tenant: &str, id: &str) -> Result<Option<SeenWhole>, StoreError> {
         self.transact(|tx| {
-            if !is_there(tx, id)? {
+            if !is_there(tx, tenant, id)? {
                 return Ok(None);
             }
             let id = ObjectId(id.to_owned());
-            let Some(stored) = tx.object(DEFAULT_TENANT, &id)? else {
+            let Some(stored) = tx.object(tenant, &id)? else {
                 return Ok(None);
             };
             let counted = attributes::is_counted(&stored.object);
-            let mut object = seen(stored, attributes::now())?;
+            let mut object = seen(tenant.to_owned(), stored, attributes::now())?;
             if counted {
-                let uses = tx.counted(DEFAULT_TENANT, &id)?;
+                let uses = tx.counted(tenant, &id)?;
                 attributes::add_counters(&mut object.attributes, &uses);
             }
             // shortcut: a question for each link; one for all when an object with
@@ -181,7 +213,7 @@ impl Core {
             for (kind, end) in object.attributes.iter().filter_map(link) {
                 let (id, exists) = match end {
                     Identifier::Id(id) | Identifier::Reference(id) => {
-                        let exists = is_there(tx, &id)?;
+                        let exists = is_there(tx, tenant, &id)?;
                         (id, exists)
                     }
                     Identifier::Name(name) => (name, false),
@@ -190,7 +222,7 @@ impl Core {
                 };
                 links.push(SeenLink { kind, id, exists });
             }
-            let half_done = tx.journal_open_on(DEFAULT_TENANT, &id)?;
+            let half_done = tx.journal_open_on(tenant, &id)?;
             Ok(Some(SeenWhole {
                 object,
                 links,
@@ -200,11 +232,12 @@ impl Core {
     }
 }
 
-fn seen(stored: Stored, now: i64) -> Result<Seen, StoreError> {
+fn seen(tenant: String, stored: Stored, now: i64) -> Result<Seen, StoreError> {
     let object = stored.object;
     let attributes = attributes::shown(&object, now).map_err(cannot)?;
     let label = object.keyed().map(|(label, _)| label);
     Ok(Seen {
+        tenant,
         version: stored.version,
         key: object.class.zip(label),
         id: object.id,

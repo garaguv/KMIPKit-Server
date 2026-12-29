@@ -1874,7 +1874,11 @@ pub fn the_open_rows_of_the_journal_are_all_read_in_pages(opener: &Opener<'_>) {
         t.journal_close(OTHER_TENANT, opened[3], JournalEnd::Done, None)
     })
     .expect("ended");
-    let page = |after, most| store.journal_open_all_tenants(after, most).expect("a page");
+    let page = |after, most| {
+        store
+            .journal_open_all_tenants(None, after, most)
+            .expect("a page")
+    };
     let ids = |page: &[super::JournalEntry]| page.iter().map(|row| row.id).collect::<Vec<_>>();
     let all = page(None, 100);
     assert_eq!(ids(&all), [&opened[..3], &opened[4..]].concat());
@@ -1882,6 +1886,19 @@ pub fn the_open_rows_of_the_journal_are_all_read_in_pages(opener: &Opener<'_>) {
     assert_eq!(ids(&first), ids(&all[..4]));
     assert_eq!(ids(&page(Some(first[3].id), 4)), ids(&all[4..]));
     assert_eq!(page(Some(opened[6]), 4), []);
+    // Those of one tenant, by the same numbers.
+    let of = |tenant, after| {
+        store
+            .journal_open_all_tenants(Some(tenant), after, 100)
+            .expect("a page")
+    };
+    for tenant in [TENANT, OTHER_TENANT, "nobody"] {
+        let mut its = all.clone();
+        its.retain(|row| row.tenant == tenant);
+        assert_eq!(of(tenant, None), its, "{tenant}");
+        its.retain(|row| row.id.0 > opened[2].0);
+        assert_eq!(of(tenant, Some(opened[2])), its, "{tenant}");
+    }
     // The times are those of the row, and not of when it is read.
     let times = |row: &super::JournalEntry| (row.opened_at, row.due_at);
     assert_eq!(times(&first[0]), times(&all[0]));

@@ -13,13 +13,13 @@ answer, a screen says that the server does not have it. It answers:
 | The plugin, what it can do and how its backend is | `getPlugin` | No |
 | The [metrics](metrics.md), the same as `/metrics` gives, whether the file has the block `metrics` or not | `getMetrics` | No |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
-| The clients of the file: how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | Yes |
+| The clients of the file: the tenant of each, how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | Yes |
 | One client, with each of those connections | `getClient` | Yes |
 | The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | Yes |
 | The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | Yes |
 | The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
-| The objects of every client, by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
-| The operations that are open in the [journal](journal.md) | `listJournal` | Yes |
+| The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
+| The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | Yes |
 | What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
 | A request of [KMIP](#kmip-from-the-console), and its answer | `sendKmip` | Those of the request, as at the door of KMIP |
 
@@ -174,7 +174,8 @@ With `console.kmip: true` whoever is signed in can ask for operations of KMIP: `
 of the standard, and answers with its response. [Decision 0103](decisions/0103-kmip-from-the-console.md) has the reasons.
 
 - **It is what that client and that user could ask at the door of KMIP**: the same `operations`, their own objects and no other, the
-  same limits. That the console shows the objects of every client gives no right on them here: one of another client is not found.
+  same limits. That the console shows the objects of every client gives no right on them here: one of another client, or of another
+  tenant, is not found.
 - **The message does not say who asks.** One with a credential in its header is *Authentication Not Successful*, whole.
 - **The status is 200 whenever KMIP answers**, also when it refuses: how it went is in the *Result Status*. What is not a message
   in the JSON of KMIP is 400, `bad_request`, with where it stops being one and none of what it said.

@@ -2,6 +2,7 @@
   "items": [
     {
       "name": "backup",
+      "tenant": "default",
       "certificate": {
         "by": "certificate_sha256",
         "sha256": "5f2a910c7e44b8d3196ae057c28b3df1049e63aa710bcd2586f41ed93857c06b"
@@ -18,6 +19,7 @@
     },
     {
       "name": "app",
+      "tenant": "default",
       "certificate": {
         "by": "issuer_and_subject_of",
         "subject": "CN=app, O=Example",
@@ -40,6 +42,7 @@
     },
     {
       "name": "reports",
+      "tenant": "default",
       "certificate": {
         "by": "issuer_and_serial_number",
         "serial_number": "4c019a77e2",
@@ -77,6 +80,7 @@
     },
     {
       "name": "operators",
+      "tenant": "default",
       "certificate": {
         "by": "certificate_sha256",
         "sha256": "b2db06dc38aa0314f6b426c1ea79f7d2763985d231bfb84ed22a90a5977a6e1a"
@@ -132,6 +136,23 @@
       ],
       "kmip_users": null,
       "connections": 1
+    },
+    {
+      "name": "acme-payroll",
+      "tenant": "acme",
+      "certificate": {
+        "by": "certificate_sha256",
+        "sha256": "c41d8e07b244b8d3196ae057c28b3df1049e63aa710bcd2586f41ed93857c06b"
+      },
+      "console": null,
+      "operations": [
+        "DiscoverVersions",
+        "Query"
+      ],
+      "process_with_keys": [],
+      "users": [],
+      "kmip_users": null,
+      "connections": 0
     }
   ]
 }

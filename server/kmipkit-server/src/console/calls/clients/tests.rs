@@ -18,6 +18,7 @@ use kmipkit::protocol::operations::{
 use kmipkit::spec::{CertificateType, CredentialType, ResultStatus, Tag};
 use kmipkit::ttlv::{self, Ttlv};
 use kmipkit_plugin::Client;
+use kmipkit_server_core::core::tenants::add_tenant;
 use kmipkit_server_core::door::testing::{Authority, Desk, cheap_hash};
 use kmipkit_server_core::door::{Clients, MAKE_USERS, PasswordHash, WrittenPermissions};
 use kmipkit_server_core::store::KeptTicket;
@@ -289,6 +290,7 @@ fn the_clients_are_those_of_the_file_in_its_order() {
         *of_house,
         json!({
             "name": "house",
+            "tenant": "default",
             "certificate": { "by": "certificate_sha256", "sha256": "ab".repeat(32) },
             "console": "look",
             "operations": [
@@ -307,6 +309,7 @@ fn the_clients_are_those_of_the_file_in_its_order() {
         *odd,
         json!({
             "name": ODD,
+            "tenant": "default",
             "certificate": {
                 "by": "issuer_and_serial_number",
                 "serial_number": house.serial().to_lowercase(),
@@ -851,4 +854,28 @@ fn the_line_of_a_call_about_a_client_says_which() {
             "admin ana console: listClients success",
         ]
     );
+}
+
+/// The name of a client is of one in the server: it says the tenant that its users and
+/// its tickets are looked for in.
+#[test]
+fn a_client_of_another_tenant_is_shown_with_what_is_of_that_one() {
+    let mut house = House::new();
+    add_tenant(&*house.lab.store, "acme").unwrap();
+    house.robot("before");
+    house.logs_in(("eve", OF_EVE), &LoginRequest::default());
+    let has = |house: &House| {
+        let users = house.lab.looks("/clients/house/kmip-users");
+        let names: Vec<_> = of(&users, "name").into_iter().map(str::to_owned).collect();
+        (names, house.tickets("").0.len())
+    };
+    assert_eq!(has(&house), (vec!["before".to_owned()], 1));
+    house.reads_again(|clients| clients.put_in("house", "acme"));
+    let tenants = ["default", "acme", "default", "default"];
+    assert_eq!(of(&house.lab.looks("/clients"), "tenant"), tenants);
+    assert_eq!(house.lab.looks("/clients/house")["tenant"], "acme");
+    assert_eq!(has(&house), (vec![], 0));
+    house.robot("after");
+    house.logs_in(("eve", OF_EVE), &LoginRequest::default());
+    assert_eq!(has(&house), (vec!["after".to_owned()], 1));
 }

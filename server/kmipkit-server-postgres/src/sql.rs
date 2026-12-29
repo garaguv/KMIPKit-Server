@@ -262,8 +262,10 @@ pub(crate) const OBJECT_OF_KEY_ALL_TENANTS: &str = "\
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
     journal_entry!("due_at <= clock_timestamp() ORDER BY due_at, seq LIMIT $1::bigint");
 
-pub(crate) const JOURNAL_OPEN_ALL_TENANTS: &str =
-    journal_entry!("seq > $1 ORDER BY seq LIMIT $2::bigint");
+/// Or of the one of `$3`, if it is not null.
+pub(crate) const JOURNAL_OPEN_ALL_TENANTS: &str = journal_entry!(
+    "seq > $1 AND COALESCE($3::text, tenant) = tenant ORDER BY seq LIMIT $2::bigint"
+);
 
 /// The numbers and the times of some new lines, in order.
 pub(crate) const AUDIT_STAMPS_ALL_TENANTS: &str = "\

@@ -175,10 +175,11 @@ impl Store for FailingStore {
 
     fn journal_open_all_tenants(
         &self,
+        tenant: Option<&str>,
         after: Option<JournalId>,
         most: u32,
     ) -> Result<Vec<JournalEntry>, StoreError> {
-        self.there()?.journal_open_all_tenants(after, most)
+        self.there()?.journal_open_all_tenants(tenant, after, most)
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {

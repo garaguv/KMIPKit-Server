@@ -4696,6 +4696,19 @@ mod console {
             + "console:\n  address: 127.0.0.1:0\n"
     }
 
+    /// It shows what every tenant has (decision 0089, point 21).
+    #[test]
+    fn a_client_of_a_tenant_may_not_have_the_console() {
+        let folder = Folder::new();
+        let file = with_console(&folder.configuration());
+        let of = |tenant: &str| {
+            let client = format!("    tenant: {tenant}\n    console: change\n");
+            file.replacen("    console: change\n", &client, 1)
+        };
+        folder.refused(&of("acme"), "clients[0].console: the client is of a tenant");
+        assert_eq!(folder.validate(&of("default")), None);
+    }
+
     #[test]
     fn a_lab_has_a_console_and_says_how_it_is_opened() {
         let (folder, catalogue) = (Folder::new(), TestCatalogue::new());

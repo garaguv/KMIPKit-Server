@@ -134,6 +134,7 @@ fn client(ask: &Ask<'_>, (certificate, name): &(Enrolment, String), open: usize)
     });
     Ok(json!({
         "name": name,
+        "tenant": clients.tenant_of(name),
         "certificate": enrolment(certificate)?,
         "console": console.map(|change| if change { "change" } else { "look" }),
         "operations": names(&permissions.operations(name)),

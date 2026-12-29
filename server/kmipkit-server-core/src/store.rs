@@ -287,11 +287,12 @@ pub trait Store: Send + Sync {
     /// first and 1000 at most. One that vanished is here until PostgreSQL knows it.
     fn nodes(&self) -> Result<Vec<Node>, StoreError>;
 
-    /// The open operations of the journal of **every tenant**, due or not, the
-    /// oldest first: those after this one, `most` at most. For whoever
+    /// The open operations of the journal of **every tenant**, or of this one if
+    /// it is given, due or not, the oldest first: those after `after`, `most` at most. For whoever
     /// operates the server, never for the request of a client.
     fn journal_open_all_tenants(
         &self,
+        tenant: Option<&str>,
         after: Option<JournalId>,
         most: u32,
     ) -> Result<Vec<JournalEntry>, StoreError>;
@@ -392,10 +393,11 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn journal_open_all_tenants(
         &self,
+        tenant: Option<&str>,
         after: Option<JournalId>,
         most: u32,
     ) -> Result<Vec<JournalEntry>, StoreError> {
-        (**self).journal_open_all_tenants(after, most)
+        (**self).journal_open_all_tenants(tenant, after, most)
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use kmipkit_server_core::core::tenants::add_tenant;
 use serde_json::Value;
 
 use super::testing::{CALLS, Lab};
@@ -98,6 +99,9 @@ fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
     kmip::tests::lets_in(&lab.console, false);
     super::objects::tests::plant(&lab, "an-object", "app", &[]);
+    // There is more than one tenant.
+    add_tenant(&*lab.store, "acme").unwrap();
+    super::objects::tests::plant_in(&lab, "acme", "an-object", "acme-app", &[]);
     let asked: &[(&str, &str, &str, Value)] = &[
         ("getStatus", "GET", "/status", Value::Null),
         ("getServer", "GET", "/server", Value::Null),

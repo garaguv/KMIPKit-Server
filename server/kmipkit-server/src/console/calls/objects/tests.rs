@@ -4,7 +4,9 @@
 use std::sync::atomic::AtomicBool;
 
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::{CryptographicParameters, RevocationReason, VendorAttribute};
+use kmipkit::protocol::attributes::{
+    CryptographicParameters, Link, RevocationReason, VendorAttribute,
+};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use kmipkit::protocol::objects::{
@@ -17,12 +19,13 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::spec::{
     CertificateType, CredentialType, CryptographicAlgorithm, CryptographicUsageMask, Enumeration,
-    KeyFormatType, ObjectType, Operation, ResultStatus, RevocationReasonCode, SecretDataType,
-    State,
+    KeyFormatType, LinkType, ObjectType, Operation, ResultStatus, RevocationReasonCode,
+    SecretDataType, State,
 };
 use kmipkit::ttlv::Value as Item;
 use kmipkit_plugin::{Client, Config, Context, Plugin as _, RequestId};
 use kmipkit_server_core::core::Settings;
+use kmipkit_server_core::core::tenants::add_tenant;
 use kmipkit_server_core::door::testing::{Authority, Desk, cheap_hash};
 use kmipkit_server_core::door::{Clients, WrittenPermissions};
 use kmipkit_server_core::store::{self, JournalEnd, JournalKind, Object, ObjectId, Store as _};
@@ -276,6 +279,11 @@ fn is_wrong(lab: &Lab, path: &str, at: &str) {
 
 /// A key in the catalogue alone, that nobody asked for by KMIP.
 pub fn plant(lab: &Lab, id: &str, owner: &str, attributes: &[Attribute]) {
+    plant_in(lab, TENANT, id, owner, attributes);
+}
+
+/// The same, of another tenant.
+pub fn plant_in(lab: &Lab, tenant: &str, id: &str, owner: &str, attributes: &[Attribute]) {
     let row = |given: &Attribute| store::Attribute {
         name: given.tag().known().unwrap().name().to_owned(),
         value: ttlv::encode(&given.encode(Version::V2_1).unwrap()).unwrap(),
@@ -294,7 +302,7 @@ pub fn plant(lab: &Lab, id: &str, owner: &str, attributes: &[Attribute]) {
         attributes: attributes.iter().map(row).collect(),
     };
     let mut transaction = lab.store.begin().unwrap();
-    transaction.insert_object(TENANT, &object).unwrap();
+    transaction.insert_object(tenant, &object).unwrap();
     transaction.commit().unwrap();
 }
 
@@ -671,6 +679,7 @@ fn what_is_half_done_is_said_of_its_object_and_in_the_journal() {
     );
 
     // Many more, one of another tenant, one with a label and an error, one that ended.
+    add_tenant(&*lab.store, "other").unwrap();
     let mut transaction = lab.store.begin().unwrap();
     let label = ObjectId("a label".to_owned());
     for number in 0..70 {
@@ -702,6 +711,9 @@ fn what_is_half_done_is_said_of_its_object_and_in_the_journal() {
     let others = (0..70).filter(|one| *one != 7).map(|one| format!("o{one}"));
     assert_eq!(objects, [key].into_iter().chain(others).collect::<Vec<_>>());
     assert_eq!(all[6]["tenant"], "other");
+    let of_it = lab.looks("/journal?tenant=other");
+    assert_eq!(items(&of_it), &all[6..7]);
+    assert_eq!(items(&lab.looks("/journal?tenant=nobody")), &[] as &[Value]);
     let retried = &all[7];
     assert_eq!(
         (&retried["label"], &retried["attempts"]),
@@ -889,4 +901,83 @@ fn nothing_of_a_key_is_ever_told() {
     let object = lab.looks(&format!("/objects/{made}"));
     let rest = json!([{ "tag": "TagLength", "type": "Integer", "value": 16 }]);
     assert_eq!(attribute(&object, "CryptographicParameters"), Some(&rest));
+}
+
+/// The console is of whoever operates the server, and shows every tenant (decision
+/// 0089, point 21): two may have the same identifier, and neither is hidden.
+#[test]
+fn the_objects_of_every_tenant_are_shown_and_none_for_that_of_another() {
+    let lab = lab();
+    add_tenant(&*lab.store, "acme").unwrap();
+    let name = |name: &str| Attribute::Name(Name::new(name));
+    let link = Attribute::Link(Link::new(LinkType::PublicKeyLink, "alone"));
+    plant(&lab, "same", "app", &[name("ours")]);
+    plant_in(
+        &lab,
+        "acme",
+        "same",
+        "acme-app",
+        &[name("theirs"), link.clone()],
+    );
+    plant(&lab, "alone", "app", &[link]);
+    plant_in(&lab, "acme", "hidden", "(server)", &[]);
+
+    let said = |page: &Value| -> Vec<[String; 3]> {
+        let of =
+            |one: &Value| ["tenant", "id", "owner"].map(|key| one[key].as_str().unwrap().into());
+        items(page).iter().map(of).collect()
+    };
+    let all = [
+        ["default", "alone", "app"],
+        ["acme", "same", "acme-app"],
+        ["default", "same", "app"],
+    ];
+    let page = lab.looks("/objects");
+    assert_eq!(said(&page), all);
+    assert_eq!(page["found"], json!({ "count": 3, "or_more": false }));
+    // A page after another goes through the tenants as if they were one.
+    let mut path = "/objects?limit=1".to_owned();
+    for (number, one) in all.iter().enumerate() {
+        let page = lab.looks(&path);
+        assert_eq!(said(&page), [*one]);
+        let found = json!({ "count": 3, "or_more": false });
+        assert_eq!(page["found"], if number == 0 { found } else { Value::Null });
+        match page["next"].as_str() {
+            Some(next) => path = format!("/objects?limit=1&cursor={next}"),
+            None => assert_eq!(number, 2),
+        }
+    }
+    assert_eq!(said(&lab.looks("/objects?tenant=acme")), all[1..2]);
+    assert_eq!(said(&lab.looks("/objects?tenant=acme&owner=app")), all[..0]);
+    let nobody = lab.looks("/objects?tenant=nobody");
+    assert_eq!(
+        (said(&nobody).len(), &nobody["found"]["count"]),
+        (0, &json!(0))
+    );
+
+    // One of them is that of the tenant that is said, or of the default one.
+    for (query, tenant, names) in [
+        ("", "default", "ours"),
+        ("?tenant=default", "default", "ours"),
+        ("?tenant=acme", "acme", "theirs"),
+    ] {
+        let object = lab.looks(&format!("/objects/same{query}"));
+        assert_eq!(
+            (&object["tenant"], &object["names"]),
+            (&json!(tenant), &json!([names]))
+        );
+    }
+    // A link leads to nothing of another tenant.
+    let exists = |path: &str| lab.looks(path)["links"][0]["exists"].clone();
+    assert_eq!(exists("/objects/alone"), true);
+    assert_eq!(exists("/objects/same?tenant=acme"), false);
+    for path in [
+        "alone?tenant=acme",
+        "same?tenant=nobody",
+        "hidden?tenant=acme",
+        "hidden",
+    ] {
+        let said = lab.asks("GET", &format!("/objects/{path}"));
+        assert_eq!((said.status, &*said.code()), (404, "not_found"), "{path}");
+    }
 }

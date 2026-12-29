@@ -631,7 +631,7 @@ paths:
       operationId: listObjects
       summary: The objects of the clients
       description: |
-        The newest first. Those of every client, also of one that is no longer in the file. The users, groups
+        The newest first. Those of every client of every tenant, also of one that is no longer in the file. The users, groups
         and credentials that KMIP made are not here (`listKmipUsers`), nor what the server keeps for itself.
 
         The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
@@ -642,6 +642,7 @@ paths:
       x-audit: true
       x-prolongs-the-session: true
       parameters:
+        - $ref: "#/components/parameters/Tenant"
         - name: owner
           in: query
           description: The name of the client.
@@ -694,13 +695,19 @@ paths:
       operationId: getObject
       summary: One object, with its attributes and never its key
       description: >-
-        Its lines of the audit trail are `listAuditLines` with `object`. One that is of no client is
-        `not_found`, as in the list.
+        Its lines of the audit trail are `listAuditLines` with `object` and `tenant`. One that is of no client is
+        `not_found`, as in the list. **An identifier is of one object in its tenant**, and another tenant may have it
+        too: whoever has the object from a list gives the `tenant` it had there.
       tags: [objects]
       x-stage: 1
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
+      parameters:
+        - name: tenant
+          in: query
+          description: The tenant of the object.
+          schema: { type: string, minLength: 1, default: default }
       responses:
         "200":
           description: The object.
@@ -840,6 +847,7 @@ paths:
         object and none by time, so `from` and `to` stop at the first line that is older, or need one
         (a change of the schema).
       parameters:
+        - $ref: "#/components/parameters/Tenant"
         - name: object
           in: query
           description: The *Unique Identifier* of an object. Those of one that was removed are still there.
@@ -958,6 +966,7 @@ paths:
       x-audit: true
       x-prolongs-the-session: true
       parameters:
+        - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1147,6 +1156,11 @@ components:
       description: What `signIn` gave. It is good only with the certificate that made it.
 
   parameters:
+    Tenant:
+      name: tenant
+      in: query
+      description: Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all.
+      schema: { type: string, minLength: 1 }
     ClientName:
       name: name
       in: path
@@ -2080,9 +2094,10 @@ components:
             issuer_key_sha256: { $ref: "#/components/schemas/Sha256" }
     Client:
       type: object
-      required: [name, certificate, console, operations, process_with_keys, users, kmip_users, connections]
+      required: [name, tenant, certificate, console, operations, process_with_keys, users, kmip_users, connections]
       properties:
-        name: { type: string }
+        name: { type: string, description: "It is of one client in the whole server, whatever its tenant." }
+        tenant: { type: string, description: "What the client finds is of it, and so are the users KMIP made for it. `default` if the file says none." }
         certificate: { $ref: "#/components/schemas/Enrolment" }
         console:
           type: [string, "null"]
@@ -2190,8 +2205,9 @@ components:
     # --- The objects ------------------------------------------------------------
     ObjectSummary:
       type: object
-      required: [id, object_type, state, owner, names, algorithm, length, initial_date, key_gone]
+      required: [tenant, id, object_type, state, owner, names, algorithm, length, initial_date, key_gone]
       properties:
+        tenant: { type: string, description: "The tenant of its owner. `getObject` is asked with it." }
         id: { type: string }
         object_type: { $ref: "#/components/schemas/ObjectType" }
         state: { $ref: "#/components/schemas/State" }
@@ -2256,7 +2272,9 @@ components:
               items: { $ref: "#/components/schemas/KmipItem" }
             links:
               type: array
-              description: The links among its attributes. KMIP does not look for the other end, and this does.
+              description: >-
+                The links among its attributes. KMIP does not look for the other end, and this does. It is of the tenant
+                of this object: nothing links two.
               items:
                 type: object
                 required: [type, id, exists]
@@ -2544,22 +2562,25 @@ components:
       oneOf:
         - type: object
           description: The backend does not have the key of an object.
-          required: [kind, object, noted]
+          required: [kind, tenant, object, noted]
           properties:
             kind: { type: string, const: gone }
+            tenant: { type: string }
             object: { type: string }
             noted: { type: boolean, description: "Whether the object says so already: *Key Value Present*, false." }
         - type: object
           description: The object says that its key is gone, and the backend has it.
-          required: [kind, object]
+          required: [kind, tenant, object]
           properties:
             kind: { type: string, const: back }
+            tenant: { type: string }
             object: { type: string }
         - type: object
           description: The key is there and is not what the catalogue says.
-          required: [kind, object, what]
+          required: [kind, tenant, object, what]
           properties:
             kind: { type: string, const: different }
+            tenant: { type: string }
             object: { type: string }
             what:
               type: array
@@ -2661,8 +2682,9 @@ components:
           description: What was open in the copy. It is not finished, so look at the key of each in the backend.
           items:
             type: object
-            required: [kind, object, label]
+            required: [kind, tenant, object, label]
             properties:
               kind: { $ref: "#/components/schemas/JournalKind" }
+              tenant: { type: string }
               object: { type: string }
               label: { type: string }
