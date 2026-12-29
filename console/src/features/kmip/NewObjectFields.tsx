@@ -138,6 +138,7 @@ export function UsesInput({
       label={t.uses.label}
       hint={optional ? t.uses.optional : t.uses.hint}
       error={value.length === 0 && !optional ? t.uses.none : undefined}
+      unfinished={value.length === 0 && !optional ? t.uses.none : undefined}
       actions={<Tag name="CryptographicUsageMask" />}
       bits={bits.filter((it) => among.includes(it))}
       value={value.join("|")}

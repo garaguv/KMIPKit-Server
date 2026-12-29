@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { fromHex, toBase64, toText } from "#lib/bytes";
+import { fromHex, isReadable, toBase64, toText } from "#lib/bytes";
 import { kmipSecrets, kmipText, type KmipValue } from "#lib/kmip";
 import { useFormats } from "#i18n";
-import type { KmipAnswer } from "#api";
+import type { KmipAnswer, Schemas } from "#api";
 import {
   Alert,
   Arrival,
@@ -15,8 +15,8 @@ import {
   Identifier,
   Inline,
   JsonTree,
+  KeyMark,
   KeyValueList,
-  Link,
   Select,
   Stack,
   Text,
@@ -33,11 +33,16 @@ export interface AnswerProps {
   title: string;
   /** What a person calls each thing that it has, by its tag. */
   words?: Readonly<Record<string, string>> | undefined;
-  /** What was made cannot be used until somebody activates it. */
-  waits?: boolean | undefined;
+  /** What is known of the objects that it names. */
+  objects?: readonly Known[] | undefined;
+  /** What can be done with it now. */
+  actions?: ReactNode;
   /** The whole of it is seen at once: when nobody said in words what it has. */
   whole?: boolean | undefined;
 }
+
+/** An object that is known besides by its identifier. */
+type Known = Pick<Schemas["ObjectSummary"], "id" | "names" | "state">;
 
 /** What makes no object of those that the console shows: a user, a group and a credential are of their client. */
 const ofTheClient = new Set(["CreateCredential", "CreateGroup", "CreateUser"]);
@@ -49,7 +54,8 @@ export function Answer({
   answer,
   title,
   words,
-  waits = false,
+  objects = [],
+  actions,
   whole = false,
 }: AnswerProps) {
   const t = useTexts();
@@ -63,10 +69,13 @@ export function Answer({
     const label = word === undefined ? tag : t.answer.named(word, tag);
     return {
       key: tag,
+      isObject: form.type === "Identifier",
       label,
-      value: <Value {...{ tag, label, operation, value }} type={form.type} />,
+      value: <Value {...{ tag, label, operation, value, objects }} type={form.type} />,
     };
   });
+  // What it gave goes before with which key: nobody came for that.
+  if (!whole) read.sort((a, b) => Number(a.isObject) - Number(b.isObject));
   const tree = (
     <JsonTree label={t.answer.whole} value={answer.payload} secrets={kmipSecrets(description)} />
   );
@@ -81,34 +90,11 @@ export function Answer({
     <Arrival label={said}>
       <Stack>
         <Alert tone={tone} title={said} announce />
-        {read.length > 0 && <KeyValueList items={read} />}
-        {waits && <Waits answer={answer} words={words} />}
+        {read.length > 0 && <KeyValueList items={read} aside={!whole} />}
+        {actions !== undefined && <Inline>{actions}</Inline>}
         {whole ? tree : <Disclosure title={t.answer.whole}>{tree}</Disclosure>}
       </Stack>
     </Arrival>
-  );
-}
-
-/** What was made is Pre-Active, as KMIP makes it: where it is activated. */
-function Waits({ answer, words }: Pick<AnswerProps, "answer" | "words">) {
-  const t = useTexts();
-  const made = Object.entries(answer.values).filter(([tag]) => tag.endsWith("UniqueIdentifier"));
-  return (
-    <Alert
-      tone="info"
-      title={t.answer.waits.title}
-      actions={
-        <Inline gap="medium">
-          {made.map(([tag, id]) => (
-            <Link key={tag} to={`/objects/${encodeURIComponent(kmipText(id))}`}>
-              {made.length === 1 ? t.answer.waits.go : (words?.[tag] ?? tag)}
-            </Link>
-          ))}
-        </Inline>
-      }
-    >
-      <Text>{t.answer.waits.why}</Text>
-    </Alert>
   );
 }
 
@@ -118,9 +104,10 @@ interface ValueProps {
   operation: string;
   type: string;
   value: KmipValue;
+  objects: readonly Known[];
 }
 
-function Value({ tag, label, operation, type, value }: ValueProps) {
+function Value({ tag, label, operation, type, value, objects }: ValueProps) {
   if (type === "ByteString" && typeof value === "string")
     return <Bytes label={label} file={`${tag}.bin`} hexadecimal={value} />;
   if (type !== "Identifier") return <Code>{kmipText(value)}</Code>;
@@ -128,20 +115,27 @@ function Value({ tag, label, operation, type, value }: ValueProps) {
     <Stack gap="tiny">
       {(Array.isArray(value) ? (value as readonly KmipValue[]) : [value])
         .map(kmipText)
-        .map((id) => (
-          <Identifier
-            key={id}
-            to={ofTheClient.has(operation) ? undefined : `/objects/${encodeURIComponent(id)}`}
-          >
-            {id}
-          </Identifier>
-        ))}
+        .map((id) =>
+          ofTheClient.has(operation) ? (
+            <Identifier key={id}>{id}</Identifier>
+          ) : (
+            <AnObject key={id} id={id} known={objects.find((it) => it.id === id)} />
+          ),
+        )}
     </Stack>
   );
 }
 
-/** What a person reads: there is nothing in it that is not drawn, but the ends of the lines. */
-const isReadable = (text: string | undefined) => text !== undefined && !/[^\P{C}\s]/u.test(text);
+function AnObject({ id, known }: { id: string; known: Known | undefined }) {
+  const name = known?.names.join(", ") ?? "";
+  return (
+    <Inline>
+      <KeyMark identifier={id} state={known?.state ?? ""} />
+      {name !== "" && <Text inline>{name}</Text>}
+      <Identifier to={`/objects/${encodeURIComponent(id)}`}>{id}</Identifier>
+    </Inline>
+  );
+}
 
 /** Some bytes: as the text that they are, or else in hexadecimal, and as whoever looks wants. */
 function Bytes({ label, file, hexadecimal }: { label: string; file: string; hexadecimal: string }) {

@@ -17,6 +17,7 @@ import {
   serve,
   userEvent,
   waitFor,
+  where,
   within,
 } from "#test";
 
@@ -136,7 +137,8 @@ describe("what is around every page of KMIP", () => {
     expect(link("All the operations")).toHaveAttribute("href", "/kmip/operations");
     expect(screen.queryByRole("link", { name: "Make a key pair" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Find objects" })).toBeNull();
-    expect(screen.getByText("operators")).toBeInTheDocument();
+    expect(screen.getByText(/^Asked for as the client operators\./)).toBeInTheDocument();
+    expect(screen.getByText("2 operations")).toBeInTheDocument();
     await expectAccessible(container);
   });
 });
@@ -148,6 +150,8 @@ describe("a symmetric key", () => {
     });
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "payroll");
     expect(screen.getByText(/^It will be of the client operators/)).toBeInTheDocument();
+    expect(screen.getByText("A 256-bit AES key, to encrypt and decrypt.")).toBeInTheDocument();
+    expect(screen.getByText("It will wait until somebody activates it.")).toBeInTheDocument();
     await expectAccessible(container);
     await press("Make the key");
     expect(await screen.findByRole("alert")).toHaveTextContent("The key is made");
@@ -169,15 +173,70 @@ describe("a symmetric key", () => {
       "href",
       "/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
     );
-    // It is Pre-Active, as KMIP makes it, and it says where it is activated.
-    expect(screen.getByText("It waits for somebody to activate it")).toBeInTheDocument();
-    expect(link("Go to its page")).toHaveAttribute(
+    // It is Pre-Active, as KMIP makes it, and what comes next is there.
+    expect(screen.getByRole("heading", { name: "payroll" })).toBeInTheDocument();
+    expect(screen.getByText("Not active yet")).toBeInTheDocument();
+    expect(link("Open it")).toHaveAttribute(
       "href",
       "/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
     );
+    await expectAccessible(container);
     // What was written goes away with what was sent.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await press("Make another");
+    expect(screen.getByRole("group", { name: "What will be made" })).toHaveFocus();
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
     await expectAccessible(container);
+  });
+
+  test("is activated where it was made, and then it can be tried", async () => {
+    let said: Answers[string] = { json: exampleKmip("Create") };
+    const { container, sent } = draw(<CreateKeyScreen />, {
+      "POST /api/v1/kmip": () => said as { json: unknown },
+    });
+    await screen.findByRole("textbox", { name: "Name" });
+    await press("Make the key");
+    said = { json: refusedKmip("refused_not_allowed") };
+    await userEvent.click(await screen.findByRole("button", { name: "Activate it" }));
+    expect(await screen.findByText("KMIP refused it: Activate was not done")).toBeInTheDocument();
+    expect(screen.getByText("Not active yet")).toBeInTheDocument();
+    said = { json: exampleKmip("Activate") };
+    await press("Activate it");
+    expect(await screen.findByText("It was activated")).toBeInTheDocument();
+    expect(sent()).toEqual({
+      operation: "Activate",
+      payload: { UniqueIdentifier: "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960" },
+    });
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Activate it" })).toBeNull();
+    expect(link("Try it: Encrypt")).toHaveAttribute(
+      "href",
+      "/kmip/use/Encrypt?object=6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
+    );
+    await expectAccessible(container);
+  });
+
+  test("while nobody answers it waits, and with no answer it is not said that nothing was done", async () => {
+    let answer: (said: { status: number; code: string }) => void = () => undefined;
+    draw(<CreateKeyScreen />, {
+      "POST /api/v1/kmip": () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "payroll");
+    await press("Make the key");
+    expect(await screen.findByText("Waiting for the answer of the server")).toBeInTheDocument();
+    answer({ status: 503, code: "catalogue_unavailable" });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("it is not known whether it was done");
+    expect(within(alert).getByRole("img", { name: "Warning" })).toBeInTheDocument();
+    expect(link("See the objects of operators")).toHaveAttribute(
+      "href",
+      "/objects?owner=operators",
+    );
+    expect(screen.queryByText("Waiting for the answer of the server")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("payroll");
   });
 
   test("of another algorithm has its own length and uses, and may be used from now and stay", async () => {
@@ -201,9 +260,19 @@ describe("a symmetric key", () => {
     ).toEqual(["When somebody activates it", "From now", "From a date"]);
     expect(within(when).getByRole("radio", { name: "When somebody activates it" })).toBeChecked();
     await userEvent.click(within(when).getByRole("radio", { name: "From now" }));
+    expect(
+      screen.getByText(
+        "A 256-bit HMAC_SHA256 key, to make authentication codes and verify authentication codes.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("It can be used from now.")).toBeInTheDocument();
+    expect(screen.getByText("The server will give it to nobody.")).toBeInTheDocument();
     await press("Make the key");
     await screen.findByRole("alert");
-    expect(screen.queryByText("It waits for somebody to activate it")).toBeNull();
+    // The clock of the server says whether it is active already, and nobody asked it.
+    expect(screen.getByText("It begins to be used:")).toBeInTheDocument();
+    expect(screen.queryByText("Not active yet")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Activate it" })).toBeNull();
     expect(sent().payload.Attributes).toEqual({
       ActivationDate: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) as string,
       CryptographicAlgorithm: "HMAC_SHA256",
@@ -225,6 +294,7 @@ describe("a symmetric key", () => {
       "href",
       "/kmip/operations/Query",
     );
+    expect(screen.getByText(/^A symmetric key\. The server gives what is not said/)).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "When somebody activates it" }));
     await press("Make the key");
     await screen.findByRole("alert");
@@ -244,6 +314,17 @@ describe("a symmetric key", () => {
       "en",
     );
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("payroll");
+  });
+
+  test("for nothing is not sent, and it says what is missing", async () => {
+    const { asked } = draw(<CreateKeyScreen />);
+    const encrypt = await screen.findByRole("checkbox", { name: "Encrypt" });
+    await userEvent.click(encrypt);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Decrypt" }));
+    expect(screen.getByText("At least one is needed.")).toBeInTheDocument();
+    await press("Make the key");
+    expect(encrypt).toBeInvalid();
+    expect(asked.some(({ method }) => method === "POST")).toBe(false);
   });
 
   test("cannot be made if the backend makes none", async () => {
@@ -266,6 +347,11 @@ test("a pair is made for what it is for, with how it is used written on both key
     "invoices",
   );
   await userEvent.click(screen.getByRole("radio", { name: "To encrypt and decrypt" }));
+  expect(
+    screen.getByText(
+      "Two 3072-bit RSA keys: the public one encrypts and the private one decrypts.",
+    ),
+  ).toBeInTheDocument();
   await expectAccessible(container);
   await press("Make the pair");
   expect(await screen.findByRole("alert")).toHaveTextContent("The two keys are made");
@@ -291,10 +377,14 @@ test("a pair is made for what it is for, with how it is used written on both key
     },
   });
   expect(screen.getAllByRole("link", { name: /^[0-9a-f-]{36}$/ })).toHaveLength(2);
-  expect(screen.getByText("It waits for somebody to activate it")).toBeInTheDocument();
-  expect(link("The private key").getAttribute("href")).toMatch(/^\/objects\/[0-9a-f-]{36}$/);
-  expect(link("The public key").getAttribute("href")).toMatch(/^\/objects\/[0-9a-f-]{36}$/);
+  // Each is activated by itself, and one with no name is called by what it is.
+  expect(screen.getAllByRole("button", { name: "Activate it" })).toHaveLength(2);
+  expect(screen.getByRole("heading", { name: "invoices" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "The public key" })).toBeInTheDocument();
+  expect(screen.getAllByText("Not active yet")).toHaveLength(2);
+  await expectAccessible(container);
 
+  await press("Make another pair");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Algorithm" }), "EC");
   expect(screen.queryByRole("radio", { name: "To encrypt and decrypt" })).toBeNull();
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Length" }), "384 bits");
@@ -325,6 +415,7 @@ describe("what there is already", () => {
       },
     });
     // The form begins again, with nothing of what was sent.
+    await press("Register another");
     expect(screen.getByRole("textbox", { name: "Its text, in PEM" })).toHaveValue("");
   });
 
@@ -340,6 +431,7 @@ describe("what there is already", () => {
     expect(box).toHaveAttribute("type", "password");
     await userEvent.type(box, key);
     expect(screen.getByText("It has 128 bits.")).toBeInTheDocument();
+    expect(screen.getByText("A 128-bit AES key, to encrypt and decrypt.")).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(key))).toBeNull();
     await press("Register it");
     await screen.findByRole("alert");
@@ -437,6 +529,9 @@ describe("a search", () => {
   test("asks for what is said, and each result goes to its object", async () => {
     const { container, sent } = draw(<FindScreen />, {
       "POST /api/v1/kmip": { json: exampleKmip("Locate") },
+      "GET /api/v1/objects?owner=operators&name=payroll&state=Destroyed": {
+        json: example("listObjects"),
+      },
     });
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "payroll");
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "State" }), "Destroyed");
@@ -446,11 +541,15 @@ describe("a search", () => {
     });
     await press("Find");
     const table = await screen.findByRole("table", { name: /^Objects of the client operators/ });
+    expect(within(table).getByRole("row", { name: /^payroll 2026/ })).toHaveTextContent("Active");
+    expect(screen.getByText("1 of 6 said")).toBeInTheDocument();
     expect(within(table).getAllByRole("link")[0]).toHaveAttribute(
       "href",
       "/objects/6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
     );
     expect(screen.getByText("2 in all.")).toBeInTheDocument();
+    // Whoever goes to one of them and comes back finds the search written.
+    expect(where()).toMatch(/^\/\?name=payroll&state=Destroyed&from=2026-1/);
     expect(link("All the objects of this client")).toHaveAttribute(
       "href",
       "/objects?owner=operators",
@@ -476,6 +575,7 @@ describe("a search", () => {
     let answer: Answers[string] = found(ids, 51);
     const { sent } = draw(<FindScreen />, {
       "POST /api/v1/kmip": () => answer as { json: unknown },
+      "GET /api/v1/objects?owner=operators": { json: { ...example("listObjects"), next: null } },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Find" }));
     expect(await screen.findByText("50 shown, of 51.")).toBeInTheDocument();
@@ -512,6 +612,7 @@ describe("a key on a small text", () => {
     const { container, sent } = draw(
       <UseScreen />,
       {
+        // The keys of the client are all of those that the example has, whatever they are for.
         ...(usage !== undefined && { [objects(usage)]: keys }),
         "POST /api/v1/kmip": { json: exampleKmip(name) },
       },
@@ -521,7 +622,9 @@ describe("a key on a small text", () => {
     await waitFor(() => {
       expect(container.querySelector("form")).not.toBeNull();
     });
-    if (usage !== undefined) await userEvent.type(screen.getByLabelText(/^Key/), key);
+    const [first] = keys.json.items.filter((it) => of?.types.includes(it.object_type));
+    if (usage !== undefined)
+      await userEvent.click(await screen.findByRole("radio", { name: first?.names[0] ?? "" }));
     for (const tag of asks.filter((it) => it !== "DataLength")) {
       const group = screen.getByText(tag).closest("[role=group]");
       expect(group).not.toBeNull();
@@ -535,7 +638,7 @@ describe("a key on a small text", () => {
     const { operation, payload } = sent();
     expect(operation).toBe(name);
     expect(Object.keys(payload)).toEqual(expect.arrayContaining([...asks]));
-    if (usage !== undefined) expect(payload.UniqueIdentifier).toBe(key);
+    if (usage !== undefined) expect(payload.UniqueIdentifier).toBe(first?.id);
     // What the key has written counts, unless another thing is said.
     if (name === "Hash")
       expect(payload.CryptographicParameters).toEqual({ HashingAlgorithm: "SHA_256" });
@@ -558,11 +661,99 @@ describe("a key on a small text", () => {
       },
       at("Encrypt", `?object=${encodeURIComponent(object.id)}`),
     );
-    const box = await screen.findByLabelText(/^Key/);
-    expect(box).toHaveValue(object.id);
+    expect(await screen.findByRole("radio", { name: "payroll" })).toBeChecked();
+  });
+
+  test("is found by its name among many, and one that is not active says what comes of it", async () => {
+    const [object] = example("listObjects").items;
+    if (object === undefined) throw new Error("The example has no objects.");
+    const many = Array.from({ length: 9 }, (_, at) => ({
+      ...object,
+      id: `id-${at}`,
+      names: [`key ${at}`],
+      state: at === 0 ? "Deactivated" : "Active",
+    }));
+    const gone = { ...object, id: "gone", names: ["key gone"], state: "Destroyed" };
+    const { container } = draw(
+      <UseScreen />,
+      {
+        [objects("Encrypt")]: { json: { ...example("listObjects"), items: [gone, ...many] } },
+      },
+      at("Encrypt"),
+    );
+    expect(await screen.findAllByRole("radio")).toHaveLength(6);
+    expect(screen.queryByRole("radio", { name: "key 0" })).toBeNull();
+    expect(screen.getByText(/^6 of 9 keys/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox"), "KEY 0");
+    await userEvent.click(screen.getByRole("radio", { name: "key 0" }));
+    expect(screen.getByText(/^Its state is “Deactivated”, and only an active key/)).toBeVisible();
+    // What is chosen stays in sight, whatever is looked for after.
+    await userEvent.clear(screen.getByRole("searchbox"));
+    await userEvent.type(screen.getByRole("searchbox"), "nothing");
+    expect(screen.getByRole("radio")).toBeChecked();
+    await expectAccessible(container);
+    await press("Write its identifier");
+    expect(screen.getByRole("textbox", { name: /^Key/ })).toHaveValue("id-0");
+    expect(screen.getByRole("button", { name: "Choose it from the list" })).toHaveFocus();
+    await userEvent.type(screen.getByRole("textbox", { name: /^Key/ }), "9");
+    await press("Choose it from the list");
+    for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
+    // With none to choose the form is not sent.
+    await userEvent.type(screen.getByRole("searchbox"), "nothing");
+    expect(screen.getByRole("searchbox")).toBeInvalid();
+    expect(screen.getByRole("searchbox")).toHaveAccessibleDescription(/^No key that came/);
+  });
+
+  test("gives to the opposite operation what it gave, what it was given and the key", async () => {
+    const { sent } = draw(
+      <UseScreen />,
+      {
+        [objects("Encrypt")]: keys,
+        [objects("Decrypt")]: keys,
+        "POST /api/v1/kmip": { json: exampleKmip("Encrypt") },
+      },
+      at("Encrypt", `?object=${key}`),
+    );
+    const box = await screen.findByRole("textbox", { name: "The bytes: Text" });
+    await userEvent.type(box, "a");
+    await press("Encrypt");
+    await userEvent.click(await screen.findByRole("button", { name: "Decrypt this" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Decrypt" })).toBeInTheDocument();
+    // Nothing of it goes in the address.
+    expect(where()).toBe("/kmip/use/Decrypt");
+    expect(await screen.findByRole("radio", { name: "payroll 2026" })).toBeChecked();
+    const answered = kmipChild(exampleKmip("Encrypt"), "BatchItem", "ResponsePayload");
+    await press("Decrypt");
     await waitFor(() => {
-      expect(box).toHaveAccessibleDescription("It is payroll.");
+      expect(sent().operation).toBe("Decrypt");
     });
+    for (const tag of ["Data", "IVCounterNonce", "AuthenticatedEncryptionTag"])
+      expect(sent().payload[tag]).toBe(kmipChild(answered, tag)?.value);
+  });
+
+  test("of a pair takes no key with it: the other half is another object", async () => {
+    draw(
+      <UseScreen />,
+      {
+        [objects("Sign")]: keys,
+        [objects("Verify")]: keys,
+        "POST /api/v1/kmip": { json: exampleKmip("Sign") },
+      },
+      at("Sign"),
+    );
+    await userEvent.click(await screen.findByRole("radio", { name: "invoices 2026" }));
+    const box = screen.getByRole("textbox", { name: "The bytes: Text" });
+    await userEvent.type(box, "a text");
+    await press("Sign");
+    await screen.findByRole("alert");
+    await userEvent.type(box, "s");
+    expect(screen.getByText(/^Something was changed after/)).toBeInTheDocument();
+    await press("Sign");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Verify this with its public key" }),
+    );
+    expect(await screen.findByRole("radio", { name: "invoices 2026 (public)" })).not.toBeChecked();
+    expect(screen.getByRole("textbox", { name: "The bytes: Text" })).toHaveValue("a texts");
   });
 
   test("can be written though those of the client did not come, or there is none", async () => {
@@ -571,7 +762,7 @@ describe("a key on a small text", () => {
       draw(<UseScreen />, { [objects("Sign")]: () => said as { json: unknown } }, at("Sign"));
     const { unmount } = view();
     const box = () => screen.findByLabelText(/^Key/);
-    expect(await box()).toHaveAccessibleDescription(/^Asking which keys can do it/);
+    expect(await screen.findByText("Asking which keys can do it")).toBeInTheDocument();
     await waitFor(async () => {
       expect(await box()).toHaveAccessibleDescription(
         /The catalogue of the server does not answer/,
@@ -593,6 +784,7 @@ describe("a key on a small text", () => {
       { [objects("Decrypt")]: keys, "POST /api/v1/kmip": { json: exampleKmip("Decrypt") } },
       at("Decrypt", `?object=${key}`),
     );
+    await screen.findByRole("radio", { name: "payroll 2026" });
     const data = await screen.findByRole("group", { name: /^What was encrypted/ });
     await userEvent.type(within(data).getByRole("textbox"), "88fd");
     await userEvent.click(screen.getByText("In another way than the key says"));
@@ -620,7 +812,8 @@ describe("a key on a small text", () => {
       { [objects("Verify")]: keys, "POST /api/v1/kmip": { json: JSON.parse(text) as unknown } },
       at("SignatureVerify", `?object=${key}`),
     );
-    for (const box of await screen.findAllByRole("textbox")) await userEvent.type(box, "00");
+    await screen.findByRole("textbox", { name: /^Key/ });
+    for (const box of screen.getAllByRole("textbox")) await userEvent.type(box, "00");
     await press("Verify");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("It is not valid");
@@ -642,6 +835,9 @@ test("in Spanish, what the page says is in Spanish and the names of KMIP are tho
   ).toBeInTheDocument();
   expect(await screen.findByText("CryptographicAlgorithm")).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "Encrypt" })).toBeChecked();
+  expect(
+    screen.getByText("Una clave AES de 256 bits, para cifrar y descifrar."),
+  ).toBeInTheDocument();
   await press("Crear la clave");
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Permission Denied");
@@ -654,6 +850,9 @@ test("in Spanish, what was made says that it waits, and where it is activated", 
   draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: exampleKmip("Create") } });
   await screen.findByRole("textbox", { name: "Nombre" });
   await press("Crear la clave");
-  expect(await screen.findByText("Está a la espera de que alguien lo active")).toBeInTheDocument();
-  expect(link("Ir a su página")).toHaveAttribute("href", expect.stringMatching(/^\/objects\//));
+  expect(
+    await screen.findByText("No se puede usar hasta que alguien lo active."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Activarlo" })).toBeInTheDocument();
+  expect(link("Abrirlo")).toHaveAttribute("href", expect.stringMatching(/^\/objects\//));
 });

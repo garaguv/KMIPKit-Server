@@ -1,6 +1,30 @@
 import { formats } from "#i18n";
 
-const { count } = formats.en;
+const { count, list } = formats.en;
+
+/** What a key is for, by the bit of its mask. */
+const verbs: Readonly<Record<string, string>> = {
+  CertificateSign: "sign certificates",
+  CRLSign: "sign lists of revoked certificates",
+  Decrypt: "decrypt",
+  DeriveKey: "derive other keys",
+  Encrypt: "encrypt",
+  KeyAgreement: "agree on a secret",
+  MACGenerate: "make authentication codes",
+  MACVerify: "verify authentication codes",
+  Sign: "sign",
+  UnwrapKey: "unwrap other keys",
+  Verify: "verify signatures",
+  WrapKey: "wrap other keys",
+};
+const purposeOf = (uses: readonly string[]) =>
+  uses.length === 0 ? "" : `, to ${list(uses.map((it) => verbs[it] ?? it))}`;
+/** "A 256-bit AES key", as far as it is known. */
+const aKey = (kind: string, algorithm?: string, bits?: string) => {
+  const what = [bits && `${bits}-bit`, algorithm, kind].filter(Boolean).join(" ");
+  // "An 80-bit", and "an AES" when nobody has said its length.
+  return `${/^([AEIO]|8|HMAC|RSA|SM4)/.test(what) ? "An" : "A"} ${what}`;
+};
 
 /** What a person calls the fields of a request, and what each needs. */
 const additional = {
@@ -9,6 +33,10 @@ const additional = {
 };
 
 export const en = {
+  additional: {
+    description: "It goes in the clear, and is protected with the rest. Most often there is none.",
+    title: "With additional data",
+  },
   algorithm: {
     choose: "Choose one",
     label: "Algorithm",
@@ -20,11 +48,6 @@ export const en = {
     /** What a person calls it, and its name in KMIP. */
     named: (word: string, tag: string) => `${word} (${tag})`,
     unknown: "The server cannot say whether it is valid",
-    waits: {
-      go: "Go to its page",
-      title: "It waits for somebody to activate it",
-      why: "It cannot be used until then. It is activated in its page.",
-    },
     whole: "The whole answer, as KMIP gives it",
   },
   bytes: {
@@ -34,7 +57,7 @@ export const en = {
     save: "Save its bytes",
   },
   create: {
-    answer: { ObjectType: "What it is", UniqueIdentifier: "Its identifier" },
+    again: "Make another",
     defaults:
       "What is left out is given by the server, which has its defaults for all who ask for a key.",
     description:
@@ -43,28 +66,49 @@ export const en = {
     seeDefaults: "Ask which they are, with Query Defaults Information",
     submit: "Make the key",
     title: "Make a symmetric key",
+    what: "A symmetric key",
   },
   description:
     "What a program asks of the server, asked from here as the client that is signed in.",
+  /** What became of an operation. */
+  fate: {
+    askAgain: "It can be asked for again: it makes no object and changes none.",
+    look: (client: string) => `See the objects of ${client}`,
+    lookFirst:
+      "It may have been done. Before asking for it again, look at whether it was: asked for twice, it may be done twice.",
+    reason: "Result Reason",
+    refused: (operation: string) => `KMIP refused it: ${operation} was not done`,
+    silent: "There is no answer, and it is not known whether it was done",
+    status: "Result Status",
+    waiting: "Waiting for the answer of the server",
+  },
   find: {
     all: "All the objects of this client",
     any: "Any",
+    askNames: "Ask for more names",
+    bits: "Bits",
+    copy: (id: string) => `Copy the identifier ${id}`,
     description: "The objects of this client that are all of what is said here.",
     destroyed: "Those that were destroyed too",
+    failed: (why: string) => `The names and the states did not come: ${why}`,
     found: "What was found",
     from: "Made from",
-    id: "Identifier",
+    made: "Made",
     more: "More to look for",
     moreOf: "The algorithm, the length, the uses and the dates.",
+    moreSaid: (filled: number) => `${filled} of 6 said`,
+    names: "They were found. Their names are coming.",
     none: {
       description: "Only what this client owns is found. Say less, or see all the objects.",
       title: "No object is like that",
     },
+    notYet: "The names of some did not come yet.",
     ofTheClient: (client: string) => `Objects of the client ${client}, the newest first.`,
     state: "State",
     submit: "Find",
     title: "Find objects",
     type: "What it is",
+    unknown: "Not known yet",
     until: "Made until",
     whole: "The whole name: KMIP does not look for a part of it.",
   },
@@ -72,29 +116,36 @@ export const en = {
     hint: "It says also when the data was changed. It is written on the key, and is for who asks to encrypt and says no other way.",
     label: "It encrypts with GCM",
   },
+  /** The groups of the form of a new object. */
+  groups: { uses: "What for", what: "The object", when: "When and by whom" },
   home: {
-    client: "Who asks",
-    find: { description: "Among the objects of this client.", title: "Find" },
-    leave: "They may leave, in a file and only when they are asked for",
-    make: { description: "A new object, of this client.", title: "Make and register" },
-    rest: {
-      description:
-        "Every operation of the server, with a form for each and in each version of KMIP.",
-      title: "Everything else",
-    },
-    secrets: "The secrets of the objects",
-    stay: "They do not leave to the console",
-    use: { description: "On a small text, to see that a key works.", title: "Use a key" },
+    asks: (client: string) => `Asked for as the client ${client}.`,
+    leave: "The secrets of its objects may leave, in a file and only when they are asked for.",
+    make: "Make or bring",
+    noKey: "With no key",
+    rest: (operations: number) => count(operations, { one: "operation", other: "operations" }),
+    restOf: "With a form for each, in each version of KMIP.",
+    stay: "The secrets of its objects do not leave to the console.",
+    use: "Use a key",
   },
   key: {
-    coming: "Asking which keys can do it. An identifier can be written meanwhile.",
+    choose: "Choose it from the list",
+    coming: "Asking which keys can do it",
     failed: (why: string) =>
       `The keys of the client did not come: ${why} An identifier can be written.`,
-    hint: (keys: number) =>
-      `Its identifier. The list has ${count(keys, { one: "key", other: "keys" })} of this client that can do it.`,
-    is: (name: string) => `It is ${name}.`,
+    hint: "Its identifier, whole.",
     label: "Key",
     none: (client: string, usage: string) => `No key of ${client} has ${usage} among its uses.`,
+    missing: "No key is chosen yet. Wait for them to come, or write its identifier.",
+    noneLikeThat: "No key that came has that in its name.",
+    notActive: (state: string) =>
+      `Its state is “${state}”, and only an active key does this: KMIP refuses it.`,
+    past: (state: string) =>
+      `Its state is “${state}”: it is only done for a client whose process_with_keys has that state.`,
+    search: "Look for a key by its name",
+    shown: (shown: number, all: number) =>
+      `${shown} of ${all} keys. Write a part of the name to see the others.`,
+    write: "Write its identifier",
   },
   leaves: {
     hint: "Without it, the server does not give the key to anybody, and it is used in the server.",
@@ -106,8 +157,19 @@ export const en = {
     label: "Length",
     unit: "bits",
   },
+  /** What is said of an object that was just made. */
+  made: {
+    activate: "Activate it",
+    activated: "It was activated",
+    active: "It can be used now.",
+    from: "It begins to be used:",
+    noName: "It has no name",
+    open: "Open it",
+    use: (operation: string) => `Try it: ${operation}`,
+    waits: "It cannot be used until somebody activates it.",
+  },
   name: {
-    hint: "To find it. No other object of the server may have the same.",
+    hint: "To find it, or nothing. No other object may have the same.",
     label: "Name",
   },
   noAlgorithm: {
@@ -138,22 +200,21 @@ export const en = {
     why: "With it, whoever is signed in can ask from here for what their client may ask at the door of KMIP: make keys, find them, use them, destroy them.\n\nIt is turned on with `console.kmip: true` in the configuration of the server.",
   },
   operation: {
+    allOthers: "All of it may be left out",
     asksNothing: "This operation asks for nothing.",
     asTheClient: (client: string) =>
       `It is asked as the client ${client}. What it makes is of that client.`,
     description: (version: string) => `An operation of KMIP ${version}.`,
     done: (operation: string) => `${operation}: Success`,
-    message: "Result Message",
+    filled: (filled: number, all: number) => `${filled} of ${all} filled`,
     none: (operation: string, version: string) => `KMIP ${version} has no ${operation} here`,
     noneHere: "It may be of another version of KMIP. The list has those of each one.",
     noWayBack: "What this does to an object is not undone.",
-    reason: "Result Reason",
-    refused: (operation: string) => `${operation} was not done`,
+    others: "What may be left out",
     save: "Save the answer in a file",
     saved: (file: string) =>
       `The answer whole, with what may be a secret, is in the file ${file}. Here it is without it.`,
     send: (operation: string) => `Send ${operation}`,
-    status: "Result Status",
     sure: (operation: string) => `Send ${operation}?`,
     toAFile: (file: string) =>
       `The answer may have a key in the clear. It is saved in the file ${file}, and is not shown nor kept here.`,
@@ -162,21 +223,29 @@ export const en = {
     description: "Those that the server describes and this client may ask for.",
     does: "What it does",
     kmip: (version: string) => `KMIP ${version}`,
+    noneLikeThat: {
+      description: "They are looked for by their name in KMIP, and by what they do in English.",
+      title: "No operation is like that",
+    },
     operation: "Operation",
     others: (client: string, names: string) =>
       `The server has these too, and ${client} may not ask for them: ${names}.`,
+    search: "Look for an operation",
+    shown: (shown: number, all: number) =>
+      shown === all
+        ? count(all, { one: "operation", other: "operations" })
+        : `${shown} of ${count(all, { one: "operation", other: "operations" })}`,
     title: "All the operations",
     version: "Version",
   },
   owner: (client: string) => `It will be of the client ${client}, which is the one signed in.`,
   pair: {
-    answer: {
-      PrivateKeyUniqueIdentifier: "The private key",
-      PublicKeyUniqueIdentifier: "The public key",
-    },
+    again: "Make another pair",
     description: "A private key, which the backend makes and keeps, and its public key.",
     done: "The two keys are made",
+    privateKey: "The private key",
     privateName: "Name of the private key",
+    publicKey: "The public key",
     publicName: "Name of the public key",
     purpose: "What it is for",
     purposes: {
@@ -213,7 +282,7 @@ export const en = {
     title: "In another way than the key says",
   },
   register: {
-    answer: { UniqueIdentifier: "Its identifier" },
+    again: "Register another",
     bytes: { SecretData: "The secret", SymmetricKey: "The key" },
     description: "A certificate, a key or a secret that was made in another place.",
     done: "The server has it",
@@ -240,6 +309,12 @@ export const en = {
       "This page does not know this kind of key, and KMIP asks for its algorithm and its length.",
     what: "What it is",
   },
+  /** Where what an operation gives is seen. */
+  result: {
+    none: "It will be here.",
+    old: "Something was changed after this was asked for: it is of what was there before.",
+    title: "Result",
+  },
   title: "KMIP",
   use: {
     Decrypt: {
@@ -256,6 +331,7 @@ export const en = {
           hint: "What Encrypt gave under that name, if it gave one.",
         },
       },
+      carry: "Encrypt this",
       description: "Reads what a key encrypted.",
       done: "It is decrypted",
       submit: "Decrypt",
@@ -272,6 +348,7 @@ export const en = {
         AuthenticatedEncryptionAdditionalData: additional,
         Data: { label: "Text to encrypt" },
       },
+      carry: "Decrypt this",
       description: "Encrypts a small text with a key. The server makes the initialization vector.",
       done: "It is encrypted",
       submit: "Encrypt",
@@ -288,6 +365,7 @@ export const en = {
     MAC: {
       answer: { MACData: "The code", UniqueIdentifier: "With the key" },
       asks: { Data: { label: "Text to authenticate" } },
+      carry: "Verify this",
       description: "A code that only who has the key can make, and that changes if the text does.",
       done: "This is its code",
       submit: "Make the code",
@@ -324,6 +402,7 @@ export const en = {
     Sign: {
       answer: { SignatureData: "The signature", UniqueIdentifier: "With the key" },
       asks: { Data: { label: "Text to sign" } },
+      carry: "Verify this with its public key",
       description: "Signs a small text with a private key, which does not leave the server.",
       done: "It is signed",
       submit: "Sign",
@@ -354,5 +433,66 @@ export const en = {
       label: "From now",
     },
     which: "Which date",
+  },
+  /** What will be made, by the values that are sent. */
+  will: {
+    date: (at: string | undefined) =>
+      at === undefined
+        ? "It will begin to be used on the date that is said."
+        : `It will begin to be used on ${at}.`,
+    key: (
+      algorithm: string | undefined,
+      bits: string | undefined,
+      uses: readonly string[],
+      hasDefaults: boolean,
+    ) =>
+      `${aKey(algorithm === undefined ? "symmetric key" : "key", algorithm, bits)}${purposeOf(uses)}.${
+        hasDefaults && (algorithm === undefined || uses.length === 0)
+          ? " The server gives what is not said."
+          : ""
+      }`,
+    later: "It will wait until somebody activates it.",
+    leaves: "A program may take it out of the server.",
+    made: "What will be made",
+    now: "It can be used from now.",
+    pair: (
+      algorithm: string | undefined,
+      bits: string | undefined,
+      purpose: "agree" | "encrypt" | "sign",
+    ) => {
+      const what = {
+        agree: "to agree on a secret with another party",
+        encrypt: "the public one encrypts and the private one decrypts",
+        sign: "the private one signs and the public one verifies",
+      }[purpose];
+      const keys = [bits && `${bits}-bit`, algorithm, "keys"].filter(Boolean).join(" ");
+      return `Two ${keys}: ${what}.`;
+    },
+    register: {
+      Certificate: (
+        _algorithm: string | undefined,
+        _bits: string | undefined,
+        uses: readonly string[],
+      ) => `A certificate${purposeOf(uses)}.`,
+      PrivateKey: (
+        algorithm: string | undefined,
+        bits: string | undefined,
+        uses: readonly string[],
+      ) => `${aKey("private key", algorithm, bits)}${purposeOf(uses)}.`,
+      PublicKey: (
+        algorithm: string | undefined,
+        bits: string | undefined,
+        uses: readonly string[],
+      ) => `${aKey("public key", algorithm, bits)}${purposeOf(uses)}.`,
+      SecretData: () => "A secret, for the server to keep.",
+      SymmetricKey: (
+        algorithm: string | undefined,
+        bits: string | undefined,
+        uses: readonly string[],
+      ) =>
+        `${aKey(algorithm === undefined ? "symmetric key" : "key", algorithm, bits)}${purposeOf(uses)}.`,
+    },
+    registered: "What will be registered",
+    stays: "The server will give it to nobody.",
   },
 };

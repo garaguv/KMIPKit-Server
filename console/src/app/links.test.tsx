@@ -154,7 +154,7 @@ test("from an object to the screen where its key is used, which has it chosen", 
   open(`/objects/${id}`, answers);
   await follow(`/kmip/use/Encrypt?object=${id}`);
   await heading("Encrypt");
-  expect(await screen.findByRole("combobox", { name: /key/i })).toHaveValue(id);
+  expect(await screen.findByRole("radio", { name: "payroll 2026" })).toBeChecked();
 });
 
 test("from an object to the client that owns it", async () => {

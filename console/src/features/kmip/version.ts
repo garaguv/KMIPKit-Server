@@ -11,7 +11,13 @@ export function useVersion() {
   return [
     version,
     (chosen: Version) => {
-      setSearch({ version: chosen }, { replace: true });
+      setSearch(
+        (now) => {
+          now.set("version", chosen);
+          return now;
+        },
+        { replace: true },
+      );
     },
   ] as const;
 }
