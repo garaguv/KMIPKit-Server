@@ -12,6 +12,8 @@ configuration, nor does it run a comparison, adopt keys or accept a catalogue th
 | What the server is, where it listens, the operations and the profiles of KMIP it has | `getServer` | No |
 | The plugin, what it can do and how its backend is | `getPlugin` | No |
 | The [metrics](metrics.md), the same as `/metrics` gives, whether the file has the block `metrics` or not | `getMetrics` | No |
+| [What this node does](#the-overview): its requests of the last hour by minutes, how they went and how long they took, and how many objects there are by type and by state | `getSummary` | No |
+| What this node runs on: the processor, the memory, the disks, PostgreSQL and the plugin; and what listens, on and off | `getInfrastructure` | No |
 | The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
 | The clients of the file: the tenant of each, how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | Yes |
 | One client, with each of those connections | `getClient` | Yes |
@@ -152,6 +154,23 @@ From an empty checkout:
 > [!WARNING]
 > **Take both out of the browser when you have finished.** Whoever can read the folder of the lab has that certificate and its key. The key of
 > its authority is written nowhere, so nobody can sign another with it.
+
+## The overview
+
+The first screen: whether the server can serve and what is wrong, how much it is used, what it runs on and what listens. It comes again by
+itself every 10 seconds while somebody sees it, and that leaves no line in the audit trail and does not keep the session open.
+[Decision 0105](decisions/0105-the-overview-of-the-server.md) has the reasons.
+
+- **All of it is of the node that answers**, but the objects, which are of the catalogue. What there is of the last hour is in the memory of that
+  node, and begins again with it. For longer there is [Prometheus](metrics.md).
+- **The objects are counted every 30 seconds at most**, however many look, and the page says when. PostgreSQL reads the whole table for it,
+  which took a tenth of a second with 100,000 objects, in a machine with other work. Any other time the two calls take some 2 thousandths.
+- **With a limit, as in a container, the processor and the memory are those of the limit**, and the page says so. It reads version 2 of the cgroups.
+- **The disks are those of the folders of the configuration and of the audit trail**, if it is [sent to a file](audit.md). The server does not know the disk of
+  PostgreSQL: look at it there. Its connections are those of every program that uses that PostgreSQL.
+- From 80 % on what may be full is a warning, and from 90 % a danger. It is a colour in the page, and no alarm: those are
+  [of Prometheus](metrics.md#alarms-worth-having).
+- What the system does not say is *Not known here*. Out of Linux that is the processor and the memory.
 
 ## The session
 

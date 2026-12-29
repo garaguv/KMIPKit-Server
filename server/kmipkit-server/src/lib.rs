@@ -75,7 +75,9 @@ mod compare;
 mod config;
 mod configuration;
 mod console;
+mod history;
 mod lab;
+mod machine;
 mod metrics;
 mod password;
 mod plugin;
@@ -461,6 +463,7 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         ),
     }
     let written = config.written();
+    let overview = calls::overview::Overview::new(&config);
     let configuration = Configuration::new(product.plugins, file, config.said)?;
     let configuration = Arc::new(configuration);
     let sent_out = config.audit.is_some();
@@ -512,6 +515,7 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
                 what: OnceLock::new(),
                 node: (catalogue.node(), started_at),
                 under_way: Arc::default(),
+                overview: Arc::new(overview),
                 verification: Arc::new(calls::Verification::new(
                     config.catalogue.audit_key,
                     Arc::clone(&stop),
@@ -560,6 +564,11 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         }
         if status.is_some() || endpoint.is_some() || console.is_some() {
             scope.spawn(|| metrics.look(&*catalogue, &stop));
+        }
+        if let Some(server) = &looked_at {
+            let counted = (door.numbers().items, core.gate().counts().calls);
+            let stop = &*stop;
+            scope.spawn(move || server.overview.watch(counted, stop));
         }
         if let Some(endpoint) = &endpoint {
             scope.spawn(|| endpoint.run(&stop, measured));

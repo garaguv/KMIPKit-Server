@@ -10,10 +10,10 @@ use kmipkit_server_core::door::users::USERS_OWNER;
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, AuditSearch, Audited, GoodTicket, InTenant, JournalEnd, JournalEntry,
-    JournalId, JournalKind, KeptGood, KeptTicket, KeyClass, KeyRef, LookedBack, Match, News, Node,
-    Object, ObjectId, Place, Search, SearchKey, Store, StoreError, Stored, Tenant, TicketPlace,
-    Told, Transaction, Waiting, tenant_name,
+    Attribute, AuditLine, AuditSearch, Audited, Counted, Database, GoodTicket, InTenant,
+    JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood, KeptTicket, KeyClass, KeyRef,
+    LookedBack, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store, StoreError,
+    Stored, Tenant, TicketPlace, Told, Transaction, Waiting, tenant_name,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -425,6 +425,42 @@ impl Store for PgStore {
                 })
             };
             rows.map_err(error)?.iter().map(node).collect()
+        })
+    }
+
+    fn objects_counted(&self, now: i64, protect_stop: bool) -> Result<Vec<Counted>, StoreError> {
+        let state = |state: State| i64::from(state.value());
+        let states = [State::PreActive, State::Active, State::Deactivated].map(state);
+        self.chain(|client| {
+            let values: [&(dyn ToSql + Sync); 5] =
+                [&now, &states[0], &states[1], &states[2], &protect_stop];
+            let rows = client.query(sql::OBJECTS_COUNTED_ALL_TENANTS, &values);
+            let counted = |row: &Row| {
+                Ok(Counted {
+                    object_type: enumerated(get(row, 0)?)?,
+                    state: enumerated(get(row, 1)?)?,
+                    count: unsigned(get(row, 2)?)?,
+                })
+            };
+            rows.map_err(error)?.iter().map(counted).collect()
+        })
+    }
+
+    fn database(&self) -> Result<Database, StoreError> {
+        self.chain(|client| {
+            let began = Instant::now();
+            client.batch_execute("").map_err(error)?;
+            let took = began.elapsed();
+            let row = client.query_one(sql::DATABASE_ALL_TENANTS, &[]);
+            let row = row.map_err(error)?;
+            let tls: Option<String> = get(&row, 1)?;
+            Ok(Database {
+                version: get(&row, 0)?,
+                tls: tls.map(|tls| tls.trim_start_matches("TLSv").to_owned()),
+                bytes: unsigned(get(&row, 2)?)?,
+                connections: (unsigned(get(&row, 3)?)?, unsigned(get(&row, 4)?)?),
+                took,
+            })
         })
     }
 
