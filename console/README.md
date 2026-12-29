@@ -80,11 +80,12 @@ The same thing has the same name in every component.
 - **`label`** is the name of what is pressed, filled in or looked for: a string, and always needed. A
   screen reader says it. What is read has its text as `children`: `Text`, `Heading`, `Code`, `Link`.
 - **`title`** and **`description`** are those of a part of the page, of a dialog or of a state.
-- **`tone`** is what a colour says: `neutral`; `accent`, for what can be pressed; and the states, `success`,
+- **`tone`** is what a colour says: `neutral`; `accent`, for the main action of a view and for where one is; `quiet`, for a
+  button that is seldom pressed; and the states, `success`,
   `warning`, `danger` and `info`. A state always has an icon and a word too. A component takes the ones
   that make sense in it.
 - **`size`** is `small`, `medium` or `large`. The one nobody writes is `medium`.
-- **`gap`** is the space between things: `none`, `tiny`, `small`, `medium`, `large` or `huge`. Only `Stack`,
+- **`gap`** is the space between things: `none`, `tiny`, `small`, `medium`, `large`, `huge` or `vast`. Only `Stack`,
   `Inline` and `Grid` take it. No component puts a space around itself.
 - **`onPress`** is what a button does. **`onChange(value)`** gives the new value and not an event.
   **`onClose`** asks to be closed. **`onSubmit`** and **`onConfirm`** may give a promise: while it is pending
@@ -95,7 +96,9 @@ The same thing has the same name in every component.
 - **`at`** is a moment as the server gives it, and **`to`** a path of the console.
 - **`kind`** and **`name`** are those of `useNamed()`: `StatusBadge` takes them instead of a word and a tone. In a
   control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
-- **`busy`** is that it is being done; **`disabled`**, that it cannot be done.
+- **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
+- **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
+- **`lead`** and **`filled`** are for one thing of a view: the number for which it is opened, and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
   of that place is shown there by itself, and `GoTo` takes the page there, with a `Form` or without one.
@@ -232,7 +235,7 @@ Look in the gallery first. A variant more in a component that exists is better t
    - `Name.tsx`: the component. Each property has its line of documentation, unless its name and type say
      it all. Use what the browser gives before writing it: `<dialog>`, the Popover API, `<details>`.
    - `Name.module.css`: its look, with the tokens of [`tokens.css`](src/ui/tokens.css). A colour, a size, a
-     space, a radius, a shadow or a time of its own is refused. What is as wide as its text, as a button is,
+     space, a radius, a shadow or a time of its own is refused, and the letters are those of [`fonts.css`](src/ui/fonts.css). What is as wide as its text, as a button is,
      says `inline-size: fit-content`: a `Stack` makes the rest as wide as itself. If a token is missing, add it there, in its
      group; a colour has its two values, and its pair in `tokens.test.ts`.
    - `Name.gallery.tsx`: `export const gallery: GalleryEntry`, with when to use it and every variant and
@@ -292,7 +295,7 @@ Look in the gallery first. A variant more in a component that exists is better t
 
 3. Its line in [`src/app/screens.tsx`](src/app/screens.tsx), from which the navigation and the routes are
    made. Its name in the navigation is a text of
-   `src/app/`. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
+   `src/app/`, and so is that of its `group`, whose screens go together. A page that is not in the navigation, such as that of one object, goes in the `inner` of its
    screen, and has its `Breadcrumbs` over its `PageHeader`.
 4. Its test, with `render`, `serve` and `example` of `#test`: `serve` says what the server answers to each call,
    and fails if something else is asked; `example` is what the contract gives as the answer of one.
@@ -323,6 +326,8 @@ Besides:
 - **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
   with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
   meanwhile and says why it failed, and what the file has is never in a state.
+- **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
+  on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - **What comes under a form because it was sent** goes in an `Arrival`, which brings it into view and gives it the focus.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,
@@ -473,5 +478,5 @@ It is made for the browsers that have `light-dark()`: Chrome and Edge 125, Firef
 
 ## Licence
 
-AGPL-3.0-only, as the server. The packages that go in the page are under the MIT licence, and the build
-writes their texts in `dist/licenses.md`.
+AGPL-3.0-only, as the server. The packages that go in the page are under the MIT licence, and its two letters,
+Sofia Sans and JetBrains Mono, under the SIL Open Font License 1.1. The build writes their texts in `dist/licenses.md`.

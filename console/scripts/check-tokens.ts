@@ -1,5 +1,5 @@
 // The look is made of tokens: a style sheet of src/ui/ that writes a colour, a size, a space, a radius,
-// a shadow or a time of its own fails. Only tokens.css has them. A component that asks for a class which is
+// a shadow or a time of its own fails. Only tokens.css has them, and fonts.css the letters. A component that asks for a class which is
 // not in its style sheet fails too.
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -101,7 +101,7 @@ if (import.meta.main) {
   const defined = tokensOf(readFileSync(join(src, "ui/tokens.css"), "utf8"));
   const sheets = globSync("**/*.css", { cwd: src }).sort();
   const problems = sheets
-    .filter((name) => name !== "ui/tokens.css")
+    .filter((name) => name !== "ui/tokens.css" && name !== "ui/fonts.css")
     .flatMap((name) =>
       problemsOf(readFileSync(join(src, name), "utf8"), defined).map((it) => `src/${name}:${it}`),
     );

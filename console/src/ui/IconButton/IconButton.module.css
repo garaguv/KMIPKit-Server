@@ -11,7 +11,14 @@
   inline-size: var(--size-control);
   justify-content: center;
   padding: 0;
-  transition: background-color var(--time-fast);
+  transition:
+    background-color var(--time-fast) var(--ease),
+    color var(--time-fast) var(--ease),
+    transform var(--time-fast) var(--ease);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(var(--press));
 }
 
 .button:hover {

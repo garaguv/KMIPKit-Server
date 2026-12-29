@@ -14,17 +14,31 @@ const names = [
   /^http:\/\/console\.invalid$/,
 ];
 
+/** A letter of the console: a file of its own with its hash, and in a style sheet nothing else is brought. */
+const letter = /url\("?\/assets\/[\w.-]+-[\w-]{8}\.woff2"?\)/g;
+
 /** What is wrong in the files of dist/, given their texts by their names. */
 export function problemsOf(files: ReadonlyMap<string, string>): string[] {
   const problems: string[] = [];
   if (!files.has("index.html")) problems.push("index.html is not there: run `npm run build` first");
+  // The licence of a letter asks to go with it, and is the one that Vite does not gather by itself.
+  const licences = files.get("licenses.md") ?? "";
+  const letters = Array.from(
+    licences.matchAll(/^## @fontsource-variable\/([\w-]+) - \S+ \(OFL-1\.1\)$/gm),
+    ([, name = ""]) => name,
+  );
   for (const [name, text] of files) {
     const refuse = (what: string) => problems.push(`dist/${name}: ${what}`);
     if (name === "licenses.md") continue;
-    if (!/^(?:index\.html|assets\/[\w.-]+-[\w-]{8}\.(?:js|css|svg))$/.test(name)) {
+    if (!/^(?:index\.html|assets\/[\w.-]+-[\w-]{8}\.(?:js|css|svg|woff2))$/.test(name)) {
       refuse(
-        "a file is index.html, licenses.md, or a script, a style sheet or a drawing with its hash",
+        "a file is index.html, licenses.md, or a script, a style sheet, a drawing or a letter with its hash",
       );
+      continue;
+    }
+    if (name.endsWith(".woff2")) {
+      if (!letters.some((it) => name.startsWith(`assets/${it}-`)))
+        refuse("licenses.md has not the licence of this letter");
       continue;
     }
     // One that is a name is not asked for: inside of a fetch() it is refused too.
@@ -42,7 +56,8 @@ export function problemsOf(files: ReadonlyMap<string, string>): string[] {
       if (/<style|\sstyle=/i.test(text)) refuse("it has a style inside");
       if (/\son\w+=/i.test(text)) refuse("it has a script in an attribute");
     }
-    if (name.endsWith(".css") && /@import|url\(/i.test(text)) refuse("it brings something else");
+    if (name.endsWith(".css") && /@import|url\(/i.test(text.replace(letter, "")))
+      refuse("it brings something else");
     // The path of the gallery, a key that every entry of it has, and words of the mock.
     if (/["'`]\/components["'`]|\bsamples:\s*\[|mock-of-the-server|The mock has no/.test(text)) {
       refuse("it has something of the gallery or of the mock");

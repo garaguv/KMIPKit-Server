@@ -916,6 +916,8 @@ released yet.
     is hashed in the browser, and only its hash leaves it.
   - What KMIP answers, or why something was not done, comes into view when it arrives, and a link to a setting
     leaves it in the middle of the window.
+- **A new look for the web console**: one graphite with a single accent, its own letters, which the server gives, the
+  navigation in groups, and a mark for each key, cut by its identifier, that is the same wherever the key appears.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.

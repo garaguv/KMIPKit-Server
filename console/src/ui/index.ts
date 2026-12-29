@@ -1,5 +1,6 @@
 // What the screens are made of. Every component is here, in alphabetical order, with its test and its
 // entry in the gallery (`npm run check:ui`).
+import "./fonts.css";
 import "./tokens.css";
 import "./base.css";
 

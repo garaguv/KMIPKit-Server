@@ -13,6 +13,8 @@ html {
   background: var(--color-page);
   color: var(--color-text);
   font-family: var(--font-text);
+  /* What is compared letter by letter has its letters: no `!=` nor `->` in one sign. */
+  font-variant-ligatures: no-contextual;
   line-height: var(--leading-text);
   /* What the keyboard goes to is not left under the bar. */
   scroll-padding-block-start: calc(var(--size-bar) + var(--space-large));
