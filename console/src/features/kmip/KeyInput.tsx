@@ -57,7 +57,9 @@ export function KeyInput({ kmip, operation, keys, chosen, id, setId }: KeyInputP
   const { key: { usage, types } = { usage: "", types: [] }, protects = false } = asksOf(operation);
   const { list: pages, items, known, one, wrong, failure, named: byName } = keys;
   const { error } = pages;
-  const isHere = (it: AnObject) => it.id === id;
+  // It may have come in the address in capitals, or without its dashes.
+  const own = identifierOf(id, items);
+  const isHere = (it: AnObject) => it.id === own;
 
   const all = known ?? [];
   const more = pages.foot.more;
@@ -68,19 +70,20 @@ export function KeyInput({ kmip, operation, keys, chosen, id, setId }: KeyInputP
   const isWritten = asked ?? (isNone || (id !== "" && !all.some(isHere)));
   const text = sought.trim().toLowerCase();
   const like = all.filter(
-    ({ names, id: own }) =>
+    ({ names, id: its }) =>
       names.some((it) => it.toLowerCase().includes(text)) ||
-      own.toLowerCase().includes(identifierOf(text).toLowerCase()),
+      its.toLowerCase().includes(identifierOf(text).toLowerCase()),
   );
   const lost = lostOf(items, types);
   const isLost = lost.destroyed + lost.gone > 0;
   const isMore = all.length > seen;
   const it = all.find(isHere);
-  const first = [...like]
-    .sort((a, b) => Number(b.id === chosen) - Number(a.id === chosen))
+  const before = identifierOf(chosen, items);
+  const shownFirst = [...like]
+    .sort((a, b) => Number(b.id === before) - Number(a.id === before))
     .slice(0, seen);
   // What is chosen is always seen, and nothing changes its place when it is chosen.
-  const shown = it === undefined || first.includes(it) ? first : [...first, it];
+  const shown = it === undefined || shownFirst.includes(it) ? shownFirst : [...shownFirst, it];
   const warningOf = ({ owner, state, key_gone }: AnObject) => {
     const said = named("state", state, state);
     if (wrong === "notOurs") return t.key.notOurs(cut(visible(owner)), kmip.client);
@@ -180,15 +183,15 @@ export function KeyInput({ kmip, operation, keys, chosen, id, setId }: KeyInputP
         label={t.key.label}
         actions={<Tag name="UniqueIdentifier" />}
         required
-        options={shown.map(({ id: own, names, state, algorithm, length }) => ({
-          value: own,
-          label: names.length === 0 ? own : cut(visible(names.join(", "))),
-          mark: <KeyMark identifier={own} state={state} />,
+        options={shown.map(({ id: its, names, state, algorithm, length }) => ({
+          value: its,
+          label: names.length === 0 ? its : cut(visible(names.join(", "))),
+          mark: <KeyMark identifier={its} state={state} />,
           hint: [cipherOf({ algorithm, length }), named("state", state, state)]
             .filter((part) => part !== null)
             .join(" · "),
         }))}
-        value={id}
+        value={own}
         onChange={setId}
       />
       {isMore && (

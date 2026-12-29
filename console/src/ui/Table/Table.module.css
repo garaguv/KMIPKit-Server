@@ -62,6 +62,7 @@
 /* What somebody from outside wrote has no words that one may count on. */
 .table .cell bdi {
   display: inline-block;
+  inline-size: fit-content;
   max-inline-size: var(--size-column);
   overflow-wrap: anywhere;
 }

@@ -129,7 +129,6 @@ function ObjectsFilters({ asked, onAsk, error }: ObjectsFiltersProps) {
         inUse: applied(asked).filter(({ name }) => !inSight.includes(name)).length,
         controls: (
           <>
-            <KmipFilters written={written} onWrite={write} />
             <NumberInput
               label={t.filters.length}
               path="length"
@@ -147,6 +146,7 @@ function ObjectsFilters({ asked, onAsk, error }: ObjectsFiltersProps) {
                 write({ key_gone: gone ? true : undefined });
               }}
             />
+            <KmipFilters written={written} onWrite={write} />
           </>
         ),
       }}

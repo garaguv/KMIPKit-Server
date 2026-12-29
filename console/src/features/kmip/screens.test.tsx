@@ -1064,7 +1064,7 @@ describe("a key on a small text", () => {
       answers(),
       at("Encrypt", `?object=${key.toUpperCase().replaceAll("-", "")}`),
     );
-    expect(await screen.findByText("It is far away.")).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "far away" })).toBeChecked();
     await userEvent.type(screen.getByRole("textbox", { name: "The bytes: Text" }), "a");
     await press("Encrypt");
     await waitFor(() => {
