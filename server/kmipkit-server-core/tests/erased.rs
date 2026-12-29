@@ -41,13 +41,18 @@ fn body() -> (Body, Place) {
 }
 
 impl Place {
-    /// Whether it is still there. Memory that is of nobody any more has nothing.
+    /// Whether any of it is still there. Memory that is of nobody any more has nothing.
+    ///
+    /// It is read into the stack: a buffer of its own could be given this very place,
+    /// and write over it before it is looked at.
     fn is_there(&self) -> bool {
         let mut memory = File::open("/proc/self/mem").unwrap();
         memory.seek(SeekFrom::Start(self.at as u64)).unwrap();
-        let mut bytes = vec![0; LENGTH];
-        let read = memory.read_exact(&mut bytes).is_ok();
-        read && bytes.chunks(self.has.len()).any(|one| one == self.has)
+        let mut bytes = [0; 1024];
+        (0..LENGTH / bytes.len()).any(|_| {
+            let read = memory.read_exact(&mut bytes).is_ok();
+            read && bytes.chunks(self.has.len()).any(|one| one == self.has)
+        })
     }
 
     fn goes(&self, why: &str) {
@@ -76,6 +81,15 @@ impl Page for Remembers {
             headers: Vec::new(),
             body,
         }
+    }
+}
+
+/// Stops the door however the test ends: what waits for it would wait for ever.
+struct Stops<'a>(&'a AtomicBool);
+
+impl Drop for Stops<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -136,6 +150,7 @@ fn an_answer_of_the_console_is_erased_once_it_was_sent_or_could_not_be() {
     std::fs::remove_dir_all(&folder).unwrap();
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
+        let _stops = Stops(&stop);
         scope.spawn(|| door.run(&stop));
         let connect = || http::connect(("127.0.0.1", port), &authority, &identity).unwrap();
         let asks = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
@@ -165,7 +180,6 @@ fn an_answer_of_the_console_is_erased_once_it_was_sent_or_could_not_be() {
         connection.get_ref().shutdown(std::net::Shutdown::Both).ok();
         drop(connection);
         place(1).goes("the connection ended");
-        stop.store(true, Ordering::SeqCst);
     });
     for place in places.lock().unwrap().iter() {
         place.goes("the server stopped");
