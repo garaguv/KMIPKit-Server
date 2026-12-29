@@ -5,9 +5,11 @@ import { example } from "#test";
 
 import {
   beside,
+  changesOf,
   everySetting,
   pathOf,
   placesOf,
+  setHere,
   type Setting,
   settledOf,
   type Whole,
@@ -165,4 +167,65 @@ test("every setting is found, whatever it is inside of", () => {
   const kinds: Schemas["Setting"]["kind"][] = ["cases", "one_of", "free", "secret"];
   for (const kind of kinds)
     expect(everySetting(settings).some((it) => it.kind === kind)).toBe(true);
+});
+
+/** The example with something changed in it. */
+function changed(change: (tree: Record<string, Block>) => void): Block {
+  const copy = structuredClone(tree) as Record<string, Block>;
+  change(copy);
+  return copy;
+}
+const changesIn = (after: Block) =>
+  changesOf({ settings, tree: after }, tree).map(({ path, names, before, after: now }) => ({
+    path,
+    names,
+    before,
+    now,
+  }));
+
+test("what changed is said one by one, inside of a block of a list too", () => {
+  expect(changesIn(tree)).toEqual([]);
+  const after = changed(({ limits, clients }) => {
+    if (limits !== undefined) limits.max_depth = 8;
+    const reports = (clients as unknown as Block[])[2];
+    if (reports !== undefined) reports.console = "look";
+  });
+  expect(changesIn(after)).toEqual([
+    { path: "limits.max_depth", names: [], before: 32, now: 8 },
+    { path: "clients[2].console", names: ["reports"], before: undefined, now: "look" },
+  ]);
+});
+
+test("a list with other blocks, and what is turned off, are one change", () => {
+  const after = changed((all) => {
+    (all.clients as unknown as Block[]).shift();
+    delete all.metrics;
+    // Nobody describes it.
+    delete all.log_level;
+    (all as Block).forgotten = "x";
+  });
+  expect(changesIn(after).map(({ path }) => path)).toEqual([
+    "clients",
+    "metrics",
+    "log_level",
+    "forgotten",
+  ]);
+});
+
+test("a block with nothing written is as one that is not there, unless it turns something on", () => {
+  const paths = (before: Block, after: Block) =>
+    changesOf({ settings, tree: after }, before).map(({ path }) => path);
+  expect(paths({}, { limits: { max_depth: undefined } })).toEqual([]);
+  expect(paths({}, { metrics: {} })).toEqual(["metrics"]);
+  expect(paths({ limits: { max_depth: 8 } }, {})).toEqual(["limits.max_depth"]);
+});
+
+test("what somebody set is what is not at its default, or has none", () => {
+  const paths = setHere(whole).map(({ path }) => path);
+  // `limits.max_connections` is 256, which is what it would be.
+  expect(paths).not.toContain("limits.max_connections");
+  expect(paths).toContain("listen.address");
+  expect(paths).toContain("clients");
+  expect(paths.filter((it) => it.startsWith("clients"))).toEqual(["clients"]);
+  expect(paths).toContain("console.allow_changes");
 });

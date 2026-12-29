@@ -1,6 +1,6 @@
 import type { Schemas } from "#api";
 
-import { type Block, isBlock, join, type Value, valueAt } from "./tree";
+import { type Block, isBlock, join, same, type Value, valueAt } from "./tree";
 
 /** What the server says of a setting. Nothing here knows any of them: only the kinds that there are. */
 export type Setting = Schemas["Setting"];
@@ -117,6 +117,74 @@ export function placesOf(
         return placesOf(whole, [items], `${path}[${at}]`, own);
       }),
     ];
+  });
+}
+
+/** Whether it was left as it comes: nobody wrote it, or what is written is its default. */
+export const isAsItComes = (setting: Setting, value: Value | undefined) =>
+  value === undefined || same(value, defaultOf(setting));
+
+/**
+ * The settings of some groups that somebody set to something else than their default, or that have none. A list of
+ * blocks counts as one, whatever is in each: what one has is of that one.
+ */
+export const setHere = (whole: Whole, settings?: readonly Setting[]): Place[] =>
+  placesOf(whole, settings).filter(
+    ({ setting, path }) =>
+      !path.includes("[") &&
+      setting.kind !== "block" &&
+      setting.kind !== "one_of" &&
+      !isAsItComes(setting, valueAt(whole.tree, path)),
+  );
+
+/** Something that is not as it was. */
+export interface Change {
+  path: string;
+  /** `undefined` if the server does not describe it. */
+  setting: Known | undefined;
+  /** The names of the blocks it is inside of. */
+  names: string[];
+  before: Value | undefined;
+  after: Value | undefined;
+}
+
+/**
+ * What tells a file from what is on the screen, one by one. Where a list has other blocks than it had, or in another
+ * order, the change is of the list: what is at a place of it now may be of another. So it is for what is turned on or off.
+ */
+export function changesOf(
+  whole: Whole,
+  file: Block,
+  settings: readonly Setting[] = whole.settings,
+  after: Block = whole.tree,
+  from = "",
+  names: string[] = [],
+): Change[] {
+  const keyed = keyedOf(settings, whole, from);
+  const keys = new Set([...keyed.keys(), ...Object.keys(file), ...Object.keys(after)]);
+  return [...keys].flatMap((key): Change[] => {
+    const [was, is] = [file[key], after[key]];
+    if (same(was, is)) return [];
+    const setting = keyed.get(key);
+    const path = join(from, key);
+    const here = [{ path, setting, names, before: was, after: is }];
+    if (setting?.kind === "block") {
+      if (setting.turns_on && (was === undefined || is === undefined)) return here;
+      if ((was === undefined || isBlock(was)) && (is === undefined || isBlock(is)))
+        return changesOf(whole, was ?? {}, setting.settings, is ?? {}, path, names);
+      return here;
+    }
+    if (setting?.kind !== "list" || setting.items.kind !== "block") return here;
+    if (!Array.isArray(was) || !Array.isArray(is) || was.length !== is.length) return here;
+    if (was.some((it, at) => nameOf(setting, it) !== nameOf(setting, is[at]))) return here;
+    const { items } = setting;
+    return is.flatMap((block, at) => {
+      const old = was[at];
+      if (!isBlock(block) || !isBlock(old)) return [];
+      const name = nameOf(setting, block);
+      const own = name === undefined ? names : [...names, name];
+      return changesOf(whole, old, items.settings, block, `${path}[${at}]`, own);
+    });
   });
 }
 

@@ -4,3 +4,9 @@
   flex-direction: column;
   min-inline-size: 0;
 }
+
+/* The line goes with what is after it: with the gap `huge` it has the same space at its two sides. */
+.divided > * + * {
+  border-block-start: var(--line) solid var(--color-line);
+  padding-block-start: var(--space-huge);
+}

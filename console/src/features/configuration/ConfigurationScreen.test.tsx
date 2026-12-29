@@ -54,19 +54,31 @@ async function at(path: string) {
   return document.activeElement as HTMLElement;
 }
 
+/** The group of the list with that name in the file. */
+const tab = (group: string) => screen.getByRole("tab", { name: new RegExp(`\\b${group}\\b`) });
+
+/** Goes through every group, and opens all that is closed in each. */
 async function openAll() {
-  await screen.findByText(/^limits/);
-  for (;;) {
-    const closed = document.querySelectorAll<HTMLDetailsElement>("details:not([open])");
-    if (closed.length === 0) return;
-    await act(async () => {
-      closed.forEach((it) => (it.open = true));
-      await new Promise((resolve) => setTimeout(resolve, 5));
+  await settle();
+  for (const group of screen.getAllByRole("tab")) {
+    fireEvent.click(group);
+    await waitFor(() => {
+      expect(group).toHaveAttribute("aria-selected", "true");
     });
+    for (;;) {
+      const closed = document.querySelectorAll<HTMLDetailsElement>(
+        "[role=tabpanel][id] details:not([open])",
+      );
+      if (closed.length === 0) break;
+      await act(async () => {
+        closed.forEach((it) => (it.open = true));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+    }
   }
 }
 
-const settle = () => screen.findByText(/^listen/);
+const settle = () => screen.findByRole("tab", { name: /\blisten\b/ });
 
 beforeEach(() => {
   // jsdom has no CSS.escape, and the paths of the tests need none.
@@ -192,7 +204,7 @@ const unseen = (kind: string, more: object = {}, key: string | null = `new_${kin
   key,
   path: `new.${key ?? kind}`,
   kind,
-  summary: `What a ${kind} does.`,
+  summary: `What ${key ?? kind} does.`,
   required: false,
   takes_effect: "restart",
   page: "docs/new.md",
@@ -258,35 +270,41 @@ test("a setting that nobody has seen is drawn by its kind, and can be changed", 
     { configuration: {}, waits_for_a_restart: [], not_read_again: null },
   );
   const { container } = draw(change, "new");
-  await userEvent.click(await screen.findByRole("checkbox", { name: "new_boolean" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "new_integer" }), "5");
-  await userEvent.type(screen.getByRole("textbox", { name: "new_duration" }), "90");
-  await userEvent.type(screen.getByRole("textbox", { name: "new_size" }), "2");
-  await userEvent.type(screen.getByRole("combobox", { name: "new_text" }), "b");
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "new_choice" }), "two");
+  await userEvent.click(await screen.findByRole("checkbox", { name: "What new_boolean does" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_integer does" }), "5");
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_duration does" }), "90");
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_size does" }), "2");
+  await userEvent.type(screen.getByRole("combobox", { name: "What new_text does" }), "b");
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "What new_choice does" }),
+    "two",
+  );
   await userEvent.click(screen.getByRole("radio", { name: "red" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "new_file" }), "/new.pem");
-  await userEvent.type(screen.getByRole("textbox", { name: "new_address" }), "127.0.0.1:1");
-  fireEvent.change(screen.getByRole("textbox", { name: "new_fingerprint" }), {
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_file does" }), "/new.pem");
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "What new_address does" }),
+    "127.0.0.1:1",
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "What new_fingerprint does" }), {
     target: { value: "5f".repeat(32) },
   });
-  expect(screen.getByRole("group", { name: "new_secret" })).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "What new_secret does" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Add to new_list" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "new_list, 1" }), "first");
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_list does, 1" }), "first");
   await userEvent.click(screen.getByRole("button", { name: "Add to new_numbers" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "new_numbers, 1" }), "7");
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_numbers does, 1" }), "7");
   await userEvent.click(screen.getByRole("button", { name: "Add to new_blocks" }));
-  await userEvent.type(await screen.findByRole("textbox", { name: "inside" }), "in");
-  await userEvent.click(screen.getByRole("switch", { name: "new_block" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "within" }), "in");
-  await userEvent.click(screen.getByRole("radio", { name: "that" }));
-  await userEvent.click(screen.getByRole("radio", { name: "this" }));
-  await userEvent.type(screen.getByRole("textbox", { name: /^this/ }), "4");
-  await userEvent.type(screen.getByRole("textbox", { name: "new_cases" }), "case");
-  const free = within(screen.getByRole("group", { name: "new_free" }));
+  await userEvent.type(await screen.findByRole("textbox", { name: "What inside does" }), "in");
+  await userEvent.click(screen.getByRole("switch", { name: "What new_block does" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "What within does" }), "in");
+  await userEvent.click(screen.getByRole("radio", { name: "What that does" }));
+  await userEvent.click(screen.getByRole("radio", { name: "What this does" }));
+  await userEvent.type(screen.getByRole("textbox", { name: /^What this does/ }), "4");
+  await userEvent.type(screen.getByRole("textbox", { name: "What new_cases does" }), "case");
+  const free = within(screen.getByRole("group", { name: "What new_free does" }));
   fireEvent.change(free.getByRole("textbox"), { target: { value: '{"pin": 1}' } });
   await userEvent.click(free.getByRole("button", { name: "Use this one" }));
-  expect(screen.getByText("What a colour does.")).toBeInTheDocument();
+  expect(screen.getByText("What new_colour does")).toBeInTheDocument();
   expect(screen.getByText(/does not know this kind of setting/)).toBeInTheDocument();
   await expectAccessible(container);
 
@@ -326,7 +344,7 @@ test("a secret is not drawn, though it is a text", async () => {
     serveWith(answers, written);
     const { container, unmount } = draw(as, "new");
     await at("new");
-    expect(await screen.findByText("new_secret")).toBeInTheDocument();
+    expect(await screen.findByText("What new_secret does")).toBeInTheDocument();
     expect(container).not.toHaveTextContent("salt");
     unmount();
   }
@@ -343,8 +361,8 @@ test("one of an unseen kind, and one that is not described, are seen by who may 
   );
   draw(look, "new");
   await at("new");
-  expect(await screen.findByText("What a colour does.")).toBeInTheDocument();
-  await userEvent.click(screen.getByText("forgotten"));
+  expect(await screen.findByText("What new_colour does")).toBeInTheDocument();
+  await userEvent.click(tab("forgotten"));
   expect(await screen.findByText(/does not describe this setting/)).toBeInTheDocument();
 });
 
@@ -393,9 +411,12 @@ test("what there is to know of the file is said before anything else", async () 
   expect(screen.getByText("The file is another now than the one that was refused.")).toBeVisible();
   const row = within(screen.getByRole("table", { name: "What waits for a restart" }));
   expect(row.getByRole("row", { name: /limits\.max_connections 256 512/ })).toBeInTheDocument();
-  // The heads of the closed groups are worth reading.
-  expect(screen.getByText(/1 setting not at the default\. 1 setting waiting/)).toBeInTheDocument();
-  expect(screen.getAllByText(/All of it at its default/).length).toBeGreaterThan(0);
+  // The list of the groups is worth reading.
+  expect(tab("limits")).toHaveAccessibleName(
+    "How much a client may take limits 1 waits 1 not default",
+  );
+  expect(tab("clients")).toHaveAccessibleName(/4 entries$/);
+  expect(tab("journal")).toHaveAccessibleName("What was left half done journal");
   await expectAccessible(container);
 });
 
@@ -424,11 +445,13 @@ test("who may only look sees values, and what each is", async () => {
   expect(row).toHaveTextContent("Waits for a restartThe file says: 512");
   expect(row).toHaveTextContent("It is the default.");
   expect(row).toHaveTextContent("At least 1.");
-  expect(row).toHaveTextContent("Takes effect at a restart.");
+  // What is of the whole group is said once.
+  expect(row).not.toHaveTextContent("restart.");
+  expect(screen.getAllByText("What is changed here needs a restart.")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Check the change" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Read the file again" })).toBeNull();
   expect(screen.getByText(/To change something, the client needs/)).toBeInTheDocument();
-  await userEvent.click(screen.getByText(/^clients ·/));
+  await userEvent.click(tab("clients"));
   await userEvent.click(await screen.findByText("reports"));
   await userEvent.click(await screen.findByText("ana"));
   expect(await screen.findByText("Set, and not shown")).toBeInTheDocument();
@@ -459,12 +482,14 @@ test("a search finds a setting by its name, its place or a word, and goes to it"
   const box = screen.getByRole("searchbox", { name: "Find a setting" });
   await userEvent.type(box, "nesting");
   const found = within(screen.getByRole("table", { name: "1 setting has it" }));
-  await userEvent.click(found.getByRole("link", { name: "limits.max_depth" }));
+  await userEvent.click(found.getByRole("link", { name: /limits\.max_depth$/ }));
   expect(await at("limits.max_depth")).toHaveValue("32");
   expect(where()).toContain("setting=limits.max_depth");
   expect(box).toHaveValue("");
   await userEvent.type(box, "ana password_hash");
-  expect(screen.getByRole("link", { name: "clients[2].users[0].password_hash" })).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: /clients\[2\]\.users\[0\]\.password_hash$/ }),
+  ).toBeVisible();
   await userEvent.clear(box);
   await userEvent.type(box, "the");
   expect(screen.getByRole("table", { name: /these are the first 30/ })).toBeInTheDocument();
@@ -481,19 +506,19 @@ test("a search is in the language of the page too, with accents or without", asy
   draw();
   await settle();
   await userEvent.type(screen.getByRole("searchbox", { name: "Buscar un ajuste" }), "sesion mucho");
-  expect(screen.getByRole("link", { name: "console.session_longest_seconds" })).toBeVisible();
-  expect(screen.getByText("limits · Cuánto puede ocupar un cliente")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /console\.session_longest_seconds$/ })).toBeVisible();
+  expect(tab("limits")).toHaveAccessibleName(/^Cuánto puede ocupar un cliente limits/);
 });
 
-test("a group that is opened by hand is in the address, and the focus stays where it is", async () => {
+test("a group that is chosen by hand is in the address, and the focus stays where it is", async () => {
   serveWith();
   draw();
   await settle();
-  await userEvent.click(screen.getByText(/^hash ·/));
+  await userEvent.click(tab("hash"));
   await waitFor(() => {
     expect(where()).toBe("/configuration?setting=hash");
   });
-  const md5 = await screen.findByRole("checkbox", { name: "md5" });
+  const md5 = await screen.findByRole("checkbox", { name: "Whether it hashes with MD5" });
   await userEvent.click(md5);
   expect(md5).toHaveFocus();
 });
@@ -521,7 +546,10 @@ async function changeDepth(to = "8") {
 test("a change is checked, then said what it does, and then done, in that order", async () => {
   const asked = serveWith(good());
   draw(change, "limits.max_depth");
-  expect(await screen.findByRole("button", { name: "Check the change" })).toBeDisabled();
+  await at("limits.max_depth");
+  // With nothing changed there is nothing to press.
+  expect(screen.getByText("Nothing is changed.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Check the change" })).toBeNull();
   await changeDepth();
   const dialog = await screen.findByRole("dialog", { name: "Write this change in the file?" });
   expect(
@@ -534,6 +562,8 @@ test("a change is checked, then said what it does, and then done, in that order"
   expect(await screen.findByText("The change is in the file")).toBeInTheDocument();
   expect(screen.getByText("1 setting of it waiting for a restart.")).toBeInTheDocument();
   expect(screen.getByText("Nothing is changed.")).toBeInTheDocument();
+  // The button that was pressed is not there any more.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   const posts = asked.filter((it) => it.method === "POST");
   expect(posts.map((it) => it.path.split("/").at(-1))).toEqual(["validate", "change", "change"]);
   // From what the file says, with what waits for a restart, and each secret as it came.
@@ -655,7 +685,8 @@ test("if the file is another, it begins again from it and keeps what was written
     "This starts again from what the file is now",
   );
   expect(placed("limits.max_depth")).toHaveValue("8");
-  expect(screen.getByText(/Now: warn/)).toBeInTheDocument();
+  await userEvent.click(tab("log_level"));
+  expect(placed("log_level")).toHaveTextContent(/warn/);
   expect(screen.getByRole("button", { name: "Check the change" })).toBeEnabled();
 });
 
@@ -709,7 +740,8 @@ test("the changes can be discarded, and the page asks before it is left with the
   await userEvent.type(depth, "8");
   expect(screen.getByText("Not saved")).toBeInTheDocument();
   expect(screen.getByText("The file says: 32")).toBeInTheDocument();
-  expect(screen.getByText(/1 setting changed here, not saved/)).toBeInTheDocument();
+  expect(screen.getByText("1 change not saved")).toBeInTheDocument();
+  expect(tab("limits")).toHaveAccessibleName(/limits 1 changed/);
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
@@ -733,10 +765,14 @@ test("a secret is kept as it came or given anew, and what is turned off comes ba
   await userEvent.type(group.getByLabelText(/^The same password/), "a long password");
   await userEvent.click(group.getByRole("button", { name: "Use this one" }));
   await group.findByText("A new one, not saved yet");
-  await userEvent.click(screen.getByText(/^metrics ·/));
-  const metrics = await screen.findByRole("switch", { name: "metrics" });
+  await userEvent.click(tab("metrics"));
+  const metrics = await screen.findByRole("switch", { name: "Numbers for Prometheus" });
   await userEvent.click(metrics);
-  expect(screen.queryByRole("checkbox", { name: "beyond_this_machine" })).toBeNull();
+  expect(
+    screen.queryByRole("checkbox", {
+      name: "Whether the address may be one that other machines reach",
+    }),
+  ).toBeNull();
   await userEvent.click(metrics);
   await userEvent.click(screen.getByRole("button", { name: "Check the change" }));
   await screen.findByText("1 thing to mend");
@@ -763,7 +799,11 @@ test("the settings of another plugin are seen, and can be taken out to write the
   draw(change, "plugin.settings");
   expect(await screen.findByText(/This was set for something else/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Take out settings" }));
-  expect(await screen.findByRole("textbox", { name: "seal_with" })).toHaveValue("");
+  expect(
+    await screen.findByRole("textbox", {
+      name: "The number of the master key that seals the new keys",
+    }),
+  ).toHaveValue("");
 });
 
 test("what was written stays when the configuration is asked for again and does not come", async () => {
@@ -791,7 +831,7 @@ test("what is written while a change is being checked is not lost when that chan
   });
   draw(change, "limits.max_depth");
   await changeDepth();
-  const items = screen.getByRole("textbox", { name: "max_batch_items" });
+  const items = screen.getByRole("textbox", { name: "The most items in one request" });
   await userEvent.clear(items);
   await userEvent.type(items, "7");
   answer({ json: { valid: true, errors: [], warnings: [], not_checked: [] } });
@@ -808,6 +848,88 @@ test("what is written while a change is being checked is not lost when that chan
   await screen.findByText("The change is in the file");
   expect(placed("limits.max_depth")).toHaveValue("8");
   expect(placed("limits.max_batch_items")).toHaveValue("7");
-  expect(screen.getByText(/1 setting changed here, not saved/)).toBeInTheDocument();
+  expect(screen.getByText("1 change not saved")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Check the change" })).toBeEnabled();
+});
+
+test("only what is not the default is a list of its own, whole, that a word makes shorter", async () => {
+  serveWith();
+  const { container } = draw(look);
+  await settle();
+  await userEvent.click(screen.getByRole("switch", { name: "Only what is not the default" }));
+  const all = within(screen.getByRole("table", { name: /settings not at the default$/ }));
+  expect(all.getByRole("row", { name: /catalogue\.host db\.example\.com None$/ })).toBeVisible();
+  expect(all.getByRole("row", { name: /console\.allow_changes Yes No$/ })).toBeVisible();
+  expect(all.queryByRole("link", { name: /limits\.max_depth$/ })).toBeNull();
+  // It takes the place of the group, which is a press away.
+  expect(screen.getAllByRole("tab", { selected: false })).toHaveLength(settings.length);
+  await expectAccessible(container);
+  const box = screen.getByRole("searchbox", { name: "Find a setting" });
+  await userEvent.type(box, "postgresql schema");
+  const [, ...rows] = screen.getAllByRole("row");
+  expect(rows.length).toBeLessThan(5);
+  await userEvent.clear(box);
+  await userEvent.type(box, "nothing like this");
+  expect(screen.getByText("No setting has that")).toBeInTheDocument();
+  await userEvent.click(tab("limits"));
+  expect(await screen.findByText("limits.max_depth")).toBeVisible();
+  expect(screen.getByRole("switch", { name: "Only what is not the default" })).not.toBeChecked();
+});
+
+test("what was changed is seen one by one before anything is asked, and each takes to its place", async () => {
+  const asked = serveWith();
+  draw(change, "limits.max_depth");
+  const depth = await at("limits.max_depth");
+  await userEvent.clear(depth);
+  await userEvent.type(depth, "8");
+  await userEvent.click(tab("hash"));
+  await userEvent.click(
+    await screen.findByRole("checkbox", { name: "Whether it hashes with MD5" }),
+  );
+  // What looks in the page sends nothing.
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a setting" }), "x{Enter}");
+  await userEvent.clear(screen.getByRole("searchbox", { name: "Find a setting" }));
+  expect(screen.getByText("2 changes not saved")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "See the difference" }));
+  const dialog = await screen.findByRole("dialog", { name: "What is changed here and not saved" });
+  expect(within(dialog).getByRole("row", { name: /limits\.max_depth 32 8$/ })).toBeInTheDocument();
+  expect(within(dialog).getByRole("row", { name: /hash\.md5 No Yes$/ })).toBeInTheDocument();
+  await expectAccessible(dialog);
+  await userEvent.click(within(dialog).getByRole("link", { name: /limits\.max_depth$/ }));
+  expect(await at("limits.max_depth")).toHaveValue("8");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(asked.filter((it) => it.method === "POST")).toEqual([]);
+});
+
+test("a secret that was given again is said to be another, and neither is shown", async () => {
+  serveWith();
+  draw(change, "clients[2].users[0].password_hash");
+  const group = within(await at("clients[2].users[0].password_hash"));
+  await userEvent.click(group.getByRole("button", { name: "Give another" }));
+  await userEvent.type(group.getByLabelText(/^New password/), "a long password");
+  await userEvent.type(group.getByLabelText(/^The same password/), "a long password");
+  await userEvent.click(group.getByRole("button", { name: "Use this one" }));
+  await group.findByText("A new one, not saved yet");
+  await userEvent.click(screen.getByRole("button", { name: "See the difference" }));
+  const dialog = await screen.findByRole("dialog", { name: "What is changed here and not saved" });
+  expect(dialog).toHaveTextContent("a secret, which is not shownanother one, which is not shown");
+  expect(dialog).not.toHaveTextContent("pbkdf2");
+});
+
+test("while the server runs with what the file says, that is what is said of it", async () => {
+  serveWith({}, { not_read_again: null, waits_for_a_restart: [] });
+  draw(look);
+  expect(await screen.findByText("The server runs with what its file says")).toBeInTheDocument();
+  expect(screen.getByText("/etc/kmipkit-server/server.yaml")).toBeInTheDocument();
+});
+
+test("in a group each setting says only what is not of all of them", async () => {
+  serveWith();
+  draw(change, "console.address");
+  await at("console.address");
+  expect(screen.getByText("What is changed here needs a restart.")).toBeVisible();
+  expect(screen.getAllByText("It needs no restart.")).toHaveLength(3);
+  expect(screen.queryByText("It needs a restart.")).toBeNull();
+  expect(screen.getAllByText("* The file is not valid without it.")).toHaveLength(1);
+  expect(screen.queryByText("The file is not valid without it.")).toBeNull();
 });

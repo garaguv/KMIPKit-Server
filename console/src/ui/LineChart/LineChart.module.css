@@ -22,6 +22,19 @@
   font-weight: var(--weight-medium);
 }
 
+.large .last {
+  font-size: var(--text-figure);
+  font-weight: var(--weight-strong);
+}
+
+.small .label {
+  font-size: var(--text-small);
+}
+
+.small .last {
+  font-size: var(--text-large);
+}
+
 .plot {
   color: var(--color-text-muted);
   display: grid;
@@ -46,6 +59,29 @@
   overflow: visible;
 }
 
+.large .drawing {
+  block-size: var(--size-chart);
+}
+
+.small .drawing {
+  block-size: calc(2 * var(--size-row));
+}
+
+/* The place of the line, while there is none. */
+.waiting {
+  align-content: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+/* Half of the most. */
+.middle {
+  stroke: var(--color-line);
+  stroke-width: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+
 .line {
   fill: none;
   stroke: var(--color-accent);
@@ -59,6 +95,15 @@
 /* From the line to the 0. */
 .area {
   fill: var(--color-accent-soft);
+}
+
+/* The accent is of the one that leads. */
+.small .line {
+  stroke: var(--color-text-muted);
+}
+
+.small .area {
+  fill: var(--color-sunken);
 }
 
 .found {

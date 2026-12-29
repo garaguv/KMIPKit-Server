@@ -29,15 +29,16 @@ import {
 
 import { AroundContext } from "./around";
 import { dangersOf } from "./dangers";
+import { Difference } from "./Difference";
 import { useEdit } from "./edit";
 import { FileState } from "./FileState";
-import { Finder } from "./Finder";
+import { Finder, Found, isAsked, useAsked } from "./Finder";
 import { Groups } from "./Groups";
 import { ReadAgain } from "./ReadAgain";
 import { type Checked, Review } from "./Review";
-import { pathOf, type Setting, type Whole } from "./settings";
+import { changesOf, pathOf, type Setting, type Whole } from "./settings";
 import { useTexts } from "./texts";
-import { fileOf, isIn } from "./tree";
+import { fileOf } from "./tree";
 
 /** The whole configuration of the server, as the server describes it: this page knows no setting. */
 export function ConfigurationScreen() {
@@ -91,7 +92,8 @@ function Looked({ settings, configuration }: PartProps) {
   const t = useTexts();
   const { version, configuration: running } = configuration;
   const whole: Whole = { settings, tree: running };
-  const { missing, goTo, onOpen, addressOf } = usePlace(whole);
+  const { missing, goTo, group, onChoose, addressOf } = usePlace(whole);
+  const [asked, ask] = useAsked();
   return (
     <AroundContext
       value={{ whole, file: fileOf(configuration), running, version, editable: false }}
@@ -99,9 +101,15 @@ function Looked({ settings, configuration }: PartProps) {
       <Stack>
         {missing}
         <FileState {...{ configuration, settings, addressOf }} />
-        {configuration.file !== null && <Prose>{t.look}</Prose>}
-        <Finder addressOf={addressOf} />
-        <Groups waits={configuration.waits_for_a_restart} onOpen={onOpen} onChange={nothing} />
+        {configuration.file !== null && <Prose muted>{t.look}</Prose>}
+        <Groups
+          chosen={group}
+          waits={configuration.waits_for_a_restart}
+          onChoose={onChoose}
+          onChange={nothing}
+          finder={<Finder asked={asked} onAsk={ask} />}
+          found={isAsked(asked) ? <Found asked={asked} addressOf={addressOf} /> : undefined}
+        />
         {goTo}
       </Stack>
     </AroundContext>
@@ -126,7 +134,9 @@ function Changed({
   const { version, configuration: running } = configuration;
   const edit = useEdit(settings, configuration);
   const whole: Whole = { settings, tree: edit.tree };
-  const { missing, goTo, goAgain, onOpen, addressOf } = usePlace(whole);
+  const { missing, goTo, goAgain, group, onChoose, addressOf } = usePlace(whole);
+  const [asked, ask] = useAsked();
+  const changes = edit.changed ? changesOf(whole, edit.file) : [];
   const validate = useValidateConfiguration();
   const change = useChangeConfiguration();
   /** What was wrong when it was checked. */
@@ -169,33 +179,41 @@ function Changed({
         {missing}
         <FileState {...{ configuration, settings, addressOf }} />
         {edit.lost !== undefined && <Moved lost={edit.lost} />}
-        <Finder addressOf={addressOf} />
         <Form
           key={form}
           long
           submitLabel={t.submit}
-          submitDisabled={!edit.changed}
+          idle={!edit.changed}
           onSubmit={check}
           changed={edit.changed}
           errors={found?.errors}
           warnings={found?.warnings}
           actions={
             edit.changed ? (
-              <Button
-                label={t.discard.label}
-                onPress={() => {
-                  setDiscarding(true);
-                }}
-              />
+              <>
+                <Text strong>{t.changes(changes.length)}</Text>
+                {/* Away from the one that goes on. */}
+                <Button
+                  label={t.discard.label}
+                  onPress={() => {
+                    setDiscarding(true);
+                  }}
+                />
+                <Difference changes={changes} addressOf={addressOf} />
+              </>
             ) : (
               <Text muted>{t.nothingChanged}</Text>
             )
           }
         >
           <Groups
+            chosen={group}
             waits={configuration.waits_for_a_restart}
-            onOpen={onOpen}
+            changes={changes}
+            onChoose={onChoose}
             onChange={edit.change}
+            finder={<Finder asked={asked} onAsk={ask} />}
+            found={isAsked(asked) ? <Found asked={asked} addressOf={addressOf} /> : undefined}
           />
         </Form>
         {goTo}
@@ -249,14 +267,17 @@ function Moved({ lost }: { lost: readonly string[] }) {
   );
 }
 
-/** What a group that was opened by hand leaves in the address: the page is there already. */
-const byHand = { openedByHand: true };
+/** What a group that was chosen by hand leaves in the address: the page is there already. */
+const byHand = { chosenByHand: true };
 const isByHand = (state: unknown) =>
-  typeof state === "object" && state !== null && "openedByHand" in state;
+  typeof state === "object" && state !== null && "chosenByHand" in state;
+
+/** The group that a place is in: `clients` for `clients[1].name`. */
+const groupOf = (path: string | undefined) => path && /^[^.[]*/.exec(path)?.[0];
 
 /**
  * The place that the address asks for: `?setting=` and, for one of a list, a `name=` for each block. A group that is
- * opened by hand is in the address too, so that who comes back finds it open.
+ * chosen by hand is in the address too, so that who comes back finds it there.
  */
 function usePlace(whole: Whole) {
   const t = useTexts();
@@ -273,7 +294,7 @@ function usePlace(whole: Whole) {
   const [went, setWent] = useState(find);
   let now = went;
   if (went.key !== key) {
-    now = wasByHand ? { key, path: undefined } : find();
+    now = find();
     setWent(now);
   }
 
@@ -284,9 +305,12 @@ function usePlace(whole: Whole) {
     return next;
   };
   return {
-    goTo: <GoTo key={key} path={now.path} />,
+    // Who chose a group by hand goes on from its name in the list.
+    goTo: <GoTo key={key} path={wasByHand ? undefined : now.path} />,
+    /** The group to be seen. Without one, the first. */
+    group: groupOf(now.path),
     /** That there is no such place, if there is none. */
-    missing: setting !== null && now.path === undefined && !wasByHand && (
+    missing: setting !== null && now.path === undefined && (
       <Alert tone="warning" title={t.nowhere.title(setting)} announce>
         <Text>{t.nowhere.does}</Text>
       </Alert>
@@ -295,9 +319,7 @@ function usePlace(whole: Whole) {
     goAgain: () => {
       if (setting !== null) setQuery(query, { replace: true });
     },
-    onOpen: (group: string) => {
-      // What went to a place opened it.
-      if (now.path !== undefined && isIn(now.path, group)) return;
+    onChoose: (group: string) => {
       setQuery(queryOf(group), { replace: true, state: byHand });
     },
     addressOf: (path: string): ConsolePath => `/configuration?${queryOf(path).toString()}`,

@@ -101,6 +101,8 @@ The same thing has the same name in every component.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
 - **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
 - **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.
+- **`size`** of a `LineChart` says its weight too: `large` is the one for which the screen is opened, and `small` those that are only there.
+- **`marks`** are what the list of `Panes` says of a part, each in two or three words: "1 waits".
 - **`lead`** and **`filled`** are for one thing of a view: the number, or the answer in an `Alert`, for which it is opened; and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
@@ -223,7 +225,8 @@ its own controls.
 - **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
   `errors` and `warnings`. Each is put at its `path`, and together at the top.
 - **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
-  buttons first, and keeps them in sight: for one that is more than a screen.
+  buttons first, and keeps them in sight: for one that is more than a screen. **`idle`** is that there is nothing to send
+  yet: then there is no button that sends.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
   audit trail. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
@@ -330,6 +333,11 @@ Besides:
 - **A file** of what is here already is a `DownloadButton`. What has to be asked for, or may be a secret, is saved
   with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
   meanwhile and says why it failed, and what the file has is never in a state.
+- **Many parts of one thing** are `Panes`, with their list at the side; two to five are `Tabs`. What is half written in one
+  stays while another is looked at, and going to a `path` that is inside chooses it.
+- **From anywhere to a screen or to an object** one goes with the `Jump` of the bar (Ctrl+K). A new screen is in it by its
+  line in `screens.tsx`.
+- **What the server is built on** (`product.built_on`) is always in sight, at the foot: its licence asks for it.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`. Where its state is not known, it is given none.
 - **The page of one thing** gives its `PageHeader` a `mark` and a `status`, which go with its name.

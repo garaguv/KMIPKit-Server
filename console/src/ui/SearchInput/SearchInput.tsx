@@ -11,10 +11,18 @@ export interface SearchInputProps extends Omit<FieldOptions, "required"> {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean | undefined;
+  /** It looks in the page, though it is inside of a Form: Enter does not send it. */
+  apart?: boolean | undefined;
 }
 
 /** What to look for, with a button that empties it. When the server is the one that looks, it goes in Filters. */
-export function SearchInput({ value, onChange, disabled = false, ...options }: SearchInputProps) {
+export function SearchInput({
+  value,
+  onChange,
+  disabled = false,
+  apart = false,
+  ...options
+}: SearchInputProps) {
   const t = useTexts();
   const box = useRef<HTMLDivElement>(null);
   return (
@@ -24,6 +32,8 @@ export function SearchInput({ value, onChange, disabled = false, ...options }: S
           <input
             {...control}
             type="search"
+            // The id of no form: it is of none.
+            form={apart ? "" : undefined}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

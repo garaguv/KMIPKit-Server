@@ -23,6 +23,8 @@ export interface PlainFormProps {
    * buttons stay in sight.
    */
   long?: boolean | undefined;
+  /** There is nothing to send yet: it has no button that sends, and `actions` says why. The place of the buttons stays. */
+  idle?: boolean | undefined;
   children?: ReactNode;
 }
 
@@ -34,6 +36,7 @@ export function PlainForm({
   onSubmit,
   actions,
   long = false,
+  idle = false,
   children,
 }: PlainFormProps) {
   const [pending, setPending] = useState(false);
@@ -71,13 +74,15 @@ export function PlainForm({
   const buttons = (
     <div className={styles.actions}>
       {actions}
-      <Button
-        submit
-        label={submitLabel}
-        tone={submitTone}
-        busy={pending}
-        disabled={submitDisabled}
-      />
+      {!idle && (
+        <Button
+          submit
+          label={submitLabel}
+          tone={submitTone}
+          busy={pending}
+          disabled={submitDisabled}
+        />
+      )}
     </div>
   );
 
@@ -86,11 +91,13 @@ export function PlainForm({
       className={classes(styles.form, long && styles.long)}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!pending) void send();
+        if (!pending && !idle) void send();
       }}
       // The browser says what is wrong beside its control, and cannot if that is in a closed part.
       onInvalidCapture={(event) => {
-        if (event.target instanceof Element) openAround(event.target);
+        // It says the first, and one part of Panes is seen at a time.
+        const first = event.currentTarget.querySelector(":is(input, select, textarea):invalid");
+        if (first !== null && first === event.target) openAround(first);
       }}
     >
       {long && buttons}

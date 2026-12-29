@@ -92,6 +92,12 @@ export const en = {
     inside: (parts: number) => `${number(parts)} inside`,
     secret: "a secret, not shown",
   },
+  jump: {
+    first: (label: string) => `Enter goes to: ${label}`,
+    keys: "Ctrl K",
+    label: "Go to",
+    none: "Nothing has that.",
+  },
   kmipFields: {
     add: (tag: string) => `Add: ${tag}`,
     addAttribute: "Add an attribute",
@@ -148,6 +154,7 @@ export const en = {
       second: "seconds",
     },
   },
+  panes: { choose: "Choose one" },
   pemInput: {
     another: "Choose another",
     failed: "The browser could not read the file.",

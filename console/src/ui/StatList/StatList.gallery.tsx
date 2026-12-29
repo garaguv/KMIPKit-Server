@@ -20,6 +20,18 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "Inside of a Card, with no box of its own",
+      show: () => (
+        <StatList
+          plain
+          items={[
+            { label: "Half of them", value: "Up to 2.5 milliseconds", lead: true },
+            { label: "On average", value: "4.1 milliseconds" },
+          ]}
+        />
+      ),
+    },
+    {
       title: "With a hint, with a state, and with a link to what is counted",
       show: () => (
         <StatList

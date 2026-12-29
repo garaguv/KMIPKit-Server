@@ -46,9 +46,16 @@
   white-space: nowrap;
 }
 
+/* It gives its room to the rest. */
+.jump {
+  flex: 0 1 var(--size-column);
+  min-inline-size: 0;
+}
+
 .end {
   align-items: center;
   display: flex;
+  flex: none;
   gap: var(--space-large);
   margin-inline-start: auto;
 }
@@ -75,15 +82,17 @@
   display: flex;
   flex-direction: column;
   inset-block-start: var(--size-bar);
-  overflow-y: auto;
   position: sticky;
 }
 
+/* In a low window the screens scroll, and what is under them stays. */
 .nav {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--space-huge);
+  min-block-size: 0;
+  overflow-y: auto;
   padding: var(--space-large) var(--space-medium);
 }
 
@@ -130,7 +139,24 @@
 }
 
 .foot {
-  padding: var(--space-medium);
+  padding: var(--space-medium) var(--space-large) 0;
+}
+
+/* Small and quiet, and always there: the licence asks for it. */
+.built,
+.page {
+  color: var(--color-text-muted);
+  font-size: var(--text-tiny);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}
+
+.built {
+  padding: var(--space-tiny) var(--space-large) var(--space-large);
+}
+
+.page {
+  display: none;
 }
 
 .content {
@@ -231,6 +257,10 @@
     display: none;
   }
 
+  .jump {
+    margin-inline-start: auto;
+  }
+
   .bar {
     padding-inline: calc((var(--size-nav-narrow) - var(--size-control)) / 2) var(--space-large);
   }
@@ -250,8 +280,27 @@
     white-space: nowrap;
   }
 
-  .side .foot {
+  .side .foot,
+  .side .built {
     display: none;
+  }
+
+  /* It stays at the foot of the window, and what the keyboard goes to is not left under it: base.css. */
+  .page {
+    align-self: end;
+    background: var(--color-page);
+    border-block-start: var(--line) solid var(--color-line);
+    display: block;
+    grid-column: 1 / -1;
+    inset-block-end: 0;
+    padding: var(--space-tiny) var(--space-large);
+    position: sticky;
+    z-index: var(--layer-bar);
+  }
+
+  .side {
+    /* The navigation ends over the foot. */
+    block-size: calc(100dvh - var(--size-bar) - var(--size-foot));
   }
 
   .side .nav {
@@ -284,6 +333,11 @@
 
   .side {
     display: none;
+  }
+
+  .jump {
+    flex: none;
+    inline-size: var(--size-control);
   }
 
   .bar {

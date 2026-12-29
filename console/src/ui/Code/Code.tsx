@@ -4,15 +4,15 @@ import styles from "./Code.module.css";
 export interface CodeProps {
   /** Several lines, as they are, with a scroll of its own. It needs a `label`. */
   block?: boolean | undefined;
+  /** With no box and less seen: the name in KMIP, or the place in the file, of what has a word that is read. */
+  quiet?: boolean | undefined;
   /** What the block is, for a screen reader: "The configuration". */
   label?: string | undefined;
-  /** Without its box, for the name that a thing has in KMIP, said beside its word: the word is what is read. */
-  quiet?: boolean | undefined;
   children: string;
 }
 
 /** What is copied letter by letter: an identifier, a fingerprint, a value, the name of a setting. */
-export function Code({ block = false, label, quiet = false, children }: CodeProps) {
+export function Code({ block = false, quiet = false, label, children }: CodeProps) {
   const t = useTexts();
   if (!block) return <code className={quiet ? styles.quiet : styles.inline}>{children}</code>;
   return (

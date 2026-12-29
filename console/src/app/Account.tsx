@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useSession, useSignOut } from "#api";
 import { useFailureText } from "#i18n";
-import { Button, Inline, Text, useToast } from "#ui";
+import { Button, ConfirmDialog, hasUnsaved, Inline, Text, useToast } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -14,6 +14,7 @@ export function Account() {
   const signOut = useSignOut();
   const toast = useToast();
   const [leaving, setLeaving] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   async function leave() {
     setLeaving(true);
@@ -38,9 +39,21 @@ export function Account() {
         size="small"
         busy={leaving}
         onPress={() => {
-          void leave();
+          if (hasUnsaved()) setAsking(true);
+          else void leave();
         }}
       />
+      <ConfirmDialog
+        open={asking}
+        onClose={() => {
+          setAsking(false);
+        }}
+        title={t.account.leave.title}
+        confirmLabel={t.account.signOut}
+        onConfirm={leave}
+      >
+        <Text>{t.account.leave.lost}</Text>
+      </ConfirmDialog>
     </Inline>
   );
 }

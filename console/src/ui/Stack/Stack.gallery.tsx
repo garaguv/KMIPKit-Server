@@ -22,5 +22,14 @@ export const gallery: GalleryEntry = {
         </Inline>
       ),
     },
+    {
+      title: "With a line between them",
+      show: () => (
+        <Stack divided gap="huge">
+          <Badge label="one" />
+          <Badge label="two" />
+        </Stack>
+      ),
+    },
   ],
 };

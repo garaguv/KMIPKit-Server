@@ -1,6 +1,6 @@
 import { formats } from "#i18n";
 
-const { count, duration, number } = formats.en;
+const { number } = formats.en;
 
 export const en = {
   alarms: {
@@ -10,12 +10,13 @@ export const en = {
       label: "The oldest audit line waits",
     },
     backend: { alarm: "Alarm: 1 minute down", label: "The backend" },
-    description:
-      "The numbers that are worth an alarm, with the one that the guide of the metrics proposes for each. The console sends none: it is set in Prometheus.",
+    description: "The console sends no alarm: these are to be set in Prometheus.",
+    fine: "Fine",
     journal: {
       alarm: "Alarm: more than 15 minutes, for 5 minutes",
       label: "The oldest operation open in the journal",
     },
+    look: "Look at this",
     keys: { alarm: "Alarm: any", label: "Keys that are gone or different" },
     refused: {
       alarm:
@@ -35,7 +36,7 @@ export const en = {
     requests: "Requests",
     server: "The server",
   },
-  kept: "The lines have what this screen has seen since it was opened, for an hour at most. Nothing else keeps it: they begin again when somebody comes back.",
+  kept: "The lines are of the last hour at most, and only since this screen was opened: nothing else keeps them.",
   metrics: "the metrics",
   no: "No",
   none: {
@@ -46,15 +47,23 @@ export const en = {
   perMinute: (name: string) => `${name}, in a minute`,
   since: "What is counted is of this node, since it started:",
   sinceItStarted: (name: string) => `${name}, since it started`,
+  soFar: (total: number) => `${number(total)} since it started`,
+  soon: (total: number) =>
+    `${number(total)} since it started. The line begins with the next answer, in 15 seconds.`,
   title: "Metrics",
   took: {
     all: "All",
-    average: (times: number, seconds: number) =>
-      `${count(times, { one: "time", other: "times" })}, and ${duration(seconds)} on average.`,
+    half: "Half of them",
     longer: (than: string) => `Longer than ${than}`,
+    mean: "On average",
+    nearly: "95 of each 100",
     none: "None yet.",
     of: "Of which",
+    soFar: "Up to here",
+    times: "How many",
+    took: "How long",
     upTo: (bound: string) => `Up to ${bound}`,
+    values: "The values",
   },
   unknown: "Not known now",
   yes: "Yes",

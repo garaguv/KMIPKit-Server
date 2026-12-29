@@ -47,6 +47,15 @@ test("a length of time under a second is said in milliseconds", () => {
   ]);
 });
 
+test("in a chart a length of time is short", () => {
+  expect([0.0005, 0.25, 10].map((it) => plain(en.brief(it)))).toEqual([
+    "0.5 ms",
+    "250 ms",
+    "10 sec",
+  ]);
+  expect(plain(es.brief(0.0025))).toBe("2,5 ms");
+});
+
 test("how far an instant is, before and after", () => {
   const now = Date.parse("2026-12-27T18:20:33Z");
   const ago = (seconds: number) => en.ago(new Date(now - seconds * 1000).toISOString(), now);
