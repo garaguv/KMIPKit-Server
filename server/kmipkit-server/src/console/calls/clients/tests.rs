@@ -835,20 +835,20 @@ fn the_line_of_a_call_about_a_client_says_which() {
     let nobody = house.lab.asks("GET", "/clients/what-somebody-sent");
     assert_eq!(nobody.code(), "not_found");
     house.lab.asks("GET", "/clients");
-    let lines = house.lab.console.trail.lines();
-    let said: Vec<_> = lines
-        .iter()
-        .filter(|line| !line.contains("signIn"))
-        .collect();
+    let lines = "SELECT concat_ws(' ', client, user_name, operation, outcome) FROM audit \
+                 WHERE operation LIKE 'console: %' AND operation <> 'console: signIn' ORDER BY seq";
+    let lines = house.lab.catalogue.look(|client| client.query(lines, &[]));
+    let lines = lines.unwrap();
+    let said: Vec<String> = lines.iter().map(|line| line.get(0)).collect();
     assert_eq!(
         said,
         [
-            "admin ana getClient success: of the client \"house\"",
-            "admin ana listKmipUsers success: of the client \"house\"",
-            "admin ana listTickets success: of the client \"house\"",
-            &format!("admin ana getClient success: of the client {ODD:?}"),
-            "admin ana getClient success: of a client that is not there",
-            "admin ana listClients success",
+            "admin ana console: getClient success: of the client \"house\"",
+            "admin ana console: listKmipUsers success: of the client \"house\"",
+            "admin ana console: listTickets success: of the client \"house\"",
+            &*format!("admin ana console: getClient success: of the client {ODD:?}"),
+            "admin ana console: getClient success: of a client that is not there",
+            "admin ana console: listClients success",
         ]
     );
 }
