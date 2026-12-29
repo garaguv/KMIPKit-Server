@@ -211,7 +211,7 @@ impl Told {
                 ("Content-Type", "text/html; charset=utf-8".into()),
                 ("Cache-Control", "no-store".into()),
             ],
-            body: OPENED_FROM_ELSEWHERE.as_bytes().into(),
+            body: Body::Constant(OPENED_FROM_ELSEWHERE.as_bytes()),
         }
     }
 

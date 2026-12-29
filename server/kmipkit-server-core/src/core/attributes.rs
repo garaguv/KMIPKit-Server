@@ -1342,7 +1342,9 @@ mod tests {
         for object_type in ObjectType::ENTRIES.iter().map(|entry| entry.item) {
             object.object_type = object_type.into();
             let shown = shown(&object, 0).unwrap();
-            let is_public = matches!(object_type, ObjectType::Certificate | ObjectType::PublicKey);
+            // A certificate request is made to be handed out, as what it becomes is.
+            use ObjectType::{Certificate, CertificateRequest, PublicKey};
+            let is_public = matches!(object_type, Certificate | CertificateRequest | PublicKey);
             let digests = shown.iter().filter(|one| matches!(one, Given::Digest(_)));
             assert_eq!(digests.count(), usize::from(is_public), "{object_type:?}");
             assert!(shown.contains(&group));
