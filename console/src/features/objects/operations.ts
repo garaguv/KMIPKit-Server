@@ -38,7 +38,7 @@ export const isSecret = ({ object_type }: ObjectDetail) =>
 const isDestroyed = ({ state }: ObjectDetail) =>
   state === "Destroyed" || state === "DestroyedCompromised";
 
-const attribute = ({ attributes }: ObjectDetail, tag: string) =>
+export const attribute = ({ attributes }: ObjectDetail, tag: string) =>
   attributes.find((it) => it.tag === tag)?.value;
 
 const hasLink = ({ links }: ObjectDetail, kind: string) => links.some(({ type }) => type === kind);
@@ -66,11 +66,42 @@ const fits: Record<Operation, (object: ObjectDetail, kmip: Schemas["Kmip"]) => b
   Destroy: ({ state }) => stateAfter("Destroy", state) !== undefined,
 };
 
+/** Every operation that changes an object or takes it out, in the order in which they are offered. */
+export const operations = Object.keys(fits) as Operation[];
+
 /** What can be done to an object now: what this client may ask for, and its type and its state allow. */
 export const offered = (object: ObjectDetail, kmip: Schemas["Kmip"]): Operation[] =>
-  (Object.keys(fits) as Operation[]).filter(
+  operations.filter(
     (operation) => kmip.operations.includes(operation) && fits[operation](object, kmip),
   );
+
+export type Refusal =
+  "active" | "keyGone" | "noPublicKey" | "noSecrets" | "notExtractable" | "replaced" | "sensitive";
+
+/** Why one that is not offered is not, if who looks for it may wonder: what its state makes plain is not said. */
+export function refusalOf(
+  operation: Operation,
+  object: ObjectDetail,
+  { secret_material }: Schemas["Kmip"],
+): Refusal | undefined {
+  const { object_type, state } = object;
+  if (operation === "Destroy") return state === "Active" ? "active" : undefined;
+  if (isDestroyed(object)) return undefined;
+  if (operation === "Get") {
+    if (object.key_gone) return "keyGone";
+    if (attribute(object, "Sensitive") === true) return "sensitive";
+    if (attribute(object, "Extractable") === false) return "notExtractable";
+    return isSecret(object) && !secret_material ? "noSecrets" : undefined;
+  }
+  const isReplaced =
+    (operation === "ReKey" && object_type === "SymmetricKey") ||
+    (operation === "ReKeyKeyPair" && object_type === "PrivateKey");
+  if (!isReplaced) return undefined;
+  if (hasLink(object, "ReplacementObjectLink")) return "replaced";
+  return operation === "ReKeyKeyPair" && !hasLink(object, "PublicKeyLink")
+    ? "noPublicKey"
+    : undefined;
+}
 
 /** What a key does for a client, by the bit of its *Cryptographic Usage Mask* that lets it. */
 const uses = [
@@ -82,21 +113,24 @@ const uses = [
   { operation: "MACVerify", bit: "MACVerify", protects: false },
 ] as const;
 
+/** The operations that the *Cryptographic Usage Mask* of the object lets, whatever its state is and whoever asks. */
+export function usesOf(object: ObjectDetail) {
+  const mask = attribute(object, "CryptographicUsageMask");
+  const bits = typeof mask === "string" ? mask.split("|") : [];
+  return uses.filter(({ bit }) => bits.includes(bit));
+}
+
 /**
  * What the object can be used for now. One that is no longer active may still undo what it did, for a client whose
  * configuration lets it (NIST SP 800-57, `process_with_keys`): which ones they are, nothing says here.
  */
-export function usable(object: ObjectDetail, { operations }: Schemas["Kmip"]) {
-  const mask = attribute(object, "CryptographicUsageMask");
-  const bits = typeof mask === "string" ? mask.split("|") : [];
+export function usable(object: ObjectDetail, kmip: Schemas["Kmip"]) {
   const { state } = object;
   const undoes = state === "Active" || state === "Deactivated" || state === "Compromised";
-  return uses
+  return usesOf(object)
     .filter(
-      ({ operation, bit, protects }) =>
-        operations.includes(operation) &&
-        bits.includes(bit) &&
-        (protects ? state === "Active" : undoes),
+      ({ operation, protects }) =>
+        kmip.operations.includes(operation) && (protects ? state === "Active" : undoes),
     )
     .map(({ operation }) => operation);
 }
@@ -143,3 +177,7 @@ export const isChangeable = (
   inTime(described, object) &&
   noWayBack[tag] !== value &&
   !(described.change === "in_use" && typeof value === "string" && Date.parse(value) <= Date.now());
+
+/** An algorithm and its bits, as they are read together: "AES 256". `null` if neither is known. */
+export const cipherOf = ({ algorithm, length }: Schemas["ObjectSummary"]) =>
+  [algorithm, length].filter((it) => it !== null).join(" ") || null;

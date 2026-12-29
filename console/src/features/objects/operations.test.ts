@@ -8,6 +8,8 @@ import {
   isDangerous,
   type ObjectDetail,
   offered,
+  type Operation,
+  refusalOf,
   usable,
 } from "./operations";
 
@@ -43,6 +45,29 @@ test("a pair is replaced from its private key, once, and if its public key is kn
   expect(pair("PublicKeyLink")).not.toContain("ReKey");
   expect(pair("PublicKeyLink", "ReplacementObjectLink")).not.toContain("ReKeyKeyPair");
   expect(pair()).not.toContain("ReKeyKeyPair");
+});
+
+test("why what is not offered is not, where who looks for it may wonder", () => {
+  const why = (operation: Operation, more: Partial<ObjectDetail> = {}, secret_material = true) => {
+    const it = object({ attributes: [], ...more });
+    const answer = { ...kmip, secret_material };
+    return offered(it, answer).includes(operation) ? "offered" : refusalOf(operation, it, answer);
+  };
+  const is = (tag: string, value: boolean) => ({
+    attributes: [{ tag, type: "Boolean", value }],
+  });
+  expect(why("Destroy")).toBe("active");
+  expect(why("Destroy", { state: "Destroyed" })).toBeUndefined();
+  expect(why("Get")).toBe("offered");
+  expect(why("Get", {}, false)).toBe("noSecrets");
+  expect(why("Get", is("Sensitive", true))).toBe("sensitive");
+  expect(why("Get", is("Extractable", false))).toBe("notExtractable");
+  expect(why("Get", { key_gone: true })).toBe("keyGone");
+  expect(why("Get", { state: "Destroyed" })).toBeUndefined();
+  expect(why("ReKeyKeyPair", { links: [] })).toBe("noPublicKey");
+  expect(why("ReKeyKeyPair", { links: [link("ReplacementObjectLink")] })).toBe("replaced");
+  expect(why("ReKey")).toBeUndefined();
+  expect(why("Activate")).toBeUndefined();
 });
 
 test("a secret leaves only if the server says it may, and never one that is Sensitive or not Extractable", () => {

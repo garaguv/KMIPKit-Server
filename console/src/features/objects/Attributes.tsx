@@ -5,9 +5,11 @@ import { kmipAttributes, type KmipItem, type KmipValue, type KmipValues } from "
 import {
   Button,
   ConfirmDialog,
+  EmptyState,
+  Inline,
   KmipFields,
   Menu,
-  Section,
+  SearchInput,
   Stack,
   Table,
   Text,
@@ -15,6 +17,7 @@ import {
 } from "#ui";
 
 import { AttributeValue } from "./AttributeValue";
+import { groupOf, groups, has } from "./groups";
 import { NotTheirs, type OfferedProps } from "./ObjectActions";
 import { addable, isChangeable, type ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
@@ -35,12 +38,16 @@ export interface AttributesProps {
   offers: Pick<OfferedProps, "kmip" | "description"> | undefined;
 }
 
-/** The attributes of the object, by their names in KMIP, and what the client who is here may do with each. */
+/** The attributes of the object, by what they are about and with their names in KMIP, and what the client who is here may do with each. */
 export function Attributes({ object, secrets, offers }: AttributesProps) {
   const t = useTexts();
   // Each question is another dialog, with what it begins with.
   const [asked, setAsked] = useState<Asked & { time: number }>();
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const rows = object.attributes
+    .map((item, at) => ({ item, key: String(at), group: groupOf(item.tag) }))
+    .filter(({ item }) => has(item, text, secrets));
   const ask = (question: Asked) => {
     setAsked({ ...question, time: (asked?.time ?? 0) + 1 });
     setOpen(true);
@@ -68,11 +75,10 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
   }
 
   return (
-    <Section
-      title={t.attributes}
-      description={t.attributesAre}
-      actions={
-        isAddable && (
+    <Stack>
+      <Inline justify="between" align="end">
+        <SearchInput label={t.attribute.find} value={text} onChange={setText} />
+        {isAddable && (
           <Button
             label={t.attribute.add.action}
             icon="plus"
@@ -80,32 +86,36 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
               ask({ change: "AddAttribute" });
             }}
           />
-        )
-      }
-    >
-      <Table
-        caption={t.attributesAre}
-        captionHidden
-        rows={object.attributes.map((item, at) => ({ item, key: String(at) }))}
-        rowKey={({ key }) => key}
-        columns={[
-          { key: "tag", label: t.name, cell: ({ item }) => item.tag },
-          {
-            key: "value",
-            label: t.value,
-            cell: ({ item }) => <AttributeValue item={item} secrets={secrets} />,
-          },
-        ]}
-        rowActions={
-          offers &&
-          (({ item }) => {
-            const items = actionsOf(item);
-            return (
-              items.length > 0 && <Menu iconOnly label={t.actionsOf(item.tag)} items={items} />
-            );
-          })
-        }
-      />
+        )}
+      </Inline>
+      {rows.length === 0 ? (
+        <EmptyState {...t.attribute.none} />
+      ) : (
+        <Table
+          caption={t.attributesAre}
+          captionHidden
+          rows={groups.flatMap((it) => rows.filter(({ group }) => group === it))}
+          rowKey={({ key }) => key}
+          groupOf={({ group }) => t.groups[group]}
+          columns={[
+            { key: "tag", label: t.name, cell: ({ item }) => item.tag },
+            {
+              key: "value",
+              label: t.value,
+              cell: ({ item }) => <AttributeValue item={item} secrets={secrets} />,
+            },
+          ]}
+          rowActions={
+            offers &&
+            (({ item }) => {
+              const items = actionsOf(item);
+              return (
+                items.length > 0 && <Menu iconOnly label={t.actionsOf(item.tag)} items={items} />
+              );
+            })
+          }
+        />
+      )}
       {asked !== undefined && offers !== undefined && (
         <AttributeDialog
           key={asked.time}
@@ -116,7 +126,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
           }}
         />
       )}
-    </Section>
+    </Stack>
   );
 }
 
