@@ -79,12 +79,13 @@ export function Answer({
   const tree = (
     <JsonTree label={t.answer.whole} value={answer.payload} secrets={kmipSecrets(description)} />
   );
+  const isOne = operation === "MACVerify" || operation === "SignatureVerify";
   // An operation that verifies is done also when what it looks at is wrong.
   const { tone, said } =
     validity === undefined || validity === "Valid"
       ? ({ tone: "success", said: title } as const)
       : validity === "Invalid"
-        ? ({ tone: "danger", said: t.answer.invalid } as const)
+        ? ({ tone: "danger", said: t.answer.invalid[isOne ? operation : "other"] } as const)
         : ({ tone: "warning", said: t.answer.unknown } as const);
   return (
     <Arrival label={said}>

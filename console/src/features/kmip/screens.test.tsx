@@ -421,7 +421,7 @@ describe("what there is already", () => {
     await screen.findByText("SHA-256");
     await expectAccessible(container);
     await press("Register it");
-    expect(await screen.findByRole("alert")).toHaveTextContent("The server has it");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server has the certificate");
     expect(sent().payload).toMatchObject({
       ObjectType: "Certificate",
       Attributes: { CryptographicUsageMask: "Verify" },
@@ -986,8 +986,25 @@ test("in Spanish, what was made says that it waits, and where it is activated", 
   await screen.findByRole("textbox", { name: "Nombre" });
   await press("Crear la clave");
   expect(
-    await screen.findByText("No se puede usar hasta que alguien lo active."),
+    await screen.findByText("La clave no se puede usar hasta que alguien la active."),
   ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Activarlo" })).toBeInTheDocument();
-  expect(link("Abrirlo")).toHaveAttribute("href", expect.stringMatching(/^\/objects\//));
+  expect(screen.getByText("La clave no tiene nombre")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Activar la clave" })).toBeInTheDocument();
+  expect(link("Abrir la clave")).toHaveAttribute("href", expect.stringMatching(/^\/objects\//));
+});
+
+test("in Spanish, what is registered is said in its own gender, and a pair is two", async () => {
+  language.choose("es");
+  const { unmount } = draw(<RegisterScreen />);
+  expect(await screen.findByText("Esperará hasta que alguien lo active.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Una clave privada" }));
+  expect(screen.getByText("Esperará hasta que alguien la active.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Un secreto, como una contraseña" }));
+  expect(
+    screen.getByRole("checkbox", { name: "Un programa puede sacar el secreto del servidor" }),
+  ).toBeChecked();
+  unmount();
+  draw(<CreatePairScreen />);
+  expect(await screen.findByText("Esperarán hasta que alguien las active.")).toBeInTheDocument();
+  expect(screen.getByText("El servidor no dará la clave privada a nadie.")).toBeInTheDocument();
 });

@@ -83,6 +83,11 @@ export function parametersOf(
 export const bitsOf = (algorithm: string, hexadecimal: string) =>
   (hexadecimal.length / 2) * (/^DES3?$/.test(algorithm) ? 7 : 8);
 
+/** What an object is for who reads: a language says each in its own words. */
+export type Kind = "certificate" | "key" | "secret";
+export const kindOf = (objectType: string): Kind =>
+  objectType === "Certificate" ? "certificate" : objectType === "SecretData" ? "secret" : "key";
+
 /** When an object may begin to be used. */
 export interface When {
   /** `later`, when somebody activates it, is how KMIP makes it if nothing is said, and what a form begins with. */

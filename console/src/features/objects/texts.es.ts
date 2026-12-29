@@ -171,7 +171,7 @@ export const es: typeof en = {
     replaced: "Ya se ha sustituido: el objeto nuevo está entre sus enlaces.",
     sensitive: "No sale del servidor en claro: su atributo Sensitive es true.",
   },
-  replaced: (name) => `Se ha sustituido ${name}. Este es el nuevo.`,
+  replaced: (name) => `Se ha sustituido ${name}. Este es el objeto nuevo.`,
   request: "Petición",
   saved: (file) => `El navegador ya tiene ${file} para guardarlo.`,
   state: "Estado",

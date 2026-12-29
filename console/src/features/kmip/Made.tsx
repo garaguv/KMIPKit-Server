@@ -20,6 +20,7 @@ import {
 
 import { Fate } from "./Fate";
 import type { Description, Kmip } from "./KmipPage";
+import { kindOf } from "./newObject";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
 import { asksOf, small } from "./uses";
@@ -90,6 +91,7 @@ function AnObject({
   isAlone: boolean;
 }) {
   const t = useTexts();
+  const says = t.made[kindOf(type)];
   const { ask, outcome } = useOperation();
   const { Name: name, ActivationDate: from, CryptographicUsageMask: mask } = attributes;
   // With a date it is the clock of the server that says whether it came, and nobody asked it.
@@ -108,7 +110,7 @@ function AnObject({
   return (
     <Card
       title={name === undefined ? what : kmipText(name)}
-      description={name === undefined ? t.made.noName : what}
+      description={name === undefined ? says.noName : what}
     >
       <Inline gap="huge">
         <KeyMark identifier={id} state={state ?? ""} size="large" />
@@ -117,18 +119,18 @@ function AnObject({
           <Identifier to={to}>{id}</Identifier>
         </Stack>
       </Inline>
-      {state === "PreActive" && <Text>{t.made.waits}</Text>}
-      {state === "Active" && <Text>{t.made.active}</Text>}
+      {state === "PreActive" && <Text>{says.waits}</Text>}
+      {state === "Active" && <Text>{says.active}</Text>}
       {from !== undefined && (
         <Inline gap="tiny">
-          <Text inline>{t.made.from}</Text>
+          <Text inline>{says.from}</Text>
           <Moment at={from instanceof Date ? from.toISOString() : kmipText(from)} />
         </Inline>
       )}
       <Inline gap="medium">
         {state === "PreActive" && kmip.operations.includes("Activate") && (
           <Button
-            label={t.made.activate}
+            label={says.activate}
             tone={isAlone ? "accent" : "neutral"}
             busy={outcome?.kind === "waiting"}
             onPress={() => {
@@ -136,16 +138,16 @@ function AnObject({
             }}
           />
         )}
-        <Link to={to}>{t.made.open}</Link>
+        <Link to={to}>{says.open}</Link>
         {state === "Active" && next !== undefined && (
           <Link to={`/kmip/use/${next}?object=${encodeURIComponent(id)}`}>
-            {t.made.use(t.use[next].title)}
+            {says.use(t.use[next].title)}
           </Link>
         )}
       </Inline>
       {outcome?.kind === "done" && (
-        <Arrival label={t.made.activated}>
-          <Alert tone="success" title={t.made.activated} announce />
+        <Arrival label={says.activated}>
+          <Alert tone="success" title={says.activated} announce />
         </Arrival>
       )}
       <Fate operation="Activate" client={kmip.client} outcome={outcome} />

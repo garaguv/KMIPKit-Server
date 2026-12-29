@@ -160,6 +160,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
   return (
     <WillBe
       {...{ kmip, isAgain }}
+      of="pair"
       title={t.will.made}
       what={t.will.pair(
         textOf(common.CryptographicAlgorithm),
@@ -258,6 +259,7 @@ function CreatePair({ kmip, description, algorithms }: CreatePairProps) {
               }}
             />
             <LeavesCheckbox
+              of="pair"
               value={pair.leaves}
               onChange={(leaves) => {
                 change({ leaves });

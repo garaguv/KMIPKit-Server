@@ -5,12 +5,14 @@ import { useFormats } from "#i18n";
 import { Arrival, Card, Split, Stack, Text } from "#ui";
 
 import type { Kmip } from "./KmipPage";
-import type { When } from "./newObject";
+import type { Kind, When } from "./newObject";
 import { useTexts } from "./texts";
 
 interface WillBeProps {
   kmip: Kmip;
   title: string;
+  /** What it is: a pair is two. */
+  of: Kind | "pair";
   /** What it is and what for, in a sentence. */
   what: string;
   when: When;
@@ -23,10 +25,11 @@ interface WillBeProps {
 }
 
 /** A form that makes something, and beside it what will come of it, made from the same values that are sent. */
-export function WillBe({ kmip, title, what, when, secret, isAgain, children }: WillBeProps) {
+export function WillBe({ kmip, title, of, what, when, secret, isAgain, children }: WillBeProps) {
   const t = useTexts();
   const { dateTime } = useFormats();
   const { kind, date } = when;
+  const says = t.will.of[of];
   const all = (
     <Split
       follows
@@ -36,13 +39,13 @@ export function WillBe({ kmip, title, what, when, secret, isAgain, children }: W
             <Text size="large">{what}</Text>
             <Text>
               {kind === "date"
-                ? t.will.date(date === undefined ? undefined : dateTime(date))
-                : t.will[kind]}
+                ? says.date(date === undefined ? undefined : dateTime(date))
+                : says[kind]}
             </Text>
             {secret !== undefined && (
-              <Text>{secret.Extractable === false ? t.will.stays : t.will.leaves}</Text>
+              <Text>{secret.Extractable === false ? says.stays : says.leaves}</Text>
             )}
-            <Text muted>{t.owner(kmip.client)}</Text>
+            <Text muted>{says.owner(kmip.client)}</Text>
           </Stack>
         </Card>
       }

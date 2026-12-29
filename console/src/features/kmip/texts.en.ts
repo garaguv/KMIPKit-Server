@@ -39,6 +39,34 @@ const additional = {
   hint: "It goes in the clear, and is protected with the rest. If it was given to encrypt, the same is given to decrypt.",
 };
 
+/** What English says in the same words of whatever was made, and a language with genders does not. */
+const itsMade = {
+  activate: "Activate it",
+  activated: "It was activated",
+  active: "It can be used now.",
+  from: "It begins to be used:",
+  noName: "It has no name",
+  open: "Open it",
+  use: (operation: string) => `Try it: ${operation}`,
+  waits: "It cannot be used until somebody activates it.",
+};
+const itsLeaves = {
+  hint: "Without it, the server does not give the key to anybody, and it is used in the server.",
+  label: "A program may take it out of the server",
+};
+/** What will come of a form, as far as it does not say what it is. */
+const itWill = {
+  date: (at: string | undefined) =>
+    at === undefined
+      ? "It will begin to be used on the date that is said."
+      : `It will begin to be used on ${at}.`,
+  later: "It will wait until somebody activates it.",
+  leaves: "A program may take it out of the server.",
+  now: "It can be used from now.",
+  owner: (client: string) => `It will be of the client ${client}, which is the one signed in.`,
+  stays: "The server will give it to nobody.",
+};
+
 export const en = {
   additional: {
     description: "It goes in the clear, and is protected with the rest. Most often there is none.",
@@ -51,7 +79,11 @@ export const en = {
     optional: "It may be left out: the server has one for who says none.",
   },
   answer: {
-    invalid: "It is not valid",
+    invalid: {
+      MACVerify: "It is not valid",
+      SignatureVerify: "It is not valid",
+      other: "It is not valid",
+    },
     /** What a person calls it, and its name in KMIP. */
     named: (word: string, tag: string) => `${word} (${tag})`,
     unknown: "The server cannot say whether it is valid",
@@ -170,8 +202,15 @@ export const en = {
     write: "Write its identifier",
   },
   leaves: {
-    hint: "Without it, the server does not give the key to anybody, and it is used in the server.",
-    label: "A program may take it out of the server",
+    key: itsLeaves,
+    pair: {
+      hint: "Without it, the server does not give the private key to anybody, and it is used in the server.",
+      label: "A program may take the private key out of the server",
+    },
+    secret: {
+      hint: "Without it, the server does not give the secret to anybody.",
+      label: itsLeaves.label,
+    },
   },
   length: {
     bits: (bits: number) => `${bits} bits`,
@@ -180,16 +219,7 @@ export const en = {
     unit: "bits",
   },
   /** What is said of an object that was just made. */
-  made: {
-    activate: "Activate it",
-    activated: "It was activated",
-    active: "It can be used now.",
-    from: "It begins to be used:",
-    noName: "It has no name",
-    open: "Open it",
-    use: (operation: string) => `Try it: ${operation}`,
-    waits: "It cannot be used until somebody activates it.",
-  },
+  made: { certificate: itsMade, key: itsMade, secret: itsMade },
   name: {
     hint: "To find it, or nothing. No other object may have the same.",
     label: "Name",
@@ -260,7 +290,6 @@ export const en = {
     title: "All the operations",
     version: "Version",
   },
-  owner: (client: string) => `It will be of the client ${client}, which is the one signed in.`,
   pair: {
     again: "Make another pair",
     description: "A private key, which the backend makes and keeps, and its public key.",
@@ -307,7 +336,11 @@ export const en = {
     again: "Register another",
     bytes: { SecretData: "The secret", SymmetricKey: "The key" },
     description: "A certificate, a key or a secret that was made in another place.",
-    done: "The server has it",
+    done: {
+      certificate: "The server has the certificate",
+      key: "The server has the key",
+      secret: "The server has the secret",
+    },
     is: (algorithm: string, bits: number) => `It is a key of ${algorithm}, of ${bits} bits.`,
     once: "It goes to the server once, and is not kept here.",
     pem: "The file, or its text in PEM",
@@ -458,10 +491,6 @@ export const en = {
   },
   /** What will be made, by the values that are sent. */
   will: {
-    date: (at: string | undefined) =>
-      at === undefined
-        ? "It will begin to be used on the date that is said."
-        : `It will begin to be used on ${at}.`,
     key: (
       algorithm: string | undefined,
       bits: string | undefined,
@@ -473,10 +502,24 @@ export const en = {
           ? " The server gives what is not said."
           : ""
       }`,
-    later: "It will wait until somebody activates it.",
-    leaves: "A program may take it out of the server.",
     made: "What will be made",
-    now: "It can be used from now.",
+    of: {
+      certificate: itWill,
+      key: itWill,
+      pair: {
+        date: (at: string | undefined) =>
+          at === undefined
+            ? "They will begin to be used on the date that is said."
+            : `They will begin to be used on ${at}.`,
+        later: "They will wait until somebody activates them.",
+        leaves: "A program may take the private key out of the server.",
+        now: "They can be used from now.",
+        owner: (client: string) =>
+          `They will be of the client ${client}, which is the one signed in.`,
+        stays: "The server will give the private key to nobody.",
+      },
+      secret: itWill,
+    },
     pair: (
       algorithm: string | undefined,
       bits: string | undefined,
@@ -515,6 +558,5 @@ export const en = {
         `${aKey(algorithm === undefined ? "symmetric key" : "key", algorithm, bits)}${purposeOf(uses)}.`,
     },
     registered: "What will be registered",
-    stays: "The server will give it to nobody.",
   },
 };

@@ -150,6 +150,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   return (
     <WillBe
       {...{ kmip, isAgain }}
+      of="key"
       title={t.will.made}
       what={t.will.key(textOf(algorithm), textOf(length), bitsOfMask(mask), optional)}
       when={key.when}
@@ -226,6 +227,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
               }}
             />
             <LeavesCheckbox
+              of="key"
               value={key.leaves}
               onChange={(leaves) => {
                 change({ leaves });

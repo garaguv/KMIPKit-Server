@@ -34,6 +34,14 @@ const additional = {
   hint: "Van en claro, y quedan protegidos con el resto. Si se dieron al cifrar, hay que dar los mismos al descifrar.",
 };
 
+/** What is the same of anything that is one: nothing in it has a gender. */
+const beginsOn = (at: string | undefined) =>
+  at === undefined
+    ? "Empezará a poderse usar en la fecha que se diga."
+    : `Empezará a poderse usar el ${at}.`;
+const ownerOf = (client: string) =>
+  `Será del cliente ${client}, que es el que ha iniciado la sesión.`;
+
 export const es: typeof en = {
   additional: {
     description: "Van en claro, y quedan protegidos con el resto. Casi nunca hay.",
@@ -46,10 +54,14 @@ export const es: typeof en = {
     optional: "Se puede dejar sin decir: el servidor tiene uno para esos casos.",
   },
   answer: {
-    invalid: "No es válido",
+    invalid: {
+      MACVerify: "El código no es válido",
+      SignatureVerify: "La firma no es válida",
+      other: "No es válido",
+    },
     /** What a person calls it, and its name in KMIP. */
     named: (word, tag) => `${word} (${tag})`,
-    unknown: "El servidor no puede decir si es válido",
+    unknown: "El servidor no puede decir si vale o no",
     whole: "La respuesta entera, como la da KMIP",
   },
   bytes: {
@@ -163,8 +175,18 @@ export const es: typeof en = {
     write: "Escribir su identificador",
   },
   leaves: {
-    hint: "Si no se marca, el servidor no da la clave a nadie, y se usa dentro del servidor.",
-    label: "Un programa puede sacarla del servidor",
+    key: {
+      hint: "Si no se marca, el servidor no da la clave a nadie, y se usa dentro del servidor.",
+      label: "Un programa puede sacar la clave del servidor",
+    },
+    pair: {
+      hint: "Si no se marca, el servidor no da la clave privada a nadie, y se usa dentro del servidor.",
+      label: "Un programa puede sacar la clave privada del servidor",
+    },
+    secret: {
+      hint: "Si no se marca, el servidor no da el secreto a nadie.",
+      label: "Un programa puede sacar el secreto del servidor",
+    },
   },
   length: {
     bits: (bits) => `${bits} bits`,
@@ -173,17 +195,39 @@ export const es: typeof en = {
     unit: "bits",
   },
   made: {
-    activate: "Activarlo",
-    activated: "Se ha activado",
-    active: "Ya se puede usar.",
-    from: "Empieza a poderse usar:",
-    noName: "No tiene nombre",
-    open: "Abrirlo",
-    use: (operation) => `Probarlo: ${operation}`,
-    waits: "No se puede usar hasta que alguien lo active.",
+    certificate: {
+      activate: "Activar el certificado",
+      activated: "El certificado se ha activado",
+      active: "El certificado ya se puede usar.",
+      from: "El certificado se puede usar desde:",
+      noName: "El certificado no tiene nombre",
+      open: "Abrir el certificado",
+      use: (operation) => `Probar el certificado: ${operation}`,
+      waits: "El certificado no se puede usar hasta que alguien lo active.",
+    },
+    key: {
+      activate: "Activar la clave",
+      activated: "La clave se ha activado",
+      active: "La clave ya se puede usar.",
+      from: "La clave se puede usar desde:",
+      noName: "La clave no tiene nombre",
+      open: "Abrir la clave",
+      use: (operation) => `Probar la clave: ${operation}`,
+      waits: "La clave no se puede usar hasta que alguien la active.",
+    },
+    secret: {
+      activate: "Activar el secreto",
+      activated: "El secreto se ha activado",
+      active: "El secreto ya se puede usar.",
+      from: "El secreto se puede usar desde:",
+      noName: "El secreto no tiene nombre",
+      open: "Abrir el secreto",
+      use: (operation) => `Probar el secreto: ${operation}`,
+      waits: "El secreto no se puede usar hasta que alguien lo active.",
+    },
   },
   name: {
-    hint: "Para encontrarlo, o nada. Ningún otro objeto puede tener el mismo.",
+    hint: "Sirve para buscar por él, y se puede dejar vacío. Ningún otro objeto puede tener el mismo.",
     label: "Nombre",
   },
   noAlgorithm: {
@@ -252,7 +296,6 @@ export const es: typeof en = {
     title: "Todas las operaciones",
     version: "Versión",
   },
-  owner: (client) => `Será del cliente ${client}, que es el que ha iniciado la sesión.`,
   pair: {
     again: "Crear otro par",
     description: "Una clave privada, que el backend crea y guarda, y su clave pública.",
@@ -295,10 +338,14 @@ export const es: typeof en = {
     title: "De otra forma que la que dice la clave",
   },
   register: {
-    again: "Registrar otro",
+    again: "Registrar otro objeto",
     bytes: { SecretData: "El secreto", SymmetricKey: "La clave" },
     description: "Un certificado, una clave o un secreto que se ha creado en otro sitio.",
-    done: "El servidor ya lo tiene",
+    done: {
+      certificate: "El servidor ya tiene el certificado",
+      key: "El servidor ya tiene la clave",
+      secret: "El servidor ya tiene el secreto",
+    },
     is: (algorithm, bits) => `Es una clave de ${algorithm}, de ${bits} bits.`,
     once: "Va al servidor una vez, y aquí no se conserva.",
     pem: "El fichero, o su texto en PEM",
@@ -309,7 +356,7 @@ export const es: typeof en = {
       PublicKey: "La clave pública sola, y no su certificado.",
     },
     secretType: "Tipo de secreto",
-    submit: "Registrarlo",
+    submit: "Registrar",
     title: "Registrar lo que ya existe",
     types: {
       Certificate: "Un certificado",
@@ -423,7 +470,7 @@ export const es: typeof en = {
     },
   },
   uses: {
-    hint: "El servidor no hace otra cosa con ella, la pida quien la pida.",
+    hint: "El servidor no permite ningún otro uso, lo pida quien lo pida.",
     label: "Para qué se puede usar",
     none: "Hace falta al menos uno.",
     optional: "Se puede dejar sin ninguno.",
@@ -434,11 +481,14 @@ export const es: typeof en = {
     kmip: "lo que se puede pedir de KMIP",
   },
   when: {
-    date: { hint: "Empieza a poderse usar sola cuando llega la fecha.", label: "Desde una fecha" },
+    date: {
+      hint: "Cuando llega la fecha se puede usar, sin que nadie haga nada.",
+      label: "Desde una fecha",
+    },
     label: "Cuándo se puede usar",
     later: {
-      hint: "Espera, y hasta entonces no se puede hacer nada con ella.",
-      label: "Cuando alguien la active",
+      hint: "Hasta entonces espera, y no se puede usar para nada.",
+      label: "Cuando se active",
     },
     now: {
       hint: "Según el reloj de este navegador: si va adelantado, espera hasta esa hora.",
@@ -447,20 +497,50 @@ export const es: typeof en = {
     which: "Qué fecha",
   },
   will: {
-    date: (at) =>
-      at === undefined
-        ? "Empezará a poderse usar en la fecha que se diga."
-        : `Empezará a poderse usar el ${at}.`,
     key: (algorithm, bits, uses, hasDefaults) =>
       `${aKey(algorithm === undefined ? "clave simétrica" : "clave", algorithm, bits)}${purposeOf(uses)}.${
         hasDefaults && (algorithm === undefined || uses.length === 0)
           ? " Lo que no se diga lo pone el servidor."
           : ""
       }`,
-    later: "Esperará hasta que alguien la active.",
-    leaves: "Un programa puede sacarla del servidor.",
     made: "Lo que se va a crear",
-    now: "Se podrá usar desde ahora.",
+    of: {
+      certificate: {
+        date: beginsOn,
+        later: "Esperará hasta que alguien lo active.",
+        leaves: "Un programa puede sacar el certificado del servidor.",
+        now: "Se podrá usar desde ahora.",
+        owner: ownerOf,
+        stays: "El servidor no dará el certificado a nadie.",
+      },
+      key: {
+        date: beginsOn,
+        later: "Esperará hasta que alguien la active.",
+        leaves: "Un programa puede sacar la clave del servidor.",
+        now: "Se podrá usar desde ahora.",
+        owner: ownerOf,
+        stays: "El servidor no dará la clave a nadie.",
+      },
+      pair: {
+        date: (at) =>
+          at === undefined
+            ? "Empezarán a poderse usar en la fecha que se diga."
+            : `Empezarán a poderse usar el ${at}.`,
+        later: "Esperarán hasta que alguien las active.",
+        leaves: "Un programa puede sacar la clave privada del servidor.",
+        now: "Se podrán usar desde ahora.",
+        owner: (client) => `Serán del cliente ${client}, que es el que ha iniciado la sesión.`,
+        stays: "El servidor no dará la clave privada a nadie.",
+      },
+      secret: {
+        date: beginsOn,
+        later: "Esperará hasta que alguien lo active.",
+        leaves: "Un programa puede sacar el secreto del servidor.",
+        now: "Se podrá usar desde ahora.",
+        owner: ownerOf,
+        stays: "El servidor no dará el secreto a nadie.",
+      },
+    },
     pair: (algorithm, bits, purpose) => {
       const what = {
         agree: "para acordar un secreto con otra parte",
@@ -481,6 +561,5 @@ export const es: typeof en = {
         `${aKey(algorithm === undefined ? "clave simétrica" : "clave", algorithm, bits)}${purposeOf(uses)}.`,
     },
     registered: "Lo que se va a registrar",
-    stays: "El servidor no se la dará a nadie.",
   },
 };

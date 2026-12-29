@@ -20,7 +20,7 @@ import { usesOfASymmetricKey } from "./CreateKeyScreen";
 import { Fate } from "./Fate";
 import { Described, type Description, type Kmip, KmipPage, Tag } from "./KmipPage";
 import { Made } from "./Made";
-import { activationOf, differs, bitsOf, said, usesFor, type When } from "./newObject";
+import { activationOf, differs, bitsOf, kindOf, said, usesFor, type When } from "./newObject";
 import {
   Algorithms,
   AlgorithmSelect,
@@ -238,7 +238,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
       <Made
         {...{ kmip, description }}
         answer={made.answer}
-        title={t.register.done}
+        title={t.register.done[kindOf(made.type)]}
         objects={[
           {
             id: kmipText(made.answer.values.UniqueIdentifier),
@@ -261,6 +261,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
   return (
     <WillBe
       {...{ kmip, isAgain }}
+      of={kindOf(type)}
       title={t.will.registered}
       what={t.will.register[type](
         size?.algorithm,
@@ -344,6 +345,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
             />
             {isSecret && (
               <LeavesCheckbox
+                of={type === "SecretData" ? "secret" : "key"}
                 value={object.leaves}
                 onChange={(leaves) => {
                   change({ leaves });

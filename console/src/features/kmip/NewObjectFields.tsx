@@ -149,12 +149,17 @@ export function UsesInput({
   );
 }
 
-export function LeavesCheckbox({ value, onChange }: ControlProps<boolean>) {
+interface LeavesCheckboxProps extends ControlProps<boolean> {
+  /** What may leave. Of a pair, its private key. */
+  of: keyof ReturnType<typeof useTexts>["leaves"];
+}
+
+export function LeavesCheckbox({ of, value, onChange }: LeavesCheckboxProps) {
   const t = useTexts();
   return (
     <Checkbox
-      label={t.leaves.label}
-      hint={t.leaves.hint}
+      label={t.leaves[of].label}
+      hint={t.leaves[of].hint}
       actions={<Tag name="Extractable" />}
       checked={value}
       onChange={onChange}
