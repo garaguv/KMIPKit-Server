@@ -1,13 +1,14 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../Button/Button";
-import { Text } from "../Text/Text";
+import { Icon } from "../Icon/Icon";
 import { useTexts } from "../texts";
+import { VisuallyHidden } from "../VisuallyHidden";
 import styles from "./Filters.module.css";
 
 export interface FiltersProps {
-  /** By what the list that is seen was filtered: the name of each filter, and what it was given. */
-  applied: readonly { label: string; value: string }[];
+  /** By what the list that is seen was filtered: the name of each filter, what it was given, and what takes that one away. */
+  applied: readonly { label: string; value: string; onRemove?: (() => void) | undefined }[];
   /** Takes all of them away. */
   onClear: () => void;
   /**
@@ -15,22 +16,33 @@ export interface FiltersProps {
    * audit trail. Without it each filter counts as it is changed, for a list that is here whole.
    */
   onSubmit?: (() => void) | undefined;
-  /** The controls. */
+  /** The controls that are seldom used, which open apart, and how many of them the list was filtered by. */
+  more?: { inUse: number; controls: ReactNode } | undefined;
+  /** The controls that are always seen: three or four. */
   children: ReactNode;
 }
 
-/** The filters of a list, in a row, with what is filtered said in words. */
-export function Filters({ applied, onClear, onSubmit, children }: FiltersProps) {
+/** The filters of a list, in a row, and what is filtered, which is taken away one by one or whole. */
+export function Filters({ applied, onClear, onSubmit, more, children }: FiltersProps) {
   const t = useTexts();
   const form = useRef<HTMLFormElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
+  const apart = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
-  const any = applied.length > 0;
+  // It opens when one of them comes into use, and after that it is of whoever uses the page.
+  const isUsed = more !== undefined && more.inUse > 0;
+  const [rest, setRest] = useState({ open: isUsed, isUsed });
+  if (rest.isUsed !== isUsed) setRest({ open: isUsed || rest.open, isUsed });
+  const said = applied.map(({ label, value }) => `${label}: ${value}`);
   useEffect(() => {
-    // The button goes away with the filters, and takes the focus of who pressed it.
-    if (!any && pressed.current && document.activeElement === document.body)
-      form.current?.querySelector<HTMLElement>("input, select")?.focus();
+    // What was pressed goes away with its filter, and takes the focus of who pressed it.
+    if (pressed.current && document.activeElement === document.body)
+      (
+        chips.current?.querySelector("button") ??
+        form.current?.querySelector<HTMLElement>("input, select")
+      )?.focus();
     pressed.current = false;
-  }, [any]);
+  }, [applied.length]);
 
   return (
     <form
@@ -38,6 +50,11 @@ export function Filters({ applied, onClear, onSubmit, children }: FiltersProps) 
       role="search"
       aria-label={t.filters.label}
       className={styles.filters}
+      // The browser goes to what is wrong at once, before React draws: it has to be seen by then.
+      onInvalidCapture={() => {
+        if (apart.current !== null) apart.current.hidden = false;
+        setRest({ ...rest, open: true });
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit?.();
@@ -45,33 +62,64 @@ export function Filters({ applied, onClear, onSubmit, children }: FiltersProps) 
     >
       <div className={styles.controls}>
         {children}
-        {onSubmit !== undefined && (
-          <div className={styles.submit}>
-            <Button submit icon="search" label={t.filters.submit} />
-          </div>
-        )}
-      </div>
-      <div className={styles.applied}>
-        {/* A screen reader says it when it changes. */}
-        <div role="status">
-          {any && (
-            <Text size="small" muted>
-              {t.filters.applied(applied.map(({ label, value }) => `${label}: ${value}`))}
-            </Text>
+        <div className={styles.buttons}>
+          {onSubmit !== undefined && <Button submit icon="search" label={t.filters.submit} />}
+          {more !== undefined && (
+            <Button
+              label={t.filters.more(more.inUse)}
+              tone="quiet"
+              icon="chevron-down"
+              expanded={rest.open}
+              onPress={() => {
+                setRest({ ...rest, open: !rest.open });
+              }}
+            />
           )}
         </div>
-        {any && (
+      </div>
+      {more !== undefined && (
+        <div ref={apart} hidden={!rest.open}>
+          <div className={styles.controls}>{more.controls}</div>
+        </div>
+      )}
+      {/* A screen reader says it when it changes. */}
+      <div role="status" className={styles.said}>
+        {applied.length > 0 && <VisuallyHidden>{t.filters.applied(said)}</VisuallyHidden>}
+      </div>
+      {applied.length > 0 && (
+        <div ref={chips} className={styles.applied}>
+          {applied.map(({ label, onRemove }, index) =>
+            onRemove === undefined ? (
+              <span key={label} className={styles.chip}>
+                {said[index]}
+              </span>
+            ) : (
+              <button
+                key={label}
+                type="button"
+                aria-label={t.filters.remove(said[index] ?? "")}
+                className={styles.chip}
+                onClick={() => {
+                  pressed.current = true;
+                  onRemove();
+                }}
+              >
+                <span>{said[index]}</span>
+                <Icon name="close" />
+              </button>
+            ),
+          )}
           <Button
             label={t.filters.clear}
-            icon="close"
+            tone="quiet"
             size="small"
             onPress={() => {
               pressed.current = true;
               onClear();
             }}
           />
-        )}
-      </div>
+        </div>
+      )}
     </form>
   );
 }

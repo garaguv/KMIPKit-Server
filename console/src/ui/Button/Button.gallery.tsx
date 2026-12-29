@@ -29,6 +29,15 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "What shows and hides what is under it",
+      show: () => (
+        <Inline>
+          <Button label="More filters" tone="quiet" icon="chevron-down" expanded={false} />
+          <Button label="More filters: 2 in use" tone="quiet" icon="chevron-down" expanded />
+        </Inline>
+      ),
+    },
+    {
       title: "Busy, done and disabled",
       show: () => (
         <Inline>

@@ -1,4 +1,5 @@
 import { type Schemas, useAuditLines } from "#api";
+import { useNamed } from "#i18n";
 import { outcomeOf } from "#lib/outcome";
 import {
   DataView,
@@ -10,7 +11,7 @@ import {
   ListFoot,
   Moment,
   RefreshButton,
-  Section,
+  Stack,
   StatusBadge,
   Text,
 } from "#ui";
@@ -22,16 +23,14 @@ export function Trail({ id }: { id: string }) {
   const t = useTexts();
   const lines = useAuditLines({ object: id });
   return (
-    <Section
-      title={t.trail}
-      description={t.trailIs}
-      actions={
-        <Inline>
+    <Stack>
+      <Inline justify="between">
+        <Text muted>{t.trailIs}</Text>
+        <Inline gap="large">
           <Link to={`/audit?object=${encodeURIComponent(id)}`}>{t.inAudit}</Link>
           <RefreshButton answer={lines} />
         </Inline>
-      }
-    >
+      </Inline>
       <DataView
         answer={lines}
         what={t.lines}
@@ -42,6 +41,7 @@ export function Trail({ id }: { id: string }) {
           <>
             <EventList
               label={t.trail}
+              byDay
               items={items.map((line) => ({
                 key: String(line.number),
                 at: line.at,
@@ -55,12 +55,20 @@ export function Trail({ id }: { id: string }) {
           </>
         )}
       </DataView>
-    </Section>
+    </Stack>
   );
 }
 
+/** How it ended. That it went well is the usual, and is said quietly. */
 function Ended({ outcome }: Pick<Schemas["AuditLine"], "outcome">) {
+  const named = useNamed();
   const { name, why } = outcomeOf(outcome);
+  if (name === "success")
+    return (
+      <Text inline muted>
+        {named("outcome", name, name)}
+      </Text>
+    );
   return name === undefined ? (
     <Text inline fromServer>
       {why}

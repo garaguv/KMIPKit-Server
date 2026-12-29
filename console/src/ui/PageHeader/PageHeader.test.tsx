@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { render, screen, waitFor } from "#test";
 
 import { ProductContext } from "../product";
+import { StatusBadge } from "../StatusBadge/StatusBadge";
 import { PageHeader } from "./PageHeader";
 
 test("it is the heading of the page and the title of the window", async () => {
@@ -16,4 +17,10 @@ test("it is the heading of the page and the title of the window", async () => {
   await waitFor(() => {
     expect(document.title).toBe("Objects · Example KMS");
   });
+});
+
+test("how the thing is goes beside the title, and is not a part of it", () => {
+  render(<PageHeader title="payroll" status={<StatusBadge kind="state" name="Active" />} />);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^payroll$/);
+  expect(screen.getByText("Active")).toBeInTheDocument();
 });

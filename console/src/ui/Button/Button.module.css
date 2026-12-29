@@ -71,6 +71,14 @@
   transform: scale(var(--press));
 }
 
+.button[aria-expanded] > svg {
+  transition: rotate var(--time-fast) var(--ease);
+}
+
+.button[aria-expanded="true"] > svg {
+  rotate: 180deg;
+}
+
 /* It waits: it is the same button, and does not answer to the mouse. */
 .button[aria-disabled="true"] {
   cursor: progress;

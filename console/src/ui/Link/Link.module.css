@@ -7,6 +7,11 @@
   transition: color var(--time-fast) var(--ease);
 }
 
+/* The rest is of Button. */
+.button {
+  text-decoration: none;
+}
+
 .link:hover {
   color: var(--color-accent-strong);
 }

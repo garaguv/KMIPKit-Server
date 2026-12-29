@@ -102,3 +102,10 @@ test("an instant says its zone, and a number is that of the language", () => {
   expect(es.dateTime("2026-12-27T18:20:33Z")).toMatch(/dic.*2026/);
   expect([en.number(1234567), es.number(1234567)]).toEqual(["1,234,567", "1.234.567"]);
 });
+
+test("the day of an instant says in whose time it is, and its time is alone", () => {
+  const instant = "2026-12-27T12:20:32.904417Z";
+  expect(en.day(instant)).toMatch(/^Sunday, December 27, 2026 \(.+\)$/);
+  expect(es.day(instant)).toMatch(/^domingo, 27 de diciembre de 2026 \(.+\)$/);
+  expect(plain(en.time(instant))).toMatch(/^\d{1,2}:\d0:32 [AP]M$/);
+});

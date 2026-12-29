@@ -24,6 +24,7 @@ test("two that differ in a letter are cut in another way, and few of many are th
 test("every state that has a name has its metal, and another has none", () => {
   expect(Object.keys(named.state).map(materialOf)).not.toContain("unknown");
   expect(materialOf("Lost")).toBe("unknown");
+  expect(materialOf()).toBe("unknown");
 });
 
 test("the state changes the metal and not the cuts, and only what is compromised is broken", () => {

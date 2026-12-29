@@ -45,6 +45,10 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "Where its state is not known",
+      show: () => <KeyMark identifier={id} />,
+    },
+    {
       title: "Large, on the page of the object",
       show: () => (
         <Inline gap="huge">

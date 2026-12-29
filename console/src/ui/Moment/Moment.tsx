@@ -10,19 +10,21 @@ export interface MomentProps {
   at: string;
   /** Also as the server wrote it, to its last decimal and to be copied: in the details of one thing. In a list the mouse shows it. */
   exact?: boolean | undefined;
+  /** Only its time: under a title that says the day. */
+  timeOnly?: boolean | undefined;
 }
 
 /** A moment: its date in the language and in the time of whoever looks, and how long ago it was, or how long is left. */
-export function Moment({ at, exact = false }: MomentProps) {
-  const { dateTime } = useFormats();
+export function Moment({ at, exact = false, timeOnly = false }: MomentProps) {
+  const { dateTime, time } = useFormats();
   // The dates of an object are as KMIP or a client wrote them.
   if (Number.isNaN(Date.parse(at))) return <span lang="en">{at}</span>;
   return (
     <span className={styles.moment}>
       <time dateTime={at} title={at}>
-        {dateTime(at)}
+        {timeOnly ? time(at) : dateTime(at)}
       </time>
-      <Ago key={at} at={at} />
+      {!timeOnly && <Ago key={at} at={at} />}
       {exact && <Identifier>{at}</Identifier>}
     </span>
   );

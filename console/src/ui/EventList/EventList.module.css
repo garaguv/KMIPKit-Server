@@ -24,7 +24,7 @@
 }
 
 /* The corners of the list, less its line. */
-.item:first-child .line {
+.item:first-child > details:first-child > .line {
   border-start-end-radius: var(--radius-large);
   border-start-start-radius: var(--radius-large);
 }
@@ -32,6 +32,28 @@
 .item:last-child > :not([open]) > .line {
   border-end-end-radius: var(--radius-large);
   border-end-start-radius: var(--radius-large);
+}
+
+/* The hour alone has less to say than a date. */
+.byDay .line {
+  grid-template-columns: var(--size-icon) minmax(0, 2fr);
+}
+
+.day {
+  background: var(--color-page);
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+  padding: var(--space-small) var(--space-large);
+}
+
+.item:first-child > .day {
+  border-start-end-radius: var(--radius-large);
+  border-start-start-radius: var(--radius-large);
+}
+
+.day + details > .line {
+  border-block-start: var(--line) solid var(--color-line);
 }
 
 .line:hover {
@@ -56,8 +78,14 @@
   overflow-wrap: anywhere;
 }
 
+.who {
+  color: var(--color-text-soft);
+}
+
 .about {
+  align-items: center;
   display: flex;
+  gap: var(--space-medium);
   min-inline-size: 0;
 }
 
@@ -68,16 +96,17 @@
   padding-inline-start: calc(2 * var(--space-large) + var(--size-icon));
 }
 
-/* A narrow window: two columns, and what was done is beside when. */
+/* A narrow window: two columns, and who did it, or what was done if nobody is known, is beside when. */
 @media (width < 960px) {
-  .line {
+  .line,
+  .byDay .line {
     grid-auto-flow: row;
     grid-template-columns: var(--size-icon) minmax(0, 1fr) minmax(0, 1fr);
     padding-block: var(--space-small);
   }
 
+  .who + .title,
   .about,
-  .who,
   .line > :last-child {
     grid-column: 2 / -1;
   }

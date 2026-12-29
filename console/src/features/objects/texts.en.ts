@@ -16,6 +16,11 @@ export const en = {
       done: (name: string) => `${name} was changed.`,
       title: (name: string) => `Change ${name}`,
     },
+    find: "Find an attribute",
+    none: {
+      description: "It is looked for in the names of the standard and in the values.",
+      title: "The object has no attribute like that",
+    },
     remove: {
       action: "Take out",
       done: (name: string) => `${name} was taken out.`,
@@ -26,12 +31,9 @@ export const en = {
   },
   attributes: "Attributes",
   attributesAre: "What KMIP says of the object, with the names of the standard.",
-  bits: "Bits",
   byKmip: (operation: string) => `Operation of KMIP: ${operation}`,
   copy: (id: string) => `Copy ${id}`,
   description: "Every object the server keeps, of all its clients. The newest first.",
-  destroyLater:
-    "An object that is active is not destroyed: it has to be deactivated or revoked first.",
   different: "What is different in the new one",
   door: "Door",
   file: (name: string) => `The file: ${name}`,
@@ -51,6 +53,14 @@ export const en = {
     what: "It is saved in a file of this computer, in the clear. Whoever has the file has the key, and to destroy the key in the server does not destroy the file. From then on its attribute Fresh says that it was given.",
   },
   glance: "At a glance",
+  groups: {
+    counters: "How much it has been used",
+    cryptography: "Cryptography",
+    identity: "What it is",
+    life: "Its life",
+    protection: "Protection of the key",
+    rest: "Others",
+  },
   halfDone: {
     description:
       "The backend and the catalogue do not say the same of it yet. The server settles it by itself when the backend answers.",
@@ -61,7 +71,6 @@ export const en = {
   identifier: "Unique Identifier",
   inAudit: "See it in the audit trail",
   isNow: (name: string, state: string) => `${name}. Its state is now: ${state}`,
-  isThere: "Is it there?",
   keyClass: "Class of its key in the backend",
   keyGone: {
     comparison: "See the comparison",
@@ -71,6 +80,12 @@ export const en = {
     title: "The backend no longer has its key",
   },
   keyLabel: "Name of its key in the backend",
+  life: {
+    /** The names of the attributes that say it. */
+    ProcessStartDate: "Decrypts and verifies from",
+    ProtectStopDate: "Encrypts and signs until",
+    of: (name: string) => `The life of ${name}`,
+  },
   like: (example: string) => `For example: ${example}`,
   lines: "the lines of the audit trail",
   link: "Link",
@@ -107,7 +122,6 @@ export const en = {
   number: "Number of the line",
   object: "Object",
   objects: "the objects",
-  one: "An object that the server keeps, and what can be done to it.",
   operations: {
     Activate: {
       action: "Activate",
@@ -147,17 +161,36 @@ export const en = {
   },
   owner: "Owner",
   parts: "Parts of the object",
+  refusals: {
+    active: "An object that is active is not destroyed: it has to be deactivated or revoked first.",
+    keyGone: "The backend no longer has its key.",
+    noPublicKey: "It has no link to its public key, and a pair is replaced whole.",
+    noSecrets:
+      "The configuration does not let the console take keys out (console.kmip_secret_material).",
+    notExtractable: "It does not leave the server: its attribute Extractable is false.",
+    replaced: "It was replaced already: the new one is among its links.",
+    sensitive: "It does not leave the server in the clear: its attribute Sensitive is true.",
+  },
   replaced: (name: string) => `${name} was replaced. This is the new one.`,
   request: "Request",
   saved: (file: string) => `${file} was given to the browser to save it.`,
   state: "State",
   theObject: "the object",
-  there: "It is there",
   title: "Objects",
   trail: "Audit trail",
   trailIs: "What was done to it and who did it, the newest first.",
   type: "Type",
-  use: "Use it to:",
+  uses: {
+    destroyed: "It is destroyed: there is nothing left to use.",
+    noMask: "It has no Cryptographic Usage Mask.",
+    noMore: (uses: string) => `It protects nothing more, so it cannot be used for: ${uses}`,
+    none: "Its Cryptographic Usage Mask has none of the uses that are done from here.",
+    notForClient: (client: string, uses: string) => `The client ${client} may not ask for: ${uses}`,
+    notYet: (uses: string) => `Once it is active: ${uses}`,
+    onlySome:
+      "It is no longer active: only for the clients whose configuration lets them (process_with_keys).",
+    title: "What it may be used for",
+  },
   value: "Value",
   version: "Version of the object",
   whatCanBeDone: "what can be done to it",

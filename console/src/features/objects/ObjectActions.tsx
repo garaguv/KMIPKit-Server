@@ -6,6 +6,7 @@ import { kmipText, type KmipValues } from "#lib/kmip";
 import { useNamed } from "#i18n";
 import {
   Alert,
+  Button,
   ConfirmDialog,
   Disclosure,
   KmipFields,
@@ -23,6 +24,8 @@ import {
   type ObjectDetail,
   offered,
   type Operation,
+  operations,
+  refusalOf,
   stateAfter,
 } from "./operations";
 import { useTexts } from "./texts";
@@ -39,21 +42,32 @@ export function ObjectActions({ object, kmip, description }: OfferedProps) {
   // The one that was asked for last stays while its dialog closes.
   const [asked, setAsked] = useState<Operation>();
   const [open, setOpen] = useState(false);
-  const operations = offered(object, kmip);
+  const can = offered(object, kmip);
+  const ask = (operation: Operation) => () => {
+    setAsked(operation);
+    setOpen(true);
+  };
+  const items = operations.flatMap((operation) => {
+    const { action: label } = saysOf(t, operation, object);
+    if (can.includes(operation))
+      // What it waits for is a button of its own.
+      return operation === "Activate"
+        ? []
+        : {
+            label,
+            tone: isDangerous(operation, object) ? ("danger" as const) : ("neutral" as const),
+            onPress: ask(operation),
+          };
+    const why = kmip.operations.includes(operation)
+      ? refusalOf(operation, object, kmip)
+      : undefined;
+    return why === undefined ? [] : { label, why: t.refusals[why] };
+  });
   return (
     <>
-      {operations.length > 0 && (
-        <Menu
-          label={t.actions}
-          items={operations.map((operation) => ({
-            label: saysOf(t, operation, object).action,
-            tone: isDangerous(operation, object) ? "danger" : "neutral",
-            onPress: () => {
-              setAsked(operation);
-              setOpen(true);
-            },
-          }))}
-        />
+      {items.length > 0 && <Menu label={t.actions} items={items} />}
+      {can.includes("Activate") && (
+        <Button label={t.operations.Activate.action} tone="accent" onPress={ask("Activate")} />
       )}
       {asked !== undefined && (
         <OperationDialog

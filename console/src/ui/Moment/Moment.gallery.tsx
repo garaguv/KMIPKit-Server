@@ -14,6 +14,10 @@ export const gallery: GalleryEntry = {
           items={[
             { label: "In a list", value: <Moment at="2026-12-27T18:20:32.904417Z" /> },
             { label: "Exact", value: <Moment at="2026-12-27T18:20:32.904417Z" exact /> },
+            {
+              label: "Under the title of its day",
+              value: <Moment at="2026-12-27T18:20:32.904417Z" timeOnly />,
+            },
             { label: "What is to come", value: <Moment at="2099-01-01T00:00:00Z" /> },
             { label: "What is not a date", value: <Moment at="unknown" /> },
           ]}

@@ -76,6 +76,10 @@
   font-size: var(--text-small);
 }
 
+.what {
+  display: block;
+}
+
 .now > .when {
   color: var(--color-text-soft);
 }

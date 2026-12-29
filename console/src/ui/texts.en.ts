@@ -62,6 +62,9 @@ export const en = {
     applied: (by: string[]) => `Filtered by ${by.join(", ")}.`,
     clear: "Clear the filters",
     label: "Filters",
+    more: (inUse: number) =>
+      inUse === 0 ? "More filters" : `More filters: ${number(inUse)} in use`,
+    remove: (filter: string) => `Take away ${filter}`,
     submit: "Search",
   },
   fingerprintInput: { open: "Take it from a file" },

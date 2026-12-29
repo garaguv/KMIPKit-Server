@@ -7,19 +7,29 @@ import { IconButton } from "../IconButton/IconButton";
 import { place } from "../popover";
 import styles from "./Menu.module.css";
 
-export interface MenuItem {
+export type MenuItem = {
   /** What it does, with a verb. No two of a menu are the same. */
   label: string;
-  onPress: () => void;
   icon?: IconName | undefined;
-  /** `danger` destroys or opens something: a ConfirmDialog asks before it is done. */
-  tone?: "neutral" | "danger" | undefined;
-}
+} & (
+  | {
+      onPress: () => void;
+      /** `danger` destroys or opens something: a ConfirmDialog asks before it is done. */
+      tone?: "neutral" | "danger" | undefined;
+      why?: undefined;
+    }
+  | {
+      /** Why it cannot be done now, and what to do for it. It is read there, and pressing it does nothing. */
+      why: string;
+      onPress?: undefined;
+      tone?: undefined;
+    }
+);
 
 export interface MenuProps {
   /** What the actions are of: "Actions", and in a row "Actions of payroll 2026". */
   label: string;
-  /** What cannot be done now, or by who is here, is left out. */
+  /** What makes no sense now, or is not for who is here, is left out. What one would look for has its `why`. */
   items: readonly MenuItem[];
   /** Three points and no text: for a row, where there is no room. */
   iconOnly?: boolean | undefined;
@@ -78,20 +88,33 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
         onToggle={onToggle}
         onKeyDown={onKeyDown}
       >
-        {items.map(({ label: action, onPress, icon, tone = "neutral" }) => (
+        {items.map(({ label: action, onPress, icon, tone = "neutral", why }, at) => (
           <button
             key={action}
             type="button"
             role="menuitem"
             tabIndex={-1}
+            aria-disabled={why === undefined ? undefined : true}
+            aria-labelledby={why === undefined ? undefined : `${id}what${at}`}
+            aria-describedby={why === undefined ? undefined : `${id}why${at}`}
             className={classes(styles.item, styles[tone])}
             onClick={() => {
+              if (onPress === undefined) return;
               close();
               onPress();
             }}
           >
             {icon !== undefined && <Icon name={icon} />}
-            {action}
+            {why === undefined ? (
+              action
+            ) : (
+              <span className={styles.refused}>
+                <span id={`${id}what${at}`}>{action}</span>
+                <span id={`${id}why${at}`} className={styles.why}>
+                  {why}
+                </span>
+              </span>
+            )}
           </button>
         ))}
       </div>

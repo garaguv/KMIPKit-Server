@@ -11,6 +11,8 @@ export interface LifecycleStep {
   label: string;
   /** When: it was, or it will be if somebody set its date. Without it no date is known. */
   at?: string | null | undefined;
+  /** Other dates that come while it is in this one: "Decrypts from". */
+  dates?: readonly { label: string; at: string }[] | undefined;
   /** If it is good or bad news, when it is the one of now. */
   tone?: Exclude<StateTone, "neutral"> | undefined;
 }
@@ -29,7 +31,7 @@ export function Lifecycle({ label, items, now }: LifecycleProps) {
   const t = useTexts();
   return (
     <ol aria-label={label} className={styles.rail}>
-      {items.map(({ label: step, at, tone }, index) => (
+      {items.map(({ label: step, at, dates = [], tone }, index) => (
         <li
           key={step}
           aria-current={index === now ? "step" : undefined}
@@ -51,6 +53,12 @@ export function Lifecycle({ label, items, now }: LifecycleProps) {
               <Moment at={at} />
             </span>
           )}
+          {dates.map(({ label: what, at: when }) => (
+            <span key={what} className={styles.when}>
+              <span className={styles.what}>{what}</span>
+              <Moment at={when} />
+            </span>
+          ))}
         </li>
       ))}
     </ol>

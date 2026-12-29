@@ -41,6 +41,12 @@ function open(at = `/objects/${id}`, may: ("look" | "kmip")[] = ["look", "kmip"]
   return render(<ObjectScreen />, { at, route: "/objects/:id", as: { may } });
 }
 
+/** Presses a button that asks before. The dialog is what is given. */
+async function ask(action: string) {
+  await userEvent.click(await screen.findByRole("button", { name: action }));
+  return screen.findByRole("dialog");
+}
+
 /** Opens a menu and chooses. The dialog is what is given. */
 async function choose(action: string, menu = "Actions") {
   await userEvent.click(await screen.findByRole("button", { name: menu }));
@@ -73,10 +79,15 @@ test("what the object is, with each attribute as it is read, and nothing to do f
   const asked = serve({ [one]: { json: example("getObject") } });
   const { container } = open(undefined, ["look"]);
   expect(await screen.findByRole("heading", { level: 1, name: "invoices 2026" })).toBeVisible();
+  expect(screen.getByText("PrivateKey, RSA 3072")).toBeVisible();
+  const life = screen.getByRole("list", { name: "The life of invoices 2026" });
+  const [made, active, deactivated] = within(life).getAllByRole("listitem");
+  expect(made).toHaveTextContent(/^Made.*Dec 20, 2026/);
+  expect(active).toHaveAttribute("aria-current", "step");
+  expect(active).toHaveTextContent(/^Active.*Dec 20, 2026/);
+  expect(deactivated).toHaveTextContent(/^Deactivated$/);
+  expect(screen.getByRole("region", { name: "What it may be used for" })).toHaveTextContent("Sign");
   const glance = screen.getByRole("region", { name: "At a glance" });
-  expect(glance).toHaveTextContent("Active");
-  expect(glance).toHaveTextContent("PrivateKey");
-  expect(glance).toHaveTextContent("3072");
   expect(within(glance).getByRole("link", { name: "app" })).toHaveAttribute("href", "/clients/app");
 
   const value = (tag: string) =>
@@ -118,7 +129,11 @@ test("what is secret in an attribute is not drawn, whether KMIP may be asked for
 test("of the object of another client it is said that the server will refuse, before and when it is asked", async () => {
   serve({ [one]: { json: example("getObject") }, ...forKmip });
   open();
-  expect(await screen.findByText("This object is of another client: app")).toBeInTheDocument();
+  const uses = await screen.findByRole("region", { name: "What it may be used for" });
+  // First what it is for, which cannot be pressed, and then why.
+  expect(within(uses).getByRole("button", { name: "Sign" })).toBeDisabled();
+  expect(within(uses).queryByRole("link")).toBeNull();
+  expect(uses).toHaveTextContent(/Sign.*This object is of another client: app/);
   const dialog = await choose("Deactivate");
   expect(dialog).toHaveTextContent("KMIP is asked here as the client operators.");
   expect(dialog).toHaveTextContent("the server will refuse what is asked of this object.");
@@ -135,7 +150,7 @@ test("an object is activated, it is asked for again, and what changed is said", 
     ...forKmip,
   });
   open();
-  const dialog = await choose("Activate");
+  const dialog = await ask("Activate");
   expect(screen.queryByText(/^This object is of another client/)).toBeNull();
   await expectAccessible(dialog);
   await press(dialog, "Activate");
@@ -145,8 +160,8 @@ test("an object is activated, it is asked for again, and what changed is said", 
     expect(asked.filter(({ path }) => path.endsWith(id))).toHaveLength(2);
   });
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Activate" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Actions" }));
-  expect(screen.queryByRole("menuitem", { name: "Activate" })).toBeNull();
   expect(screen.getByRole("menuitem", { name: "Deactivate" })).toBeInTheDocument();
 });
 
@@ -180,7 +195,6 @@ test("an object with no name is revoked by its identifier, with a reason", async
     ...forKmip,
   });
   open();
-  expect(await screen.findByText(/^An object that is active is not destroyed/)).toBeInTheDocument();
   const dialog = await choose("Revoke");
   await userEvent.type(within(dialog).getByRole("textbox", { name: `Type ${id} to go on` }), id);
   await userEvent.selectOptions(
@@ -371,6 +385,79 @@ test("a key goes to the screens where it is used", async () => {
   expect(screen.queryByRole("link", { name: "Encrypt" })).toBeNull();
 });
 
+const mask = (value: string) => ({
+  attributes: [{ tag: "CryptographicUsageMask", type: "Integer", value }],
+});
+
+test.each<[string, Partial<ObjectDetail>, string[], RegExp]>([
+  [
+    "not active yet",
+    { state: "PreActive", ...mask("Sign|Verify") },
+    [],
+    /^Once it is active: Sign, SignatureVerify$/,
+  ],
+  [
+    "deactivated",
+    { state: "Deactivated", ...mask("Encrypt|Decrypt") },
+    ["Decrypt"],
+    /cannot be used for: Encrypt$/,
+  ],
+  ["destroyed", { state: "Destroyed", ...mask("Encrypt") }, [], /^It is destroyed/],
+  ["of no use here", { attributes: [] }, [], /^Its Cryptographic Usage Mask has none/],
+])("what cannot be done with a key that is %s is said, and why", async (_, more, can, why) => {
+  serve({ [one]: mine(more), ...forKmip });
+  open();
+  const uses = await screen.findByRole("region", { name: "What it may be used for" });
+  expect(within(uses).getByText(why)).toBeInTheDocument();
+  expect(
+    within(uses)
+      .queryAllByRole("link")
+      .map((it) => it.textContent),
+  ).toEqual(can);
+});
+
+test("what the client may not ask for is said beside what it may", async () => {
+  const operations = example("getKmip").operations.filter((it) => it !== "Encrypt");
+  serve({
+    [one]: mine(mask("Encrypt|Decrypt")),
+    ...forKmip,
+    "GET /api/v1/kmip": { json: { ...example("getKmip"), operations } },
+  });
+  open();
+  expect(await screen.findByRole("link", { name: "Decrypt" })).toBeInTheDocument();
+  expect(screen.getByText("The client operators may not ask for: Encrypt")).toBeInTheDocument();
+});
+
+test("an action that cannot be done now is in the menu with its reason, and does nothing", async () => {
+  serve({ [one]: mine(), ...forKmip });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  const destroy = screen.getByRole("menuitem", { name: "Destroy" });
+  expect(destroy).toHaveAccessibleDescription(/^An object that is active is not destroyed/);
+  await userEvent.click(destroy);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the attributes are in groups, and one is found by its name or by its value", async () => {
+  serve({ [one]: mine() });
+  open(undefined, ["look"]);
+  const table = await screen.findByRole("table", { name: /^What KMIP says/ });
+  const rows = () => within(table).getAllByRole("row");
+  const { attributes } = example("getObject");
+  // The titles of the columns, and those of the six groups.
+  expect(rows()).toHaveLength(1 + 6 + attributes.length);
+  expect(within(table).getByRole("rowheader", { name: "Protection of the key" })).toBeVisible();
+  const search = screen.getByRole("searchbox", { name: "Find an attribute" });
+  await userEvent.type(search, "usage mask");
+  expect(rows().map((it) => it.textContent)).toEqual([
+    "NameValue",
+    "Cryptography",
+    "CryptographicUsageMaskSign",
+  ]);
+  await userEvent.type(search, "x");
+  expect(screen.getByText("The object has no attribute like that")).toBeInTheDocument();
+});
+
 test("the links go to what is there, and the part that is seen is in the address", async () => {
   const links = [
     { type: "PublicKeyLink", id: publicId, exists: true },
@@ -477,7 +564,7 @@ test("in Spanish", async () => {
     ...forKmip,
   });
   open();
-  const dialog = await choose("Activar", "Acciones");
+  const dialog = await ask("Activar");
   expect(dialog).toHaveAccessibleName("¿Activar el objeto?");
   expect(dialog).toHaveTextContent("Operación de KMIP: Activate");
   await press(dialog, "Activar");

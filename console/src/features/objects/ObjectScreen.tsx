@@ -9,13 +9,13 @@ import {
   Breadcrumbs,
   DataView,
   Identifier,
-  Inline,
+  KeyMark,
   KeyValueList,
   Link,
-  Moment,
   PageHeader,
   RefreshButton,
   Section,
+  Split,
   Stack,
   StatusBadge,
   Tabs,
@@ -23,11 +23,13 @@ import {
 } from "#ui";
 
 import { Attributes } from "./Attributes";
+import { Life } from "./Life";
 import { Links } from "./Links";
-import { NotTheirs, ObjectActions } from "./ObjectActions";
-import { type ObjectDetail, usable } from "./operations";
+import { ObjectActions } from "./ObjectActions";
+import { cipherOf, type ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 import { Trail } from "./Trail";
+import { Uses } from "./Uses";
 
 /** One object. Who may ask for operations of KMIP does them from here. */
 export function ObjectScreen() {
@@ -73,7 +75,9 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
       <Breadcrumbs items={[{ label: t.title, to: "/objects" }]} here={name} />
       <PageHeader
         title={name}
-        description={t.one}
+        description={object.data && whatItIs(object.data)}
+        mark={<KeyMark identifier={id} state={object.data?.state} size="large" />}
+        status={object.data && <StatusBadge kind="state" name={object.data.state} />}
         actions={
           <>
             <RefreshButton answer={object} />
@@ -85,42 +89,40 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
       />
       <DataView answer={object} what={t.theObject} empty="never">
         {(it) => (
-          <Stack>
-            {waits !== undefined && (
-              <DataView answer={waits} what={t.whatCanBeDone} empty="never">
-                {() => null}
-              </DataView>
-            )}
-            {kmip !== undefined && <NotTheirs object={it} client={kmip.client} />}
+          <Stack gap="vast">
+            <Life object={it} />
             <Notes object={it} />
-            <AtAGlance object={it} />
-            {kmip !== undefined && <Uses id={id} operations={usable(it, kmip)} />}
-            {it.state === "Active" && kmip?.operations.includes("Destroy") === true && (
-              <Text muted>{t.destroyLater}</Text>
-            )}
-            <Tabs
-              label={t.parts}
-              value={parts.find((part) => part === address.get("part")) ?? "attributes"}
-              onChange={(part) => {
-                setAddress(
-                  (now) => {
-                    const next = new URLSearchParams(now);
-                    next.set("part", part);
-                    return next;
+            <Split aside={<Facts object={it} />}>
+              {waits !== undefined && (
+                <DataView answer={waits} what={t.whatCanBeDone} empty="never">
+                  {() => null}
+                </DataView>
+              )}
+              {(asks === undefined || kmip !== undefined) && <Uses object={it} kmip={kmip} />}
+              <Tabs
+                label={t.parts}
+                value={parts.find((part) => part === address.get("part")) ?? "attributes"}
+                onChange={(part) => {
+                  setAddress(
+                    (now) => {
+                      const next = new URLSearchParams(now);
+                      next.set("part", part);
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }}
+                tabs={[
+                  {
+                    value: "attributes",
+                    label: t.attributes,
+                    content: <Attributes object={it} secrets={secrets} offers={offers} />,
                   },
-                  { replace: true },
-                );
-              }}
-              tabs={[
-                {
-                  value: "attributes",
-                  label: t.attributes,
-                  content: <Attributes object={it} secrets={secrets} offers={offers} />,
-                },
-                { value: "links", label: t.links, content: <Links links={it.links} /> },
-                { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
-              ]}
-            />
+                  { value: "links", label: t.links, content: <Links links={it.links} /> },
+                  { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
+                ]}
+              />
+            </Split>
           </Stack>
         )}
       </DataView>
@@ -128,21 +130,9 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
   );
 }
 
-/** The ways to the screens where a key is used, which have it chosen. */
-function Uses({ id, operations }: { id: string; operations: readonly string[] }) {
-  const t = useTexts();
-  if (operations.length === 0) return null;
-  return (
-    <Inline gap="medium">
-      <Text inline>{t.use}</Text>
-      {operations.map((operation) => (
-        <Link key={operation} to={`/kmip/use/${operation}?object=${encodeURIComponent(id)}`}>
-          {operation}
-        </Link>
-      ))}
-    </Inline>
-  );
-}
+/** Its type and its cipher, by the names of KMIP: "SymmetricKey, AES 256". */
+const whatItIs = (object: ObjectDetail) =>
+  [object.object_type, cipherOf(object)].filter((it) => it !== null).join(", ");
 
 /** What is out of the ordinary in it. */
 function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
@@ -172,29 +162,30 @@ function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
   );
 }
 
-function AtAGlance({ object }: { object: ObjectDetail }) {
+/** Whose it is, and what it is called here and in the backend. What it is and its dates are over it. */
+function Facts({ object }: { object: ObjectDetail }) {
   const t = useTexts();
   const { number } = useFormats();
+  const { id, key, names, owner } = object;
   return (
     <Section title={t.glance}>
       <KeyValueList
+        aside
         items={[
-          { label: t.state, value: <StatusBadge kind="state" name={object.state} /> },
-          { label: t.type, value: object.object_type },
-          { label: t.algorithm, value: object.algorithm },
-          { label: t.bits, value: object.length },
-          { label: t.names, value: object.names.length === 0 ? null : object.names.join(", ") },
           {
             label: t.owner,
-            value: <Link to={`/clients/${encodeURIComponent(object.owner)}`}>{object.owner}</Link>,
+            value: <Link to={`/clients/${encodeURIComponent(owner)}`}>{owner}</Link>,
           },
-          { label: t.identifier, value: <Identifier>{object.id}</Identifier> },
-          { label: t.made, value: object.initial_date && <Moment at={object.initial_date} /> },
-          { label: t.version, value: number(object.version) },
-          { label: t.keyClass, value: object.key?.class ?? t.noKey },
-          ...(object.key === null
+          { label: t.identifier, value: <Identifier>{id}</Identifier> },
+          // One alone is the title.
+          ...(names.length === 1
             ? []
-            : [{ label: t.keyLabel, value: <Identifier>{object.key.label}</Identifier> }]),
+            : [{ label: t.names, value: names.length === 0 ? null : names.join(", ") }]),
+          { label: t.version, value: number(object.version) },
+          { label: t.keyClass, value: key?.class ?? t.noKey },
+          ...(key === null
+            ? []
+            : [{ label: t.keyLabel, value: <Identifier>{key.label}</Identifier> }]),
         ]}
       />
     </Section>
