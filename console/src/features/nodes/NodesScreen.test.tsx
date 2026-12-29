@@ -22,15 +22,21 @@ function open(has: Said = { json: nodes }, is: Said = { json: status }) {
   return { asked, ...render(<NodesScreen />) };
 }
 
-test("each node with where it connects from, and how this one is", async () => {
-  const { container, asked } = open();
+test("first how this node is, and then each one, this one before the others", async () => {
+  const { container, asked } = open({ json: { ...nodes, items: nodes.items.toReversed() } });
+  expect(
+    await screen.findByText("This node is serving, and something is wrong"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "See what is wrong" })).toHaveAttribute("href", "/");
   const here = await screen.findByRole("row", { name: /5f3a91c2/ });
   expect(within(here).getByText("This one")).toBeInTheDocument();
   expect(within(here).getByText("10.0.2.11")).toBeInTheDocument();
-  expect(await within(here).findByText("Serving, and something is wrong")).toBeInTheDocument();
+  expect(screen.getAllByRole("row")[1]).toBe(here);
   const other = screen.getByRole("row", { name: /c81e07b4/ });
-  expect(within(other).getByText("Only its own console says it")).toBeInTheDocument();
   expect(within(other).queryByText("This one")).toBeNull();
+  expect(
+    screen.getByText("PostgreSQL sees 1 other. How each is, only its own console says."),
+  ).toBeInTheDocument();
   expect(screen.getByText("Each node reads its configuration file by itself")).toBeInTheDocument();
   await expectAccessible(container);
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -38,8 +44,8 @@ test("each node with where it connects from, and how this one is", async () => {
 });
 
 test.each([
-  [{ ...status, can_serve: false }, "Not serving", "No da servicio"],
-  [{ ...status, degraded: [] }, "Serving", "Da servicio"],
+  [{ ...status, can_serve: false }, "This node is not serving", "Este nodo no da servicio"],
+  [{ ...status, degraded: [] }, "This node is serving", "Este nodo da servicio"],
 ])("one node alone, in both languages", async (json, english, spanish) => {
   const [first] = nodes.items;
   if (first === undefined) throw new Error("The example has a node.");
@@ -57,7 +63,7 @@ test.each([
 
 test("how this one is, is not known if the server does not say it", async () => {
   open({ json: nodes }, { status: 500, code: "internal" });
-  expect(await screen.findByText("Not known now")).toBeInTheDocument();
+  expect(await screen.findByText("How this node is, is not known now")).toBeInTheDocument();
 });
 
 test("while it comes it says so, and if there is none it says what may be wrong", async () => {
