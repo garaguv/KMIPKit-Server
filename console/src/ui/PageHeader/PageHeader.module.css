@@ -1,0 +1,8 @@
+/* How the thing is goes beside its name, on its line of writing. */
+.title {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-tiny) var(--space-large);
+  min-inline-size: 0;
+}

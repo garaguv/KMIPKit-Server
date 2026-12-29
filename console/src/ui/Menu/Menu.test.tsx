@@ -67,3 +67,14 @@ test("a press outside closes it, and so does the page when it moves", async () =
   fireEvent.scroll(document);
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+test("what cannot be done says why, the keyboard reaches it, and pressing it does nothing", async () => {
+  const why = "An active object is not destroyed.";
+  render(<Menu label="Actions" items={[{ label: "Destroy", why }]} />);
+  await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  expect(item("Destroy")).toHaveFocus();
+  expect(item("Destroy")).toHaveAccessibleDescription(why);
+  expect(item("Destroy")).toHaveAttribute("aria-disabled", "true");
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole("menu")).toBeVisible();
+});

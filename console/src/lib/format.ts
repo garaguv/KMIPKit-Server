@@ -11,6 +11,9 @@ export function formatsIn(language: string) {
   const numbers = new Intl.NumberFormat(language);
   const plurals = new Intl.PluralRules(language);
   const instants = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "long" });
+  const days = new Intl.DateTimeFormat(language, { dateStyle: "full" });
+  const zones = new Intl.DateTimeFormat(language, { timeZoneName: "short" });
+  const times = new Intl.DateTimeFormat(language, { timeStyle: "medium" });
   const parts = new Intl.NumberFormat(language, { style: "percent" });
   // In numbers, and not "yesterday": 30 hours ago may be of another day.
   const relative = new Intl.RelativeTimeFormat(language);
@@ -68,6 +71,16 @@ export function formatsIn(language: string) {
 
     /** An instant as the server writes it (RFC 3339), in the time of whoever looks, which it says. */
     dateTime: (instant: string) => instants.format(new Date(instant)),
+
+    /** The day of an instant, for the title of what happened in it, and in whose time: "Sunday, December 27, 2026 (UTC)". */
+    day: (instant: string) => {
+      const date = new Date(instant);
+      const zone = zones.formatToParts(date).find(({ type }) => type === "timeZoneName");
+      return `${days.format(date)} (${zone?.value ?? ""})`;
+    },
+
+    /** The time alone of an instant, under the title of its day. */
+    time: (instant: string) => times.format(new Date(instant)),
 
     /** How far an instant is from `now`, which is that of `Date.now()`: "3 minutes ago", "in 2 hours". */
     ago: (instant: string, now: number) => {

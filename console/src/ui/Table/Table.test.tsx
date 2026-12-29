@@ -85,3 +85,23 @@ test("what there is none of is said, and a 0 is a number", () => {
   expect(within(none ?? document.body).getByText("None")).toBeInTheDocument();
   expect(zero?.textContent).toBe("0");
 });
+
+test("rows go under the title of their group, which is said once", () => {
+  render(
+    <Table
+      caption="The keys"
+      columns={columns}
+      rows={[...rows, { id: "three", bits: 256 }]}
+      rowKey={({ id }) => id}
+      groupOf={({ bits }) => `Of ${bits} bits`}
+    />,
+  );
+  expect(screen.getAllByRole("row").map((it) => it.textContent)).toEqual([
+    "ObjectBits",
+    "Of 128 bits",
+    "one128",
+    "Of 256 bits",
+    "two256",
+    "three256",
+  ]);
+});

@@ -60,6 +60,20 @@
   border-block-start: 0;
 }
 
+.group {
+  background: var(--color-page);
+  block-size: var(--size-control);
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-strong);
+  padding: 0 var(--space-large);
+  text-align: start;
+}
+
+tbody + tbody > tr > .group {
+  border-block-start: var(--line) solid var(--color-line);
+}
+
 .start {
   text-align: start;
 }

@@ -10,8 +10,8 @@ const materials: Partial<Record<string, Material>> = {
   DestroyedCompromised: "destroyed",
 };
 
-/** By the name of its state in KMIP. One that this page does not know has no metal. */
-export const materialOf = (state: string): Material => materials[state] ?? "unknown";
+/** By the name of its state in KMIP. One that this page does not know, or was not told, has no metal. */
+export const materialOf = (state = ""): Material => materials[state] ?? "unknown";
 
 /**
  * A number of 32 bits, for ever the same for the same text: FNV-1a, and its last mix of MurmurHash3, for two

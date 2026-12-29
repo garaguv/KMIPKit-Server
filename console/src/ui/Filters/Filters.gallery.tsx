@@ -17,13 +17,29 @@ const none = { client: "", state: "" as State, from: undefined as string | undef
 function Asked() {
   const [written, setWritten] = useState(none);
   const [asked, setAsked] = useState({ ...none, state: "Active" as State });
+  const without = (some: Partial<typeof none>) => () => {
+    setWritten({ ...asked, ...some });
+    setAsked({ ...asked, ...some });
+  };
   return (
     <Filters
       applied={[
-        { label: "Client", value: asked.client },
-        { label: "State", value: asked.state },
-        { label: "Since", value: asked.from ?? "" },
+        { label: "Client", value: asked.client, onRemove: without({ client: "" }) },
+        { label: "State", value: asked.state, onRemove: without({ state: "" }) },
+        { label: "Since", value: asked.from ?? "", onRemove: without({ from: undefined }) },
       ].filter(({ value }) => value !== "")}
+      more={{
+        inUse: asked.from === undefined ? 0 : 1,
+        controls: (
+          <DateTimeInput
+            label="Since"
+            value={written.from}
+            onChange={(from) => {
+              setWritten({ ...written, from });
+            }}
+          />
+        ),
+      }}
       onSubmit={() => {
         setAsked(written);
       }}
@@ -47,25 +63,19 @@ function Asked() {
           setWritten({ ...written, state });
         }}
       />
-      <DateTimeInput
-        label="Since"
-        value={written.from}
-        onChange={(from) => {
-          setWritten({ ...written, from });
-        }}
-      />
     </Filters>
   );
 }
 
 function AtOnce() {
   const [text, setText] = useState("");
+  const clear = () => {
+    setText("");
+  };
   return (
     <Filters
-      applied={text === "" ? [] : [{ label: "Name", value: text }]}
-      onClear={() => {
-        setText("");
-      }}
+      applied={text === "" ? [] : [{ label: "Name", value: text, onRemove: clear }]}
+      onClear={clear}
     >
       <SearchInput label="Name" value={text} onChange={setText} />
     </Filters>
@@ -75,7 +85,7 @@ function AtOnce() {
 export const gallery: GalleryEntry = {
   component: "Filters",
   about:
-    "The filters of a list, in a row, and what is filtered said in words. With `onSubmit` the server is asked when it is pressed, because each time leaves a line in the audit trail; without it they count as they are changed.",
+    "The filters of a list, in a row, and what is filtered, to take it away. Three or four are always seen, and the rest are in `more`. With `onSubmit` the server is asked when it is pressed, because each time leaves a line in the audit trail; without it they count as they are changed.",
   samples: [
     { title: "The server looks", show: () => <Asked /> },
     { title: "The page looks", show: () => <AtOnce /> },

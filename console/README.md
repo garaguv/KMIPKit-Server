@@ -97,6 +97,7 @@ The same thing has the same name in every component.
 - **`kind`** and **`name`** are those of `useNamed()`: `StatusBadge` takes them instead of a word and a tone. In a
   control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
+- **`why`** is the reason for which an item of a `Menu` cannot be done now, read in the menu itself.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
 - **`lead`** and **`filled`** are for one thing of a view: the number for which it is opened, and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
@@ -222,7 +223,7 @@ its own controls.
 - **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
   buttons first, and keeps them in sight: for one that is more than a screen.
 - **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
-  audit trail.
+  audit trail. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
   the others, whoever sends them empties them.
 
@@ -327,7 +328,9 @@ Besides:
   with `saveFile(name, content)` in the `onConfirm` of a `ConfirmDialog`, straight from the answer: it is busy
   meanwhile and says why it failed, and what the file has is never in a state.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
-  on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`.
+  on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`. Where its state is not known, it is given none.
+- **The page of one thing** gives its `PageHeader` a `mark` and a `status`, which go with its name.
+- **A log** is an `EventList` with `byDay`: each day has its title, and each line its hour.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - **What comes under a form because it was sent** goes in an `Arrival`, which brings it into view and gives it the focus.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,

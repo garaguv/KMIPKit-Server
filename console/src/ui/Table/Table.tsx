@@ -32,6 +32,8 @@ export interface TableProps<Row> {
   rows: readonly Row[];
   /** What tells one row from another: its identifier. */
   rowKey: (row: Row) => string;
+  /** The title that a row goes under. Those of one title come together. */
+  groupOf?: ((row: Row) => string) | undefined;
   /** The screen of a row. Its first cell, whole, is the link to it, so nothing in it is pressed by itself. */
   rowTo?: ((row: Row) => ConsolePath) | undefined;
   /** What can be done with a row, at its end: a CopyButton, a Menu, a small Button. */
@@ -48,6 +50,7 @@ export function Table<Row>({
   columns,
   rows,
   rowKey,
+  groupOf,
   rowTo,
   rowActions,
 }: TableProps<Row>) {
@@ -55,6 +58,13 @@ export function Table<Row>({
   const t = useTexts();
   const look = ({ align = "start", hideNarrow = false }: TableColumn<Row>) =>
     classes(styles[align], hideNarrow && styles.wide);
+  const groups: { title: string | undefined; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const title = groupOf?.(row);
+    const last = groups.at(-1);
+    if (last !== undefined && last.title === title) last.rows.push(row);
+    else groups.push({ title, rows: [row] });
+  }
   return (
     // It scrolls, so the keyboard has to reach it.
     <div role="region" aria-labelledby={id} tabIndex={0} className={styles.frame}>
@@ -76,36 +86,49 @@ export function Table<Row>({
             )}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={rowKey(row)} className={styles.row}>
-              {columns.map((column, index) => {
-                const cell = column.cell(row) ?? <Nothing />;
-                if (index > 0) {
+        {groups.map(({ title, rows: inGroup }) => (
+          <tbody key={title}>
+            {title !== undefined && (
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={columns.length + (rowActions === undefined ? 0 : 1)}
+                  className={styles.group}
+                >
+                  {title}
+                </th>
+              </tr>
+            )}
+            {inGroup.map((row) => (
+              <tr key={rowKey(row)} className={styles.row}>
+                {columns.map((column, index) => {
+                  const cell = column.cell(row) ?? <Nothing />;
+                  if (index > 0) {
+                    return (
+                      <td key={column.key} className={classes(styles.cell, look(column))}>
+                        {cell}
+                      </td>
+                    );
+                  }
                   return (
-                    <td key={column.key} className={classes(styles.cell, look(column))}>
-                      {cell}
-                    </td>
+                    <th
+                      key={column.key}
+                      scope="row"
+                      className={classes(styles.cell, look(column), rowTo && styles.goes)}
+                    >
+                      {rowTo === undefined ? cell : <Link to={rowTo(row)}>{cell}</Link>}
+                    </th>
                   );
-                }
-                return (
-                  <th
-                    key={column.key}
-                    scope="row"
-                    className={classes(styles.cell, look(column), rowTo && styles.goes)}
-                  >
-                    {rowTo === undefined ? cell : <Link to={rowTo(row)}>{cell}</Link>}
-                  </th>
-                );
-              })}
-              {rowActions !== undefined && (
-                <td className={styles.cell}>
-                  <div className={styles.actions}>{rowActions(row)}</div>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
+                })}
+                {rowActions !== undefined && (
+                  <td className={styles.cell}>
+                    <div className={styles.actions}>{rowActions(row)}</div>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );

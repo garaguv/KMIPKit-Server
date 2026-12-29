@@ -16,6 +16,14 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "Where something is done with the thing of this screen",
+      show: () => (
+        <Link to="/kmip/use/Encrypt" asButton>
+          Encrypt
+        </Link>
+      ),
+    },
+    {
       title: "An address of another place is only a text",
       show: () => <Link to="//example.com">example.com</Link>,
     },

@@ -60,6 +60,8 @@ export const es: typeof en = {
     applied: (by) => `Filtrado por ${by.join(", ")}.`,
     clear: "Quitar los filtros",
     label: "Filtros",
+    more: (inUse) => (inUse === 0 ? "Más filtros" : `Más filtros: ${number(inUse)} en uso`),
+    remove: (filter) => `Quitar ${filter}`,
     submit: "Buscar",
   },
   fingerprintInput: { open: "Sacarla de un fichero" },

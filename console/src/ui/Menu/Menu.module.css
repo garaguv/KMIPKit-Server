@@ -51,3 +51,18 @@
 .danger {
   color: var(--color-danger);
 }
+
+.item[aria-disabled="true"] {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.refused {
+  display: grid;
+  max-inline-size: var(--size-column);
+  padding-block: var(--space-small);
+}
+
+.why {
+  font-size: var(--text-small);
+}

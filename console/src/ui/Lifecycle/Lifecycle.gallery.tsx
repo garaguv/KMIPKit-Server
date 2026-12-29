@@ -14,7 +14,11 @@ export const gallery: GalleryEntry = {
           now={1}
           items={[
             { label: "Made", at: "2026-03-02T09:14:00Z" },
-            { label: "Active", at: "2026-03-02T09:20:00Z" },
+            {
+              label: "Active",
+              at: "2026-03-02T09:20:00Z",
+              dates: [{ label: "Decrypts from", at: "2026-04-01T00:00:00Z" }],
+            },
             { label: "Deactivated", at: "2030-03-02T09:20:00Z" },
             { label: "Destroyed" },
           ]}

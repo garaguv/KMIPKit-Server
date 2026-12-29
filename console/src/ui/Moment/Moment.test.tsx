@@ -49,3 +49,11 @@ test("what is not a date is shown as it came", () => {
   expect(screen.getByText("unknown")).toBeInTheDocument();
   expect(screen.queryByRole("time")).toBeNull();
 });
+
+test("under the title of its day it is only its time, and the mouse shows it whole", () => {
+  render(<Moment at={at} timeOnly />);
+  const time = screen.getByRole("time");
+  expect(time).toHaveTextContent(/^\d{1,2}:20:32/);
+  expect(time).toHaveAttribute("title", at);
+  expect(screen.queryByText(/ago/)).toBeNull();
+});

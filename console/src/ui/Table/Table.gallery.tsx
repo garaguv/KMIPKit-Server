@@ -62,6 +62,18 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
+      title: "In groups, each with its title",
+      show: () => (
+        <Table
+          caption="Three keys, by their state"
+          columns={columns}
+          rows={rows}
+          rowKey={({ id }) => id}
+          groupOf={({ state }) => state}
+        />
+      ),
+    },
+    {
       title: "With its caption",
       show: () => (
         <Table caption="Three keys" columns={columns} rows={rows} rowKey={({ id }) => id} />
