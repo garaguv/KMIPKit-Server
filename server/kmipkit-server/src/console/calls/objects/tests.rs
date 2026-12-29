@@ -284,9 +284,11 @@ pub fn plant(lab: &Lab, id: &str, owner: &str, attributes: &[Attribute]) {
 
 /// The same, of another tenant.
 pub fn plant_in(lab: &Lab, tenant: &str, id: &str, owner: &str, attributes: &[Attribute]) {
+    // As the core keeps it: as 2.1 writes it or, if it cannot, as 3.0 does.
+    let kept = |given: &Attribute| given.encode(Version::V2_1).or_else(|_| given.encode(V));
     let row = |given: &Attribute| store::Attribute {
         name: given.tag().known().unwrap().name().to_owned(),
-        value: ttlv::encode(&given.encode(Version::V2_1).unwrap()).unwrap(),
+        value: ttlv::encode(&kept(given).unwrap()).unwrap(),
         key: store::SearchKey::None,
     };
     let object = Object {
