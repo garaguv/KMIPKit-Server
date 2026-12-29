@@ -1008,6 +1008,7 @@ fn the_whole_answer_is_looked_at_again_before_it_is_written() {
         raw_xml: Raw::default(),
         extensions: Vec::new(),
         unread_attributes: Vec::new(),
+        message_extensions: Vec::new(),
     };
     let ticket = Ttlv::structure(
         Tag::Ticket,

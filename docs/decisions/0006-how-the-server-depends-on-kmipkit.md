@@ -12,7 +12,7 @@ often need something of KMIPKit that is merged but not published yet.
 ## Decision
 
 1. **The workspace asks for `kmipkit` by version, from crates.io**, as any
-   user does. Today: 1.3.0, and nothing that is not published.
+   user does. Today: 1.5.1, and nothing that is not published.
 2. **When the server needs a change of KMIPKit that is not published yet,
    the root `Cargo.toml` replaces the crate with one commit of
    <https://github.com/garaguv/KMIPKit>**: `[patch.crates-io]` with `rev`.

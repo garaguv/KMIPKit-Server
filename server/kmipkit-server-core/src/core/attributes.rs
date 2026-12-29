@@ -21,6 +21,7 @@ use kmipkit::Version;
 use kmipkit::protocol::attributes::{
     Attribute as Given, CryptographicParameters, Link, RngParameters, UsageLimits, VendorAttribute,
 };
+use kmipkit::protocol::description::{self, FieldDescription};
 use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
@@ -284,6 +285,66 @@ fn rule(tag: Tag) -> Option<&'static Rule> {
         return Some(&PART);
     }
     RULES.iter().find(|rule| rule.tag == tag)
+}
+
+/// An attribute that this server keeps, for whoever describes KMIP: what the
+/// standard says of its value, and the rules this server holds it to.
+pub struct DescribedAttribute {
+    /// Its tag and its values.
+    pub field: FieldDescription,
+    /// Whether an object may have several.
+    pub many: bool,
+    /// Who gives it its first value: `client`, `request` (the client, and only in the
+    /// request that makes the object) or `server`.
+    pub set_by: &'static str,
+    /// When a client may change it: `never`, `always`, `pre_active` or `in_use`.
+    pub change: &'static str,
+    /// Whether a client may delete it.
+    pub delete: bool,
+}
+
+/// The attributes that this server keeps and `version` has, in the order of the
+/// library.
+pub fn described_attributes(version: Version) -> Vec<DescribedAttribute> {
+    let all = description::attributes(version).into_iter();
+    all.filter_map(|field| {
+        let rule = rule_told(field.tag?)?;
+        Some(DescribedAttribute {
+            field,
+            many: rule.many,
+            set_by: match rule.by {
+                By::Client => "client",
+                By::Request => "request",
+                By::Server => "server",
+            },
+            change: match rule.change {
+                Change::Never => "never",
+                Change::Always => "always",
+                Change::PreActive => "pre_active",
+                Change::InUse => "in_use",
+            },
+            delete: rule.delete,
+        })
+    })
+    .collect()
+}
+
+/// The rule of an attribute by the tag that a version gives it: a link of KMIP 3.0
+/// has that of *Link* ([`as_kept`]), and those of the users theirs.
+fn rule_told(tag: Tag) -> Option<Rule> {
+    let is_link = || {
+        let mut kinds = LinkType::ENTRIES.iter().map(|entry| entry.item);
+        kinds.any(|kind| Link::tag(kind, Version::V3_0) == Some(tag))
+    };
+    match tag {
+        Tag::Attribute => Some(VENDOR),
+        Tag::CredentialLink => Some(many(tag).asked()),
+        Tag::CredentialType => Some(server(tag)),
+        _ => match rule(tag) {
+            Some(rule) => Some(*rule),
+            None => rule(Tag::Link).copied().filter(|_| is_link()),
+        },
+    }
 }
 
 /// Whether the attribute has one value at most, by its rule, and then

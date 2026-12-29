@@ -796,10 +796,6 @@ paths:
       x-permission: kmip
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work, in the library first. `kmipkit` has the tables of 125 of the 132 payloads in its source, and makes of them
-        only the code that reads and writes: a program cannot ask for them. Decision 0103 says what it lacks. In the
-        server, a small thing: the rules of the attributes are in `core/attributes.rs`, for itself alone.
       parameters:
         - name: version
           in: query
