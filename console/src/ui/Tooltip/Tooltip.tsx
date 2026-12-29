@@ -11,12 +11,14 @@ export interface TooltipProps {
   children: string;
   /** It looks as the text around it until it is pointed at or has the focus: where every row has one. */
   quiet?: boolean | undefined;
+  /** Only the mouse shows it, and the keyboard does not stop in it: in the rows of a table, for what another place says to all. */
+  passing?: boolean | undefined;
 }
 
 /** A word with an explanation that the mouse, the focus or a finger on it shows. Escape hides it. */
-export function Tooltip({ hint, children, quiet = false }: TooltipProps) {
+export function Tooltip({ hint, children, quiet = false, passing = false }: TooltipProps) {
   const id = useId();
-  const word = useRef<HTMLButtonElement>(null);
+  const word = useRef<HTMLElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const show = () => {
@@ -46,17 +48,25 @@ export function Tooltip({ hint, children, quiet = false }: TooltipProps) {
 
   return (
     <span className={styles.around} onPointerEnter={show} onPointerLeave={hide}>
-      <button
-        ref={word}
-        type="button"
-        aria-describedby={id}
-        className={classes(styles.word, quiet && styles.quiet)}
-        onFocus={show}
-        onBlur={hide}
-        onClick={show}
-      >
-        {children}
-      </button>
+      {passing ? (
+        <span ref={word} aria-describedby={id}>
+          {children}
+        </span>
+      ) : (
+        <button
+          ref={(it) => {
+            word.current = it;
+          }}
+          type="button"
+          aria-describedby={id}
+          className={classes(styles.word, quiet && styles.quiet)}
+          onFocus={show}
+          onBlur={hide}
+          onClick={show}
+        >
+          {children}
+        </button>
+      )}
       <span ref={tip} id={id} role="tooltip" popover="manual" className={styles.tip}>
         {hint}
       </span>

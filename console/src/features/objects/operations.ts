@@ -138,19 +138,37 @@ export function usesOf(object: ObjectDetail) {
   return uses.filter(({ bit }) => bits.includes(bit));
 }
 
+/** Why a use cannot be now; `onlySome` is that it can, for some clients. */
+export type NoUse =
+  | "destroyed"
+  | "keyGone"
+  | "noMore"
+  | "notForClient"
+  | "notTheirs"
+  | "notYet"
+  | "onlySome"
+  | "otherTenant";
+
 /**
- * What the object can be used for now. One that is no longer active may still undo what it did, for a client whose
- * configuration lets it (NIST SP 800-57, `process_with_keys`): which ones they are, nothing says here.
+ * What the object is used for, and why not now what cannot be. One that is no longer active may still undo what it did, for a
+ * client whose configuration lets it (NIST SP 800-57, `process_with_keys`): which ones they are, nothing says here.
  */
-export function usable(object: ObjectDetail, kmip: Schemas["Kmip"]) {
-  const { state } = object;
-  const undoes = state === "Active" || state === "Deactivated" || state === "Compromised";
-  return usesOf(object)
-    .filter(
-      ({ operation, protects }) =>
-        kmip.operations.includes(operation) && (protects ? state === "Active" : undoes),
-    )
-    .map(({ operation }) => operation);
+export function usesNow(object: ObjectDetail, kmip: Schemas["Kmip"]) {
+  const { state, tenant } = object;
+  const whyNot = (operation: string, protects: boolean): NoUse | undefined => {
+    // Of an object of another client the server refuses them all, and no other reason matters.
+    if (!isOf(object, kmip)) return tenant === defaultTenant ? "notTheirs" : "otherTenant";
+    if (!kmip.operations.includes(operation)) return "notForClient";
+    if (isDestroyed(object)) return "destroyed";
+    if (object.key_gone) return "keyGone";
+    if (state === "Active") return undefined;
+    if (state === "PreActive") return "notYet";
+    return protects ? "noMore" : "onlySome";
+  };
+  return usesOf(object).map(({ operation, protects }) => ({
+    operation,
+    why: whyNot(operation, protects),
+  }));
 }
 
 /** Whether it cannot be undone and stops, opens or destroys something: then its name is typed. */

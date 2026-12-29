@@ -11,6 +11,7 @@ import {
   Disclosure,
   KmipFields,
   Menu,
+  type MenuItem,
   saveFile,
   Stack,
   Text,
@@ -27,6 +28,7 @@ import {
   operations,
   refusalOf,
   stateAfter,
+  usesNow,
 } from "./operations";
 import { useTexts } from "./texts";
 
@@ -42,33 +44,63 @@ export function ObjectActions({ object, kmip, description }: OfferedProps) {
   // The one that was asked for last stays while its dialog closes.
   const [asked, setAsked] = useState<Operation>();
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   const can = offered(object, kmip);
   const ask = (operation: Operation) => () => {
     setAsked(operation);
     setOpen(true);
   };
-  const items = operations.flatMap((operation) => {
+  const items = operations.flatMap((operation): MenuItem[] => {
     const { action: label } = saysOf(t, operation, object);
     if (can.includes(operation))
       // What it waits for is a button of its own.
       return operation === "Activate"
         ? []
-        : {
-            label,
-            tone: isDangerous(operation, object) ? ("danger" as const) : ("neutral" as const),
-            onPress: ask(operation),
-          };
+        : [
+            {
+              label,
+              group: t.changes,
+              tone: isDangerous(operation, object) ? "danger" : "neutral",
+              onPress: ask(operation),
+            },
+          ];
     const why = refusalOf(operation, object, kmip);
     return why === undefined
       ? []
-      : {
-          label,
-          why: why === "otherTenant" ? t.otherTenant.refusal(object.tenant) : t.refusals[why],
-        };
+      : [
+          {
+            label,
+            group: t.changes,
+            why: why === "otherTenant" ? t.otherTenant.refusal(object.tenant) : t.refusals[why],
+          },
+        ];
+  });
+  // What it can be used for goes first, each to its screen, and those that cannot be now say why.
+  const uses = usesNow(object, kmip).map(({ operation, why }): MenuItem => {
+    const item = { label: operation, group: t.uses.title };
+    if (why === undefined || why === "onlySome")
+      return {
+        ...item,
+        hint: why && t.uses.onlySome,
+        onPress: () => {
+          void navigate(`/kmip/use/${operation}?object=${encodeURIComponent(object.id)}`);
+        },
+      };
+    return {
+      ...item,
+      why:
+        why === "otherTenant"
+          ? t.otherTenant.refusal(object.tenant)
+          : why === "notTheirs"
+            ? t.refusals.notTheirs
+            : why === "notForClient"
+              ? t.uses.notForClient(kmip.client)
+              : t.uses[why],
+    };
   });
   return (
     <>
-      {items.length > 0 && <Menu label={t.actions} items={items} />}
+      {items.length + uses.length > 0 && <Menu label={t.actions} items={[...uses, ...items]} />}
       {can.includes("Activate") && (
         <Button label={t.operations.Activate.action} tone="accent" onPress={ask("Activate")} />
       )}

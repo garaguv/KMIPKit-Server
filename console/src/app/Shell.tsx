@@ -4,6 +4,7 @@ import { Outlet, useLocation } from "react-router";
 import { useSession, useTenants, VisitContext } from "#api";
 import { useKmipPlaces } from "#features/kmip";
 import { isUuid, mended } from "#lib/identifier";
+import { quoted } from "#lib/filters";
 import { defaultTenant, objectPath } from "#lib/tenant";
 import { AppShell, Jump, type JumpPlace, type NavItem } from "#ui";
 
@@ -39,7 +40,7 @@ function objectsOf(
   const byName: JumpPlace = {
     label: t.jump.byName(text),
     icon: "search",
-    to: `/objects?name=${encodeURIComponent(text)}`,
+    to: `/objects?query=${encodeURIComponent(quoted(text))}`,
   };
   return isUuid(text) || /^[0-9a-f-]*\d[0-9a-f-]*$/i.test(text)
     ? [byId, ...inOthers, byName]

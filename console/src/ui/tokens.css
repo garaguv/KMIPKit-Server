@@ -132,6 +132,8 @@
   --time-open: 200ms;
   --time-spin: 900ms;
   --time-pulse: 1600ms;
+  /* What changed by itself is marked for so long. */
+  --time-mark: 2400ms;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* How much a button gives when it is pressed. */
   --press: 0.98;

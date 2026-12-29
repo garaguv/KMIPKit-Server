@@ -1,0 +1,26 @@
+.cell {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-small);
+  inline-size: fit-content;
+}
+
+/* Their place is always there, for nothing to move when they are seen. */
+.buttons {
+  display: inline-flex;
+  inline-size: fit-content;
+  opacity: 0;
+  transition: opacity var(--time-fast) var(--ease);
+}
+
+.cell:hover > .buttons,
+.cell:focus-within > .buttons {
+  opacity: 1;
+}
+
+/* A finger cannot be over it, and would press what it does not see. "Add filter" does the same. */
+@media (hover: none) {
+  .buttons {
+    display: none;
+  }
+}

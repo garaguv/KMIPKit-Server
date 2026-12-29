@@ -255,8 +255,11 @@ its own controls.
 - **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
   buttons first, and keeps them in sight: for one that is more than a screen. **`idle`** is that there is nothing to send
   yet: then there is no button that sends.
-- **A list that the server filters** has its controls in `Filters`, with `onSubmit`: each search is a line of the
-  audit trail. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
+- **A list that the server filters by many things, or by parts of them**, has a `FilterBar`: one writes in it
+  (`state: Active and not owner: app pay`), or adds filters, and each counts at once. A screen says its `fields`, keeps what the bar
+  gives in the address, and asks the server for what `filtersOf` makes of it. The language is in
+  [`filters.ts`](src/lib/filters.ts), and the server never reads it. In the cells of its table, `CellFilter` makes a filter of a value.
+- **One that is filtered by a few things** has its controls in `Filters`, with `onSubmit`. Three or four are in sight and the rest go in its `more`; with an `onRemove`, what is filtered is taken away one by one.
 - **A secret is not kept**: `SecretInput` and `PemInput` drop what was written once they give what it is worth. Of
   the others, whoever sends them empties them, but where a key is used: what was given is read
   beside what came back, until one goes away.
@@ -387,6 +390,8 @@ Besides:
 - **What ends or limits an object for ever says so before it is done**, with `NoWayBack` and `oneWaysIn` of `#lib/oneWay`.
 - **If the session ends while a form is `changed`**, it waits, not drawn, for the same user of the same client. A control of a secret
   empties itself then, and so does what KMIP answered: what else may be one does it with `whenForgotten` of `#lib/forgotten`.
+- **What an object is, exactly, is an `ObjectKind`**: "Symmetric key · AES-256", with the name of KMIP in its tooltip. Its state is said as
+  the standard writes it in every language, and `explained` on its `StatusBadge` says what it means.
 - **An object is named with an `ObjectName`** wherever it is: its mark, its name, and its identifier under it. A list of them is an
   `ObjectTable`, with the same columns everywhere. How a line of the audit trail ended is an `Outcome`.
 - **To wait, to be done, to be refused, not to be done and to have no answer are five things**, and look so. A problem of the
@@ -410,8 +415,13 @@ whole (`runComparison` is `useRunComparison`, `describeKmip` is `useDescribeKmip
 thing is `Schemas["Client"]`.
 
 **To look.** It asks once, when the screen opens, and again only with `RefreshButton`. It has no timer, and that is
-on purpose: almost every call leaves a line in the audit trail and prolongs the session. The status, the metrics
-and the session do neither, and are the only ones that are asked for by themselves.
+on purpose: almost every call prolongs the session, and those of one thing leave a line in the audit trail. The status, the metrics
+and the session do neither, and are asked for by themselves.
+
+**A list may be brought up to date by itself while it is seen**, if its call takes `refresh` and is in `refreshedEvery`, in
+[`queries.ts`](src/api/queries.ts): `useObjects(filters, true)`. Then `Live` goes in the place of `RefreshButton`, with its `live`, and
+`isLive` on the `ObjectTable` marks what changed for a moment. It stops while nobody looks at the page, asks less often if the
+server does not answer, and asks in one question for all that is seen, up to 200.
 
 ```tsx
 const { id } = useParams();

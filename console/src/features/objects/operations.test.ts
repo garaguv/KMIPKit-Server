@@ -10,7 +10,7 @@ import {
   offered,
   type Operation,
   refusalOf,
-  usable,
+  usesNow,
 } from "./operations";
 
 const kmip = example("getKmip");
@@ -97,20 +97,26 @@ test("a secret leaves only if the server says it may, and never one that is Sens
 });
 
 test.each([
-  ["PreActive", []],
-  ["Active", ["Encrypt", "Decrypt", "MACVerify"]],
-  ["Deactivated", ["Decrypt", "MACVerify"]],
-  ["Compromised", ["Decrypt", "MACVerify"]],
-  ["Destroyed", []],
+  ["PreActive", "notYet", "notYet"],
+  ["Active", undefined, undefined],
+  ["Deactivated", "noMore", "onlySome"],
+  ["Compromised", "noMore", "onlySome"],
+  ["Destroyed", "destroyed", "destroyed"],
 ] as const)(
-  "a key that is %s protects only if it is active, and is used as its mask says",
-  (state, can) => {
+  "a key that is %s is used as its mask says, protects only if it is active, and says why not",
+  (state, encrypt, decrypt) => {
     const attributes = [
-      { tag: "CryptographicUsageMask", type: "Integer", value: "Encrypt|Decrypt|MACVerify" },
+      { tag: "CryptographicUsageMask", type: "Integer", value: "Encrypt|Decrypt" },
     ];
-    expect(usable(object({ state, attributes }), kmip)).toEqual(can);
-    expect(usable(object({ state, attributes: [] }), kmip)).toEqual([]);
-    expect(usable(object({ state, attributes }), { ...kmip, operations: [] })).toEqual([]);
+    const why = (more: Partial<ObjectDetail> = {}, asked = kmip) =>
+      usesNow(object({ state, attributes, ...more }), asked).map(({ why: it }) => it);
+    expect(why()).toEqual([encrypt, decrypt]);
+    expect(why({ attributes: [] })).toEqual([]);
+    expect(why({}, { ...kmip, operations: [] })).toEqual(["notForClient", "notForClient"]);
+    expect(why({ owner: "app" })).toEqual(["notTheirs", "notTheirs"]);
+    expect(why({ tenant: "acme" })).toEqual(["otherTenant", "otherTenant"]);
+    const gone = state === "Destroyed" ? "destroyed" : "keyGone";
+    expect(why({ key_gone: true })).toEqual([gone, gone]);
   },
 );
 

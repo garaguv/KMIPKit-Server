@@ -3,7 +3,6 @@ import type { en } from "./texts.en";
 export const es: typeof en = {
   actions: "Acciones",
   actionsOf: (what) => `Acciones de ${what}`,
-  any: "Cualquiera",
   at: "Cuándo",
   attribute: {
     add: {
@@ -32,6 +31,7 @@ export const es: typeof en = {
   attributes: "Atributos",
   attributesAre: "Lo que dice KMIP del objeto, con los nombres de la norma.",
   byKmip: (operation) => `Operación de KMIP: ${operation}`,
+  changes: "Cambiarlo o sacarlo",
   copy: (id) => `Copiar ${id}`,
   description:
     "Todos los objetos que guarda el servidor, de todos sus clientes. Primero los más recientes.",
@@ -39,6 +39,9 @@ export const es: typeof en = {
   door: "Puerta",
   file: (name) => `El fichero: ${name}`,
   filters: {
+    id: "Identificador",
+    initial_date: "Creado",
+    text: "Nombre o identificador",
     algorithm: "Algoritmo",
     key_gone: "El backend ya no tiene su clave",
     length: "Longitud, en bits",
@@ -84,7 +87,6 @@ export const es: typeof en = {
     ProtectStopDate: "Cifra y firma hasta",
     of: (name) => `La vida de ${name}`,
   },
-  like: (example) => `Por ejemplo: ${example}`,
   lines: "las líneas de la auditoría",
   link: "Enlace",
   links: "Enlaces",
@@ -92,6 +94,7 @@ export const es: typeof en = {
   made: "Creado",
   name: "Nombre",
   names: "Nombres",
+  namesAndIdentifiers: "un nombre o un identificador",
   no: "No",
   noKey: "Ninguna: el catálogo tiene el objeto entero, o está destruido",
   noLines: {
@@ -188,14 +191,13 @@ export const es: typeof en = {
   trailIs: "Lo que se le ha hecho y quién lo ha hecho. Primero lo más reciente.",
   uses: {
     destroyed: "Está destruido: no queda nada que usar.",
-    noMask: "No tiene Cryptographic Usage Mask.",
-    noMore: (uses) => `Como ya no protege nada, no se puede usar para: ${uses}`,
-    none: "Su Cryptographic Usage Mask no tiene ninguno de los usos que se hacen desde aquí.",
-    notForClient: (client, uses) => `El cliente ${client} no puede pedir: ${uses}`,
-    notYet: (uses) => `Cuando esté activo: ${uses}`,
+    keyGone: "El backend ya no tiene su clave.",
+    noMore: "Ya no está activo, y no protege nada nuevo.",
+    notForClient: (client) => `El cliente ${client} no puede pedirlo.`,
+    notYet: "Todavía no está activo: antes hay que activarlo.",
     onlySome:
-      "Ya no está activo: solo para los clientes a los que se lo permite la configuración (process_with_keys).",
-    title: "Para qué se puede usar",
+      "Ya no está activo: solo para los clientes cuya configuración les deja (process_with_keys).",
+    title: "Usarlo",
   },
   value: "Valor",
   version: "Versión del objeto",
@@ -205,7 +207,6 @@ export const es: typeof en = {
     const somebody = user === null ? client : `${user}, de ${client}`;
     return door === null ? somebody : `${somebody}, por ${door}`;
   },
-  whole: "El nombre entero.",
   why: "Por qué",
   yes: "Sí",
 };

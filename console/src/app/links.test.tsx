@@ -63,6 +63,10 @@ const selected = async (name: string) => {
 };
 const main = () => within(screen.getByRole("main"));
 
+/** What the list of the objects is asked for with a filter. */
+const ofObjects = (filter: object) =>
+  `/api/v1/objects?filter=${encodeURIComponent(JSON.stringify([filter]))}`;
+
 /** A key that encrypts, of a client whose name has what an address writes in another way. */
 const client = "app & sons";
 const id = "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960";
@@ -85,8 +89,8 @@ test("from a client to its objects", async () => {
   const { askedOf } = open("/clients/app%20%26%20sons", answers);
   await follow("/objects?owner=app%20%26%20sons");
   await heading("Objects");
-  expect(main().getByRole("searchbox", { name: "Owner" })).toHaveValue(client);
-  expect(askedOf("/objects")).toEqual(["/api/v1/objects?owner=app%20%26%20sons"]);
+  expect(main().getByRole("button", { name: `Owner: ${client}` })).toBeVisible();
+  expect(askedOf("/objects")).toEqual([ofObjects({ field: "owner", op: "is", values: [client] })]);
 });
 
 test("from a client to what it did", async () => {
@@ -119,8 +123,12 @@ test("from the overview to the objects whose key is gone", async () => {
   const { askedOf } = open("/");
   await follow("/objects?key_gone=true");
   await heading("Objects");
-  expect(main().getByRole("checkbox", { name: "The backend no longer has its key" })).toBeChecked();
-  expect(askedOf("/objects")).toEqual(["/api/v1/objects?key_gone=true"]);
+  expect(
+    main().getByRole("button", { name: "The backend no longer has its key: Yes" }),
+  ).toBeVisible();
+  expect(askedOf("/objects")).toEqual([
+    ofObjects({ field: "key_gone", op: "is", values: ["true"] }),
+  ]);
 });
 
 test("from the overview to what is under way: the audit chain, and an adoption", async () => {
@@ -152,11 +160,13 @@ test("from an object to its lines of the audit trail", async () => {
 
 test("from an object to the screen where its key is used, which has it chosen", async () => {
   // Asked as the client that owns it: of the key of another there is no way to use it.
-  open(`/objects/${id}`, {
+  const { where } = open(`/objects/${id}`, {
     ...answers,
     "GET /api/v1/kmip": { json: { ...example("getKmip"), client } },
   });
-  await follow(`/kmip/use/Encrypt?object=${id}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Encrypt" }));
+  expect(where()).toBe(`/kmip/use/Encrypt?object=${id}`);
   await heading("Encrypt");
   expect(await screen.findByRole("radio", { name: "payroll 2026" })).toBeChecked();
 });

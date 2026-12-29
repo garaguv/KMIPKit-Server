@@ -66,3 +66,45 @@
 .why {
   font-size: var(--text-small);
 }
+
+/* The title of those that go together, and a line between them and the ones before. */
+.group {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  padding: var(--space-small) var(--space-medium) var(--space-tiny);
+}
+
+.item + .group {
+  border-block-start: var(--line) solid var(--color-line);
+  margin-block-start: var(--space-tiny);
+}
+
+.chip {
+  align-items: center;
+  background: var(--color-accent-soft);
+  border: 0;
+  border-radius: var(--radius-medium);
+  color: var(--color-text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--text-small);
+  gap: var(--space-small);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: var(--size-control-small);
+  overflow-wrap: anywhere;
+  padding: 0 var(--space-small);
+  text-align: start;
+  transition: background-color var(--time-fast) var(--ease);
+}
+
+.chip:hover {
+  background: var(--color-line);
+}
+
+.off {
+  background: var(--color-sunken);
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}

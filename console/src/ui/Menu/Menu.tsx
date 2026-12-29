@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ToggleEvent, useId, useRef } from "react";
+import { Fragment, type KeyboardEvent, type ToggleEvent, useId, useRef } from "react";
 
 import { Button } from "../Button/Button";
 import { classes } from "../classes";
@@ -11,6 +11,10 @@ export type MenuItem = {
   /** What it does, with a verb. No two of a menu are the same. */
   label: string;
   icon?: IconName | undefined;
+  /** The title over it and over those that follow with the same: "Use it". */
+  group?: string | undefined;
+  /** What has to be known of it before it is pressed. */
+  hint?: string | undefined;
 } & (
   | {
       onPress: () => void;
@@ -33,10 +37,12 @@ export interface MenuProps {
   items: readonly MenuItem[];
   /** Three points and no text: for a row, where there is no room. */
   iconOnly?: boolean | undefined;
+  /** What it is of is itself the button, as a filter that is applied: `off` is that it does not count now. */
+  chip?: "on" | "off" | undefined;
 }
 
 /** Several actions under one button. One or two are a Button each. */
-export function Menu({ label, items, iconOnly = false }: MenuProps) {
+export function Menu({ label, items, iconOnly = false, chip }: MenuProps) {
   const id = useId();
   const around = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -68,7 +74,17 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
 
   return (
     <span ref={around} className={styles.around}>
-      {iconOnly ? (
+      {chip !== undefined ? (
+        <button
+          type="button"
+          aria-haspopup="menu"
+          popoverTarget={id}
+          className={classes(styles.chip, chip === "off" && styles.off)}
+        >
+          {label}
+          <Icon name="chevron-down" />
+        </button>
+      ) : iconOnly ? (
         <IconButton icon="more" label={label} size="small" opens={id} />
       ) : (
         <Button icon="chevron-down" label={label} opens={id} />
@@ -88,35 +104,43 @@ export function Menu({ label, items, iconOnly = false }: MenuProps) {
         onToggle={onToggle}
         onKeyDown={onKeyDown}
       >
-        {items.map(({ label: action, onPress, icon, tone = "neutral", why }, at) => (
-          <button
-            key={action}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            aria-disabled={why === undefined ? undefined : true}
-            aria-labelledby={why === undefined ? undefined : `${id}what${at}`}
-            aria-describedby={why === undefined ? undefined : `${id}why${at}`}
-            className={classes(styles.item, styles[tone])}
-            onClick={() => {
-              if (onPress === undefined) return;
-              close();
-              onPress();
-            }}
-          >
-            {icon !== undefined && <Icon name={icon} />}
-            {why === undefined ? (
-              action
-            ) : (
-              <span className={styles.refused}>
-                <span id={`${id}what${at}`}>{action}</span>
-                <span id={`${id}why${at}`} className={styles.why}>
-                  {why}
-                </span>
-              </span>
-            )}
-          </button>
-        ))}
+        {items.map(
+          ({ label: action, onPress, icon, tone = "neutral", why, group, hint = why }, at) => (
+            <Fragment key={action}>
+              {group !== undefined && group !== items[at - 1]?.group && (
+                <div role="presentation" className={styles.group}>
+                  {group}
+                </div>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                aria-disabled={why === undefined ? undefined : true}
+                aria-labelledby={hint === undefined ? undefined : `${id}what${at}`}
+                aria-describedby={hint === undefined ? undefined : `${id}why${at}`}
+                className={classes(styles.item, styles[tone])}
+                onClick={() => {
+                  if (onPress === undefined) return;
+                  close();
+                  onPress();
+                }}
+              >
+                {icon !== undefined && <Icon name={icon} />}
+                {hint === undefined ? (
+                  action
+                ) : (
+                  <span className={styles.refused}>
+                    <span id={`${id}what${at}`}>{action}</span>
+                    <span id={`${id}why${at}`} className={styles.why}>
+                      {hint}
+                    </span>
+                  </span>
+                )}
+              </button>
+            </Fragment>
+          ),
+        )}
       </div>
     </span>
   );

@@ -1,0 +1,15 @@
+.kind {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-small);
+  inline-size: fit-content;
+}
+
+.kind > svg {
+  color: var(--color-text-muted);
+  flex: none;
+}
+
+.exact {
+  color: var(--color-text-soft);
+}
