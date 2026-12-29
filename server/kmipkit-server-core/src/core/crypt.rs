@@ -839,9 +839,17 @@ impl Core {
             }
             let place = self.may_begin(call, piece)?;
             let (_, no_tag) = takes_iv_and_no_tag(&parameters, algorithm);
+            let has_no_mode = parameters.block_cipher_mode.is_none()
+                && !matches!(
+                    algorithm,
+                    Some(
+                        CryptographicAlgorithm::ChaCha20 | CryptographicAlgorithm::ChaCha20Poly1305
+                    )
+                );
             return Ok(Work::New {
                 parameters,
                 no_tag,
+                has_no_mode,
                 place,
             });
         };
@@ -929,12 +937,17 @@ impl Core {
         (label, key): &(ObjectId, KeyRef),
         work: Work,
     ) -> Result<(Vec<Ttlv>, GoesOn), Refusal> {
+        let mut lacks_a_mode = false;
         let (parameters, name, stream, no_tag, place) = match work {
             Work::New {
                 parameters,
                 no_tag,
+                has_no_mode,
                 place,
-            } => (parameters, None, None, no_tag, place),
+            } => {
+                lacks_a_mode = has_no_mode;
+                (parameters, None, None, no_tag, place)
+            }
             Work::Begun(name, stream) => {
                 let (parameters, no_tag) = (stream.parameters.clone(), stream.held.is_none());
                 (parameters, Some(name), Some(stream), no_tag, None)
@@ -972,6 +985,13 @@ impl Core {
             // is the reference: the backend forgot the data before us.
             match (name, error.kind) {
                 (Some(_), ErrorKind::BadParameters) => no_such_stream(),
+                (None, ErrorKind::BadParameters | ErrorKind::UnsupportedParameters)
+                    if lacks_a_mode =>
+                {
+                    let why =
+                        "a Block Cipher Mode is needed: neither the request nor the key has one";
+                    refusal(backend_refusal(&error, false).reason, why)
+                }
                 _ => backend_refusal(&error, false),
             }
         })?;
@@ -1084,6 +1104,9 @@ enum Work {
     New {
         parameters: CryptographicParameters,
         no_tag: bool,
+        /// The key is of a block cipher, and nobody said its mode. A backend may have
+        /// one of its own, so it is the one to refuse it.
+        has_no_mode: bool,
         /// Its place, if it is long.
         place: Option<Place>,
     },

@@ -20,9 +20,10 @@ every setting, which the server has to give, and changes with
 ([`settings/tests.rs`](../../server/kmipkit-server/src/settings/tests.rs)) fail if it is not what the server gives, or if
 a setting that the server takes is missing there, or has another limit or another default.
 
-`v1/kmip/description.GET.json` has the 44 operations of KMIP 3.0 that this server performs through the console, and all they
-are made of. It was read out of the source of `kmipkit`, at the commit that `Cargo.toml` names, and it reads the messages of
-the test cases of OASIS for KMIP 3.0 that have them. The answers in `examples/kmip/` have the shape of one of those cases each,
+`v1/kmip/description.GET.json` is more than an example too: it is what the server answers for KMIP 3.0, with the operations that it
+performs through the console and all they are made of, so the tests of the page draw their forms from the real answer. A test of
+the server ([`description/tests.rs`](../../server/kmipkit-server/src/console/calls/kmip/description/tests.rs)) fails if it is another,
+as after a change of `kmipkit`, and says which file to copy here. The answers in `examples/kmip/` have the shape of one of those cases each,
 and values that fit the other examples. *Get Usage Allocation*, *Encapsulate* and *Decapsulate* are in no case, and have
 that of the specification.
 

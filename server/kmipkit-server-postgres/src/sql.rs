@@ -123,6 +123,26 @@ pub(crate) const FIND: &str = "SELECT o.id FROM objects o WHERE o.tenant = $1";
 /// parts, and then `FIND_COUNTED_TO` and `FIND_COUNTED`.
 pub(crate) const COUNT: &str = "SELECT count(*) FROM (SELECT 1 FROM objects o WHERE o.tenant = $1";
 
+/// The same as [`FIND`] with its place, for whoever operates the server: of every client,
+/// or of the one that `$2` says. An owner that begins with `(` is no client.
+/// Then the same parts, but for those of the owners, and `FIND_BEFORE`.
+pub(crate) const EVERY_CLIENT: &str = "\
+    SELECT o.id, o.seq FROM objects o WHERE o.tenant = $1 \
+        AND o.owner NOT LIKE '(%' AND ($2::text IS NULL OR o.owner = $2)";
+/// Which of some identifiers they have.
+pub(crate) const THOSE_OF_EVERY_CLIENT: &str = "\
+    SELECT o.id FROM objects o WHERE o.tenant = $1 AND o.id = ANY ($2) \
+        AND o.owner NOT LIKE '(%'";
+/// Which of some identifiers a group (`$3`) made by KMIP has that is not in these
+/// states. Their owners begin with `(users) `, which `$5` has.
+pub(crate) const GROUPS_OF_EVERY_CLIENT: &str = "\
+    SELECT o.id FROM objects o WHERE o.tenant = $1 AND o.id = ANY ($2) \
+        AND o.object_type = $3 AND o.state <> ALL ($4) AND starts_with(o.owner, $5)";
+/// Before it to count, with `FIND_COUNTED_TO` and `FIND_COUNTED` after it.
+pub(crate) const FIND_COUNT_OF: &str = "SELECT count(*) FROM (";
+/// Followed by the number of its parameter.
+pub(crate) const FIND_BEFORE: &str = " AND o.seq < $";
+
 /// Whose objects: of one owner, or of any of several. With one, the
 /// search walks `objects_by_owner` in its order and stops at its limit.
 pub(crate) const FIND_OWNER: &str = " AND o.owner = $2";
@@ -163,6 +183,10 @@ pub(crate) const FIND_NUMBER: &str = " AND a.number_key = $";
 pub(crate) const FIND_FROM: &str = " AND a.number_key >= $";
 pub(crate) const FIND_TO: &str = " AND a.number_key <= $";
 pub(crate) const FIND_WHOLE: &str = " AND a.value = $";
+/// Followed by the number of its parameter, and by `)`.
+pub(crate) const FIND_AFTER: &str = "\
+    \x20AND o.seq < (SELECT last.seq FROM objects last \
+    WHERE last.tenant = $1 AND last.id = $";
 /// The most recently created first. `seq` is of one object alone, so the
 /// order is whole, and the pages of a search do not overlap.
 pub(crate) const FIND_ORDER: &str = " ORDER BY o.seq DESC";
@@ -209,7 +233,8 @@ macro_rules! journal_entry {
             "SELECT seq, tenant, object_id, kind, attempts, last_error, \
                 (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, \
                 (EXTRACT(EPOCH FROM due_at - clock_timestamp()) * 1000)::bigint, \
-                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint, key_ref \
+                key_label, (EXTRACT(EPOCH FROM due_at) * 1000000)::bigint, key_ref, \
+                (EXTRACT(EPOCH FROM opened_at) * 1000000)::bigint \
             FROM journal WHERE phase = 'open' AND ",
             $rest
         )
@@ -245,6 +270,11 @@ pub(crate) const OBJECT_OF_KEY_ALL_TENANTS: &str = "\
 
 pub(crate) const JOURNAL_DUE_ALL_TENANTS: &str =
     journal_entry!("due_at <= clock_timestamp() ORDER BY due_at, seq LIMIT $1::bigint");
+
+/// Or of the one of `$3`, if it is not null.
+pub(crate) const JOURNAL_OPEN_ALL_TENANTS: &str = journal_entry!(
+    "seq > $1 AND COALESCE($3::text, tenant) = tenant ORDER BY seq LIMIT $2::bigint"
+);
 
 /// The numbers and the times of some new lines, in order.
 pub(crate) const AUDIT_STAMPS_ALL_TENANTS: &str = "\
@@ -325,6 +355,19 @@ pub(crate) const NODES_ALL_TENANTS: &str = "\
         AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
         AND classid = current_schema()::regnamespace::oid";
 
+/// The second lock of each connection says whose it is, and its backend, since
+/// when and from where. PostgreSQL tells it of the connections of one's own role,
+/// which is that of all the nodes.
+pub(crate) const NODES_OF_THE_CATALOGUE_ALL_TENANTS: &str = "\
+    SELECT mine.objid::bigint, min(host(activity.client_addr)), \
+        min(activity.backend_start) AS since \
+    FROM pg_locks AS mine JOIN pg_stat_activity AS activity ON activity.pid = mine.pid \
+    WHERE mine.locktype = 'advisory' AND mine.objsubid = 2 AND mine.granted \
+        AND mine.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+        AND mine.classid = current_schema()::regnamespace::oid \
+        AND activity.backend_start IS NOT NULL \
+    GROUP BY mine.objid ORDER BY since, mine.objid LIMIT 1000";
+
 // The chain of the audit trail. Its transactions, and those of the two
 // statements above, are not serializable: they
 // take the lock of the one row of `audit_chain`, and a request that writes
@@ -368,6 +411,51 @@ pub(crate) const CHAIN_LINES_ALL_TENANTS: &str = audit_line!(
      WHERE place IS NOT NULL AND place >= $1::bigint AND (place, seq) > ($1::bigint, $2::bigint) \
      ORDER BY place, seq LIMIT $3::bigint"
 );
+
+/// The lines that are found in a piece of the trail, going back, and the last line of
+/// the piece whether it is or not. `nth` counts all that the piece has.
+macro_rules! audit_back {
+    ($piece:literal) => {
+        concat!(
+            audit_line!(
+                ", place, line_hash, hash, nth, fits FROM ( \
+                 SELECT *, row_number() OVER back AS nth, \
+                    lead(seq) OVER back IS NULL AS ends_it, \
+                    COALESCE(($4::text IS NULL OR object_id = $4) \
+                        AND ($5::text IS NULL OR client = $5) \
+                        AND ($6::text IS NULL OR user_name = $6) \
+                        AND ($7::text IS NULL OR operation = $7) \
+                        AND ($8::text IS NULL \
+                            OR COALESCE(split_part(outcome, ': ', 1), 'intention') = $8) \
+                        AND ($9::bytea IS NULL OR request = $9) \
+                        AND ($10::timestamptz IS NULL OR at >= $10) \
+                        AND ($11::timestamptz IS NULL OR at < $11) \
+                        AND COALESCE($12::text, tenant) = tenant, false) AS fits \
+                 FROM ("
+            ),
+            $piece,
+            " ORDER BY seq DESC LIMIT $2::bigint) AS piece \
+              WINDOW back AS (ORDER BY seq DESC)) AS looked_at \
+              WHERE fits OR ends_it ORDER BY seq DESC LIMIT $3::bigint"
+        )
+    };
+}
+
+pub(crate) const CHAIN_BACK_ALL_TENANTS: &str =
+    audit_back!("SELECT * FROM audit WHERE seq < $1::bigint");
+
+/// The same through the lines of one object alone, by the index that has them, which
+/// begins with the tenant: of the one of `$12`, or of each. Only for one with few lines ([`CHAIN_OF_OBJECT_ALL_TENANTS`]): it may read all of them.
+pub(crate) const CHAIN_BACK_OF_OBJECT_ALL_TENANTS: &str = audit_back!(
+    "SELECT a.* FROM tenants t JOIN audit a ON t.name = a.tenant AND a.object_id = $4 \
+         WHERE COALESCE($12::text, t.name) = t.name AND a.seq < $1::bigint"
+);
+
+/// How many lines an object has, counted up to `$2`.
+pub(crate) const CHAIN_OF_OBJECT_ALL_TENANTS: &str = "\
+    SELECT count(*) FROM (SELECT FROM tenants t \
+        JOIN audit a ON t.name = a.tenant AND a.object_id = $1 \
+        WHERE COALESCE($3::text, t.name) = t.name LIMIT $2::bigint) AS of_it";
 
 pub(crate) const CHAIN_SENT_ALL_TENANTS: &str =
     "UPDATE audit_chain SET sent = greatest(sent, $1::bigint)";
@@ -491,6 +579,20 @@ pub(crate) const TICKET: &str = "\
     SELECT client, certificate, user_name, verifier, uses_left, until <= clock_timestamp() \
     FROM tickets WHERE tenant = $1 AND value = $2";
 
+/// Those of a client that are good, the first to be over before: from the moment
+/// of a place, and past as many as were read of that moment.
+//
+// shortcut: it reads the tickets of every client of the tenant, as `GOOD_TICKETS`
+// does at each Login: they have no index but by their value. There are twice
+// `limits.tickets_per_user` for each user at most. An index by the client and the
+// time if a server has hundreds of thousands.
+pub(crate) const GOOD_TICKETS_OF: &str = "\
+    SELECT certificate, user_name, until, uses_left, verifier FROM tickets \
+    WHERE tenant = $1 AND client = $2 \
+        AND until > clock_timestamp() AND uses_left IS DISTINCT FROM 0 \
+        AND ($3::timestamptz IS NULL OR until >= $3) \
+    ORDER BY until, value LIMIT $4 OFFSET $5";
+
 /// It looks and it takes in one statement: of two nodes at the last use, the
 /// second waits for the first and finds none.
 pub(crate) const USE_TICKET: &str = "\
@@ -517,7 +619,8 @@ pub(crate) const JOURNAL_LEAVE_ALL_TENANTS: &str = "\
     WHERE phase = 'open' \
     RETURNING seq, tenant, object_id, kind, attempts, last_error, \
         (EXTRACT(EPOCH FROM clock_timestamp() - opened_at) * 1000)::bigint, 0::bigint, \
-        key_label, 0::bigint, NULL::bytea";
+        key_label, 0::bigint, NULL::bytea, \
+        (EXTRACT(EPOCH FROM opened_at) * 1000000)::bigint";
 
 /// Whether the foreign keys are there, which `pg_restore` makes the last.
 pub(crate) const WHOLE_ALL_TENANTS: &str = "\
@@ -588,6 +691,7 @@ mod tests {
                 "IDENTIFIED_ALL_TENANTS",
                 "OBJECT_OF_KEY_ALL_TENANTS",
                 "JOURNAL_DUE_ALL_TENANTS",
+                "JOURNAL_OPEN_ALL_TENANTS",
                 "AUDIT_STAMPS_ALL_TENANTS",
                 "KNOWN_KEYS_ALL_TENANTS",
                 "WAITING_ALL_TENANTS",
@@ -612,5 +716,122 @@ mod tests {
                 "store.rs or chain.rs has {word:?}: a statement belongs in sql.rs, as a constant"
             );
         }
+    }
+}
+
+#[cfg(all(test, feature = "testing"))]
+mod plans {
+    use std::time::{Duration, Instant, SystemTime};
+
+    use kmipkit_server_core::store::{AuditSearch, Store};
+
+    use crate::chain::PIECE_BACK;
+    use crate::testing::TestCatalogue;
+
+    /// On a long trail: going back is by the number of the lines, and through those of
+    /// one object by the index of the objects. Neither reads the table whole nor
+    /// sorts it. `--nocapture` shows the plans and what each took.
+    #[test]
+    fn going_back_reads_no_more_than_a_piece() {
+        const LINES: u32 = 60_000;
+        let catalogue = TestCatalogue::new();
+        let store = catalogue.open("fake").unwrap();
+        // Lines enough for the plans to be those of a real one. Their hashes are of
+        // nothing, which nobody checks here.
+        let made = format!(
+            "INSERT INTO tenants (name) SELECT 't' || n FROM generate_series(0, 40) AS n; \
+             INSERT INTO audit (tenant, at, request, client, operation, object_id, outcome, \
+                 line_hash, place, hash) \
+             SELECT 't' || n / 5000, now() - interval '1 second' * ({LINES} - n), \
+                 decode(repeat('07', 16), 'hex'), 'app', 'Get', 'object ' || n % 5000, 'success', \
+                 decode(repeat('00', 32), 'hex'), n, decode(repeat('00', 32), 'hex') \
+             FROM generate_series(1, {LINES}) AS n; ANALYZE audit; ANALYZE tenants"
+        );
+        catalogue.client().batch_execute(&made).unwrap();
+
+        let none: Option<String> = None;
+        let nobody = Some("nobody".to_owned());
+        let object = Some("object 7".to_owned());
+        let third = Some("t3".to_owned());
+        let (whole, of_object) = (
+            super::CHAIN_BACK_ALL_TENANTS,
+            super::CHAIN_BACK_OF_OBJECT_ALL_TENANTS,
+        );
+        for (statement, tenant, object, client, index) in [
+            (whole, &none, &none, &none, "audit_seq"),
+            (whole, &none, &none, &nobody, "audit_seq"),
+            (whole, &third, &none, &none, "audit_seq"),
+            (of_object, &none, &object, &none, "audit_by_object"),
+            (of_object, &third, &object, &none, "audit_by_object"),
+        ] {
+            let explained = format!("EXPLAIN (ANALYZE, BUFFERS) {statement}");
+            let (request, time) = (None::<Vec<u8>>, None::<SystemTime>);
+            let rows = catalogue.look(|on| {
+                let piece = i64::from(PIECE_BACK);
+                on.query(
+                    &explained,
+                    &[
+                        &i64::MAX,
+                        &piece,
+                        &50_i64,
+                        object,
+                        client,
+                        &none,
+                        &none,
+                        &none,
+                        &request,
+                        &time,
+                        &time,
+                        tenant,
+                    ],
+                )
+            });
+            let plan: Vec<String> = rows.unwrap().iter().map(|row| row.get(0)).collect();
+            let plan = plan.join("\n");
+            println!("{plan}\n");
+            assert!(
+                plan.contains(index) && !plan.contains("Seq Scan on audit"),
+                "{plan}"
+            );
+        }
+
+        let search = |object: &Option<String>, client: &Option<String>| AuditSearch {
+            object: object.clone(),
+            client: client.clone(),
+            ..AuditSearch::default()
+        };
+        let back = |search: &AuditSearch, look_at: u32| {
+            let began = Instant::now();
+            let found = store.audit_back(search, None, 50, look_at).unwrap();
+            println!(
+                "{} lines, {} looked at: {:?}",
+                found.lines.len(),
+                found.looked_at,
+                began.elapsed()
+            );
+            (found.lines.len(), found.looked_at, found.more)
+        };
+        assert_eq!(back(&search(&none, &none), 100_000), (50, 50, true));
+        assert_eq!(
+            back(&search(&none, &nobody), 100_000),
+            (0, LINES.into(), false)
+        );
+        assert_eq!(back(&search(&none, &nobody), 25_000), (0, 25_000, true));
+        // Of a tenant, the one it has.
+        let of_third = AuditSearch {
+            tenant: third,
+            ..search(&object, &none)
+        };
+        assert_eq!(back(&of_third, 25_000), (1, 1, false));
+        // Its twelve, each of a tenant, the oldest far beyond what is looked at. One that has too many
+        // for that is looked for as the rest.
+        assert_eq!(back(&search(&object, &none), 25_000), (12, 12, false));
+        assert_eq!(back(&search(&object, &none), 11), (0, 11, true));
+        // Nobody goes back to the beginning for what is of today.
+        let late = AuditSearch {
+            from: Some(SystemTime::now() - Duration::from_secs(20)),
+            ..search(&none, &nobody)
+        };
+        assert_eq!(back(&late, 100_000), (0, PIECE_BACK.into(), false));
     }
 }

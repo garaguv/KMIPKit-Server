@@ -30,13 +30,42 @@ export function algorithmsFor(
 
 /** The length to begin with: 256 is what is recommended of what a symmetric key and a curve have, and 3072 of RSA. */
 export const lengthFor = ({ name, lengths }: Algorithm) => {
-  const usual = name === "RSA" ? 3072 : 256;
+  const usual = name === "RSA" ? 3072 : (ofHmac[name]?.[0] ?? 256);
   return lengths.length === 0 || lengths.includes(usual) ? usual : lengths.at(-1);
 };
 
 /** What a symmetric key of an algorithm is made for: a MAC, or to encrypt. */
 export const usesFor = (algorithm: string) =>
   algorithm.startsWith("HMAC") ? ["MACGenerate", "MACVerify"] : ["Encrypt", "Decrypt"];
+
+/** How a key encrypts, if nobody says another thing. With `none` nothing is written on the key, and each request has to say it. */
+export type Mode = "CBC" | "CTR" | "GCM" | "none";
+
+/** The modes to choose from for the keys of an algorithm that encrypts by blocks; the first is the one to begin with. */
+export const modesFor = (algorithm: string): readonly Mode[] =>
+  algorithm === "AES" ? ["GCM", "CBC", "CTR", "none"] : algorithm === "DES3" ? ["CBC", "none"] : [];
+
+/** What is written on the key for a mode: with it alone, *Encrypt* has all it needs. */
+export const writtenFor = (mode: Mode | undefined): KmipValues | undefined =>
+  mode === undefined || mode === "none"
+    ? undefined
+    : { BlockCipherMode: mode, PaddingMethod: mode === "CBC" ? "PKCS5" : undefined };
+
+/** The lengths that a key of an HMAC has most often: that of its hash (RFC 2104, 3), and that of its block. */
+const ofHmac: Readonly<Record<string, readonly number[]>> = {
+  HMAC_SHA1: [160, 512],
+  HMAC_SHA224: [224, 512],
+  HMAC_SHA256: [256, 512],
+  HMAC_SHA384: [384, 1024],
+  HMAC_SHA512: [512, 1024],
+  HMAC_SHA3_224: [224, 1152],
+  HMAC_SHA3_256: [256, 1088],
+  HMAC_SHA3_384: [384, 832],
+  HMAC_SHA3_512: [512, 576],
+};
+/** The lengths to offer first where any goes. */
+export const usualLengths = ({ name, lengths }: Algorithm) =>
+  lengths.length === 0 ? (ofHmac[name] ?? []) : [];
 
 /** The name of ML-KEM says all of its key, and its two halves have different lengths: a request says none. */
 export const saysItsLength = (algorithm: string) => algorithm.startsWith("ML_");

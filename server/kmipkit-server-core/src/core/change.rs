@@ -18,7 +18,7 @@ use kmipkit::protocol::operations::{
     SetAttributeRequest,
 };
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{Mask, ObjectType, ResultReason, Tag};
+use kmipkit::spec::{Mask, ResultReason, Tag};
 use kmipkit::ttlv::Ttlv;
 
 use super::attributes::{self, Asked, At, Changed};
@@ -165,21 +165,15 @@ impl Core {
     /// Every attribute of an object that has a value, as the version of `call` says them:
     /// what is kept with it ([`attributes::all`]), and since KMIP 3.0 its
     /// counters, "SHALL be present for Certificates, Certificate Requests,
-    /// Private keys, Public keys and Symmetric keys" (section 4.13).
+    /// Private keys, Public keys and Symmetric keys" (section 4.13). Without what
+    /// tells of a secret, where none may leave ([`attributes::untold`]).
     pub(super) fn said_of(&self, call: &Call<'_>, object: &Object) -> Result<Vec<Given>, Refusal> {
         let version = call.version;
         let mut said = attributes::all(object, version, attributes::now())?;
-        let counts = matches!(
-            object.object_type.known(),
-            Some(
-                ObjectType::Certificate
-                    | ObjectType::CertificateRequest
-                    | ObjectType::PrivateKey
-                    | ObjectType::PublicKey
-                    | ObjectType::SymmetricKey
-            )
-        );
-        if version == Version::V3_0 && counts {
+        if !call.gives_secrets {
+            attributes::untold(object.object_type, &mut said);
+        }
+        if version == Version::V3_0 && attributes::is_counted(object) {
             let counted = self.transact(|tx| tx.counted(call.tenant, &object.id));
             let counted = counted.map_err(|error| {
                 log::error!("the counters of an object: {error}");
@@ -211,6 +205,7 @@ impl Core {
                 raw_xml: Raw::default(),
                 extensions: Vec::new(),
                 unread_attributes: Vec::new(),
+                message_extensions: Vec::new(),
             };
             let failed = |_| catalogue_refusal("the server failed");
             let payload = response.encode(call.version).map_err(failed)?;

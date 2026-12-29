@@ -49,9 +49,10 @@ use openssl::pkey::{PKey, Private, Public};
 use openssl::stack::Stack;
 use openssl::x509::{GeneralName, GeneralNameRef, X509, X509NameRef};
 
-use super::attributes::KEPT_AS;
+use super::attributes::{KEPT_AS, is_public};
 use super::catalogue_refusal;
 use super::operations::refusal;
+use crate::door::Call;
 
 mod keys;
 pub(super) mod ml_kem;
@@ -739,6 +740,19 @@ pub(super) fn public_key_of(shell: &[u8]) -> Option<Vec<u8>> {
     };
     let key = public_key_in(&block).ok()??;
     key.public_key_to_der().ok()
+}
+
+/// Whether an object may leave by the door of this request, before the backend is
+/// asked for its key. This server wraps nothing, so no secret leaves encrypted.
+pub(super) fn may_leave(
+    call: &Call<'_>,
+    object_type: Enumerated<ObjectType>,
+) -> Result<(), Refusal> {
+    if call.gives_secrets || is_public(object_type) {
+        return Ok(());
+    }
+    let why = "the console gives no secret that is not wrapped: console.kmip_secret_material";
+    Err(refusal(ResultReason::PermissionDenied, why))
 }
 
 /// A *Get* that may be answered: the object of the catalogue, and the

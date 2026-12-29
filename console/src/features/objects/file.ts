@@ -1,6 +1,7 @@
 import { ApiError, type Schemas } from "#api";
 import { fromHex, toBase64 } from "#lib/bytes";
 import { kmipChild, type KmipItem } from "#lib/kmip";
+import { canBeTyped } from "#lib/visible";
 
 import type { ObjectDetail } from "./operations";
 
@@ -17,9 +18,9 @@ export const formatOf: Readonly<Partial<Record<Schemas["ObjectType"], string>>> 
   SymmetricKey: "Raw",
 };
 
-/** The end of the name of its file: `.pem`, or `.bin` for bytes that say nothing of themselves. */
+/** Its name, unless a file cannot be known by it. The end: `.pem`, or `.bin` for bytes that say nothing of themselves. */
 export const fileOf = ({ id, names, object_type }: ObjectDetail) =>
-  `${names[0] ?? id}.${object_type === "Certificate" || object_type in kinds ? "pem" : "bin"}`;
+  `${canBeTyped(names[0] ?? "") ? names[0] : id}.${object_type === "Certificate" || object_type in kinds ? "pem" : "bin"}`;
 
 const pem = (kind: string, bytes: Uint8Array) =>
   [

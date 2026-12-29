@@ -32,6 +32,7 @@ impl Core {
                 raw_json: Raw::default(),
                 raw_xml: Raw::default(),
                 unread_attributes: Vec::new(),
+                message_extensions: Vec::new(),
             };
             let payload = answer.encode(call.version);
             let payload = payload.map_err(|_| catalogue_refusal("the server failed"))?;

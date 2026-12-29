@@ -40,7 +40,10 @@ const pairsOf = (query: string) =>
         return [decodeURIComponent(name), decodeURIComponent(value.join("="))] as const;
       });
 
-/** Gives the function that says why the server would refuse a request, if it would for how it is written. */
+/**
+ * Gives the function that says why the server would refuse a request, if it would for how it is written: in the order in
+ * which the real one looks at it. `isSignedIn`: which calls there are is told to nobody else.
+ */
 export function refuserOf(contract: Contract = readContract()) {
   const calls = callsOf(contract).map((it) => ({
     ...it,
@@ -60,15 +63,23 @@ export function refuserOf(contract: Contract = readContract()) {
     return type === "boolean" ? text === "true" : text;
   }
 
-  return ({ method, target, headers, text }: Sent): Refusal | undefined => {
+  return ({ method, target, headers, text }: Sent, isSignedIn = true): Refusal | undefined => {
     const isLook = method === "GET" || method === "HEAD";
     const elsewhere = (detail: string) => ({ code: "not_from_the_console", detail });
     const bad = (detail: string) => ({ code: "bad_request", detail });
+    const [path = "", query = ""] = target.split("?");
+    const isOfTheSession = path === "/api/v1/session";
+    const another = { code: "method_not_allowed", detail: `${path} has no ${method}.` };
 
-    if (headers["x-kmipkit-console"] !== "1")
-      return elsewhere("The header X-KMIPKit-Console is missing.");
+    if (Buffer.byteLength(text) > kmip.limits.request_bytes)
+      return { code: "too_large", detail: "The request is too large." };
+    // No call has PUT: the page asks with it whether there is a call at a path.
+    const asksWhatThereIs = method === "PUT" && !isOfTheSession;
+    if (!["GET", "HEAD", "POST", "DELETE"].includes(method) && !asksWhatThereIs) return another;
     if (!["same-origin", undefined].includes(headers["sec-fetch-site"] as string | undefined))
       return elsewhere("Another site asked for this.");
+    if (headers["x-kmipkit-console"] !== "1")
+      return elsewhere("The header X-KMIPKit-Console is missing.");
     if (!isLook) {
       if (headers.origin !== `http://${String(headers.host)}`)
         return elsewhere("The header Origin is not that of the console.");
@@ -76,16 +87,16 @@ export function refuserOf(contract: Contract = readContract()) {
       if (kind.trim().toLowerCase() !== "application/json")
         return { code: "not_json", detail: "The Content-Type has to be application/json." };
     }
-    if (Buffer.byteLength(text) > kmip.limits.request_bytes)
-      return { code: "too_large", detail: "The request is too large." };
-
-    const [path = "", query = ""] = target.split("?");
+    // The server says it.
+    if (!isSignedIn && !isOfTheSession) return undefined;
     const there = calls.filter((it) => it.fits.test(path));
+    // Whether the server has it, the server says.
+    if (asksWhatThereIs && there.length > 0) return undefined;
     const found = there.find((it) => it.method === method);
     if (found === undefined)
       return there.length === 0
-        ? { code: "not_found", detail: `The contract has no call ${method} ${path}.` }
-        : { code: "method_not_allowed", detail: `${path} has no ${method}.` };
+        ? { code: "no_such_call", detail: `The contract has no call ${method} ${path}.` }
+        : another;
 
     const parameters = queryOf(contract, found);
     try {

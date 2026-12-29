@@ -2,7 +2,7 @@ import { createContext, use } from "react";
 
 import { useFormats, useNamed } from "#i18n";
 
-import { type Known, nameOf, type Setting, type Whole } from "./settings";
+import { isCalledBy, type Known, nameOf, type Setting, type Whole } from "./settings";
 import { useTexts } from "./texts";
 import { type Block, isBlock, isSecret, type Value } from "./tree";
 
@@ -45,7 +45,7 @@ export function useSay() {
     if (typeof worth === "number") {
       if (setting.kind !== "duration" && setting.kind !== "size" && setting.kind !== "integer")
         return String(worth);
-      const number = exact(worth, setting.kind);
+      const number = isCalledBy(setting) ? String(worth) : exact(worth, setting.kind);
       return setting.unit === undefined ? number : `${number} ${setting.unit}`;
     }
     if (typeof worth === "string") return worth;

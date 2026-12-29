@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   NavigationType,
   NavLink as RouterLink,
@@ -65,7 +65,7 @@ export interface AppShellProps {
 const moves = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
 /**
- * Goes to a height of the page now, and again each time that the page grows until it gets there: the rows of a list are
+ * Goes to a place of the page now, and again each time that the page grows until it gets there: the rows of a list are
  * drawn after its screen. Gives what stops it.
  */
 function scrollOnceItReaches(height: number, grows: Element | null) {
@@ -74,12 +74,15 @@ function scrollOnceItReaches(height: number, grows: Element | null) {
     watcher.disconnect();
     for (const it of moves) window.removeEventListener(it, stop);
   };
-  const watcher = new ResizeObserver(() => {
-    page.scrollTop = height;
+  const go = () => {
+    if (page.scrollTop !== height) page.scrollTop = height;
     // Where it stays is some part of a pixel away.
-    if (page.scrollTop >= height - 1) stop();
+    return page.scrollTop >= height - 1;
+  };
+  const watcher = new ResizeObserver(() => {
+    if (go()) stop();
   });
-  page.scrollTop = height;
+  go();
   if (grows !== null) watcher.observe(grows);
   for (const it of moves) window.addEventListener(it, stop, { passive: true });
   return stop;
@@ -112,6 +115,26 @@ export function AppShell({
   const isBack = useNavigationType() === NavigationType.Pop;
   const shown = useRef({ pathname, key });
   const heights = useRef(new Map<string, number>());
+  // A screen that is shorter than the one before moves the page as soon as it is drawn, which is before the effect that
+  // follows: that move is not of the address that was left.
+  const drawn = useRef(key);
+  useLayoutEffect(() => {
+    drawn.current = key;
+  }, [key]);
+  // The browser would move the screen that is still drawn to the place of the one that comes. It does it for a page that is
+  // loaded again.
+  useEffect(() => {
+    const leaveTo = (whom: ScrollRestoration) => () => {
+      history.scrollRestoration = whom;
+    };
+    const toBrowser = leaveTo("auto");
+    leaveTo("manual")();
+    window.addEventListener("pagehide", toBrowser);
+    return () => {
+      toBrowser();
+      window.removeEventListener("pagehide", toBrowser);
+    };
+  }, []);
   useEffect(() => {
     const before = shown.current;
     let stop: (() => void) | undefined;
@@ -124,7 +147,7 @@ export function AppShell({
       if (height !== undefined) stop = scrollOnceItReaches(height, main.current);
     }
     const keep = () => {
-      heights.current.set(key, document.documentElement.scrollTop);
+      if (drawn.current === key) heights.current.set(key, document.documentElement.scrollTop);
     };
     window.addEventListener("scroll", keep, { passive: true });
     return () => {

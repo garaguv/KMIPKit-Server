@@ -1,8 +1,8 @@
 import { expect, test, vi } from "vitest";
 
-import { headersOfTheContract, serve } from "#test";
+import { headersOfTheContract, notYet, serve } from "#test";
 
-import { ApiError, request, whenSignedOut } from "./request";
+import { ApiError, isThere, request, whenSignedOut, whenSilent } from "./request";
 import { calls } from "./schema";
 
 const failure = async (asked: Promise<unknown>) => {
@@ -78,8 +78,10 @@ test("what is wrong in what was sent, and where, comes whole", async () => {
   serve({
     "POST /api/v1/configuration/change": { status: 422, code: "configuration_invalid", errors },
   });
-  const { problem } = await failure(request("POST", "/api/v1/configuration/change", { body: {} }));
-  expect(problem?.errors).toEqual(errors);
+  const error = await failure(request("POST", "/api/v1/configuration/change", { body: {} }));
+  expect(error.problem?.errors).toEqual(errors);
+  // Whoever shows only its message says it too.
+  expect(error.message).toBe("limits.max_depth: must be a whole number from 1 to 128");
 });
 
 test("what is not an answer of the server says so", async () => {
@@ -126,4 +128,50 @@ test("only not_signed_in tells that nobody is signed in", async () => {
   stop();
   await failure(request("GET", "/api/v1/nodes"));
   expect(listener).toHaveBeenCalledOnce();
+});
+
+test("a call that the server does not have yet is another thing than what it does not have", async () => {
+  serve({
+    "GET /api/v1/adoption": notYet,
+    "GET /api/v1/objects/7": { status: 404, code: "not_found", detail: "there is no such object" },
+    "PUT /api/v1/adoption": notYet,
+  });
+  expect((await failure(request("GET", "/api/v1/adoption"))).code).toBe("no_such_call");
+  expect((await failure(request("GET", "/api/v1/objects/7"))).code).toBe("not_found");
+  expect(await isThere("/api/v1/adoption")).toBe(false);
+  expect(await isThere("/api/v1/comparison/run")).toBe(true);
+});
+
+test("whoever asks how the server is does not wait as long as the rest, and is told when nobody answers another", async () => {
+  vi.useFakeTimers();
+  const listener = vi.fn();
+  const stop = whenSilent(listener);
+  // jsdom has its own clock for it.
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((time) => {
+    const late = new AbortController();
+    setTimeout(() => {
+      late.abort();
+    }, time);
+    return late.signal;
+  });
+  vi.stubGlobal(
+    "fetch",
+    (_: string, { signal }: RequestInit) =>
+      new Promise((__, reject) => {
+        signal?.addEventListener("abort", () => {
+          reject(new Error("late"));
+        });
+      }),
+  );
+  const status = failure(request("GET", "/api/v1/status"));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect((await status).code).toBe("timeout");
+  expect(listener).not.toHaveBeenCalled();
+  const nodes = failure(request("GET", "/api/v1/nodes"));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect((await nodes).code).toBe("timeout");
+  expect(listener).toHaveBeenCalledOnce();
+  stop();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });

@@ -78,6 +78,7 @@ export const es: typeof en = {
     },
     noKey: "Antes hay que añadir una clave: sin ninguna, serían todas.",
     nothingChanged: "No se ha cambiado nada.",
+    ofTenant: (client, tenant) => `${client}, de la organización ${tenant}`,
     owner: "De quién serán",
     ownerHint: "Solo ese cliente las ve, y las puede destruir.",
     partly: "Lo que tiene su línea como incorporado está hecho, y se queda así.",
@@ -108,6 +109,7 @@ export const es: typeof en = {
       count(some, { one: "clave se incorporaría", other: "claves se incorporarían" }),
   },
   adoption: "Claves por incorporar",
+  adoptsNot: "Este servidor todavía no incorpora las claves que no son de ningún objeto.",
   afterRestore: {
     title: "El catálogo es el de una copia, así que esto significa otra cosa",
     what: "Desconocida es una clave creada después de la copia. Perdida, una que se destruyó después. Distinta, una que cambió de estado después. Si el backend no guarda estados, nada muestra una clave que se revocó después, y cuando se acepte el catálogo se podrá usar como antes.",

@@ -1335,3 +1335,37 @@ fn what_is_encrypted_at_the_limit_of_the_backend_decrypts() {
     let refused = lab.encrypt(&asked).unwrap_err();
     assert_eq!(refused, ResultReason::ServerLimitExceeded);
 }
+
+/// What a refusal of the backend says is what whoever asked has to change.
+#[test]
+fn a_mode_or_a_length_that_lacks_or_is_not_taken_is_said() {
+    let lab = lab();
+    let says = |version, item: RequestBatchItem| {
+        let response = lab.ask_as("lab", &RequestMessage::new(version, vec![item]));
+        let item = &response.batch_items[0];
+        (item.result_reason, item.result_message.clone().unwrap())
+    };
+    let key = lab.key(vec![]);
+    let silent = EncryptRequest {
+        cryptographic_parameters: None,
+        ..encrypt(&key, CLEAR)
+    };
+    for version in VERSIONS {
+        let item = RequestBatchItem::new(Operation::Encrypt, silent.encode(version).unwrap());
+        let (_, why) = says(version, item);
+        assert_eq!(
+            why,
+            "a Block Cipher Mode is needed: neither the request nor the key has one"
+        );
+        let attributes = vec![
+            Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+            Attribute::CryptographicLength(64),
+            Attribute::CryptographicUsageMask(CryptographicUsageMask::ENCRYPT),
+        ];
+        let (_, why) = says(version, create_with(version, attributes));
+        assert_eq!(
+            why,
+            "the backend has keys of AES, and takes none of 64 bits"
+        );
+    }
+}

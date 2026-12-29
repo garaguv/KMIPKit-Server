@@ -8,6 +8,7 @@ import {
   screen,
   serve,
   userEvent,
+  where,
   within,
 } from "#test";
 
@@ -155,4 +156,38 @@ test("in Spanish, and what the server says stays as it is", async () => {
   expect(screen.getByText("Intentado 2 veces")).toBeInTheDocument();
   expect(await screen.findByText(/^Esperar\. El cliente al que se le dijo/)).toBeInTheDocument();
   expect(screen.getByText("Unavailable: the backend did not answer in time")).toBeInTheDocument();
+});
+
+test("where there are several tenants each operation says its own under its object, and it is a filter", async () => {
+  const ofAcme = { json: { ...journal, items: [{ ...entry, tenant: "acme" }] } };
+  serve({
+    [look]: ofAcme,
+    [`${look}?tenant=acme`]: ofAcme,
+    [`${look}?tenant=nobody`]: { json: { items: [], next: null } },
+    "GET /api/v1/status": { json: status },
+    "GET /api/v1/metrics": { json: example("getMetrics") },
+  });
+  render(<JournalScreen />, { at: "/journal" });
+  const line = within(await screen.findByRole("listitem"));
+  await userEvent.click(line.getByText("Creating a key"));
+  expect(line.getByText("Tenant: acme")).toBeInTheDocument();
+  expect(await line.findByRole("link", { name: /^What the audit trail says/ })).toHaveAttribute(
+    "href",
+    `/audit?object=${id}&tenant=acme`,
+  );
+  const box = screen.getByRole("combobox", { name: "Tenant" });
+  await userEvent.type(box, "acme{Enter}");
+  expect(where()).toBe("/journal?tenant=acme");
+  await userEvent.click(await screen.findByRole("button", { name: "Take away Tenant: acme" }));
+  expect(where()).toBe("/journal");
+  await userEvent.type(box, "nobody{Enter}");
+  expect(await screen.findByText("Nothing of nobody is half done")).toBeInTheDocument();
+});
+
+test("in a server with one tenant no word of it is there", async () => {
+  draw({ json: journal });
+  const line = within(await screen.findByRole("listitem"));
+  await userEvent.click(line.getByText("Creating a key"));
+  await line.findByText("Attempts that did not settle it");
+  expect(screen.queryByText(/tenant/i)).toBeNull();
 });

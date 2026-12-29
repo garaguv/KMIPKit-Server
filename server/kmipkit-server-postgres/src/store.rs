@@ -5,13 +5,15 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::Enumerated;
-use kmipkit::spec::{Enumeration, State, Tag};
+use kmipkit::spec::{Enumeration, ObjectType, State, Tag};
+use kmipkit_server_core::door::users::USERS_OWNER;
 use kmipkit_server_core::store::UNIQUE_NAME;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
-    KeptTicket, KeyClass, KeyRef, Match, News, Object, ObjectId, Place, Search, SearchKey, Store,
-    StoreError, Stored, Tenant, Told, Transaction, Waiting, tenant_name,
+    Attribute, AuditLine, AuditSearch, Audited, GoodTicket, InTenant, JournalEnd, JournalEntry,
+    JournalId, JournalKind, KeptGood, KeptTicket, KeyClass, KeyRef, LookedBack, Match, News, Node,
+    Object, ObjectId, Place, Search, SearchKey, Store, StoreError, Stored, Tenant, TicketPlace,
+    Told, Transaction, Waiting, tenant_name,
 };
 use postgres::error::SqlState;
 use postgres::types::{ToSql, Type};
@@ -89,6 +91,12 @@ impl PgStore {
         let node = a_number()?;
         schema::look(&mut client, &config.audit_key, node)?;
         Ok(PgStore::on(connection, client, config, node))
+    }
+
+    /// The number this node took when it opened the catalogue, as
+    /// [`Store::nodes`] has it.
+    pub fn node(&self) -> String {
+        node_id(self.node.cast_unsigned())
     }
 
     /// The backend the keys are in, by what it called itself, if one ever did.
@@ -332,6 +340,34 @@ impl Store for PgStore {
         self.chain(|client| chain::chained(client, after, most))
     }
 
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        let of_the_object = match &search.object {
+            Some(object) => self.chain(|client| chain::has_few(client, search, object, look_at))?,
+            None => false,
+        };
+        // Each piece apart: none is long.
+        let mut found = LookedBack::default();
+        let mut from = before.unwrap_or(i64::MAX);
+        while self.chain(|client| {
+            chain::back(
+                client,
+                search,
+                of_the_object,
+                &mut found,
+                &mut from,
+                most,
+                look_at,
+            )
+        })? {}
+        Ok(found)
+    }
+
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
         self.chain(|client| chain::sent(client, place))
     }
@@ -377,6 +413,35 @@ impl Store for PgStore {
         })
     }
 
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.chain(|client| {
+            let rows = client.query(sql::NODES_OF_THE_CATALOGUE_ALL_TENANTS, &[]);
+            let node = |row: &Row| {
+                let number = u32::try_from(get::<i64>(row, 0)?).map_err(|_| shape())?;
+                Ok(Node {
+                    id: node_id(number),
+                    address: get(row, 1)?,
+                    since: get(row, 2)?,
+                })
+            };
+            rows.map_err(error)?.iter().map(node).collect()
+        })
+    }
+
+    fn journal_open_all_tenants(
+        &self,
+        tenant: Option<&str>,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        let after = after.map_or(0, |after| after.0);
+        self.chain(|client| {
+            let values: [&(dyn ToSql + Sync); 3] = [&after, &i64::from(most), &tenant];
+            let rows = client.query(sql::JOURNAL_OPEN_ALL_TENANTS, &values);
+            rows.map_err(error)?.iter().map(journal_entry).collect()
+        })
+    }
+
     fn restored(&self) -> Result<Option<String>, StoreError> {
         let (home, here) = self.chain(|client| {
             let row = client.query_one(sql::HOME_ALL_TENANTS, &[]);
@@ -385,6 +450,10 @@ impl Store for PgStore {
         })?;
         Ok(moved(&home, &here, self.new_timeline_is_a_restore))
     }
+}
+
+fn node_id(number: u32) -> String {
+    format!("{number:08x}")
 }
 
 fn a_number() -> Result<i32, StoreError> {
@@ -625,6 +694,81 @@ impl Transaction for PgTransaction<'_> {
             let most = i64::from(most);
             let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant];
             let mut statement = sought.statement(sql::COUNT, search, &mut values)?;
+            find_part(&mut statement, &mut values, sql::FIND_COUNTED_TO, &most);
+            statement.push_str(sql::FIND_COUNTED);
+            let row = client.query_one(&statement, &values).map_err(error)?;
+            u32::try_from(get::<i64>(&row, 0)?).map_err(|_| shape())
+        })
+    }
+
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.step(|client| {
+            let sought = Sought::of(search)?;
+            let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant, &owner];
+            let mut statement = sql::EVERY_CLIENT.to_owned();
+            let (s, v) = (&mut statement, &mut values);
+            sought.conditions(search, s, v)?;
+            if let Some(before) = &before {
+                find_part(s, v, sql::FIND_BEFORE, before);
+            }
+            s.push_str(sql::FIND_ORDER);
+            find_part(s, v, sql::FIND_LIMIT, &sought.limit);
+            let rows = client.query(&statement, &values).map_err(error)?;
+            let found = |row: &Row| Ok((get(row, 1)?, ObjectId(get(row, 0)?)));
+            rows.iter().map(found).collect()
+        })
+    }
+
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        // No identifier has a zero byte, nor can PostgreSQL be asked for one.
+        let ids: Vec<_> = ids.iter().filter(|id| !id.contains('\0')).collect();
+        self.step(|client| {
+            let rows = client.query(sql::THOSE_OF_EVERY_CLIENT, &[&tenant, &ids]);
+            let rows = rows.map_err(error)?;
+            rows.iter().map(|row| Ok(ObjectId(get(row, 0)?))).collect()
+        })
+    }
+
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        let ids: Vec<_> = ids.iter().filter(|id| !id.contains('\0')).collect();
+        let group = i64::from(ObjectType::Group.value());
+        let gone = [State::Destroyed, State::DestroyedCompromised];
+        let gone = gone.map(|state| i64::from(state.value())).to_vec();
+        self.step(|client| {
+            let values: [&(dyn ToSql + Sync); 5] = [&tenant, &ids, &group, &gone, &USERS_OWNER];
+            let rows = client.query(sql::GROUPS_OF_EVERY_CLIENT, &values);
+            let rows = rows.map_err(error)?;
+            rows.iter().map(|row| Ok(ObjectId(get(row, 0)?))).collect()
+        })
+    }
+
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError> {
+        self.step(|client| {
+            let sought = Sought::of(search)?;
+            let most = i64::from(most);
+            let mut values: Vec<&(dyn ToSql + Sync)> = vec![&tenant, &owner];
+            let mut statement = [sql::FIND_COUNT_OF, sql::EVERY_CLIENT].concat();
+            sought.conditions(search, &mut statement, &mut values)?;
             find_part(&mut statement, &mut values, sql::FIND_COUNTED_TO, &most);
             statement.push_str(sql::FIND_COUNTED);
             let row = client.query_one(&statement, &values).map_err(error)?;
@@ -927,6 +1071,33 @@ impl Transaction for PgTransaction<'_> {
                 uses_left: left.transpose().map_err(|_| shape())?,
             };
             Ok(Some((ticket, get(&row, 5)?)))
+        })
+    }
+
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        of_client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.step(|client| {
+            let (from, read) = after.unzip();
+            let (most, read) = (i64::from(most), i64::from(read.unwrap_or_default()));
+            let asked: [&(dyn ToSql + Sync); 5] = [&tenant, &of_client, &from, &most, &read];
+            let rows = client.query(sql::GOOD_TICKETS_OF, &asked).map_err(error)?;
+            let hash = |bytes: Vec<u8>| <[u8; 32]>::try_from(bytes).map_err(|_| shape());
+            let ticket = |row: &Row| {
+                let left = get::<Option<i64>>(row, 3)?.map(u32::try_from);
+                let ticket = GoodTicket {
+                    certificate: hash(get(row, 0)?)?,
+                    user: get(row, 1)?,
+                    until: get(row, 2)?,
+                    uses_left: left.transpose().map_err(|_| shape())?,
+                };
+                Ok((ticket, get::<Option<_>>(row, 4)?.map(hash).transpose()?))
+            };
+            rows.iter().map(ticket).collect()
         })
     }
 
@@ -1279,6 +1450,17 @@ impl Sought {
                 v.push(&search.owners);
             }
         }
+        self.conditions(search, s, v)?;
+        Ok(statement)
+    }
+
+    /// The rest of it, after the owners: `$1` is the tenant, and `$2` whose.
+    fn conditions<'a>(
+        &'a self,
+        search: &'a Search,
+        s: &mut String,
+        v: &mut Vec<&'a (dyn ToSql + Sync)>,
+    ) -> Result<(), StoreError> {
         if let Some(at) = &self.state_at {
             // Right after the owners: the numbers of its parameters are
             // written in it.
@@ -1320,7 +1502,11 @@ impl Sought {
             }
             s.push(')');
         }
-        Ok(statement)
+        if let Some(after) = &search.after {
+            find_part(s, v, sql::FIND_AFTER, &after.0);
+            s.push(')');
+        }
+        Ok(())
     }
 }
 
@@ -1490,6 +1676,7 @@ fn journal_entry(row: &Row) -> Result<JournalEntry, StoreError> {
         label: get::<Option<String>>(row, 8)?.map(ObjectId),
         due_at: get(row, 9)?,
         key: get::<Option<Vec<u8>>>(row, 10)?.map(KeyRef),
+        opened_at: get(row, 11)?,
     })
 }
 

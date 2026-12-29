@@ -95,3 +95,19 @@ test("what somebody is writing in the view stays when asking again fails, and wh
   expect(screen.getByRole("textbox", { name: "Depth" })).toBe(depth);
   expect(depth).toHaveValue("3299");
 });
+
+test("what the server does not do yet is a sentence: no failure, and nothing to try again", () => {
+  const error = Object.assign(new Error("there is no such call"), { code: "no_such_call" });
+  render(
+    <DataView
+      answer={{ data: undefined, error, isFetching: false, refetch: vi.fn() }}
+      what="the adoption"
+      empty="never"
+    >
+      {() => null}
+    </DataView>,
+  );
+  expect(screen.getByText("This server does not do this yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});

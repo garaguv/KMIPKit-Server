@@ -88,6 +88,8 @@ export const es: typeof en = {
     askAgain: "Se puede volver a pedir: no crea ningún objeto ni cambia ninguno.",
     look: (client) => `Ver los objetos de ${client}`,
     notDone: (operation) => `${operation} no se ha hecho`,
+    needsMode: (where) =>
+      `Ni la petición ni la clave dicen el modo de cifrado por bloques (Block Cipher Mode), y hace falta uno. Se elige en «${where}».`,
     lookFirst:
       "Puede que se haya hecho. Antes de volver a pedirlo hay que mirar si es así: pedido dos veces, puede hacerse dos veces.",
     reason: "Result Reason",
@@ -140,13 +142,17 @@ export const es: typeof en = {
     makeWhat: "Un objeto nuevo, de este cliente.",
     noKey: "Sin ninguna clave",
     noKeyWhat: "Se pide al propio servidor. No se usa ningún objeto.",
-    rest: (operations) => count(operations, { one: "operación", other: "operaciones" }),
+    rest: (operations) =>
+      `${count(operations, { one: "operación", other: "operaciones" })} que este cliente puede pedir`,
     restOf: "Con un formulario para cada una, en cada versión de KMIP.",
     stay: "Los secretos de sus objetos no salen a la consola.",
     use: "Usar una clave",
     useWhat: "Con un texto pequeño, para ver que una clave funciona.",
   },
   key: {
+    askServer: "Buscar este nombre entre todas",
+    cannot: (usage) =>
+      `No tiene ${usage} entre sus usos, o no es una clave que haga esto: KMIP lo rechaza.`,
     choose: "Elegirla de la lista",
     coming: "Preguntando qué claves pueden hacerlo",
     failed: (why) =>
@@ -165,13 +171,21 @@ export const es: typeof en = {
     missing:
       "No hay ninguna clave elegida. Hay que esperar a que lleguen, o escribir su identificador.",
     noneLikeThat: "Ninguna clave de las que han llegado tiene eso en su nombre.",
+    noneNamed: "Ninguna clave del cliente tiene ese nombre entero.",
+    noneYet:
+      "Ninguna de las que han llegado tiene eso en su nombre. El nombre entero se puede buscar entre todas.",
+    notOurs: (owner, client) =>
+      `Es del cliente ${owner}, y a KMIP se le pide como ${client}: lo rechaza.`,
+    notThere: "El servidor no tiene ningún objeto con este identificador.",
     notActive: (state) =>
       `Su estado es «${state}», y esto solo lo hace una activa: KMIP lo rechaza.`,
     past: (state) =>
       `Su estado es «${state}»: solo se hace para un cliente que tenga ese estado en process_with_keys.`,
     search: "Buscar una clave por su nombre",
-    shown: (shown, all) =>
-      `${shown} de ${all} claves. Para ver las demás, hay que escribir parte del nombre.`,
+    lookedAt: (objects, client, usage) =>
+      `Se ha mirado entre los ${objects} objetos más recientes de ${client} con ${usage} entre sus usos. Para ver otros de ellos, hay que escribir parte del nombre, o mostrar más.`,
+    shown: (all) =>
+      `${count(all, { one: "clave puede", other: "claves pueden" })} hacerlo. Para ver las demás, hay que escribir parte del nombre.`,
     write: "Escribir su identificador",
   },
   leaves: {
@@ -192,7 +206,12 @@ export const es: typeof en = {
     bits: (bits) => `${bits} bits`,
     is: (bits) => `Tiene ${bits} bits.`,
     label: "Longitud",
+    ofBytes:
+      "En bytes enteros: un múltiplo de 8. La última palabra sobre cuáles admite la tiene el backend.",
+    other: "Otra",
+    refused: "El servidor ha rechazado esta longitud. Hay que elegir otra.",
     unit: "bits",
+    which: "Qué longitud",
   },
   made: {
     certificate: {
@@ -225,6 +244,12 @@ export const es: typeof en = {
       use: (operation) => `Probar el secreto: ${operation}`,
       waits: "El secreto no se puede usar hasta que alguien lo active.",
     },
+  },
+  mode: {
+    hint: "Queda escrito en la clave, para quien pide cifrar y no dice otra manera. No avisa de si los datos se han cambiado.",
+    label: "Cómo cifra",
+    noneHint: "Quien pida cifrar tiene que decir cómo cada vez: si no dice nada, KMIP lo rechaza.",
+    of: { CBC: "CBC, con relleno PKCS5", CTR: "CTR", none: "No escribirlo en la clave" },
   },
   name: {
     hint: "Sirve para buscar por él, y se puede dejar vacío. Ningún otro objeto puede tener el mismo.",
@@ -285,6 +310,7 @@ export const es: typeof en = {
       description: "Se buscan por su nombre en KMIP, y por lo que hacen, en inglés.",
       title: "No hay ninguna operación así",
     },
+    one: "Operación de KMIP",
     operation: "Operación",
     others: (client, names) =>
       `El servidor tiene también estas, y ${client} no puede pedirlas: ${names}.`,

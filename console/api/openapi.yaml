@@ -65,7 +65,7 @@ info:
 
     `sendKmip` is a request of KMIP, and leaves what any request does: a line for each operation, with its own
     name (`Create`), and `console json` as its door. It has the line `console: sendKmip` only if it is refused
-    before that, with a problem.
+    before that, with a problem, or if KMIP cannot read it, with its *Result Reason*: it has no operation then.
 
     ## Errors
 
@@ -82,7 +82,8 @@ info:
     | 403 | `not_allowed` | The client has `look`, and the call needs `change` |
     | 403 | `changes_off` | The server does not let the console change anything |
     | 403 | `kmip_off` | The server does not let the console ask for operations of KMIP |
-    | 404 | `not_found` | There is no such call, client or object |
+    | 404 | `not_found` | There is no such client or object |
+    | 404 | `no_such_call` | No call of this server has that path. One of this contract that is not built yet is answered so. No call has `PUT`, so a `PUT` asks whether there is one: this, or 405 |
     | 405 | `method_not_allowed` | `Allow` says which are |
     | 409 | `busy` | The server is doing this, or something that excludes it, for somebody. Ask again later |
     | 409 | `configuration_changed` | The file is not the one that was read: read it again |
@@ -202,7 +203,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: false
-      x-needs: Nothing beyond decision 0100, which builds it.
       security:
         - certificate: []
       responses:
@@ -234,7 +234,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: Nothing beyond decision 0100, which builds it.
       security:
         - certificate: []
       requestBody:
@@ -275,7 +274,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: false
-      x-needs: Nothing beyond decision 0100, which builds it.
       security:
         - certificate: []
       responses:
@@ -294,10 +292,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: false
-      x-needs: >-
-        A small thing. `status::Now` has all of it but the node (`PgStore::node` is private, and nobody
-        keeps when the process started) and whether a restored catalogue was compared (`Held::compared`
-        is private).
       responses:
         "200":
           description: How it is now.
@@ -315,10 +309,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Product` has the first part. The operations, the types and the profiles are in the
-        `Operations` of the core, which only *Query* reads, and the last two profiles are added inside
-        *Query* (`door/request.rs`): both have to read them from one place.
       responses:
         "200":
           description: It does not change while the server runs.
@@ -336,7 +326,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: A small thing. `Plugin::info`, `Gate::capabilities` and `Gate::counts` have all of it.
       responses:
         "200":
           description: The one plugin of the server.
@@ -358,9 +347,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. A statement that joins the locks of `NODES_ALL_TENANTS` (`sql.rs`) with
-        `pg_stat_activity`, and a method of `Store` for it.
       responses:
         "200":
           description: This node, and the others.
@@ -381,10 +367,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: false
-      x-needs: >-
-        A small thing. `Metrics::text` writes the text as it goes: it has to make the samples first, for the
-        two to write. `Metrics::look` has to run with the console too, and not only with `metrics` or
-        `status_socket`.
       responses:
         "200":
           description: What has been counted since the server started.
@@ -402,10 +384,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work, with the description. `config::load` throws the file away once it has read it: the tree
-        (`Node`) has to be kept, that of the start and that of the last reading, and written as JSON
-        by what the description says of each setting.
       responses:
         "200":
           description: What it runs with, and what of the file waits for a restart.
@@ -426,11 +404,6 @@ paths:
       x-permission: look
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work. The settings are only in the code of `config.rs` and in the page: there has to be one
-        table in Rust, with a test that `config.rs` takes no setting that is not in it. `BuiltIn` needs a
-        field for the plugins compiled in to describe theirs. The text is that of the example
-        `v1/configuration/description.GET.json`.
       responses:
         "200":
           description: It does not change while the server runs.
@@ -455,10 +428,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work. `config::read` takes a `Node`, which JSON can be made into, and it opens the files as it
-        reads: that has to go through something that can say no. Its errors are texts that begin with the
-        place, which has to come apart. It stops at the first one, and may go on doing so.
       requestBody:
         required: true
         content:
@@ -551,9 +520,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Clients` and `WrittenPermissions` have it in private fields and give it as text
-        (`Clients::written`).
       responses:
         "200":
           description: All of them.
@@ -573,7 +539,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: A small thing. The door has the connections that are open (`Inside::open`) and gives them to nobody.
       responses:
         "200":
           description: The client.
@@ -596,9 +561,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. They are objects of the owner `(users) <client>`, which a search finds. The core
-        finds one by its name (`core/users.rs`), and has nothing that lists them.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -623,8 +585,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. The catalogue has them, and `Store` gives one by its hash. It needs a statement that lists them.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -646,7 +606,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: A small thing, the same as `listClients`.
       responses:
         "200":
           description: All of them.
@@ -660,21 +619,20 @@ paths:
       operationId: listObjects
       summary: The objects of the clients
       description: |
-        The newest first. Those of every client, also of one that is no longer in the file. The users, groups
+        The newest first. Those of every client of every tenant, also of one that is no longer in the file. The users, groups
         and credentials that KMIP made are not here (`listKmipUsers`), nor what the server keeps for itself.
 
         The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
         is compared whole and exactly: there is no search by a part of it.
+
+        **A page may have fewer than `limit` and a `next`**: it ends when its names take 1 MiB.
       tags: [objects]
       x-stage: 1
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Search` finds nothing without an owner: it needs a way to say all of them but those
-        that begin with `(`, for which there is an index (`objects_by_creation`). It answers identifiers, and each
-        object is then read.
       parameters:
+        - $ref: "#/components/parameters/Tenant"
         - name: owner
           in: query
           description: The name of the client.
@@ -727,17 +685,21 @@ paths:
       operationId: getObject
       summary: One object, with its attributes and never its key
       description: >-
-        Its lines of the audit trail are `listAuditLines` with `object`. One that is of no client is
-        `not_found`, as in the list.
+        What its clients did with it is in `listAuditLines` with `object` and `tenant`. That somebody looked at it here is a line
+        of the tenant `default`, as all those of the console, whose outcome has the tenant of the object if it is another. One
+        that is of no client is
+        `not_found`, as in the list. **An identifier is of one object in its tenant**, and another tenant may have it
+        too: whoever has the object from a list gives the `tenant` it had there.
       tags: [objects]
       x-stage: 1
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `attributes::all`, `add_counters` and the JSON of `kmipkit` make the attributes, and
-        `journal_open_on` the operation. New: to leave out the *Digest*, to keep what 3.0 cannot
-        write, and to look at whether the other end of each link is there.
+      parameters:
+        - name: tenant
+          in: query
+          description: The tenant of the object.
+          schema: { type: string, minLength: 1, default: default }
       responses:
         "200":
           description: The object.
@@ -759,7 +721,6 @@ paths:
       x-permission: kmip
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: A small thing. The permissions of the client, the operations of the core and its settings have all of it.
       responses:
         "200":
           description: It changes when the configuration is read again.
@@ -799,11 +760,6 @@ paths:
       x-permission: kmip
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `Responder::respond` takes a message in TTLV and looks for the user in its header: it needs a way in
-        with the user known already (`Asker`), and with no ticket to give. The JSON is read and written by `codec::json` of
-        `kmipkit`. New: the rule of the material, in *Get*, *Export* and what tells the attributes, and once more over the
-        whole answer before it is written.
       parameters:
         - name: owner
           in: query
@@ -845,10 +801,6 @@ paths:
       x-permission: kmip
       x-audit: false
       x-prolongs-the-session: true
-      x-needs: >-
-        Real work, in the library first. `kmipkit` has the tables of 125 of the 132 payloads in its source, and makes of them
-        only the code that reads and writes: a program cannot ask for them. Decision 0103 says what it lacks. In the
-        server, a small thing: the rules of the attributes are in `core/attributes.rs`, for itself alone.
       parameters:
         - name: version
           in: query
@@ -877,12 +829,8 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        Between small and real. The catalogue gives the chain forwards, or every line of an object at once: it
-        needs a statement that goes backwards with these filters over so many lines. There is an index by
-        object and none by time, so `from` and `to` stop at the first line that is older, or need one
-        (a change of the schema).
       parameters:
+        - $ref: "#/components/parameters/Tenant"
         - name: object
           in: query
           description: The *Unique Identifier* of an object. Those of one that was removed are still there.
@@ -936,7 +884,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: Nothing. `Store::audit_head`, `Trail::failed`, `Core::audit_is_stuck` and the configuration have it.
       responses:
         "200":
           description: The chain now.
@@ -954,7 +901,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: The same as `verifyAudit`.
       responses:
         "200":
           description: The last check that was asked for in this node since it started, under way or ended.
@@ -976,9 +922,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `chain::verify` does it. New: a thread that does it, that tells how far it is and
-        that ends when the server stops.
       requestBody: { $ref: "#/components/requestBodies/Nothing" }
       responses:
         "202":
@@ -1000,10 +943,8 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: >-
-        A small thing. `journal_due_all_tenants` gives those whose time has come: it needs a statement for all
-        that are open.
       parameters:
+        - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1027,7 +968,6 @@ paths:
       x-permission: look
       x-audit: true
       x-prolongs-the-session: true
-      x-needs: Nothing. `Core::last_comparison` has it.
       responses:
         "200":
           description: How it went.
@@ -1193,6 +1133,11 @@ components:
       description: What `signIn` gave. It is good only with the certificate that made it.
 
   parameters:
+    Tenant:
+      name: tenant
+      in: query
+      description: Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all.
+      schema: { type: string, minLength: 1 }
     ClientName:
       name: name
       in: path
@@ -1247,6 +1192,7 @@ components:
             - changes_off
             - kmip_off
             - not_found
+            - no_such_call
             - method_not_allowed
             - busy
             - configuration_changed
@@ -1351,7 +1297,7 @@ components:
         password: { type: string, minLength: 1, format: password }
     Session:
       type: object
-      required: [product, client, user, may, notices, ends_in]
+      required: [product, client, user, may, tenants, notices, ends_in]
       properties:
         product:
           type: object
@@ -1384,6 +1330,13 @@ components:
             `console.allow_changes: true`; and `kmip` if the configuration has `console.kmip: true`: then
             `getKmip` says what.
           items: { type: string, enum: [look, change, kmip] }
+        tenants:
+          type: array
+          description: >-
+            The [tenants](../../docs/tenants.md) of the clients of the file, `default` first, which is always there. An answer
+            may name another: one that was removed, or that the file no longer has.
+          minItems: 1
+          items: { type: string }
         notices:
           type: array
           description: What the server prints at each start. There may be none.
@@ -2126,9 +2079,10 @@ components:
             issuer_key_sha256: { $ref: "#/components/schemas/Sha256" }
     Client:
       type: object
-      required: [name, certificate, console, operations, process_with_keys, users, kmip_users, connections]
+      required: [name, tenant, certificate, console, operations, process_with_keys, users, kmip_users, connections]
       properties:
-        name: { type: string }
+        name: { type: string, description: "It is of one client in the whole server, whatever its tenant." }
+        tenant: { type: string, description: "What the client finds is of it, and so are the users KMIP made for it. `default` if the file says none." }
         certificate: { $ref: "#/components/schemas/Enrolment" }
         console:
           type: [string, "null"]
@@ -2236,8 +2190,9 @@ components:
     # --- The objects ------------------------------------------------------------
     ObjectSummary:
       type: object
-      required: [id, object_type, state, owner, names, algorithm, length, initial_date, key_gone]
+      required: [tenant, id, object_type, state, owner, names, algorithm, length, initial_date, key_gone]
       properties:
+        tenant: { type: string, description: "The tenant of its owner. `getObject` is asked with it." }
         id: { type: string }
         object_type: { $ref: "#/components/schemas/ObjectType" }
         state: { $ref: "#/components/schemas/State" }
@@ -2302,14 +2257,21 @@ components:
               items: { $ref: "#/components/schemas/KmipItem" }
             links:
               type: array
-              description: The links among its attributes. KMIP does not look for the other end, and this does.
+              description: >-
+                The links among its attributes. KMIP does not look for the other end, and this does. It is of the tenant
+                of this object: nothing links two.
               items:
                 type: object
                 required: [type, id, exists]
                 properties:
                   type: { type: string, description: "`PublicKeyLink`." }
                   id: { type: string }
-                  exists: { type: boolean, description: "Whether `getObject` would find it." }
+                  exists:
+                    type: boolean
+                    description: >-
+                      Whether it is there: an object that `getObject` would find or, with `GroupLink`, a group of the
+                      users that KMIP made that is not destroyed, which `getObject` does not give. One that is named by
+                      its *Name* and not by its identifier is `false`: it is not looked for.
             half_done:
               description: The operation that is open on it in the journal. `null` if there is none.
               oneOf:
@@ -2590,22 +2552,25 @@ components:
       oneOf:
         - type: object
           description: The backend does not have the key of an object.
-          required: [kind, object, noted]
+          required: [kind, tenant, object, noted]
           properties:
             kind: { type: string, const: gone }
+            tenant: { type: string }
             object: { type: string }
             noted: { type: boolean, description: "Whether the object says so already: *Key Value Present*, false." }
         - type: object
           description: The object says that its key is gone, and the backend has it.
-          required: [kind, object]
+          required: [kind, tenant, object]
           properties:
             kind: { type: string, const: back }
+            tenant: { type: string }
             object: { type: string }
         - type: object
           description: The key is there and is not what the catalogue says.
-          required: [kind, object, what]
+          required: [kind, tenant, object, what]
           properties:
             kind: { type: string, const: different }
+            tenant: { type: string }
             object: { type: string }
             what:
               type: array
@@ -2707,8 +2672,9 @@ components:
           description: What was open in the copy. It is not finished, so look at the key of each in the backend.
           items:
             type: object
-            required: [kind, object, label]
+            required: [kind, tenant, object, label]
             properties:
               kind: { $ref: "#/components/schemas/JournalKind" }
+              tenant: { type: string }
               object: { type: string }
               label: { type: string }

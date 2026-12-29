@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { fromHex, isReadable, toBase64, toText } from "#lib/bytes";
-import { kmipSecrets, kmipText, type KmipValue } from "#lib/kmip";
+import { kmipSecrets, kmipText, type KmipValue, type KmipValues, makesNoObject } from "#lib/kmip";
 import { useFormats } from "#i18n";
 import type { KmipAnswer, Schemas } from "#api";
 import {
@@ -24,6 +24,7 @@ import {
 
 import type { Description } from "./KmipPage";
 import { useTexts } from "./texts";
+import { isOfTheClient } from "./uses";
 
 export interface AnswerProps {
   description: Description;
@@ -44,8 +45,11 @@ export interface AnswerProps {
 /** An object that is known besides by its identifier. */
 type Known = Pick<Schemas["ObjectSummary"], "id" | "names" | "state">;
 
-/** What makes no object of those that the console shows: a user, a group and a credential are of their client. */
-const ofTheClient = new Set(["CreateCredential", "CreateGroup", "CreateUser"]);
+/** Whether what it names is a user, a group or a credential, which are of their client and have no page here. */
+function namesNoObject(operation: string, { Attributes: attributes }: KmipValues): boolean {
+  const { ObjectType: type } = (attributes ?? {}) as KmipValues;
+  return makesNoObject.has(operation) || isOfTheClient(kmipText(type));
+}
 
 /** What an operation answered, as a person reads it, and whole. */
 export function Answer({
@@ -71,13 +75,24 @@ export function Answer({
       key: tag,
       isObject: form.type === "Identifier",
       label,
-      value: <Value {...{ tag, label, operation, value, objects }} type={form.type} />,
+      value: (
+        <Value
+          {...{ tag, label, value, objects }}
+          isText={operation === "Decrypt"}
+          isElsewhere={namesNoObject(operation, answer.values)}
+          type={form.type}
+        />
+      ),
     };
   });
   // What it gave goes before with which key: nobody came for that.
   if (!whole) read.sort((a, b) => Number(a.isObject) - Number(b.isObject));
   const tree = (
-    <JsonTree label={t.answer.whole} value={answer.payload} secrets={kmipSecrets(description)} />
+    <JsonTree
+      label={t.answer.whole}
+      value={answer.payload}
+      secrets={kmipSecrets(description, operation)}
+    />
   );
   const isOne = operation === "MACVerify" || operation === "SignatureVerify";
   // An operation that verifies is done also when what it looks at is wrong.
@@ -102,22 +117,25 @@ export function Answer({
 interface ValueProps {
   tag: string;
   label: string;
-  operation: string;
+  /** What was decrypted is read as a text if it is one; anything else is bytes, though they could be read. */
+  isText: boolean;
+  /** Its identifiers are of nothing that has a page here. */
+  isElsewhere: boolean;
   type: string;
   value: KmipValue;
   objects: readonly Known[];
 }
 
-function Value({ tag, label, operation, type, value, objects }: ValueProps) {
+function Value({ tag, label, isText, isElsewhere, type, value, objects }: ValueProps) {
   if (type === "ByteString" && typeof value === "string")
-    return <Bytes label={label} file={`${tag}.bin`} hexadecimal={value} />;
+    return <Bytes label={label} file={`${tag}.bin`} hexadecimal={value} isText={isText} />;
   if (type !== "Identifier") return <Code>{kmipText(value)}</Code>;
   return (
     <Stack gap="tiny">
       {(Array.isArray(value) ? (value as readonly KmipValue[]) : [value])
         .map(kmipText)
         .map((id) =>
-          ofTheClient.has(operation) ? (
+          isElsewhere ? (
             <Identifier key={id}>{id}</Identifier>
           ) : (
             <ObjectName
@@ -133,13 +151,23 @@ function Value({ tag, label, operation, type, value, objects }: ValueProps) {
   );
 }
 
-/** Some bytes: as the text that they are, or else in hexadecimal, and as whoever looks wants. */
-function Bytes({ label, file, hexadecimal }: { label: string; file: string; hexadecimal: string }) {
+/** Some bytes: in hexadecimal, or as the text that was decrypted, and as whoever looks wants. */
+function Bytes({
+  label,
+  file,
+  hexadecimal,
+  isText,
+}: {
+  label: string;
+  file: string;
+  hexadecimal: string;
+  isText: boolean;
+}) {
   const t = useTexts();
   const { size } = useFormats();
   const bytes = fromHex(hexadecimal) ?? new Uint8Array();
   const text = toText(bytes);
-  const [form, setForm] = useState<BytesForm>(isReadable(text) ? "text" : "hexadecimal");
+  const [form, setForm] = useState<BytesForm>(isText && isReadable(text) ? "text" : "hexadecimal");
   const written = {
     text: text ?? "",
     hexadecimal: hexadecimal.toLowerCase(),

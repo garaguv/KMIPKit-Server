@@ -24,7 +24,7 @@ export const es: typeof en = {
     opened: "Empezó",
     operator: "Qué hacer",
     server: "Lo que hace el servidor",
-    tenant: "Tenant",
+    tenant: "Organización",
     trail: "Lo que dice la auditoría de este objeto: entre otras cosas, quién lo pidió",
     why: "Por qué no está resuelto",
   },
@@ -70,6 +70,10 @@ export const es: typeof en = {
     description:
       "Aquí está una operación mientras cambia el backend y el catálogo, y la que se cortó en medio hasta que el servidor la resuelve. No hay nada que hacer.",
     title: "No hay nada a medias",
+  },
+  noneOf: {
+    description: "Puede haber algo de otra organización: sin el filtro se ven las de todas.",
+    title: (tenant) => `No hay nada de ${tenant} a medias`,
   },
   open: {
     title: (open, seconds) =>

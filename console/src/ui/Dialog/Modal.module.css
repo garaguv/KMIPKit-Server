@@ -1,4 +1,6 @@
 .modal {
+  --size-stuck: 0;
+
   background: var(--color-raised);
   color: var(--color-text);
   padding: 0;

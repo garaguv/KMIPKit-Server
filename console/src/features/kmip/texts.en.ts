@@ -114,6 +114,8 @@ export const en = {
     askAgain: "It can be asked for again: it makes no object and changes none.",
     look: (client: string) => `See the objects of ${client}`,
     notDone: (operation: string) => `${operation} was not done`,
+    needsMode: (where: string) =>
+      `Neither the request nor the key says the Block Cipher Mode, and one is needed. Choose it under “${where}”.`,
     lookFirst:
       "It may have been done. Before asking for it again, look at whether it was: asked for twice, it may be done twice.",
     reason: "Result Reason",
@@ -167,13 +169,17 @@ export const en = {
     makeWhat: "A new object, of this client.",
     noKey: "With no key",
     noKeyWhat: "Asked of the server itself. No object is used.",
-    rest: (operations: number) => count(operations, { one: "operation", other: "operations" }),
+    rest: (operations: number) =>
+      `${count(operations, { one: "operation", other: "operations" })} that this client may ask for`,
     restOf: "With a form for each, in each version of KMIP.",
     stay: "The secrets of its objects do not leave to the console.",
     use: "Use a key",
     useWhat: "On a small text, to see that a key works.",
   },
   key: {
+    askServer: "Look for this name among all of them",
+    cannot: (usage: string) =>
+      `It has not ${usage} among its uses, or is no key that does this: KMIP refuses it.`,
     choose: "Choose it from the list",
     coming: "Asking which keys can do it",
     failed: (why: string) =>
@@ -192,13 +198,21 @@ export const en = {
       `The keys of ${client} that have ${usage} among their uses cannot be used any more: ${lostIn(lost)}.`,
     missing: "No key is chosen yet. Wait for them to come, or write its identifier.",
     noneLikeThat: "No key that came has that in its name.",
+    noneNamed: "No key of the client has that whole name.",
+    noneYet:
+      "None of those that came has that in its name. The whole name can be looked for among all of them.",
+    notOurs: (owner: string, client: string) =>
+      `It is of the client ${owner}, and KMIP is asked as ${client}: it refuses it.`,
+    notThere: "The server has no object with this identifier.",
     notActive: (state: string) =>
       `Its state is “${state}”, and only an active key does this: KMIP refuses it.`,
     past: (state: string) =>
       `Its state is “${state}”: it is only done for a client whose process_with_keys has that state.`,
     search: "Look for a key by its name",
-    shown: (shown: number, all: number) =>
-      `${shown} of ${all} keys. Write a part of the name to see the others.`,
+    lookedAt: (objects: number, client: string, usage: string) =>
+      `Looked at the newest ${objects} of ${client} with ${usage} among their uses. Write a part of a name to see others of them, or show more.`,
+    shown: (all: number) =>
+      `${count(all, { one: "key", other: "keys" })} can do it. Write a part of the name to see the others.`,
     write: "Write its identifier",
   },
   leaves: {
@@ -216,10 +230,21 @@ export const en = {
     bits: (bits: number) => `${bits} bits`,
     is: (bits: number) => `It has ${bits} bits.`,
     label: "Length",
+    ofBytes: "In whole bytes: a multiple of 8. The backend has the last word on which it takes.",
+    other: "Another",
+    refused: "The server refused this length. Choose another.",
     unit: "bits",
+    which: "Which length",
   },
   /** What is said of an object that was just made. */
   made: { certificate: itsMade, key: itsMade, secret: itsMade },
+  mode: {
+    hint: "It is written on the key, for who asks to encrypt and says no other way. It does not say when the data was changed.",
+    label: "How it encrypts",
+    noneHint:
+      "Whoever asks to encrypt has to say how each time: with nothing said, KMIP refuses it.",
+    of: { CBC: "CBC, with PKCS5 padding", CTR: "CTR", none: "Do not write it on the key" },
+  },
   name: {
     hint: "To find it, or nothing. No other object may have the same.",
     label: "Name",
@@ -279,6 +304,7 @@ export const en = {
       description: "They are looked for by their name in KMIP, and by what they do in English.",
       title: "No operation is like that",
     },
+    one: "Operation of KMIP",
     operation: "Operation",
     others: (client: string, names: string) =>
       `The server has these too, and ${client} may not ask for them: ${names}.`,

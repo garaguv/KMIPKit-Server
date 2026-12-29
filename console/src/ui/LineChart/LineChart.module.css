@@ -14,6 +14,8 @@
 
 .label {
   color: var(--color-text-muted);
+  /* It may have the name of a metric, which is one long word. */
+  overflow-wrap: anywhere;
 }
 
 .last {

@@ -6,6 +6,7 @@ import { Button } from "../Button/Button";
 import type { FieldOptions } from "../Field/Field";
 import { FieldGroup } from "../Field/FieldGroup";
 import { useFocusKept } from "../focus";
+import { useForgotten } from "../forgotten";
 import { Inline } from "../Inline/Inline";
 import { useLatest } from "../latest";
 import { Secret } from "../Secret/Secret";
@@ -56,6 +57,12 @@ export function SecretInput(props: SecretInputProps) {
   // The one there was, to go back to it.
   const [before, setBefore] = useState(isKept(value) ? value : undefined);
   if (isKept(value) && value.from !== before?.from) setBefore(value);
+
+  useForgotten(() => {
+    if (value === undefined || isKept(value)) return;
+    if (before !== undefined) onChange(before);
+    else if (props.format === "free") props.onChange({});
+  });
 
   const asks = value === undefined || writing;
   const shown = useFocusKept(asks ? "asks" : isKept(value) ? "kept" : "new");
@@ -173,6 +180,9 @@ function NewBlock({ required, onTake }: NewProps<FreeBlock>) {
   const t = useTexts();
   const [text, setText] = useState("");
   const block = readObject(text);
+  useForgotten(() => {
+    setText("");
+  });
   return (
     <>
       <TextArea

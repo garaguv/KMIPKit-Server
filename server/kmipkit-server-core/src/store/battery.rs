@@ -15,9 +15,10 @@ use kmipkit::spec::{KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, Change, Condition, FailingStore, JournalEnd, JournalKind, KeptTicket,
-    KeyClass, KeyRef, Match, Object, ObjectId, RequestId, Search, SearchKey, StateAt, Store,
-    StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting, WatchedStore, watched::Changes,
+    Attribute, AuditLine, AuditSearch, Change, Condition, FailingStore, JournalEnd, JournalKind,
+    KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId, RequestId, Search,
+    SearchKey, StateAt, Store, StoreError, Stored, Told, Transaction, UNIQUE_NAME, Waiting,
+    WatchedStore, watched::Changes,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -47,21 +48,25 @@ macro_rules! store_battery {
             a_search_matches_every_condition,
             a_search_is_of_its_owners_and_in_pages,
             a_search_counts_the_state_as_the_dates_say,
+            whoever_operates_the_server_finds_the_objects_of_every_client,
             text_from_outside_is_never_a_statement,
             a_value_is_stored_whole_or_refused,
             object_audit_and_journal_are_saved_together_or_not_at_all,
             a_step_that_fails_ends_the_transaction,
             the_journal_has_one_operation_open_per_object,
             the_journal_waits_and_looks_again,
+            the_open_rows_of_the_journal_are_all_read_in_pages,
             a_row_of_the_journal_is_taken_by_one,
             the_turn_is_of_one_and_nobody_waits_for_it_for_ever,
             two_servers_that_count_the_same_wait_and_neither_loses,
             a_ticket_is_the_same_for_every_server_until_it_is_over,
             a_user_has_no_more_tickets_than_its_most,
             the_last_use_of_a_ticket_is_of_one,
+            the_good_tickets_of_a_client_come_in_the_order_they_end,
             audit_lines_stay_as_written,
             the_uses_of_an_object_add_up_and_go_with_it,
             the_audit_is_one_chain_whoever_writes_it,
+            the_audit_is_gone_back_through_by_what_is_asked,
             a_catalogue_belongs_to_one_plugin,
             opened_at_once_it_is_made_once,
             the_objects_with_a_key_come_in_pages_and_their_keys_are_known,
@@ -1071,6 +1076,32 @@ pub fn a_search_is_of_its_owners_and_in_pages(opener: &Opener<'_>) {
     assert_eq!(page(7, 3), [""; 0]);
     assert_eq!(page(u64::from(u32::MAX), 3), [""; 0]);
     assert_eq!(page(0, 0), [""; 0]);
+    // Or from the last object of the page before, whatever happened since.
+    let after = |id: &str, limit| {
+        let after = Some(ObjectId(id.to_owned()));
+        let search = Search {
+            after,
+            limit,
+            ..alice.clone()
+        };
+        found(store, &search)
+    };
+    let mut newer = key("a7");
+    newer.attributes = vec![text("Label", "shared")];
+    insert(store, TENANT, &newer);
+    assert_eq!(after("a4", 3), ["a3", "a2", "a1"]);
+    assert_eq!(after("a1", 3), ["a0"]);
+    // One of another owner is a place too, and one that is not there is none; nor
+    // is one of another tenant.
+    assert_eq!(after("b1", 3), ["a1", "a0"]);
+    for nowhere in ["a0", "nobody", "' OR true --"] {
+        assert_eq!(after(nowhere, 3), [""; 0]);
+    }
+    insert(store, OTHER_TENANT, &key("theirs"));
+    assert_eq!(after("theirs", 3), [""; 0]);
+    let read = read(store, TENANT, &newer.id).expect("it is there");
+    let removed = change(store, |t| t.delete_object(TENANT, read.version, &newer.id));
+    assert_eq!(removed, Ok(()));
     // The count is of the whole search, whatever the page, up to where
     // the caller stops it.
     let paged = Search {
@@ -1082,6 +1113,154 @@ pub fn a_search_is_of_its_owners_and_in_pages(opener: &Opener<'_>) {
     assert_eq!(count(&paged, 7), Ok(7));
     assert_eq!(count(&paged, 4), Ok(4));
     assert_eq!(count(&paged, 0), Ok(0));
+}
+
+/// Every client's, in pages that begin where the one before ended; and never
+/// those of an owner that is no client, by any way of asking.
+pub fn whoever_operates_the_server_finds_the_objects_of_every_client(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let add = |identifier: &str, owner: &str, tenant: &str| {
+        let mut object = key(identifier);
+        object.owner = owner.to_owned();
+        object.state = Enumerated::Known(State::Active);
+        object.attributes = vec![text("Label", "shared"), number("Deactivation Date", 5)];
+        insert(store, tenant, &object);
+    };
+    for number in 0..4 {
+        add(&format!("a{number}"), "alice", TENANT);
+        add(&format!("u{number}"), "(users) alice", TENANT);
+        add(&format!("b{number}"), "bob (the second)", TENANT);
+    }
+    add("server", "(server)", TENANT);
+    add("elsewhere", "alice", OTHER_TENANT);
+    let shared = || condition("Label", Match::Text("shared".to_owned()));
+    let deactivated = StateAt {
+        state: State::Deactivated,
+        now: 10,
+        protect_stop: true,
+    };
+    // Whose and how many are not asked by the fields of a search.
+    let every = Search {
+        owners: vec!["(server)".to_owned()],
+        offset: 3,
+        state_at: Some(deactivated),
+        ..search(&[shared()])
+    };
+    let page = |owner, search: &Search, before| {
+        change(store, |t| {
+            t.find_of_every_client(TENANT, owner, search, before)
+        })
+        .expect("searching")
+    };
+    let ids = |found: &[(i64, ObjectId)]| -> Vec<String> {
+        found.iter().map(|(_, id)| id.0.clone()).collect()
+    };
+    let count = |owner, search: &Search, most| {
+        change(store, |t| {
+            t.count_of_every_client(TENANT, owner, search, most)
+        })
+        .expect("counting")
+    };
+    let all = page(None, &every, None);
+    assert_eq!(ids(&all), ["b3", "a3", "b2", "a2", "b1", "a1", "b0", "a0"]);
+    assert_eq!((count(None, &every, 100), count(None, &every, 5)), (8, 5));
+    assert_eq!(count(Some("alice"), &every, 100), 4);
+    assert_eq!(
+        ids(&page(Some("alice"), &every, None)),
+        ["a3", "a2", "a1", "a0"]
+    );
+    for nobody in [
+        "(users) alice",
+        "(server)",
+        "(",
+        "alic%",
+        "",
+        "x' OR 'a' = 'a",
+    ] {
+        assert_eq!(page(Some(nobody), &every, None), [], "{nobody}");
+        assert_eq!(count(Some(nobody), &every, 100), 0, "{nobody}");
+    }
+    // By its identifier either.
+    let by_id = |identifier| Search {
+        id: Some(id(identifier)),
+        ..search(&[])
+    };
+    for (identifier, found) in [("a1", 1), ("u1", 0), ("server", 0), ("elsewhere", 0)] {
+        assert_eq!(page(None, &by_id(identifier), None).len(), found);
+    }
+
+    let those = |tenant, ids: &[&str]| {
+        let there = change(store, |t| t.those_of_every_client(tenant, ids)).expect("asking");
+        let mut there: Vec<_> = there.into_iter().map(|id| id.0).collect();
+        there.sort_unstable();
+        there
+    };
+    let asked = [
+        "b1",
+        "u1",
+        "a1",
+        "none",
+        "server",
+        "a1",
+        "elsewhere",
+        "a\0",
+        "",
+    ];
+    assert_eq!(those(TENANT, &asked), ["a1", "b1"]);
+    assert_eq!(those(OTHER_TENANT, &asked), ["elsewhere"]);
+    assert!(those(TENANT, &[]).is_empty());
+    // A group is of the users of a client, and nothing else that is there is one.
+    for (identifier, owner, tenant, state) in [
+        ("group", "(users) alice", TENANT, State::Active),
+        ("destroyed", "(users) alice", TENANT, State::Destroyed),
+        (
+            "compromised",
+            "(users) alice",
+            TENANT,
+            State::DestroyedCompromised,
+        ),
+        ("of nobody", "alice", TENANT, State::Active),
+        ("theirs", "(users) alice", OTHER_TENANT, State::Active),
+    ] {
+        let mut group = key(identifier);
+        group.object_type = ObjectType::Group.into();
+        (group.owner, group.state) = (owner.to_owned(), state.into());
+        insert(store, tenant, &group);
+    }
+    let groups = |tenant| {
+        let asked = [
+            "group",
+            "destroyed",
+            "compromised",
+            "of nobody",
+            "theirs",
+            "u1",
+            "a1",
+            "a\0",
+        ];
+        let there = change(store, |t| t.groups_of_every_client(tenant, &asked));
+        there
+            .expect("asking")
+            .into_iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(groups(TENANT), ["group"]);
+    assert_eq!(groups(OTHER_TENANT), ["theirs"]);
+
+    // A page goes on from the last one of the page before, also when that one
+    // is gone and there are others meanwhile.
+    let three = Search { limit: 3, ..every };
+    let first = page(None, &three, None);
+    assert_eq!(first, all[..3]);
+    let (place, last) = &first[2];
+    change(store, |t| t.delete_object(TENANT, 1, last)).expect("removed");
+    add("new", "alice", TENANT);
+    let second = page(None, &three, Some(*place));
+    assert_eq!(second, all[3..6]);
+    assert_eq!(page(None, &three, Some(second[2].0)), all[6..]);
+    assert_eq!(page(None, &three, Some(all[7].0)), []);
 }
 
 /// A search by the state of an object at a time counts it as the server
@@ -1734,6 +1913,68 @@ pub fn the_journal_waits_and_looks_again(opener: &Opener<'_>) {
     assert_eq!(due(), ["in flight"]);
 }
 
+/// Those of every tenant, due or not, the oldest first, and none that ended.
+pub fn the_open_rows_of_the_journal_are_all_read_in_pages(opener: &Opener<'_>) {
+    let store = open(opener);
+    let hour = Duration::from_secs(3600);
+    let before = store.clock().expect("the clock");
+    let opened: Vec<_> = (0..7)
+        .map(|number| {
+            let tenant = [TENANT, OTHER_TENANT][number % 2];
+            let (object, label) = (id(&format!("o{number}")), id("a label"));
+            let label = (number == 2).then_some(&label);
+            // The later ones are due before.
+            let due = hour * (10 - number as u32);
+            change(store.as_ref(), |t| {
+                t.journal_open(tenant, &object, label, JournalKind::Destroy, due)
+            })
+            .expect("a row")
+        })
+        .collect();
+    change(store.as_ref(), |t| {
+        t.journal_close(OTHER_TENANT, opened[3], JournalEnd::Done, None)
+    })
+    .expect("ended");
+    let page = |after, most| {
+        store
+            .journal_open_all_tenants(None, after, most)
+            .expect("a page")
+    };
+    let ids = |page: &[super::JournalEntry]| page.iter().map(|row| row.id).collect::<Vec<_>>();
+    let all = page(None, 100);
+    assert_eq!(ids(&all), [&opened[..3], &opened[4..]].concat());
+    let first = page(None, 4);
+    assert_eq!(ids(&first), ids(&all[..4]));
+    assert_eq!(ids(&page(Some(first[3].id), 4)), ids(&all[4..]));
+    assert_eq!(page(Some(opened[6]), 4), []);
+    // Those of one tenant, by the same numbers.
+    for tenant in [TENANT, OTHER_TENANT, "nobody"] {
+        for after in [None, Some(opened[2])] {
+            let of = store.journal_open_all_tenants(Some(tenant), after, 100);
+            let mut its = all.clone();
+            its.retain(|row| row.tenant == tenant && after.is_none_or(|after| row.id.0 > after.0));
+            assert_eq!(ids(&of.expect("a page")), ids(&its), "{tenant}");
+        }
+    }
+    // The times are those of the row, and not of when it is read.
+    let times = |row: &super::JournalEntry| (row.opened_at, row.due_at);
+    assert_eq!(times(&first[0]), times(&all[0]));
+    assert_eq!(page(None, 0), []);
+    assert_eq!(
+        (&*all[1].tenant, &*all[2].label().0),
+        (OTHER_TENANT, "a label")
+    );
+    let since = |at: SystemTime| {
+        let since = at.duration_since(SystemTime::UNIX_EPOCH).expect("a time");
+        i64::try_from(since.as_micros()).expect("a time")
+    };
+    let after = store.clock().expect("the clock");
+    for row in &all {
+        assert!((since(before)..=since(after)).contains(&row.opened_at));
+        assert!(row.due_at > row.opened_at);
+    }
+}
+
 /// Of the servers that take a row that is due, at once, one has it, and until
 /// the time it said nobody finds it. It is no attempt.
 pub fn a_row_of_the_journal_is_taken_by_one(opener: &Opener<'_>) {
@@ -1990,6 +2231,57 @@ pub fn the_last_use_of_a_ticket_is_of_one(opener: &Opener<'_>) {
     assert_eq!(used, Ok(false));
 }
 
+/// Those that would be taken, of that client and no other, with what each needs
+/// to be: and never what finds one.
+pub fn the_good_tickets_of_a_client_come_in_the_order_they_end(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let keep = |tenant, ticket: &KeptTicket, lasts| {
+        let kept = change(store, |t| t.keep_ticket(tenant, ticket, lasts, HOUR, 9));
+        assert_eq!(kept, Ok(true));
+    };
+    let good = |tenant, client, after, most| {
+        change(store, |t| t.good_tickets(tenant, client, after, most)).expect("the tickets")
+    };
+    assert_eq!(good(TENANT, "lab", None, 9), []);
+    keep(TENANT, &ticket(1, Some("ana"), None), 3 * HOUR);
+    keep(TENANT, &ticket(2, None, Some(3)), HOUR);
+    keep(TENANT, &ticket(3, Some("bo"), Some(1)), 2 * HOUR);
+    // Over, used, of another client and of another tenant.
+    keep(TENANT, &ticket(4, None, None), Duration::ZERO);
+    keep(TENANT, &ticket(5, None, Some(0)), HOUR);
+    let of_another = KeptTicket {
+        client: "another".to_owned(),
+        ..ticket(6, None, None)
+    };
+    keep(TENANT, &of_another, HOUR);
+    keep(OTHER_TENANT, &ticket(7, None, None), HOUR);
+
+    let all = good(TENANT, "lab", None, 9);
+    let said: Vec<_> = all
+        .iter()
+        .map(|(one, verifier)| (one.user.as_deref(), one.uses_left, *verifier))
+        .collect();
+    let (ana, bo) = (Some("ana"), Some("bo"));
+    assert_eq!(
+        said,
+        [
+            (None, Some(3), None),
+            (bo, Some(1), Some([8; 32])),
+            (ana, None, Some([8; 32]))
+        ]
+    );
+    assert!(all.iter().all(|(one, _)| one.certificate == [7; 32]));
+    // A page, and those that are over at the moment of the last one but past as
+    // many as were read.
+    assert_eq!(good(TENANT, "lab", None, 2), all[..2]);
+    let last = all[1].0.until;
+    assert_eq!(good(TENANT, "lab", Some((last, 1)), 9), all[2..]);
+    assert_eq!(good(TENANT, "lab", Some((last, 0)), 1), all[1..2]);
+    assert_eq!(good(TENANT, "lab", Some((last, 9)), 9), []);
+    assert_eq!(good(TENANT, "LAB", None, 9), []);
+}
+
 /// Two servers add to one counter at once: the second waits for the first, and
 /// both are saved at the first try. If the object goes meanwhile it is a
 /// conflict, and the next try passes it over.
@@ -2211,6 +2503,272 @@ pub fn the_audit_is_one_chain_whoever_writes_it(opener: &Opener<'_>) {
     for (sent, noted) in [(9, 9), (4, 9)] {
         store.audit_sent(sent).expect("noted");
         assert_eq!(store.audit_head().expect("the head").sent, noted);
+    }
+}
+
+/// Every line is found by each of its fields and by all of them, letter by letter,
+/// and by nothing else. A page goes on from the last one, and says what it went
+/// through when it found nothing.
+pub fn the_audit_is_gone_back_through_by_what_is_asked(opener: &Opener<'_>) {
+    let store = open(opener);
+    let some = |text: &str| Some(text.to_owned());
+    let of = |number: u8, client: Option<&str>, operation: &str, outcome: Option<&str>| AuditLine {
+        request: RequestId([number; 16]),
+        client: client.map(str::to_owned),
+        user: (number == 2).then(|| "ana".to_owned()),
+        door: None,
+        operation: operation.to_owned(),
+        object: match number {
+            2 => Some(id("object 10")),
+            4 => None,
+            _ => Some(id("object 1")),
+        },
+        outcome: outcome.map(str::to_owned),
+    };
+    let lines = [
+        of(1, Some("app"), "Create", None),
+        of(1, Some("app"), "Create", Some("success")),
+        of(2, Some("app_"), "Get", Some("failed: ItemNotFound")),
+        of(
+            3,
+            None,
+            "journal: Create",
+            Some("unknown: left to the journal"),
+        ),
+        of(4, None, "Configuration", Some("in: success")),
+        of(5, Some("app"), "get", Some("success")),
+    ];
+    for line in &lines {
+        change(store.as_ref(), |t| {
+            t.audit(TENANT, std::slice::from_ref(line))
+        })
+        .expect("a line");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // The last two wait for their place.
+    assert_eq!(store.chain_audit(4), Ok(4));
+    let all = AuditSearch::default();
+    let back = |search: &AuditSearch, before, most, look_at| -> LookedBack {
+        store
+            .audit_back(search, before, most, look_at)
+            .expect("the lines")
+    };
+    let whole = back(&all, None, 100, 100);
+    let read: Vec<_> = whole
+        .lines
+        .iter()
+        .rev()
+        .map(|one| &one.audited.line)
+        .collect();
+    assert_eq!(read, lines.iter().collect::<Vec<_>>());
+    assert_eq!((whole.looked_at, whole.more), (6, false));
+    assert!(whole.lines[..2].iter().all(|line| line.chained.is_none()));
+    let chained = store.audit_chained((0, 0), 10).expect("the chain");
+    for (one, same) in whole.lines[2..].iter().rev().zip(&chained) {
+        assert_eq!(one.chained, Some((same.place, same.hash)));
+        assert_eq!((one.number, &one.tenant), (same.number, &same.tenant));
+        assert_eq!(
+            (&one.audited, one.line_hash),
+            (&same.audited, same.line_hash)
+        );
+    }
+
+    let at = |number: usize| Some(whole.lines[6 - number].audited.at);
+    // Each with the lines it finds, counted from 1.
+    let asked: [(AuditSearch, &[usize]); 19] = [
+        (
+            AuditSearch {
+                object: some("object 1"),
+                ..all.clone()
+            },
+            &[6, 4, 2, 1],
+        ),
+        (
+            AuditSearch {
+                object: some("object"),
+                ..all.clone()
+            },
+            &[],
+        ),
+        (
+            AuditSearch {
+                client: some("app"),
+                ..all.clone()
+            },
+            &[6, 2, 1],
+        ),
+        (
+            AuditSearch {
+                client: some("app_"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                client: some("%"),
+                ..all.clone()
+            },
+            &[],
+        ),
+        (
+            AuditSearch {
+                client: some("' OR true --"),
+                ..all.clone()
+            },
+            &[],
+        ),
+        (
+            AuditSearch {
+                user: some("ana"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                operation: some("Get"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                operation: some("Create"),
+                ..all.clone()
+            },
+            &[2, 1],
+        ),
+        (
+            AuditSearch {
+                result: some("success"),
+                ..all.clone()
+            },
+            &[6, 2],
+        ),
+        (
+            AuditSearch {
+                result: some("failed"),
+                ..all.clone()
+            },
+            &[3],
+        ),
+        (
+            AuditSearch {
+                result: some("unknown"),
+                ..all.clone()
+            },
+            &[4],
+        ),
+        (
+            AuditSearch {
+                result: some("intention"),
+                ..all.clone()
+            },
+            &[1],
+        ),
+        (
+            AuditSearch {
+                request: Some(RequestId([1; 16])),
+                ..all.clone()
+            },
+            &[2, 1],
+        ),
+        (
+            AuditSearch {
+                from: at(3),
+                ..all.clone()
+            },
+            &[6, 5, 4, 3],
+        ),
+        (
+            AuditSearch {
+                to: at(3),
+                ..all.clone()
+            },
+            &[2, 1],
+        ),
+        (
+            AuditSearch {
+                from: at(2),
+                to: at(4),
+                ..all.clone()
+            },
+            &[3, 2],
+        ),
+        (
+            AuditSearch {
+                client: some("app"),
+                operation: some("get"),
+                ..all.clone()
+            },
+            &[6],
+        ),
+        (
+            AuditSearch {
+                object: some("object 1"),
+                user: some("ana"),
+                ..all.clone()
+            },
+            &[],
+        ),
+    ];
+    for (search, expected) in &asked {
+        let numbers: Vec<_> = expected
+            .iter()
+            .map(|one| whole.lines[6 - one].number)
+            .collect();
+        let found = back(search, None, 100, 100);
+        let read: Vec<_> = found.lines.iter().map(|line| line.number).collect();
+        assert_eq!((read, found.more), (numbers.clone(), false), "{search:?}");
+        // One at a time, and going through two at most: each once.
+        for (most, look_at) in [(1, 100), (100, 2), (1, 1)] {
+            let (mut read, mut before, mut looked_at) = (Vec::new(), None, 0);
+            loop {
+                let page = back(search, before, most, look_at);
+                assert!(page.lines.len() <= most as usize && page.looked_at <= look_at.into());
+                read.extend(page.lines.iter().map(|line| line.number));
+                looked_at += page.looked_at;
+                if !page.more {
+                    break;
+                }
+                before = page.back_to.map(|(number, _)| number);
+            }
+            assert_eq!(read, numbers, "{search:?}, {most} of {look_at}");
+            assert!(looked_at <= 6);
+        }
+    }
+    // Nothing yet, and where it stopped.
+    let nothing = back(&asked[12].0, None, 100, 3);
+    let third = &whole.lines[2];
+    let expected = LookedBack {
+        lines: Vec::new(),
+        looked_at: 3,
+        back_to: Some((third.number, third.audited.at)),
+        more: true,
+    };
+    assert_eq!(nothing, expected);
+
+    // Another tenant has an object with the same identifier: both, or that of one.
+    change(store.as_ref(), |t| t.audit(OTHER_TENANT, &lines[..1])).expect("a line");
+    for (tenant, object, expected) in [
+        (None, some("object 1"), [1, 4]),
+        (some(OTHER_TENANT), some("object 1"), [1, 0]),
+        (some(TENANT), some("object 1"), [0, 4]),
+        (some(OTHER_TENANT), some("object 10"), [0, 0]),
+        (some(OTHER_TENANT), None, [1, 0]),
+        (some(TENANT), None, [0, 6]),
+        (some("nobody"), None, [0, 0]),
+    ] {
+        let search = AuditSearch {
+            tenant,
+            object,
+            ..all.clone()
+        };
+        let found = back(&search, None, 100, 100).lines;
+        let of = |tenant| found.iter().filter(|line| line.tenant == tenant).count();
+        assert_eq!([of(OTHER_TENANT), of(TENANT)], expected, "{search:?}");
+        assert_eq!(found.len(), expected.iter().sum::<usize>());
     }
 }
 

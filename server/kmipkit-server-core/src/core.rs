@@ -41,6 +41,7 @@ mod import;
 mod journal;
 mod kem;
 mod locate;
+pub mod look;
 mod material;
 mod oaep;
 mod operations;
@@ -59,8 +60,11 @@ mod turn;
 mod undo;
 mod users;
 
+pub use attributes::{DescribedAttribute, described_attributes};
+pub use users::SeenUser;
+
 /// The objects a client may have.
-const OBJECT_TYPES: [ObjectType; 6] = [
+pub const OBJECT_TYPES: [ObjectType; 6] = [
     ObjectType::Certificate,
     ObjectType::SymmetricKey,
     ObjectType::PublicKey,
@@ -383,6 +387,11 @@ impl Core {
             .unwrap_or_else(PoisonError::into_inner);
         let most = self.settings.audit_refuse_after;
         most.is_some_and(|most| sent.elapsed() > most)
+    }
+
+    /// What it was made with.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
     }
 
     /// The plugin of the server.
@@ -911,7 +920,7 @@ impl Operations for Core {
             user: line.user.map(str::to_owned),
             door: Some(Way::Console.text().to_owned()),
             operation: format!("console: {}", line.call),
-            object: None,
+            object: line.object.map(|object| ObjectId(object.to_owned())),
             outcome: Some(line.outcome.to_owned()),
         };
         let lines: Vec<_> = lines.iter().map(line).collect();

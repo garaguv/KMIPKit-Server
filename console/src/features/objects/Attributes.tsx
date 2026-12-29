@@ -9,6 +9,7 @@ import {
   Inline,
   KmipFields,
   Menu,
+  NoWayBack,
   SearchInput,
   Stack,
   Table,
@@ -16,10 +17,13 @@ import {
   useToast,
 } from "#ui";
 
+import { isGrave, oneWaysIn } from "#lib/oneWay";
+import { defaultTenant } from "#lib/tenant";
+
 import { AttributeValue } from "./AttributeValue";
 import { groupOf, groups, has } from "./groups";
 import type { OfferedProps } from "./ObjectActions";
-import { addable, isChangeable, type ObjectDetail } from "./operations";
+import { addable, isChangeable, isOf, type ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 
 type Change = "AddAttribute" | "ModifyAttribute" | "DeleteAttribute";
@@ -54,7 +58,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
   };
   const may = (change: Change) => offers?.kmip.operations.includes(change) === true;
   // The server refuses what is asked of an object of another client, as if it were not there.
-  const isTheirs = offers !== undefined && offers.kmip.client !== object.owner;
+  const isTheirs = offers !== undefined && !isOf(object, offers.kmip);
   const isAddable =
     offers !== undefined && may("AddAttribute") && addable(object, offers.description).length > 0;
 
@@ -70,7 +74,13 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
         : []),
     ].map(({ label, change }) =>
       isTheirs
-        ? { label, why: t.refusals.notTheirs }
+        ? {
+            label,
+            why:
+              object.tenant === defaultTenant
+                ? t.refusals.notTheirs
+                : t.otherTenant.refusal(object.tenant),
+          }
         : {
             label,
             onPress: () => {
@@ -104,7 +114,6 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
           rows={groups.flatMap((it) => rows.filter(({ group }) => group === it))}
           rowKey={({ key }) => key}
           groupOf={({ group }) => t.groups[group]}
-          whole
           columns={[
             { key: "tag", label: t.name, cell: ({ item }) => item.tag },
             {
@@ -181,11 +190,18 @@ function AttributeDialog({
     .find(({ name }) => name === change)
     ?.request.filter(({ tag }) => tag === "NewAttribute");
 
+  const ways = oneWaysIn(attributes, values);
+
   return (
     <ConfirmDialog
       open={open}
       onClose={onClose}
       title={says.title(item?.tag ?? "")}
+      {...(ways.some(isGrave) && {
+        tone: "danger",
+        name: object.names[0] ?? object.id,
+        id: object.id,
+      })}
       confirmLabel={says.action}
       onConfirm={async () => {
         await send(change, {
@@ -207,9 +223,11 @@ function AttributeDialog({
         <KmipFields
           kmip={{ ...description, attributes }}
           fields={fields ?? []}
+          of={`${change}.request`}
           value={values}
           onChange={setValues}
         />
+        <NoWayBack ways={ways} />
         <Text size="small" muted>
           {t.byKmip(change)}
         </Text>

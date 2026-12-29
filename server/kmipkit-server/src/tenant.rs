@@ -32,23 +32,33 @@ const NOT_DONE: &str = "not done to the end: ";
 /// nothing: a server has to start again after another node removed it, and its
 /// clients find nothing and add nothing.
 pub fn check(clients: &Clients, tenants: &[Tenant]) -> Result<(), String> {
-    for name in clients.tenants() {
+    for name in removed(clients, tenants)? {
         let of = clients.in_tenant(name).join(", ");
+        log::error!(
+            "the tenant {name:?} WAS REMOVED, and the file has clients of it, which find \
+             nothing and add nothing: {of}. Take them out of the file"
+        );
+    }
+    Ok(())
+}
+
+/// The tenants of the clients of a file that were removed, or why it cannot be
+/// taken: one that nobody added.
+pub fn removed<'a>(clients: &'a Clients, tenants: &[Tenant]) -> Result<Vec<&'a str>, String> {
+    let mut removed = Vec::new();
+    for name in clients.tenants() {
         match tenants.iter().find(|one| one.name == name) {
             None => {
+                let of = clients.in_tenant(name).join(", ");
                 return Err(format!(
                     "clients: the catalogue has no tenant {name:?}, which is that of {of}. No \
                      tenant is made by naming it: `tenant add` makes one"
                 ));
             }
-            Some(one) if one.closed.is_some() => log::error!(
-                "the tenant {name:?} WAS REMOVED, and the file has clients of it, which find \
-                 nothing and add nothing: {of}. Take them out of the file"
-            ),
-            Some(_) => {}
+            Some(one) => removed.extend(one.closed.map(|_| name)),
         }
     }
-    Ok(())
+    Ok(removed)
 }
 
 /// For `validate`: the same, if the file has a tenant to ask the catalogue for.

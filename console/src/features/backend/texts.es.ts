@@ -52,7 +52,7 @@ export const es: typeof en = {
     each: "Cada operación, y en qué versiones de KMIP",
     objects: "Tipos de objeto",
     operation: "Operación",
-    operations: "Operaciones",
+    operations: "Operaciones que hace el servidor, las pida quien las pida",
     title: "Qué hace el servidor en KMIP",
     versions: "Versiones de KMIP",
   },

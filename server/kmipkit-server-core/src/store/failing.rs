@@ -5,9 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyRef, News, Object, ObjectId, Place, Search, Store, StoreError, Stored, Tenant, Told,
-    Transaction, Waiting,
+    AuditLine, AuditSearch, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
+    KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId, Place, Search, Store,
+    StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -26,6 +26,10 @@ pub struct FailingStore {
     away: AtomicBool,
     /// Whether the catalogue goes away with the write that fails.
     then_away: AtomicBool,
+    /// How many pieces of the chain are read before the next one waits.
+    pieces: AtomicU64,
+    /// How many times the objects of every client were asked for.
+    questions: AtomicU64,
 }
 
 impl FailingStore {
@@ -38,6 +42,8 @@ impl FailingStore {
             saved_first: AtomicBool::new(false),
             away: AtomicBool::new(false),
             then_away: AtomicBool::new(false),
+            pieces: AtomicU64::new(u64::MAX),
+            questions: AtomicU64::new(0),
         }
     }
 
@@ -77,6 +83,17 @@ impl FailingStore {
             self.away(true);
         }
         StoreError::Unavailable(format!("write {number} failed on purpose"))
+    }
+
+    /// After so many pieces of the chain ([`Store::audit_chained`]) the next one
+    /// waits, until this is said again.
+    pub fn pieces_of_the_chain(&self, pieces: u64) {
+        self.pieces.store(pieces, Ordering::SeqCst);
+    }
+
+    /// How many questions there have been about the objects of every client.
+    pub fn questions(&self) -> u64 {
+        self.questions.load(Ordering::SeqCst)
     }
 
     /// How many writes there have been since the last
@@ -145,7 +162,21 @@ impl Store for FailingStore {
     }
 
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError> {
+        while self.pieces.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.pieces.fetch_sub(1, Ordering::SeqCst);
         self.there()?.audit_chained(after, most)
+    }
+
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        self.there()?.audit_back(search, before, most, look_at)
     }
 
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
@@ -167,6 +198,19 @@ impl Store for FailingStore {
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         self.there()?.waiting(sent_out)
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.there()?.nodes()
+    }
+
+    fn journal_open_all_tenants(
+        &self,
+        tenant: Option<&str>,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        self.there()?.journal_open_all_tenants(tenant, after, most)
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {
@@ -247,6 +291,47 @@ impl Transaction for FailingTransaction<'_> {
         most: u32,
     ) -> Result<u32, StoreError> {
         self.read()?.count_objects(tenant, search, most)
+    }
+
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.store.questions.fetch_add(1, Ordering::SeqCst);
+        self.read()?
+            .find_of_every_client(tenant, owner, search, before)
+    }
+
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.store.questions.fetch_add(1, Ordering::SeqCst);
+        self.read()?.those_of_every_client(tenant, ids)
+    }
+
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.store.questions.fetch_add(1, Ordering::SeqCst);
+        self.read()?.groups_of_every_client(tenant, ids)
+    }
+
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError> {
+        self.read()?
+            .count_of_every_client(tenant, owner, search, most)
     }
 
     fn journal_open(
@@ -391,6 +476,16 @@ impl Transaction for FailingTransaction<'_> {
         longest: Duration,
     ) -> Result<bool, StoreError> {
         self.write()?.end_ticket(tenant, value, longest)
+    }
+
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.read()?.good_tickets(tenant, client, after, most)
     }
 
     fn counted(

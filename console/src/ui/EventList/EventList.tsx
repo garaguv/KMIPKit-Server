@@ -6,7 +6,9 @@ import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
 import { InsideLinkContext } from "../insideLink";
 import { Moment } from "../Moment/Moment";
+import { Name } from "../Name/Name";
 import { ObjectName } from "../ObjectName/ObjectName";
+import { TenantName } from "../TenantName/TenantName";
 import styles from "./EventList.module.css";
 
 export interface EventItem {
@@ -17,6 +19,8 @@ export interface EventItem {
   title: string;
   /** Who did it: the client and its user, or the server by itself. In a list where nobody is known, as what is open in the journal, no room is kept for it. */
   who?: string | null | undefined;
+  /** Its tenant, in a server with several: under who did it or, where nobody is known, under its object. */
+  tenant?: string | undefined;
   /** The Unique Identifier of the object it was done to, which has its KeyMark, if it was to something. In a list of one thing nobody has it, and there is no room kept for it. */
   about?: string | null | undefined;
   /** How it ended: a StatusBadge. */
@@ -60,6 +64,7 @@ function Event({
   at,
   title,
   who,
+  tenant,
   about,
   status,
   details,
@@ -79,11 +84,19 @@ function Event({
         {/* The line is pressed whole. */}
         <InsideLinkContext value>
           <Moment at={at} timeOnly={byDay} />
-          {bySomebody && <span className={styles.who}>{who}</span>}
+          {bySomebody && (
+            <span className={styles.who}>
+              {typeof who === "string" && <Name>{who}</Name>}
+              {tenant !== undefined && <br />}
+              <TenantName>{tenant}</TenantName>
+            </span>
+          )}
           <span className={styles.title}>{title}</span>
           {ofMany && (
             <span className={styles.about}>
-              {typeof about === "string" && <ObjectName id={about} />}
+              {typeof about === "string" && (
+                <ObjectName id={about} tenant={bySomebody ? undefined : tenant} />
+              )}
             </span>
           )}
           <span>{status}</span>

@@ -9,6 +9,7 @@ import { Code } from "../Code/Code";
 import type { FieldOptions } from "../Field/Field";
 import { FieldGroup } from "../Field/FieldGroup";
 import { useFocusKept } from "../focus";
+import { useForgotten } from "../forgotten";
 import { Identifier } from "../Identifier/Identifier";
 import { KeyValueList } from "../KeyValueList/KeyValueList";
 import { useLatest } from "../latest";
@@ -54,6 +55,10 @@ export function PemInput({ value, onChange, accept, required, ...group }: PemInp
   const [text, setText] = useState("");
   const [refused, setRefused] = useState<string>();
   const give = useLatest(onChange);
+  useForgotten(() => {
+    setText("");
+    if (value?.kind.includes("PRIVATE") === true) onChange(undefined);
+  });
   const shown = useFocusKept(value === undefined ? "asks" : "read");
 
   /** Takes what there is, if it is one thing and the one that is asked for. */
@@ -105,12 +110,14 @@ export function PemInput({ value, onChange, accept, required, ...group }: PemInp
       </FieldGroup>
     );
   }
+  // Of what may be left out, it does not stop the form.
+  const isBeside = refused !== undefined && required !== true;
   return (
-    <FieldGroup {...group} ref={shown} required={required} error={refused ?? group.error}>
+    <FieldGroup {...group} ref={shown} required={required} error={isBeside ? refused : group.error}>
       <TextArea
         label={t.pemInput.text}
-        // What is still here was not read.
-        error={text === "" ? undefined : t.pemInput.none}
+        // What is still here was not read. One thing is said: why the last that was given is not taken.
+        error={isBeside ? undefined : (refused ?? (text === "" ? undefined : t.pemInput.none))}
         required={required}
         code
         value={text}

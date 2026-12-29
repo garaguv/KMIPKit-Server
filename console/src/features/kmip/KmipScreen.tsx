@@ -1,9 +1,8 @@
-import type { ConsolePath } from "#lib/path";
 import { Card, Grid, type IconName, KeyValueList, Link, Stack, Text } from "#ui";
 
 import { type Kmip, KmipPage } from "./KmipPage";
+import { type Task, useTasks } from "./tasks";
 import { useTexts } from "./texts";
-import { small } from "./uses";
 
 /** What can be asked of KMIP from here: what is done every day, large; the rest of what has its form; and every operation. */
 export function KmipScreen() {
@@ -15,44 +14,35 @@ export function KmipScreen() {
   );
 }
 
-interface Task {
-  operation: string;
-  to: ConsolePath;
-  title: string;
-  description: string;
-}
-
 function Home({ kmip }: { kmip: Kmip }) {
   const t = useTexts();
   // What the client may not is not offered.
   const may = ({ operation }: Task) => kmip.operations.includes(operation);
-  const uses = small.map((it): Task => ({ operation: it, to: `/kmip/use/${it}`, ...t.use[it] }));
-  const usual: (Task & { icon: IconName })[] = [
-    { operation: "Create", to: "/kmip/create", icon: "plus", ...t.create },
-    { operation: "Locate", to: "/kmip/find", icon: "search", ...t.find },
-    ...uses
-      .filter(({ operation }) => operation === "Encrypt")
-      .map((it) => ({ ...it, icon: "lock" as const })),
-  ];
+  const all = useTasks();
+  const usual: Readonly<Record<string, IconName>> = {
+    Create: "plus",
+    Locate: "search",
+    Encrypt: "lock",
+  };
+  const make = ["CreateKeyPair", "Register"];
   const withNoKey = ["Hash", "RNGRetrieve"];
   const others: { label: string; what: string; tasks: Task[] }[] = [
     {
       label: t.home.make,
       what: t.home.makeWhat,
-      tasks: [
-        { operation: "CreateKeyPair", to: "/kmip/create-pair", ...t.pair },
-        { operation: "Register", to: "/kmip/register", ...t.register },
-      ],
+      tasks: all.filter(({ operation }) => make.includes(operation)),
     },
     {
       label: t.home.use,
       what: t.home.useWhat,
-      tasks: uses.filter(({ operation }) => ![...withNoKey, "Encrypt"].includes(operation)),
+      tasks: all.filter(
+        ({ operation }) => !(operation in usual) && ![...make, ...withNoKey].includes(operation),
+      ),
     },
     {
       label: t.home.noKey,
       what: t.home.noKeyWhat,
-      tasks: uses.filter(({ operation }) => withNoKey.includes(operation)),
+      tasks: all.filter(({ operation }) => withNoKey.includes(operation)),
     },
   ];
   return (
@@ -61,9 +51,10 @@ function Home({ kmip }: { kmip: Kmip }) {
         {t.home.asks(kmip.client)} {kmip.secret_material ? t.home.leave : t.home.stay}
       </Text>
       <Grid fill>
-        {usual.filter(may).map(({ to, icon, title, description }) => (
-          <Card key={to} {...{ to, icon, title, description }} />
-        ))}
+        {all.filter(may).map(({ operation, to, title, description }) => {
+          const icon = usual[operation];
+          return icon && <Card key={to} {...{ to, icon, title, description }} />;
+        })}
       </Grid>
       <KeyValueList
         items={[

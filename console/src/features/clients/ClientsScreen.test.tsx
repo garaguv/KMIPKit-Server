@@ -155,3 +155,16 @@ test("in Spanish", async () => {
   expect(await row(/^reports/)).toHaveTextContent("destruir");
   expect(screen.getByRole("tab", { name: "Certificados denegados" })).toBeInTheDocument();
 });
+
+test("where there are several tenants each client says its own, and with one alone none does", async () => {
+  let { items } = example("listClients");
+  serve({ [clients]: () => ({ json: { items } }) });
+  const { unmount } = render(<ClientsScreen />);
+  expect(await row(/^acme-payroll/)).toHaveTextContent("Tenant: acme");
+  expect(await row(/^backup/)).toHaveTextContent("Tenant: default");
+  unmount();
+  items = items.filter(({ tenant }) => tenant === "default");
+  render(<ClientsScreen />);
+  await row(/^backup/);
+  expect(screen.queryByText(/tenant/i)).toBeNull();
+});

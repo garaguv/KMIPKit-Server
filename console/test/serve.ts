@@ -22,6 +22,20 @@ export interface Asked {
   body: unknown;
 }
 
+function problemOf({ status, retryAfter, ...problem }: Exclude<Said, { json: unknown }>) {
+  if (status === 204) return new Response(null, { status });
+  return new Response(JSON.stringify({ type: "about:blank", status, ...problem }), {
+    status,
+    headers: {
+      "Content-Type": "application/problem+json",
+      ...(retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) }),
+    },
+  });
+}
+
+/** What a server says of a call of the contract that it does not have yet. */
+export const notYet: Said = { status: 404, code: "no_such_call", detail: "there is no such call" };
+
 /**
  * Stands for the server: `{ "GET /api/v1/nodes": { json: [] } }`. An answer may be a function, to say
  * another thing each time, and may give a promise, to say it later. What nobody foresaw fails the test. Gives
@@ -38,7 +52,10 @@ export function serve(
       headers: new Headers(init.headers),
       body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
     };
-    all.push(asked);
+    // Whether the server does a call, which it does unless a test says another thing.
+    if (asked.method === "PUT" && answers[`PUT ${path}`] === undefined)
+      return problemOf({ status: 405, code: "method_not_allowed" });
+    if (asked.method !== "PUT") all.push(asked);
     const answer = answers[`${asked.method} ${path}`];
     if (answer === undefined) {
       unforeseen.push(`${asked.method} ${path}`);
@@ -48,15 +65,7 @@ export function serve(
     if ("json" in said) {
       return Response.json(said.json);
     }
-    const { status, retryAfter, ...problem } = said;
-    if (status === 204) return new Response(null, { status });
-    return new Response(JSON.stringify({ type: "about:blank", status, ...problem }), {
-      status,
-      headers: {
-        "Content-Type": "application/problem+json",
-        ...(retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) }),
-      },
-    });
+    return problemOf(said);
   });
   return all;
 }

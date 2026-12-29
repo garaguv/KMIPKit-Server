@@ -6,16 +6,14 @@
   border-radius: var(--radius-large);
   /* What is over what in here is of here: its titles do not go over the bar of the page. */
   isolation: isolate;
-  /* Never higher than what is seen of the page, for the titles of the columns to stay while it scrolls. */
-  max-block-size: calc(100dvh - 2 * var(--size-bar));
-  overflow: auto;
+  /* It cuts at its corners and is nothing that scrolls: so its titles stay with the page. */
+  overflow: clip;
   /* What is only for a screen reader stays inside. */
   position: relative;
-  scroll-padding-block-start: var(--size-control);
 }
 
-.whole {
-  max-block-size: none;
+.sideways {
+  overflow: auto hidden;
 }
 
 .table {
@@ -40,11 +38,21 @@
   color: var(--color-text-muted);
   font-size: var(--text-small);
   font-weight: var(--weight-medium);
-  inset-block-start: 0;
+  inset-block-start: var(--size-stuck);
   padding: 0 var(--space-large);
   position: sticky;
   white-space: nowrap;
   z-index: var(--layer-bar);
+}
+
+/* It is what scrolls, and its titles are over its rows. */
+.sideways .head {
+  inset-block-start: 0;
+}
+
+/* What the keyboard goes to is not left under the titles, nor under the buttons of a long Form over them. */
+.cell :is(a, button) {
+  scroll-margin-block-start: calc(2 * var(--size-control) + 2 * var(--space-small));
 }
 
 .cell {
@@ -57,6 +65,14 @@
 /* No word is broken for a column to be narrow: the table scrolls. Only what a program calls a thing is, and it has some room. */
 .table .cell :not(code) {
   overflow-wrap: break-word;
+}
+
+/* What somebody from outside wrote has no words that one may count on. */
+.table .cell bdi {
+  display: inline-block;
+  inline-size: fit-content;
+  max-inline-size: var(--size-column);
+  overflow-wrap: anywhere;
 }
 
 .cell:has(code) {

@@ -12,22 +12,26 @@ import {
   activationOf,
   differs,
   lengthFor,
+  type Mode,
+  modesFor,
   said,
   usesFor,
+  usualLengths,
   type When,
+  writtenFor,
 } from "./newObject";
 import {
   Algorithms,
   AlgorithmSelect,
-  GcmCheckbox,
   LeavesCheckbox,
   LengthInput,
+  ModeInput,
   NameInput,
   UsesInput,
   WhenInput,
 } from "./NewObjectFields";
 import { useTexts } from "./texts";
-import { useOperation } from "./useOperation";
+import { isOfLength, useOperation } from "./useOperation";
 import { bitsOfMask, textOf, WillBe } from "./WillBe";
 
 /** What a symmetric key may be for. The rest of the mask is of a pair, or of who makes certificates. */
@@ -75,7 +79,7 @@ interface NewKey {
   algorithm: string;
   length: number | undefined;
   uses: readonly string[];
-  gcm: boolean;
+  mode: Mode | undefined;
   leaves: boolean;
   when: When;
 }
@@ -85,7 +89,7 @@ const withAlgorithm = (algorithm: Algorithm | undefined) => ({
   algorithm: algorithm?.name ?? "",
   length: algorithm && lengthFor(algorithm),
   uses: algorithm === undefined ? [] : usesFor(algorithm.name),
-  gcm: algorithm?.name === "AES",
+  mode: modesFor(algorithm?.name ?? "")[0],
 });
 
 /** The key as KMIP is asked for it, and as the page says that it will be. */
@@ -94,14 +98,14 @@ const attributesOf = (key: NewKey): KmipValues => ({
   CryptographicAlgorithm: said(key.algorithm),
   CryptographicLength: key.length,
   CryptographicUsageMask: key.uses.length === 0 ? undefined : key.uses,
-  CryptographicParameters: key.gcm ? { BlockCipherMode: "GCM" } : undefined,
+  CryptographicParameters: writtenFor(key.mode),
   Extractable: key.leaves ? undefined : false,
   ActivationDate: activationOf(key.when),
 });
 
 function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   const t = useTexts();
-  const { ask, outcome } = useOperation();
+  const { ask, outcome, mended } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewKey>(() => ({
     name: "",
@@ -116,6 +120,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewKey>) => {
     setKey({ ...key, ...part });
+    mended(part);
   };
   const chosen = algorithms.find(({ name }) => name === key.algorithm);
 
@@ -192,6 +197,8 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
                   // Each algorithm has its own.
                   key={chosen.name}
                   lengths={chosen.lengths}
+                  usual={usualLengths(chosen)}
+                  refused={isOfLength(outcome)}
                   value={key.length}
                   onChange={(bits) => {
                     change({ length: bits });
@@ -210,14 +217,13 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
                 change({ uses });
               }}
             />
-            {key.algorithm === "AES" && (
-              <GcmCheckbox
-                value={key.gcm}
-                onChange={(gcm) => {
-                  change({ gcm });
-                }}
-              />
-            )}
+            <ModeInput
+              modes={modesFor(key.algorithm)}
+              value={key.mode ?? "none"}
+              onChange={(mode) => {
+                change({ mode });
+              }}
+            />
           </Section>
           <Section title={t.groups.when}>
             <WhenInput

@@ -4,6 +4,7 @@ import {
   example,
   expectAccessible,
   fireEvent,
+  notYet,
   pass,
   render,
   type Said,
@@ -38,6 +39,8 @@ function draw({
   begin?: Said;
   stop?: Said;
   accept?: Said;
+  /** The paths that the server does not have yet. */
+  without?: string[];
 } = {}) {
   const server = {
     status: { ...status, ...given.status },
@@ -45,6 +48,7 @@ function draw({
     adoption: given.adoption ?? { json: example("getAdoption") },
   };
   const all = serve({
+    ...Object.fromEntries((given.without ?? []).map((path) => [`PUT /api/v1${path}`, notYet])),
     "GET /api/v1/status": () => ({ json: server.status }),
     "GET /api/v1/comparison/run": () =>
       typeof server.run === "function" ? server.run() : server.run,
@@ -298,7 +302,7 @@ describe("a catalogue that was restored from a copy", () => {
     draw({ status: { restored: { why, compared: false } } });
     expect(await screen.findByText(why)).toBeInTheDocument();
     expect(screen.getByText(/^First compare it with the backend/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Accept this catalogue" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Accept this catalogue" })).toBeDisabled();
     expect(await screen.findByText(/so this means something else$/)).toBeInTheDocument();
     expect(
       (await section("Keys that no object has")).queryByRole("button", { name: "Adopt" }),
@@ -361,4 +365,38 @@ test("a key that no object has goes to the adoption, by what the backend calls i
   await userEvent.click(unknown.getByRole("button", { name: "Adopt" }));
   expect(where()).toBe("/comparison?view=adoption");
   expect(await screen.findByDisplayValue("CKA_ID 0a1b")).toBeInTheDocument();
+});
+
+test("a difference of another tenant says it, and goes to its object there", async () => {
+  const [gone] = run.differences;
+  if (gone?.kind !== "gone") throw new Error("The example begins with another.");
+  draw({ run: { json: { ...run, differences: [gone, { ...gone, tenant: "acme" }] } } });
+  const objects = await section("Objects that do not agree with the backend");
+  expect(objects.getByText("Tenant: acme")).toBeInTheDocument();
+  expect(objects.getByText("Tenant: default")).toBeInTheDocument();
+  expect(objects.getAllByRole("link").map((it) => it.getAttribute("href"))).toEqual([
+    `/objects/${gone.object}`,
+    `/objects/${gone.object}?tenant=acme`,
+  ]);
+});
+
+test("what the server does not do yet is one calm sentence, with no button that leads to it", async () => {
+  const { asked } = draw({
+    without: ["/comparison/run", "/adoption", "/restored/accept"],
+    status: { restored: { why: says("it was restored"), compared: true } },
+  });
+  expect(
+    await screen.findByText("This server does not adopt yet the keys that no object has."),
+  ).toBeVisible();
+  const part = await section("Each difference");
+  expect(part.getByText("This server does not do this yet.")).toBeInTheDocument();
+  // One part alone is not chosen.
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Compare|Try again|Accept/ })).toBeNull();
+  expect(screen.queryByText(/^Could not load/)).toBeNull();
+  // What it does is there all the same.
+  expect(
+    (await screen.findAllByText("The catalogue and the backend do not agree"))[0],
+  ).toBeVisible();
+  expect(asked()).toEqual([]);
 });

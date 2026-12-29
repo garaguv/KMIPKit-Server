@@ -27,6 +27,7 @@ const names = [
   "object_type",
   "state",
   "owner",
+  "tenant",
   "algorithm",
   "length",
   "usage",
@@ -34,9 +35,20 @@ const names = [
 ] as const satisfies (keyof ObjectFilters)[];
 
 /** Those that are always seen. The others open apart. */
-export const inSight: readonly (typeof names)[number][] = ["name", "object_type", "state", "owner"];
+export const inSight: readonly (typeof names)[number][] = [
+  "name",
+  "object_type",
+  "state",
+  "owner",
+  "tenant",
+];
 
-/** The filters that an address has. What cannot be one is as if it were not there, and the page says which it took. */
+const isLength = (text: string) => /^\d+$/.test(text);
+
+/** What the page itself refuses of an address. Of the rest the server says it. */
+export const taken = { object_type: types, state: states, length: isLength, key_gone: ["true"] };
+
+/** The filters that an address has. What cannot be one is as if it were not there, and `NotTaken` says it. */
 export function filtersIn(address: URLSearchParams): ObjectFilters {
   const text = (name: string) => address.get(name) ?? undefined;
   const length = text("length") ?? "";
@@ -45,8 +57,9 @@ export function filtersIn(address: URLSearchParams): ObjectFilters {
     object_type: types.find((it) => it === text("object_type")),
     state: states.find((it) => it === text("state")),
     owner: text("owner"),
+    tenant: text("tenant"),
     algorithm: text("algorithm"),
-    length: /^\d+$/.test(length) ? Number(length) : undefined,
+    length: isLength(length) ? Number(length) : undefined,
     usage: text("usage"),
     key_gone: text("key_gone") === "true" ? true : undefined,
   };

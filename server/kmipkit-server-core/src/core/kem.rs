@@ -292,6 +292,8 @@ impl Core {
                 id: &id,
                 label: None,
                 kind: JournalKind::Create,
+                // It is of the mechanism, and not of the client.
+                spec: None,
                 told: activated(asked.secret.active),
             },
             |backend, context| match &key {

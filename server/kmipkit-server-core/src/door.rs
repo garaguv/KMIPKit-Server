@@ -39,14 +39,18 @@ pub mod testing;
 mod tickets;
 mod turned;
 pub mod users;
+mod withheld;
 
 use console::Console;
 
-pub use clients::{Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex};
+pub use clients::{
+    Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex, subject_text,
+};
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;
 pub use request::{Call, NoOperations, OPERATIONS, Operations, Step, Way};
 pub use tickets::TicketKeeper;
+pub(crate) use tickets::verifier;
 pub use users::{MAKE_USERS, MadeUser, Manager, SERVER_OWNER, Who};
 
 /// Where the server listens, and as whom.
@@ -261,6 +265,33 @@ pub struct Counts {
     pub system: AtomicU64,
 }
 
+/// What a door has counted and has now, for the metrics of the server.
+pub struct Numbers<'a> {
+    /// The items of the requests that were answered, by operation and by
+    /// *Result Reason*.
+    pub items: &'a Done,
+    /// The connections of KMIP it let in and closed since it opened.
+    pub counts: &'a Counts,
+    /// Those that are open.
+    pub open: usize,
+    /// [`Limits::max_connections`].
+    pub most: usize,
+    /// The connections of the console and its sessions, if it is open.
+    pub console: Option<(&'a Places, usize)>,
+}
+
+impl<'a> Numbers<'a> {
+    fn of(shared: &'a Shared, console: Option<&'a Console>) -> Numbers<'a> {
+        Numbers {
+            items: &shared.responder.items,
+            counts: &shared.places.counts,
+            open: shared.places.open(),
+            most: shared.places.most,
+            console: console.map(Console::numbers),
+        }
+    }
+}
+
 /// One more.
 fn count(counter: &AtomicU64) {
     counter.fetch_add(1, Ordering::Relaxed);
@@ -430,8 +461,8 @@ impl Door {
         let https = settings.https.as_ref().map(|https| {
             let mut naming = Naming::default();
             // INTEROP (2026-12-27, Cosmian KMS and others): with the setting,
-            // a name that differs from KMIP's in underscores and a hexadecimal
-            // number shorter than its width are read, because such servers and
+            // a name that differs from KMIP's in underscores or in upper and lower
+            // case and a hexadecimal number shorter than its width are read, because such servers and
             // their clients write them. The Profiles define neither (2.1,
             // section 5.4.1.1). What is written does not change.
             naming.strict_reading = !https.accept_other_forms;
@@ -502,15 +533,10 @@ impl Door {
         &self.shared.places.counts
     }
 
-    /// The items of the requests that were answered, by operation and by
-    /// *Result Reason*.
-    pub fn items(&self) -> &Done {
-        &self.shared.responder.items
-    }
-
-    /// [`Limits::max_connections`].
-    pub fn max_connections(&self) -> usize {
-        self.shared.limits.max_connections
+    /// What it has counted and has now.
+    pub fn numbers(&self) -> Numbers<'_> {
+        let console = self.console.as_ref();
+        Numbers::of(&self.shared, console.map(|(_, console)| &**console))
     }
 
     /// The tenant of the client called so, if there is one, as the file was last

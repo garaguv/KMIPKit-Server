@@ -35,10 +35,10 @@ use std::time::{Duration, Instant};
 
 use kmipkit::protocol::attributes::Attribute as Given;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{RevocationReasonCode, State};
+use kmipkit::spec::{Enumeration, RevocationReasonCode, State};
 use kmipkit_plugin::{
     Backend, BackendError, Call as Declared, Client, Context, Created, Destroyed, ErrorKind,
-    KeyRef, StateChange, Storage,
+    KeyClass, KeyRef, KeySpec, StateChange, Storage, Support,
 };
 use openssl::asn1::Asn1Time;
 
@@ -170,6 +170,9 @@ pub(super) struct Making<'a> {
     /// [`JournalKind::Create`], or [`JournalKind::Import`] for a key that comes
     /// from outside.
     pub kind: JournalKind,
+    /// The key that is asked for, if nothing more is asked of it: when the backend
+    /// has none like it, the client is told what of it is.
+    pub spec: Option<&'a KeySpec>,
     /// What a backend that keeps the state of its keys is told of the key once
     /// it has made it, in order. The client gets a key in that state, or none.
     pub told: &'a [StateChange],
@@ -327,7 +330,12 @@ impl Core {
         let made = self.gate.call(deadline, |backend| make(backend, &context));
         let created = match made {
             Ok(created) => created,
-            Err(error) => return Err(self.backend_failed(asked, id, row, &error, true)),
+            Err(error) => {
+                let refused = self.backend_failed(asked, id, row, &error, true);
+                let why = self.not_of_that_length(making, &error);
+                let message = why.unwrap_or(refused.message);
+                return Err(Refusal::new(refused.reason, message));
+            }
         };
         // How many times this request has written its row since it opened it.
         let mut written = 0;
@@ -601,6 +609,37 @@ impl Core {
                 id.0
             );
         }
+    }
+
+    /// Why a backend that has keys of this algorithm has not this one: its length.
+    /// What it declares may name no length, though it does not take them all.
+    /// A private key that is imported may be another thing that the backend has not.
+    fn not_of_that_length(&self, making: &Making<'_>, error: &BackendError) -> Option<String> {
+        let spec = making.spec.filter(|spec| {
+            let is_made = making.kind == JournalKind::Create;
+            spec.curve.is_none() && (is_made || spec.class == KeyClass::Symmetric)
+        })?;
+        let has = |support: &Support| {
+            let call = match (making.kind, spec.class) {
+                (JournalKind::Import, _) => Declared::ImportKey,
+                (_, KeyClass::Private) => Declared::CreateKeyPair,
+                _ => Declared::CreateKey,
+            };
+            support.call == call
+                && support.class == Some(spec.class)
+                && support.algorithm.is_some()
+                && support.algorithm == spec.algorithm
+        };
+        let supports = &self.gate.capabilities().supports;
+        let is_it = error.kind == ErrorKind::UnsupportedParameters && supports.iter().any(has);
+        let algorithm = spec.algorithm.and_then(|algorithm| algorithm.known());
+        algorithm.filter(|_| is_it).map(|algorithm| {
+            format!(
+                "the backend has keys of {}, and takes none of {} bits",
+                algorithm.wire_name(),
+                spec.length_bits
+            )
+        })
     }
 
     /// The backend said no, or nobody knows what it did. A clear no ends

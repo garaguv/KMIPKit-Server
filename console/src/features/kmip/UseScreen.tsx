@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import type { KmipValues } from "#lib/kmip";
-import { type List, useObjects } from "#api";
+import { useAskObject } from "#api";
+import { identifierOf } from "#lib/identifier";
 import {
   Button,
   BytesInput,
@@ -17,12 +18,13 @@ import {
 
 import { Answer } from "./Answer";
 import { Fate } from "./Fate";
-import { KeyInput, usable } from "./KeyInput";
+import { KeyInput } from "./KeyInput";
 import { Described, type Description, type Kmip, KmipPage, NoSuch, Tag } from "./KmipPage";
 import { differs } from "./newObject";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
-import { asksOf, identifierOf, small, type UseName } from "./uses";
+import { type Keys, useKeys } from "./useKeys";
+import { asksOf, small, type UseName } from "./uses";
 
 /** What the form of an operation begins with. */
 interface Beginning {
@@ -73,9 +75,9 @@ export function UseScreen() {
             };
             const { key } = asksOf(name);
             return key === undefined ? (
-              <UseForm key={name} {...form} />
+              <UseForm key={name} {...form} id="" setId={noId} />
             ) : (
-              <WithKeys key={name} {...form} usage={key.usage} />
+              <WithKeys key={name} {...form} />
             );
           }}
         </Described>
@@ -100,25 +102,30 @@ interface UseFormProps {
   name: UseName;
   begins: Beginning;
   /** Those of the client that let it be done. There are none to ask for if no key is used. */
-  keys?: List<"listObjects">;
+  keys?: Keys;
+  id: string;
+  setId: (id: string) => void;
   onCarry: (to: UseName, beginning: Beginning) => void;
 }
 
 /** The form with the keys of the client that let it be done. */
-function WithKeys({ usage, ...form }: Omit<UseFormProps, "keys"> & { usage: string }) {
-  const keys = useObjects({ owner: form.kmip.client, usage });
-  return <UseForm {...form} keys={keys} />;
+function WithKeys(form: Omit<UseFormProps, "keys" | "id" | "setId">) {
+  const [id, setId] = useState(form.begins.id);
+  const keys = useKeys(form.kmip, form.name, id, form.begins.id);
+  return <UseForm {...form} {...{ id, setId, keys }} />;
 }
+
+const noId = () => undefined;
 
 const additional = "AuthenticatedEncryptionAdditionalData";
 
-function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProps) {
+function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: UseFormProps) {
   const t = useTexts();
   const { ask, outcome } = useOperation();
   const { key, asks, may, parameters, opposite } = asksOf(name);
   const words: Words = t.use[name];
-  const known = usable(keys?.data?.items, key?.types);
-  const [id, setId] = useState(begins.id);
+  const askObject = useAskObject();
+  const known = keys?.known;
   const [length, setLength] = useState<number | undefined>(32);
   const [bytes, setBytes] = useState(begins.bytes);
   const [how, setHow] = useState(begins.how);
@@ -166,18 +173,35 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
     );
   };
 
+  /** The key that was used or, if it is one half of a pair and the other undoes it, the other. Nothing, if it is not known. */
+  async function keyFor(types: readonly string[]): Promise<string> {
+    const own = identifierOf(sent.id, keys?.items);
+    const type = keys?.items.find((it) => it.id === own)?.object_type ?? "";
+    if (types.includes(type)) return own;
+    const half = new Map([
+      ["PrivateKey", "PublicKeyLink"],
+      ["PublicKey", "PrivateKeyLink"],
+    ]).get(type);
+    if (half === undefined) return "";
+    try {
+      const { links } = await askObject(own);
+      return links.find((it) => it.type === half && it.exists)?.id ?? "";
+    } catch {
+      // It is chosen there.
+      return "";
+    }
+  }
+
   /** What was given and what came back, as the opposite operation asks for them. */
-  function carry(to: UseName, given: KmipValues) {
+  async function carry(to: UseName, given: KmipValues) {
     const next = asksOf(to);
     const all: KmipValues = { ...sent.bytes, ...given };
     const taken = [...next.asks, ...next.may].flatMap((tag) => {
       const value = all[tag];
       return typeof value === "string" ? [[tag, value] as const] : [];
     });
-    // What one half of a pair does, the other undoes: it is another object, and its identifier is not known here.
-    const type = known?.find((it) => it.id === sent.id)?.object_type ?? "";
     onCarry(to, {
-      id: next.key?.types.includes(type) === true ? sent.id : "",
+      id: await keyFor(next.key?.types ?? []),
       bytes: Object.fromEntries(taken),
       how: sent.how,
     });
@@ -193,7 +217,7 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
           // Until the keys come there is no control in the page that would say that one is missing.
           if (key !== undefined && id.trim() === "") throw new Error(t.key.missing);
           const values: KmipValues = {
-            ...(key !== undefined && { UniqueIdentifier: identifierOf(id, keys?.data?.items) }),
+            ...(key !== undefined && { UniqueIdentifier: identifierOf(id, keys?.items) }),
             ...(asks.includes("DataLength") && { DataLength: length }),
             ...(said.length > 0 && { CryptographicParameters: Object.fromEntries(said) }),
             ...bytes,
@@ -202,7 +226,7 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
         }}
       >
         {keys !== undefined && (
-          <KeyInput {...{ kmip, keys, known, id, setId }} operation={name} chosen={begins.id} />
+          <KeyInput {...{ kmip, keys, id, setId }} operation={name} chosen={begins.id} />
         )}
         {asks.map((tag) =>
           tag === "DataLength" ? (
@@ -247,7 +271,7 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
       </Form>
       <Section title={t.result.title}>
         {outcome === undefined && <Text muted>{t.result.none}</Text>}
-        <Fate operation={name} client={kmip.client} outcome={outcome} />
+        <Fate operation={name} client={kmip.client} outcome={outcome} modeIn={t.parameters.title} />
         {outcome?.kind === "done" && (
           <>
             {isOld && <Text>{t.result.old}</Text>}
@@ -263,7 +287,7 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
                   <Button
                     label={words.carry}
                     onPress={() => {
-                      carry(other, outcome.answer.values);
+                      void carry(other, outcome.answer.values);
                     }}
                   />
                 )

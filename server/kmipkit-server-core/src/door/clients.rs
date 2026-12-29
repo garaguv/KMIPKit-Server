@@ -158,10 +158,9 @@ impl Enrolment {
                 issuer_key,
                 subject,
             } => {
-                let name = X509Name::from_der(subject).map(|name| text_of(&name));
                 format!(
                     "subject {:?} (SHA-256 {}) of the authority with the key SHA-256 {}",
-                    name.unwrap_or_default(),
+                    subject_text(subject),
                     hex(&openssl::sha::sha256(subject)),
                     of(issuer_key)
                 )
@@ -243,6 +242,10 @@ pub struct Clients {
     console: HashMap<String, bool>,
     /// Whether anybody may.
     console_changes: bool,
+    /// Whether the console may ask for operations of KMIP.
+    console_kmip: bool,
+    /// Whether it may be given a key that is secret, not wrapped.
+    console_secrets: bool,
 }
 
 impl Clients {
@@ -330,10 +333,54 @@ impl Clients {
         self.console_changes = true;
     }
 
-    /// Whether the client may change things in the console, if it has it.
-    pub(super) fn console(&self, client: &str) -> Option<bool> {
-        let change = self.console.get(client)?;
-        Some(*change && self.console_changes)
+    /// Lets the console ask for operations of KMIP, each client for its own.
+    pub fn allow_kmip_in_the_console(&mut self) {
+        self.console_kmip = true;
+    }
+
+    /// The clients, in the order they were enrolled, each with its certificate.
+    pub fn enrolled(&self) -> &[(Enrolment, String)] {
+        &self.enrolled
+    }
+
+    /// The certificates that are denied, in the order they were.
+    pub fn denied(&self) -> &[Enrolment] {
+        &self.denied
+    }
+
+    /// The names of the users of a client: never what their passwords are
+    /// checked with.
+    pub fn user_names(&self, client: &str) -> impl Iterator<Item = &str> {
+        self.users_of(client).iter().map(|user| user.name.as_str())
+    }
+
+    /// The groups of the users made by KMIP, with what each may ask for, if the
+    /// client may have such users.
+    pub fn groups_of(&self, client: &str) -> Option<&[(String, Vec<Operation>)]> {
+        self.groups.get(client).map(Vec::as_slice)
+    }
+
+    /// Lets the console be given the material of a key that is secret, not
+    /// wrapped (decision 0103, point 8).
+    pub fn allow_secrets_in_the_console(&mut self) {
+        self.console_secrets = true;
+    }
+
+    /// Whether the client is written as one that may change things in the
+    /// console, if it has it.
+    pub fn console(&self, client: &str) -> Option<bool> {
+        self.console.get(client).copied()
+    }
+
+    /// Whether the console may change things, and whether it may ask for
+    /// operations of KMIP.
+    pub(super) fn console_may(&self) -> (bool, bool) {
+        (self.console_changes, self.console_kmip)
+    }
+
+    /// Whether the console may be given a key that is secret, not wrapped.
+    pub(super) fn console_has_secrets(&self) -> bool {
+        self.console_secrets
     }
 
     /// The clients that may have users made by KMIP, each after its tenant.
@@ -345,12 +392,12 @@ impl Clients {
     }
 
     /// Whether the client may have users made by KMIP.
-    pub(super) fn makes_users(&self, client: &str) -> bool {
+    pub(crate) fn makes_users(&self, client: &str) -> bool {
         self.groups.contains_key(client)
     }
 
     /// What is written for these groups of the client.
-    pub(super) fn may_in(&self, client: &str, groups: &[String]) -> Vec<Operation> {
+    pub fn may_in(&self, client: &str, groups: &[String]) -> Vec<Operation> {
         let written = self.groups.get(client).into_iter().flatten();
         let written = written.filter(|(name, _)| groups.contains(name));
         written.flat_map(|(_, all)| all.iter().copied()).collect()
@@ -376,6 +423,14 @@ impl Clients {
     /// The users of a client: none if it is asked for no password.
     pub(super) fn users_of(&self, client: &str) -> &[User] {
         self.users.get(client).map_or(&[], Vec::as_slice)
+    }
+
+    /// What the password of this user of the file is checked with.
+    pub(crate) fn password_of(&self, client: &str, user: &str) -> Option<&PasswordHash> {
+        let mut users = self.users_of(client).iter();
+        users
+            .find(|one| one.name == user)
+            .map(|user| &user.password)
     }
 
     /// Everything that is written of the clients, a text for each thing. With
@@ -428,6 +483,14 @@ impl Clients {
         }
         if self.console_changes {
             all.push(("the console may change things".to_owned(), String::new()));
+        }
+        if self.console_kmip {
+            let may = "the console may ask for operations of KMIP".to_owned();
+            all.push((may, String::new()));
+        }
+        if self.console_secrets {
+            let may = "the console may be given keys that are secret, not wrapped".to_owned();
+            all.push((may, String::new()));
         }
         let denied = self.denied.iter();
         all.extend(denied.map(|denied| (format!("denied: {}", denied.text()), String::new())));
@@ -482,6 +545,12 @@ pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The subject of an [`Enrolment`] as a text for people: `CN=lab, O=Example`.
+pub fn subject_text(subject: &[u8]) -> String {
+    let name = X509Name::from_der(subject).map(|name| text_of(&name));
+    name.unwrap_or_default()
+}
+
 /// A name of a certificate as a text for people: `CN=lab, O=Example`.
 fn text_of(name: &X509NameRef) -> String {
     let parts = name.entries().map(|entry| {
@@ -497,6 +566,14 @@ fn text_of(name: &X509NameRef) -> String {
 pub trait Permissions: Send + Sync {
     /// Whether the client may ask for the operation at all.
     fn may(&self, client: &str, operation: Operation) -> bool;
+
+    /// The operations [`may`](Permissions::may) says yes to, for who looks at
+    /// them.
+    fn operations(&self, client: &str) -> Vec<Operation> {
+        let all = Operation::ENTRIES.iter().map(|entry| entry.item);
+        all.filter(|operation| self.may(client, *operation))
+            .collect()
+    }
 
     /// Whether the client has the special permission to process, and never
     /// to protect, with its keys in this state (decision 0028). It is asked
@@ -538,6 +615,12 @@ impl Permissions for WrittenPermissions {
     fn may(&self, client: &str, operation: Operation) -> bool {
         let mut written = self.operations.iter().filter(|(name, _)| name == client);
         written.any(|(_, operations)| operations.contains(&operation))
+    }
+
+    /// In the order they are written.
+    fn operations(&self, client: &str) -> Vec<Operation> {
+        let written = self.operations.iter().filter(|(name, _)| name == client);
+        written.flat_map(|(_, all)| all.iter().copied()).collect()
     }
 
     fn processes_with(&self, client: &str, state: State) -> bool {
@@ -655,6 +738,16 @@ mod tests {
         let seen = permissions.owners_seen("lab");
         assert_eq!(seen, ["lab"]);
         assert!(seen.iter().all(|owner| permissions.sees("lab", owner)));
+        // And so is what it may.
+        permissions.allow("other", vec![Operation::Get]);
+        let may = permissions.operations("lab");
+        assert_eq!(may, [Operation::Query, Operation::Decrypt]);
+        assert!(permissions.operations("nobody").is_empty());
+        let of_groups = crate::door::users::OfGroups {
+            client: &permissions,
+            operations: vec![Operation::Get, Operation::Decrypt],
+        };
+        assert_eq!(of_groups.operations("lab"), [Operation::Decrypt]);
     }
 
     /// An object of another client answers as one that does not exist.

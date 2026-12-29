@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { usePlugin } from "#api";
 import {
@@ -9,11 +9,12 @@ import {
   NumberInput,
   RadioGroup,
   Select,
+  Stack,
   TextInput,
 } from "#ui";
 
 import { type Description, type Kmip, Tag } from "./KmipPage";
-import { type Algorithm, algorithmsFor, type When } from "./newObject";
+import { type Algorithm, algorithmsFor, type Mode, type When } from "./newObject";
 import { useTexts } from "./texts";
 
 interface AlgorithmsProps {
@@ -91,18 +92,57 @@ export function AlgorithmSelect({ names, optional = false, ...control }: Algorit
 interface LengthInputProps extends ControlProps<number | undefined> {
   /** Those there are. With none, it may be any. */
   lengths?: readonly number[] | undefined;
+  /** Those that are offered first, where it may be any. */
+  usual?: readonly number[] | undefined;
+  /** The server refused this one. */
+  refused?: boolean | undefined;
 }
 
-export function LengthInput({ lengths = [], value, onChange }: LengthInputProps) {
+export function LengthInput({
+  lengths = [],
+  usual = [],
+  refused = false,
+  value,
+  onChange,
+}: LengthInputProps) {
   const t = useTexts();
+  const [isOther, setIsOther] = useState(value !== undefined && !usual.includes(value));
   const about = {
+    error: refused ? t.length.refused : undefined,
     label: t.length.label,
     required: true,
     actions: <Tag name="CryptographicLength" />,
   };
+  const other = (
+    <NumberInput
+      {...about}
+      // Only an HMAC has usual lengths, and any other. Its limits are of the backend, which does not say them.
+      {...(usual.length > 0 ? { hint: t.length.ofBytes } : { minimum: 1 })}
+      unit={t.length.unit}
+      value={value}
+      onChange={onChange}
+    />
+  );
+  if (lengths.length === 0 && usual.length === 0) return other;
   if (lengths.length === 0)
     return (
-      <NumberInput {...about} unit={t.length.unit} minimum={1} value={value} onChange={onChange} />
+      <Stack gap="small">
+        <Select
+          {...about}
+          error={isOther ? undefined : about.error}
+          label={isOther ? t.length.which : about.label}
+          options={[
+            ...usual.map((it) => ({ value: String(it), label: t.length.bits(it) })),
+            { value: "other", label: t.length.other },
+          ]}
+          value={isOther ? "other" : String(value)}
+          onChange={(chosen) => {
+            setIsOther(chosen === "other");
+            onChange(chosen === "other" ? undefined : Number(chosen));
+          }}
+        />
+        {isOther && other}
+      </Stack>
     );
   return (
     <Select
@@ -167,16 +207,44 @@ export function LeavesCheckbox({ of, value, onChange }: LeavesCheckboxProps) {
   );
 }
 
-export function GcmCheckbox({ value, onChange }: ControlProps<boolean>) {
+interface ModeInputProps extends ControlProps<Mode> {
+  /** Those of the algorithm: `modesFor`. */
+  modes: readonly Mode[];
+}
+
+/** How the key encrypts, which is written on it. GCM is a yes or no; without it there is another to choose. */
+export function ModeInput({ modes, value, onChange }: ModeInputProps) {
   const t = useTexts();
+  const others = modes.filter((it): it is Exclude<Mode, "GCM"> => it !== "GCM");
+  if (others.length === 0) return null;
+  const tag = <Tag name="CryptographicParameters" />;
   return (
-    <Checkbox
-      label={t.gcm.label}
-      hint={t.gcm.hint}
-      actions={<Tag name="CryptographicParameters" />}
-      checked={value}
-      onChange={onChange}
-    />
+    <>
+      {modes.includes("GCM") && (
+        <Checkbox
+          label={t.gcm.label}
+          hint={t.gcm.hint}
+          actions={tag}
+          checked={value === "GCM"}
+          onChange={(gcm) => {
+            onChange(gcm ? "GCM" : (others[0] ?? "none"));
+          }}
+        />
+      )}
+      {value !== "GCM" && (
+        <Select
+          label={t.mode.label}
+          hint={value === "none" ? t.mode.noneHint : t.mode.hint}
+          actions={modes.includes("GCM") ? undefined : tag}
+          options={others.map((it) => ({
+            value: it,
+            label: t.mode.of[it],
+          }))}
+          value={value}
+          onChange={onChange}
+        />
+      )}
+    </>
   );
 }
 

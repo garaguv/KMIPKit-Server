@@ -29,10 +29,13 @@ import { FoundQuietly } from "./Verdict";
 export function Run({
   run,
   onAdopt,
+  isUnder = false,
 }: {
   run: ReturnType<typeof useComparisonRun>;
-  /** Chooses a key of the backend to make an object of it. Without it, who is here may only look, and nothing over this said what it found. */
-  onAdopt?: (key: string) => void;
+  /** Chooses a key of the backend to make an object of it. Without it, who is here may only look or the server does not do it. */
+  onAdopt?: ((key: string) => void) | undefined;
+  /** What is over this said what it found. */
+  isUnder?: boolean;
 }) {
   const t = useTexts();
   const named = useNamed();
@@ -94,7 +97,7 @@ export function Run({
               {run.underWay ? (
                 <Comparing last={last} />
               ) : (
-                <Ended last={last} saysFound={onAdopt === undefined} />
+                <Ended last={last} saysFound={!isUnder} />
               )}
               {/* If somebody else began this one, what is known is of the one before. */}
               {!(run.underWay && last.state !== "running") && (

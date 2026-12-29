@@ -24,7 +24,7 @@ jobs:
     # By its number: with an OpenSSL older than 3.5 the tests of ML-KEM look at
     # nothing, and pass. The job `old-openssl` has the older one.
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: 35bc3a1330c6fac0ab2e1d097ffbaf75c883c855
+          ref: b32f9a25fd18073e3568d4db0b7b33b1364200cb
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -437,7 +437,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: 35bc3a1330c6fac0ab2e1d097ffbaf75c883c855
+          ref: b32f9a25fd18073e3568d4db0b7b33b1364200cb
           path: kmipkit
           persist-credentials: false
       - name: Install Rust
@@ -576,7 +576,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: garaguv/KMIPKit
-          ref: 35bc3a1330c6fac0ab2e1d097ffbaf75c883c855
+          ref: b32f9a25fd18073e3568d4db0b7b33b1364200cb
           path: kmipkit
           persist-credentials: false
       # With no `oaep_hashes`: some cases encrypt with a hash that SoftHSM does

@@ -53,7 +53,10 @@ impl Server {
 
     fn validate(&self, configuration: &Value, may_open: bool) -> Value {
         let proposal = json!({"version": self.version(), "configuration": configuration});
-        let said = self.configuration.validate(&proposal, may_open).unwrap();
+        let said = self
+            .configuration
+            .validate(&proposal, may_open, &[])
+            .unwrap();
         // It is done in the thread of a connection over TLS, which would fail for an
         // error of OpenSSL that was left there.
         assert!(openssl::error::ErrorStack::get().errors().is_empty());
@@ -537,7 +540,7 @@ fn an_error_is_what_the_command_says_with_its_place_apart() {
 #[test]
 fn a_proposal_is_of_the_last_reading_and_has_nothing_else() {
     let (server, file) = Server::whole("proposal", 1);
-    let validate = |proposal: Value| server.configuration.validate(&proposal, true).err();
+    let validate = |proposal: Value| server.configuration.validate(&proposal, true, &[]).err();
     let old = server.version();
     server.reads(&file);
     let of = |version: &Value| json!({"version": version, "configuration": file});
@@ -558,6 +561,17 @@ fn a_proposal_is_of_the_last_reading_and_has_nothing_else() {
         json!(["version", "configuration"])
     );
     assert_eq!(places(json!([])), json!([null]));
+}
+
+#[test]
+fn one_proposal_is_looked_at_at_a_time() {
+    let (server, file) = Server::whole("busy", 1);
+    let proposal = json!({"version": server.version(), "configuration": file});
+    let one = server.configuration.checking.lock().unwrap();
+    let said = server.configuration.validate(&proposal, false, &[]);
+    assert_eq!(said, Err(Refusal::Busy));
+    drop(one);
+    assert_eq!(server.validate(&file, false)["valid"], true);
 }
 
 /// Of each file that the server opens to say if a configuration is valid, and of
@@ -754,7 +768,7 @@ fn a_lab_has_no_file_and_is_valid_as_it_is() {
     let proposal = json!({
         "version": running["version"], "configuration": running["configuration"],
     });
-    let said = configuration.validate(&proposal, false).unwrap();
+    let said = configuration.validate(&proposal, false, &[]).unwrap();
     assert_eq!(
         (&said["valid"], &said["not_checked"]),
         (&json!(true), &json!([])),
@@ -766,4 +780,12 @@ fn a_lab_has_no_file_and_is_valid_as_it_is() {
 fn a_time_is_written_as_the_contract_says() {
     let at = |seconds| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(seconds);
     assert_eq!(rfc3339(at(1_798_393_233_999)), "2026-12-27T17:40:33Z");
+    assert_eq!(
+        rfc3339_exact(at(1_798_393_233_009)),
+        "2026-12-27T17:40:33.009000Z"
+    );
+    assert_eq!(
+        rfc3339_exact(at(1_798_393_233_000)),
+        "2026-12-27T17:40:33.000000Z"
+    );
 }

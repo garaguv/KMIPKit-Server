@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { type Schemas, useClients, useUnderWay } from "#api";
+import { type Schemas, useClients, useTenants, useUnderWay } from "#api";
 import { useNamed } from "#i18n";
 import { Alert, DataView, Form, ItemList, RadioGroup, Select, Text, TextInput } from "#ui";
 
@@ -45,6 +45,7 @@ export function AdoptionForm({
   const t = useTexts();
   const named = useNamed();
   const clients = useClients();
+  const tenants = useTenants();
   const comparing = useUnderWay("comparison");
   const { owner, state, which, keys } = draft;
   const write = (some: Partial<AdoptionDraft>) => {
@@ -82,7 +83,10 @@ export function AdoptionForm({
             required
             options={[
               { value: "", label: t.adopt.choose },
-              ...items.map(({ name }) => ({ value: name, label: name })),
+              ...items.map(({ name, tenant }) => {
+                const of = tenants.of(tenant);
+                return { value: name, label: of === undefined ? name : t.adopt.ofTenant(name, of) };
+              }),
             ]}
             value={owner}
             onChange={(name) => {

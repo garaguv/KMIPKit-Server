@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { useObjects } from "#api";
+import { useObjects, useTenants } from "#api";
 import { useNamed } from "#i18n";
 import {
   Checkbox,
   DataView,
   Filters,
   ListFoot,
+  NotTaken,
   NumberInput,
   ObjectTable,
   PageHeader,
@@ -23,9 +24,11 @@ import {
   inSight,
   type ObjectFilters,
   states,
+  taken,
   types,
   withFilters,
 } from "./filters";
+import { KmipFilters } from "./KmipFilters";
 import { useTexts } from "./texts";
 
 /** Every object of the server, whoever owns it. What is looked for is in the address. */
@@ -34,6 +37,7 @@ export function ObjectsScreen() {
   const [address, setAddress] = useSearchParams();
   const asked = filtersIn(address);
   const objects = useObjects(asked);
+  const tenants = useTenants();
   const isFiltered = applied(asked).length > 0;
   return (
     <>
@@ -42,8 +46,10 @@ export function ObjectsScreen() {
         description={t.description}
         actions={<RefreshButton answer={objects} />}
       />
+      <NotTaken takes={taken} />
       <ObjectsFilters
         asked={asked}
+        error={objects.error}
         onAsk={(filters) => {
           setAddress((now) => withFilters(now, filters));
         }}
@@ -61,7 +67,8 @@ export function ObjectsScreen() {
           <>
             <ObjectTable
               caption={t.title}
-              objects={items.map((known) => ({ id: known.id, known }))}
+              ofTenants={tenants.all.length > 0}
+              objects={items.map((known) => ({ id: known.id, tenant: known.tenant, known }))}
             />
             <ListFoot {...objects.foot} found={pages[0]?.found} />
           </>
@@ -75,11 +82,14 @@ interface ObjectsFiltersProps {
   /** What the list that is seen was asked for. */
   asked: ObjectFilters;
   onAsk: (filters: ObjectFilters) => void;
+  /** Why it did not come. */
+  error: Error | null;
 }
 
-function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
+function ObjectsFilters({ asked, onAsk, error }: ObjectsFiltersProps) {
   const t = useTexts();
   const named = useNamed();
+  const tenants = useTenants();
   const [written, setWritten] = useState(asked);
   // Another address, as when one goes back, is another question: the controls say what it asks.
   const now = JSON.stringify(asked);
@@ -96,6 +106,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
 
   return (
     <Filters
+      error={error}
       applied={applied(asked).map(({ name, value }) => ({
         label: t.filters[name],
         value:
@@ -118,45 +129,31 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
         inUse: applied(asked).filter(({ name }) => !inSight.includes(name)).length,
         controls: (
           <>
-            <TextInput
-              label={t.filters.algorithm}
-              hint={t.like("AES")}
-              code
-              value={written.algorithm ?? ""}
-              onChange={(algorithm) => {
-                write({ algorithm });
-              }}
-            />
             <NumberInput
               label={t.filters.length}
+              path="length"
               minimum={0}
               value={written.length}
               onChange={(length) => {
                 write({ length });
               }}
             />
-            <TextInput
-              label={t.filters.usage}
-              hint={t.like("Encrypt|Decrypt")}
-              code
-              value={written.usage ?? ""}
-              onChange={(usage) => {
-                write({ usage });
-              }}
-            />
             <Checkbox
               label={t.filters.key_gone}
+              path="key_gone"
               checked={written.key_gone ?? false}
               onChange={(gone) => {
                 write({ key_gone: gone ? true : undefined });
               }}
             />
+            <KmipFilters written={written} onWrite={write} />
           </>
         ),
       }}
     >
       <SearchInput
         label={t.filters.name}
+        path="name"
         hint={t.whole}
         value={written.name ?? ""}
         onChange={(name) => {
@@ -165,6 +162,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       />
       <Select
         label={t.filters.object_type}
+        path="object_type"
         options={[any, ...types.map((it) => ({ value: it, label: it }))]}
         value={written.object_type ?? ""}
         onChange={(type) => {
@@ -173,6 +171,7 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       />
       <Select
         label={t.filters.state}
+        path="state"
         options={[any, ...stateNames]}
         value={written.state ?? ""}
         onChange={(state) => {
@@ -181,12 +180,25 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
       />
       <SearchInput
         label={t.filters.owner}
+        path="owner"
         hint={t.whole}
         value={written.owner ?? ""}
         onChange={(owner) => {
           write({ owner });
         }}
       />
+      {/* In a server with one there is nothing to choose, but what the address asks for is always said. */}
+      {(tenants.all.length > 0 || asked.tenant !== undefined) && (
+        <TextInput
+          label={t.filters.tenant}
+          path="tenant"
+          known={tenants.all.map((value) => ({ value }))}
+          value={written.tenant ?? ""}
+          onChange={(tenant) => {
+            write({ tenant });
+          }}
+        />
+      )}
     </Filters>
   );
 }

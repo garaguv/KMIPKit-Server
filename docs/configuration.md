@@ -229,6 +229,8 @@ metrics:
 #   sessions_per_user: 4
 #   max_sessions: 64
 #   allow_changes: false
+#   kmip: false
+#   kmip_secret_material: false
 
 log_level: info
 ```
@@ -343,7 +345,7 @@ XML ([decision 0077](decisions/0077-kmip-over-https.md)).
 |---|---|---|
 | `address` | none | The address and port, another than `listen.address`: a port has one of the two |
 | `path` | `/kmip` | The path of the requests, the one the Profiles recommend |
-| `accept_other_forms` | `false` | Whether JSON and XML are read also in two forms that other programs write and the Profiles do not define: a name without its underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`). What the server writes does not change |
+| `accept_other_forms` | `false` | Whether JSON and XML are read also in two forms that other programs write and the Profiles do not define: a name that differs only in underscores or in upper and lower case (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x8`). What the server writes does not change |
 
 **It is another way in to the same server, and nothing more.** The certificate of the
 server, its TLS, the authorities, the clients, their users, what each may do and the
@@ -1228,6 +1230,8 @@ refuses. Only a program that was built with it takes the block: any other refuse
 | `sessions_per_user` | 4 | Sessions of one user at once. One more ends the one that was used the longest ago. 100 at most, and less than the next |
 | `max_sessions` | 64 | The same, of all the users. From 2 to 10000 |
 | `allow_changes` | `false` | Whether a client with `console: change` may change things in it. There is nothing to change yet |
+| `kmip` | `false` | Whether the console may ask for [operations of KMIP](console.md#kmip-from-the-console), each client for those of its `operations` |
+| `kmip_secret_material` | `false` | Whether an answer of KMIP in the console may have a secret that is not wrapped. It needs `kmip` to be written. It changes nothing at the doors of KMIP |
 
 Who may sign in is in [`clients`](#clients-who-gets-in-and-what-each-may-do). It has 64 connections of its own, which
 are not counted in `limits.max_connections`; the other [limits](#limits-how-much-a-client-may-take) are the same.
@@ -1235,6 +1239,11 @@ are not counted in `limits.max_connections`; the other [limits](#limits-how-much
 > [!WARNING]
 > **The console is of the whole server, and not of one client.** Give `console` to a client that is for that alone, and open
 > `address` only to those who operate the server.
+
+> [!WARNING]
+> **With `kmip_secret_material: true` keys go to a browser in the clear**: to its memory, to the file somebody downloads, and to
+> whatever else runs there. Nothing calls them back. With `false` whoever is signed in can use the keys of their client and destroy
+> them, and not take them out.
 
 ## Stopping
 
@@ -1263,8 +1272,8 @@ of the two times before it kills it: the unit of systemd gives 90 seconds, and
 - **Over HTTPS the server answers and never asks.** What a server sends to a client goes
   straight over TLS alone: *Set Endpoint Role* is refused there.
 - No encrypted private key, and no PKCS#12.
-- Only the clients, the denied certificates and `console.allow_changes` are read again: any other change
-  to the file needs a restart.
+- Only the clients, the denied certificates, `console.allow_changes`, `console.kmip` and
+  `console.kmip_secret_material` are read again: any other change to the file needs a restart.
 - **No list of revoked certificates (CRL) and no OCSP.** What an authority revoked
   still gets in, until the file denies it.
 - One certificate, or one issuer and subject, per client.

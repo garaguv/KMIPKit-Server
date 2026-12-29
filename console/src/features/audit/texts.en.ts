@@ -63,7 +63,7 @@ export const en = {
       `After ${time}, the server performs nothing until they are sent again`,
     sent: "They are sent to",
     sentUpTo: (upTo: number, last: number) =>
-      upTo >= last ? "All of them" : `Up to place ${number(upTo)}, of ${number(last)}`,
+      upTo >= last ? "All of them" : `Up to place ${upTo}, of ${last}`,
     stops: "The server performs nothing, because of the audit trail",
     title: "Where it ends",
     upTo: "Sent so far",
@@ -78,6 +78,7 @@ export const en = {
     object: "Object",
     operation: "Operation",
     request: "Request",
+    tenant: "Tenant",
     result: "How it ended",
     to: "Before",
     user: "User",

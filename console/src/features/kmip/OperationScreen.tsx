@@ -1,14 +1,26 @@
 import { useState } from "react";
 import { useParams } from "react-router";
 
-import { type KmipItem, kmipPayload, kmipSecrets, kmipText, type KmipValues } from "#lib/kmip";
+import {
+  isPublic,
+  type KmipItem,
+  kmipPayload,
+  kmipSecrets,
+  kmipText,
+  type KmipValues,
+} from "#lib/kmip";
+import { identifierOf } from "#lib/identifier";
+import { isGrave, oneWaysIn } from "#lib/oneWay";
 import type { KmipAnswer } from "#api";
+import { useNamed } from "#i18n";
 import {
   ConfirmDialog,
   Disclosure,
   DownloadButton,
   Form,
   KmipFields,
+  NotTaken,
+  NoWayBack,
   saveFile,
   Stack,
   Text,
@@ -19,8 +31,8 @@ import { Fate } from "./Fate";
 import { Described, type Description, type Kmip, KmipPage, NoSuch, type Version } from "./KmipPage";
 import { useTexts } from "./texts";
 import { useOperation } from "./useOperation";
-import { identifierOf } from "./uses";
-import { useVersion } from "./version";
+import { offeredIn } from "./uses";
+import { useVersion, versions } from "./version";
 
 /** Any operation, with the form that its description makes: `/kmip/operations/Query?version=2.1`. */
 export function OperationScreen() {
@@ -35,18 +47,21 @@ export function OperationScreen() {
       operation={operation}
     >
       {(kmip) => (
-        <Described version={version}>
-          {(description) =>
-            description.operations.some(({ name }) => name === operation) ? (
-              <General key={operation + version} {...{ kmip, description, version, operation }} />
-            ) : (
-              <NoSuch
-                title={t.operation.none(operation, version)}
-                description={t.operation.noneHere}
-              />
-            )
-          }
-        </Described>
+        <>
+          <NotTaken takes={{ version: versions }} />
+          <Described version={version}>
+            {(description) =>
+              description.operations.some(({ name }) => name === operation) ? (
+                <General key={operation + version} {...{ kmip, description, version, operation }} />
+              ) : (
+                <NoSuch
+                  title={t.operation.none(operation, version)}
+                  description={t.operation.noneHere}
+                />
+              )
+            }
+          </Described>
+        </>
       )}
     </KmipPage>
   );
@@ -69,13 +84,16 @@ const nothing: KmipValues = {};
 
 function General({ kmip, description, version, operation }: GeneralProps) {
   const t = useTexts();
+  const named = useNamed();
   const [value, setValue] = useState(nothing);
   const [round, setRound] = useState(0);
   const [asking, setAsking] = useState(false);
   const described = description.operations.find(({ name }) => name === operation);
   const { request = [], response = [], summary } = described ?? {};
+  const does = summary && named("kmip", operation, summary);
   // An Import may take the place of an object, which is gone then.
-  const isLast = noWayBack.has(operation) || value.ReplaceExisting === true;
+  const ways = oneWaysIn(description.attributes, value);
+  const isLast = noWayBack.has(operation) || value.ReplaceExisting === true || ways.some(isGrave);
   // The server lets a secret out, and which object has one nobody knows until it is here.
   const mayBeSecret = kmip.secret_material && response.some(({ tag }) => tag === null);
 
@@ -98,10 +116,15 @@ function General({ kmip, description, version, operation }: GeneralProps) {
   const needed = request.filter(({ required }) => required);
   const others = request.filter(({ required }) => !required);
   const filled = others.filter(({ tag }) => tag !== null && value[tag] !== undefined).length;
-  const fields = { kmip: description, value, onChange: setValue };
+  const fields = {
+    kmip: offeredIn(description, operation),
+    of: `${operation}.request`,
+    value,
+    onChange: setValue,
+  };
   return (
     <Stack>
-      {summary !== undefined && <Text fromServer>{summary}</Text>}
+      {does !== undefined && <Text fromServer={does === summary}>{does}</Text>}
       <Text muted>{t.operation.asTheClient(kmip.client)}</Text>
       <Form
         key={round}
@@ -137,7 +160,8 @@ function General({ kmip, description, version, operation }: GeneralProps) {
         }}
       >
         <Stack gap="small">
-          {isLast && <Text>{t.operation.noWayBack}</Text>}
+          <NoWayBack ways={ways} />
+          {isLast && ways.length === 0 && <Text>{t.operation.noWayBack}</Text>}
           {mayBeSecret && <Text>{t.operation.toAFile(`${operation}.json`)}</Text>}
         </Stack>
       </ConfirmDialog>
@@ -168,12 +192,14 @@ function General({ kmip, description, version, operation }: GeneralProps) {
 
 /** The answer without what may be a secret of an object: not hidden, but gone. */
 function withNoSecret(description: Description, operation: string, { payload }: KmipAnswer) {
-  const secrets = kmipSecrets(description);
+  const secrets = kmipSecrets(description, operation);
   const without = (items: readonly KmipItem[]): KmipItem[] =>
     items.map((item) =>
-      secrets.has(item.tag)
-        ? { ...item, value: "" }
-        : { ...item, value: Array.isArray(item.value) ? without(item.value) : item.value },
+      isPublic(item.tag)
+        ? item
+        : secrets.has(item.tag)
+          ? { ...item, value: "" }
+          : { ...item, value: Array.isArray(item.value) ? without(item.value) : item.value },
     );
   const clean = without(payload);
   return { payload: clean, values: kmipPayload(description, operation, clean) };

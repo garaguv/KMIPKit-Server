@@ -9,6 +9,7 @@ import {
   useStatus,
   useStopAdoption,
 } from "#api";
+import { cut, visible } from "#lib/visible";
 import {
   Alert,
   Button,
@@ -104,7 +105,7 @@ export function Adoption({ draft, onDraft }: Drafted) {
         onClose={() => {
           setAsking(undefined);
         }}
-        title={t.adopt.question(asking?.request.owner ?? "")}
+        title={t.adopt.question(cut(visible(asking?.request.owner ?? "")))}
         confirmLabel={t.adopt.apply}
         tone="accent"
         name={asking?.request.owner ?? ""}
@@ -114,7 +115,11 @@ export function Adoption({ draft, onDraft }: Drafted) {
       >
         {asking !== undefined && (
           <Prose>
-            {t.adopt.means(asking.count, asking.request.owner, asking.request.keys.length > 0)}
+            {t.adopt.means(
+              asking.count,
+              cut(visible(asking.request.owner)),
+              asking.request.keys.length > 0,
+            )}
           </Prose>
         )}
       </ConfirmDialog>

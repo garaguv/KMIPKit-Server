@@ -13,9 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyRef, News, Object, ObjectId, Place, Search, Store, StoreError, Stored, Tenant, Told,
-    Transaction, Waiting,
+    AuditLine, AuditSearch, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind,
+    KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId, Place, Search, Store,
+    StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -260,6 +260,16 @@ impl Store for WatchedStore {
         self.inner.audit_chained(after, most)
     }
 
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        self.inner.audit_back(search, before, most, look_at)
+    }
+
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
         self.inner.audit_sent(place)
     }
@@ -283,6 +293,19 @@ impl Store for WatchedStore {
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         self.inner.waiting(sent_out)
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.inner.nodes()
+    }
+
+    fn journal_open_all_tenants(
+        &self,
+        tenant: Option<&str>,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        self.inner.journal_open_all_tenants(tenant, after, most)
     }
 }
 
@@ -358,6 +381,44 @@ impl Transaction for WatchedTransaction<'_> {
         most: u32,
     ) -> Result<u32, StoreError> {
         self.inner.count_objects(tenant, search, most)
+    }
+
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.inner
+            .find_of_every_client(tenant, owner, search, before)
+    }
+
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.inner.those_of_every_client(tenant, ids)
+    }
+
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.inner.groups_of_every_client(tenant, ids)
+    }
+
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError> {
+        self.inner
+            .count_of_every_client(tenant, owner, search, most)
     }
 
     fn journal_open(
@@ -489,6 +550,16 @@ impl Transaction for WatchedTransaction<'_> {
         value: &[u8; 32],
     ) -> Result<Option<(KeptTicket, bool)>, StoreError> {
         self.inner.ticket(tenant, value)
+    }
+
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.inner.good_tickets(tenant, client, after, most)
     }
 
     fn use_ticket(&mut self, tenant: &str, value: &[u8; 32]) -> Result<bool, StoreError> {

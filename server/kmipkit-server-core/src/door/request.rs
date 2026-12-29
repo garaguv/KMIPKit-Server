@@ -42,7 +42,7 @@ use super::passwords::{Guard, Proven, User};
 use super::tickets::{Holder, Not, TicketKeeper, Tickets, verifier};
 use super::turned::{Of, Turned};
 use super::users::{MAKE_USERS, MadeUser, Manager, OfGroups, Who};
-use crate::core::attributes::unknown_generator;
+use crate::core::attributes::{unknown_generator, without_secrets};
 use crate::core::of_tenant;
 use crate::counts::{Done, SUCCESS};
 use crate::store::{Changes, Object, Told};
@@ -343,6 +343,10 @@ pub struct Call<'a> {
     /// Where an operation writes what it changed in the catalogue, when
     /// the batch is to be undone if an item fails.
     pub undo: Option<&'a RefCell<Vec<Step>>>,
+    /// Whether the material of an object that is secret may be in the answer, not
+    /// wrapped. It may at every door but that of the console, where the
+    /// configuration says it (decision 0103, point 8).
+    pub(crate) gives_secrets: bool,
     /// Whether the client is asked for a user and its password.
     pub(super) has_users: bool,
     /// Who a *Login* of this request gives a ticket to.
@@ -493,62 +497,105 @@ impl Responder {
         session: &mut Session,
         request: &[u8],
     ) -> Secret<Vec<u8>> {
-        let began = Instant::now();
         let client = identity.name.as_str();
+        let (response, _) = self.responded(known, client, request, |request, number| {
+            let mut asked = Asker {
+                door: session.door,
+                ..self.authenticate(known, identity, session, request)
+            };
+            let mut users = known.clients.users_of(client).iter();
+            let of = match (asked.made.take(), &asked.user) {
+                (Some(user), _) => Of::Made(user, session.certificate),
+                (None, Some(name)) => {
+                    let user = users.find(|user| user.name == *name).cloned();
+                    user.map_or(Of::Client, Of::User)
+                }
+                (None, None) => Of::Client,
+            };
+            let response = self.answer(known, identity, session.from, asked, request, number);
+            let turns = |item: &ResponseBatchItem| {
+                item.is_success() && item.operation == Some(Operation::SetEndpointRole.into())
+            };
+            // Before the client hears of it: from then on it misses
+            // nothing.
+            session.turned = response.batch_items.iter().any(turns).then(|| Turned {
+                version: response.header.version,
+                of,
+                changes: self.operations.listen(known.clients.tenant_of(client)),
+            });
+            response
+        });
+        response
+    }
+
+    /// The response to a message that came by the console, of a user of `identity`
+    /// that signed in there: the session says who asks, and the message does not
+    /// (decision 0103, point 3). With the reason, if no item of it was looked at: then
+    /// it has no line in the audit trail.
+    pub(super) fn respond_in_the_console(
+        &self,
+        known: &Known,
+        identity: &Client,
+        (user, from): (&str, Option<IpAddr>),
+        request: &[u8],
+    ) -> (Secret<Vec<u8>>, Option<ResultReason>) {
+        self.responded(known, &identity.name, request, |request, number| {
+            let user = Some(user.to_owned());
+            let asked = match request.header.credentials.is_empty() {
+                true => Asker {
+                    user,
+                    ..Asker::default()
+                },
+                // To pass over it would answer as one user what was asked as
+                // another.
+                false => Asker::refused(
+                    user,
+                    "a message in the console has no credential: it is of who signed in",
+                ),
+            };
+            // It is given no ticket, as whoever comes with one is not.
+            let asked = Asker {
+                door: Way::Console,
+                ..asked
+            };
+            self.answer(known, identity, from, asked, request, number)
+        })
+    }
+
+    /// The response to `request`, a message in TTLV, which `answer` answers if it
+    /// can be read; or else with the reason why not.
+    fn responded(
+        &self,
+        known: &Known,
+        client: &str,
+        request: &[u8],
+        answer: impl FnOnce(&RequestMessage, (&str, RequestId)) -> ResponseMessage,
+    ) -> (Secret<Vec<u8>>, Option<ResultReason>) {
+        let began = Instant::now();
         let (correlation, number) = self.correlation();
+        let mut unread = None;
         let response = match self.read(request) {
-            Ok(request) => {
-                let mut asked = Asker {
-                    door: session.door,
-                    ..self.authenticate(known, identity, session, &request)
-                };
-                let mut users = known.clients.users_of(client).iter();
-                let of = match (asked.made.take(), &asked.user) {
-                    (Some(user), _) => Of::Made(user, session.certificate),
-                    (None, Some(name)) => {
-                        let user = users.find(|user| user.name == *name).cloned();
-                        user.map_or(Of::Client, Of::User)
-                    }
-                    (None, None) => Of::Client,
-                };
-                let response = self.answer(
-                    known,
-                    identity,
-                    session.from,
-                    asked,
-                    &request,
-                    (&correlation, number),
-                );
-                let turns = |item: &ResponseBatchItem| {
-                    item.is_success() && item.operation == Some(Operation::SetEndpointRole.into())
-                };
-                // Before the client hears of it: from then on it misses
-                // nothing.
-                session.turned = response.batch_items.iter().any(turns).then(|| Turned {
-                    version: response.header.version,
-                    of,
-                    changes: self.operations.listen(known.clients.tenant_of(client)),
-                });
-                response
-            }
+            Ok(request) => answer(&request, (&correlation, number)),
             Err((version, refusal)) => {
                 log::info!(
                     "request {correlation} of {client:?}{} refused: {}",
                     of_tenant(known.clients.tenant_of(client)),
                     refusal.message
                 );
+                unread = Some(refusal.reason);
                 let response = refused(version, &correlation, refusal);
                 self.count(&response.batch_items[0], began);
                 response
             }
         };
-        encode(&response).unwrap_or_else(|why| {
+        let response = encode(&response).unwrap_or_else(|why| {
             // What the library cannot write is a fault of the server.
             log::error!("request {correlation}: the response cannot be written: {why}");
             let refusal = Refusal::new(ResultReason::GeneralFailure, "the server failed");
             let response = refused(response.header.version, &correlation, refusal);
             encode(&response).unwrap_or_else(|_| Secret::new(Vec::new()))
-        })
+        });
+        (response, unread)
     }
 
     /// The response to a message the listener could not read whole: one
@@ -566,6 +613,35 @@ impl Responder {
             ResultReason::InvalidMessage,
             error.to_string().replace(unwritable, " "),
         ))
+    }
+
+    /// The answer in the place of one that is not given for what it has: whoever
+    /// found it says it in the log.
+    pub(super) fn refuse_untold(&self) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::GeneralFailure,
+            "the server failed: its answer is not given; what was asked may be done",
+        ))
+    }
+
+    /// The answer in the place of any, when its line cannot be written.
+    pub(super) fn refuse_unaudited(&self) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::GeneralFailure,
+            "the catalogue is not available, and what cannot be audited is refused",
+        ))
+    }
+
+    /// The operations somebody can ask for by the console, whoever it is: what a
+    /// ticket or another role is asked with does nothing there (decision 0103,
+    /// point 7). `makes_users`: whether the client may have users made by KMIP.
+    pub(super) fn performed_in_the_console(&self, makes_users: bool) -> Vec<Operation> {
+        let nothing = [Operation::Login, Operation::SetEndpointRole];
+        let all = Operation::ENTRIES.iter().map(|entry| entry.item);
+        all.filter(|one| OPERATIONS.contains(one) || self.operations.list().contains(one))
+            .filter(|one| !nothing.contains(one))
+            .filter(|one| makes_users || !MAKE_USERS.contains(one))
+            .collect()
     }
 
     /// The answer in the place of one that the encoding cannot write.
@@ -883,6 +959,7 @@ impl Responder {
             Some(of_groups) => of_groups,
             None => &*known.permissions,
         };
+        let gives_secrets = asker.door != Way::Console || known.clients.console_has_secrets();
         let header = &request.header;
         let version = header.version;
         log::debug!(
@@ -927,6 +1004,7 @@ impl Responder {
                     item,
                     placeholder: &mut None,
                     undo: None,
+                    gives_secrets,
                     has_users,
                     login,
                     from,
@@ -1000,6 +1078,7 @@ impl Responder {
                 item,
                 placeholder: &mut placeholder,
                 undo: undo.then_some(&steps),
+                gives_secrets,
                 has_users,
                 login,
                 from,
@@ -1167,7 +1246,10 @@ impl Responder {
                 .map_err(invalid)
                 .and_then(|request| {
                     let holder = call.login.ok_or_else(|| {
-                        let why = "a ticket gives no other ticket";
+                        let why = match call.door {
+                            Way::Console => "the console gives no ticket",
+                            _ => "a ticket gives no other ticket",
+                        };
                         Refusal::new(ResultReason::PermissionDenied, why)
                     })?;
                     self.guard.logged_in(call.client, call.from);
@@ -1180,6 +1262,7 @@ impl Responder {
                         raw_xml: Raw::default(),
                         extensions: Vec::new(),
                         unread_attributes: Vec::new(),
+                        message_extensions: Vec::new(),
                     };
                     Ok(response.encode(version))
                 }),
@@ -1313,12 +1396,16 @@ impl Responder {
                     });
                 }
                 Some(QueryFunction::QueryDefaultsInformation) => {
+                    // Empty, and not left out, when there are none
+                    // (TC-MD-1).
+                    let mut defaults = self.operations.defaults(call.tenant)?.unwrap_or_default();
+                    if !call.gives_secrets {
+                        for of_type in &mut defaults.object_defaults {
+                            without_secrets(&mut of_type.attributes);
+                        }
+                    }
                     let request = SetDefaultsRequest {
-                        // Empty, and not left out, when there are none
-                        // (TC-MD-1).
-                        defaults_information: Some(
-                            self.operations.defaults(call.tenant)?.unwrap_or_default(),
-                        ),
+                        defaults_information: Some(defaults),
                     };
                     // What this version cannot write is left out, as an
                     // attribute is.
@@ -1332,19 +1419,13 @@ impl Responder {
                 Some(QueryFunction::QueryRNGs) => {
                     response.rng_parameters = vec![unknown_generator()];
                 }
-                Some(QueryFunction::QueryProfiles) if self.basic_suite => {
-                    let all = self.operations.profiles();
-                    // Each asks for *Baseline Server*. *HTTPS Server* is not
-                    // here: decision 0077, point 10.
-                    let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
-                    let more = self.https && all.contains(&ProfileName::BaselineServer);
-                    let encodings = encodings.iter().filter(|_| more);
-                    let versions = all.iter().chain(encodings);
-                    let versions = versions.flat_map(|name| [(name, 0), (name, 1)]);
-                    response.profile_information = versions
-                        .map(|(name, minor)| ProfileInformation {
-                            profile_name: (*name).into(),
-                            profile_version: Some(ProfileVersion { major: 2, minor }),
+                Some(QueryFunction::QueryProfiles) => {
+                    let all = announced(&*self.operations, self.basic_suite, self.https);
+                    response.profile_information = all
+                        .into_iter()
+                        .map(|(name, version)| ProfileInformation {
+                            profile_name: name.into(),
+                            profile_version: Some(version),
                             server_uri: None,
                             server_port: None,
                         })
@@ -1364,6 +1445,26 @@ impl Responder {
         }
         Ok(response)
     }
+}
+
+/// The profiles that *Query* announces, each in KMIP 2.0 and in 2.1. `basic_suite`:
+/// whether the door has the TLS that all of them ask for
+/// ([`Settings::basic_suite`](super::Settings::basic_suite)); without it there is none.
+/// `https`: whether there is a door over HTTPS.
+pub fn announced(
+    operations: &(impl Operations + ?Sized),
+    basic_suite: bool,
+    https: bool,
+) -> Vec<(ProfileName, ProfileVersion)> {
+    let all = operations.profiles();
+    // Each asks for *Baseline Server*. *HTTPS Server* is not here: decision 0077,
+    // point 10.
+    let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
+    let more = https && all.contains(&ProfileName::BaselineServer);
+    let encodings = encodings.iter().filter(|_| more);
+    let of = |name: &ProfileName| [0, 1].map(|minor| (*name, ProfileVersion { major: 2, minor }));
+    let all = all.iter().chain(encodings).filter(|_| basic_suite);
+    all.flat_map(of).collect()
 }
 
 /// The oldest version the server speaks: the one of a response to a

@@ -1,8 +1,9 @@
 import { useParams, useSearchParams } from "react-router";
 
-import { type Schemas, useDescribeKmip, useKmip, useMay, useObject } from "#api";
+import { type Schemas, useDescribeKmip, useKmip, useMay, useObject, useTenants } from "#api";
 import { cipherOf } from "#lib/cipher";
 import { kmipSecrets } from "#lib/kmip";
+import { defaultTenant } from "#lib/tenant";
 import { useFormats } from "#i18n";
 import {
   Alert,
@@ -14,6 +15,8 @@ import {
   KeyMark,
   KeyValueList,
   Link,
+  Name,
+  NotTaken,
   PageHeader,
   RefreshButton,
   Section,
@@ -21,6 +24,7 @@ import {
   Stack,
   StatusBadge,
   Tabs,
+  TenantName,
   Text,
 } from "#ui";
 
@@ -36,9 +40,17 @@ import { Uses } from "./Uses";
 /** One object. Who may ask for operations of KMIP does them from here. */
 export function ObjectScreen() {
   const { id = "" } = useParams();
+  const [address] = useSearchParams();
+  const tenant = address.get("tenant") ?? defaultTenant;
   const Screen = useMay("kmip") ? WithKmip : OneObject;
   // From an object one goes to another by its links, and nothing of the first is of the second.
-  return <Screen key={id} id={id} />;
+  return <Screen key={`${tenant} ${id}`} {...{ id, tenant }} />;
+}
+
+/** Two tenants may have an object with the same identifier. */
+interface Which {
+  id: string;
+  tenant: string;
 }
 
 interface Asks {
@@ -46,10 +58,10 @@ interface Asks {
   description: Answer<Schemas["KmipDescription"]>;
 }
 
-function WithKmip({ id }: { id: string }) {
+function WithKmip(which: Which) {
   const kmip = useKmip();
   const description = useDescribeKmip();
-  return <OneObject id={id} asks={{ kmip, description }} />;
+  return <OneObject {...which} asks={{ kmip, description }} />;
 }
 
 /** What KMIP calls a secret and an attribute may have: for who may not ask for its description, or while it comes. */
@@ -57,9 +69,9 @@ const secretsOfAttributes: ReadonlySet<string> = new Set(["InputKeyMaterial", "R
 
 const parts = ["attributes", "links", "trail"] as const;
 
-function OneObject({ id, asks }: { id: string; asks?: Asks }) {
+function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
   const t = useTexts();
-  const object = useObject(id);
+  const object = useObject(id, tenant);
   const [address, setAddress] = useSearchParams();
   const name = object.data?.names[0] ?? id;
   const kmip = asks?.kmip.data;
@@ -90,6 +102,7 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
           </>
         }
       />
+      <NotTaken takes={{ part: parts }} />
       <DataView answer={object} what={t.theObject} empty="never">
         {(it) => (
           <Stack gap="vast">
@@ -118,8 +131,16 @@ function OneObject({ id, asks }: { id: string; asks?: Asks }) {
                       label: t.attributes,
                       content: <Attributes object={it} secrets={secrets} offers={offers} />,
                     },
-                    { value: "links", label: t.links, content: <Links links={it.links} /> },
-                    { value: "trail", label: t.trail, content: <Trail id={it.id} /> },
+                    {
+                      value: "links",
+                      label: t.links,
+                      content: <Links links={it.links} tenant={it.tenant} />,
+                    },
+                    {
+                      value: "trail",
+                      label: t.trail,
+                      content: <Trail id={it.id} tenant={it.tenant} />,
+                    },
                   ]}
                 />
               }
@@ -171,16 +192,20 @@ function Notes({ object: { half_done, key_gone } }: { object: ObjectDetail }) {
 }
 
 /** Whose it is and its identifier, which are what one comes with: in its head, in any window. */
-function Whose({ object: { id, owner } }: { object: ObjectDetail }) {
+function Whose({ object: { id, owner, tenant } }: { object: ObjectDetail }) {
   const t = useTexts();
+  const tenants = useTenants();
   return (
     <Inline gap="large">
       <Inline gap="tiny">
         <Text inline muted>
           {t.of}
         </Text>
-        <Link to={`/clients/${encodeURIComponent(owner)}`}>{owner}</Link>
+        <Link to={`/clients/${encodeURIComponent(owner)}`}>
+          <Name>{owner}</Name>
+        </Link>
       </Inline>
+      <TenantName>{tenants.of(tenant)}</TenantName>
       <Identifier>{id}</Identifier>
     </Inline>
   );
@@ -199,7 +224,12 @@ function Facts({ object }: { object: ObjectDetail }) {
           // One alone is the title.
           ...(names.length === 1
             ? []
-            : [{ label: t.names, value: names.length === 0 ? null : names.join(", ") }]),
+            : [
+                {
+                  label: t.names,
+                  value: names.length === 0 ? null : <Name whole>{names.join(", ")}</Name>,
+                },
+              ]),
           { label: t.version, value: number(object.version) },
           { label: t.keyClass, value: key?.class ?? t.noKey },
           ...(key === null

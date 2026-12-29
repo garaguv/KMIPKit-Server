@@ -167,6 +167,29 @@ pub struct KeptTicket {
     pub uses_left: Option<u32>,
 }
 
+/// A ticket that is good, for who looks at them: with nothing that finds it or
+/// that somebody could send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoodTicket {
+    /// The SHA-256 of the certificate of the connection that logged in.
+    pub certificate: [u8; 32],
+    /// The user. `None`: its client has none.
+    pub user: Option<String>,
+    /// When it is over, by the clock of the catalogue.
+    pub until: SystemTime,
+    /// How many requests it is still good for, if there is a limit.
+    pub uses_left: Option<u32>,
+}
+
+/// The same, with its [`verifier`](KeptTicket::verifier), which is for the core and
+/// not for who looks.
+pub type KeptGood = (GoodTicket, Option<[u8; 32]>);
+
+/// A place among the good tickets of a client: when the last one that was read is
+/// over, and how many of those that are over at that very moment were read. It
+/// names no ticket: whoever pages through them is told it.
+pub type TicketPlace = (SystemTime, u32);
+
 /// The catalogue. One per server; every thread of the server uses the same.
 pub trait Store: Send + Sync {
     /// Starts a change. Reading goes through a transaction too: what it
@@ -223,6 +246,18 @@ pub trait Store: Send + Sync {
     /// place, and a catalogue somebody wrote in may have them.
     fn audit_chained(&self, after: (u64, i64), most: u32) -> Result<Vec<Chained>, StoreError>;
 
+    /// Goes back through the audit trail, those that wait for their place too, from
+    /// the line before this number (`None`: from the last one). It stops once it has
+    /// found `most` lines, or gone through `look_at`, or come to those that are older
+    /// than [`AuditSearch::from`].
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError>;
+
     /// Notes that the lines up to this place were sent out of the
     /// catalogue. It never goes back.
     fn audit_sent(&self, place: u64) -> Result<(), StoreError>;
@@ -259,6 +294,31 @@ pub trait Store: Send + Sync {
     /// as sent ([`audit_sent`](Store::audit_sent)), and not until it has its
     /// place in the chain.
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError>;
+
+    /// The nodes that have the catalogue open, by their connections, the oldest
+    /// first and 1000 at most. One that vanished is here until PostgreSQL knows it.
+    fn nodes(&self) -> Result<Vec<Node>, StoreError>;
+
+    /// The open operations of the journal of **every tenant**, or of this one if
+    /// it is given, due or not, the oldest first: those after `after`, `most` at most. For whoever
+    /// operates the server, never for the request of a client.
+    fn journal_open_all_tenants(
+        &self,
+        tenant: Option<&str>,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError>;
+}
+
+/// A server that has the catalogue open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// The number it took when it started, in 8 hexadecimal digits.
+    pub id: String,
+    /// From where it connects. `None` if it is by a Unix socket.
+    pub address: Option<String>,
+    /// Since when its oldest connection is open, by the clock of the catalogue.
+    pub since: SystemTime,
 }
 
 /// What waits in the catalogue: how much, and for how long the oldest has, by
@@ -318,6 +378,16 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
         (**self).audit_chained(after, most)
     }
 
+    fn audit_back(
+        &self,
+        search: &AuditSearch,
+        before: Option<i64>,
+        most: u32,
+        look_at: u32,
+    ) -> Result<LookedBack, StoreError> {
+        (**self).audit_back(search, before, most, look_at)
+    }
+
     fn audit_sent(&self, place: u64) -> Result<(), StoreError> {
         (**self).audit_sent(place)
     }
@@ -337,6 +407,19 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
 
     fn waiting(&self, sent_out: bool) -> Result<Waiting, StoreError> {
         (**self).waiting(sent_out)
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        (**self).nodes()
+    }
+
+    fn journal_open_all_tenants(
+        &self,
+        tenant: Option<&str>,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        (**self).journal_open_all_tenants(tenant, after, most)
     }
 
     fn restored(&self) -> Result<Option<String>, StoreError> {
@@ -404,6 +487,52 @@ pub trait Transaction {
     fn count_objects(
         &mut self,
         tenant: &str,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError>;
+
+    /// The same as [`find_objects`](Transaction::find_objects), **whoever the
+    /// client is that has them**: the owner is this one or, with `None`, any,
+    /// but for those that begin with `(`, which are no clients and are never
+    /// answered (the users that KMIP made, and what the server keeps for
+    /// itself). [`Search::owners`] and [`Search::offset`] are not looked at.
+    /// Only those created before `before`, the place that this gave of the last
+    /// one of the page before.
+    ///
+    /// No request of KMIP may ask for it: it is for whoever operates the
+    /// server (`core::look`).
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError>;
+
+    /// Which of these identifiers an object of the tenant has, whoever the client is
+    /// that has it, as [`find_of_every_client`](Transaction::find_of_every_client)
+    /// finds them. For whoever operates the server.
+    fn those_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError>;
+
+    /// Which of these identifiers a group of the tenant has that KMIP made, for the
+    /// users of any client, and that is not destroyed. For whoever operates the
+    /// server too.
+    fn groups_of_every_client(
+        &mut self,
+        tenant: &str,
+        ids: &[&str],
+    ) -> Result<Vec<ObjectId>, StoreError>;
+
+    /// How many [`find_of_every_client`](Transaction::find_of_every_client)
+    /// finds in all, counted up to `most`.
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
         search: &Search,
         most: u32,
     ) -> Result<u32, StoreError>;
@@ -583,6 +712,16 @@ pub trait Transaction {
         longest: Duration,
     ) -> Result<bool, StoreError>;
 
+    /// The tickets of a client that are not over and have a use left, those that
+    /// end first before: `most` at most, after a place.
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError>;
+
     // --- The audit trail -------------------------------------------------------
 
     /// Adds lines to the audit trail, in this order. The catalogue writes
@@ -741,6 +880,10 @@ pub struct Search {
     pub usage: Option<i64>,
     /// With an attribute for each of these.
     pub conditions: Vec<Condition>,
+    /// Created before this one, which is there still: a page goes on from the
+    /// last object of the one before, whatever was created or changed since. If it
+    /// was removed, nothing is.
+    pub after: Option<ObjectId>,
     /// How many of the first to leave out.
     pub offset: u64,
     /// The most to answer. Every search has one: the catalogue is never
@@ -862,6 +1005,8 @@ pub struct JournalEntry {
     /// that takes or writes the row moves it, so whoever has it knows by this
     /// that it is still its own.
     pub due_at: i64,
+    /// When it was opened, by the same clock and in the same unit.
+    pub opened_at: i64,
 }
 
 impl JournalEntry {
@@ -905,6 +1050,59 @@ pub struct Audited {
     pub at: SystemTime,
     /// The line.
     pub line: AuditLine,
+}
+
+/// What is looked for in the audit trail: the lines that have all that is said, each
+/// text whole and letter by letter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AuditSearch {
+    /// Its tenant. An identifier is of one object in its tenant alone.
+    pub tenant: Option<String>,
+    /// The object it is about.
+    pub object: Option<String>,
+    /// The name of the client.
+    pub client: Option<String>,
+    /// The name of the user.
+    pub user: Option<String>,
+    /// The operation, as the trail writes it.
+    pub operation: Option<String>,
+    /// How it went: what the outcome has before its `: ` (`success`, `failed`,
+    /// `unknown`), or `intention` for a line that has none.
+    pub result: Option<String>,
+    /// The number of the request.
+    pub request: Option<RequestId>,
+    /// Not before this time.
+    pub from: Option<SystemTime>,
+    /// Before this time.
+    pub to: Option<SystemTime>,
+}
+
+/// What [`Store::audit_back`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LookedBack {
+    /// The lines, the newest first.
+    pub lines: Vec<Numbered>,
+    /// How many were gone through.
+    pub looked_at: u64,
+    /// The number of the last of them, and when it was written.
+    pub back_to: Option<(i64, SystemTime)>,
+    /// Whether there may be more before it.
+    pub more: bool,
+}
+
+/// A line of the audit trail by its number, with a place in the chain or not yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Numbered {
+    /// The number the catalogue gave it when it was written.
+    pub number: i64,
+    /// Its tenant.
+    pub tenant: String,
+    /// The line, and when.
+    pub audited: Audited,
+    /// The hash of the line.
+    pub line_hash: [u8; 32],
+    /// Its place, and the hash of the chain there.
+    pub chained: Option<(u64, [u8; 32])>,
 }
 
 /// Why the catalogue did not do what it was asked.

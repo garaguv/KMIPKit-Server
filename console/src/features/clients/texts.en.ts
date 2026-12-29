@@ -128,7 +128,8 @@ export const en = {
   },
   operations: {
     about: "What is not here is denied. Each is given by its own name, and none brings another.",
-    count: (operations: number) => count(operations, { one: "operation", other: "operations" }),
+    count: (operations: number) =>
+      `${count(operations, { one: "operation", other: "operations" })} of KMIP that it may ask for`,
     group: "To do what",
     mayNot: (groups: string) => `Nothing of this: ${groups}.`,
     names: "Operations of KMIP",

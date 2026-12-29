@@ -94,6 +94,10 @@ A broken chain is not repaired: the server goes on after it, and the check
 goes on finding the same line. Keep a copy of the database and of the files
 before anything else.
 
+**The [web console](console.md) checks the chain too**, in the node it is of, and while the server goes on. It is the
+server that says it of itself, and it does not compare the chain with what was sent out: who has to know it from outside
+uses the command. A check ends with the server, and what it found is kept until the next one or until the server stops.
+
 ## Where the lines are sent
 
 `audit.send_to` is a file or `stdout` ([`configuration.md`](configuration.md)).
@@ -112,6 +116,18 @@ Each line is a JSON object:
 
 - **The lines of the [web console](console.md)** have an `operation` that starts with `console: `, and its user:
   - `console: signIn`, with `success`, `failed: wrong_user_or_password` or `failed: too_many_attempts`;
+  - `console: ` and the name of [each other call](console.md), as `console: listNodes`, but those that only say how the
+    server is. It is written **before** anything is done, so `success` says that whoever asked may ask, and not what the answer
+    was; `failed: not_allowed`, `failed: changes_off` and `failed: kmip_off` say that they may not. `object` is the one it is about.
+    The line of `getObject` is written when the object was found and before it is answered: `failed: not_found`, with no `object`, is
+    that there was none.
+    One that looks at a client says which after it, `success: of the client "payments"`, or `success: of a client that is not
+    there`, without the name that was sent. One that looks at an object of another tenant than `default` says which: `success: of
+    the tenant "acme"`. The line itself is of `default`, as all those of the console;
+  - a request of KMIP has the lines of any request, one for each operation with its own name, and `console json` as its `door`.
+    `console: sendKmip` is there only if it was refused before it got to KMIP, or if KMIP could not read it and there is no
+    operation to name: `failed: InvalidMessage`, `failed: UnsupportedProtocolVersion` or, with too many operations at once,
+    `failed: ServerLimitExceeded`;
   - `console: signOut`, which is written after the session ended: later, if PostgreSQL was down;
   - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
     `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or

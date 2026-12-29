@@ -45,16 +45,16 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime};
 
 use kmipkit_plugin::{Context, Health};
 use kmipkit_plugin_check::{Options, Process, check_with};
 use kmipkit_server_core::core::{Core, backend_accepted};
 use kmipkit_server_core::door::Door;
 use kmipkit_server_core::gate::Gate;
-use kmipkit_server_core::store::{AuditLine, Store as _};
+use kmipkit_server_core::store::{AuditLine, Store};
 use kmipkit_server_postgres::PgStore;
 
 use crate::config::Config;
@@ -67,15 +67,12 @@ use crate::status::{Asked, Now, Status};
 
 mod adopt;
 mod audit;
+// By its path: `console.rs` is a module of a fuzzer too, which has no server for
+// them.
+#[path = "console/calls.rs"]
+mod calls;
 mod compare;
 mod config;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the calls of the console that ask it are not here yet"
-    )
-)]
 mod configuration;
 mod console;
 mod lab;
@@ -411,6 +408,7 @@ fn the_backend(
 /// told to; a lab has none, and ends with its terminal.
 fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), String> {
     log_from(config.log_level)?;
+    let started_at = SystemTime::now();
     let in_lab = file.is_none();
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -429,18 +427,14 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     // backend is touched, and none is made with a name nobody has.
     let name = &config.plugin.name;
     let timeout = config.core.call_timeout;
+    let process = config.plugin.process.as_ref();
     // Ended when everything below it is closed.
     let program = config.plugin.program.as_ref();
     let _started = program
         .map(|program| program.start(config.log_level, true))
         .transpose()?;
-    let plugin = plugin::find(
-        product.plugins,
-        name,
-        config.plugin.process.as_ref(),
-        timeout,
-    )
-    .map_err(|error| format!("the plugin {name}: {error}"))?;
+    let plugin = plugin::find(product.plugins, name, process, timeout)
+        .map_err(|error| format!("the plugin {name}: {error}"))?;
     // The catalogue of a lab is of a lab: neither does a server open it
     // with `run`, nor a lab that of a server.
     let owner = match in_lab {
@@ -468,6 +462,11 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     }
     let written = config.written();
     let configuration = Configuration::new(product.plugins, file, config.said)?;
+    let configuration = Arc::new(configuration);
+    let sent_out = config.audit.is_some();
+    let store: Arc<dyn Store> = catalogue.clone();
+    let trail = Arc::new(audit::Trail::new(Arc::clone(&store), config.audit));
+    let reload = Arc::new(Reload::default());
     let core = Arc::new(Core::new(
         Box::new(Arc::clone(&catalogue)),
         gate,
@@ -494,12 +493,33 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     )?;
     let address = door.address()?;
     let https = door.https_address()?;
-    let mut requests = None;
+    let version = plugin.info().version;
+    let metrics = Metrics::new(Arc::clone(&core), [name.clone(), version], sent_out);
+    let metrics = Arc::new(metrics);
+    let mut looked_at = None;
+    let says = notices(product, in_lab);
     let console = match &config.console {
         None => None,
         Some(settings) => {
-            let console = Console::new(product, notices(product, in_lab), FILES);
-            requests = Some(console.requests());
+            let server = Arc::new(calls::Server {
+                core: Arc::clone(&core),
+                store,
+                configuration: Arc::clone(&configuration),
+                reload: Arc::clone(&reload),
+                trail: Arc::clone(&trail),
+                metrics: Arc::clone(&metrics),
+                plugin: (plugin.info(), process.map(|process| process.socket.clone())),
+                what: OnceLock::new(),
+                node: (catalogue.node(), started_at),
+                under_way: Arc::default(),
+                verification: Arc::new(calls::Verification::new(
+                    config.catalogue.audit_key,
+                    Arc::clone(&stop),
+                )),
+            });
+            looked_at = Some(Arc::clone(&server));
+            let console = Console::new(product, says.clone(), FILES, calls::TABLE, server);
+            metrics.console.get_or_init(|| console.requests());
             let opened = door.open_console(&config.door, settings, Box::new(console));
             Some(opened.map_err(|error| format!("console.address: {error}"))?)
         }
@@ -512,7 +532,13 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
     let status = config.status_socket.as_deref().map(Status::open);
     let status = status.transpose()?;
     let endpoint = config.metrics.map(Endpoint::open).transpose()?;
-    let reload = Reload::default();
+    if let Some(server) = &looked_at {
+        let of_the_metrics = endpoint.as_ref().map(Endpoint::address).transpose()?;
+        let listens = [Some(address), https, console, of_the_metrics];
+        let program = (product, &*says, in_lab);
+        let what = calls::server::described(server, program, &config.door, listens);
+        server.what.get_or_init(|| what);
+    }
     // First the other: `listening on` alone says that the server attends.
     if let Some(https) = https {
         log::info!("HTTPS on {https}");
@@ -521,12 +547,10 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         log::info!("the console is at https://{console}/");
     }
     log::info!("listening on {address}");
-    let version = plugin.info().version;
-    let sent_out = config.audit.is_some();
-    let mut metrics = Metrics::new(&core, &door, (name, version), sent_out);
-    metrics.console = requests;
-    let trail = audit::Trail::new(&*catalogue, config.audit);
-    let measured = || metrics.text(trail.failed().is_some(), reload.failed().is_some());
+    let measured = || {
+        let fails = (trail.failed().is_some(), reload.failed().is_some());
+        metrics.text(&door.numbers(), fails)
+    };
     std::thread::scope(|scope| {
         if let Some(file) = file {
             let (reload, core, door) = (&reload, &*core, &door);
@@ -534,7 +558,7 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
             let file = (file, product.plugins, written);
             scope.spawn(move || reload.run(file, configuration, (core, door), flags));
         }
-        if status.is_some() || endpoint.is_some() {
+        if status.is_some() || endpoint.is_some() || console.is_some() {
             scope.spawn(|| metrics.look(&*catalogue, &stop));
         }
         if let Some(endpoint) = &endpoint {
@@ -542,18 +566,8 @@ fn run(product: &Product, config: Config, file: Option<&Path>) -> Result<(), Str
         }
         if let Some(status) = &status {
             scope.spawn(|| {
-                let how = || {
-                    status::text(Now {
-                        catalogue: core.catalogue_attends(),
-                        restored: core.held(),
-                        backend: core.backend(),
-                        backend_used: core.gate().is_open(),
-                        configuration: reload.failed(),
-                        audit: trail.failed(),
-                        audit_stops: core.audit_is_stuck(),
-                        comparison: compare::last(&core.last_comparison()),
-                    }) + &product.status()
-                };
+                let now = || Now::ask(&core, &reload, &trail);
+                let how = || status::text(now()) + &product.status();
                 status.run(&stop, how, measured, |asked, asks| match asked {
                     Asked::Compare => compare::tell(&core, &stop, asks),
                     Asked::Adopt => {

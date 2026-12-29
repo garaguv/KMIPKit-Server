@@ -1,5 +1,6 @@
 import {
   type InfiniteData,
+  QueryCache,
   QueryClient,
   queryOptions,
   skipToken,
@@ -11,8 +12,13 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { api, type Call, type Input, type Result } from "./calls";
-import type { ApiError } from "./request";
+import { createContext, use, useState } from "react";
+
+import { defaultTenant, tenantsIn } from "#lib/tenant";
+
+import { api, type ApiPath, type Call, type Input, type Result } from "./calls";
+import { type ApiError, isThere } from "./request";
+import { calls } from "./schema";
 
 /*
  * Who asks the server, and when.
@@ -32,8 +38,32 @@ const everySeconds = {
 
 export type Watched = keyof typeof everySeconds;
 
-export const newQueryClient = () =>
-  new QueryClient({
+const tenantsKey = ["tenants"];
+const none: readonly string[] = [];
+
+/**
+ * Keeps the tenants besides `default` that an answer names. The session says those of the file, and what is of one that was
+ * removed names it still.
+ */
+function rememberTenants(client: QueryClient, answer: unknown) {
+  const known = client.getQueryData<readonly string[]>(tenantsKey) ?? none;
+  const all = new Set([...known, ...tenantsIn(answer).filter((it) => it !== defaultTenant)]);
+  if (all.size > known.length) client.setQueryData(tenantsKey, [...all].sort());
+}
+
+/** The tenants besides `default` that what the server answered names. For `useTenants`, which has those of the session too. */
+export function useSeenTenants(): readonly string[] {
+  const { data = none } = useQuery<readonly string[]>({ queryKey: tenantsKey, queryFn: skipToken });
+  return data;
+}
+
+export function newQueryClient(): QueryClient {
+  const client = new QueryClient({
+    queryCache: new QueryCache({
+      onSuccess: (answer) => {
+        rememberTenants(client, answer);
+      },
+    }),
     defaultOptions: {
       queries: {
         retry: false,
@@ -47,6 +77,8 @@ export const newQueryClient = () =>
       mutations: { retry: false, networkMode: "always" },
     },
   });
+  return client;
+}
 
 const question = <Id extends Call>(id: Id, input: Input<Id> | undefined) =>
   queryOptions<Result<Id>, ApiError>({
@@ -59,6 +91,24 @@ export const useAnswer = <Id extends Call>(
   id: Id,
   input: Input<Id> | undefined,
 ): UseQueryResult<Result<Id>, ApiError> => useQuery(question(id, input));
+
+/**
+ * Whether this server does a call of the contract: a page may be ahead of its server, and what it does not do yet is not
+ * offered. It is asked once in each session, and leaves no line in the audit trail. `undefined` is that it is not known yet,
+ * or that no call was given; if nobody says it, it is offered and the call itself will say why not.
+ */
+export function useDoes(call: Call | undefined): boolean | undefined {
+  // Several calls may have one path, and what is said is of the path.
+  const path = call && (`/api/v1${calls[call][1]}` as ApiPath);
+  const { data, error } = useQuery({
+    queryKey: ["does", path],
+    // Without the signal: who leaves the screen before the answer comes does not make it be asked again.
+    queryFn: path === undefined ? skipToken : () => isThere(path),
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  return data ?? (error === null ? undefined : true);
+}
 
 /** Gives the function that says what a call answered, and asks for it only if nobody did yet. For what does not change. */
 export function useKept() {
@@ -121,7 +171,7 @@ const firstPage = (data: InfiniteData<unknown> | undefined) =>
  * Asks again for what some calls said, if it is on the screen. If it is not, it is asked for when somebody goes
  * there. A list begins again by its first page, because each one is a line of the audit trail.
  */
-function askAgain(client: QueryClient, calls: readonly Call[]) {
+export function askAgain(client: QueryClient, calls: readonly Call[]) {
   for (const id of calls) {
     client.setQueriesData<InfiniteData<unknown>>({ queryKey: [id] }, firstPage);
     void client.invalidateQueries({ queryKey: [id] });
@@ -136,13 +186,25 @@ export function useAskAgain() {
   };
 }
 
+/** Which visit to a page this is, as the router knows it: who goes back is in the same one again. The shell puts it. */
+export const VisitContext = createContext("");
+
+/** For how long the pages of a list wait for whoever left it and comes back. */
+const keptMs = 30 * 60_000;
+
 /**
  * Asks for the first page of a list, and for each of the others when somebody wants more. `undefined` waits.
- * The pages are forgotten when the screen goes away: who comes back begins by the first.
+ * Who goes back to the list finds the pages that there were, with nothing asked again. Any other visit begins by the first.
  */
 export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefined): List<Id> {
   const client = useQueryClient();
-  const queryKey = [id, filters];
+  // The visit in which this was asked for first: what changes in the address besides asks for nothing.
+  const visit = use(VisitContext);
+  const asked = JSON.stringify(filters);
+  const [first, setFirst] = useState({ asked, visit });
+  const mine = first.asked === asked ? first : { asked, visit };
+  if (mine !== first) setFirst(mine);
+  const queryKey = [id, filters, mine.visit];
   const { data, error, isFetching, isFetchingNextPage, isFetchNextPageError, ...list } =
     useInfiniteQuery<Page, ApiError, InfiniteData<Page>, unknown[], string | undefined>({
       queryKey,
@@ -151,7 +213,8 @@ export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefi
       initialPageParam: undefined,
       getNextPageParam: ({ next }) => next,
       enabled: filters !== undefined,
-      gcTime: 0,
+      gcTime: keptMs,
+      staleTime: Infinity,
     });
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   return {
@@ -176,7 +239,7 @@ export function usePages<Id extends Paged>(id: Id, filters: Filters<Id> | undefi
 
 export interface WatchOptions<Answer, Data> {
   /** What the answer means, or its failure when it is not one, given what there was before. */
-  settle?: (answer: Promise<Answer>, before: Data | undefined) => Promise<Data>;
+  settle?: (answer: Promise<Answer>, before: () => Data | undefined) => Promise<Data>;
   /** Whether it is still worth asking, given what there is. */
   goesOn?: (now: Data) => boolean;
 }
@@ -195,7 +258,7 @@ export function useWatched<Id extends Watched, Data = Result<Id>>(
   return useQuery<Data, ApiError>({
     queryKey,
     queryFn: ({ client, signal }) =>
-      settle(api[id]({} as Input<Id>, signal), client.getQueryData<Data>(queryKey)),
+      settle(api[id]({} as Input<Id>, signal), () => client.getQueryData<Data>(queryKey)),
     refetchInterval: ({ state: { data } }) =>
       data === undefined || goesOn(data) ? everySeconds[id] * 1000 : false,
     // A session that ends while nobody looks takes away what the page shows.

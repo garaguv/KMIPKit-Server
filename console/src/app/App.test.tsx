@@ -17,6 +17,8 @@ import {
 } from "#test";
 import { language } from "#i18n";
 
+import type { Session } from "#api";
+
 import { App } from "./App";
 import { routes } from "./routes";
 import { screens } from "./screens";
@@ -362,4 +364,105 @@ test("the box to go to asks the server for nothing until one goes somewhere", as
   expect(screen.getByRole("heading", { level: 1, name: "Objects" })).toHaveFocus();
   await goTo("audit{Enter}");
   expect(await screen.findByRole("heading", { level: 1, name: "Audit trail" })).toHaveFocus();
+});
+
+test("the box to go to finds what is begun from a screen and the operations of KMIP, those that the client may", async () => {
+  const mine: Session = { ...session, may: ["look", "kmip"] };
+  const operations = ["Create", "Encrypt", "ReKey"];
+  serve({
+    "GET /api/v1/session": { json: mine },
+    "GET /api/v1/kmip": { json: { ...example("getKmip"), operations } },
+  });
+  const { router } = open("/metrics");
+  await screen.findByRole("heading", { level: 1, name: "Metrics" });
+  await userEvent.keyboard("{Control>}k{/Control}");
+  const box = screen.getByRole("searchbox", { name: "Go to" });
+  const dialog = within(screen.getByRole("dialog", { name: "Go to" }));
+  const found = async (text: string) => {
+    await userEvent.clear(box);
+    await userEvent.type(box, text);
+    return dialog.queryAllByRole("link").map((it) => it.getAttribute("href"));
+  };
+  await waitFor(async () => {
+    expect(await found("re-key")).toContain("/kmip/operations/ReKey");
+  });
+  expect(await found("key pair")).not.toContain("/kmip/create-pair");
+  expect(await found("encrypt")).toEqual(
+    expect.arrayContaining(["/kmip/use/Encrypt", "/kmip/operations/Encrypt"]),
+  );
+  // As KMIP says it, though the page has another word.
+  expect((await found("create a key"))[0]).toBe("/kmip/create");
+  await userEvent.keyboard("{Enter}");
+  expect(router.state.location.pathname).toBe("/kmip/create");
+});
+
+test("an identifier is looked for in the tenant of every server, and in each other that was seen", async () => {
+  serve({ "GET /api/v1/session": { json: session } });
+  const { router } = open("/");
+  await screen.findByRole("heading", { level: 1, name: "Overview" });
+  const text = "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960";
+  const look = async () => {
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Go to" }), text);
+  };
+  await look();
+  expect(screen.queryByText(/tenant/i)).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  // The list names another: no call was made to know it.
+  await userEvent.click(screen.getByRole("link", { name: "Objects" }));
+  await screen.findAllByText("Tenant: acme");
+  await look();
+  expect(screen.getByText(/looked for in the tenant default/)).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("link", { name: `The object with the identifier ${text} in the tenant acme` }),
+  );
+  expect(router.state.location.pathname + router.state.location.search).toBe(
+    `/objects/${text}?tenant=acme`,
+  );
+});
+
+test("a form that was being written when the session ended is as it was for who signs in again, but for its secrets", async () => {
+  let isHere = true;
+  const mine: Session = { ...session, may: ["look", "kmip"] };
+  serve({
+    "GET /api/v1/session": () => (isHere ? { json: mine } : signedOut),
+    "GET /api/v1/status": () => (isHere ? { json: example("getStatus") } : signedOut),
+    "POST /api/v1/kmip": signedOut,
+    "POST /api/v1/session": () => {
+      isHere = true;
+      return { json: mine };
+    },
+  });
+  open("/kmip/register");
+  await userEvent.click(await screen.findByRole("radio", { name: "A secret, such as a password" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "door");
+  await userEvent.type(screen.getByLabelText(/^The bytes: Text/), "open sesame");
+  isHere = false;
+  await userEvent.click(screen.getByRole("button", { name: "Register it" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent(/What ana was writing is still there/);
+  expect(document.body.innerHTML).not.toContain("open sesame");
+  await signIn();
+  expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("door");
+  expect(screen.getByLabelText(/^The bytes: Text/)).toHaveValue("");
+  expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+});
+
+test("whoever else signs in finds nothing of what was being written", async () => {
+  let who = "ana";
+  const of = (name: string) => ({ json: { ...session, may: ["look", "kmip"], user: { name } } });
+  serve({
+    "GET /api/v1/session": () => (who === "" ? signedOut : of(who)),
+    "POST /api/v1/kmip": signedOut,
+    "POST /api/v1/session": () => {
+      who = "eve";
+      return of(who);
+    },
+  });
+  open("/kmip/create");
+  await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "mine");
+  who = "";
+  await userEvent.click(screen.getByRole("button", { name: "Make the key" }));
+  await signIn("eve");
+  expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("");
 });

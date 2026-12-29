@@ -62,7 +62,7 @@ test.each(Object.keys(calls) as Call[])(
       return Promise.resolve(Response.json({}));
     });
     await (page[id] as (input: object) => Promise<unknown>)(given[id] ?? {});
-    expect(sent.map(refuse)).toEqual([undefined]);
+    expect(sent.map((it) => refuse(it))).toEqual([undefined]);
   },
 );
 
@@ -101,7 +101,7 @@ test.each<[string, Sent, string]>([
   ],
   ["another type", without(change, "content-type", "text/plain"), "not_json"],
   ["more than the server reads", { ...change, text: `"${"a".repeat(1_048_576)}"` }, "too_large"],
-  ["a call that is not there", { ...look, target: "/api/v1/nothing" }, "not_found"],
+  ["a call that is not there", { ...look, target: "/api/v1/nothing" }, "no_such_call"],
   ["a method that a path has not", { ...change, target: "/api/v1/objects" }, "method_not_allowed"],
   ["a filter that is not one", { ...look, target: "/api/v1/objects?colour=red" }, "bad_request"],
   ["a filter with no value of its", { ...look, target: "/api/v1/objects?state=On" }, "bad_request"],

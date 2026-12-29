@@ -8,13 +8,13 @@ use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use kmipkit_plugin::Health;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::counts::{BOUNDS, Done};
-use kmipkit_server_core::door::{Counts, Door};
+use kmipkit_server_core::door::{Counts, Numbers};
 use kmipkit_server_core::store::{Store, Waiting};
 
 /// How often the catalogue is asked what waits in it, whoever asks for the
@@ -30,33 +30,53 @@ const TIME: Duration = Duration::from_secs(5);
 /// The largest request, in bytes.
 const LARGEST: usize = 8 << 10;
 
-/// What the metrics are about.
-pub struct Metrics<'a> {
-    pub core: &'a Core,
-    pub door: &'a Door,
+/// What the metrics are about, but for what the doors have, which they are given
+/// each time.
+pub struct Metrics {
+    core: Arc<Core>,
     /// The name of the plugin in the file, and the version it says.
-    pub plugin: (&'a str, String),
+    plugin: [String; 2],
     /// Whether the audit trail is sent out.
-    pub sent_out: bool,
-    /// The requests of the console, if it is open.
-    pub console: Option<Arc<Done>>,
+    sent_out: bool,
+    /// The requests of the console, once it is open.
+    pub console: OnceLock<Arc<Done>>,
     /// What the catalogue answered last, and when, if it did.
     looked: Mutex<Option<(Instant, Waiting)>>,
 }
 
-impl<'a> Metrics<'a> {
-    pub fn new(
-        core: &'a Core,
-        door: &'a Door,
-        plugin: (&'a str, String),
-        sent_out: bool,
-    ) -> Metrics<'a> {
+/// A metric, whether it has a value or not.
+pub struct Metric {
+    pub name: &'static str,
+    pub help: &'static str,
+    pub samples: Samples,
+}
+
+/// The values of a metric, by its labels.
+pub enum Samples {
+    Counter(Vec<(Labels, f64)>),
+    Gauge(Vec<(Labels, f64)>),
+    Histogram(Vec<(Labels, Times)>),
+}
+
+/// The name of each label, and its value.
+pub type Labels = Vec<(&'static str, String)>;
+
+/// How long some things took.
+pub struct Times {
+    /// How many took no longer than each of [`BOUNDS`], and then how many there
+    /// were.
+    pub up_to: [u64; BOUNDS.len() + 1],
+    /// All of them together, in seconds.
+    pub sum: f64,
+}
+
+impl Metrics {
+    pub fn new(core: Arc<Core>, plugin: [String; 2], sent_out: bool) -> Metrics {
         Metrics {
             core,
-            door,
             plugin,
             sent_out,
-            console: None,
+            console: OnceLock::new(),
             looked: Mutex::default(),
         }
     }
@@ -75,20 +95,21 @@ impl<'a> Metrics<'a> {
         }
     }
 
-    /// The text. `audit_fails` and `file_fails`: whether the last pass of the
-    /// audit trail failed, and the last reading of the configuration.
+    /// Each of them as it is now, in the order of the page. `audit_fails` and
+    /// `file_fails`: whether the last pass of the audit trail failed, and the last
+    /// reading of the configuration.
     ///
     /// No name of a client, of an object or of a key, no address and no text
     /// of an error may be in it: a label is of a closed list.
-    pub fn text(&self, audit_fails: bool, file_fails: bool) -> String {
-        let (core, door) = (self.core, self.door);
+    pub fn now(&self, door: &Numbers<'_>, (audit_fails, file_fails): (bool, bool)) -> Vec<Metric> {
+        let core = &*self.core;
         let looked = *self.looked.lock().unwrap_or_else(PoisonError::into_inner);
         // One that has not answered for three times that is lost: it may hang.
         let waiting = looked.filter(|(at, _)| at.elapsed() < 3 * LOOK);
         let waiting = waiting.map(|(_, waiting)| waiting);
-        let mut page = Page(String::new());
+        let mut page = Page(Vec::new());
 
-        let (plugin, version) = &self.plugin;
+        let [plugin, version] = &self.plugin;
         let versions = [
             ("version", env!("CARGO_PKG_VERSION")),
             ("plugin", plugin),
@@ -115,20 +136,20 @@ impl<'a> Metrics<'a> {
             ("kmipkit_requests_total", "operation", "result"),
             "Items of requests answered, by their result: success or the Result Reason.",
             ("kmipkit_request_duration_seconds", "How long they took."),
-            door.items(),
+            door.items,
         );
 
-        let counts = door.counts();
+        let counts = door.counts;
         let read = |count: &AtomicU64| count.load(Ordering::Relaxed) as f64;
         page.gauge(
             "kmipkit_connections_open",
             "Connections open, those in their handshake among them.",
-            one(door.connections() as f64),
+            one(door.open as f64),
         );
         page.gauge(
             "kmipkit_connections_limit",
             "The most connections there may be open.",
-            one(door.max_connections() as f64),
+            one(door.most as f64),
         );
         page.counter(
             "kmipkit_connections_accepted_total",
@@ -140,7 +161,7 @@ impl<'a> Metrics<'a> {
             "Connections closed before any request, by why.",
             refused(counts),
         );
-        if let (Some((places, sessions)), Some(requests)) = (door.console(), &self.console) {
+        if let (Some((places, sessions)), Some(requests)) = (door.console, self.console.get()) {
             page.gauge(
                 "kmipkit_console_connections_open",
                 "Connections of the console open, those in their handshake among them.",
@@ -225,7 +246,7 @@ impl<'a> Metrics<'a> {
             "Whether the catalogue answers: 1 or 0.",
             one(flag(waiting.is_some())),
         );
-        let of_the_catalogue = |of: fn(Waiting) -> f64| waiting.map(|w| (String::new(), of(w)));
+        let of_the_catalogue = |of: fn(Waiting) -> f64| waiting.map(|w| (Labels::new(), of(w)));
         page.gauge(
             "kmipkit_journal_open",
             "Operations open in the journal, those a request is at among them.",
@@ -262,12 +283,12 @@ impl<'a> Metrics<'a> {
         page.gauge(
             "kmipkit_comparison_age_seconds",
             "How long ago the last comparison that got to its end did.",
-            ended.map(|(ago, _)| (String::new(), ago.as_secs_f64())),
+            ended.map(|(ago, _)| (Labels::new(), ago.as_secs_f64())),
         );
         page.gauge(
             "kmipkit_comparison_objects",
             "Objects with a key in the backend, as it counted them.",
-            ended.map(|(_, compared)| (String::new(), compared.objects as f64)),
+            ended.map(|(_, compared)| (Labels::new(), compared.objects as f64)),
         );
         let differences = ended.map(|(_, compared)| {
             [
@@ -287,10 +308,20 @@ impl<'a> Metrics<'a> {
         );
         page.0
     }
+
+    /// The same, as the text that Prometheus reads.
+    pub fn text(&self, door: &Numbers<'_>, fails: (bool, bool)) -> String {
+        let mut text = String::new();
+        for metric in self.now(door, fails) {
+            // A `String` takes any.
+            write(&mut text, &metric).ok();
+        }
+        text
+    }
 }
 
 /// The connections a door closed before any request, by why.
-fn refused(counts: &Counts) -> [(String, f64); 9] {
+fn refused(counts: &Counts) -> [(Labels, f64); 9] {
     [
         ("limit", &counts.too_many),
         ("handshake_limit", &counts.too_many_handshakes),
@@ -313,64 +344,101 @@ fn flag(is: bool) -> f64 {
 }
 
 /// The one sample of a metric with no labels.
-fn one(value: f64) -> [(String, f64); 1] {
-    [(String::new(), value)]
+fn one(value: f64) -> [(Labels, f64); 1] {
+    [(Labels::new(), value)]
 }
 
-/// `{name="value",...}`, as the format escapes a value.
-fn labels(labels: &[(&str, &str)]) -> String {
+fn labels(labels: &[(&'static str, &str)]) -> Labels {
+    let each = labels.iter();
+    each.map(|(name, value)| (*name, (*value).to_owned()))
+        .collect()
+}
+
+/// `{name="value",...}`, as the format escapes a value, or nothing if there is none.
+fn written(labels: &[(&str, &str)]) -> String {
     let one = |(name, value): &(&str, &str)| {
         let value = value.replace('\\', "\\\\").replace('"', "\\\"");
         format!("{name}=\"{}\"", value.replace('\n', "\\n"))
     };
-    format!(
-        "{{{}}}",
-        labels.iter().map(one).collect::<Vec<_>>().join(",")
-    )
+    match labels.iter().map(one).collect::<Vec<_>>().join(",") {
+        none if none.is_empty() => none,
+        all => format!("{{{all}}}"),
+    }
 }
 
-/// The text as it is written.
-struct Page(String);
-
-impl Page {
-    /// Writes a line. A `String` takes any.
-    fn line(&mut self, line: std::fmt::Arguments<'_>) {
-        self.0.write_fmt(line).ok();
-        self.0.push('\n');
+/// A metric in the text. Its name and what it is are there before it has a value.
+fn write(text: &mut String, metric: &Metric) -> std::fmt::Result {
+    let Metric { name, help, .. } = metric;
+    let (kind, plain) = match &metric.samples {
+        Samples::Counter(plain) => ("counter", &plain[..]),
+        Samples::Gauge(plain) => ("gauge", &plain[..]),
+        Samples::Histogram(_) => ("histogram", &[][..]),
+    };
+    writeln!(text, "# HELP {name} {help}\n# TYPE {name} {kind}")?;
+    let as_text = |labels: &Labels, more: Option<&str>| {
+        let labels = labels.iter().map(|(name, value)| (*name, value.as_str()));
+        written(&labels.chain(more.map(|le| ("le", le))).collect::<Vec<_>>())
+    };
+    for (labels, value) in plain {
+        writeln!(text, "{name}{} {value}", as_text(labels, None))?;
     }
-
-    /// A metric. Its name and what it is are there before it has a value.
-    fn metric(
-        &mut self,
-        (name, kind, help): (&str, &str, &str),
-        samples: impl IntoIterator<Item = (String, f64)>,
-    ) {
-        self.line(format_args!("# HELP {name} {help}"));
-        self.line(format_args!("# TYPE {name} {kind}"));
-        for (labels, value) in samples {
-            self.line(format_args!("{name}{labels} {value}"));
+    if let Samples::Histogram(all) = &metric.samples {
+        for (labels, times) in all {
+            let bounds = BOUNDS.iter().map(f64::to_string).chain(["+Inf".to_owned()]);
+            for (bound, count) in bounds.zip(times.up_to) {
+                writeln!(
+                    text,
+                    "{name}_bucket{} {count}",
+                    as_text(labels, Some(&bound))
+                )?;
+            }
+            let (labels, count) = (as_text(labels, None), times.up_to[BOUNDS.len()]);
+            writeln!(
+                text,
+                "{name}_sum{labels} {}\n{name}_count{labels} {count}",
+                times.sum
+            )?;
         }
     }
+    Ok(())
+}
 
-    fn gauge(&mut self, name: &str, help: &str, samples: impl IntoIterator<Item = (String, f64)>) {
-        self.metric((name, "gauge", help), samples);
+/// The metrics as they are being made.
+struct Page(Vec<Metric>);
+
+impl Page {
+    fn add(&mut self, name: &'static str, help: &'static str, samples: Samples) {
+        self.0.push(Metric {
+            name,
+            help,
+            samples,
+        });
+    }
+
+    fn gauge(
+        &mut self,
+        name: &'static str,
+        help: &'static str,
+        samples: impl IntoIterator<Item = (Labels, f64)>,
+    ) {
+        self.add(name, help, Samples::Gauge(samples.into_iter().collect()));
     }
 
     fn counter(
         &mut self,
-        name: &str,
-        help: &str,
-        samples: impl IntoIterator<Item = (String, f64)>,
+        name: &'static str,
+        help: &'static str,
+        samples: impl IntoIterator<Item = (Labels, f64)>,
     ) {
-        self.metric((name, "counter", help), samples);
+        self.add(name, help, Samples::Counter(samples.into_iter().collect()));
     }
 
     /// A counter of what was done, and the histogram of how long it took.
     fn done(
         &mut self,
-        (name, kind_label, result_label): (&str, &str, &str),
-        help: &str,
-        (times, times_help): (&str, &str),
+        (name, kind_label, result_label): (&'static str, &'static str, &'static str),
+        help: &'static str,
+        (times, times_help): (&'static str, &'static str),
         done: &Done,
     ) {
         let results = done.results().map(|(kind, result, count)| {
@@ -378,18 +446,14 @@ impl Page {
             (labels(&of), count as f64)
         });
         self.counter(name, help, results);
-        self.metric((times, "histogram", times_help), []);
-        for (kind, durations) in done.durations() {
-            let up_to = durations.up_to();
-            let bounds = BOUNDS.iter().map(f64::to_string).chain(["+Inf".to_owned()]);
-            for (bound, count) in bounds.zip(up_to) {
-                let of = labels(&[(kind_label, kind), ("le", &bound)]);
-                self.line(format_args!("{times}_bucket{of} {count}"));
-            }
-            let of = labels(&[(kind_label, kind)]);
-            self.line(format_args!("{times}_sum{of} {}", durations.sum()));
-            self.line(format_args!("{times}_count{of} {}", up_to[BOUNDS.len()]));
-        }
+        let took = done.durations().map(|(kind, durations)| {
+            let times = Times {
+                up_to: durations.up_to(),
+                sum: durations.sum(),
+            };
+            (labels(&[(kind_label, kind)]), times)
+        });
+        self.add(times, times_help, Samples::Histogram(took.collect()));
     }
 }
 
@@ -409,6 +473,11 @@ impl Endpoint {
         listener
             .map(Endpoint)
             .map_err(|error| format!("metrics.address: cannot listen on {address}: {error}"))
+    }
+
+    /// Where it listens.
+    pub fn address(&self) -> Result<SocketAddr, String> {
+        self.0.local_addr().map_err(|error| error.to_string())
     }
 
     /// Answers whoever asks with `text`, until `stop` is set.
@@ -486,7 +555,9 @@ mod tests {
     use kmipkit_plugin_fake::FakePlugin;
     use kmipkit_server_core::core;
     use kmipkit_server_core::door::testing::Authority;
-    use kmipkit_server_core::door::{Clients, Limits, NoOperations, Settings, WrittenPermissions};
+    use kmipkit_server_core::door::{
+        Clients, Door, Limits, NoOperations, Settings, WrittenPermissions,
+    };
     use kmipkit_server_core::gate::Gate;
     use kmipkit_server_core::store::FailingStore;
     use kmipkit_server_postgres::testing::TestCatalogue;
@@ -536,21 +607,21 @@ mod tests {
         let store = Arc::new(FailingStore::new(Box::new(catalogue.open("fake").unwrap())));
         let plugin = FakePlugin::new();
         let backend = plugin.open(&Config::new("{}")).unwrap();
-        let core = Core::new(
+        let core = Arc::new(Core::new(
             Box::new(Arc::clone(&store)),
             Gate::new(backend),
             core::Settings::default(),
-        );
+        ));
         let version = "1\"\\\n2".to_owned();
-        let metrics = Metrics::new(&core, &door, ("fake", version), false);
+        let metrics = Metrics::new(Arc::clone(&core), ["fake".to_owned(), version], false);
         let says = |line: &str| {
-            let text = metrics.text(false, true);
+            let text = metrics.text(&door.numbers(), (false, true));
             assert!(text.lines().any(|said| said == line), "{line}: {text}");
         };
         says(r#"kmipkit_configuration_failing 1"#);
         assert!(
             metrics
-                .text(false, false)
+                .text(&door.numbers(), (false, false))
                 .contains(r#",plugin_version="1\"\\\n2"} 1"#)
         );
         // It ends at once, after it has looked.
@@ -587,7 +658,7 @@ mod tests {
         ] {
             says(line);
         }
-        let text = metrics.text(false, false);
+        let text = metrics.text(&door.numbers(), (false, false));
         assert!(!text.contains("\nkmipkit_journal_open "), "{text}");
         assert!(text.contains("# TYPE kmipkit_journal_open gauge\n"));
         assert!(!text.contains("\nkmipkit_comparison_objects "));

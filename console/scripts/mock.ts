@@ -9,6 +9,7 @@
 // browser says in each request where it was made from. `/objects?mock=none`, `?mock=slow`, `?mock=not_found` or
 // any other code of the contract, for all that the screen asks for; `?mock=runComparison:busy`, for one call.
 // `?mock=validateConfiguration:none` is a configuration with nothing wrong, for what comes after it to be seen.
+// `?mock=runComparison:no_such_call` is a server that has not that call.
 // What KMIP refuses is no error of the call: `?mock=sendKmip:refused`, or any other of api/examples/kmip/.
 import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -28,7 +29,7 @@ import {
   readContract,
   type Schema,
 } from "./contract.ts";
-import { refuserOf } from "./requests.ts";
+import { refuserOf, type Sent } from "./requests.ts";
 
 type Schemas = components["schemas"];
 type Task = Schemas["Status"]["under_way"][number];
@@ -168,8 +169,14 @@ export function mockServer(contract = readContract()) {
   }
 
   /** An example with what is not always the same. */
-  function ofNow(id: string, example: unknown, asked: unknown): unknown {
+  function ofNow(id: string, example: unknown, asked: unknown, query: URLSearchParams): unknown {
     switch (id) {
+      // The same identifier may be of an object in each tenant.
+      case "getObject":
+        return {
+          ...(example as Schemas["ObjectDetail"]),
+          tenant: query.get("tenant") ?? "default",
+        };
       case "changeConfiguration":
         return {
           ...(example as Schemas["ConfigurationChanged"]),
@@ -187,12 +194,19 @@ export function mockServer(contract = readContract()) {
     }
   }
 
-  return (method: string, path: string, body?: unknown, screen?: string): Answer => {
+  const answers = (method: string, target: string, body?: unknown, screen?: string): Answer => {
+    const [path = "", query] = target.split("?");
     if (path === "/api/v1/session") return session(method, body);
     if (user === undefined) return problem("not_signed_in");
     const call = calls.find((it) => it.method === method && it.fits.test(path));
+    // The page asks with it whether there is something at a path.
+    const isNotYet = calls.some(
+      (it) => it.fits.test(path) && stateOf(it.id, screen) === "no_such_call",
+    );
+    if (isNotYet) return problem("no_such_call");
+    if (method === "PUT") return problem("method_not_allowed");
     if (call === undefined)
-      return problem("not_found", mine(`The contract has no call ${method} ${path}.`));
+      return problem("no_such_call", mine(`The contract has no call ${method} ${path}.`));
 
     const needed = call.call["x-permission"] as Schemas["Session"]["may"][number];
     if (!may().includes(needed)) return problem(needed === "kmip" ? "kmip_off" : "not_allowed");
@@ -223,7 +237,7 @@ export function mockServer(contract = readContract()) {
         return problem("bad_request", mine(`The mock has no answer of KMIP to ${name}.`));
       file = own;
     }
-    const answer = ofNow(call.id, read(file), body);
+    const answer = ofNow(call.id, read(file), body, new URLSearchParams(query));
     const nothing = () => ({
       ...(least(contract, call.schema ?? {}, answer) as object),
       ...(call.id === "validateConfiguration" && { valid: true }),
@@ -234,6 +248,20 @@ export function mockServer(contract = readContract()) {
       ...(state === "slow" && { after: slowSeconds }),
     };
   };
+  return Object.assign(answers, { isSignedIn: () => user !== undefined });
+}
+
+/** What a request is answered, as it came: refused as the real server refuses it, or by the examples. */
+export function answerOf(
+  server: ReturnType<typeof mockServer>,
+  refuse: ReturnType<typeof refuserOf>,
+  sent: Sent,
+): Answer {
+  const { method, target, headers, text } = sent;
+  const refusal = refuse(sent, server.isSignedIn());
+  if (refusal !== undefined) return problem(refusal.code, mine(refusal.detail));
+  const body: unknown = text === "" || method === "PUT" ? undefined : JSON.parse(text);
+  return server(method, target, body, headers.referer as string | undefined);
 }
 
 async function answer(
@@ -248,16 +276,7 @@ async function answer(
   for await (const part of request) parts.push(part as Buffer);
   const text = Buffer.concat(parts).toString("utf8");
   const { method = "GET", url: target = "/", headers } = request;
-  const refusal = refuse({ method, target, headers, text });
-  const said: Answer =
-    refusal === undefined
-      ? server(
-          method,
-          target.split("?")[0] ?? "",
-          text === "" ? undefined : JSON.parse(text),
-          headers.referer,
-        )
-      : problem(refusal.code, mine(refusal.detail));
+  const said = answerOf(server, refuse, { method, target, headers, text });
   if (said.after !== undefined) await setTimeout(said.after * 1000);
   response.statusCode = said.status;
   response.setHeader("Cache-Control", "no-store");

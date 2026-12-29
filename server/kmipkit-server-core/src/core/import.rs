@@ -466,6 +466,7 @@ impl Core {
                         id: &id,
                         label: Some(&label),
                         kind: JournalKind::Import,
+                        spec: request.parameters.is_empty().then_some(&request.spec),
                         told: &imported.told(),
                     },
                     |backend, context| backend.import_key(context, &request),
@@ -562,6 +563,7 @@ impl Core {
         };
         let found = self.look(call, &id).and_then(|stored| {
             let object = &stored.object;
+            material::may_leave(call, object.object_type)?;
             let gone = matches!(
                 object.state.known(),
                 Some(State::Destroyed | State::DestroyedCompromised)
@@ -598,6 +600,7 @@ impl Core {
                 raw_xml: Raw::default(),
                 extensions: Vec::new(),
                 unread_attributes: Vec::new(),
+                message_extensions: Vec::new(),
             };
             // An object this version cannot write: a format it does not have.
             let payload = response.encode(call.version).map_err(|error| {

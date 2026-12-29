@@ -87,6 +87,7 @@ export function Found({
         ...[path, setting.id, say.words(setting).name, say.summary(setting), ...names],
         ...[setting.title, setting.summary, setting.description, setting.warning],
         say.text(setting, "description")?.text,
+        say.text(setting, "warning")?.text,
       ].join(" "),
       asked.text,
     );

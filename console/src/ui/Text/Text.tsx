@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { still } from "#lib/visible";
+
 import { classes } from "../classes";
 import styles from "./Text.module.css";
 
@@ -36,7 +38,7 @@ export function Text({
         !inline && styles.paragraph,
       )}
     >
-      {children}
+      {typeof children === "string" ? still(children) : children}
     </Tag>
   );
 }

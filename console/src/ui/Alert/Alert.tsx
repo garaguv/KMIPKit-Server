@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { still } from "#lib/visible";
+
 import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
 import { stateIcons } from "../states";
@@ -41,7 +43,7 @@ export function Alert({
     >
       <Icon name={stateIcons[tone]} label={t.states[tone]} size={lead ? "large" : "medium"} />
       <div className={styles.text}>
-        <p className={styles.title}>{title}</p>
+        <p className={styles.title}>{still(title)}</p>
         {children !== undefined && children !== false && (
           <div className={styles.more}>{children}</div>
         )}

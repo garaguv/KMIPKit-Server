@@ -132,7 +132,7 @@ function Facts({ last }: { last: Verification }) {
           },
           { label: t.check.by, value: by === null ? null : t.check.who(by.client, by.user) },
           { label: t.check.lines, value: number(last.lines) },
-          { label: t.check.place, value: place === null ? null : number(place) },
+          { label: t.check.place, value: place === null ? null : String(place) },
           { label: t.hash, value: hash === null ? null : <Identifier>{hash}</Identifier> },
         ]}
       />
@@ -169,7 +169,7 @@ function Verdict({ last: { state, why, has_key: hasKey } }: { last: Verification
 
 function End({ end }: { end: Schemas["AuditChain"] }) {
   const t = useTexts();
-  const { exact, number } = useFormats();
+  const { exact } = useFormats();
   const { failing, sent, stops_the_server: stops, refuse_after_seconds: refuses } = end;
   return (
     <Stack gap="medium">
@@ -184,7 +184,7 @@ function End({ end }: { end: Schemas["AuditChain"] }) {
       )}
       <KeyValueList
         items={[
-          { label: t.end.place, value: end.place === 0 ? t.end.none.title : number(end.place) },
+          { label: t.end.place, value: end.place === 0 ? t.end.none.title : String(end.place) },
           ...(end.place === 0
             ? []
             : [{ label: t.hash, value: <Identifier>{end.hash}</Identifier> }]),

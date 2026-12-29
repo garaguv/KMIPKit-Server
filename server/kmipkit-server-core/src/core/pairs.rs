@@ -211,6 +211,7 @@ pub(super) fn pair_ids(call: &Call<'_>) -> Result<((ObjectId, ObjectId), Vec<Ttl
         raw_xml: Raw::default(),
         extensions: Vec::new(),
         unread_attributes: Vec::new(),
+        message_extensions: Vec::new(),
     };
     let payload = response
         .encode(call.version)
@@ -345,6 +346,7 @@ impl Core {
                 id,
                 label: None,
                 kind: JournalKind::Create,
+                spec: request.parameters.is_empty().then_some(&request.spec),
                 told: activated(asked.private.active),
             },
             |backend, context| backend.create_key_pair(context, &request),

@@ -1,6 +1,8 @@
 import { useSearchParams } from "react-router";
 
-import { type Schemas, useAuditLines } from "#api";
+import { type Schemas, useAuditLines, useTenants } from "#api";
+import { isInstant } from "#lib/dates";
+import { mended } from "#lib/identifier";
 import { useFormats, useNamed } from "#i18n";
 import {
   DataView,
@@ -9,6 +11,7 @@ import {
   Filters,
   Inline,
   ListFoot,
+  NotTaken,
   Outcome,
   RefreshButton,
   Select,
@@ -58,6 +61,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
   const [address, setAddress] = useSearchParams();
   const asked = askedIn(address);
   const lines = useAuditLines(asked);
+  const tenants = useTenants();
   const items = lines.data?.items ?? [];
 
   // An address with other filters writes them in the controls.
@@ -85,7 +89,9 @@ export function Lines({ draft, onDraft }: LinesProps) {
 
   return (
     <Stack>
+      <NotTaken takes={{ result: results, from: isInstant, to: isInstant }} />
       <Filters
+        error={lines.error}
         applied={applied.map(({ name, value }) => ({
           label: t.filters[name],
           value: said(name, value),
@@ -94,8 +100,8 @@ export function Lines({ draft, onDraft }: LinesProps) {
           },
         }))}
         onSubmit={() => {
-          // What was pasted may have a space at its ends, and no identifier does.
-          search({ ...written, object: written.object?.trim() });
+          // What was pasted may be in capitals or without its dashes.
+          search({ ...written, object: written.object && mended(written.object) });
         }}
         onClear={() => {
           search({});
@@ -106,6 +112,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
             <>
               <TextInput
                 label={t.filters.user}
+                path="user"
                 known={namesIn(items, "user")}
                 value={written.user ?? ""}
                 onChange={(user) => {
@@ -114,6 +121,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
               />
               <TextInput
                 label={t.filters.request}
+                path="request"
                 code
                 pattern="[0-9a-f]{32}"
                 value={written.request ?? ""}
@@ -124,6 +132,8 @@ export function Lines({ draft, onDraft }: LinesProps) {
               />
               <DateTimeInput
                 label={t.filters.to}
+                path="to"
+                from={written.from}
                 value={written.to}
                 onChange={(to) => {
                   write({ to });
@@ -135,6 +145,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
       >
         <TextInput
           label={t.filters.object}
+          path="object"
           code
           value={written.object ?? ""}
           onChange={(object) => {
@@ -143,14 +154,27 @@ export function Lines({ draft, onDraft }: LinesProps) {
         />
         <TextInput
           label={t.filters.client}
+          path="client"
           known={namesIn(items, "client")}
           value={written.client ?? ""}
           onChange={(client) => {
             write({ client });
           }}
         />
+        {(tenants.all.length > 0 || asked.tenant !== undefined) && (
+          <TextInput
+            label={t.filters.tenant}
+            path="tenant"
+            known={tenants.all.map((value) => ({ value }))}
+            value={written.tenant ?? ""}
+            onChange={(tenant) => {
+              write({ tenant });
+            }}
+          />
+        )}
         <TextInput
           label={t.filters.operation}
+          path="operation"
           hint={t.operationHint}
           known={namesIn(items, "operation")}
           value={written.operation ?? ""}
@@ -160,6 +184,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
         />
         <Select
           label={t.filters.result}
+          path="result"
           options={[
             { value: "", label: t.any },
             ...results.map((value) => ({ value, label: named("outcome", value, value) })),
@@ -171,6 +196,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
         />
         <DateTimeInput
           label={t.filters.from}
+          path="from"
           value={written.from}
           onChange={(from) => {
             write({ from });
@@ -205,6 +231,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
                   key: String(line.number),
                   at: line.at,
                   title: line.operation,
+                  tenant: tenants.of(line.tenant),
                   who: t.lines.who(line.client, line.user, line.door),
                   about: line.object,
                   status: <Outcome>{line.outcome}</Outcome>,

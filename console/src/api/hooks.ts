@@ -1,8 +1,18 @@
 // A hook for each call of the contract, but those of the session (session.ts) and the one that sends KMIP (kmip.ts).
 import { useEffect, useRef } from "react";
 
+import { defaultTenant } from "#lib/tenant";
+
 import type { Call, Input, Schemas } from "./calls";
-import { type Filters, useAction, useAnswer, useAskAgain, usePages, useWatched } from "./queries";
+import {
+  type Filters,
+  useAction,
+  useAnswer,
+  useAskAgain,
+  useKept,
+  usePages,
+  useWatched,
+} from "./queries";
 
 // How the server is. The status and the metrics are asked for by themselves, on a timer.
 export const useStatus = () => useWatched("getStatus");
@@ -46,12 +56,25 @@ export const useTickets = (name: string | undefined) => usePages("listTickets", 
 export const useDeniedCertificates = () => useAnswer("listDeniedCertificates", {});
 
 // The objects.
-export const useObjects = (filters: Filters<"listObjects"> = {}) =>
-  usePages("listObjects", filters);
-export const useObject = (id: string | undefined) => useAnswer("getObject", of({ id }));
+/** `null` waits. */
+export const useObjects = (filters: Filters<"listObjects"> | null = {}) =>
+  usePages("listObjects", filters ?? undefined);
+/** Two tenants may have the same identifier. Nothing is said of `default`, which is what the server takes without one. */
+export const useObject = (id: string | undefined, tenant: string = defaultTenant) =>
+  useAnswer(
+    "getObject",
+    id === undefined ? undefined : { id, ...(tenant !== defaultTenant && { tenant }) },
+  );
+
+/** Gives the function that asks for an object of `default` when something is pressed, for what it is tied to. */
+export function useAskObject() {
+  const kept = useKept();
+  return (id: string) => kept("getObject", { id });
+}
 
 // KMIP.
-export const useKmip = () => useAnswer("getKmip", {});
+/** With `false` it waits. */
+export const useKmip = (asks = true) => useAnswer("getKmip", asks ? {} : undefined);
 export const useDescribeKmip = (version: Input<"describeKmip">["version"] = "3.0") =>
   useAnswer("describeKmip", { version });
 
@@ -59,12 +82,14 @@ export const useDescribeKmip = (version: Input<"describeKmip">["version"] = "3.0
 export const useAuditLines = (filters: Filters<"listAuditLines"> = {}) =>
   usePages("listAuditLines", filters);
 export const useAuditChain = () => useAnswer("getAuditChain", {});
-export const useAuditVerification = () => useRun("getAuditVerification", "audit_verification");
+export const useAuditVerification = () =>
+  useRun("getAuditVerification", "audit_verification", ["getAuditChain"]);
 export const useVerifyAudit = () =>
   useAction("verifyAudit", { is: "getAuditVerification", makesOld: ["getStatus"] });
 
 // The catalogue and the backend.
-export const useJournal = () => usePages("listJournal", {});
+export const useJournal = (filters: Filters<"listJournal"> = {}) =>
+  usePages("listJournal", filters);
 export const useComparison = () => useAnswer("getComparison", {});
 export const useComparisonRun = () => useRun("getComparisonRun", "comparison");
 export const useRunComparison = () =>

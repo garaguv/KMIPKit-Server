@@ -43,6 +43,7 @@ export const en = {
     name: "Name",
     object_type: "Type",
     owner: "Owner",
+    tenant: "Tenant",
     state: "State",
     usage: "What it may be used for",
   },
@@ -157,6 +158,13 @@ export const en = {
       title: "Revoke the object?",
       what: "It is said that the key may be in the hands of somebody else, whatever the reason: in KMIP 3.0 every Revoke compromises. It protects nothing more, and there is no way back. To retire a key that nobody else has, deactivate it.",
     },
+  },
+  otherTenant: {
+    description: (client: string) =>
+      `KMIP is asked here as the client ${client}, of the tenant default. What another tenant has is for it as if it were not there: the server will refuse what is asked of this object.`,
+    refusal: (tenant: string) =>
+      `The object is of the tenant ${tenant}, and the server would refuse it.`,
+    title: (tenant: string) => `This object is of another tenant: ${tenant}`,
   },
   parts: "Parts of the object",
   refusals: {

@@ -7,6 +7,7 @@ import {
   example,
   expectAccessible,
   fireEvent,
+  notYet,
   render,
   type Said,
   screen,
@@ -174,16 +175,24 @@ test.each([
           const called = within(inside).queryAllByText("Certificate", { exact: false });
           expect(called, setting.id).not.toHaveLength(0);
         } else {
-          const place = placed(path);
-          const box = place?.localName === "summary" ? place.parentElement : place;
-          expect(box, `${setting.id} at ${path}`).not.toBeNull();
+          // A machine with work takes its time to draw what was opened.
+          await waitFor(() => {
+            expect(placed(path), `${setting.id} at ${path}`).not.toBeNull();
+          });
+          const boxOf = (place: Element | null | undefined) =>
+            place?.localName === "summary" ? place.parentElement : place;
           if (as === change) {
             const controls = "input, select, textarea, button";
-            expect(
-              box?.matches(controls) === true || box?.querySelector(controls),
-              path,
-            ).toBeTruthy();
+            // Nor is what a part has inside drawn with the part.
+            await waitFor(() => {
+              const box = boxOf(placed(path));
+              expect(
+                box?.matches(controls) === true || box?.querySelector(controls),
+                path,
+              ).toBeTruthy();
+            });
           } else {
+            const box = boxOf(placed(path));
             expect(box?.querySelector("input:not([type=search]), select, textarea")).toBeNull();
           }
         }
@@ -970,4 +979,40 @@ test("in a group each setting says only what is not of all of them", async () =>
   expect(screen.queryByText("It needs a restart.")).toBeNull();
   expect(screen.getAllByText("* The file is not valid without it.")).toHaveLength(1);
   expect(screen.queryByText("The file is not valid without it.")).toBeNull();
+});
+
+test("a server that does not change its file yet shows it, and says so in one sentence", async () => {
+  serveWith({
+    "PUT /api/v1/configuration/change": notYet,
+    "PUT /api/v1/configuration/read-again": notYet,
+  });
+  draw();
+  await settle();
+  expect(screen.getByText("This server does not do this yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Read the file again|Try again/ })).toBeNull();
+  expect(screen.queryByRole("switch", { name: /TLS/ })).toBeNull();
+});
+
+test.each([
+  ["who may only look", look],
+  ["who may change it", change],
+])(
+  "a block that is not in the file shows what would hold in it, and one goes to each: %s",
+  async (_, as) => {
+    const without = { ...configuration.configuration };
+    delete without.console;
+    delete without.metrics;
+    serveWith({}, { configuration: without, waits_for_a_restart: [] });
+    draw(as, "console.max_sessions");
+    const row = await at("console.max_sessions");
+    expect(row).toHaveTextContent("Not written: its default holds, 64.");
+    expect(screen.getByText(/^It is off: nothing of it is in the file/)).toBeInTheDocument();
+  },
+);
+
+test("a port has no separator of thousands", async () => {
+  serveWith();
+  draw(look, "catalogue.port");
+  expect(await at("catalogue.port")).toHaveTextContent("5432");
+  expect(document.body.textContent).not.toMatch(/65,535|5,432/);
 });

@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router";
+import { type ReactNode, useLayoutEffect } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import {
@@ -179,4 +180,42 @@ test("who goes back finds the screen at the height where it was left, once its r
   expect(disconnect).toHaveBeenCalled();
   Reflect.deleteProperty(page, "scrollTop");
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("a shorter screen that moves the page as it comes does not take the place of the one that is left", async () => {
+  const page = document.documentElement;
+  /** What a browser does once the screen is drawn, and before the effects that wait for it. */
+  function Shorter({ children }: { children: ReactNode }) {
+    const { pathname } = useLocation();
+    useLayoutEffect(() => {
+      if (pathname !== "/objects") return;
+      page.scrollTop = 0;
+      fireEvent.scroll(window);
+    }, [pathname]);
+    return children;
+  }
+  function Screens() {
+    const navigate = useNavigate();
+    return (
+      <Shorter>
+        <Sample />
+        <Button
+          label="Back"
+          onPress={() => {
+            void navigate(-1);
+          }}
+        />
+      </Shorter>
+    );
+  }
+  render(<Screens />);
+  page.scrollTop = 400;
+  fireEvent.scroll(window);
+  await userEvent.click(screen.getByRole("button", { name: "Go" }));
+  expect(page.scrollTop).toBe(0);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => {
+    expect(page.scrollTop).toBe(400);
+  });
+  page.scrollTop = 0;
 });

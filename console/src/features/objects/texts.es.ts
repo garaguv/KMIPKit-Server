@@ -45,6 +45,7 @@ export const es: typeof en = {
     name: "Nombre",
     object_type: "Tipo",
     owner: "Propietario",
+    tenant: "Organización",
     state: "Estado",
     usage: "Para qué se puede usar",
   },
@@ -68,7 +69,7 @@ export const es: typeof en = {
     journal: "Ver el diario",
     title: (kind) => `Hay una operación a medias sobre él: ${kind}`,
   },
-  inAudit: "Verlo en el registro de auditoría",
+  inAudit: "Verlo en la auditoría",
   isNow: (name, state) => `${name}. Ahora su estado es: ${state}`,
   keyClass: "Clase de su clave en el backend",
   keyGone: {
@@ -84,7 +85,7 @@ export const es: typeof en = {
     of: (name) => `La vida de ${name}`,
   },
   like: (example) => `Por ejemplo: ${example}`,
-  lines: "las líneas del registro de auditoría",
+  lines: "las líneas de la auditoría",
   link: "Enlace",
   links: "Enlaces",
   linksAre: "Los objetos con los que está enlazado.",
@@ -95,7 +96,7 @@ export const es: typeof en = {
   noKey: "Ninguna: el catálogo tiene el objeto entero, o está destruido",
   noLines: {
     description: "Lo que se le haga a partir de ahora queda escrito aquí.",
-    title: "El registro de auditoría no tiene nada de este objeto",
+    title: "La auditoría no tiene nada de este objeto",
   },
   noLinks: {
     description:
@@ -136,7 +137,7 @@ export const es: typeof en = {
     Destroy: {
       action: "Destruir",
       title: "¿Destruir el objeto?",
-      what: "Lo que tiene, una clave o un certificado, se borra y no vuelve: lo que se cifró con la clave y todavía haga falta se pierde. Sus atributos y su registro de auditoría se quedan.",
+      what: "Lo que tiene, una clave o un certificado, se borra y no vuelve: lo que se cifró con la clave y todavía haga falta se pierde. Sus atributos y su auditoría se quedan.",
     },
     Get: {
       action: "Descargar",
@@ -159,6 +160,12 @@ export const es: typeof en = {
       what: "Se dice que la clave puede estar en manos de otro, sea cual sea el motivo: en KMIP 3.0 todo Revoke la da por comprometida. Ya no protege nada, y no se puede volver atrás. Para retirar una clave que no tiene nadie más, hay que desactivarla.",
     },
   },
+  otherTenant: {
+    description: (client) =>
+      `Aquí KMIP se pide como el cliente ${client}, de la organización default. Lo que tiene otra organización es para él como si no existiera: el servidor rechazará lo que se pida de este objeto.`,
+    refusal: (tenant) => `El objeto es de la organización ${tenant}, y el servidor lo rechazaría.`,
+    title: (tenant) => `Este objeto es de otra organización: ${tenant}`,
+  },
   parts: "Partes del objeto",
   refusals: {
     active: "Un objeto que está activo no se destruye: antes hay que desactivarlo o revocarlo.",
@@ -177,7 +184,7 @@ export const es: typeof en = {
   state: "Estado",
   theObject: "el objeto",
   title: "Objetos",
-  trail: "Registro de auditoría",
+  trail: "Auditoría",
   trailIs: "Lo que se le ha hecho y quién lo ha hecho. Primero lo más reciente.",
   uses: {
     destroyed: "Está destruido: no queda nada que usar.",

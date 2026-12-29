@@ -20,13 +20,24 @@ import { usesOfASymmetricKey } from "./CreateKeyScreen";
 import { Fate } from "./Fate";
 import { Described, type Description, type Kmip, KmipPage, Tag } from "./KmipPage";
 import { Made } from "./Made";
-import { activationOf, differs, bitsOf, kindOf, said, usesFor, type When } from "./newObject";
+import {
+  activationOf,
+  differs,
+  bitsOf,
+  kindOf,
+  type Mode,
+  modesFor,
+  said,
+  usesFor,
+  type When,
+  writtenFor,
+} from "./newObject";
 import {
   Algorithms,
   AlgorithmSelect,
-  GcmCheckbox,
   LeavesCheckbox,
   LengthInput,
+  ModeInput,
   NameInput,
   UsesInput,
   WhenInput,
@@ -76,7 +87,7 @@ interface NewObject {
   secret: string;
   name: string;
   uses: readonly string[];
-  gcm: boolean;
+  mode: Mode | undefined;
   leaves: boolean;
   when: When;
 }
@@ -90,7 +101,7 @@ const start: NewObject = {
   secret: "Password",
   name: "",
   uses: types.Certificate.usual,
-  gcm: false,
+  mode: undefined,
   leaves: true,
   when: { kind: "later" },
 };
@@ -133,8 +144,7 @@ function objectOf({ type, pem, bytes, algorithm, length, secret }: NewObject): K
 const attributesOf = (object: NewObject): KmipValues => ({
   Name: said(object.name),
   CryptographicUsageMask: object.uses.length === 0 ? undefined : object.uses,
-  CryptographicParameters:
-    object.type === "SymmetricKey" && object.gcm ? { BlockCipherMode: "GCM" } : undefined,
+  CryptographicParameters: object.type === "SymmetricKey" ? writtenFor(object.mode) : undefined,
   Extractable: object.leaves ? undefined : false,
   ActivationDate: activationOf(object.when),
 });
@@ -150,7 +160,7 @@ function sizeOf({ type, pem, bytes, algorithm, length }: NewObject) {
 
 function Register({ kmip, description }: { kmip: Kmip; description: Description }) {
   const t = useTexts();
-  const { ask, outcome } = useOperation();
+  const { ask, outcome, mended } = useOperation();
   const [object, setObject] = useState(start);
   const [made, setMade] = useState<{ type: Type; answer: KmipAnswer; attributes: KmipValues }>();
   // The controls that had a secret are drawn again, with nothing of it.
@@ -158,6 +168,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
   const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewObject>) => {
     setObject({ ...object, ...part });
+    mended(part);
   };
   const { type, pem } = object;
   const described = allTypes.filter((it) =>
@@ -195,7 +206,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
                 names={algorithms.map(({ name }) => name)}
                 value={object.algorithm}
                 onChange={(algorithm) => {
-                  change({ algorithm, uses: usesFor(algorithm), gcm: algorithm === "AES" });
+                  change({ algorithm, uses: usesFor(algorithm), mode: modesFor(algorithm)[0] });
                 }}
               />
             )}
@@ -303,7 +314,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
                   algorithm: "",
                   length: undefined,
                   uses: types[chosen].usual,
-                  gcm: false,
+                  mode: undefined,
                   leaves: true,
                 });
               }}
@@ -326,11 +337,12 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
                   change({ uses });
                 }}
               />
-              {type === "SymmetricKey" && object.algorithm === "AES" && (
-                <GcmCheckbox
-                  value={object.gcm}
-                  onChange={(gcm) => {
-                    change({ gcm });
+              {type === "SymmetricKey" && (
+                <ModeInput
+                  modes={modesFor(object.algorithm)}
+                  value={object.mode ?? "none"}
+                  onChange={(mode) => {
+                    change({ mode });
                   }}
                 />
               )}

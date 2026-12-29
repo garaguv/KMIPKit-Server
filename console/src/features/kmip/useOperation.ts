@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { whenForgotten } from "#lib/forgotten";
 
 import { ApiError, type KmipAnswer, KmipError, type SendKmip, useSendKmip } from "#api";
 
@@ -29,8 +31,25 @@ export const isSilence = (error: unknown): error is ApiError =>
 export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer) => answer) {
   const send = useSendKmip();
   const [outcome, setOutcome] = useState<Outcome>();
+  // What came back may be a key, or what one protects.
+  useEffect(
+    () =>
+      whenForgotten(() => {
+        setOutcome(undefined);
+      }),
+    [],
+  );
   return {
     outcome,
+    /**
+     * Something of the form was changed: that it was not done goes away if it was for that, or if nobody knows for what. That
+     * it is not known whether it was done stays, because it has to be looked at.
+     */
+    mended: (changed: object) => {
+      if (outcome?.kind !== "refused" && outcome?.kind !== "notDone") return;
+      const fields = fieldsOf(outcome);
+      if (fields === undefined || fields.some((it) => it in changed)) setOutcome(undefined);
+    },
     ask: async (...asked: Parameters<SendKmip>) => {
       setOutcome({ kind: "waiting" });
       try {
@@ -46,3 +65,21 @@ export function useOperation(read: (answer: KmipAnswer) => KmipAnswer = (answer)
     },
   };
 }
+
+const says = (outcome: Outcome | undefined, what: RegExp) =>
+  outcome?.kind === "refused" && what.test(outcome.error.message);
+
+/** Whether KMIP refused it for the length of the key, as its message says: "HMAC-SHA256 of 7 bits", "the Cryptographic Length…". */
+export const isOfLength = (outcome: Outcome | undefined) => says(outcome, /\b(length|bits)\b/i);
+
+/** Whether it was refused because nobody says how to encrypt: "a Block Cipher Mode is needed: neither the request nor the key…". */
+export const isOfMode = (outcome: Outcome | undefined) =>
+  says(outcome, /\bBlock Cipher Mode is needed\b/i);
+
+/** The values of the form of a new object that a refusal speaks of. Nothing, if it speaks of none that is known here. */
+const fieldsOf = (outcome: Outcome) =>
+  isOfLength(outcome)
+    ? ["algorithm", "length", "bytes", "pem"]
+    : says(outcome, /\bName\b/)
+      ? ["name", "privateName", "publicName"]
+      : undefined;

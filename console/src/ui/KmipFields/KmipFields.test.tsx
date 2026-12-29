@@ -1,8 +1,19 @@
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
 
+import { language } from "#i18n";
 import { type KmipField, kmipRequest, type KmipValues } from "#lib/kmip";
-import { certificate, example, fireEvent, render, screen, userEvent, waitFor, within } from "#test";
+import {
+  certificate,
+  example,
+  expectAccessible,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from "#test";
 
 import { Form } from "../Form/Form";
 import { KmipFields } from "./KmipFields";
@@ -16,14 +27,14 @@ const field = (type: string, more: Partial<KmipField> = {}, of: string | null = 
 });
 
 /** Draws some fields, and gives what they have given the last time. */
-function draw(fields: readonly KmipField[], start: KmipValues = {}) {
+function draw(fields: readonly KmipField[], start: KmipValues = {}, of = "It.request") {
   const seen = { value: start };
   function Sample() {
     const [value, setValue] = useState(start);
     seen.value = value;
     return (
       <Form submitLabel="Send" onSubmit={() => undefined}>
-        <KmipFields kmip={kmip} fields={fields} value={value} onChange={setValue} />
+        <KmipFields kmip={kmip} fields={fields} of={of} value={value} onChange={setValue} />
       </Form>
     );
   }
@@ -139,6 +150,22 @@ describe("each kind of value has its control, and gives what goes in the message
     await type(box(), "-1");
     expect(given()).toEqual({ UniqueIdentifier: -1 });
   });
+});
+
+test("what may be of several types has its name over the box, and not only for a screen reader", async () => {
+  const { container } = render(
+    <KmipFields
+      kmip={kmip}
+      of="Encrypt.request"
+      fields={requestOf("Encrypt").filter(({ tag }) => tag === "UniqueIdentifier")}
+      value={{}}
+      onChange={() => undefined}
+    />,
+  );
+  const [label] =
+    screen.getByRole<HTMLInputElement>("textbox", { name: "UniqueIdentifier" }).labels ?? [];
+  expect(label?.className).not.toMatch(/hidden/);
+  await expectAccessible(container);
 });
 
 test("a structure that may be left out is not there until something is written in it, and then it is asked for whole", async () => {
@@ -287,3 +314,15 @@ test.each(kmip.operations.map(({ name, request }) => [name, request] as const))(
     }
   },
 );
+
+test("a field has its help in the language of the page, and none if it has only its name", async () => {
+  language.choose("es");
+  const { container } = draw(requestOf("Revoke"), { RevocationReason: {} }, "Revoke.request");
+  await openAll(container);
+  expect(screen.getByRole("group", { name: "UniqueIdentifier" })).toHaveAccessibleDescription(
+    "El identificador del objeto que se revoca.",
+  );
+  expect(screen.getByText(/^Cuándo se comprometió la clave/)).toBeInTheDocument();
+  expect(screen.getByText("RevocationMessage")).toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/Revocation Message\.|Unix|ID Placeholder/);
+});

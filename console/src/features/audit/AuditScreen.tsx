@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { PageHeader, Tabs } from "#ui";
+import { NotTaken, PageHeader, Tabs } from "#ui";
 
 import { Chain } from "./Chain";
 import { type Draft, Lines } from "./Lines";
@@ -15,6 +15,7 @@ export function AuditScreen() {
   return (
     <>
       <PageHeader title={t.title} description={t.description} />
+      <NotTaken takes={{ view: ["lines", "chain"] }} />
       <Tabs
         label={t.parts}
         value={address.get("view") === "chain" ? "chain" : "lines"}

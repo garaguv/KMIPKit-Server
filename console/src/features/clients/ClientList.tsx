@@ -1,6 +1,17 @@
-import { type Schemas, useClients, useSession } from "#api";
+import { type Schemas, useClients, useSession, useTenants } from "#api";
 import { useFormats } from "#i18n";
-import { Badge, DataView, Inline, RefreshButton, Stack, Table, type TableColumn, Text } from "#ui";
+import {
+  Badge,
+  DataView,
+  Inline,
+  Name,
+  RefreshButton,
+  Stack,
+  Table,
+  type TableColumn,
+  TenantName,
+  Text,
+} from "#ui";
 
 import { Reach } from "./Operations";
 import { Connected, hasSpecial, Special } from "./Special";
@@ -14,20 +25,27 @@ export function ClientList() {
   const t = useTexts();
   const { number } = useFormats();
   const clients = useClients();
+  const tenants = useTenants();
   const { client: here } = useSession();
   const columns: TableColumn<Client>[] = [
     {
       key: "name",
       label: t.list.name,
-      cell: ({ name }) =>
-        name === here.name ? (
-          <Inline>
-            <Text inline>{name}</Text>
-            <Badge label={t.you} tone="accent" />
-          </Inline>
-        ) : (
-          name
-        ),
+      cell: ({ name, tenant }) => (
+        <Stack gap="none">
+          {name === here.name ? (
+            <Inline>
+              <Name>{name}</Name>
+              <Badge label={t.you} tone="accent" />
+            </Inline>
+          ) : (
+            <Text>
+              <Name>{name}</Name>
+            </Text>
+          )}
+          <TenantName>{tenants.of(tenant)}</TenantName>
+        </Stack>
+      ),
     },
     {
       key: "connections",

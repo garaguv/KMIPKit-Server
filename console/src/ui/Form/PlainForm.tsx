@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { useFailureText } from "#i18n";
+import { type Failure, useFailureText } from "#i18n";
 
 import { Alert } from "../Alert/Alert";
 import arrival from "../arrived.module.css";
@@ -61,6 +61,8 @@ export function PlainForm({
   const t = useTexts();
   const say = useFailureText();
   const failure = failed && say(failed.error);
+  const isNotYet =
+    failed?.error instanceof Error && (failed.error as Failure).code === "no_such_call";
   const why = useRef<HTMLDivElement>(null);
 
   // Whoever sent it may be far below what says why, or see only as far as the button.
@@ -110,8 +112,8 @@ export function PlainForm({
 
   const said = failure !== undefined && (
     <div ref={why} tabIndex={long ? -1 : undefined} className={arrival.arrived}>
-      <Alert tone="danger" title={failure.text} announce>
-        {failure.detail !== undefined && <Text fromServer>{failure.detail}</Text>}
+      <Alert tone={isNotYet ? "info" : "danger"} title={failure.text} announce>
+        {failure.detail !== undefined && !isNotYet && <Text fromServer>{failure.detail}</Text>}
       </Alert>
     </div>
   );

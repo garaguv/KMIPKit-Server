@@ -1,11 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 
-import { act, renderAlone, serve, session, waitFor } from "#test";
+import { act, render, renderAlone, screen, serve, session, waitFor } from "#test";
 
 import { ApiError } from "./request";
 import { newQueryClient } from "./queries";
-import { useSession, useSessionState, useSignIn } from "./session";
+import { useSession, useSessionState, useSignIn, useTenants } from "./session";
 
 const secret = "correct horse battery staple";
 
@@ -71,4 +71,16 @@ test("a component that is not behind the gate says so", () => {
     return useSession().user.name;
   }
   expect(() => renderAlone(<Sample />)).toThrow("not behind the gate");
+});
+
+test("the tenants are those of the session before anything is asked, and none is named if there is one", () => {
+  function Sample() {
+    const { all, of } = useTenants();
+    return `all: ${all.join(" ")}; of: ${of("default") ?? "nothing"}`;
+  }
+  const { unmount } = render(<Sample />, { as: { tenants: ["default", "zeta", "acme"] } });
+  expect(screen.getByText("all: default acme zeta; of: default")).toBeInTheDocument();
+  unmount();
+  render(<Sample />);
+  expect(screen.getByText("all: ; of: nothing")).toBeInTheDocument();
 });

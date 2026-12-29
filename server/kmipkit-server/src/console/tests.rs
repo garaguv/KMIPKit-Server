@@ -14,16 +14,16 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit_server_core::door::console::{Line, Settings};
 use kmipkit_server_core::door::testing::{Authority, Identity, cheap_hash};
 use kmipkit_server_core::door::{
-    self, Call, Clients, Door, Enrolment, Limits, MadeUser, Operations, Refusal, Who,
-    WrittenPermissions,
+    self, Clients, Door, Enrolment, Limits, MadeUser, Operations, Refusal, Who, WrittenPermissions,
 };
 use openssl::ssl::{SslConnector, SslMethod, SslStream};
 use openssl::x509::X509;
 
+use super::frame::{Answers, Ask, Line as AuditLine, May};
 use super::*;
 
 /// The password of `ana`: what is searched for where it must not be.
-const PASSWORD: &str = "a password nobody else has";
+pub(crate) const PASSWORD: &str = "a password nobody else has";
 const HASHED: &str = "/assets/index-B1x2Yz_9.js";
 
 static FILES: [File; 3] = [
@@ -47,13 +47,95 @@ static FILES: [File; 3] = [
     },
 ];
 
-static PRODUCT: Product = Product {
+pub(crate) static PRODUCT: Product = Product {
     vendor: "Acme",
     name: "Acme KMS",
     version: "7.1",
     source: Some("https://example.com/acme-kms"),
     notice: true,
     plugins: &[],
+};
+
+/// A server for the calls of the tests, that says how many were performed.
+#[derive(Default)]
+pub(crate) struct Things(pub(crate) AtomicUsize);
+
+impl Things {
+    fn done(ask: &Ask<'_, Things>) -> usize {
+        ask.server.0.fetch_add(1, Ordering::SeqCst)
+    }
+}
+
+/// One of each kind there is.
+static CALLS_OF_THINGS: [Call<Things>; 6] = [
+    Call {
+        id: "listThings",
+        path: "/things",
+        query: &["name", "cursor", "limit"],
+        answer: Answers::Json(|ask| {
+            Things::done(ask);
+            let (limit, after) = (ask.limit()?, ask.after()?);
+            let first: u32 = after.map_or(0, |after| after.parse().unwrap());
+            let last = (first + limit).min(120);
+            let things = (first..last).map(|number| json!(number)).collect();
+            let next = (last < 120).then(|| last.to_string());
+            ask.page(things, next.as_deref())
+        }),
+        ..LOOKS_AT_A_THING
+    },
+    LOOKS_AT_A_THING,
+    Call {
+        id: "findThing",
+        path: "/found/{id}",
+        line: AuditLine::WhenFound,
+        ..LOOKS_AT_A_THING
+    },
+    Call {
+        id: "watchThings",
+        path: "/quiet",
+        line: AuditLine::None,
+        prolongs: false,
+        ..LOOKS_AT_A_THING
+    },
+    Call {
+        id: "changeThing",
+        method: "POST",
+        may: May::Change,
+        status: 202,
+        ..LOOKS_AT_A_THING
+    },
+    Call {
+        id: "sendKmip",
+        method: "POST",
+        path: "/kmip",
+        query: &[],
+        may: May::Kmip,
+        line: AuditLine::OfKmip,
+        ..LOOKS_AT_A_THING
+    },
+];
+
+const LOOKS_AT_A_THING: Call<Things> = Call {
+    id: "getThing",
+    method: "GET",
+    path: "/things/{id}",
+    query: &["name"],
+    may: May::Look,
+    line: AuditLine::First,
+    prolongs: true,
+    status: 200,
+    answer: Answers::Json(|ask| {
+        let number = Things::done(ask);
+        if ask.in_path("id") == "none" {
+            return Err(Refused::not_found("there is no such thing"));
+        }
+        Ok(json!({
+            "number": number,
+            "id": ask.in_path("id"),
+            "name": ask.query("name"),
+            "who": [ask.client(), ask.user],
+        }))
+    }),
 };
 
 /// Everything the tests of this package log, at any level.
@@ -76,9 +158,9 @@ impl log::Log for Logged {
 
 /// The audit trail, as a list of texts, and a catalogue that can go away.
 #[derive(Default)]
-struct Trail {
+pub(crate) struct Trail {
     lines: Mutex<Vec<String>>,
-    away: AtomicBool,
+    pub(crate) away: AtomicBool,
     /// It goes away after it has been asked once more.
     goes_away: AtomicBool,
     /// How many times it was asked while it was away.
@@ -89,7 +171,7 @@ struct Trail {
 }
 
 impl Trail {
-    fn lines(&self) -> Vec<String> {
+    pub(crate) fn lines(&self) -> Vec<String> {
         self.lines.lock().unwrap().clone()
     }
 
@@ -114,7 +196,7 @@ impl Operations for Kept {
         &[]
     }
 
-    fn perform(&self, _: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+    fn perform(&self, _: &mut door::Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
         Ok(Vec::new())
     }
 
@@ -143,7 +225,13 @@ impl Operations for Kept {
         self.0.away.fetch_or(goes, Ordering::SeqCst);
         let text = |line: &Line<'_>| {
             let user = line.user.unwrap_or("-");
-            format!("{} {user} {} {}", line.client, line.call, line.outcome)
+            let about = line
+                .object
+                .map_or_else(String::new, |one| format!(" {one}"));
+            format!(
+                "{} {user} {}{about} {}",
+                line.client, line.call, line.outcome
+            )
         };
         self.0.lines.lock().unwrap().extend(lines.iter().map(text));
         Ok(())
@@ -155,17 +243,18 @@ impl Operations for Kept {
 /// - `admin` may change things, and has the users `ana` and `bo`; `looks` may
 ///   look, and has the user `ana` too, with the same password.
 /// - `app` is a client of KMIP with no console, and `stranger` of no client.
-struct Lab {
-    door: Arc<Door>,
-    trail: Arc<Trail>,
+pub(crate) struct Lab {
+    pub(crate) door: Arc<Door>,
+    pub(crate) trail: Arc<Trail>,
     /// What the metrics have of its requests.
-    requests: Arc<Done>,
+    pub(crate) requests: Arc<Done>,
+    pub(crate) things: Arc<Things>,
     stop: Arc<AtomicBool>,
     running: Option<JoinHandle<()>>,
     port: u16,
     authority: Authority,
-    admin: Identity,
-    looks: Identity,
+    pub(crate) admin: Identity,
+    pub(crate) looks: Identity,
     app: Identity,
     late: Identity,
     /// A second certificate of `admin`.
@@ -175,16 +264,18 @@ struct Lab {
 }
 
 /// What a file of settings would say of the clients of a [`Lab`].
-struct Written<'a> {
-    admin: Option<bool>,
-    changes: bool,
-    password: &'a str,
-    denied: bool,
+pub(crate) struct Written<'a> {
+    pub(crate) admin: Option<bool>,
+    pub(crate) changes: bool,
+    pub(crate) kmip: bool,
+    pub(crate) password: &'a str,
+    pub(crate) denied: bool,
 }
 
-const WRITTEN: Written<'static> = Written {
+pub(crate) const WRITTEN: Written<'static> = Written {
     admin: Some(true),
     changes: true,
+    kmip: false,
     password: PASSWORD,
     denied: false,
 };
@@ -196,11 +287,14 @@ impl Drop for Lab {
 }
 
 impl Lab {
-    fn start() -> Lab {
+    pub(crate) fn start() -> Lab {
         Lab::with(|_| {}, |_| {})
     }
 
-    fn with(limits: impl FnOnce(&mut Limits), sessions: impl FnOnce(&mut Settings)) -> Lab {
+    pub(crate) fn with(
+        limits: impl FnOnce(&mut Limits),
+        sessions: impl FnOnce(&mut Settings),
+    ) -> Lab {
         Lab::behind(&[], limits, sessions)
     }
 
@@ -209,6 +303,23 @@ impl Lab {
         balancers: &[&str],
         limits: impl FnOnce(&mut Limits),
         sessions: impl FnOnce(&mut Settings),
+    ) -> Lab {
+        let (trail, things) = (Arc::new(Trail::default()), Arc::new(Things::default()));
+        let calls = (&CALLS_OF_THINGS[..], Arc::clone(&things));
+        let operations = Box::new(Kept(Arc::clone(&trail)));
+        let mut lab = Lab::on(balancers, limits, sessions, operations, calls);
+        (lab.trail, lab.things) = (trail, things);
+        lab
+    }
+
+    /// A door in front of these operations, whose console has these calls, which look
+    /// at this server.
+    pub(crate) fn on<S: Send + Sync>(
+        balancers: &[&str],
+        limits: impl FnOnce(&mut Limits),
+        sessions: impl FnOnce(&mut Settings),
+        operations: Box<dyn Operations>,
+        (calls, server): (&'static [Call<S>], Arc<S>),
     ) -> Lab {
         // Another test may have been first.
         if log::set_logger(&Logged).is_ok() {
@@ -247,17 +358,16 @@ impl Lab {
             max_sessions: 64,
         };
         sessions(&mut of_console);
-        let trail = Arc::new(Trail::default());
         let clients = clients(&[&admin, &looks, &app, &late, &renewed], &WRITTEN);
         let mut door = Door::open(
             &settings,
             ("Acme", Default::default()),
             clients,
             Box::new(WrittenPermissions::default()),
-            Box::new(Kept(Arc::clone(&trail))),
+            operations,
         )
         .unwrap();
-        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES);
+        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES, calls, server);
         let requests = page.requests();
         let opened = door.open_console(&settings, &of_console, Box::new(page));
         let port = opened.unwrap().port();
@@ -269,7 +379,8 @@ impl Lab {
         };
         Lab {
             door,
-            trail,
+            trail: Arc::default(),
+            things: Arc::default(),
             requests,
             stop,
             running,
@@ -292,7 +403,7 @@ impl Lab {
     }
 
     /// The file is read again, and says this.
-    fn reads_again(&self, written: &Written<'_>) -> usize {
+    pub(crate) fn reads_again(&self, written: &Written<'_>) -> usize {
         self.door.replace(
             self.clients(written),
             Box::new(WrittenPermissions::default()),
@@ -349,12 +460,12 @@ impl Lab {
         })
     }
 
-    fn browser(&self, identity: &Identity) -> Browser {
+    pub(crate) fn browser(&self, identity: &Identity) -> Browser {
         self.connect(Some(identity)).unwrap()
     }
 
     /// One whose user `ana` signed in.
-    fn signed_in(&self, identity: &Identity) -> Browser {
+    pub(crate) fn signed_in(&self, identity: &Identity) -> Browser {
         let mut browser = self.browser(identity);
         let said = browser.signs_in("ana", PASSWORD);
         assert_eq!(said.status, 200, "{}", said.text());
@@ -391,6 +502,9 @@ fn clients([admin, looks, app, late, renewed]: &[&Identity; 5], written: &Writte
     if written.changes {
         clients.allow_console_changes();
     }
+    if written.kmip {
+        clients.allow_kmip_in_the_console();
+    }
     if written.denied {
         clients.deny(of(admin));
     }
@@ -411,36 +525,40 @@ fn hash(password: &str) -> door::PasswordHash {
 }
 
 /// What a browser with the page does, unless it is told otherwise.
-struct Browser {
+pub(crate) struct Browser {
     stream: SslStream<TcpStream>,
     cookie: Option<String>,
 }
 
-struct Said {
-    status: u16,
+pub(crate) struct Said {
+    pub(crate) status: u16,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
 impl Said {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         let mut all = self.headers.iter().filter(|(called, _)| called == name);
         let found = all.next().map(|(_, value)| value.as_str());
         assert!(all.next().is_none(), "{name} is there twice");
         found
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8(self.body.clone()).unwrap()
     }
 
-    fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap()
     }
 
     /// Its code, if it is an error as all are: the one the contract has for that
     /// code, with other words.
-    fn code(&self) -> String {
+    pub(crate) fn code(&self) -> String {
         assert_eq!(
             self.header("Content-Type"),
             Some("application/problem+json")
@@ -537,12 +655,12 @@ const OPENED_AT: &str = "https://kms.example:9443";
 const FILTER: &str = "a-client-somebody-looks-for";
 
 /// The headers of a request the page makes of the API, to look or to change.
-const LOOKS: [&str; 3] = [
+pub(crate) const LOOKS: [&str; 3] = [
     "Host: localhost",
     "Sec-Fetch-Site: same-origin",
     "X-KMIPKit-Console: 1",
 ];
-const CHANGES: [&str; 5] = [
+pub(crate) const CHANGES: [&str; 5] = [
     "Host: localhost",
     "Sec-Fetch-Site: same-origin",
     "X-KMIPKit-Console: 1",
@@ -586,7 +704,13 @@ impl Browser {
     }
 
     /// A request with these headers, and the cookie it has.
-    fn asks(&mut self, method: &str, path: &str, headers: &[&str], body: &str) -> Option<Said> {
+    pub(crate) fn asks(
+        &mut self,
+        method: &str,
+        path: &str,
+        headers: &[&str],
+        body: &str,
+    ) -> Option<Said> {
         let mut request = format!("{method} {path} HTTP/1.1\r\n");
         for header in headers {
             request += &format!("{header}\r\n");
@@ -608,7 +732,7 @@ impl Browser {
         said.expect("an answer")
     }
 
-    fn session(&mut self) -> Said {
+    pub(crate) fn session(&mut self) -> Said {
         self.asks("GET", SESSION, &LOOKS, "").expect("an answer")
     }
 
@@ -625,6 +749,11 @@ impl Browser {
     fn signs_out(&mut self) -> Said {
         self.asks("DELETE", SESSION, &CHANGES, "")
             .expect("an answer")
+    }
+
+    /// What it sends as its cookie.
+    pub(crate) fn cookie(&self) -> &str {
+        self.cookie.as_deref().unwrap_or_default()
     }
 
     /// Whether the door ended the connection, and said nothing.
@@ -951,6 +1080,104 @@ fn what_the_page_did_not_ask_is_refused() {
     ];
     let said = browser.asks("POST", SESSION, &other, body).unwrap();
     assert_eq!(said.code(), "wrong_user_or_password");
+}
+
+/// Whoever comes from the warning of a browser, or by a link of another site, is told
+/// so in a page, and goes on by its link. No other site gets anything else by it.
+#[test]
+fn who_opens_the_console_from_another_page_is_shown_the_way_in() {
+    let lab = Lab::start();
+    let mut browser = lab.browser(&lab.admin);
+    let opens = |from: &'static str| {
+        [
+            "Host: localhost",
+            from,
+            "Sec-Fetch-Mode: navigate",
+            "Sec-Fetch-Dest: document",
+            "Sec-Fetch-User: ?1",
+        ]
+    };
+    let (cross, same) = ("Sec-Fetch-Site: cross-site", "Sec-Fetch-Site: same-origin");
+    // It says the same whatever was asked for, and whatever else was sent.
+    let markup = "/objects/<img%20src=x>\"'?client=<script>alert(1)</script>&a=marker";
+    for (path, from) in [
+        ("/", cross),
+        ("/", "Sec-Fetch-Site: same-site"),
+        (markup, cross),
+        (HASHED, cross),
+        ("/assets/none.js", cross),
+    ] {
+        let mut headers = opens(from).to_vec();
+        headers.push("Referer: https://evil.example/marker");
+        let said = browser.asks("GET", path, &headers, "").unwrap();
+        assert_eq!(said.status, 403, "{path}");
+        assert_eq!(
+            said.header("Content-Type"),
+            Some("text/html; charset=utf-8")
+        );
+        assert_eq!(said.header("Cache-Control"), Some("no-store"));
+        assert!(said.header("Content-Security-Policy").is_some());
+        assert!(said.header("Set-Cookie").is_none());
+        assert_eq!(said.text(), OPENED_FROM_ELSEWHERE, "{path}");
+    }
+    // One link, to the console, and nothing that its policy would refuse.
+    let page = OPENED_FROM_ELSEWHERE;
+    assert_eq!(page.matches("href=").count(), 1);
+    assert!(page.contains("<a href=\"/\">Open the console</a>"));
+    for refused in ["<script", "<style", "style=", "src=", "<form", "http"] {
+        assert!(!page.contains(refused), "{refused}");
+    }
+    let handler = |word: &str| word.starts_with("on") && word.contains('=');
+    assert!(!page.split_whitespace().any(handler));
+    // What the link asks for.
+    let said = browser.asks("GET", "/", &opens(same), "").unwrap();
+    assert_eq!((said.status, said.text().as_str()), (200, "the page"));
+
+    // A script, a frame or a form of another site is answered as it was; and so is
+    // whatever asks for the API, or is not sure of what it is.
+    let with = |mode: &'static str, dest: &'static str| ["Host: localhost", cross, mode, dest];
+    let (navigates, document) = ("Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: document");
+    for (method, path, headers) in [
+        (
+            "GET",
+            "/",
+            with("Sec-Fetch-Mode: cors", "Sec-Fetch-Dest: empty"),
+        ),
+        (
+            "GET",
+            "/",
+            with("Sec-Fetch-Mode: no-cors", "Sec-Fetch-Dest: empty"),
+        ),
+        (
+            "GET",
+            "/",
+            with("Sec-Fetch-Mode: no-cors", "Sec-Fetch-Dest: script"),
+        ),
+        ("GET", "/", with(navigates, "Sec-Fetch-Dest: iframe")),
+        ("GET", "/", with(navigates, "X: y")),
+        ("GET", "/", with("X: y", document)),
+        ("POST", "/", with(navigates, document)),
+        ("GET", SESSION, with(navigates, document)),
+        ("GET", "/api/v1/things", with(navigates, document)),
+        ("GET", "/api", with(navigates, document)),
+    ] {
+        let said = browser.asks(method, path, &headers, "").unwrap();
+        assert_eq!(
+            said.code(),
+            "not_from_the_console",
+            "{method} {path} {headers:?}"
+        );
+    }
+    // It is counted and said as any other.
+    let counted: Vec<_> = lab.requests.results().collect();
+    let refused = ("page", "not_from_the_console", 12);
+    assert!(counted.contains(&refused), "{counted:?}");
+    let lines = [
+        "admin - (unknown) failed: not_from_the_console",
+        "admin - getSession failed: not_from_the_console",
+        "admin - listThings failed: not_from_the_console",
+    ];
+    assert_eq!(lab.trail.lines(), lines);
 }
 
 /// What is said once a minute is of one client and one call, and what is counted
@@ -1374,6 +1601,7 @@ fn whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else() 
         "client": { "name": "admin" },
         "user": { "name": "ana" },
         "may": ["look", "change"],
+        "tenants": ["default"],
         "notices": ["a notice"],
         "ends_in": { "idle_seconds": 900, "longest_seconds": 28800 },
     });
@@ -1391,7 +1619,7 @@ fn whoever_has_not_signed_in_is_told_the_name_of_the_product_and_nothing_else() 
             .asks("GET", "/api/v1/none", &LOOKS, "")
             .unwrap()
             .code(),
-        "not_found"
+        "no_such_call"
     );
 }
 
@@ -1628,9 +1856,10 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     for quarter in 1..=4 {
         sleep_until(began, quarter * second / 4);
         assert_eq!(browser.session().status, 200);
-        for path in WATCHED {
+        // Nor does what is no call.
+        for (path, status) in [("/api/v1/quiet", 200), ("/api/v1/none", 404)] {
             let said = browser.asks("GET", path, &LOOKS, "").unwrap();
-            assert_ne!(said.status, 401, "{path}");
+            assert_eq!(said.status, status, "{path}");
         }
     }
     let left = browser.session().json()["ends_in"]["idle_seconds"].as_u64();
@@ -1651,37 +1880,16 @@ fn a_session_ends_when_nobody_uses_it_and_at_its_longest() {
     let began = Instant::now();
     for quarter in 1..=16 {
         sleep_until(began, quarter * second / 4);
-        let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
-        assert_eq!(said.code(), "not_found");
+        let said = browser.asks("GET", "/api/v1/things", &LOOKS, "").unwrap();
+        assert_eq!(said.status, 200);
     }
     // A use now and then until the end: it is not for being idle.
     sleep_until(began, 6 * second);
-    browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
+    browser.asks("GET", "/api/v1/things", &LOOKS, "").unwrap();
     sleep_until(began, 7 * second + second / 4);
-    let said = browser.asks("GET", "/api/v1/none", &LOOKS, "").unwrap();
+    let said = browser.asks("GET", "/api/v1/things", &LOOKS, "").unwrap();
     assert_eq!(said.code(), "not_signed_in");
     lab.trail.waits_for("admin ana endSession lasted_too_long");
-}
-
-/// A page left open would never sign out if one of them were missing.
-#[test]
-fn what_the_page_asks_by_itself_is_what_the_contract_says() {
-    let file = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../console/api/openapi.yaml"
-    );
-    let contract = std::fs::read_to_string(file).unwrap();
-    let (mut path, mut method, mut found) = ("", "", Vec::new());
-    for line in contract.lines() {
-        if let Some(name) = line.strip_prefix("  /") {
-            path = name.trim_end_matches(':');
-        } else if line.starts_with("    ") && !line.starts_with("     ") {
-            method = line.trim();
-        } else if line.trim() == "x-prolongs-the-session: false" && method == "get:" {
-            found.push(format!("/api/v1/{path}"));
-        }
-    }
-    assert_eq!(found, WATCHED);
 }
 
 /// Its line is written when the catalogue is back. Meanwhile the log is for who
@@ -1778,10 +1986,10 @@ fn there_are_so_many_sessions_and_no_more() {
     // ago, which is not the first.
     assert_eq!(
         first
-            .asks("GET", "/api/v1/none", &LOOKS, "")
+            .asks("GET", "/api/v1/things", &LOOKS, "")
             .unwrap()
             .status,
-        404
+        200
     );
     let mut third = lab.signed_in(&lab.admin);
     assert_eq!(second.session().code(), "not_signed_in");
@@ -1964,7 +2172,8 @@ fn behind_a_balancer_the_console_goes_by_the_address_of_the_client() {
 
 #[test]
 fn what_was_asked_is_counted_by_its_call_and_its_result() {
-    let console = Console::new(&PRODUCT, Vec::new(), &FILES);
+    let things = Arc::new(Things::default());
+    let console = Console::new(&PRODUCT, Vec::new(), &FILES, &CALLS_OF_THINGS, things);
     let requests = console.requests();
     // Every code an error has is in the list: one that is not would be `other`.
     let source = include_str!("../console.rs");

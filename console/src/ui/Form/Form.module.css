@@ -14,11 +14,17 @@
 
 /* Under the bar of the shell, while there is room for it: in a narrow window the buttons may take two lines. */
 @media (width >= 600px) {
+  .long {
+    --size-stuck: calc(var(--size-bar) + var(--size-control) + 2 * var(--space-small));
+  }
+
   .long > .actions {
     background: var(--color-page);
     border-block-end: var(--line) solid var(--color-line);
     container-type: scroll-state;
     inset-block-start: var(--size-bar);
+    /* The same without a button. */
+    min-block-size: calc(var(--size-control) + 2 * var(--space-small));
     padding: var(--space-small) 0;
     position: sticky;
     z-index: var(--layer-bar);

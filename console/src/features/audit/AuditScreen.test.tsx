@@ -236,7 +236,7 @@ test("the chain is asked for only in its part, and the lines are not", async () 
   expect(verdict).not.toHaveClass(/filled/);
   expect(screen.getByText("vera, of operators")).toBeInTheDocument();
   expect(screen.getByText("Began").parentElement).toHaveTextContent(/2026/);
-  expect(screen.getByText("48,213")).toBeInTheDocument();
+  expect(screen.getByText("48213")).toBeInTheDocument();
   expect(screen.getByText("All of them")).toBeInTheDocument();
   expect(asked.map(({ path }) => path)).not.toContain("/api/v1/audit");
   await expectAccessible(container);
@@ -339,4 +339,50 @@ describe("with a clock", () => {
     expect(screen.getByText("The whole chain fits")).toBeInTheDocument();
     expect(looks()).toBe(before + 1);
   });
+});
+
+test("where there are several tenants each line says its own, its links have it, and it is a filter", async () => {
+  const [first, ...rest] = lines.items;
+  if (first === undefined) throw new Error("The example has no line.");
+  const ofAcme = page({ items: [{ ...first, tenant: "acme" }, ...rest] });
+  serve({ [audit]: ofAcme, [`${audit}?tenant=acme`]: ofAcme });
+  render(<AuditScreen />, { at: "/audit" });
+  const line = await lineOf("console: getObject");
+  await userEvent.click(line.getByText("console: getObject"));
+  expect(line.getByText("Tenant: acme")).toBeInTheDocument();
+  expect(await line.findByRole("link", { name: /^91b2e7d4/ })).toHaveAttribute(
+    "href",
+    "/objects/91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13?tenant=acme",
+  );
+  expect((await lineOf("journal: Destroy")).getByText("Tenant: default")).toBeInTheDocument();
+  await userEvent.type(screen.getByRole("combobox", { name: "Tenant" }), "acme");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(where()).toBe("/audit?tenant=acme");
+});
+
+test("when a check ends the end of the chain is asked for again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { asked, server } = drawChain();
+  const ends = () => asked.filter(({ path }) => path.endsWith("/chain")).length;
+  await screen.findByText("The whole chain fits");
+  expect(ends()).toBe(1);
+  server.status = { ...server.status, under_way: ["audit_verification"] };
+  await userEvent.click(screen.getByRole("button", { name: "Check the whole chain" }));
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  expect(ends()).toBe(1);
+  server.status = { ...server.status, under_way: [] };
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  expect(ends()).toBe(2);
+  vi.useRealTimers();
+});
+
+test("what makes a user names no object, and an address with a wrong date says so", async () => {
+  const [line] = lines.items;
+  const made = { ...line, operation: "CreateUser", object: "user-7" };
+  serve({ [audit]: page({ items: [made as never], next: null }) });
+  render(<AuditScreen />, { at: "/audit?from=yesterday&result=good" });
+  expect(await screen.findByText(/it is left out: result=good, from=yesterday$/)).toBeVisible();
+  await userEvent.click(await screen.findByText("CreateUser"));
+  expect((await screen.findAllByText("user-7")).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("link", { name: /user-7/ })).toBeNull();
 });

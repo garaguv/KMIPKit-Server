@@ -500,6 +500,7 @@ impl Core {
                 id,
                 label: None,
                 kind: JournalKind::Create,
+                spec: request.parameters.is_empty().then_some(&request.spec),
                 told: activated(wanted.active),
             },
             |backend, context| backend.create_key(context, &request),
@@ -898,6 +899,7 @@ impl Core {
                         id: &id,
                         label: None,
                         kind: JournalKind::Import,
+                        spec: request.parameters.is_empty().then_some(&request.spec),
                         told: activated(wanted.active),
                     },
                     |backend, context| backend.import_key(context, &request),
@@ -1165,6 +1167,7 @@ impl Core {
             Option<Enumerated<KeyCompressionType>>,
         ),
     ) -> Result<(Vec<Ttlv>, bool), Refusal> {
+        material::may_leave(call, object.object_type)?;
         let kept = retrievable(object, call.version)?;
         let response = GetResponse {
             object_type: object.object_type,
@@ -1175,6 +1178,7 @@ impl Core {
             raw_xml: Raw::default(),
             extensions: Vec::new(),
             unread_attributes: Vec::new(),
+            message_extensions: Vec::new(),
         };
         // An object this version cannot write: a format it does not have.
         let payload = response

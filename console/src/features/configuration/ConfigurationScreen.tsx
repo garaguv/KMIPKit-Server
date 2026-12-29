@@ -7,6 +7,7 @@ import {
   useChangeConfiguration,
   useConfiguration,
   useDescribeConfiguration,
+  useDoes,
   useMay,
   useSession,
   useValidateConfiguration,
@@ -22,6 +23,7 @@ import {
   Form,
   GoTo,
   Inline,
+  NotYet,
   PageHeader,
   Prose,
   RefreshButton,
@@ -50,6 +52,9 @@ export function ConfigurationScreen() {
   const configuration = useConfiguration();
   // A lab has no file to change nor to read again.
   const file = configuration.data?.file ?? null;
+  const mayChange = may && file !== null;
+  const changes = useDoes(mayChange ? "changeConfiguration" : undefined);
+  const readsAgain = useDoes(mayChange ? "readConfigurationAgain" : undefined);
   const refetch = async () => (await configuration.refetch()).data;
   return (
     <>
@@ -58,7 +63,7 @@ export function ConfigurationScreen() {
         description={t.description}
         actions={
           <>
-            {may && file !== null && <ReadAgain onFailed={configuration.refetch} />}
+            {readsAgain === true && <ReadAgain onFailed={configuration.refetch} />}
             <RefreshButton answer={configuration} />
           </>
         }
@@ -69,12 +74,21 @@ export function ConfigurationScreen() {
         empty={{ when: ({ settings }) => settings.length === 0, ...t.noSetting }}
       >
         {({ settings }) => (
-          <DataView answer={configuration} what={t.what} empty="never">
+          <DataView
+            // What is drawn depends on whether it can be changed, and is not changed for another under who reads.
+            answer={
+              mayChange && changes === undefined
+                ? { ...configuration, data: undefined }
+                : configuration
+            }
+            what={t.what}
+            empty="never"
+          >
             {(it) =>
-              may && file !== null ? (
+              changes === true && file !== null ? (
                 <Changed settings={settings} configuration={it} file={file} refetch={refetch} />
               ) : (
-                <Looked settings={settings} configuration={it} />
+                <Looked settings={settings} configuration={it} isNotYet={changes === false} />
               )
             }
           </DataView>
@@ -90,7 +104,14 @@ interface PartProps {
 }
 
 /** For who may only look: what the server runs with, as values. */
-function Looked({ settings, configuration }: PartProps) {
+function Looked({
+  settings,
+  configuration,
+  isNotYet,
+}: PartProps & {
+  /** Who is here may change it, and the server does not do it yet. */
+  isNotYet: boolean;
+}) {
   const t = useTexts();
   const { version, configuration: running } = configuration;
   const whole: Whole = { settings, tree: running };
@@ -105,7 +126,16 @@ function Looked({ settings, configuration }: PartProps) {
         <FileState {...{ configuration, settings, addressOf }} />
         {configuration.file !== null && (
           <>
-            <Prose muted>{t.look}</Prose>
+            {isNotYet ? (
+              <Inline gap="tiny">
+                <Text inline muted>
+                  {t.fromHere}
+                </Text>
+                <NotYet />
+              </Inline>
+            ) : (
+              <Prose muted>{t.look}</Prose>
+            )}
             <CheckFile
               key={version}
               asked={{

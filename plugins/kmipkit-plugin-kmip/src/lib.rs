@@ -88,7 +88,8 @@ impl Plugin for BridgePlugin {
         let pool = settings
             .builder()?
             .pool_wait(Some(settings.connect))
-            .pool(settings.connections as usize + 1);
+            .pool(settings.connections as usize + 1)
+            .map_err(|failed| opening(&failed))?;
         let said = query(&pool, settings.connect).map_err(|failed| opening(&failed))?;
         let mut able = Able::of(&said, &settings)?;
         let newer = newer(&pool, &settings).map_err(|failed| opening(&failed))?;
@@ -97,6 +98,7 @@ impl Plugin for BridgePlugin {
                 let pool = settings.builder()?.version(Version::V3_0);
                 let pool = pool.pool_wait(Some(settings.connect));
                 let pool = pool.pool(settings.connections as usize);
+                let pool = pool.map_err(|failed| opening(&failed))?;
                 let said = query(&pool, settings.connect).map_err(|failed| opening(&failed))?;
                 let kem = [Operation::Encapsulate, Operation::Decapsulate];
                 let has = |one: &Operation| said.operations.iter().any(|said| *said == *one);

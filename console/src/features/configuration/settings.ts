@@ -27,6 +27,9 @@ function inside(setting: Setting): Setting[] {
 export const everySetting = (settings: readonly Setting[]): Setting[] =>
   settings.flatMap((it) => [it, ...everySetting(inside(it))]);
 
+/** Whether its number is what a thing is called by, and counts nothing: a port, a user of the system, the number of a key. */
+export const isCalledBy = ({ id }: Setting) => /(^|\.)(port|user_id|number|seal_with)$/.test(id);
+
 /** What holds when nobody wrote it. A list that says nothing is empty. */
 export function defaultOf(setting: Setting): Value | undefined {
   if (setting.kind === "list") return setting.default ?? [];

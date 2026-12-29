@@ -36,3 +36,15 @@ test("in a form, Enter sends it unless what is looked for is in the page", async
   await userEvent.type(screen.getByRole("searchbox", { name: "In the server" }), "{Enter}");
   expect(onSubmit).toHaveBeenCalledOnce();
 });
+
+test("inside of a form Enter looks for it, and sends nothing", async () => {
+  const [onSearch, onSubmit] = [vi.fn(), vi.fn()];
+  render(
+    <form onSubmit={onSubmit}>
+      <SearchInput label="Key" value="payroll" onChange={vi.fn()} onSearch={onSearch} />
+    </form>,
+  );
+  await userEvent.type(screen.getByRole("searchbox"), "{Enter}");
+  expect(onSearch).toHaveBeenCalledOnce();
+  expect(onSubmit).not.toHaveBeenCalled();
+});

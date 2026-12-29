@@ -1,5 +1,6 @@
 import type { KmipValues } from "#lib/kmip";
 import { kmipSecrets, kmipText } from "#lib/kmip";
+import { visible } from "#lib/visible";
 import type { KmipAnswer } from "#api";
 import {
   Alert,
@@ -109,7 +110,7 @@ function AnObject({
   const to = `/objects/${encodeURIComponent(id)}` as const;
   return (
     <Card
-      title={name === undefined ? what : kmipText(name)}
+      title={name === undefined ? what : visible(kmipText(name))}
       description={name === undefined ? says.noName : what}
     >
       <Inline gap="huge">

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { still } from "#lib/visible";
+
 import type { HeadingLevel } from "../vocabulary";
 import styles from "./Heading.module.css";
 
@@ -19,7 +21,7 @@ export function Heading({ level, id, children }: HeadingProps) {
   return (
     // The shell takes the focus to the heading of the page when the route changes.
     <Tag id={id} className={sizes[level]} tabIndex={level === 1 ? -1 : undefined}>
-      {children}
+      {typeof children === "string" ? still(children) : children}
     </Tag>
   );
 }

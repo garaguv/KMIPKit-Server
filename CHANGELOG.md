@@ -909,8 +909,9 @@ released yet.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens,
-  which are below, were tried with the examples of its contract. **The server gives the page, and answers yet only
-  who signs in and out**: each screen says that the server does not have the rest.
+  which are below, were tried with the examples of its contract. **The server answers what the page looks at, and
+  requests of KMIP; it changes nothing of its own from there yet**: [`docs/console.md`](docs/console.md) says what it answers, and
+  a screen says that the server does not have the rest.
   - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
     said as it is written, and what the server refuses is put at the place it is about. The password of a user
     is hashed in the browser, and only its hash leaves it.
@@ -937,6 +938,8 @@ released yet.
   - The two comparisons, that of the server and the one that is asked for, both say what they found and how many of each,
     those that were not compared too. When the server stops answering, the overview says how it was the last time and not
     how it is. What the server does in KMIP is with the backend, and who may only look can have the file checked.
+- **The console says the [tenant](docs/tenants.md)** of each object, client, line of the audit trail, operation of the journal and
+  difference, and filters by it, in a server that has more than one. In the others it is not named.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.
@@ -977,6 +980,10 @@ released yet.
     then it is written. What can shut somebody out says so and asks to type the name of the file.
   - If the server may not write its file, the page gives the difference to make it by hand. If the file changed meanwhile,
     it begins again from what the file says and keeps what was written where it still fits.
+- **In Spanish, the web console has the help of the server in Spanish too**: what each setting does and what can go
+  wrong with it, and what each operation, field and attribute of KMIP is. The Spanish is used only while the server
+  says the English that it was written from: what a newer server says in another way is shown in English. A help that
+  has only the name of its field is not shown any more, in either language.
 - **Behind a balancer the server can know the address of each client** (decision 0085):
   `listen.proxy_protocol_from` names the balancers, which say it with the PROXY protocol, version 2.
   Without the setting nothing changes. A connection from one that is named and does not say it is closed.
@@ -1072,7 +1079,34 @@ released yet.
   that client with its password. A session ends after 15 minutes with no request and after 8
   hours in any case (`console.session_idle_seconds`, `console.session_longest_seconds`). The audit
   trail has who signed in and out, and the metrics count its requests. A lab makes the file a
-  browser imports. What the screens of the page ask for comes next.
+  browser imports.
+- **The web console is told how the server is**, also with PostgreSQL down: whether it can serve, what it is, its plugin and
+  its metrics; and which nodes have the catalogue open. Each call but those that say how the server is has its line in the
+  audit trail before it is answered. A new setting, `console.kmip` (false), lets the console ask for operations of KMIP.
+- **The web console is told who gets into the server**: the clients of the file, with the connections each has open in the
+  node that is asked; the users that KMIP made; the tickets of *Login* that are good now; and the certificates that are
+  denied. No password, no ticket and no hash of either is in an answer.
+- **The web console is told what the catalogue has**: the objects of every client of every tenant, by owner, type, state, name, algorithm,
+  length, use and whether the backend lost the key; each with its attributes and whether what it links to is there; and the
+  operations that are half done. Never a key, nor the *Digest* of a secret, nor what a client wrote of one in an attribute.
+- **KMIP from the web console**, with `console.kmip: true` ([`docs/console.md`](docs/console.md#kmip-from-the-console), decision
+  0103): a request in the JSON of the standard, asked as the client and the user that signed in, with what they may at the door of
+  KMIP. A key that is secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material`
+  (false) is `true`.
+- **The web console is told what KMIP is made of** (`describeKmip`): for a version, each operation that the server performs, with
+  its fields and what they are made of, and who may write each attribute. The forms of KMIP are drawn from it. An answer with a key
+  is now written as JSON with no copy of the key left in memory.
+- **The web console is told the configuration**: what the server runs with, what of the file waits for a restart, why the file
+  was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
+  nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only
+  look, no file is opened and no name is looked up that the configuration of the server does not have in the same setting.
+- **The web console shows the audit trail**, the newest line first and as it was written, of every tenant, looked for by tenant, object, client,
+  user, operation, result, request and time. A page goes through 100,000 lines at most and says until when it looked,
+  so a search for something rare ends soon and goes on from there. It says where the chain ends and whether it is sent
+  out, checks the whole chain while the server goes on, one check at a time in each node, and has the last comparison
+  with the backend.
+- With `listen.https.accept_other_forms`, a name in JSON or XML that differs from that of KMIP in upper and lower case is read too.
+  In any case, a JSON item with two members `tag` is refused: the last one was taken.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

@@ -1,8 +1,8 @@
 import type { Names } from "./names";
 
 /**
- * In English, what the server does not say, or says for a program. The rest is not here: the text of the
- * server is that of the settings. A metric has its title here, because what the server says of it is a sentence that
+ * In English, what the server does not say, or says for a program. The rest is not here: the help of the settings and
+ * of KMIP is that of the server, but for a few in `help.en.ts`. A metric has its title here, because what the server says of it is a sentence that
  * is read under its name.
  */
 export const en = {
@@ -66,6 +66,7 @@ export const en = {
     not_json: "The server does not understand what it was sent.",
     not_restored: "The catalogue does not come from a copy, or was accepted already.",
     not_signed_in: "Nobody is signed in.",
+    no_such_call: "This server does not do this yet.",
     timeout: "The server did not answer in time.",
     too_large: "It is too large for the server.",
     too_many_attempts: "Too many attempts.",
@@ -221,6 +222,30 @@ export const en = {
     "kmipkit_connections_refused_total{reason=system}":
       "The system had no file or no thread for it",
     "kmipkit_connections_refused_total{reason=tls}": "The TLS handshake failed",
+    kmipkit_console_connections_limit: "The most connections to the console at once",
+    kmipkit_console_connections_open: "Connections open to the console",
+    kmipkit_console_connections_refused_total: "Connections to the console refused",
+    "kmipkit_console_connections_refused_total{reason=balancer_header}":
+      "It came from a balancer, without its header",
+    "kmipkit_console_connections_refused_total{reason=client_limit}":
+      "Its client had as many open as it may",
+    "kmipkit_console_connections_refused_total{reason=denied}": "Its certificate is denied",
+    "kmipkit_console_connections_refused_total{reason=handshake_limit}":
+      "Too many TLS handshakes of its machine at once",
+    "kmipkit_console_connections_refused_total{reason=limit}": "As many were open as there may be",
+    "kmipkit_console_connections_refused_total{reason=no_console}":
+      "Its client has not the console",
+    "kmipkit_console_connections_refused_total{reason=not_enrolled}":
+      "Its certificate is of no client",
+    "kmipkit_console_connections_refused_total{reason=silent}": "It ended before it said anything",
+    "kmipkit_console_connections_refused_total{reason=system}":
+      "The system had no file or no thread for it",
+    "kmipkit_console_connections_refused_total{reason=tls}": "The TLS handshake failed",
+    kmipkit_console_request_duration_seconds: "How long the requests of the console take",
+    kmipkit_console_requests_total: "Requests of the console answered",
+    "kmipkit_console_requests_total{call=other}": "Something that is no call",
+    "kmipkit_console_requests_total{call=page}": "The files of the page",
+    kmipkit_console_sessions: "Users signed in to the console",
     kmipkit_journal_oldest_seconds: "How long the oldest operation has been open in the journal",
     kmipkit_journal_open: "Operations open in the journal",
     kmipkit_plugin_call_duration_seconds: "How long the calls to the plugin take",
@@ -261,7 +286,6 @@ export const en = {
     running: "Under way",
     stopped: "Stopped",
   },
-  setting: {},
   state: {
     Active: "Active",
     Compromised: "Compromised",

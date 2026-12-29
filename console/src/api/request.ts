@@ -37,8 +37,26 @@ export class ApiError extends Error {
 
 /** A server that says nothing in this time is as one that is not there. */
 const timeoutMs = 30_000;
+/** How the server is, which is always in sight, is not said to be as before for so long. */
+const statusPath: ApiPath = "/api/v1/status";
+const statusTimeoutMs = 10_000;
 
 const listeners = new Set<() => void>();
+const silences = new Set<() => void>();
+
+/** Calls `listener` each time that nobody answers, whatever was asked but the status. Gives how to stop. */
+export function whenSilent(listener: () => void): () => void {
+  silences.add(listener);
+  return () => {
+    silences.delete(listener);
+  };
+}
+
+/** What an `ApiError` says besides its code: the sentence of the server, and what is wrong with each thing that it names. */
+const messageOf = ({ detail, errors = [] }: Partial<Problem>) => {
+  const each = errors.map(({ path, why }) => (path === null ? why : `${path}: ${why}`));
+  return [detail, each.join("; ")].filter(Boolean).join(": ");
+};
 
 /** Calls `listener` each time the server says that nobody is signed in, whatever was asked. Gives how to stop. */
 export function whenSignedOut(listener: () => void): () => void {
@@ -59,11 +77,11 @@ export interface RequestOptions {
  * session by itself; the page sees neither.
  */
 export async function request<Result>(
-  method: "GET" | "POST" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   path: ApiPath,
   { body, signal }: RequestOptions = {},
 ): Promise<Result> {
-  const timeout = AbortSignal.timeout(timeoutMs);
+  const timeout = AbortSignal.timeout(path === statusPath ? statusTimeoutMs : timeoutMs);
   let response: Response;
   let text: string;
   try {
@@ -90,6 +108,10 @@ export async function request<Result>(
   } catch (error) {
     // Whoever asked does not want it any more: it is not a failure of the server.
     if (signal?.aborted === true) throw error;
+    if (path !== statusPath)
+      silences.forEach((listener) => {
+        listener();
+      });
     if (timeout.aborted) {
       throw new ApiError(0, "timeout");
     }
@@ -104,7 +126,7 @@ export async function request<Result>(
   }
   if (type !== "application/problem+json") throw unexpected(response.status);
   const problem = parse(text, response.status) as Partial<Problem>;
-  const { code, detail } = problem;
+  const { code } = problem;
   if (code === undefined) throw unexpected(response.status);
   if (code === "not_signed_in")
     listeners.forEach((listener) => {
@@ -114,10 +136,24 @@ export async function request<Result>(
   throw new ApiError(
     response.status,
     code,
-    detail,
+    messageOf(problem),
     problem as Problem,
     Number.isFinite(retryAfter) ? retryAfter : undefined,
   );
+}
+
+/**
+ * Whether the server has what is at a path, with a method that nothing in the contract has: it is refused with nothing done
+ * and no line in the audit trail, and how says whether there is something there.
+ */
+export async function isThere(path: ApiPath): Promise<boolean> {
+  try {
+    await request("PUT", path, { body: {} });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status === 0) throw error;
+    return error.code !== "no_such_call";
+  }
+  return true;
 }
 
 /** Something between the page and the server answers for it, or it is not the server. */
