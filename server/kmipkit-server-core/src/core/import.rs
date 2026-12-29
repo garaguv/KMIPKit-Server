@@ -466,6 +466,7 @@ impl Core {
                         id: &id,
                         label: Some(&label),
                         kind: JournalKind::Import,
+                        spec: request.parameters.is_empty().then_some(&request.spec),
                         told: &imported.told(),
                     },
                     |backend, context| backend.import_key(context, &request),

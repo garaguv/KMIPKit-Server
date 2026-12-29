@@ -345,6 +345,7 @@ impl Core {
                 id,
                 label: None,
                 kind: JournalKind::Create,
+                spec: request.parameters.is_empty().then_some(&request.spec),
                 told: activated(asked.private.active),
             },
             |backend, context| backend.create_key_pair(context, &request),
