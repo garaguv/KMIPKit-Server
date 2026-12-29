@@ -1428,3 +1428,49 @@ fn what_is_a_message_is_answered_by_kmip_whatever_is_wrong_with_it() {
     );
     assert_eq!(reason(&answer), Some(R::GeneralFailure));
 }
+
+/// It is JSON of KMIP and no request that KMIP can read: there is no operation whose
+/// line it could have.
+#[test]
+fn a_message_that_kmip_cannot_read_leaves_the_line_of_the_call() {
+    let lab = lab();
+    let mut browser = lab.console.signed_in(&lab.console.admin);
+    let ping = || item(V, Operation::Ping, &PingRequest::default());
+    let text = |items| json::encode(&RequestMessage::new(V, items).encode().unwrap()).unwrap();
+    let another = text(vec![ping()]).replace(
+        r#""tag":"ProtocolVersionMajor","type":"Integer","value":3"#,
+        r#""tag":"ProtocolVersionMajor","type":"Integer","value":1"#,
+    );
+    assert_ne!(another, text(vec![ping()]));
+    let empty = r#"{"tag":"RequestMessage","value":[]}"#.to_owned();
+    let many = text((0..65).map(|_| ping()).collect());
+    for (body, why) in [
+        (&empty, ResultReason::InvalidMessage),
+        (&another, ResultReason::UnsupportedProtocolVersion),
+        (&many, ResultReason::ServerLimitExceeded),
+    ] {
+        let before = lines_of_the_call(&lab);
+        let said = posts(&mut browser, body);
+        assert_eq!(said.status, 200);
+        assert!(
+            said.json().to_string().contains(why.wire_name()),
+            "{}",
+            said.json()
+        );
+        let lines = lines_of_the_call(&lab);
+        assert_eq!(lines[..before.len()], before);
+        assert_eq!(lines[before.len()..], [format!("failed: {why:?}")]);
+        // What cannot be audited is refused, by KMIP too.
+        lab.store.away(true);
+        let said = posts(&mut browser, body).json().to_string();
+        lab.store.away(false);
+        assert!(
+            said.contains(ResultReason::GeneralFailure.wire_name()),
+            "{said}"
+        );
+    }
+    // One that it can read has its own.
+    let before = lines_of_the_call(&lab);
+    posts(&mut browser, &a_message().to_string());
+    assert_eq!(lines_of_the_call(&lab), before);
+}

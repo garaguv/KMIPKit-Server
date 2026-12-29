@@ -99,7 +99,7 @@ static CALLS: [Call<()>; 3] = [
         may: May::Kmip,
         line: Line::OfKmip,
         answer: Answers::Kmip(|ask| {
-            let answer = ask.kmip().ask(ask.body());
+            let answer = ask.kmip().ask("sendKmip", ask.body());
             answer.map_err(|at| Refused::bad_request(Some(&at), "is no message"))
         }),
         ..THING

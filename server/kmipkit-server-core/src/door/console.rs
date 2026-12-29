@@ -583,14 +583,27 @@ impl Kmip<'_> {
     /// is the request that they could have sent by another door. There is an answer
     /// whatever KMIP makes of it. The error is that it is not a message in the JSON of
     /// KMIP: the names of the items where it stops being one, or nothing if it is of the
-    /// whole. It quotes nothing of what was sent.
-    pub fn ask(&self, message: &[u8]) -> Result<KmipAnswer, String> {
+    /// whole. It quotes nothing of what was sent. `call`: what is asked, for the audit
+    /// trail: a message that KMIP cannot read has no line but that.
+    pub fn ask(&self, call: &str, message: &[u8]) -> Result<KmipAnswer, String> {
         let Kmip { visit, user } = self;
         let responder = &visit.shared.responder;
         let request = self.read(message)?;
         let whose = (*user, visit.from);
-        let response =
+        let (mut response, unread) =
             responder.respond_in_the_console(visit.known, visit.identity, whose, &request);
+        if let Some(reason) = unread {
+            let line = Line {
+                client: visit.client(),
+                user: Some(user),
+                call,
+                object: None,
+                outcome: &format!("failed: {reason:?}"),
+            };
+            if visit.audit(&line).is_err() {
+                response = responder.refuse_unaudited();
+            }
+        }
         let secrets = self.gives_secrets();
         // What is looked at is what is written, and nothing is before.
         //

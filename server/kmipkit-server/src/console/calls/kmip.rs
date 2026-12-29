@@ -47,7 +47,7 @@ pub fn get_kmip(ask: &Ask<'_>) -> Answered {
 
 /// `sendKmip`: a message of KMIP, answered whatever KMIP makes of it.
 fn send_kmip(ask: &Ask<'_>) -> Result<KmipAnswer, Refused> {
-    ask.kmip().ask(ask.body()).map_err(|at| {
+    ask.kmip().ask(SEND_KMIP.id, ask.body()).map_err(|at| {
         let at = Some(at.as_str()).filter(|at| !at.is_empty());
         Refused::bad_request(at, "is not a message in the JSON of KMIP")
     })

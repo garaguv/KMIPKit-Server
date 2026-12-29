@@ -498,7 +498,7 @@ impl Responder {
         request: &[u8],
     ) -> Secret<Vec<u8>> {
         let client = identity.name.as_str();
-        self.responded(known, client, request, |request, number| {
+        let (response, _) = self.responded(known, client, request, |request, number| {
             let mut asked = Asker {
                 door: session.door,
                 ..self.authenticate(known, identity, session, request)
@@ -524,19 +524,21 @@ impl Responder {
                 changes: self.operations.listen(known.clients.tenant_of(client)),
             });
             response
-        })
+        });
+        response
     }
 
     /// The response to a message that came by the console, of a user of `identity`
     /// that signed in there: the session says who asks, and the message does not
-    /// (decision 0103, point 3).
+    /// (decision 0103, point 3). With the reason, if no item of it was looked at: then
+    /// it has no line in the audit trail.
     pub(super) fn respond_in_the_console(
         &self,
         known: &Known,
         identity: &Client,
         (user, from): (&str, Option<IpAddr>),
         request: &[u8],
-    ) -> Secret<Vec<u8>> {
+    ) -> (Secret<Vec<u8>>, Option<ResultReason>) {
         self.responded(known, &identity.name, request, |request, number| {
             let user = Some(user.to_owned());
             let asked = match request.header.credentials.is_empty() {
@@ -561,16 +563,17 @@ impl Responder {
     }
 
     /// The response to `request`, a message in TTLV, which `answer` answers if it
-    /// can be read.
+    /// can be read; or else with the reason why not.
     fn responded(
         &self,
         known: &Known,
         client: &str,
         request: &[u8],
         answer: impl FnOnce(&RequestMessage, (&str, RequestId)) -> ResponseMessage,
-    ) -> Secret<Vec<u8>> {
+    ) -> (Secret<Vec<u8>>, Option<ResultReason>) {
         let began = Instant::now();
         let (correlation, number) = self.correlation();
+        let mut unread = None;
         let response = match self.read(request) {
             Ok(request) => answer(&request, (&correlation, number)),
             Err((version, refusal)) => {
@@ -579,18 +582,20 @@ impl Responder {
                     of_tenant(known.clients.tenant_of(client)),
                     refusal.message
                 );
+                unread = Some(refusal.reason);
                 let response = refused(version, &correlation, refusal);
                 self.count(&response.batch_items[0], began);
                 response
             }
         };
-        encode(&response).unwrap_or_else(|why| {
+        let response = encode(&response).unwrap_or_else(|why| {
             // What the library cannot write is a fault of the server.
             log::error!("request {correlation}: the response cannot be written: {why}");
             let refusal = Refusal::new(ResultReason::GeneralFailure, "the server failed");
             let response = refused(response.header.version, &correlation, refusal);
             encode(&response).unwrap_or_else(|_| Secret::new(Vec::new()))
-        })
+        });
+        (response, unread)
     }
 
     /// The response to a message the listener could not read whole: one
@@ -616,6 +621,14 @@ impl Responder {
         self.refuse_whole(Refusal::new(
             ResultReason::GeneralFailure,
             "the server failed: its answer is not given; what was asked may be done",
+        ))
+    }
+
+    /// The answer in the place of any, when its line cannot be written.
+    pub(super) fn refuse_unaudited(&self) -> Secret<Vec<u8>> {
+        self.refuse_whole(Refusal::new(
+            ResultReason::GeneralFailure,
+            "the catalogue is not available, and what cannot be audited is refused",
         ))
     }
 

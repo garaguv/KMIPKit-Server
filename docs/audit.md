@@ -125,7 +125,9 @@ Each line is a JSON object:
     there`, without the name that was sent. One that looks at an object of another tenant than `default` says which: `success: of
     the tenant "acme"`. The line itself is of `default`, as all those of the console;
   - a request of KMIP has the lines of any request, one for each operation with its own name, and `console json` as its `door`.
-    `console: sendKmip` is there only if it was refused before it got to KMIP;
+    `console: sendKmip` is there only if it was refused before it got to KMIP, or if KMIP could not read it and there is no
+    operation to name: `failed: InvalidMessage`, `failed: UnsupportedProtocolVersion` or, with too many operations at once,
+    `failed: ServerLimitExceeded`;
   - `console: signOut`, which is written after the session ended: later, if PostgreSQL was down;
   - `console: endSession` for one the server ended, with why: `idle_too_long`, `lasted_too_long`,
     `user_changed`, `client_changed`, `replaced_by_another`, `signed_in_again` (in the same browser) or

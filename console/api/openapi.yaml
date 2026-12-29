@@ -65,7 +65,7 @@ info:
 
     `sendKmip` is a request of KMIP, and leaves what any request does: a line for each operation, with its own
     name (`Create`), and `console json` as its door. It has the line `console: sendKmip` only if it is refused
-    before that, with a problem.
+    before that, with a problem, or if KMIP cannot read it, with its *Result Reason*: it has no operation then.
 
     ## Errors
 
