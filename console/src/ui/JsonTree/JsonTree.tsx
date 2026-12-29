@@ -10,19 +10,19 @@ import styles from "./JsonTree.module.css";
 export interface JsonTreeProps {
   /** What it is, in a word or two: "The answer". */
   label: string;
-  /** What the server gave or was given: a message of KMIP, its attributes, or any JSON. */
+  /** What the server gave or was given: the answer of an operation of KMIP, or any JSON. */
   value: unknown;
   /** The tags of KMIP whose value is neither shown nor copied, as the description of KMIP says them (`secret`). `none` only for what cannot have a secret. */
   secrets: ReadonlySet<string> | "none";
 }
 
 const none: ReadonlySet<string> = new Set();
-/** How deep it is open at first: what a message of KMIP answers is seen. */
+/** How deep it is open at first: what an operation of KMIP answers is seen. */
 const openTo = 3;
 /** shortcut: a longer value is cut, for the page not to stop with a text of a megabyte. Whoever wants it whole copies it. */
 const longest = 1000;
 
-/** A JSON whose parts open and close. An item of KMIP is a line with its tag, its value and its type. */
+/** A JSON whose parts open and close. A field is a line with its name and its value, and its type if it says it. */
 export function JsonTree({ label, value, secrets }: JsonTreeProps) {
   const t = useTexts();
   const hidden = secrets === "none" ? none : secrets;

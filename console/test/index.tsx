@@ -16,6 +16,7 @@ export { default as headersOfTheContract } from "../api/headers.json";
 export { certificate } from "./certificate";
 export { example, exampleKmip, exampleOf, refusedKmip, serveExamples } from "./example";
 export { drawHook, pass } from "./hook";
+export { lastKmip, misfitsOfKmip } from "./kmip";
 export { oasis } from "./oasis";
 export { type Asked, notYet, type Said, serve } from "./serve";
 /** Draws something with nothing around: for what #test puts around by itself. */

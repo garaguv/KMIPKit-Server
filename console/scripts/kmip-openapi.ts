@@ -135,9 +135,12 @@ const namesOf = (list: string[]): Schema => ({
   description: "One that the standard gives no name to is its number, in hexadecimal.",
 });
 
+const eachOf = <Of>(all: Record<string, Of>, schema: (one: Of) => Schema) =>
+  Object.fromEntries(Object.entries(all).map(([name, one]) => [name, schema(one)]));
+
 /** The document, for a version of KMIP. What is not of KMIP is as the contract has it. */
 export function kmipDocument(kmip: Kmip, { info, components, ...contract }: Contract) {
-  const { Problem, Finding, Sentence } = components.schemas;
+  const { Problem = {}, Finding = {}, Sentence = {} } = components.schemas;
   const answer = (description: string, type: string, schema: Schema) => ({
     description,
     content: { [type]: { schema } },
@@ -195,14 +198,9 @@ export function kmipDocument(kmip: Kmip, { info, components, ...contract }: Cont
         },
         AttributeName: { type: "string", enum: kmip.attributes.map(({ tag }) => tag) },
         ...plain,
-        ...Object.fromEntries<Schema>([
-          ...Object.entries(kmip.structures).map(([name, it]) => [name, objectOf(kmip, it)]),
-          ...Object.entries(kmip.enumerations).map(([name, it]) => [name, namesOf(it)]),
-          ...Object.entries(kmip.masks).map(([name, it]) => [
-            name,
-            { type: "array", items: namesOf(it) },
-          ]),
-        ]),
+        ...eachOf(kmip.structures, (fields) => objectOf(kmip, fields)),
+        ...eachOf(kmip.enumerations, namesOf),
+        ...eachOf(kmip.masks, (names) => ({ type: "array", items: namesOf(names) })),
         Problem,
         Finding,
         Sentence,
@@ -211,16 +209,13 @@ export function kmipDocument(kmip: Kmip, { info, components, ...contract }: Cont
   };
 }
 
-/** The document of the examples as they are now. */
-export const ourDocument = (contract = readContract()) =>
-  kmipDocument(
-    JSON.parse(readFileSync(join(api, "examples/v1/kmip/description.GET.json"), "utf8")) as Kmip,
-    contract,
-  );
+/** The description of KMIP 3.0 of the examples. */
+export const readKmip = () =>
+  JSON.parse(readFileSync(join(api, "examples/v1/kmip/description.GET.json"), "utf8")) as Kmip;
 
 if (import.meta.main) {
   const file = join(api, "kmip.openapi.json");
-  const document = ourDocument();
+  const document = kmipDocument(readKmip(), readContract());
   const text = `${JSON.stringify(document, null, 2)}\n`;
   const { valid, errors } = await new Validator().validate(structuredClone(document));
   const count = Object.keys(document.paths).length;

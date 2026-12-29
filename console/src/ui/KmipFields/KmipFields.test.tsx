@@ -2,12 +2,13 @@ import { useState } from "react";
 import { describe, expect, test } from "vitest";
 
 import { language } from "#i18n";
-import { type KmipField, kmipRequest, type KmipValues } from "#lib/kmip";
+import type { KmipField, KmipValues } from "#lib/kmip";
 import {
   certificate,
   example,
   expectAccessible,
   fireEvent,
+  misfitsOfKmip,
   render,
   screen,
   userEvent,
@@ -309,7 +310,11 @@ test.each(kmip.operations.map(({ name, request }) => [name, request] as const))(
       for (const { tag } of request) if (tag !== null) expect(names).toContain(tag);
       // Drawn and opened, it gives nothing: what goes is what somebody writes.
       expect(given()).toEqual(objectType === undefined ? {} : { ObjectType: objectType });
-      expect(() => kmipRequest(kmip, name, given())).not.toThrow();
+      // Nothing of it is wrong: what it lacks, whoever writes has to say.
+      expect(misfitsOfKmip(name, given()).filter((it) => !it.includes("required"))).toEqual(
+        // One object among those that there are, or none.
+        objectType === undefined ? [] : [" must match exactly one schema in oneOf"],
+      );
       unmount();
     }
   },

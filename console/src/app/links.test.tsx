@@ -16,8 +16,6 @@ import {
   within,
 } from "#test";
 
-import { kmipPayload, kmipReply } from "#lib/kmip";
-
 import { App } from "./App";
 import { routes } from "./routes";
 import { screens } from "./screens";
@@ -180,14 +178,9 @@ test("from the audit trail to an object", async () => {
 });
 
 test("from what KMIP finds to an object", async () => {
-  const located = kmipPayload(
-    example("describeKmip"),
-    "Locate",
-    kmipReply(exampleKmip("Locate"))?.payload ?? [],
-  );
-  const [found = ""] = (located.UniqueIdentifier ?? []) as readonly string[];
+  const [found = ""] = exampleKmip("Locate").UniqueIdentifier as readonly string[];
   open("/kmip/find", {
-    "POST /api/v1/kmip": { json: exampleKmip("Locate") },
+    "POST /api/v1/kmip/operations/*": { json: exampleKmip("Locate") },
     [`GET /api/v1/objects/${found}`]: answers[`GET /api/v1/objects/${id}`] ?? { status: 404 },
   });
   await userEvent.click(await screen.findByRole("button", { name: "Find" }));

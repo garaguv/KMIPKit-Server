@@ -1,4 +1,4 @@
-import { isPublic } from "./kmip";
+import { isKmipTyped, isPublic, type KmipTyped, type KmipValue } from "./kmip";
 
 const none: ReadonlySet<string> = new Set();
 
@@ -14,23 +14,12 @@ export interface TreeNode {
   content: string | TreeNode[] | undefined;
 }
 
-/** An item of KMIP in the JSON of the standard. The value of a structure is the list of its items. */
-interface Item {
-  tag: string;
-  type?: unknown;
-  value: unknown;
-}
-
-const isItem = (value: unknown): value is Item =>
-  typeof value === "object" &&
-  value !== null &&
-  "tag" in value &&
-  typeof value.tag === "string" &&
-  "value" in value;
+const typed = (value: unknown): value is KmipTyped =>
+  typeof value === "object" && value !== null && isKmipTyped(value as KmipValue);
 
 /**
- * Makes the tree. An item of KMIP is a node with the name of its tag, and not an object with a tag, a type and
- * a value. `secrets` are the tags, or the names of a field, whose value is not given.
+ * Makes the tree. A field that is there several times is so many nodes with its name. `secrets` are the names of the
+ * fields whose value is not given.
  */
 export function treeOf(
   value: unknown,
@@ -40,15 +29,15 @@ export function treeOf(
 ): TreeNode {
   const node = { path, name, type: undefined };
   if (name !== undefined && secrets.has(name)) return { ...node, content: undefined };
-  if (isItem(value)) {
-    const inside = treeOf(value.value, isPublic(value.tag) ? none : secrets, value.tag, path);
-    return { ...inside, type: typeof value.type === "string" ? value.type : undefined };
-  }
+  if (typed(value)) return { ...treeOf(value.value, secrets, name, path), type: value.type };
   if (typeof value !== "object" || value === null) return { ...node, content: String(value) };
+  const hidden = name !== undefined && isPublic(name) ? none : secrets;
   return {
     ...node,
-    content: Object.entries(value).map(([key, inside]) =>
-      treeOf(inside, secrets, key, `${path}/${key}`),
+    content: Object.entries(value).flatMap(([key, inside]: [string, unknown]) =>
+      Array.isArray(inside) && inside.length > 0
+        ? inside.map((one, at) => treeOf(one, hidden, key, `${path}/${key}/${at}`))
+        : treeOf(inside, hidden, key, `${path}/${key}`),
     ),
   };
 }
@@ -58,14 +47,10 @@ export function textOf(value: unknown, secrets: ReadonlySet<string>): string {
   const without = (it: unknown): unknown => {
     if (Array.isArray(it)) return it.map(without);
     if (typeof it !== "object" || it === null) return it;
-    if (isItem(it)) {
-      if (isPublic(it.tag)) return it;
-      if (secrets.has(it.tag)) return { ...it, value: "<secret>" };
-    }
     return Object.fromEntries(
       Object.entries(it).map(([name, inside]) => [
         name,
-        secrets.has(name) ? "<secret>" : without(inside),
+        isPublic(name) ? inside : secrets.has(name) ? "<secret>" : without(inside),
       ]),
     );
   };

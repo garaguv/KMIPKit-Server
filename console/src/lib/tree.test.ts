@@ -3,67 +3,68 @@ import { expect, test } from "vitest";
 import { textOf, treeOf } from "./tree";
 
 const none: ReadonlySet<string> = new Set();
-const message = {
-  tag: "KeyBlock",
-  value: [
-    { tag: "KeyFormatType", type: "Enumeration", value: "Raw" },
-    { tag: "KeyValue", value: [{ tag: "KeyMaterial", type: "ByteString", value: "00ff" }] },
-  ],
-};
+const block = { KeyFormatType: "Raw", KeyValue: { KeyMaterial: "00ff" } };
 
-test("an item of KMIP is named by its tag, and a structure has its items", () => {
-  expect(treeOf(message, none)).toEqual({
+test("a field is named, and a structure has its fields", () => {
+  expect(treeOf(block, none, "KeyBlock")).toEqual({
     path: "",
     name: "KeyBlock",
     type: undefined,
     content: [
-      { path: "/0", name: "KeyFormatType", type: "Enumeration", content: "Raw" },
+      { path: "/KeyFormatType", name: "KeyFormatType", type: undefined, content: "Raw" },
       {
-        path: "/1",
+        path: "/KeyValue",
         name: "KeyValue",
         type: undefined,
-        content: [{ path: "/1/0", name: "KeyMaterial", type: "ByteString", content: "00ff" }],
+        content: [
+          { path: "/KeyValue/KeyMaterial", name: "KeyMaterial", type: undefined, content: "00ff" },
+        ],
       },
     ],
   });
 });
 
-test("any other JSON is named by its fields and its places", () => {
-  const { content } = treeOf({ a: [1, null], b: true }, none);
+test("a field that is there several times is so many, each in a place of its own", () => {
+  const { content } = treeOf({ a: [1, null], b: true, c: [] }, none);
   expect(content).toEqual([
-    {
-      path: "/a",
-      name: "a",
-      type: undefined,
-      content: [
-        { path: "/a/0", name: "0", type: undefined, content: "1" },
-        { path: "/a/1", name: "1", type: undefined, content: "null" },
-      ],
-    },
+    { path: "/a/0", name: "a", type: undefined, content: "1" },
+    { path: "/a/1", name: "a", type: undefined, content: "null" },
     { path: "/b", name: "b", type: undefined, content: "true" },
+    { path: "/c", name: "c", type: undefined, content: [] },
   ]);
+});
+
+test("a value that says its type is that value, with it", () => {
+  const link = { type: "NameReference", value: "payroll" };
+  expect(treeOf({ GroupLink: [link] }, none).content).toEqual([
+    { path: "/GroupLink/0", name: "GroupLink", type: "NameReference", content: "payroll" },
+  ]);
+  expect(JSON.stringify(treeOf({ Data: link }, new Set(["Data"])))).not.toContain("payroll");
 });
 
 test("a secret is neither in the tree nor in the text, with all that it has inside", () => {
   for (const secret of ["KeyMaterial", "KeyValue"]) {
     const secrets = new Set([secret]);
-    expect(JSON.stringify(treeOf(message, secrets))).not.toContain("00ff");
-    expect(textOf(message, secrets)).not.toContain("00ff");
-    expect(textOf(message, secrets)).toContain("<secret>");
+    expect(JSON.stringify(treeOf(block, secrets))).not.toContain("00ff");
+    expect(textOf(block, secrets)).not.toContain("00ff");
+    expect(textOf(block, secrets)).toContain("<secret>");
+    const several = { KeyBlock: [block, block] };
+    expect(JSON.stringify(treeOf(several, secrets))).not.toContain("00ff");
+    expect(textOf(several, secrets)).not.toContain("00ff");
   }
   expect(textOf({ password: "x" }, new Set(["password"]))).toBe('{\n  "password": "<secret>"\n}');
-  expect(JSON.parse(textOf(message, none))).toEqual(message);
+  expect(JSON.parse(textOf(block, none))).toEqual(block);
 });
 
 test("a public key has no secret, though it is called as what is inside of one that has", () => {
   const secrets = new Set(["KeyValue"]);
   for (const tag of ["PublicKey", "Certificate", "CertificateRequest"]) {
-    const object = { tag, value: [message] };
+    const object = { [tag]: { KeyBlock: block } };
     expect(JSON.stringify(treeOf(object, secrets))).toContain("00ff");
     expect(textOf(object, secrets)).toContain("00ff");
   }
   for (const tag of ["PrivateKey", "SymmetricKey", "SecretData"]) {
-    const object = { tag, value: [message] };
+    const object = { [tag]: { KeyBlock: block } };
     expect(JSON.stringify(treeOf(object, secrets))).not.toContain("00ff");
     expect(textOf(object, secrets)).not.toContain("00ff");
   }

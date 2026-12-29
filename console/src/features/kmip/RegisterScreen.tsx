@@ -3,7 +3,6 @@ import { useState } from "react";
 import { fromHex } from "#lib/bytes";
 import { type KmipValues, kmipText } from "#lib/kmip";
 import { keyOf, kmipObject, pemsOf } from "#lib/pem";
-import type { KmipAnswer } from "#api";
 import {
   BytesInput,
   Form,
@@ -27,6 +26,7 @@ import {
   kindOf,
   type Mode,
   modesFor,
+  one,
   said,
   usesFor,
   type When,
@@ -142,9 +142,10 @@ function objectOf({ type, pem, bytes, algorithm, length, secret }: NewObject): K
 
 /** What is said of the object, whatever it is. */
 const attributesOf = (object: NewObject): KmipValues => ({
-  Name: said(object.name),
+  Name: one(said(object.name)),
   CryptographicUsageMask: object.uses.length === 0 ? undefined : object.uses,
-  CryptographicParameters: object.type === "SymmetricKey" ? writtenFor(object.mode) : undefined,
+  CryptographicParameters:
+    object.type === "SymmetricKey" ? one(writtenFor(object.mode)) : undefined,
   Extractable: object.leaves ? undefined : false,
   ActivationDate: activationOf(object.when),
 });
@@ -160,9 +161,9 @@ function sizeOf({ type, pem, bytes, algorithm, length }: NewObject) {
 
 function Register({ kmip, description }: { kmip: Kmip; description: Description }) {
   const t = useTexts();
-  const { ask, outcome, mended } = useOperation();
+  const { ask, outcome, wrong, mended } = useOperation();
   const [object, setObject] = useState(start);
-  const [made, setMade] = useState<{ type: Type; answer: KmipAnswer; attributes: KmipValues }>();
+  const [made, setMade] = useState<{ type: Type; answer: KmipValues; attributes: KmipValues }>();
   // The controls that had a secret are drawn again, with nothing of it.
   const [round, setRound] = useState(0);
   const [isAgain, setIsAgain] = useState(false);
@@ -252,7 +253,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
         title={t.register.done[kindOf(made.type)]}
         objects={[
           {
-            id: kmipText(made.answer.values.UniqueIdentifier),
+            id: kmipText(made.answer.UniqueIdentifier),
             type: made.type,
             what: t.register.types[made.type],
             attributes: made.attributes,
@@ -285,6 +286,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
       <Form
         key={round}
         submitLabel={t.register.submit}
+        errors={wrong}
         changed={differs(object, start)}
         onSubmit={async () => {
           const sent = attributesOf(object);
@@ -321,6 +323,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
             />
             {material}
             <NameInput
+              path="Attributes.Name"
               value={object.name}
               onChange={(name) => {
                 change({ name });
@@ -330,6 +333,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
           {among.length > 0 && (
             <Section title={t.groups.uses}>
               <UsesInput
+                path="Attributes.CryptographicUsageMask"
                 description={description}
                 among={among}
                 value={object.uses}
@@ -350,6 +354,7 @@ function Register({ kmip, description }: { kmip: Kmip; description: Description 
           )}
           <Section title={t.groups.when}>
             <WhenInput
+              path="Attributes.ActivationDate"
               value={object.when}
               onChange={(when) => {
                 change({ when });

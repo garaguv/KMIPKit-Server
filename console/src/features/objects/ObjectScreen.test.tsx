@@ -1,13 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { kmipChild, type KmipItem } from "#lib/kmip";
 import { language } from "#i18n";
 import {
-  type Asked,
   example,
   exampleKmip,
   expectAccessible,
   fireEvent,
+  lastKmip,
   refusedKmip,
   render,
   type Said,
@@ -26,7 +25,7 @@ const id = "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13";
 const publicId = "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3";
 const one = `GET /api/v1/objects/${id}`;
 const trail = `GET /api/v1/audit?object=${id}&tenant=default`;
-const kmip = "POST /api/v1/kmip";
+const kmip = "POST /api/v1/kmip/operations/*";
 
 /** What is asked by whoever may ask for operations of KMIP. */
 const forKmip = {
@@ -58,19 +57,7 @@ async function choose(action: string, menu = "Actions") {
 const press = (dialog: HTMLElement, name: string) =>
   userEvent.click(within(dialog).getByRole("button", { name }));
 
-/** The operation that was sent, and its payload. */
-function sent(asked: Asked[]) {
-  const item = kmipChild(
-    asked.find(({ method }) => method === "POST")?.body as KmipItem | undefined,
-    "BatchItem",
-  );
-  return {
-    operation: kmipChild(item, "Operation")?.value,
-    payload: kmipChild(item, "RequestPayload")?.value,
-  };
-}
-const self = { tag: "UniqueIdentifier", type: "Identifier", value: id };
-const name = (value: string) => ({ tag: "Name", type: "TextString", value });
+const self = { UniqueIdentifier: id };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -183,7 +170,7 @@ test("an object is activated, it is asked for again, and what changed is said", 
   await expectAccessible(dialog);
   await press(dialog, "Activate");
   expect(await screen.findByText("invoices 2026. Its state is now: Active")).toBeInTheDocument();
-  expect(sent(asked)).toEqual({ operation: "Activate", payload: [self] });
+  expect(lastKmip(asked)).toEqual({ operation: "Activate", payload: self });
   await waitFor(() => {
     expect(asked.filter(({ path }) => path.endsWith(id))).toHaveLength(2);
   });
@@ -196,7 +183,7 @@ test("an object is activated, it is asked for again, and what changed is said", 
 test("nothing is destroyed until its name is typed, and a refusal is said by its reason", async () => {
   const asked = serve({
     [one]: mine({ state: "Deactivated" }),
-    [kmip]: { json: refusedKmip("refused_not_allowed") },
+    [kmip]: refusedKmip("kmip/refused_not_allowed"),
     ...forKmip,
   });
   open();
@@ -211,7 +198,7 @@ test("nothing is destroyed until its name is typed, and a refusal is said by its
   const why = await within(dialog).findByRole("alert");
   expect(why).toHaveTextContent("Permission Denied: this may not be done by who asks, or here.");
   expect(why).toHaveTextContent("this client may not ask for Destroy");
-  expect(sent(asked)).toEqual({ operation: "Destroy", payload: [self] });
+  expect(lastKmip(asked)).toEqual({ operation: "Destroy", payload: self });
   // It was not done, so nothing is asked for again.
   expect(asked.filter(({ path }) => path.endsWith(id))).toHaveLength(1);
 });
@@ -235,18 +222,15 @@ test("an object with no name is revoked by its identifier, with a reason", async
   );
   await press(dialog, "Revoke");
   expect(await screen.findByText(`${id}. Its state is now: Compromised`)).toBeInTheDocument();
-  expect(sent(asked)).toEqual({
+  expect(lastKmip(asked)).toEqual({
     operation: "Revoke",
-    payload: [
-      self,
-      {
-        tag: "RevocationReason",
-        value: [
-          { tag: "RevocationReasonCode", type: "Enumeration", value: "KeyCompromise" },
-          { tag: "RevocationMessage", type: "TextString", value: "Laptop stolen" },
-        ],
+    payload: {
+      ...self,
+      RevocationReason: {
+        RevocationReasonCode: "KeyCompromise",
+        RevocationMessage: "Laptop stolen",
       },
-    ],
+    },
   });
 });
 
@@ -263,7 +247,7 @@ test("nothing is revoked without saying why, and what was written is forgotten w
   await press(dialog, "Cancel");
   dialog = await choose("Revoke");
   expect(within(dialog).getByRole("textbox", { name: "RevocationMessage" })).toHaveValue("");
-  expect(sent(asked).operation).toBeUndefined();
+  expect(asked.some(({ method }) => method === "POST")).toBe(false);
 });
 
 test("a public key is downloaded as a file that any program reads", async () => {
@@ -291,9 +275,9 @@ test("a public key is downloaded as a file that any program reads", async () => 
   await press(dialog, "Download");
   expect(await screen.findByText(/^invoices 2026\.pem was given to the browser/)).toBeVisible();
   expect(await files.get("invoices 2026.pem")?.text()).toMatch(/^-----BEGIN RSA PUBLIC KEY-----/);
-  expect(sent(asked)).toEqual({
+  expect(lastKmip(asked)).toEqual({
     operation: "Get",
-    payload: [self, { tag: "KeyFormatType", type: "Enumeration", value: "X_509" }],
+    payload: { ...self, KeyFormatType: "X_509" },
   });
 });
 
@@ -332,7 +316,7 @@ test("a pair that is replaced leads to the new one", async () => {
   await waitFor(() => {
     expect(where()).toBe(`/objects/${made}`);
   });
-  expect(sent(asked)).toEqual({ operation: "ReKeyKeyPair", payload: [self] });
+  expect(lastKmip(asked)).toEqual({ operation: "ReKeyKeyPair", payload: self });
 });
 
 test("an attribute is taken out by its value", async () => {
@@ -346,9 +330,9 @@ test("an attribute is taken out by its value", async () => {
   expect(dialog).toHaveTextContent("invoices 2026");
   await press(dialog, "Take out");
   expect(await screen.findByText("Name was taken out.")).toBeInTheDocument();
-  expect(sent(asked)).toEqual({
+  expect(lastKmip(asked)).toEqual({
     operation: "DeleteAttribute",
-    payload: [self, { tag: "CurrentAttribute", value: [name("invoices 2026")] }],
+    payload: { ...self, CurrentAttribute: { Name: "invoices 2026" } },
   });
   // What only the server writes has nothing to do.
   expect(screen.queryByRole("button", { name: "Actions of State" })).toBeNull();
@@ -368,13 +352,13 @@ test("an attribute is changed from what it is to what it will be", async () => {
   await userEvent.type(box, "invoices 2027");
   await press(dialog, "Change");
   expect(await screen.findByText("Name was changed.")).toBeInTheDocument();
-  expect(sent(asked)).toEqual({
+  expect(lastKmip(asked)).toEqual({
     operation: "ModifyAttribute",
-    payload: [
-      self,
-      { tag: "CurrentAttribute", value: [name("invoices 2026")] },
-      { tag: "NewAttribute", value: [name("invoices 2027")] },
-    ],
+    payload: {
+      ...self,
+      CurrentAttribute: { Name: "invoices 2026" },
+      NewAttribute: { Name: "invoices 2027" },
+    },
   });
 });
 
@@ -393,12 +377,9 @@ test("an attribute is added, of those that the object may have", async () => {
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Comment" }), "of 2026");
   await press(dialog, "Add an attribute");
   expect(await screen.findByText("Comment was added.")).toBeInTheDocument();
-  expect(sent(asked)).toEqual({
+  expect(lastKmip(asked)).toEqual({
     operation: "AddAttribute",
-    payload: [
-      self,
-      { tag: "NewAttribute", value: [{ tag: "Comment", type: "TextString", value: "of 2026" }] },
-    ],
+    payload: { ...self, NewAttribute: { Comment: "of 2026" } },
   });
 });
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { type Schemas, useSendKmip } from "#api";
+import { type Schemas, useAskKmip } from "#api";
 import { kmipText, type KmipValues } from "#lib/kmip";
 import { cut, visible } from "#lib/visible";
 import { useNamed } from "#i18n";
@@ -107,7 +107,7 @@ const begins: Readonly<Partial<Record<Operation, KmipValues>>> = {
 function OperationDialog({ object, description, operation, open, onClose }: OperationDialogProps) {
   const t = useTexts();
   const named = useNamed();
-  const send = useSendKmip();
+  const send = useAskKmip();
   const toast = useToast();
   const navigate = useNavigate();
   const [values, setValues] = useState(begins[operation] ?? {});
@@ -135,18 +135,18 @@ function OperationDialog({ object, description, operation, open, onClose }: Oper
 
   async function confirm() {
     const after = stateAfter(operation, object.state);
-    const { values: given, payload } = await send(operation, {
+    const answer = await send(operation, {
       UniqueIdentifier: object.id,
       ...(isGet && { KeyFormatType: formatOf[object.object_type] }),
       ...values,
     });
     if (isGet) {
-      saveFile(fileOf(object), contentOf(object, payload));
+      saveFile(fileOf(object), contentOf(object, answer));
       toast({ tone: "success", title: t.saved(fileOf(object)) });
     } else if (isRekey) {
       toast({ tone: "success", title: t.replaced(name) });
       // Of a pair, its private key.
-      const made = kmipText(given.PrivateKeyUniqueIdentifier ?? given.UniqueIdentifier);
+      const made = kmipText(answer.PrivateKeyUniqueIdentifier ?? answer.UniqueIdentifier);
       await navigate(`/objects/${encodeURIComponent(made)}`);
     } else if (after !== undefined) {
       toast({ tone: "success", title: t.isNow(name, named("state", after, after)) });

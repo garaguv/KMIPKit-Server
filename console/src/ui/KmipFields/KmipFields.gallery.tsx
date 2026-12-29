@@ -12,7 +12,6 @@ const says = (text: string) => text as Sentence;
 
 /** A little of what `describeKmip` gives. */
 const kmip: KmipDescription = {
-  version: "3.0",
   operations: [],
   attributes: [
     { tag: "Comment", values: one("TextString"), many: false },

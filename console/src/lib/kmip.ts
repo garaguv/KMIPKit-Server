@@ -1,12 +1,12 @@
 import type { Sentence } from "./sentence";
 
 /*
- * A message of KMIP in the JSON of the standard (KMIP Profiles 3.0, 5.5.1), made of plain values and read into
- * them. No operation nor attribute is here: what each has, and in which order, is in the description of KMIP
- * that the server gives (`describeKmip` in the contract).
+ * What an operation of KMIP takes and gives, as plain values, and the attributes of an object, which come in the JSON
+ * of the standard (KMIP Profiles 3.0, 5.5.1). No operation nor attribute is here: what each has is in the
+ * description of KMIP that the server gives (`describeKmip` in the contract). The server makes the messages.
  */
 
-/** An item, as it goes in the JSON. Without a type it is a structure. */
+/** An item in the JSON of the standard. Without a type it is a structure. */
 export interface KmipItem {
   tag: string;
   type?: string;
@@ -31,20 +31,18 @@ export interface KmipField {
   summary?: Sentence | null;
 }
 
-/** Of the description of KMIP, what is needed to write a message and to read one. */
+/** Of the description of KMIP, what is needed to draw a form and to read the attributes of an object. */
 export interface KmipTables {
-  version: string;
   operations: readonly {
     name: string;
     request: readonly KmipField[];
     response: readonly KmipField[];
   }[];
   attributes: readonly (KmipField & { many: boolean })[];
-  objects: readonly { tag: string; structure: string }[];
   structures: Readonly<Record<string, readonly KmipField[]>>;
 }
 
-/** The fields of a payload, of a structure or of `Attributes`, by their tag. Their order is of no importance. */
+/** The fields of an operation, of its answer, of a structure or of `Attributes`, by their tag, in any order. */
 export interface KmipValues {
   readonly [tag: string]: KmipValue | undefined;
 }
@@ -78,26 +76,12 @@ const isFields = (value: KmipValue): value is KmipValues =>
   !(value instanceof Date) &&
   !isKmipTyped(value);
 
-/** What may be inside of a structure: the fields of its description, any attribute, or any object. */
+/** What may be inside of a structure: the fields of its description, or any attribute. */
 function fieldsOf(kmip: KmipTables, { of }: KmipForm): readonly KmipField[] {
   if (of === "@attributes" || of === "@attribute")
     return kmip.attributes.map(({ many, ...field }) => ({ ...field, repeated: many }));
-  return of === null ? [] : withObjects(kmip, kmip.structures[of] ?? []);
+  return kmip.structures[of ?? ""] ?? [];
 }
-
-/** The fields, with one for each object in the place of the one that may be any. */
-const withObjects = (kmip: KmipTables, fields: readonly KmipField[]): readonly KmipField[] =>
-  fields.flatMap((field) =>
-    field.tag === null
-      ? kmip.objects.map(({ tag, structure }) => ({
-          ...field,
-          tag,
-          // One of them is, and which one nobody can say here.
-          required: false,
-          values: [{ type: "Structure", of: structure }],
-        }))
-      : [field],
-  );
 
 /** Whether a structure can be this one: it has every field that is there. */
 const holds = (kmip: KmipTables, form: KmipForm, tags: readonly string[]) => {
@@ -146,45 +130,16 @@ function numberOf(value: number | bigint): number | string {
     .padStart(bits / 4, "0")}`;
 }
 
-function itemOf(kmip: KmipTables, field: KmipField, tag: string, value: KmipValue): KmipItem {
-  const form = kmipForm(kmip, field.values, value);
-  if (form === undefined) throw new Error(`${tag} cannot have this value.`);
-  const plain = isKmipTyped(value) ? value.value : value;
-  const { type } = form;
-  if (isFields(plain)) return { tag, value: itemsOf(kmip, fieldsOf(kmip, form), plain, tag) };
-  if (Array.isArray(plain)) return { tag, type, value: plain.length === 0 ? 0 : plain.join("|") };
+/** Some values as they go in the JSON of the API: a date as a text, and a large number as one too. */
+export function kmipJson(value: KmipValue | undefined): unknown {
   // KMIP has no fractions of a second.
-  if (plain instanceof Date) return { tag, type, value: plain.toISOString().replace(/\.\d+/, "") };
-  if (typeof plain === "number" || typeof plain === "bigint")
-    return { tag, type, value: numberOf(plain) };
-  return { tag, type, value: plain as string | boolean };
-}
-
-/** The items of some values, in the order of the fields, which KMIP asks for. */
-function itemsOf(
-  kmip: KmipTables,
-  fields: readonly KmipField[],
-  values: KmipValues,
-  where: string,
-): KmipItem[] {
-  for (const [tag, value] of Object.entries(values))
-    if (value !== undefined && !fields.some((field) => field.tag === tag))
-      throw new Error(`${where} has no ${tag} in KMIP ${kmip.version}.`);
-  return fields.flatMap((field) => {
-    const { tag } = field;
-    if (tag === null) return [];
-    // A structure that has to be there is there with nothing in it: the *Attributes* of a *Locate* that asks for all.
-    const nothing =
-      field.required === true && field.values[0]?.type === "Structure" ? {} : undefined;
-    const value = values[tag] ?? nothing;
-    if (value === undefined) return [];
-    // A mask is a list too. A date may be there twice in a *Locate*, and then it is from one to the other.
-    const isMask = field.values.some(({ type, of }) => type === "Integer" && of !== null);
-    const several = Array.isArray(value) && (field.repeated === true || !isMask);
-    return (several ? (value as readonly KmipValue[]) : [value]).map((one) =>
-      itemOf(kmip, field, tag, one),
-    );
-  });
+  if (value instanceof Date) return value.toISOString().replace(/\.\d+/, "");
+  if (typeof value === "number" || typeof value === "bigint") return numberOf(value);
+  if (typeof value !== "object") return value;
+  if (Array.isArray(value)) return (value as readonly KmipValue[]).map(kmipJson);
+  return Object.fromEntries(
+    Object.entries(value as KmipValues).map(([tag, inside]) => [tag, kmipJson(inside)]),
+  );
 }
 
 /**
@@ -219,83 +174,14 @@ export const makesNoObject: ReadonlySet<string> = new Set([
   "CreateUser",
 ]);
 
-const operationOf = (kmip: KmipTables, name: string) =>
-  kmip.operations.find((operation) => operation.name === name);
-
-/** The request message of one operation. It does not say who asks: the session does. */
-export function kmipRequest(kmip: KmipTables, operation: string, values: KmipValues): KmipItem {
-  const described = operationOf(kmip, operation);
-  if (described === undefined)
-    throw new Error(`This server does not have ${operation} in KMIP ${kmip.version}.`);
-  const integer = (tag: string, value: number) => ({ tag, type: "Integer", value });
-  const [major, minor] = kmip.version.split(".").map(Number);
-  return {
-    tag: "RequestMessage",
-    value: [
-      {
-        tag: "RequestHeader",
-        value: [
-          {
-            tag: "ProtocolVersion",
-            value: [
-              integer("ProtocolVersionMajor", major ?? 0),
-              integer("ProtocolVersionMinor", minor ?? 0),
-            ],
-          },
-          // KMIP 3.0 has it no more, and the others ask for it.
-          ...(major === 2 ? [integer("BatchCount", 1)] : []),
-        ],
-      },
-      {
-        tag: "BatchItem",
-        value: [
-          { tag: "Operation", type: "Enumeration", value: operation },
-          {
-            tag: "RequestPayload",
-            value: itemsOf(kmip, withObjects(kmip, described.request), values, operation),
-          },
-        ],
-      },
-    ],
-  };
-}
-
 // --- To read --------------------------------------------------------------------
 
-/** The first item with a tag inside of another, or inside of one that is inside, and so on. */
-export const kmipChild = (item: KmipItem | undefined, ...path: string[]): KmipItem | undefined =>
+/** What there is in some values, at the names of some fields one inside of another. */
+export const kmipAt = (value: KmipValue | undefined, ...path: string[]): KmipValue | undefined =>
   path.reduce(
-    (there, tag) =>
-      Array.isArray(there?.value) ? there.value.find((child) => child.tag === tag) : undefined,
-    item,
+    (there, tag) => (there !== undefined && isFields(there) ? there[tag] : undefined),
+    value,
   );
-
-const textOf = (item: KmipItem | undefined) =>
-  typeof item?.value === "string" ? item.value : undefined;
-
-/** What a message says of its operation: `Success` or another *Result Status* and why, and its payload. */
-export interface KmipReply {
-  status: string;
-  /** The *Result Reason*: `PermissionDenied`. */
-  reason: string | undefined;
-  message: Sentence | undefined;
-  /** What the operation gives, as it came. There is none if it was not done. */
-  payload: KmipItem[];
-}
-
-/** Reads the answer to a message of one operation. `undefined` if it is not one. */
-export function kmipReply(message: KmipItem): KmipReply | undefined {
-  const item = kmipChild(message, "BatchItem");
-  const status = textOf(kmipChild(item, "ResultStatus"));
-  if (status === undefined) return undefined;
-  const payload = kmipChild(item, "ResponsePayload")?.value;
-  return {
-    status,
-    reason: textOf(kmipChild(item, "ResultReason")),
-    message: textOf(kmipChild(item, "ResultMessage")) as Sentence | undefined,
-    payload: Array.isArray(payload) ? payload : [],
-  };
-}
 
 function valueOf(kmip: KmipTables, field: KmipField | undefined, item: KmipItem): KmipValue {
   const type = item.type ?? "Structure";
@@ -338,10 +224,6 @@ function kmipValues(
   }
   return values;
 }
-
-/** The payload that an operation answers, as plain values. */
-export const kmipPayload = (kmip: KmipTables, operation: string, payload: readonly KmipItem[]) =>
-  kmipValues(kmip, withObjects(kmip, operationOf(kmip, operation)?.response ?? []), payload);
 
 /** The attributes of an object as plain values: those of `getObject`, which gives them as items. */
 export const kmipAttributes = (kmip: KmipTables, attributes: readonly KmipItem[]) =>

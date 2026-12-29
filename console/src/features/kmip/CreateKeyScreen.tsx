@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { type KmipValues, kmipText } from "#lib/kmip";
-import type { KmipAnswer } from "#api";
 import { Form, Grid, Link, Section, Stack, Text } from "#ui";
 
 import { Fate } from "./Fate";
@@ -14,6 +13,7 @@ import {
   lengthFor,
   type Mode,
   modesFor,
+  one,
   said,
   usesFor,
   usualLengths,
@@ -94,18 +94,18 @@ const withAlgorithm = (algorithm: Algorithm | undefined) => ({
 
 /** The key as KMIP is asked for it, and as the page says that it will be. */
 const attributesOf = (key: NewKey): KmipValues => ({
-  Name: said(key.name),
+  Name: one(said(key.name)),
   CryptographicAlgorithm: said(key.algorithm),
   CryptographicLength: key.length,
   CryptographicUsageMask: key.uses.length === 0 ? undefined : key.uses,
-  CryptographicParameters: writtenFor(key.mode),
+  CryptographicParameters: one(writtenFor(key.mode)),
   Extractable: key.leaves ? undefined : false,
   ActivationDate: activationOf(key.when),
 });
 
 function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
   const t = useTexts();
-  const { ask, outcome, mended } = useOperation();
+  const { ask, outcome, wrong, mended } = useOperation();
   const optional = kmip.defaults_are_set;
   const [start] = useState<NewKey>(() => ({
     name: "",
@@ -116,7 +116,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
     when: { kind: "later" },
   }));
   const [key, setKey] = useState(start);
-  const [made, setMade] = useState<{ answer: KmipAnswer; attributes: KmipValues }>();
+  const [made, setMade] = useState<{ answer: KmipValues; attributes: KmipValues }>();
   const [isAgain, setIsAgain] = useState(false);
   const change = (part: Partial<NewKey>) => {
     setKey({ ...key, ...part });
@@ -132,7 +132,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
         title={t.create.done}
         objects={[
           {
-            id: kmipText(made.answer.values.UniqueIdentifier),
+            id: kmipText(made.answer.UniqueIdentifier),
             type: "SymmetricKey",
             what: t.create.what,
             attributes: made.attributes,
@@ -163,6 +163,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
     >
       <Form
         submitLabel={t.create.submit}
+        errors={wrong}
         changed={differs(key, start)}
         onSubmit={async () => {
           const attributes = attributesOf(key);
@@ -178,6 +179,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
         <Stack gap="vast">
           <Section title={t.groups.what}>
             <NameInput
+              path="Attributes.Name"
               value={key.name}
               onChange={(name) => {
                 change({ name });
@@ -185,6 +187,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
             />
             <Grid>
               <AlgorithmSelect
+                path="Attributes.CryptographicAlgorithm"
                 names={algorithms.map(({ name }) => name)}
                 optional={optional}
                 value={key.algorithm}
@@ -198,6 +201,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
                   key={chosen.name}
                   lengths={chosen.lengths}
                   usual={usualLengths(chosen)}
+                  path="Attributes.CryptographicLength"
                   refused={isOfLength(outcome)}
                   value={key.length}
                   onChange={(bits) => {
@@ -209,6 +213,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
           </Section>
           <Section title={t.groups.uses}>
             <UsesInput
+              path="Attributes.CryptographicUsageMask"
               description={description}
               among={usesOfASymmetricKey}
               optional={optional}
@@ -227,6 +232,7 @@ function CreateKey({ kmip, description, algorithms }: CreateKeyProps) {
           </Section>
           <Section title={t.groups.when}>
             <WhenInput
+              path="Attributes.ActivationDate"
               value={key.when}
               onChange={(when) => {
                 change({ when });

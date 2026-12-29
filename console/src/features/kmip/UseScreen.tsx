@@ -121,7 +121,7 @@ const additional = "AuthenticatedEncryptionAdditionalData";
 
 function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: UseFormProps) {
   const t = useTexts();
-  const { ask, outcome } = useOperation();
+  const { ask, outcome, wrong } = useOperation();
   const { key, asks, may, parameters, opposite } = asksOf(name);
   const words: Words = t.use[name];
   const askObject = useAskObject();
@@ -142,6 +142,7 @@ function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: 
       key={tag}
       label={words.asks[tag]?.label ?? tag}
       hint={words.asks[tag]?.hint}
+      path={tag}
       actions={<Tag name={tag} />}
       required={required}
       // What is to be protected is a text, and the rest comes from another operation.
@@ -159,6 +160,7 @@ function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: 
     return (
       <Select
         key={tag}
+        path={`CryptographicParameters.${tag}`}
         label={t.parameters.names[tag as keyof typeof t.parameters.names]}
         actions={<Tag name={tag} />}
         options={[
@@ -212,6 +214,7 @@ function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: 
     <Grid size="large" gap="vast">
       <Form
         submitLabel={words.submit}
+        errors={wrong}
         changed={differs(bytes, sent.bytes)}
         onSubmit={async () => {
           // Until the keys come there is no control in the page that would say that one is missing.
@@ -233,6 +236,7 @@ function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: 
             <NumberInput
               key={tag}
               label={words.asks[tag]?.label ?? tag}
+              path={tag}
               hint={words.asks[tag]?.hint}
               actions={<Tag name={tag} />}
               kind="size"
@@ -287,7 +291,7 @@ function UseForm({ kmip, description, name, begins, keys, id, setId, onCarry }: 
                   <Button
                     label={words.carry}
                     onPress={() => {
-                      void carry(other, outcome.answer.values);
+                      void carry(other, outcome.answer);
                     }}
                   />
                 )

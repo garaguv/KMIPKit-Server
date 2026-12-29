@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 
 import type { Sentence } from "#lib/sentence";
 import { act, refusedKmip, renderAlone, screen } from "#test";
-import { kmipReply } from "#lib/kmip";
 
 import type { Help } from "./help";
 import { language } from "./language";
@@ -195,6 +194,10 @@ test.each(Object.entries({ en, es }))(
 );
 
 test("what the examples of the contract refuse has its reason among them", () => {
-  for (const why of ["refused", "refused_not_allowed", "refused_not_found"] as const)
-    expect(reasons.map(inJson)).toContain(kmipReply(refusedKmip(why))?.reason);
+  for (const why of [
+    "problems/kmip_refused",
+    "kmip/refused_not_allowed",
+    "kmip/refused_not_found",
+  ] as const)
+    expect(reasons.map(inJson)).toContain(refusedKmip(why).reason);
 });

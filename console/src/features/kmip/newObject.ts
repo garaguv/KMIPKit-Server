@@ -132,6 +132,9 @@ export const activationOf = ({ kind, date }: When) =>
 /** An empty text is that nothing is said. */
 export const said = (text: string) => (text === "" ? undefined : text);
 
+/** An attribute that an object may have several times goes in a list, with one too. */
+export const one = <Value>(value: Value | undefined) => (value === undefined ? undefined : [value]);
+
 /** Whether something that is written is not what there was before, though it was changed and changed back. */
 export const differs = (now: unknown, before: unknown) =>
   JSON.stringify(now) !== JSON.stringify(before);

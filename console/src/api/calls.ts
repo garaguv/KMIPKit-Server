@@ -16,12 +16,19 @@ type Loose<Some> = {
   [Name in keyof Some]: undefined extends Some[Name] ? Some[Name] | undefined : Some[Name];
 };
 
-/** What a call is given: its body, if it has one, and if not the parameters of its path and of its query. */
+type Named<Id extends Call> = Loose<Given<Parameters<Id>["path"]> & Given<Parameters<Id>["query"]>>;
+
+/**
+ * What a call is given: its body, if it has one, and if not the parameters of its path and of its query. One that has a body
+ * and a name in its path is given them all: `{ operation, body }`.
+ */
 export type Input<Id extends Call> = operations[Id] extends {
   requestBody: { content: { "application/json": infer Body } };
 }
-  ? Body
-  : Loose<Given<Parameters<Id>["path"]> & Given<Parameters<Id>["query"]>>;
+  ? [NonNullable<Parameters<Id>["path"]>] extends [never]
+    ? Body
+    : Named<Id> & { body: Body }
+  : Named<Id>;
 
 type Answers<Id extends Call> = operations[Id]["responses"];
 type Json<Answer> = Answer extends { content: { "application/json": infer Body } }
@@ -54,9 +61,10 @@ function addressOf(path: string, input: Readonly<Record<string, unknown>>): ApiP
 export const api = Object.fromEntries(
   Object.entries(calls).map(([id, [method, path]]) => [
     id,
-    async (input: Readonly<Record<string, unknown>>, signal?: AbortSignal) =>
-      method === "POST"
-        ? request(method, `/api/v1${path}` as ApiPath, { body: input, signal })
-        : request(method, addressOf(path, input), { signal }),
+    async (input: Readonly<Record<string, unknown>>, signal?: AbortSignal) => {
+      if (method !== "POST") return request(method, addressOf(path, input), { signal });
+      const { body, ...names } = path.includes("{") ? input : { body: input };
+      return request(method, addressOf(path, names), { body, signal });
+    },
   ]),
 ) as unknown as { [Id in Call]: (input: Input<Id>, signal?: AbortSignal) => Promise<Result<Id>> };
