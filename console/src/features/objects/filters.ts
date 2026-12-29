@@ -224,7 +224,8 @@ export function filteredIn(address: URLSearchParams): Filtered {
     const isTaken =
       takes === undefined ||
       (typeof takes === "function" ? takes(value) : (takes as readonly string[]).includes(value));
-    return isTaken ? [{ field, op: "is", values: [value] }] : [];
+    // A name that somebody wrote in "Go to" is a part of one, as in the bar.
+    return isTaken ? [{ field, op: field === "name" ? "contains" : "is", values: [value] }] : [];
   });
   return {
     query: address.get("query") ?? "",

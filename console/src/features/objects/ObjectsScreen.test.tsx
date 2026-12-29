@@ -130,6 +130,14 @@ test("the address of another screen, with a value of each, is what is asked and 
     expect(screen.getByRole("button", { name })).toBeVisible();
 });
 
+test("a name that comes in the address, as from Go to, is a part of one", async () => {
+  serve({
+    [of([{ field: "name", op: "contains", values: ["pay"] }])]: { json: example("listObjects") },
+  });
+  render(<ObjectsScreen />, { at: "/objects?name=pay" });
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+});
+
 test("a filter with no effect is not asked for, and stays in the address", async () => {
   const asked = serve({ [all]: { json: example("listObjects") } });
   render(<ObjectsScreen />, { at: at([{ ...active, off: true }]) });

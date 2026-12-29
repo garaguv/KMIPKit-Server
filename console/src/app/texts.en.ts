@@ -49,10 +49,10 @@ export const en = {
     byId: (id: string) => `The object with the identifier ${id}`,
     byIdIn: (id: string, tenant: string) =>
       `The object with the identifier ${id} in the tenant ${tenant}`,
-    byName: (name: string) => `The objects with the name ${name}`,
+    byName: (name: string) => `The objects whose name has ${name}`,
     hintOfTenants:
-      "A screen or something to do by its name, or an object by its identifier or by one of its names, whole. An identifier is looked for in the tenant default, and there is a line for each other tenant.",
-    hint: "A screen or something to do by its name, or an object by its identifier or by one of its names, whole.",
+      "A screen or something to do by its name, or an object by its identifier or by a part of one of its names. An identifier is looked for in the tenant default, and there is a line for each other tenant.",
+    hint: "A screen or something to do by its name, or an object by its identifier or by a part of one of its names.",
   },
   mayNot: {
     title: "You may not use the console",
