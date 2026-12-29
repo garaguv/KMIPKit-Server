@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { kmipChild, type KmipItem } from "#lib/kmip";
 import { language } from "#i18n";
@@ -137,10 +137,26 @@ describe("what is around every page of KMIP", () => {
     expect(link("All the operations")).toHaveAttribute("href", "/kmip/operations");
     expect(screen.queryByRole("link", { name: "Make a key pair" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Find objects" })).toBeNull();
+    expect(screen.queryByText("On a small text, to see that a key works.")).toBeNull();
     expect(screen.getByText(/^Asked for as the client operators\./)).toBeInTheDocument();
     expect(screen.getByText("2 operations")).toBeInTheDocument();
     await expectAccessible(container);
   });
+});
+
+test("each form says in the first page what it does, and each group what it is", async () => {
+  draw(<KmipScreen />);
+  await screen.findByRole("link", { name: "Make a key pair" });
+  for (const said of [
+    "A new object, of this client.",
+    "A certificate, a key or a secret that was made in another place.",
+    "On a small text, to see that a key works.",
+    "Reads what a key encrypted.",
+    "Whether a code is that of a text, with the key that made it.",
+    "Asked of the server itself. No object is used.",
+    "The hash of a small text. No key is used.",
+  ])
+    expect(screen.getByText(said)).toBeInTheDocument();
 });
 
 describe("a symmetric key", () => {
@@ -217,17 +233,17 @@ describe("a symmetric key", () => {
   });
 
   test("while nobody answers it waits, and with no answer it is not said that nothing was done", async () => {
-    let answer: (said: { status: number; code: string }) => void = () => undefined;
+    let lose: (why: Error) => void = () => undefined;
     draw(<CreateKeyScreen />, {
       "POST /api/v1/kmip": () =>
-        new Promise((resolve) => {
-          answer = resolve;
+        new Promise((_, reject) => {
+          lose = reject;
         }),
     });
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "payroll");
     await press("Make the key");
     expect(await screen.findByText("Waiting for the answer of the server")).toBeInTheDocument();
-    answer({ status: 503, code: "catalogue_unavailable" });
+    lose(new TypeError("the connection was lost"));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("it is not known whether it was done");
     expect(within(alert).getByRole("img", { name: "Warning" })).toBeInTheDocument();
@@ -541,7 +557,10 @@ describe("a search", () => {
     });
     await press("Find");
     const table = await screen.findByRole("table", { name: /^Objects of the client operators/ });
-    expect(within(table).getByRole("row", { name: /^payroll 2026/ })).toHaveTextContent("Active");
+    const row = within(table).getByRole("row", { name: /^payroll 2026/ });
+    expect(row).toHaveTextContent("Active");
+    expect(row).toHaveTextContent("AES 256");
+    expect(row).toHaveTextContent("6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960");
     expect(screen.getByText("1 of 6 said")).toBeInTheDocument();
     expect(within(table).getAllByRole("link")[0]).toHaveAttribute(
       "href",
@@ -568,6 +587,25 @@ describe("a search", () => {
       },
     });
     await expectAccessible(container);
+  });
+
+  test("that comes in the address is written and not asked for, until somebody says so", async () => {
+    const { asked } = draw(
+      <FindScreen />,
+      {
+        "POST /api/v1/kmip": { json: exampleKmip("Locate") },
+        "GET /api/v1/objects?owner=operators&name=payroll": { json: example("listObjects") },
+      },
+      { at: "/kmip/find?name=payroll" },
+    );
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("payroll");
+    expect(screen.getByText("This search was not asked for again")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Find" })).toBeNull();
+    expect(asked.filter(({ method }) => method === "POST")).toHaveLength(0);
+    await press("Search again");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByText("This search was not asked for again")).toBeNull();
+    expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
   });
 
   test("comes in pages, says why the next one did not come, and says when there is none", async () => {
@@ -704,6 +742,78 @@ describe("a key on a small text", () => {
     expect(screen.getByRole("searchbox")).toHaveAccessibleDescription(/^No key that came/);
   });
 
+  test("that is written says whose it is and how it is, though it came without its dashes", async () => {
+    const [object] = example("listObjects").items;
+    if (object === undefined) throw new Error("The example has no objects.");
+    const some = [
+      { ...object, id: "a-1", names: ["payroll"], state: "Active" },
+      { ...object, id: "b-2", names: ["wages"], state: "Deactivated" },
+      { ...object, id: "c-3", names: ["lost"], state: "Active", key_gone: true },
+    ].map((it) => ({ ...it, object_type: "SymmetricKey" }));
+    draw(
+      <UseScreen />,
+      { [objects("Encrypt")]: { json: { ...example("listObjects"), items: some } } },
+      at("Encrypt"),
+    );
+    await screen.findAllByRole("radio");
+    expect(screen.getByText(/^Not in the list.*1 whose key the backend no longer/)).toBeVisible();
+    await press("Write its identifier");
+    const box = screen.getByRole("textbox", { name: /^Key/ });
+    await userEvent.type(box, "A1");
+    expect(screen.getByText("It is payroll.")).toBeInTheDocument();
+    expect(screen.queryByText(/only an active key does this/)).toBeNull();
+    await userEvent.clear(box);
+    await userEvent.type(box, "b-2");
+    expect(screen.getByText("It is wages.")).toBeInTheDocument();
+    expect(screen.getByText(/^Its state is “Deactivated”, and only an active key/)).toBeVisible();
+    await userEvent.clear(box);
+    await userEvent.type(box, "c-3");
+    expect(screen.getByText(/^The backend no longer has this key/)).toBeInTheDocument();
+  });
+
+  test("that has the use and cannot be used any more is told apart from there being none", async () => {
+    const [object] = example("listObjects").items;
+    if (object === undefined) throw new Error("The example has no objects.");
+    const dead = ["1", "2"].map((id) => ({
+      ...object,
+      id,
+      object_type: "SymmetricKey",
+      state: "Destroyed",
+    }));
+    const { unmount } = draw(
+      <UseScreen />,
+      { [objects("Encrypt")]: { json: { ...example("listObjects"), items: dead } } },
+      at("Encrypt"),
+    );
+    await waitFor(async () => {
+      expect(await screen.findByLabelText(/^Key/)).toHaveAccessibleDescription(
+        "The keys of operators that have Encrypt among their uses cannot be used any more: 2 destroyed.",
+      );
+    });
+    unmount();
+  });
+
+  test("leaves what was given beside what came back, and nowhere else: not in the address nor in the browser", async () => {
+    const kept = vi.spyOn(Storage.prototype, "setItem");
+    const { unmount } = draw(
+      <UseScreen />,
+      { [objects("Encrypt")]: keys, "POST /api/v1/kmip": { json: exampleKmip("Encrypt") } },
+      at("Encrypt", `?object=${key}`),
+    );
+    const box = await screen.findByRole("textbox", { name: "The bytes: Text" });
+    await userEvent.type(box, "a small text");
+    await press("Encrypt");
+    await screen.findByRole("alert");
+    expect(box).toHaveValue("a small text");
+    expect(where()).toBe(`/kmip/use/Encrypt?object=${key}`);
+    // Of the two that a browser has.
+    expect(kept).not.toHaveBeenCalled();
+    // Who goes away and comes back finds nothing of it.
+    unmount();
+    draw(<UseScreen />, { [objects("Encrypt")]: keys }, at("Encrypt", `?object=${key}`));
+    expect(await screen.findByRole("textbox", { name: "The bytes: Text" })).toHaveValue("");
+  });
+
   test("may be in another page of the list, and then it is not said that there is none", async () => {
     const page = example("listObjects");
     draw(
@@ -799,6 +909,8 @@ describe("a key on a small text", () => {
       at("Decrypt", `?object=${key}`),
     );
     await screen.findByRole("radio", { name: "payroll 2026" });
+    // Whoever encrypted with additional data sees that it is asked for.
+    expect(screen.getByRole("group", { name: /^Additional data/ })).toBeVisible();
     const data = await screen.findByRole("group", { name: /^What was encrypted/ });
     await userEvent.type(within(data).getByRole("textbox"), "88fd");
     await userEvent.click(screen.getByText("In another way than the key says"));

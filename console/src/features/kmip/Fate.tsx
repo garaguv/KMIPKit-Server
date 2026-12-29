@@ -12,7 +12,7 @@ export interface FateProps {
   outcome: Outcome | undefined;
 }
 
-/** What became of an operation while there is nothing to read: it waits, KMIP refused it, or nobody answered. */
+/** What became of an operation while there is nothing to read: it waits, KMIP refused it, it did not get there, or nobody answered. */
 export function Fate({ operation, client, outcome }: FateProps) {
   const t = useTexts();
   const say = useFailureText();
@@ -33,6 +33,18 @@ export function Fate({ operation, client, outcome }: FateProps) {
               <Code>{outcome.error.code}</Code>
             </Text>
           </Stack>
+        </Alert>
+      </Arrival>
+    );
+  }
+
+  if (outcome.kind === "notDone") {
+    const title = t.fate.notDone(operation);
+    return (
+      <Arrival label={title}>
+        <Alert tone="danger" title={title} announce>
+          <Text>{text}</Text>
+          {detail !== undefined && <Text fromServer>{detail}</Text>}
         </Alert>
       </Arrival>
     );

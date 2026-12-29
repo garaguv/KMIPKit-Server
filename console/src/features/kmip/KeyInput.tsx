@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useFailureText, useNamed } from "#i18n";
+import { cipherOf } from "#lib/cipher";
 import type { List, Schemas } from "#api";
 import {
   Alert,
@@ -13,6 +14,7 @@ import {
   SearchInput,
   Spinner,
   Stack,
+  StatusBadge,
   Text,
   TextInput,
 } from "#ui";
@@ -47,6 +49,14 @@ interface KeyInputProps {
   setId: (id: string) => void;
 }
 
+/** Those that have the use and the type, and cannot do it any more: how many were destroyed, and of how many the backend lost the key. */
+function lostOf(objects: readonly AnObject[] = [], types: readonly string[] = []) {
+  const those = objects.filter(({ object_type: type }) => types.includes(type));
+  const destroyed = those.filter(({ state }) => state.startsWith("Destroyed"));
+  const gone = those.filter((it) => it.key_gone && !destroyed.includes(it));
+  return { destroyed: destroyed.length, gone: gone.length };
+}
+
 /** The key, by its mark and its name among those of the client that can do it. Any other is written by its identifier. */
 export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: KeyInputProps) {
   const t = useTexts();
@@ -54,7 +64,7 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
   const named = useNamed();
   const [sought, setSought] = useState("");
   const [asked, setAsked] = useState<boolean>();
-  const { key: { usage } = { usage: "" }, protects = false } = asksOf(operation);
+  const { key: { usage, types } = { usage: "", types: [] }, protects = false } = asksOf(operation);
   const { error } = keys;
   const isHere = (it: AnObject) => it.id === id;
 
@@ -70,6 +80,8 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
       names.some((it) => it.toLowerCase().includes(text)) ||
       own.toLowerCase().includes(identifierOf(text, all).toLowerCase()),
   );
+  const lost = lostOf(keys.data?.items, types);
+  const isLost = lost.destroyed + lost.gone > 0;
   const isMore = all.length > seen;
   const it = all.find(isHere);
   const first = [...like]
@@ -77,6 +89,19 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
     .slice(0, seen);
   // What is chosen is always seen, and nothing changes its place when it is chosen.
   const shown = it === undefined || first.includes(it) ? first : [...first, it];
+  // What is written may be one of the list, though it is destroyed or came with other dashes.
+  const whole = identifierOf(id, keys.data?.items);
+  const one = keys.data?.items.find((its) => its.id === whole);
+  const warningOf = ({ state, key_gone }: AnObject) => {
+    const said = named("state", state, state);
+    if (key_gone) return t.key.isGone;
+    if (state === "Active") return undefined;
+    return protects || state === "PreActive" || state.startsWith("Destroyed")
+      ? t.key.notActive(said)
+      : t.key.past(said);
+  };
+  const shownOne = isWritten ? one : it;
+  const warning = shownOne && warningOf(shownOne);
   const written = (
     <>
       <TextInput
@@ -85,7 +110,9 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
           error !== null
             ? t.key.failed(say(error).text)
             : known !== undefined && isNone
-              ? t.key.none(kmip.client, usage)
+              ? isLost
+                ? t.key.noneNow(kmip.client, usage, lost)
+                : t.key.none(kmip.client, usage)
               : t.key.hint
         }
         actions={<Tag name="UniqueIdentifier" />}
@@ -97,6 +124,15 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
           setId(identifier);
         }}
       />
+      {one !== undefined && (
+        <Inline>
+          <KeyMark identifier={one.id} state={one.state} />
+          <Text inline>
+            {one.names.length === 0 ? t.key.isUnnamed : t.key.is(one.names.join(", "))}
+          </Text>
+          <StatusBadge kind="state" name={one.state} />
+        </Inline>
+      )}
       {error !== null && (
         <Inline>
           <RefreshButton answer={keys} />
@@ -123,11 +159,7 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
           value: own,
           label: names.length === 0 ? own : names.join(", "),
           mark: <KeyMark identifier={own} state={state} />,
-          hint: [
-            algorithm,
-            length === null ? null : t.length.bits(length),
-            named("state", state, state),
-          ]
+          hint: [cipherOf({ algorithm, length }), named("state", state, state)]
             .filter((part) => part !== null)
             .join(" · "),
         }))}
@@ -140,21 +172,17 @@ export function KeyInput({ kmip, operation, keys, known, chosen, id, setId }: Ke
         </Text>
       )}
       {keys.foot.more && <ListFoot {...keys.foot} />}
-      {it !== undefined && it.state !== "Active" && (
-        <Alert
-          tone="warning"
-          title={
-            protects || it.state === "PreActive"
-              ? t.key.notActive(named("state", it.state, it.state))
-              : t.key.past(named("state", it.state, it.state))
-          }
-        />
+      {isLost && (
+        <Text size="small" muted>
+          {t.key.leftOut(lost)}
+        </Text>
       )}
     </>
   );
   return (
     <Stack gap="small">
       {isComing ? <Spinner label={t.key.coming} /> : isWritten ? written : list}
+      {warning !== undefined && <Alert tone="warning" title={warning} />}
       {/* In its place in the three, for the focus to stay on it. */}
       {(!isNone || isPending) && (
         <Inline>

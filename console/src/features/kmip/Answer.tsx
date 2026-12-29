@@ -15,8 +15,8 @@ import {
   Identifier,
   Inline,
   JsonTree,
-  KeyMark,
   KeyValueList,
+  ObjectName,
   Select,
   Stack,
   Text,
@@ -119,21 +119,16 @@ function Value({ tag, label, operation, type, value, objects }: ValueProps) {
           ofTheClient.has(operation) ? (
             <Identifier key={id}>{id}</Identifier>
           ) : (
-            <AnObject key={id} id={id} known={objects.find((it) => it.id === id)} />
+            <ObjectName
+              key={id}
+              id={id}
+              names={objects.find((it) => it.id === id)?.names}
+              state={objects.find((it) => it.id === id)?.state}
+              to={`/objects/${encodeURIComponent(id)}`}
+            />
           ),
         )}
     </Stack>
-  );
-}
-
-function AnObject({ id, known }: { id: string; known: Known | undefined }) {
-  const name = known?.names.join(", ") ?? "";
-  return (
-    <Inline>
-      <KeyMark identifier={id} state={known?.state ?? ""} />
-      {name !== "" && <Text inline>{name}</Text>}
-      <Identifier to={`/objects/${encodeURIComponent(id)}`}>{id}</Identifier>
-    </Inline>
   );
 }
 

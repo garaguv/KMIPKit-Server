@@ -1,32 +1,28 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { kmipText, type KmipValue, type KmipValues } from "#lib/kmip";
 import { type Failure, useFailureText, useNamed } from "#i18n";
 import { type Filters, type KmipAnswer, type Schemas, useObjects, useSendKmip } from "#api";
 import {
+  Alert,
   Arrival,
   Button,
   Checkbox,
-  CopyButton,
   DateTimeInput,
   Disclosure,
   EmptyState,
   Form,
   Grid,
-  Identifier,
   Inline,
-  KeyMark,
   Link,
   ListFoot,
-  Moment,
   NumberInput,
+  ObjectTable,
   Section,
   Select,
   Skeleton,
   Stack,
-  StatusBadge,
-  Table,
   Text,
   TextInput,
 } from "#ui";
@@ -146,6 +142,8 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
   const { ask, outcome } = useOperation();
   const [address, setAddress] = useSearchParams();
   const [sought, setSought] = useState(() => soughtIn(address));
+  // Each search is a line of the audit trail: one that the address brings is written in the form, and waits to be asked for.
+  const [isBack, setIsBack] = useState(() => Object.keys(addressOf(sought)).length > 0);
   const [found, setFound] = useState<Found>();
   const [next, setNext] = useState<{ busy: boolean; error?: Failure }>({ busy: false });
   const change = (part: Partial<Sought>) => {
@@ -201,9 +199,15 @@ function Find({ kmip, description }: { kmip: Kmip; description: Description }) {
 
   return (
     <Stack>
+      {isBack && (
+        <Alert tone="info" title={t.find.back.title}>
+          <Text>{t.find.back.what}</Text>
+        </Alert>
+      )}
       <Form
-        submitLabel={t.find.submit}
+        submitLabel={isBack ? t.find.back.again : t.find.submit}
         onSubmit={async () => {
+          setIsBack(false);
           setFound(undefined);
           setNext({ busy: false });
           setAddress(addressOf(sought), { replace: true });
@@ -366,54 +370,12 @@ function Results({ caption, ids, like }: ResultsProps) {
     );
   const known = new Map(data?.items.map((it) => [it.id, it]));
   const some = ids.some((id) => !known.has(id));
-  const unknown = <Text muted>{t.find.unknown}</Text>;
-  const column = (
-    key: string,
-    label: string,
-    cell: (object: Schemas["ObjectSummary"]) => ReactNode,
-    more: { align?: "end"; hideNarrow?: boolean } = {},
-  ) => ({
-    key,
-    label,
-    ...more,
-    cell: (id: string) => {
-      const object = known.get(id);
-      return object === undefined ? unknown : cell(object);
-    },
-  });
   return (
     <>
-      <Table
+      <ObjectTable
         caption={caption}
-        captionHidden
-        columns={[
-          {
-            key: "name",
-            label: t.name.label,
-            cell: (id: string) => {
-              const { names = [], state = "" } = known.get(id) ?? {};
-              return (
-                <>
-                  <KeyMark identifier={id} state={state} />
-                  {names.length === 0 ? <Identifier>{id}</Identifier> : names.join(", ")}
-                </>
-              );
-            },
-          },
-          column("type", t.find.type, ({ object_type: type }) => type),
-          column("state", t.find.state, ({ state }) => <StatusBadge kind="state" name={state} />),
-          column("algorithm", t.algorithm.label, ({ algorithm }) => algorithm, {
-            hideNarrow: true,
-          }),
-          column("length", t.find.bits, ({ length }) => length, { align: "end", hideNarrow: true }),
-          column("made", t.find.made, ({ initial_date: at }) => at && <Moment at={at} />, {
-            hideNarrow: true,
-          }),
-        ]}
-        rows={ids}
-        rowKey={(id) => id}
-        rowTo={(id) => `/objects/${encodeURIComponent(id)}`}
-        rowActions={(id) => <CopyButton label={t.find.copy(id)} text={id} />}
+        ofOneOwner
+        objects={ids.map((id) => ({ id, known: known.get(id) }))}
       />
       {some && (error !== null || foot.more) && (
         <Inline>

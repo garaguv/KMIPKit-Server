@@ -26,6 +26,13 @@ const aKey = (kind: string, algorithm?: string, bits?: string) => {
   return `${/^([AEIO]|8|HMAC|RSA|SM4)/.test(what) ? "An" : "A"} ${what}`;
 };
 
+/** "2 destroyed and 1 whose key the backend no longer has". */
+const lostIn = ({ destroyed, gone }: { destroyed: number; gone: number }) =>
+  list([
+    ...(destroyed > 0 ? [`${destroyed} destroyed`] : []),
+    ...(gone > 0 ? [`${gone} whose key the backend no longer has`] : []),
+  ]);
+
 /** What a person calls the fields of a request, and what each needs. */
 const additional = {
   label: "Additional data",
@@ -74,6 +81,7 @@ export const en = {
   fate: {
     askAgain: "It can be asked for again: it makes no object and changes none.",
     look: (client: string) => `See the objects of ${client}`,
+    notDone: (operation: string) => `${operation} was not done`,
     lookFirst:
       "It may have been done. Before asking for it again, look at whether it was: asked for twice, it may be done twice.",
     reason: "Result Reason",
@@ -86,14 +94,17 @@ export const en = {
     all: "All the objects of this client",
     any: "Any",
     askNames: "Ask for more names",
-    bits: "Bits",
-    copy: (id: string) => `Copy the identifier ${id}`,
+    /** The address brought a search, as it does to who comes back. */
+    back: {
+      again: "Search again",
+      title: "This search was not asked for again",
+      what: "Its form is filled in. Each search leaves a line in the audit trail, so it is asked for only when somebody presses the button.",
+    },
     description: "The objects of this client that are all of what is said here.",
     destroyed: "Those that were destroyed too",
     failed: (why: string) => `The names and the states did not come: ${why}`,
     found: "What was found",
     from: "Made from",
-    made: "Made",
     more: "More to look for",
     moreOf: "The algorithm, the length, the uses and the dates.",
     moreSaid: (filled: number) => `${filled} of 6 said`,
@@ -107,8 +118,7 @@ export const en = {
     state: "State",
     submit: "Find",
     title: "Find objects",
-    type: "What it is",
-    unknown: "Not known yet",
+    type: "Type",
     until: "Made until",
     whole: "The whole name: KMIP does not look for a part of it.",
   },
@@ -122,11 +132,14 @@ export const en = {
     asks: (client: string) => `Asked for as the client ${client}.`,
     leave: "The secrets of its objects may leave, in a file and only when they are asked for.",
     make: "Make or bring",
+    makeWhat: "A new object, of this client.",
     noKey: "With no key",
+    noKeyWhat: "Asked of the server itself. No object is used.",
     rest: (operations: number) => count(operations, { one: "operation", other: "operations" }),
     restOf: "With a form for each, in each version of KMIP.",
     stay: "The secrets of its objects do not leave to the console.",
     use: "Use a key",
+    useWhat: "On a small text, to see that a key works.",
   },
   key: {
     choose: "Choose it from the list",
@@ -134,8 +147,15 @@ export const en = {
     failed: (why: string) =>
       `The keys of the client did not come: ${why} An identifier can be written.`,
     hint: "Its identifier, whole.",
+    is: (name: string) => `It is ${name}.`,
+    isGone: "The backend no longer has this key: KMIP cannot use it.",
+    isUnnamed: "It is a key of this client, with no name.",
     label: "Key",
+    leftOut: (lost: { destroyed: number; gone: number }) =>
+      `Not in the list, because they cannot be used any more: ${lostIn(lost)}.`,
     none: (client: string, usage: string) => `No key of ${client} has ${usage} among its uses.`,
+    noneNow: (client: string, usage: string, lost: { destroyed: number; gone: number }) =>
+      `The keys of ${client} that have ${usage} among their uses cannot be used any more: ${lostIn(lost)}.`,
     missing: "No key is chosen yet. Wait for them to come, or write its identifier.",
     noneLikeThat: "No key that came has that in its name.",
     notActive: (state: string) =>

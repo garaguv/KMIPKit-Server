@@ -1,5 +1,5 @@
 import type { ConsolePath } from "#lib/path";
-import { Card, Grid, type IconName, Inline, KeyValueList, Link, Stack, Text } from "#ui";
+import { Card, Grid, type IconName, KeyValueList, Link, Stack, Text } from "#ui";
 
 import { type Kmip, KmipPage } from "./KmipPage";
 import { useTexts } from "./texts";
@@ -35,9 +35,10 @@ function Home({ kmip }: { kmip: Kmip }) {
       .map((it) => ({ ...it, icon: "lock" as const })),
   ];
   const withNoKey = ["Hash", "RNGRetrieve"];
-  const others: { label: string; tasks: Task[] }[] = [
+  const others: { label: string; what: string; tasks: Task[] }[] = [
     {
       label: t.home.make,
+      what: t.home.makeWhat,
       tasks: [
         { operation: "CreateKeyPair", to: "/kmip/create-pair", ...t.pair },
         { operation: "Register", to: "/kmip/register", ...t.register },
@@ -45,10 +46,12 @@ function Home({ kmip }: { kmip: Kmip }) {
     },
     {
       label: t.home.use,
+      what: t.home.useWhat,
       tasks: uses.filter(({ operation }) => ![...withNoKey, "Encrypt"].includes(operation)),
     },
     {
       label: t.home.noKey,
+      what: t.home.noKeyWhat,
       tasks: uses.filter(({ operation }) => withNoKey.includes(operation)),
     },
   ];
@@ -64,20 +67,24 @@ function Home({ kmip }: { kmip: Kmip }) {
       </Grid>
       <KeyValueList
         items={[
-          ...others.flatMap(({ label, tasks }) => {
+          ...others.flatMap(({ label, what, tasks }) => {
             const offered = tasks.filter(may);
             return offered.length === 0
               ? []
               : {
                   label,
                   value: (
-                    <Inline gap="large">
-                      {offered.map(({ to, title }) => (
-                        <Link key={to} to={to}>
-                          {title}
-                        </Link>
+                    <Stack gap="medium">
+                      <Text muted>{what}</Text>
+                      {offered.map(({ to, title, description }) => (
+                        <Stack key={to} gap="none">
+                          <Link to={to}>{title}</Link>
+                          <Text size="small" muted>
+                            {description}
+                          </Text>
+                        </Stack>
                       ))}
-                    </Inline>
+                    </Stack>
                   ),
                 };
           }),

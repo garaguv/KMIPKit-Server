@@ -23,6 +23,12 @@ const purposeOf = (uses: readonly string[]) =>
 const aKey = (kind: string, algorithm?: string, bits?: string) =>
   [`Una ${kind}`, algorithm, bits && `de ${bits} bits`].filter(Boolean).join(" ");
 
+const lostIn = ({ destroyed, gone }: { destroyed: number; gone: number }) =>
+  list([
+    ...(destroyed > 0 ? [count(destroyed, { one: "destruida", other: "destruidas" })] : []),
+    ...(gone > 0 ? [`${gone} sin su clave en el backend`] : []),
+  ]);
+
 const additional = {
   label: "Datos adicionales",
   hint: "Van en claro, y quedan protegidos con el resto. Si se dieron al cifrar, hay que dar los mismos al descifrar.",
@@ -69,6 +75,7 @@ export const es: typeof en = {
   fate: {
     askAgain: "Se puede volver a pedir: no crea ningún objeto ni cambia ninguno.",
     look: (client) => `Ver los objetos de ${client}`,
+    notDone: (operation) => `${operation} no se ha hecho`,
     lookFirst:
       "Puede que se haya hecho. Antes de volver a pedirlo hay que mirar si es así: pedido dos veces, puede hacerse dos veces.",
     reason: "Result Reason",
@@ -81,14 +88,16 @@ export const es: typeof en = {
     all: "Todos los objetos de este cliente",
     any: "Cualquiera",
     askNames: "Pedir más nombres",
-    bits: "Bits",
-    copy: (id) => `Copiar el identificador ${id}`,
+    back: {
+      again: "Volver a buscar",
+      title: "Esta búsqueda no se ha vuelto a pedir",
+      what: "Su formulario está relleno. Cada búsqueda deja una línea en la auditoría, así que solo se pide cuando alguien pulsa el botón.",
+    },
     description: "Los objetos de este cliente que cumplen todo lo que se diga aquí.",
     destroyed: "También los que se han destruido",
     failed: (why) => `No han llegado los nombres ni los estados: ${why}`,
     found: "Lo que se ha encontrado",
     from: "Creado desde",
-    made: "Creado",
     more: "Buscar por más cosas",
     moreOf: "El algoritmo, la longitud, los usos y las fechas.",
     moreSaid: (filled) => (filled === 1 ? "1 de 6 dicha" : `${filled} de 6 dichas`),
@@ -103,8 +112,7 @@ export const es: typeof en = {
     state: "Estado",
     submit: "Buscar",
     title: "Buscar objetos",
-    type: "Qué es",
-    unknown: "Aún no se sabe",
+    type: "Tipo",
     until: "Creado hasta",
     whole: "El nombre entero: KMIP no busca por una parte.",
   },
@@ -117,11 +125,14 @@ export const es: typeof en = {
     asks: (client) => `Se pide como el cliente ${client}.`,
     leave: "Los secretos de sus objetos pueden salir, en un fichero y solo cuando se piden.",
     make: "Crear o traer",
+    makeWhat: "Un objeto nuevo, de este cliente.",
     noKey: "Sin ninguna clave",
+    noKeyWhat: "Se pide al propio servidor. No se usa ningún objeto.",
     rest: (operations) => count(operations, { one: "operación", other: "operaciones" }),
     restOf: "Con un formulario para cada una, en cada versión de KMIP.",
     stay: "Los secretos de sus objetos no salen a la consola.",
     use: "Usar una clave",
+    useWhat: "Con un texto pequeño, para ver que una clave funciona.",
   },
   key: {
     choose: "Elegirla de la lista",
@@ -129,8 +140,14 @@ export const es: typeof en = {
     failed: (why) =>
       `No han llegado las claves del cliente: ${why} Se puede escribir un identificador.`,
     hint: "Su identificador, entero.",
+    is: (name) => `Es ${name}.`,
+    isGone: "El backend ya no tiene esta clave: KMIP no puede usarla.",
+    isUnnamed: "Es una clave de este cliente, sin nombre.",
     label: "Clave",
+    leftOut: (lost) => `No están en la lista, porque ya no se pueden usar: ${lostIn(lost)}.`,
     none: (client, usage) => `Ninguna clave de ${client} tiene ${usage} entre sus usos.`,
+    noneNow: (client, usage, lost) =>
+      `Las claves de ${client} que tienen ${usage} entre sus usos ya no se pueden usar: ${lostIn(lost)}.`,
     missing:
       "No hay ninguna clave elegida. Hay que esperar a que lleguen, o escribir su identificador.",
     noneLikeThat: "Ninguna clave de las que han llegado tiene eso en su nombre.",

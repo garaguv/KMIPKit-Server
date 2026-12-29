@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import type { Schemas } from "#api";
 import { kmipChild, type KmipItem } from "#lib/kmip";
 import { language } from "#i18n";
 import {
@@ -10,6 +11,7 @@ import {
   fireEvent,
   refusedKmip,
   render,
+  type Said,
   screen,
   serve,
   userEvent,
@@ -198,7 +200,11 @@ describe("one operation", () => {
   });
 
   test("with no answer may have been done, unless it changes nothing", async () => {
-    const silent = { "POST /api/v1/kmip": { status: 500, code: "internal" } };
+    const silent = {
+      "POST /api/v1/kmip": () => {
+        throw new TypeError("the connection was lost");
+      },
+    };
     const { unmount } = open("Ping", silent);
     await userEvent.click(await screen.findByRole("button", { name: "Send Ping" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("It can be asked for again");
@@ -207,6 +213,45 @@ describe("one operation", () => {
     await userEvent.type(await screen.findByRole("textbox", { name: "LogMessage" }), "here");
     await userEvent.click(screen.getByRole("button", { name: "Send Log" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("It may have been done.");
+  });
+
+  test("that the server says it did not do is not said to be unknown, whichever of its codes says so", async () => {
+    // One more in the contract fails the typecheck until it is here.
+    const codes: Record<Schemas["Problem"]["code"], number> = {
+      adoption_refused: 422,
+      bad_cursor: 400,
+      bad_request: 400,
+      busy: 409,
+      catalogue_unavailable: 503,
+      changes_off: 403,
+      configuration_changed: 409,
+      configuration_invalid: 422,
+      file_not_editable: 409,
+      file_not_writable: 409,
+      internal: 500,
+      kmip_off: 403,
+      method_not_allowed: 405,
+      not_allowed: 403,
+      not_compared: 409,
+      not_found: 404,
+      not_from_the_console: 403,
+      not_json: 415,
+      not_restored: 409,
+      not_signed_in: 401,
+      too_large: 413,
+      too_many_attempts: 429,
+      wrong_user_or_password: 401,
+    };
+    let said: Said = { status: 500, code: "internal" };
+    const { asked } = open("Ping", { "POST /api/v1/kmip": () => said });
+    const send = await screen.findByRole("button", { name: "Send Ping" });
+    for (const [code, status] of Object.entries(codes)) {
+      said = { status, code };
+      await userEvent.click(send);
+      expect(await screen.findByText("Ping was not done")).toBeInTheDocument();
+      expect(screen.queryByText(/it is not known/)).toBeNull();
+    }
+    expect(asked.filter(({ method }) => method === "POST")).toHaveLength(Object.keys(codes).length);
   });
 
   test("that is refused says its status, its reason and its message, and what was written stays", async () => {

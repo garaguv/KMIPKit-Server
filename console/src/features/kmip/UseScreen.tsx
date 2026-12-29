@@ -190,7 +190,7 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
           // Until the keys come there is no control in the page that would say that one is missing.
           if (key !== undefined && id.trim() === "") throw new Error(t.key.missing);
           const values: KmipValues = {
-            ...(key !== undefined && { UniqueIdentifier: identifierOf(id, known) }),
+            ...(key !== undefined && { UniqueIdentifier: identifierOf(id, keys?.data?.items) }),
             ...(asks.includes("DataLength") && { DataLength: length }),
             ...(said.length > 0 && { CryptographicParameters: Object.fromEntries(said) }),
             ...bytes,
@@ -224,7 +224,8 @@ function UseForm({ kmip, description, name, begins, keys, onCarry }: UseFormProp
           <Disclosure
             title={t.additional.title}
             description={t.additional.description}
-            open={begins.bytes[additional] !== undefined}
+            // Whoever encrypted with it cannot decrypt without it, and has to see that it is asked for.
+            open={name === "Decrypt" || begins.bytes[additional] !== undefined}
           >
             {bytesOf(additional, false)}
           </Disclosure>
