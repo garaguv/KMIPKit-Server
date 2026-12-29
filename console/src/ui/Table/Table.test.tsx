@@ -31,7 +31,9 @@ test("it is a table with its caption, its columns and a header in each row", () 
   expect(said).not.toHaveBeenCalled();
 });
 
-test("the keyboard reaches it, to scroll", async () => {
+test("the keyboard reaches one that is wider than its place, to scroll it", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
   render(
     <Table
       caption="The keys"
@@ -62,7 +64,7 @@ test("the keyboard goes to the screen of a row by its first cell, and to its act
     within(row).getByRole("link", { name: "two" }),
   );
   await expectAccessible(container);
-  await userEvent.tab();
+  // It fits, so there is nothing to stop at before its rows.
   await userEvent.tab();
   await userEvent.tab();
   expect(screen.getByRole("button", { name: "Copy one" })).toHaveFocus();

@@ -62,7 +62,7 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
-      title: "In groups, each with its title, and as long as it is",
+      title: "In groups, each with its title",
       show: () => (
         <Table
           caption="Three keys, by their state"
@@ -70,7 +70,6 @@ export const gallery: GalleryEntry = {
           rows={rows}
           rowKey={({ id }) => id}
           groupOf={({ state }) => state}
-          whole
         />
       ),
     },
@@ -93,7 +92,7 @@ export const gallery: GalleryEntry = {
       ),
     },
     {
-      title: "Longer than the window: it scrolls, and the titles of its columns stay",
+      title: "Longer than the window: the page scrolls, and the titles of its columns stay",
       show: () => (
         <Table
           caption="Sixty rows"

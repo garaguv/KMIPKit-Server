@@ -47,6 +47,13 @@ test("no column of a table is so narrow that a word is broken: in a phone the ta
   expect(rulesOf("Identifier", "td .identifier")).toContain("max-inline-size: var(--size-cell)");
 });
 
+test("a table has no scroll of its own but sideways, so that its titles stay with the page", () => {
+  expect(rulesOf("Table", ".frame")).toContain("overflow: clip");
+  expect(rulesOf("Table", ".frame")).not.toContain("max-block-size");
+  expect(rulesOf("Table", ".sideways")).toContain("overflow: auto hidden");
+  expect(rulesOf("Table", ".head")).toContain("inset-block-start: var(--size-stuck)");
+});
+
 test("cards with bars or a chart are as high as what they have", () => {
   expect(rulesOf("Grid", ".large")).toContain("align-items: start");
 });

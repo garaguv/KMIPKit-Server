@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router";
+import { type ReactNode, useLayoutEffect } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import {
@@ -181,11 +182,22 @@ test("who goes back finds the screen at the height where it was left, once its r
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });
 
-test("a table with a scroll of its own is where it was too", async () => {
+test("a shorter screen that moves the page as it comes does not take the place of the one that is left", async () => {
+  const page = document.documentElement;
+  /** What a browser does once the screen is drawn, and before the effects that wait for it. */
+  function Shorter({ children }: { children: ReactNode }) {
+    const { pathname } = useLocation();
+    useLayoutEffect(() => {
+      if (pathname !== "/objects") return;
+      page.scrollTop = 0;
+      fireEvent.scroll(window);
+    }, [pathname]);
+    return children;
+  }
   function Screens() {
     const navigate = useNavigate();
     return (
-      <>
+      <Shorter>
         <Sample />
         <Button
           label="Back"
@@ -193,19 +205,17 @@ test("a table with a scroll of its own is where it was too", async () => {
             void navigate(-1);
           }}
         />
-      </>
+      </Shorter>
     );
   }
   render(<Screens />);
-  const table = document.createElement("div");
-  table.dataset.scrolls = "";
-  screen.getByRole("main").append(table);
-  table.scrollTop = 250;
-  fireEvent.scroll(table);
+  page.scrollTop = 400;
+  fireEvent.scroll(window);
   await userEvent.click(screen.getByRole("button", { name: "Go" }));
-  table.scrollTop = 0;
+  expect(page.scrollTop).toBe(0);
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
   await waitFor(() => {
-    expect(table.scrollTop).toBe(250);
+    expect(page.scrollTop).toBe(400);
   });
+  page.scrollTop = 0;
 });
