@@ -68,6 +68,10 @@ export const en = {
       "Here is an operation while it changes the backend and the catalogue, and one that was cut in between until the server settles it. There is nothing to do.",
     title: "Nothing is half done",
   },
+  noneOf: {
+    description: "Another tenant may have something: take the filter away to see those of all.",
+    title: (tenant: string) => `Nothing of ${tenant} is half done`,
+  },
   open: {
     title: (open: number, seconds: number) =>
       `${operations(open)} half done, the oldest for ${duration(seconds)}`,

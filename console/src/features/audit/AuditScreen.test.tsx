@@ -340,3 +340,22 @@ describe("with a clock", () => {
     expect(looks()).toBe(before + 1);
   });
 });
+
+test("where there are several tenants each line says its own, its links have it, and it is a filter", async () => {
+  const [first, ...rest] = lines.items;
+  if (first === undefined) throw new Error("The example has no line.");
+  const ofAcme = page({ items: [{ ...first, tenant: "acme" }, ...rest] });
+  serve({ [audit]: ofAcme, [`${audit}?tenant=acme`]: ofAcme });
+  render(<AuditScreen />, { at: "/audit" });
+  const line = await lineOf("console: getObject");
+  await userEvent.click(line.getByText("console: getObject"));
+  expect(line.getByText("Tenant: acme")).toBeInTheDocument();
+  expect(await line.findByRole("link", { name: /^91b2e7d4/ })).toHaveAttribute(
+    "href",
+    "/objects/91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13?tenant=acme",
+  );
+  expect((await lineOf("journal: Destroy")).getByText("Tenant: default")).toBeInTheDocument();
+  await userEvent.type(screen.getByRole("combobox", { name: "Tenant" }), "acme");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(where()).toBe("/audit?tenant=acme");
+});

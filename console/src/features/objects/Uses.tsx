@@ -1,8 +1,9 @@
 import type { Schemas } from "#api";
+import { defaultTenant } from "#lib/tenant";
 import { Alert, Button, Inline, Link, Section, Text } from "#ui";
 
 import { AttributeValue } from "./AttributeValue";
-import { attribute, type ObjectDetail, usable, usesOf } from "./operations";
+import { attribute, isOf, type ObjectDetail, usable, usesOf } from "./operations";
 import { useTexts } from "./texts";
 
 export interface UsesProps {
@@ -33,9 +34,9 @@ export function Uses({ object, kmip }: UsesProps) {
 
 function UsesByKmip({ object, kmip }: { object: ObjectDetail; kmip: Schemas["Kmip"] }) {
   const t = useTexts();
-  const { id, owner, state } = object;
+  const { id, owner, state, tenant } = object;
   const all = usesOf(object).map(({ operation }) => operation);
-  const isOurs = owner === kmip.client;
+  const isOurs = isOf(object, kmip);
   // Of an object of another client the server refuses them all, and no other reason matters.
   const can = isOurs ? usable(object, kmip) : [];
   const cannot = isOurs ? all.filter((operation) => !can.includes(operation)) : [];
@@ -63,11 +64,16 @@ function UsesByKmip({ object, kmip }: { object: ObjectDetail; kmip: Schemas["Kmi
         </Inline>
       )}
       {/* KMIP is asked as who is signed in (decision 0103). */}
-      {!isOurs && (
-        <Alert tone="warning" title={t.notTheirs.title(owner)}>
-          <Text>{t.notTheirs.description(kmip.client)}</Text>
-        </Alert>
-      )}
+      {!isOurs &&
+        (tenant === defaultTenant ? (
+          <Alert tone="warning" title={t.notTheirs.title(owner)}>
+            <Text>{t.notTheirs.description(kmip.client)}</Text>
+          </Alert>
+        ) : (
+          <Alert tone="warning" title={t.otherTenant.title(tenant)}>
+            <Text>{t.otherTenant.description(kmip.client)}</Text>
+          </Alert>
+        ))}
       {can.length > 0 && state !== "Active" && <Text muted>{t.uses.onlySome}</Text>}
       {notNow.length > 0 && (
         <Text muted>

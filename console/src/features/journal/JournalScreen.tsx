@@ -1,9 +1,13 @@
-import { useJournal, useMetrics, useStatus } from "#api";
+import { useState } from "react";
+import { useSearchParams } from "react-router";
+
+import { useJournal, useMetrics, useStatus, useTenants } from "#api";
 import { useNamed } from "#i18n";
 import {
   Alert,
   DataView,
   EventList,
+  Filters,
   Link,
   ListFoot,
   PageHeader,
@@ -14,6 +18,7 @@ import {
   Stack,
   StatusBadge,
   Text,
+  TextInput,
 } from "#ui";
 
 import { EntryDetails } from "./EntryDetails";
@@ -23,7 +28,18 @@ import { useTexts } from "./texts";
 export function JournalScreen() {
   const t = useTexts();
   const named = useNamed();
-  const journal = useJournal();
+  const [address, setAddress] = useSearchParams();
+  const tenant = address.get("tenant") ?? undefined;
+  const journal = useJournal({ tenant });
+  const tenants = useTenants();
+  const ask = (chosen: string) => {
+    setAddress((now) => {
+      const next = new URLSearchParams(now);
+      if (chosen === "") next.delete("tenant");
+      else next.set("tenant", chosen);
+      return next;
+    });
+  };
   return (
     <>
       <PageHeader
@@ -40,14 +56,18 @@ export function JournalScreen() {
         }
       >
         <Stopped />
+        {(tenants.all.length > 0 || tenant !== undefined) && (
+          <OfTenant known={tenants.all} asked={tenant} onAsk={ask} />
+        )}
         <DataView
           answer={journal}
           what={t.what}
           skeleton="table"
           empty={{
             when: ({ items, whole }) => whole && items.length === 0,
-            title: t.none.title,
-            description: t.none.description,
+            ...(tenant === undefined
+              ? t.none
+              : { title: t.noneOf.title(tenant), description: t.noneOf.description }),
           }}
         >
           {({ items }) => (
@@ -62,6 +82,7 @@ export function JournalScreen() {
                       at: entry.opened_at,
                       title: named("journal", entry.kind, entry.kind),
                       about: entry.object,
+                      tenant: tenants.of(entry.tenant),
                       status:
                         entry.attempts === 0 ? (
                           <StatusBadge tone="info" label={t.first} />
@@ -79,6 +100,48 @@ export function JournalScreen() {
         </DataView>
       </Split>
     </>
+  );
+}
+
+/** The operations of one tenant alone, in a server with several. */
+function OfTenant({
+  known,
+  asked,
+  onAsk,
+}: {
+  known: readonly string[];
+  asked: string | undefined;
+  /** With an empty text, those of all. */
+  onAsk: (tenant: string) => void;
+}) {
+  const t = useTexts();
+  const [written, setWritten] = useState(asked ?? "");
+  // Another address, as when one goes back, is another question.
+  const [seen, setSeen] = useState(asked);
+  if (seen !== asked) {
+    setSeen(asked);
+    setWritten(asked ?? "");
+  }
+  const clear = () => {
+    onAsk("");
+  };
+  return (
+    <Filters
+      applied={
+        asked === undefined ? [] : [{ label: t.entry.tenant, value: asked, onRemove: clear }]
+      }
+      onClear={clear}
+      onSubmit={() => {
+        onAsk(written);
+      }}
+    >
+      <TextInput
+        label={t.entry.tenant}
+        known={known.map((value) => ({ value }))}
+        value={written}
+        onChange={setWritten}
+      />
+    </Filters>
   );
 }
 

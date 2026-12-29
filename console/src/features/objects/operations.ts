@@ -1,4 +1,5 @@
 import type { Schemas } from "#api";
+import { defaultTenant } from "#lib/tenant";
 
 export type ObjectDetail = Schemas["ObjectDetail"];
 type State = Schemas["State"];
@@ -73,11 +74,13 @@ export const operations = Object.keys(fits) as Operation[];
 const allowed = (operation: Operation, object: ObjectDetail, kmip: Schemas["Kmip"]) =>
   kmip.operations.includes(operation) && fits[operation](object, kmip);
 
+/** KMIP is asked as who is signed in, whose client is of `default`. One that was moved there may have left objects in another. */
+export const isOf = ({ owner, tenant }: ObjectDetail, { client }: Schemas["Kmip"]) =>
+  tenant === defaultTenant && owner === client;
+
 /** What can be done to an object now. Of one of another client the server refuses it all, as if it were not there. */
 export const offered = (object: ObjectDetail, kmip: Schemas["Kmip"]): Operation[] =>
-  object.owner === kmip.client
-    ? operations.filter((operation) => allowed(operation, object, kmip))
-    : [];
+  isOf(object, kmip) ? operations.filter((operation) => allowed(operation, object, kmip)) : [];
 
 export type Refusal =
   | "active"
@@ -86,6 +89,7 @@ export type Refusal =
   | "noSecrets"
   | "notExtractable"
   | "notTheirs"
+  | "otherTenant"
   | "replaced"
   | "sensitive";
 
@@ -95,9 +99,10 @@ export function refusalOf(
   object: ObjectDetail,
   kmip: Schemas["Kmip"],
 ): Refusal | undefined {
-  const { object_type, state, owner } = object;
+  const { object_type, state } = object;
   if (!kmip.operations.includes(operation)) return undefined;
-  if (owner !== kmip.client && allowed(operation, object, kmip)) return "notTheirs";
+  if (!isOf(object, kmip) && allowed(operation, object, kmip))
+    return object.tenant === defaultTenant ? "notTheirs" : "otherTenant";
   if (operation === "Destroy") return state === "Active" ? "active" : undefined;
   if (isDestroyed(object)) return undefined;
   if (operation === "Get") {

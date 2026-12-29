@@ -16,10 +16,12 @@ import {
   useToast,
 } from "#ui";
 
+import { defaultTenant } from "#lib/tenant";
+
 import { AttributeValue } from "./AttributeValue";
 import { groupOf, groups, has } from "./groups";
 import type { OfferedProps } from "./ObjectActions";
-import { addable, isChangeable, type ObjectDetail } from "./operations";
+import { addable, isChangeable, isOf, type ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 
 type Change = "AddAttribute" | "ModifyAttribute" | "DeleteAttribute";
@@ -54,7 +56,7 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
   };
   const may = (change: Change) => offers?.kmip.operations.includes(change) === true;
   // The server refuses what is asked of an object of another client, as if it were not there.
-  const isTheirs = offers !== undefined && offers.kmip.client !== object.owner;
+  const isTheirs = offers !== undefined && !isOf(object, offers.kmip);
   const isAddable =
     offers !== undefined && may("AddAttribute") && addable(object, offers.description).length > 0;
 
@@ -70,7 +72,13 @@ export function Attributes({ object, secrets, offers }: AttributesProps) {
         : []),
     ].map(({ label, change }) =>
       isTheirs
-        ? { label, why: t.refusals.notTheirs }
+        ? {
+            label,
+            why:
+              object.tenant === defaultTenant
+                ? t.refusals.notTheirs
+                : t.otherTenant.refusal(object.tenant),
+          }
         : {
             label,
             onPress: () => {

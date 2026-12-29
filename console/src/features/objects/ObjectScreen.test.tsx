@@ -24,7 +24,7 @@ import type { ObjectDetail } from "./operations";
 const id = "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13";
 const publicId = "c4d81f07-3b6a-4e92-9f40-15a7be28d6c3";
 const one = `GET /api/v1/objects/${id}`;
-const trail = `GET /api/v1/audit?object=${id}`;
+const trail = `GET /api/v1/audit?object=${id}&tenant=default`;
 const kmip = "POST /api/v1/kmip";
 
 /** What is asked by whoever may ask for operations of KMIP. */
@@ -599,4 +599,46 @@ test("in Spanish", async () => {
   expect(dialog).toHaveTextContent("Operación de KMIP: Activate");
   await press(dialog, "Activar");
   expect(await screen.findByText("invoices 2026. Ahora su estado es: Activo")).toBeInTheDocument();
+});
+
+/** The same identifier in another tenant. */
+const ofAcme: Partial<ObjectDetail> = { tenant: "acme", names: ["theirs"] };
+
+test("one of another tenant is asked for with it, its links keep it, and KMIP is refused beforehand", async () => {
+  const asked = serve({
+    ...forKmip,
+    [`${one}?tenant=acme`]: mine(ofAcme),
+    [`GET /api/v1/audit?object=${id}&tenant=acme`]: { json: example("listAuditLines") },
+  });
+  const { container } = open(`/objects/${id}?tenant=acme`);
+  expect(await screen.findByText("Tenant: acme")).toBeInTheDocument();
+  // Its owner has the name of who is here, and is not: what one tenant has is not there for another.
+  expect(await screen.findByText("This object is of another tenant: acme")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Activate" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Sign" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  expect(screen.getByRole("menuitem", { name: /^Deactivate/ })).toHaveAccessibleDescription(
+    "The object is of the tenant acme, and the server would refuse it.",
+  );
+  await userEvent.keyboard("{Escape}");
+  await expectAccessible(container);
+
+  await userEvent.click(screen.getByRole("tab", { name: "Links" }));
+  expect(await screen.findByRole("link", { name: publicId })).toHaveAttribute(
+    "href",
+    `/objects/${publicId}?tenant=acme`,
+  );
+  await userEvent.click(screen.getByRole("tab", { name: "Audit trail" }));
+  expect(await screen.findByRole("link", { name: "See it in the audit trail" })).toHaveAttribute(
+    "href",
+    `/audit?object=${id}&tenant=acme`,
+  );
+  expect(asked.filter(({ path }) => path.startsWith("/api/v1/objects/"))).toHaveLength(1);
+});
+
+test("in a server with one tenant nothing says so", async () => {
+  serve({ ...forKmip, [one]: mine() });
+  open();
+  await screen.findByRole("button", { name: "Actions" });
+  expect(screen.queryByText(/tenant/i)).toBeNull();
 });

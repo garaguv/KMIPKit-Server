@@ -205,6 +205,7 @@ export const en = {
     warning: "Warning",
   },
   table: { actions: "Actions" },
+  tenant: (name: string) => `Tenant: ${name}`,
   textArea: { json: "It is not a JSON object: { … }." },
   textInput: {
     address: "It has to be an address and a port: 192.0.2.7:5696, [2001:db8::7]:5696.",

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { type Schemas, useStatus } from "#api";
+import { type Schemas, useStatus, useTenants } from "#api";
+import { objectPath } from "#lib/tenant";
 import {
   Alert,
   Button,
@@ -68,6 +69,7 @@ export function Differences({
 /** The objects whose key is not as the catalogue says. */
 function Objects({ rows }: { rows: readonly OfObject[] }) {
   const t = useTexts();
+  const tenants = useTenants();
   if (rows.length === 0) return null;
   const has = (kind: OfObject["kind"]) => rows.some((it) => it.kind === kind);
   return (
@@ -79,7 +81,7 @@ function Objects({ rows }: { rows: readonly OfObject[] }) {
           {
             key: "object",
             label: t.object,
-            cell: ({ object }) => <ObjectName id={object} />,
+            cell: ({ object, tenant }) => <ObjectName id={object} tenant={tenants.of(tenant)} />,
           },
           {
             key: "wrong",
@@ -94,8 +96,8 @@ function Objects({ rows }: { rows: readonly OfObject[] }) {
           { key: "todo", label: t.objects.todo, cell: ({ kind }) => t.kinds[kind].todo },
         ]}
         rows={rows}
-        rowKey={({ kind, object }) => `${kind} ${object}`}
-        rowTo={({ object }) => `/objects/${encodeURIComponent(object)}`}
+        rowKey={({ kind, tenant, object }) => `${kind} ${tenant} ${object}`}
+        rowTo={({ object, tenant }) => objectPath(object, tenant)}
         rowActions={({ object }) => <CopyButton label={t.objects.copy(object)} text={object} />}
       />
       {(has("gone") || has("different")) && (

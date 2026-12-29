@@ -198,6 +198,7 @@ export const es: typeof en = {
     warning: "Aviso",
   },
   table: { actions: "Acciones" },
+  tenant: (name) => `Organización: ${name}`,
   textArea: { json: "No es un objeto JSON: { … }." },
   textInput: {
     address: "Tiene que ser una dirección y un puerto: 192.0.2.7:5696, [2001:db8::7]:5696.",

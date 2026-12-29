@@ -362,3 +362,16 @@ test("a key that no object has goes to the adoption, by what the backend calls i
   expect(where()).toBe("/comparison?view=adoption");
   expect(await screen.findByDisplayValue("CKA_ID 0a1b")).toBeInTheDocument();
 });
+
+test("a difference of another tenant says it, and goes to its object there", async () => {
+  const [gone] = run.differences;
+  if (gone?.kind !== "gone") throw new Error("The example begins with another.");
+  draw({ run: { json: { ...run, differences: [gone, { ...gone, tenant: "acme" }] } } });
+  const objects = await section("Objects that do not agree with the backend");
+  expect(objects.getByText("Tenant: acme")).toBeInTheDocument();
+  expect(objects.getByText("Tenant: default")).toBeInTheDocument();
+  expect(objects.getAllByRole("link").map((it) => it.getAttribute("href"))).toEqual([
+    `/objects/${gone.object}`,
+    `/objects/${gone.object}?tenant=acme`,
+  ]);
+});

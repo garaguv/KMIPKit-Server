@@ -363,3 +363,28 @@ test("the box to go to asks the server for nothing until one goes somewhere", as
   await goTo("audit{Enter}");
   expect(await screen.findByRole("heading", { level: 1, name: "Audit trail" })).toHaveFocus();
 });
+
+test("an identifier is looked for in the tenant of every server, and in each other that was seen", async () => {
+  serve({ "GET /api/v1/session": { json: session } });
+  const { router } = open("/");
+  await screen.findByRole("heading", { level: 1, name: "Overview" });
+  const text = "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960";
+  const look = async () => {
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Go to" }), text);
+  };
+  await look();
+  expect(screen.queryByText(/tenant/i)).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  // The list names another: no call was made to know it.
+  await userEvent.click(screen.getByRole("link", { name: "Objects" }));
+  await screen.findAllByText("Tenant: acme");
+  await look();
+  expect(screen.getByText(/looked for in the tenant default/)).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("link", { name: `The object with the identifier ${text} in the tenant acme` }),
+  );
+  expect(router.state.location.pathname + router.state.location.search).toBe(
+    `/objects/${text}?tenant=acme`,
+  );
+});

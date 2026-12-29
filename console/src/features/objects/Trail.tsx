@@ -1,4 +1,4 @@
-import { type Schemas, useAuditLines } from "#api";
+import { type Schemas, useAuditLines, useTenants } from "#api";
 import { outcomeOf } from "#lib/outcome";
 import {
   DataView,
@@ -18,15 +18,21 @@ import {
 import { useTexts } from "./texts";
 
 /** The lines of the audit trail that name an object. */
-export function Trail({ id }: { id: string }) {
+export function Trail({ id, tenant }: { id: string; tenant: string }) {
   const t = useTexts();
-  const lines = useAuditLines({ object: id });
+  const tenants = useTenants();
+  // Another tenant may have an object with the same identifier, whose lines are not of this one.
+  const lines = useAuditLines({ object: id, tenant });
+  const ofTenant = tenants.of(tenant);
+  const inAudit = `/audit?object=${encodeURIComponent(id)}${
+    ofTenant === undefined ? "" : `&tenant=${encodeURIComponent(ofTenant)}`
+  }` as const;
   return (
     <Stack>
       <Inline justify="between">
         <Text muted>{t.trailIs}</Text>
         <Inline gap="large">
-          <Link to={`/audit?object=${encodeURIComponent(id)}`}>{t.inAudit}</Link>
+          <Link to={inAudit}>{t.inAudit}</Link>
           <RefreshButton answer={lines} />
         </Inline>
       </Inline>

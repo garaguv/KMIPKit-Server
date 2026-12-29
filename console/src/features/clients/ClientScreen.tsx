@@ -1,7 +1,17 @@
 import { useParams } from "react-router";
 
-import { useClient, useSession } from "#api";
-import { Breadcrumbs, DataView, Inline, Link, PageHeader, RefreshButton, Stack, Tabs } from "#ui";
+import { useClient, useSession, useTenants } from "#api";
+import {
+  Breadcrumbs,
+  DataView,
+  Inline,
+  Link,
+  PageHeader,
+  RefreshButton,
+  Stack,
+  Tabs,
+  TenantName,
+} from "#ui";
 
 import { Connections } from "./Connections";
 import { Permissions } from "./Permissions";
@@ -16,6 +26,8 @@ export function ClientScreen() {
   const { name = "" } = useParams();
   const client = useClient(name);
   const { client: here } = useSession();
+  const tenants = useTenants();
+  const tenant = client.data && tenants.of(client.data.tenant);
   const [part, choose] = usePart(["permissions", "users", "connections"]);
   const inAddress = encodeURIComponent(name);
   return (
@@ -24,6 +36,7 @@ export function ClientScreen() {
       <PageHeader
         title={name}
         description={name === here.name ? t.client.yours : t.client.description}
+        facts={tenant && <TenantName>{tenant}</TenantName>}
         actions={
           <Inline gap="medium">
             <Link to={`/objects?owner=${inAddress}`}>{t.client.objects}</Link>

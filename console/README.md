@@ -349,6 +349,11 @@ Besides:
 - **The page of one thing** gives its `PageHeader` a `mark` and a `status`, which go with its name.
 - **A log** is an `EventList` with `byDay`: each day has its title, and each line its hour.
 - **A new object has beside its form what will be made**, in a sentence, from the same values that are sent.
+- **A server may have several organisations, its [tenants](../docs/tenants.md)**, and two objects of two of them may have the
+  same identifier. So the address of an object is `objectPath(id, tenant)` of `#lib/tenant`, and the key of a row has both.
+  Most servers have one, `default`, and then no word of it is shown: `useTenants().of(tenant)` is what to say, or nothing, and
+  `TenantName` says it, under the client or, where no client is said, under the object. The page knows of them only by what
+  it was answered already: it asks for nothing to know.
 - **An object is named with an `ObjectName`** wherever it is: its mark, its name, and its identifier under it. A list of them is an
   `ObjectTable`, with the same columns everywhere. How a line of the audit trail ended is an `Outcome`.
 - **To wait, to be done, to be refused, not to be done and to have no answer are five things**, and look so. A problem of the

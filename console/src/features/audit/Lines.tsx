@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router";
 
-import { type Schemas, useAuditLines } from "#api";
+import { type Schemas, useAuditLines, useTenants } from "#api";
 import { useFormats, useNamed } from "#i18n";
 import {
   DataView,
@@ -58,6 +58,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
   const [address, setAddress] = useSearchParams();
   const asked = askedIn(address);
   const lines = useAuditLines(asked);
+  const tenants = useTenants();
   const items = lines.data?.items ?? [];
 
   // An address with other filters writes them in the controls.
@@ -149,6 +150,16 @@ export function Lines({ draft, onDraft }: LinesProps) {
             write({ client });
           }}
         />
+        {(tenants.all.length > 0 || asked.tenant !== undefined) && (
+          <TextInput
+            label={t.filters.tenant}
+            known={tenants.all.map((value) => ({ value }))}
+            value={written.tenant ?? ""}
+            onChange={(tenant) => {
+              write({ tenant });
+            }}
+          />
+        )}
         <TextInput
           label={t.filters.operation}
           hint={t.operationHint}
@@ -205,6 +216,7 @@ export function Lines({ draft, onDraft }: LinesProps) {
                   key: String(line.number),
                   at: line.at,
                   title: line.operation,
+                  tenant: tenants.of(line.tenant),
                   who: t.lines.who(line.client, line.user, line.door),
                   about: line.object,
                   status: <Outcome>{line.outcome}</Outcome>,

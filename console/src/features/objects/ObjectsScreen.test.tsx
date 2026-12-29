@@ -36,7 +36,7 @@ test("the objects of every client, each with its state and whose it is, and the 
   expect(
     within(table).getByRole("link", { name: "0d78a2e1-5f94-4b3c-a7d6-92eb3c610f58" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("8 in all.")).toBeInTheDocument();
+  expect(screen.getByText("9 in all.")).toBeInTheDocument();
   await expectAccessible(container);
 });
 
@@ -163,4 +163,33 @@ test("in Spanish", async () => {
       ),
     ).toBeInTheDocument();
   });
+});
+
+test("where there are several tenants each owner has its own, two objects may have one identifier, and it is a filter", async () => {
+  const { items } = example("listObjects");
+  serve({
+    [all]: { json: example("listObjects") },
+    [`${all}?tenant=acme`]: { json: { ...example("listObjects"), items: items.slice(-1) } },
+  });
+  const { container } = render(<ObjectsScreen />, { at: "/objects" });
+  const same = await screen.findAllByRole("link", { name: /^tapes/ });
+  expect(same.map((it) => it.getAttribute("href"))).toEqual([
+    "/objects/f6c1937b-2ad0-48e5-b46f-e01d85ca3b79",
+    "/objects/f6c1937b-2ad0-48e5-b46f-e01d85ca3b79?tenant=acme",
+  ]);
+  expect(screen.getByRole("cell", { name: "acme-payroll Tenant: acme" })).toBeInTheDocument();
+  expect(screen.getAllByText("Tenant: default")).toHaveLength(8);
+  await userEvent.type(screen.getByRole("combobox", { name: "Tenant" }), "acme");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(where()).toBe("/objects?tenant=acme");
+  expect(await screen.findByRole("button", { name: "Take away Tenant: acme" })).toBeInTheDocument();
+  await expectAccessible(container);
+});
+
+test("in a server with one tenant no word of it is there", async () => {
+  const items = example("listObjects").items.filter(({ tenant }) => tenant === "default");
+  serve({ [all]: { json: { ...example("listObjects"), items } } });
+  render(<ObjectsScreen />, { at: "/objects" });
+  await screen.findByRole("table");
+  expect(screen.queryByText(/tenant/i)).toBeNull();
 });

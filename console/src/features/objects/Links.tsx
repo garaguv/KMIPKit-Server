@@ -1,10 +1,11 @@
 import { CopyButton, EmptyState, ObjectName, Stack, StatusBadge, Table, Text } from "#ui";
+import { objectPath } from "#lib/tenant";
 
 import type { ObjectDetail } from "./operations";
 import { useTexts } from "./texts";
 
-/** The objects that this one is tied to, by the names of the links in KMIP. */
-export function Links({ links }: Pick<ObjectDetail, "links">) {
+/** The objects that this one is tied to, by the names of the links in KMIP. They are of its tenant: nothing links two. */
+export function Links({ links, tenant }: Pick<ObjectDetail, "links" | "tenant">) {
   const t = useTexts();
   if (links.length === 0) return <EmptyState {...t.noLinks} />;
   return (
@@ -15,7 +16,7 @@ export function Links({ links }: Pick<ObjectDetail, "links">) {
         captionHidden
         rows={links}
         rowKey={({ type, id }) => `${type} ${id}`}
-        rowTo={({ id, exists }) => (exists ? `/objects/${encodeURIComponent(id)}` : undefined)}
+        rowTo={({ id, exists }) => (exists ? objectPath(id, tenant) : undefined)}
         rowActions={({ id }) => <CopyButton label={t.copy(id)} text={id} />}
         columns={[
           { key: "id", label: t.object, cell: ({ id }) => <ObjectName id={id} /> },

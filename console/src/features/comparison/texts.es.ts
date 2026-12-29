@@ -78,6 +78,7 @@ export const es: typeof en = {
     },
     noKey: "Antes hay que añadir una clave: sin ninguna, serían todas.",
     nothingChanged: "No se ha cambiado nada.",
+    ofTenant: (client, tenant) => `${client}, de la organización ${tenant}`,
     owner: "De quién serán",
     ownerHint: "Solo ese cliente las ve, y las puede destruir.",
     partly: "Lo que tiene su línea como incorporado está hecho, y se queda así.",

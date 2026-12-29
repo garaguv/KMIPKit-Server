@@ -938,6 +938,8 @@ released yet.
   - The two comparisons, that of the server and the one that is asked for, both say what they found and how many of each,
     those that were not compared too. When the server stops answering, the overview says how it was the last time and not
     how it is. What the server does in KMIP is with the backend, and who may only look can have the file checked.
+- **The console says the [tenant](docs/tenants.md)** of each object, client, line of the audit trail, operation of the journal and
+  difference, and filters by it, in a server that has more than one. In the others it is not named.
 - What those screens ask the server ([`console/README.md`](console/README.md#ask-the-server)): a function for
   each call of the contract, and for any operation of KMIP. The bar says whether the server can serve. The
   contract and its examples are checked in every change.

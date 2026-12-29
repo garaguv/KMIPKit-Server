@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { useObjects } from "#api";
+import { useObjects, useTenants } from "#api";
 import { useNamed } from "#i18n";
 import {
   Checkbox,
@@ -34,6 +34,7 @@ export function ObjectsScreen() {
   const [address, setAddress] = useSearchParams();
   const asked = filtersIn(address);
   const objects = useObjects(asked);
+  const tenants = useTenants();
   const isFiltered = applied(asked).length > 0;
   return (
     <>
@@ -61,7 +62,8 @@ export function ObjectsScreen() {
           <>
             <ObjectTable
               caption={t.title}
-              objects={items.map((known) => ({ id: known.id, known }))}
+              ofTenants={tenants.all.length > 0}
+              objects={items.map((known) => ({ id: known.id, tenant: known.tenant, known }))}
             />
             <ListFoot {...objects.foot} found={pages[0]?.found} />
           </>
@@ -80,6 +82,7 @@ interface ObjectsFiltersProps {
 function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
   const t = useTexts();
   const named = useNamed();
+  const tenants = useTenants();
   const [written, setWritten] = useState(asked);
   // Another address, as when one goes back, is another question: the controls say what it asks.
   const now = JSON.stringify(asked);
@@ -187,6 +190,17 @@ function ObjectsFilters({ asked, onAsk }: ObjectsFiltersProps) {
           write({ owner });
         }}
       />
+      {/* In a server with one there is nothing to choose, but what the address asks for is always said. */}
+      {(tenants.all.length > 0 || asked.tenant !== undefined) && (
+        <TextInput
+          label={t.filters.tenant}
+          known={tenants.all.map((value) => ({ value }))}
+          value={written.tenant ?? ""}
+          onChange={(tenant) => {
+            write({ tenant });
+          }}
+        />
+      )}
     </Filters>
   );
 }

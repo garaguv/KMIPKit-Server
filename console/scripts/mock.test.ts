@@ -195,3 +195,10 @@ test("what takes long is under way for a while, and then it ended", () => {
   server("DELETE", "/api/v1/comparison/run");
   expect(how()).toEqual([[], "done"]);
 });
+
+test("an object is of the tenant that is asked for", () => {
+  const server = signedIn();
+  const tenantOf = (query: string) => server("GET", `/api/v1/objects/7${query}`).body;
+  expect(tenantOf("")).toMatchObject({ tenant: "default" });
+  expect(tenantOf("?tenant=acme")).toMatchObject({ tenant: "acme" });
+});

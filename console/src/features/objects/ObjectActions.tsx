@@ -58,7 +58,12 @@ export function ObjectActions({ object, kmip, description }: OfferedProps) {
             onPress: ask(operation),
           };
     const why = refusalOf(operation, object, kmip);
-    return why === undefined ? [] : { label, why: t.refusals[why] };
+    return why === undefined
+      ? []
+      : {
+          label,
+          why: why === "otherTenant" ? t.otherTenant.refusal(object.tenant) : t.refusals[why],
+        };
   });
   return (
     <>

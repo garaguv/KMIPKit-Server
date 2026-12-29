@@ -5,7 +5,7 @@ export { ApiProvider } from "./ApiProvider";
 export type { Schemas } from "./calls";
 export * from "./hooks";
 export { type KmipAnswer, KmipError, type SendKmip, useSendKmip } from "./kmip";
-export type { Filters, List } from "./queries";
+export { type Filters, type List, useTenants } from "./queries";
 export { ApiError, type Problem } from "./request";
 export {
   type May,

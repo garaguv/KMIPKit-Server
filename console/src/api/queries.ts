@@ -1,5 +1,6 @@
 import {
   type InfiniteData,
+  QueryCache,
   QueryClient,
   queryOptions,
   skipToken,
@@ -10,6 +11,8 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
+
+import { defaultTenant, tenantsIn } from "#lib/tenant";
 
 import { api, type Call, type Input, type Result } from "./calls";
 import type { ApiError } from "./request";
@@ -32,8 +35,46 @@ const everySeconds = {
 
 export type Watched = keyof typeof everySeconds;
 
-export const newQueryClient = () =>
-  new QueryClient({
+const tenantsKey = ["tenants"];
+const none: readonly string[] = [];
+
+/**
+ * Keeps the tenants besides `default` that an answer names. No call says which there are, and to ask for a list leaves a
+ * line in the audit trail.
+ */
+function rememberTenants(client: QueryClient, answer: unknown) {
+  const known = client.getQueryData<readonly string[]>(tenantsKey) ?? none;
+  const all = new Set([...known, ...tenantsIn(answer).filter((it) => it !== defaultTenant)]);
+  if (all.size > known.length) client.setQueryData(tenantsKey, [...all].sort());
+}
+
+export interface Tenants {
+  /** Those that were seen in this session, or none if there is only `default`: most servers have one, and it is not named. */
+  all: readonly string[];
+  /** The tenant of something, to be said beside it. `undefined` if there is only `default`. */
+  of: (tenant: string) => string | undefined;
+}
+
+/** The tenants of the server, as far as what it answered names them. */
+export function useTenants(): Tenants {
+  const { data: others = none } = useQuery<readonly string[]>({
+    queryKey: tenantsKey,
+    queryFn: skipToken,
+  });
+  const isAlone = others.length === 0;
+  return {
+    all: isAlone ? none : [defaultTenant, ...others],
+    of: (tenant) => (isAlone ? undefined : tenant),
+  };
+}
+
+export function newQueryClient(): QueryClient {
+  const client = new QueryClient({
+    queryCache: new QueryCache({
+      onSuccess: (answer) => {
+        rememberTenants(client, answer);
+      },
+    }),
     defaultOptions: {
       queries: {
         retry: false,
@@ -47,6 +88,8 @@ export const newQueryClient = () =>
       mutations: { retry: false, networkMode: "always" },
     },
   });
+  return client;
+}
 
 const question = <Id extends Call>(id: Id, input: Input<Id> | undefined) =>
   queryOptions<Result<Id>, ApiError>({

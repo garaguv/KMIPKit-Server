@@ -45,6 +45,7 @@ export const es: typeof en = {
     name: "Nombre",
     object_type: "Tipo",
     owner: "Propietario",
+    tenant: "Organización",
     state: "Estado",
     usage: "Para qué se puede usar",
   },
@@ -158,6 +159,12 @@ export const es: typeof en = {
       title: "¿Revocar el objeto?",
       what: "Se dice que la clave puede estar en manos de otro, sea cual sea el motivo: en KMIP 3.0 todo Revoke la da por comprometida. Ya no protege nada, y no se puede volver atrás. Para retirar una clave que no tiene nadie más, hay que desactivarla.",
     },
+  },
+  otherTenant: {
+    description: (client) =>
+      `Aquí KMIP se pide como el cliente ${client}, de la organización default. Lo que tiene otra organización es para él como si no existiera: el servidor rechazará lo que se pida de este objeto.`,
+    refusal: (tenant) => `El objeto es de la organización ${tenant}, y el servidor lo rechazaría.`,
+    title: (tenant) => `Este objeto es de otra organización: ${tenant}`,
   },
   parts: "Partes del objeto",
   refusals: {

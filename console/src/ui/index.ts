@@ -83,6 +83,7 @@ export { StatusBadge } from "./StatusBadge/StatusBadge";
 export { Switch } from "./Switch/Switch";
 export { Table, type TableColumn } from "./Table/Table";
 export { type Tab, Tabs } from "./Tabs/Tabs";
+export { TenantName } from "./TenantName/TenantName";
 export { Text } from "./Text/Text";
 export { TextArea } from "./TextArea/TextArea";
 export { TextInput } from "./TextInput/TextInput";

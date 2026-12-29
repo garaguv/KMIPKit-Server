@@ -78,6 +78,7 @@ export const en = {
     object: "Object",
     operation: "Operation",
     request: "Request",
+    tenant: "Tenant",
     result: "How it ended",
     to: "Before",
     user: "User",

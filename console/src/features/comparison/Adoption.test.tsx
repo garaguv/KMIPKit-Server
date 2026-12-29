@@ -256,3 +256,11 @@ describe("with a clock", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });
+
+test("where there are several tenants each client that may own the keys says its own", async () => {
+  draw({ adoption: never });
+  await tryIt();
+  expect(screen.getByRole("option", { name: "acme-payroll, of the tenant acme" })).toHaveValue(
+    "acme-payroll",
+  );
+});

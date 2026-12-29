@@ -74,6 +74,7 @@ export const en = {
     },
     noKey: "Add a key first: with none, it would be every key.",
     nothingChanged: "Nothing was changed.",
+    ofTenant: (client: string, tenant: string) => `${client}, of the tenant ${tenant}`,
     owner: "Whose they will be",
     ownerHint: "Only that client sees them, and it can destroy them.",
     partly: "What has its line as adopted is done, and stays so.",
