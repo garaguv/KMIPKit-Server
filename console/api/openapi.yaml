@@ -623,6 +623,8 @@ paths:
 
         The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
         is compared whole and exactly: there is no search by a part of it.
+
+        **A page may have fewer than `limit` and a `next`**: it ends when its names take 1 MiB.
       tags: [objects]
       x-stage: 1
       x-permission: look

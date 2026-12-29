@@ -19,7 +19,7 @@ operations of KMIP to the page (`describeKmip`), whose forms need it. A screen s
 | The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | Yes |
 | The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | Yes |
 | The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
-| The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
+| The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one. A page ends when its names take 1 MiB, and says how to go on | `listObjects`, `getObject` | Yes |
 | The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | Yes |
 | What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
 | A request of [KMIP](#kmip-from-the-console), and its answer | `sendKmip` | Those of the request, as at the door of KMIP |

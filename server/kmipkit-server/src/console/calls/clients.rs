@@ -55,11 +55,7 @@ pub fn list_kmip_users(ask: &Ask<'_>) -> Answered {
     let (limit, after) = (ask.limit()?, ask.after()?.map(ObjectId));
     let core = &ask.server.core;
     let of = (ask.clients().tenant_of(client), client.as_str());
-    // One more, to know whether there is another page.
-    let mut users = core.made_users(of, after.as_ref(), limit + 1)?;
-    let more = users.len() > limit as usize;
-    users.truncate(limit as usize);
-    let next = users.last().filter(|_| more).map(|user| user.id.0.clone());
+    let (users, next) = core.made_users(of, after.as_ref(), limit)?;
     let items = users.into_iter().map(|user| {
         let mut may = Vec::new();
         for operation in ask.clients().may_in(client, &user.groups) {
@@ -77,7 +73,7 @@ pub fn list_kmip_users(ask: &Ask<'_>) -> Answered {
             "made_at": rfc3339(user.made_at),
         })
     });
-    ask.page(items.collect(), next.as_deref())
+    ask.page(items.collect(), next.map(|last| last.0).as_deref())
 }
 
 /// `listTickets`: the place of a page is a time and a count, because a cursor has

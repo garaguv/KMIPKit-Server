@@ -21,6 +21,7 @@ use kmipkit::s2c::Refusal;
 use kmipkit::spec::{CredentialType, ObjectClass, ObjectType, Operation, ResultReason, State};
 use kmipkit::ttlv::Ttlv;
 
+use super::look::{BYTES_OF_A_PAGE, written};
 use super::operations::{
     identifier, invalid, missing, name_taken, named, new_id, refusal, room, too_large, visible,
 };
@@ -443,30 +444,53 @@ impl Core {
     }
 
     /// The users of a client that KMIP made and are not destroyed, the newest
-    /// first: `most` at most, after this one. `client`: after its tenant.
+    /// first: `most` at most, after this one; and the last of them, if there may be more.
+    /// A page of users with many groups ends before: there is one user at least.
+    /// `client`: after its tenant.
     pub fn made_users(
         &self,
         client: (&str, &str),
         after: Option<&ObjectId>,
         most: u32,
-    ) -> Result<Vec<SeenUser>, StoreError> {
+    ) -> Result<(Vec<SeenUser>, Option<ObjectId>), StoreError> {
         let search = Search {
             owners: vec![users_owner(client.1)],
             object_type: Some(ObjectType::User.into()),
             left_in: Some(locate::ON_LINE.to_vec()),
             after: after.cloned(),
-            limit: most,
+            // One more, to know whether there are more.
+            limit: most.saturating_add(1),
             ..Search::default()
         };
         self.transact(|tx| {
-            let mut seen = Vec::new();
-            for id in tx.find_objects(client.0, &search)? {
-                seen.extend(see_user(tx, client, id)?);
+            let mut seen: Vec<SeenUser> = Vec::new();
+            let (mut groups, mut bytes, mut last) = (0, 0, None);
+            for (number, id) in tx.find_objects(client.0, &search)?.into_iter().enumerate() {
+                if number == most as usize {
+                    return Ok((seen, last));
+                }
+                if let Some(user) = see_user(tx, client, id.clone())? {
+                    groups += user.groups.len();
+                    bytes += user
+                        .groups
+                        .iter()
+                        .map(|group| written(group))
+                        .sum::<usize>();
+                    if !seen.is_empty() && (groups > GROUPS_OF_A_PAGE || bytes > BYTES_OF_A_PAGE) {
+                        return Ok((seen, last));
+                    }
+                    seen.push(user);
+                }
+                last = Some(id);
             }
-            Ok(seen)
+            Ok((seen, None))
         })
     }
 }
+
+/// How many groups the users of a page have, if it has more than one: each is looked
+/// up.
+const GROUPS_OF_A_PAGE: usize = 1000;
 
 /// A user made by KMIP, for who looks at them: nothing of what it proves to be
 /// it with.

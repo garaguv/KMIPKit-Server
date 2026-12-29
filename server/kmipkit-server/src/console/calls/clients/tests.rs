@@ -886,3 +886,24 @@ fn a_client_of_another_tenant_is_shown_with_what_is_of_that_one() {
     house.logs_in(("eve", OF_EVE), &LoginRequest::default());
     assert_eq!(has(&house), (vec!["after".to_owned()], 1));
 }
+
+/// Each group of a user is looked up: a page of users with many has fewer of them.
+#[test]
+fn a_page_of_users_with_many_groups_ends_before_it_is_full() {
+    let house = House::new();
+    let groups: Vec<_> = (0..350).map(|n| house.group(&format!("g{n}"))).collect();
+    let groups: Vec<_> = groups.iter().map(String::as_str).collect();
+    for number in 0..4 {
+        house.user(&format!("u{number}"), &[&house.password()], &groups);
+    }
+    let path = "/clients/house/kmip-users?limit=200";
+    let first = house.lab.looks(path);
+    assert_eq!(of(&first, "name"), ["u3", "u2"]);
+    let second = house
+        .lab
+        .looks(&format!("{path}&cursor={}", next(&first).unwrap()));
+    assert_eq!(
+        (of(&second, "name"), next(&second)),
+        (vec!["u1", "u0"], None)
+    );
+}

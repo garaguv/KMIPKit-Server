@@ -39,10 +39,37 @@ pub struct Seen {
     pub attributes: Vec<Given>,
 }
 
+/// The attributes of an object that a page of them has: the others may be large, and
+/// are of [`Core::look_at_object`].
+const IN_A_PAGE: [Tag; 7] = [
+    Tag::ObjectType,
+    Tag::State,
+    Tag::Name,
+    Tag::CryptographicAlgorithm,
+    Tag::CryptographicLength,
+    Tag::InitialDate,
+    Tag::KeyValuePresent,
+];
+
+/// How many bytes of text a page has, if it has more than one item: then it ends
+/// before it is full. Clients choose the names of what they have, and how many.
+pub(super) const BYTES_OF_A_PAGE: usize = 1 << 20;
+
+/// How many bytes this is in JSON.
+pub(super) fn written(text: &str) -> usize {
+    let of = |c: char| match c {
+        '"' | '\\' => 2,
+        c if c.is_control() => 6,
+        c => c.len_utf8(),
+    };
+    text.chars().map(of).sum()
+}
+
 /// A page of the objects of every client.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeenPage {
-    /// The most recently created first, with no counters.
+    /// The most recently created first, with the attributes that a list has
+    /// and no counters.
     pub objects: Vec<Seen>,
     /// The place of the last one, if there are more.
     pub next: Option<i64>,
@@ -134,7 +161,8 @@ fn is_there(tx: &mut dyn Transaction, tenant: &str, id: &str) -> Result<bool, St
 impl Core {
     /// The objects that are all of `asked`, as a *Locate* of KMIP 3.0 reads it,
     /// destroyed or not: of this tenant and of this client, or of all; those after
-    /// the place where the page before ended, `most` at most.
+    /// the place where the page before ended, `most` at most. A page with much text
+    /// ends before: there is one object at least.
     pub fn look_at_objects(
         &self,
         tenant: Option<&str>,
@@ -172,15 +200,26 @@ impl Core {
             let (mut places, count) = of_every_client(tx, &tenants, owner, &search, after, count)?;
             let more = places.len() > most as usize;
             places.truncate(most as usize);
-            let next = places.last().filter(|_| more).map(|(place, _)| *place);
+            let mut next = places.last().filter(|_| more).map(|(place, _)| *place);
             let found = count.map(|count| (count.min(count_most), count > count_most));
             // shortcut: two questions for each object, 400 for the longest page;
             // one for all of them when a page is too slow.
-            let mut objects = Vec::with_capacity(places.len());
-            for (_, (tenant, id)) in places {
+            let mut objects = Vec::new();
+            let (mut bytes, mut last) = (0, None);
+            for (place, (tenant, id)) in places {
                 if let Some(stored) = tx.object(&tenant, &id)? {
-                    objects.push(seen(tenant, stored, now)?);
+                    let mut object = seen(tenant, stored, now)?;
+                    object
+                        .attributes
+                        .retain(|one| IN_A_PAGE.iter().any(|tag| one.tag() == *tag));
+                    bytes += object.attributes.iter().map(name_bytes).sum::<usize>();
+                    if bytes > BYTES_OF_A_PAGE && !objects.is_empty() {
+                        next = last;
+                        break;
+                    }
+                    objects.push(object);
                 }
+                last = Some(place);
             }
             Ok(SeenPage {
                 objects,
@@ -244,6 +283,14 @@ fn seen(tenant: String, stored: Stored, now: i64) -> Result<Seen, StoreError> {
         owner: object.owner,
         attributes,
     })
+}
+
+/// How many bytes a name takes in a page. What else a page has of an object is small.
+fn name_bytes(attribute: &Given) -> usize {
+    match attribute {
+        Given::Name(name) => written(&name.value) + 3,
+        _ => 0,
+    }
 }
 
 /// The link that an attribute is, if it is one: its kind and its other end.

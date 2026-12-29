@@ -981,3 +981,39 @@ fn the_objects_of_every_tenant_are_shown_and_none_for_that_of_another() {
         assert_eq!((said.status, &*said.code()), (404, "not_found"), "{path}");
     }
 }
+
+/// A client writes as many names as it may, as long as they may be: a page has what
+/// fits, and the next ones the rest, each object once.
+#[test]
+fn a_page_of_objects_with_many_names_ends_before_it_is_full() {
+    const OBJECTS: usize = 6;
+    let lab = lab();
+    let kmip = Kmip::of(&lab);
+    // Each some 400 KiB: two in a page.
+    for object in 0..OBJECTS {
+        let name =
+            |n: usize| Attribute::Name(Name::new(format!("{object}-{n}-{}", "n".repeat(1000))));
+        kmip.create("app", (0..400).map(name).collect());
+    }
+    let (mut seen, mut path) = (Vec::new(), "/objects?limit=200".to_owned());
+    loop {
+        let page = lab.looks(&path);
+        let size = page.to_string().len();
+        assert!(size < (1 << 20) + (64 << 10), "{size}");
+        seen.push(items(&page).len());
+        for object in items(&page) {
+            assert_eq!(object["names"].as_array().unwrap().len(), 400);
+        }
+        match page["next"].as_str() {
+            Some(next) => path = format!("/objects?limit=200&cursor={next}"),
+            None => break,
+        }
+    }
+    assert_eq!(seen, [2, 2, 2]);
+    // One alone that is larger than a page is given all the same, and the list goes on.
+    let large = (0..900).map(|n| Attribute::Name(Name::new(format!("{n}{}", "\u{1}".repeat(400)))));
+    plant(&lab, "large", "app", &large.collect::<Vec<_>>());
+    let page = lab.looks("/objects?limit=200");
+    assert_eq!((items(&page).len(), page["next"].is_null()), (1, false));
+    assert_eq!(items(&page)[0]["id"], "large");
+}
