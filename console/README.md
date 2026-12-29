@@ -98,6 +98,8 @@ The same thing has the same name in every component.
   control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
 - **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
+- **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
+- **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.
 - **`lead`** and **`filled`** are for one thing of a view: the number for which it is opened, and what stops the server.
 - **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
@@ -328,6 +330,9 @@ Besides:
   meanwhile and says why it failed, and what the file has is never in a state.
 - **An object is known by its `KeyMark`**, a small blade that is cut by its identifier: before its name in a list, and large
   on its page. Only objects have one, and its state is said beside it, with a `StatusBadge`.
+- **A new object has beside its form what will be made**, in a sentence, from the same values that are sent.
+- **To wait, to be done, to be refused and to have no answer are four things**, and look so. With no answer nobody says that
+  nothing was done: `Fate`, in `src/features/kmip/`.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - **What comes under a form because it was sent** goes in an `Arrival`, which brings it into view and gives it the focus.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,

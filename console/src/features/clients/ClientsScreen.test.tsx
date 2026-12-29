@@ -39,10 +39,9 @@ test("each client says how it is known, how much it may do and what it has open"
 
   const reports = await row(/^reports/);
   expect(reports).toHaveTextContent("By its serial number");
-  for (const label of ["Read", "Take out", "Destroy", "Let in"]) {
-    expect(within(reports).getByText(label)).toBeInTheDocument();
-  }
-  expect(within(reports).queryByText("Use a key")).toBeNull();
+  expect(within(reports).getByText("Read, take out, destroy, let in")).toBeInTheDocument();
+  expect(reports).toHaveTextContent("Connected to this node: 2");
+  expect(backup).toHaveTextContent("Not connected");
   expect(reports).toHaveTextContent("and those of KMIP");
 
   const operators = await row(/^operators/);
@@ -153,6 +152,6 @@ test("in Spanish", async () => {
   serve({ [clients]: { json: example("listClients") } });
   render(<ClientsScreen />);
   expect(await row(/^operators/)).toHaveTextContent("37 operaciones");
-  expect(await row(/^reports/)).toHaveTextContent("Destruir");
+  expect(await row(/^reports/)).toHaveTextContent("destruir");
   expect(screen.getByRole("tab", { name: "Certificados denegados" })).toBeInTheDocument();
 });
