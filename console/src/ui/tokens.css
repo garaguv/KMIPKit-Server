@@ -93,6 +93,8 @@
   --size-nav-narrow: 3.5rem;
   --size-column: 16rem;
   --size-column-large: 32rem;
+  /* The least of a column of a table that has a path or a name of a program: some 20 letters. */
+  --size-cell: 11rem;
   --size-aside: 20rem;
   --size-aside-narrow: 17.5rem;
   /* A UUID, whole. */

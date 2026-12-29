@@ -1,4 +1,6 @@
 .frame {
+  /* What is in a cell looks at the room of the table: see Identifier. */
+  container-type: inline-size;
   background: var(--color-surface);
   border: var(--line) solid var(--color-line);
   border-radius: var(--radius-large);
@@ -50,6 +52,15 @@
   border-block-start: var(--line) solid var(--color-line);
   font-weight: var(--weight-normal);
   padding: var(--space-tiny) var(--space-large);
+}
+
+/* No word is broken for a column to be narrow: the table scrolls. Only what a program calls a thing is, and it has some room. */
+.table .cell :not(code) {
+  overflow-wrap: break-word;
+}
+
+.cell:has(code) {
+  min-inline-size: var(--size-cell);
 }
 
 .row {
@@ -125,5 +136,17 @@ tbody + tbody > tr > .group {
 @media (width < 960px) {
   .wide {
     display: none;
+  }
+}
+
+/* In a phone each column has the width of what it says, up to that of a short line, and the table scrolls. */
+@media (width < 600px) {
+  .table {
+    inline-size: max-content;
+    min-inline-size: 100%;
+  }
+
+  .cell {
+    max-inline-size: var(--size-column);
   }
 }

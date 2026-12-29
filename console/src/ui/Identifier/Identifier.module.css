@@ -15,7 +15,8 @@ th .identifier {
   max-inline-size: var(--size-identifier);
 }
 
-@media (width < 960px) {
+/* The room is that of the frame of the table. */
+@container (width < 944px) {
   td .identifier,
   th .identifier {
     max-inline-size: var(--size-column);

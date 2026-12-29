@@ -8,7 +8,7 @@ import styles from "./Grid.module.css";
 export interface GridProps {
   /** The space between one thing and the next, in both directions. */
   gap?: Gap | undefined;
-  /** How wide a column is at least: `large` for what has long labels, as a BarList. */
+  /** How wide a column is at least: `large` for what has long labels, as a BarList; and then each is as high as what it has. */
   size?: "medium" | "large" | undefined;
   /** The few there are take all the width: for what leads a page. Without it, two things are as wide as they would be among ten. */
   fill?: boolean | undefined;

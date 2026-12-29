@@ -5,7 +5,9 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--column)), 1fr));
 }
 
+/* What has bars or a chart is as high as what it has, and not as the one beside it: it would be half empty. */
 .large {
+  align-items: start;
   --column: var(--size-column-large);
 }
 

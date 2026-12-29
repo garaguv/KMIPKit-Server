@@ -6,6 +6,18 @@ const sheets = import.meta.glob<string>("./*/*.module.css", {
   eager: true,
 });
 
+/** What a style sheet says of a selector, in all its rules. */
+function rulesOf(component: string, selector: string): string {
+  const sheet = (sheets[`./${component}/${component}.module.css`] ?? "").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  return Array.from(sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    .filter(([, selectors = ""]) => selectors.split(",").some((it) => it.trim() === selector))
+    .map(([, , declarations = ""]) => declarations)
+    .join("");
+}
+
 // What is as wide as what it says. A Stack, a Card, a Section, a Form and a page put one thing under another
 // and make each as wide as they are: right for a table, and a button would be a bar. jsdom measures nothing,
 // so this reads the rule that prevents it.
@@ -24,10 +36,15 @@ test.each([
   ["StatusBadge", "badge"],
   ["Tooltip", "around"],
 ])("%s is not stretched by what it is in", (component, name) => {
-  const sheet = sheets[`./${component}/${component}.module.css`] ?? "";
-  const rules = Array.from(sheet.matchAll(/([^{}]+)\{([^}]*)\}/g))
-    .filter(([, selectors = ""]) => selectors.split(",").some((it) => it.trim() === `.${name}`))
-    .map(([, , declarations = ""]) => declarations)
-    .join("");
-  expect(rules).toMatch(/(?<!-)inline-size: /);
+  expect(rulesOf(component, `.${name}`)).toMatch(/(?<!-)inline-size: /);
+});
+
+test("no column of a table is so narrow that a word is broken: in a phone the table scrolls", () => {
+  expect(rulesOf("Table", ".table .cell :not(code)")).toContain("overflow-wrap: break-word");
+  expect(rulesOf("Table", ".cell:has(code)")).toContain("min-inline-size: var(--size-cell)");
+  expect(rulesOf("Table", ".table")).toContain("inline-size: max-content");
+});
+
+test("cards with bars or a chart are as high as what they have", () => {
+  expect(rulesOf("Grid", ".large")).toContain("align-items: start");
 });
