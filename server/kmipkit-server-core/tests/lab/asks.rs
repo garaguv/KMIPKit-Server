@@ -550,6 +550,15 @@ pub fn slots(lab: &Lab) -> [String; 4] {
     [key(lab), active(lab), private, public]
 }
 
+/// The same, and a lab that gives a request this long from then on. Not before:
+/// a write of the catalogue that is slow once would leave no time to make them.
+pub fn slots_then(lab: &mut Lab, call_timeout: Duration) -> [String; 4] {
+    let slots = slots(lab);
+    lab.settings.call_timeout = call_timeout;
+    lab.restart();
+    slots
+}
+
 /// How a request names the slot number `slot`, whose identifier is another
 /// in each run.
 pub fn slot_name(slot: usize) -> String {
