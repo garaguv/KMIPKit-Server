@@ -211,6 +211,7 @@ pub(super) fn pair_ids(call: &Call<'_>) -> Result<((ObjectId, ObjectId), Vec<Ttl
         raw_xml: Raw::default(),
         extensions: Vec::new(),
         unread_attributes: Vec::new(),
+        message_extensions: Vec::new(),
     };
     let payload = response
         .encode(call.version)

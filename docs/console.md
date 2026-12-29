@@ -4,8 +4,7 @@ A page, served by the server itself, for whoever operates it.
 [Decision 0100](decisions/0100-the-console-and-who-may-use-it.md) has the reasons.
 
 **The server answers all that the screens look at, and the requests of KMIP. It does not change anything of its own yet**: not the
-configuration, nor does it run a comparison, adopt keys or accept a catalogue that was restored. Nor does it describe the
-operations of KMIP to the page (`describeKmip`), whose forms need it. A screen says what the server does not have. It answers:
+configuration, nor does it run a comparison, adopt keys or accept a catalogue that was restored. A screen says what the server does not have. It answers:
 
 | What | Its calls | A line in the audit trail |
 |---|---|---|
@@ -23,6 +22,7 @@ operations of KMIP to the page (`describeKmip`), whose forms need it. A screen s
 | The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | Yes |
 | What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
 | A request of [KMIP](#kmip-from-the-console), and its answer | `sendKmip` | Those of the request, as at the door of KMIP |
+| What the operations of KMIP are made of, field by field, in one version | `describeKmip` | No |
 | The [configuration](configuration.md) that the server runs with, what of the file waits for a restart, and why the file was refused if it was read again and it was | `getConfiguration` | Yes |
 | Every setting there is, described | `describeConfiguration` | No |
 | Whether another configuration would be valid. It changes nothing. For a client that may only look, a file or a name that the configuration of the server does not have in the same setting is not looked at, and the answer says which. One is looked at at a time: another meanwhile is told that the server is busy | `validateConfiguration` | Yes |
@@ -188,6 +188,9 @@ of the standard, and answers with its response. [Decision 0103](decisions/0103-k
 - **The status is 200 whenever KMIP answers**, also when it refuses: how it went is in the *Result Status*. What is not a message
   in the JSON of KMIP is 400, `bad_request`, with where it stops being one and none of what it said.
 - *Login* gives no ticket and *Set Endpoint Role* exchanges nothing.
+- **What each operation takes and answers is told by `describeKmip`**, `GET /api/v1/kmip/description?version=3.0`, for a page or a program
+  that writes none by hand: the fields, what they are made of, and who may write each attribute. It is what the standard has. A
+  field that this server does not do is refused when it comes.
 
 **No secret leaves by it, unless `console.kmip_secret_material` is `true`:**
 
@@ -208,8 +211,7 @@ the server, it is *General Failure* and the log says it.
 > [!WARNING]
 > **A key that is destroyed from a browser does not come back.** The page asks before it does; the server does what it is asked.
 
-An answer that has a key is erased from the memory of the server once it is sent. The library that writes it as JSON makes copies while
-it does, which are freed and not erased, as at the door over HTTPS.
+An answer that has a key is erased from the memory of the server once it is sent, and leaves no copy of the key in it on the way to JSON.
 
 ## What is refused
 

@@ -91,22 +91,10 @@ twice, and always one operation behind.
     - The rules of each attribute, such as who gives it and when it may change, are those **of this server**
       ([decision 0022](0022-the-attributes-one-at-a-time.md)).
     - The fields are those **of the standard**. One that the server does not do is refused when it comes.
-15. **What the library lacks for it.** `kmipkit` has it all in its source, and gives a program that runs only a part:
-
-    | | In the source | For a program that runs |
-    |---|---|---|
-    | Tags, enumerations and masks, with their versions | Tables | Yes: `Tag::ENTRIES`, `Enumeration::ENTRIES`, `Mask::FLAGS` |
-    | Which enumeration or mask a tag has | A table | No: `tag_values` is of the library alone |
-    | The 132 payloads of its 66 operations | 125 are tables (`payload!`). 7 are written by hand, because the tag of a field is that of the object: *Register*, *Import*, *Get*, *Export*, *Put*, *Poll* and *Create Credential* | No: the tables become the code that reads and writes, and nothing else |
-    | The structures | 19 are tables (`structure!`), and 40 are written by hand | No |
-    | The attributes, with the type of each | A table (`attributes!`) | No |
-
-    What it needs is a function that answers, for an operation and a version, its fields: the tag, the types, whether it is
-    required and repeated, and what it is made of. The tables can give theirs, and the 47 by hand need one, with a test
-    that what is written and read is what it says. **It is added in the library**
-    ([decision 0006](0006-how-the-server-depends-on-kmipkit.md)), whose own tools read those tables today to write
-    its other languages. Until it is there, `sendKmip` works and the general form does not. The simple ones can be made with the
-    example of this call, which was read out of that source for the 44 operations.
+15. **It is the library that says what a message is made of** (`kmipkit::protocol::description`), from the same tables that write
+    and read it, so what is described is what is taken. It was added there, and not here
+    ([decision 0006](0006-how-the-server-depends-on-kmipkit.md)). The server adds the rules of its attributes, and leaves out what
+    it does not perform.
 16. **What no description says is in `getKmip`**: the operations of this client that the server performs, whether a secret may leave,
     whether *Set Defaults* fills what is left out, and the limits. The algorithms and lengths a key may be made with are what
     the plugin says it supports.

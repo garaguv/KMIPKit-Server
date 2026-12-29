@@ -60,10 +60,11 @@ mod turn;
 mod undo;
 mod users;
 
+pub use attributes::{DescribedAttribute, described_attributes};
 pub use users::SeenUser;
 
 /// The objects a client may have.
-const OBJECT_TYPES: [ObjectType; 6] = [
+pub const OBJECT_TYPES: [ObjectType; 6] = [
     ObjectType::Certificate,
     ObjectType::SymmetricKey,
     ObjectType::PublicKey,
