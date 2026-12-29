@@ -65,7 +65,8 @@ info:
 
     `askKmip` is a request of KMIP, and leaves what any request does: a line with the name of the operation
     (`Create`), and `console json` as its door, whether KMIP does it or refuses it. It has the line `console: askKmip`
-    only if it is refused before KMIP has it: any problem but `kmip_refused`.
+    only if it is refused before KMIP has it: any problem but `kmip_refused`, and that one too if the message that is made
+    of the body is over the limit, as KMIP does not read it.
 
     ## Errors
 
