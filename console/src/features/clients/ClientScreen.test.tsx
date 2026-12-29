@@ -81,8 +81,11 @@ test("the client one is signed in with is marked, and its special permissions ar
     screen
       .getAllByRole("heading", { level: 2 })
       .map((it) => it.textContent)
-      .slice(0, 2),
-  ).toEqual(["Special permissions", "What it may ask for"]);
+      .slice(0, 3),
+  ).toEqual(["Certificate", "Special permissions", "What it may ask for"]);
+  // What it has not says what it would let it do.
+  await userEvent.click(screen.getByText(/^Nothing of this: /));
+  expect(await screen.findByText(/^Ends the key of an object, for ever/)).toBeInTheDocument();
   expect(screen.getByText("Deactivated")).toBeInTheDocument();
   expect(screen.getByText("Compromised")).toBeInTheDocument();
   expect(screen.getByText(/^It may still decrypt/)).toBeInTheDocument();

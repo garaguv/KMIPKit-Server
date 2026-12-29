@@ -4,7 +4,8 @@ import type { Schemas } from "#api";
 import { type Pane, Panes, Section } from "#ui";
 
 import { useAround, useSay } from "./around";
-import { type Change, setHere, type Setting, settledOf } from "./settings";
+import { cut } from "./Finder";
+import { type Change, defaultOf, setHere, type Setting, settledOf } from "./settings";
 import { SettingField, StrayValue } from "./SettingField";
 import { SettingShown } from "./SettingShown";
 import { useTexts } from "./texts";
@@ -52,7 +53,10 @@ export function Groups({
     const changed = changes.filter(({ path }) => isIn(path, at)).length;
     const waiting = waits.filter(({ path }) => isIn(path, at)).length;
     const set = setHere(whole, [setting]).length;
+    // One that is a single setting has its value in the list: there is nothing else to go in for.
+    const isAlone = !["block", "list", "one_of"].includes(setting.kind);
     return [
+      ...(isAlone ? [cut(say.value(setting, value ?? defaultOf(setting)))] : []),
       ...(changed === 0 ? [] : [t.marks.changed(changed)]),
       ...(waiting === 0 ? [] : [t.marks.waits(waiting)]),
       ...(Array.isArray(value) ? [t.marks.has(value.length)] : set === 0 ? [] : [t.marks.set(set)]),

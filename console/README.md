@@ -98,13 +98,16 @@ The same thing has the same name in every component.
   control, **`kind`** is what is written in it, as that of a setting: `duration`, `address`.
 - **`busy`** is that it is being done; **`done`**, that it was just done; **`disabled`**, that it cannot be done.
 - **`why`** is the reason for which an item of a `Menu` cannot be done now, read in the menu itself.
-- **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with.
+- **`aside`** is what goes in the narrow column of a `Split`: the facts of a thing, beside what one works with. In a window of
+  1280 px there is room for both. In a narrower one it goes under the rest, or before it with `asideFirst`, which is for what one
+  has to see. What is long, as a list that grows, goes under both columns and not in one of them.
+- **`facts`** of a `PageHeader` are what one has to see of a thing in any window: whose it is, its identifier.
 - **`mark`** is what is drawn before a label and says nothing more: the `KeyMark` of an object that is chosen in a `RadioGroup`.
 - **`quiet`** is for the name that a thing has in KMIP, beside its word: `Code`.
 - **`size`** of a `LineChart` says its weight too: `large` is the one for which the screen is opened, and `small` those that are only there.
 - **`marks`** are what the list of `Panes` says of a part, each in two or three words: "1 waits".
 - **`lead`** and **`filled`** are for one thing of a view: the number, or the answer in an `Alert`, for which it is opened; and what stops the server.
-- **`hint`** and **`error`** are the texts under a control. With an `error` the browser does not send the form.
+- **`hint`** and **`error`** are the texts under a control. With an `error` the form is not sent.
 - **`path`** is the place of what a control has, as the server writes it: `clients[1].name`. What the server says
   of that place is shown there by itself, and `GoTo` takes the page there, with a `Form` or without one.
 - **`value`** is what the contract takes: a number of seconds, an instant in UTC, bytes in hexadecimal. A screen
@@ -222,6 +225,9 @@ its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
   out one that is written, `actions` puts a small button beside its label.
+- **What a form lacks is said when it is sent**, and not before: at each control, until it is mended, and with several, in a
+  summary at the top that takes the focus and goes to each. With one alone the focus goes to it. `Form` does it by itself: a
+  screen says what is `required`, what is an `error` and why it is `unfinished`, and does not disable the button.
 - **What the server finds wrong** goes to `Form`: that of a call that fails, by itself; that of `validate`, in
   `errors` and `warnings`. Each is put at its `path`, and together at the top.
 - **`changed`** on a `Form` asks before going to another page with something that is not saved. **`long`** puts its
@@ -343,8 +349,13 @@ Besides:
 - **The page of one thing** gives its `PageHeader` a `mark` and a `status`, which go with its name.
 - **A log** is an `EventList` with `byDay`: each day has its title, and each line its hour.
 - **A new object has beside its form what will be made**, in a sentence, from the same values that are sent.
-- **To wait, to be done, to be refused and to have no answer are four things**, and look so. With no answer nobody says that
-  nothing was done: `Fate`, in `src/features/kmip/`.
+- **An object is named with an `ObjectName`** wherever it is: its mark, its name, and its identifier under it. A list of them is an
+  `ObjectTable`, with the same columns everywhere. How a line of the audit trail ended is an `Outcome`.
+- **To wait, to be done, to be refused, not to be done and to have no answer are five things**, and look so. A problem of the
+  contract is always of what was not done. Only without one, because nobody answered or what came cannot be read, it is
+  not known: `Fate`, in `src/features/kmip/`.
+- **An address asks for nothing that leaves a line in the audit trail and that nobody pressed**, but what the screen is
+  opened for: a search of KMIP that comes in it is written in the form, and waits.
 - How an action ended is said with `useToast()`. What has to be seen until it is over is an `Alert`.
 - **What comes under a form because it was sent** goes in an `Arrival`, which brings it into view and gives it the focus.
 - A text of the server is a text. It is never an address: `Link` takes a path of the console,

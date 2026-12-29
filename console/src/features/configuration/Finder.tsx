@@ -70,7 +70,7 @@ export function Finder({ asked, onAsk }: FinderProps) {
 }
 
 /** A long list is cut: it is whole where the row goes. */
-const cut = (text: string) => (text.length > 90 ? `${text.slice(0, 90)}…` : text);
+export const cut = (text: string) => (text.length > 90 ? `${text.slice(0, 90)}…` : text);
 
 /** The settings that have what is looked for, each with its value and the way to it. */
 export function Found({

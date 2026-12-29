@@ -141,6 +141,7 @@ export const es: typeof en = {
     nothing: "Nada",
     table: "Las operaciones, por lo que le permiten hacer",
     title: "Qué puede pedir",
+    wouldLet: "Lo que le permitiría hacer cada una",
   },
   parts: "Quién entra y quién no",
   special: {

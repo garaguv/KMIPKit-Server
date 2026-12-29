@@ -1,4 +1,4 @@
-import { Code, Inline, Stack, StatusBadge, Table, Text } from "#ui";
+import { Code, Disclosure, Inline, KeyValueList, Stack, StatusBadge, Table, Text } from "#ui";
 
 import { inGroups } from "./groups";
 import { useTexts } from "./texts";
@@ -45,7 +45,7 @@ export function OperationNames({ operations }: OperationsProps) {
   );
 }
 
-/** Every operation one may ask for, by what it lets it do, and after them in a line what it may not. */
+/** Every operation one may ask for, by what it lets it do, and after them what it may not, which opens to say what that is. */
 export function OperationsTable({ operations }: OperationsProps) {
   const t = useTexts();
   const groups = inGroups(operations);
@@ -78,11 +78,19 @@ export function OperationsTable({ operations }: OperationsProps) {
         rowKey={({ group }) => group}
       />
       {without.length > 0 && (
-        <Text muted>
-          {t.operations.mayNot(
+        <Disclosure
+          title={t.operations.mayNot(
             inWords(without.map(({ group }) => t.groups[group].label)).toLowerCase(),
           )}
-        </Text>
+          description={t.operations.wouldLet}
+        >
+          <KeyValueList
+            items={without.map(({ group }) => ({
+              label: t.groups[group].label,
+              value: t.groups[group].what,
+            }))}
+          />
+        </Disclosure>
       )}
     </Stack>
   );

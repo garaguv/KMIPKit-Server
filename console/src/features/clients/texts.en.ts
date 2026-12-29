@@ -141,6 +141,7 @@ export const en = {
     nothing: "Nothing",
     table: "The operations, by what they let it do",
     title: "What it may ask for",
+    wouldLet: "What each of them would let it do",
   },
   parts: "Who gets in, and who does not",
   special: {

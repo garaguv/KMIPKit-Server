@@ -20,11 +20,19 @@ export const en = {
   },
   changes: (things: number) =>
     `${count(Math.max(things, 1), { one: "change", other: "changes" })} not saved`,
+  check: {
+    begin: "Check what the file says",
+    notChecked: "It was not checked",
+    notValid: "What the file says is not valid",
+    valid: (isPart: boolean): string =>
+      isPart ? "What was checked of the file is valid" : "What the file says is valid",
+  },
   confirm: {
     apply: "Write it in the file",
     dangers: "It can shut somebody out, or stop the server from starting",
     diff: "What changes in the file",
     fine: "The change is valid. This is what it does.",
+    how: { added: "is put in", changed: "is changed", removed: "is taken out" },
     nothing: "Nothing changes in the file: it says this already.",
     notApplied: "The server did not write the file.",
     stays: "The file there was stays beside it, with `.before` at the end of its name.",

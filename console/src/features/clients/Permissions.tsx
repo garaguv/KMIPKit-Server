@@ -90,6 +90,7 @@ export function Permissions({ client }: PermissionsProps) {
   const isUnusual = hasSpecial(client);
   return (
     <Split
+      asideFirst
       aside={
         <Section title={t.certificate.title} description={t.certificate.about}>
           <KeyValueList

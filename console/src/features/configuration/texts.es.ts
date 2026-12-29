@@ -22,11 +22,19 @@ export const es: typeof en = {
   },
   changes: (things) =>
     `${count(Math.max(things, 1), { one: "cambio", many: "de cambios", other: "cambios" })} sin guardar`,
+  check: {
+    begin: "Comprobar lo que dice el fichero",
+    notChecked: "No se ha comprobado",
+    notValid: "Lo que dice el fichero no es válido",
+    valid: (isPart) =>
+      isPart ? "Lo que se ha comprobado del fichero es válido" : "Lo que dice el fichero es válido",
+  },
   confirm: {
     apply: "Escribirlo en el fichero",
     dangers: "Puede dejar fuera a alguien, o impedir que el servidor arranque",
     diff: "Lo que cambia en el fichero",
     fine: "El cambio es válido. Esto es lo que hace.",
+    how: { added: "se añade", changed: "se cambia", removed: "se quita" },
     nothing: "En el fichero no cambia nada: ya dice esto.",
     notApplied: "El servidor no ha escrito el fichero.",
     stays: "El fichero que había se queda a su lado, con `.before` al final del nombre.",
@@ -121,7 +129,7 @@ export const es: typeof en = {
       `Si se escribe, necesita al menos ${count(least, { one: "elemento", other: "elementos" })}.`,
     oneOf: (values) => `Uno de estos: ${values}.`,
     pattern: (pattern) => `Se escribe como ${pattern}`,
-    private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su dueño.",
+    private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su propietario.",
     wholePath: "Una ruta que empieza en la raíz.",
   },
   list: {
@@ -134,7 +142,7 @@ export const es: typeof en = {
   marks: {
     changed: (things) => count(things, { one: "cambiado", other: "cambiados" }),
     has: (things) => count(things, { one: "entrada", other: "entradas" }),
-    set: (things) => `${number(things)} sin ser por defecto`,
+    set: (things) => `${number(things)} con valor propio`,
     waits: (things) => count(things, { one: "espera", other: "esperan" }),
   },
   moved: {
@@ -177,14 +185,14 @@ export const es: typeof en = {
             other: "ajustes lo tienen",
           })
         : `${count(found, { one: "ajuste lo tiene", many: "de ajustes lo tienen", other: "ajustes lo tienen" })}: estos son los primeros ${shown}`,
-    captionSet: (found) => `${count(found, settings)} con otro valor que el de por defecto`,
+    captionSet: (found) => `${count(found, settings)} con un valor propio, y no el de por defecto`,
     label: "Buscar un ajuste",
     none: {
       description: "El ajuste tiene que tener todas las palabras. Con menos se encuentran más.",
       title: "Ningún ajuste tiene eso",
     },
     of: "De",
-    onlySet: "Solo lo que no es lo de por defecto",
+    onlySet: "Solo los que tienen un valor propio",
     otherwise: "Por defecto",
     setting: "Ajuste",
     value: "Su valor",

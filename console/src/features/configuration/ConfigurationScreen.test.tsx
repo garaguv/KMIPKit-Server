@@ -555,7 +555,9 @@ test("a change is checked, then said what it does, and then done, in that order"
   expect(
     within(dialog).getByRole("region", { name: "What changes in the file" }),
   ).toHaveTextContent("max_connections: 1024");
-  expect(dialog).toHaveTextContent(/When the server starts again.*limits\.max_connections/);
+  expect(dialog).toHaveTextContent(
+    /When the server starts again.*limits\.max_connections is changed/,
+  );
   expect(dialog).toHaveTextContent(/reads the file again when it writes it.*clients\[3\]/);
   await expectAccessible(dialog);
   await userEvent.click(within(dialog).getByRole("button", { name: "Write it in the file" }));
@@ -599,6 +601,34 @@ test("what is wrong is at its control and at the top, and nothing goes on", asyn
   );
   await at("clients[2].kmip_users.groups[0].operations");
   expect(document.activeElement).toHaveAccessibleDescription(/a group may ask for nothing/);
+});
+
+test("who may only look can have the file checked, and is told what was not looked at", async () => {
+  let said: object = { valid: true, errors: [], warnings: [], not_checked: ["audit.key_file"] };
+  const asked = serveWith({ "POST /api/v1/configuration/validate": () => ({ json: said }) });
+  draw(look);
+  await userEvent.click(await screen.findByRole("button", { name: "Check what the file says" }));
+  expect(await screen.findByText("What was checked of the file is valid")).toBeInTheDocument();
+  expect(screen.getByText("Not checked, because this client may only look")).toBeInTheDocument();
+  expect(screen.getByText("audit.key_file")).toBeInTheDocument();
+  // What the file says, and not what the server runs with.
+  const { body } = asked.find(({ method }) => method === "POST") ?? {};
+  expect((body as typeof configuration).configuration).toMatchObject({
+    limits: { max_connections: 512 },
+  });
+  said = example("validateConfiguration");
+  await userEvent.click(screen.getByRole("button", { name: "Check what the file says" }));
+  const alert = await screen.findByText("What the file says is not valid");
+  expect(alert.closest("[role=alert]")).toHaveTextContent(/a group may ask for nothing/);
+});
+
+test("a group that is one setting has its value in the list", async () => {
+  serveWith({}, {});
+  draw();
+  await settle();
+  const { log_level: level } = configuration.configuration as { log_level?: string };
+  expect(tab("log_level")).toHaveTextContent(level ?? "info");
+  expect(tab("status_socket")).toHaveTextContent(/Not written|\//);
 });
 
 test("the warnings and what was not checked are said before it is decided", async () => {

@@ -18,8 +18,10 @@ import {
   Code,
   ConfirmDialog,
   DataView,
+  ErrorState,
   Form,
   GoTo,
+  Inline,
   PageHeader,
   Prose,
   RefreshButton,
@@ -35,8 +37,8 @@ import { FileState } from "./FileState";
 import { Finder, Found, isAsked, useAsked } from "./Finder";
 import { Groups } from "./Groups";
 import { ReadAgain } from "./ReadAgain";
-import { type Checked, Review } from "./Review";
-import { changesOf, pathOf, type Setting, type Whole } from "./settings";
+import { type Checked, Checks, Findings, Review } from "./Review";
+import { changesOf, pathOf, type Setting, type Whole, writtenOf } from "./settings";
 import { useTexts } from "./texts";
 import { fileOf } from "./tree";
 
@@ -101,7 +103,18 @@ function Looked({ settings, configuration }: PartProps) {
       <Stack>
         {missing}
         <FileState {...{ configuration, settings, addressOf }} />
-        {configuration.file !== null && <Prose muted>{t.look}</Prose>}
+        {configuration.file !== null && (
+          <>
+            <Prose muted>{t.look}</Prose>
+            <CheckFile
+              key={version}
+              asked={{
+                version,
+                configuration: writtenOf({ settings, tree: fileOf(configuration) }) as Asked,
+              }}
+            />
+          </>
+        )}
         <Groups
           chosen={group}
           waits={configuration.waits_for_a_restart}
@@ -117,6 +130,41 @@ function Looked({ settings, configuration }: PartProps) {
 }
 
 const nothing = () => undefined;
+
+type Asked = Schemas["ConfigurationTree"];
+
+/** Whether what the file says is valid, for who may look and change nothing: the server says too what it did not look at for them. */
+function CheckFile({ asked }: { asked: Schemas["ProposedConfiguration"] }) {
+  const t = useTexts();
+  const validate = useValidateConfiguration();
+  const found = validate.data;
+  return (
+    <Stack gap="medium">
+      <Inline>
+        <Button
+          label={t.check.begin}
+          busy={validate.isPending}
+          onPress={() => {
+            validate.mutate(asked);
+          }}
+        />
+      </Inline>
+      {validate.error !== null && <ErrorState title={t.check.notChecked} error={validate.error} />}
+      {found !== undefined && (
+        <>
+          <Alert
+            tone={found.valid ? "success" : "danger"}
+            title={found.valid ? t.check.valid(found.not_checked.length > 0) : t.check.notValid}
+            announce
+          >
+            {!found.valid && <Findings of={found.errors} />}
+          </Alert>
+          <Checks warnings={found.warnings} unchecked={found.not_checked} />
+        </>
+      )}
+    </Stack>
+  );
+}
 
 /** For who may change it: what the file says, in a form. It is checked, then said what it would do, and then done. */
 function Changed({
