@@ -260,6 +260,33 @@ pub struct Counts {
     pub system: AtomicU64,
 }
 
+/// What a door has counted and has now, for the metrics of the server.
+pub struct Numbers<'a> {
+    /// The items of the requests that were answered, by operation and by
+    /// *Result Reason*.
+    pub items: &'a Done,
+    /// The connections of KMIP it let in and closed since it opened.
+    pub counts: &'a Counts,
+    /// Those that are open.
+    pub open: usize,
+    /// [`Limits::max_connections`].
+    pub most: usize,
+    /// The connections of the console and its sessions, if it is open.
+    pub console: Option<(&'a Places, usize)>,
+}
+
+impl<'a> Numbers<'a> {
+    fn of(shared: &'a Shared, console: Option<&'a Console>) -> Numbers<'a> {
+        Numbers {
+            items: &shared.responder.items,
+            counts: &shared.places.counts,
+            open: shared.places.open(),
+            most: shared.places.most,
+            console: console.map(Console::numbers),
+        }
+    }
+}
+
 /// One more.
 fn count(counter: &AtomicU64) {
     counter.fetch_add(1, Ordering::Relaxed);
@@ -499,15 +526,10 @@ impl Door {
         &self.shared.places.counts
     }
 
-    /// The items of the requests that were answered, by operation and by
-    /// *Result Reason*.
-    pub fn items(&self) -> &Done {
-        &self.shared.responder.items
-    }
-
-    /// [`Limits::max_connections`].
-    pub fn max_connections(&self) -> usize {
-        self.shared.limits.max_connections
+    /// What it has counted and has now.
+    pub fn numbers(&self) -> Numbers<'_> {
+        let console = self.console.as_ref();
+        Numbers::of(&self.shared, console.map(|(_, console)| &**console))
     }
 
     /// Whether there is a client called so, as the file was last read.

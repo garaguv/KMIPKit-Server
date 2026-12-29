@@ -9,9 +9,9 @@
 //!    `pub fn get_thing(ask: &Ask<'_>) -> Answered`. It gives the JSON of a good answer,
 //!    or a [`Refused`]; `?` makes one of an error of the store.
 //! 3. All it reads is in [`Ask`]: `ask.server` (the core, the store and the rest of
-//!    [`Server`]), `ask.client()` and `ask.user`, `ask.clients()`, `ask.in_path("id")`,
-//!    `ask.query("owner")`, `ask.json()`; and for a list in pages `ask.limit()`,
-//!    `ask.after()` and `ask.page(items, next)`.
+//!    [`Server`]), `ask.client()` and `ask.user`, `ask.clients()`, what the doors count in
+//!    `ask.numbers()`, `ask.in_path("id")`, `ask.query("owner")`, `ask.json()`; and for a
+//!    list in pages `ask.limit()`, `ask.after()` and `ask.page(items, next)`.
 //! 4. The [`frame`](crate::console::frame) has done the rest before: the session, what the
 //!    client may, the line of the audit trail and the query. Nothing of it is done again.
 //! 5. A time is written by [`rfc3339`](crate::configuration::rfc3339), and what there is
@@ -26,22 +26,26 @@
 //! What a family keeps while the server runs is a field of [`Server`], of a type of its
 //! own file. What the core or the store lack goes beside what they read, with its test.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
+use kmipkit_plugin::PluginInfo;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::store::Store;
+use kmipkit_server_grpc::Socket;
+use serde_json::Value;
 
 use crate::audit::Trail;
 use crate::configuration::Configuration;
 use crate::console::frame::{self, Call, Line, May};
+use crate::metrics::Metrics;
 use crate::reload::Reload;
 
 // By their path, as this file is.
 #[path = "calls/configuration.rs"]
 mod configuration;
 #[path = "calls/server.rs"]
-mod server;
+pub mod server;
 #[cfg(test)]
 #[path = "calls/testing.rs"]
 pub mod testing;
@@ -64,6 +68,11 @@ pub struct Server {
     pub configuration: Arc<Configuration>,
     pub reload: Arc<Reload>,
     pub trail: Arc<Trail>,
+    pub metrics: Arc<Metrics>,
+    /// What the plugin says of itself, and where it is if it has a process of its own.
+    pub plugin: (PluginInfo, Option<Socket>),
+    /// What `getServer` answers, once every door is open: it does not change.
+    pub what: OnceLock<Value>,
     /// The number this node took when it started, and when.
     pub node: (String, SystemTime),
     /// What somebody asked for and has not ended, by its name in `under_way` of the
@@ -80,6 +89,9 @@ const LOOK: May = May::Look;
 pub static TABLE: &[Call<Server>] = &[
     // server
     call("getStatus", "GET", "/status", &[], LOOK, Line::None, false, server::get_status),
+    call("getServer", "GET", "/server", &[], LOOK, Line::None, true, server::get_server),
+    call("getPlugin", "GET", "/plugin", &[], LOOK, Line::None, true, server::get_plugin),
+    call("getMetrics", "GET", "/metrics", &[], LOOK, Line::None, false, server::get_metrics),
     call("listNodes", "GET", "/nodes", &[], LOOK, Line::First, true, server::list_nodes),
     // configuration
     call("getConfiguration", "GET", "/configuration", &[], LOOK, Line::First, true, configuration::get_configuration),

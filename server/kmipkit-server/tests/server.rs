@@ -4562,6 +4562,27 @@ mod console {
         assert_eq!(nodes["items"].as_array().unwrap().len(), 1, "{nodes}");
         assert_eq!(nodes["items"][0]["id"], nodes["this"]);
 
+        // What the program is, and the numbers of its page.
+        let mut looks = |path: &str| -> Value {
+            let (_, said) = ask(&mut connection, ("GET", path), &cookie, "").unwrap();
+            serde_json::from_str(&said).unwrap()
+        };
+        let what = looks("/api/v1/server");
+        let at = |port: u16| json!(format!("127.0.0.1:{port}"));
+        assert_eq!(what["addresses"]["console"], at(port(&log)));
+        assert_eq!(what["addresses"]["metrics"], at(metrics));
+        assert_eq!(
+            (&what["in_lab"], &what["node"]["id"]),
+            (&json!(false), &nodes["this"])
+        );
+        assert_eq!(looks("/api/v1/plugin")["name"], "software");
+        let told = looks("/api/v1/metrics");
+        let told = told["items"].as_array().unwrap().iter();
+        let told = told.map(|one| (&one["name"], &one["type"]));
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let told = told.map(|(name, kind)| (text(name), text(kind))).collect();
+        assert_eq!(documented_metrics(), told);
+
         // Read again: first no changes, and then no console.
         let less = file.replace("  allow_changes: true\n", "");
         folder.write("server.yaml", &less, 0o600);

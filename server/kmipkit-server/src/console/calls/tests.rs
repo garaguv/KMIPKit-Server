@@ -10,10 +10,6 @@ use super::*;
 /// The calls of the contract that are not built yet. One that is built goes out of
 /// here, and nothing comes in but with a new call of the contract.
 const NOT_BUILT: &[&str] = &[
-    // server
-    "getServer",
-    "getPlugin",
-    "getMetrics",
     // clients
     "listClients",
     "getClient",
@@ -110,8 +106,11 @@ fn every_call_answers_as_the_contract_says() {
     let lab = Lab::new();
     let version = &lab.looks("/configuration")["version"];
     let proposal = serde_json::json!({ "version": version, "configuration": {} });
-    let asked: [(&str, &str, &str, Value); 5] = [
+    let asked: &[(&str, &str, &str, Value)] = &[
         ("getStatus", "GET", "/status", Value::Null),
+        ("getServer", "GET", "/server", Value::Null),
+        ("getPlugin", "GET", "/plugin", Value::Null),
+        ("getMetrics", "GET", "/metrics", Value::Null),
         ("listNodes", "GET", "/nodes", Value::Null),
         ("getConfiguration", "GET", "/configuration", Value::Null),
         (
@@ -128,7 +127,7 @@ fn every_call_answers_as_the_contract_says() {
         ),
     ];
     let mut seen = BTreeSet::new();
-    for (id, method, path, body) in asked {
+    for &(id, method, path, ref body) in asked {
         let body = if body.is_null() {
             String::new()
         } else {

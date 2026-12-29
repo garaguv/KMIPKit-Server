@@ -23,7 +23,7 @@ use super::frame::{Ask, Line as AuditLine, May};
 use super::*;
 
 /// The password of `ana`: what is searched for where it must not be.
-const PASSWORD: &str = "a password nobody else has";
+pub(crate) const PASSWORD: &str = "a password nobody else has";
 const HASHED: &str = "/assets/index-B1x2Yz_9.js";
 
 static FILES: [File; 3] = [
@@ -47,7 +47,7 @@ static FILES: [File; 3] = [
     },
 ];
 
-static PRODUCT: Product = Product {
+pub(crate) static PRODUCT: Product = Product {
     vendor: "Acme",
     name: "Acme KMS",
     version: "7.1",
@@ -527,6 +527,10 @@ pub(crate) struct Said {
 }
 
 impl Said {
+    pub(crate) fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
     pub(crate) fn header(&self, name: &str) -> Option<&str> {
         let mut all = self.headers.iter().filter(|(called, _)| called == name);
         let found = all.next().map(|(_, value)| value.as_str());
@@ -735,6 +739,11 @@ impl Browser {
     fn signs_out(&mut self) -> Said {
         self.asks("DELETE", SESSION, &CHANGES, "")
             .expect("an answer")
+    }
+
+    /// What it sends as its cookie.
+    pub(crate) fn cookie(&self) -> &str {
+        self.cookie.as_deref().unwrap_or_default()
     }
 
     /// Whether the door ended the connection, and said nothing.

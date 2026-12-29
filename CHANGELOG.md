@@ -992,9 +992,10 @@ released yet.
   hours in any case (`console.session_idle_seconds`, `console.session_longest_seconds`). The audit
   trail has who signed in and out, and the metrics count its requests. A lab makes the file a
   browser imports.
-- **The web console is told how the server is**, also with PostgreSQL down, and which nodes have the catalogue open. Each
-  call but those that say how the server is has its line in the audit trail before it is answered. A new setting, `console.kmip`
-  (false), lets the console ask for operations of KMIP: nothing asks for one yet.
+- **The web console is told how the server is**, also with PostgreSQL down: whether it can serve, what it is, its plugin and
+  its metrics; and which nodes have the catalogue open. Each call but those that say how the server is has its line in the
+  audit trail before it is answered. A new setting, `console.kmip` (false), lets the console ask for operations of KMIP:
+  nothing asks for one yet.
 - **The web console is told the configuration**: what the server runs with, what of the file waits for a restart, why the file
   was refused if it was read again, every setting there is, and whether another configuration would be valid, which changes
   nothing. No secret is in an answer, nor anything that is in a file the configuration names. For a client that may only

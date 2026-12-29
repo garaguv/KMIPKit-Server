@@ -32,6 +32,9 @@ fn started(test: &str, largest: usize, make: impl FnOnce(&Files) -> Value) -> (L
         configuration: Arc::new(configuration.unwrap()),
         reload: Arc::default(),
         trail: Arc::clone(&lab.server.trail),
+        metrics: Arc::clone(&lab.server.metrics),
+        plugin: lab.server.plugin.clone(),
+        what: lab.server.what.clone(),
         node: lab.server.node.clone(),
         under_way: Mutex::default(),
     });

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::config::{self, Node};
-use crate::console::tests::{self as console, CHANGES, LOOKS, Said};
+use crate::console::tests::{self as console, CHANGES, LOOKS, PRODUCT, Said};
 use crate::settings::tests::Files;
 
 /// Its fields end in this order: the door before what it is in front of.
@@ -45,17 +45,31 @@ impl Lab {
         let files = Files::new(&catalogue.config().schema);
         let file = files.read(&files.whole(0)).unwrap();
         let configuration = Configuration::new(files.plugins, None, file.said).unwrap();
+        let info = plugin.info();
+        let named = [info.name.clone(), info.version.clone()];
         let server = Arc::new(Server {
             store: store.clone(),
             trail: Arc::new(Trail::new(store.clone(), None)),
             configuration: Arc::new(configuration),
             reload: Arc::default(),
+            metrics: Arc::new(Metrics::new(Arc::clone(&core), named, false)),
+            plugin: (info, None),
+            what: OnceLock::new(),
             under_way: Mutex::default(),
             core: Arc::clone(&core),
             node,
         });
         let calls = (TABLE, Arc::clone(&server));
         let console = console::Lab::on(&[], |_| {}, |_| {}, Box::new(core), calls);
+        server
+            .metrics
+            .console
+            .get_or_init(|| Arc::clone(&console.requests));
+        let listens = ["127.0.0.1:5696", "127.0.0.1:9443"].map(|at| Some(at.parse().unwrap()));
+        let listens = [listens[0], None, listens[1], None];
+        let program = (&PRODUCT, &["a notice"][..], false);
+        let what = server::described(&server, program, &file.door, listens);
+        server.what.get_or_init(|| what);
         Lab {
             console,
             server,

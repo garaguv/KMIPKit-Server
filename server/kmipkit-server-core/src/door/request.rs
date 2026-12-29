@@ -1302,19 +1302,13 @@ impl Responder {
                 Some(QueryFunction::QueryRNGs) => {
                     response.rng_parameters = vec![unknown_generator()];
                 }
-                Some(QueryFunction::QueryProfiles) if self.basic_suite => {
-                    let all = self.operations.profiles();
-                    // Each asks for *Baseline Server*. *HTTPS Server* is not
-                    // here: decision 0077, point 10.
-                    let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
-                    let more = self.https && all.contains(&ProfileName::BaselineServer);
-                    let encodings = encodings.iter().filter(|_| more);
-                    let versions = all.iter().chain(encodings);
-                    let versions = versions.flat_map(|name| [(name, 0), (name, 1)]);
-                    response.profile_information = versions
-                        .map(|(name, minor)| ProfileInformation {
-                            profile_name: (*name).into(),
-                            profile_version: Some(ProfileVersion { major: 2, minor }),
+                Some(QueryFunction::QueryProfiles) => {
+                    let all = announced(&*self.operations, self.basic_suite, self.https);
+                    response.profile_information = all
+                        .into_iter()
+                        .map(|(name, version)| ProfileInformation {
+                            profile_name: name.into(),
+                            profile_version: Some(version),
                             server_uri: None,
                             server_port: None,
                         })
@@ -1334,6 +1328,26 @@ impl Responder {
         }
         Ok(response)
     }
+}
+
+/// The profiles that *Query* announces, each in KMIP 2.0 and in 2.1. `basic_suite`:
+/// whether the door has the TLS that all of them ask for
+/// ([`Settings::basic_suite`](super::Settings::basic_suite)); without it there is none.
+/// `https`: whether there is a door over HTTPS.
+pub fn announced(
+    operations: &(impl Operations + ?Sized),
+    basic_suite: bool,
+    https: bool,
+) -> Vec<(ProfileName, ProfileVersion)> {
+    let all = operations.profiles();
+    // Each asks for *Baseline Server*. *HTTPS Server* is not here: decision 0077,
+    // point 10.
+    let encodings = [ProfileName::JsonServer, ProfileName::XmlServer];
+    let more = https && all.contains(&ProfileName::BaselineServer);
+    let encodings = encodings.iter().filter(|_| more);
+    let of = |name: &ProfileName| [0, 1].map(|minor| (*name, ProfileVersion { major: 2, minor }));
+    let all = all.iter().chain(encodings).filter(|_| basic_suite);
+    all.flat_map(of).collect()
 }
 
 /// The oldest version the server speaks: the one of a response to a
