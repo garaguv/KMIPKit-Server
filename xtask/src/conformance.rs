@@ -325,7 +325,7 @@ fn played(report: &str) -> Result<Played, String> {
 fn battery(lines: &str, report: &str) -> Result<Battery, String> {
     let summary: Vec<String> = report
         .lines()
-        .skip_while(|line| !line.starts_with("| Configuration | Checks |"))
+        .skip_while(|line| !line.starts_with("| Configuration | Pass |"))
         .take_while(|line| line.starts_with('|'))
         .map(str::to_owned)
         .collect();
@@ -469,7 +469,8 @@ server does not have, and says so.
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
-not define it.
+not define it. *Not run*: it needs an option of the run, or
+something of the server that is not there.
 
 ### The checks that end in a wrong result
 
@@ -569,7 +570,7 @@ mod tests {
             [2.0 TTLV/TLS] Sign / RSA: server refuses Sign: Operation Not Supported\n\
             [3.0 TTLV/TLS] Query / objects: wrong result: no object types\n\
             [3.0 TTLV/TLS] Wrap / a key: library error at Wrap: the response\n";
-        let table = "| Configuration | Checks |\n|---|---:|\n| 2.0 | 4 |\n| 2.1 | 4 |\n| 3.0 | 4 |";
+        let table = "| Configuration | Pass |\n|---|---:|\n| 2.0 | 4 |\n| 2.1 | 4 |\n| 3.0 | 4 |";
         let report = format!("# Results\n\n{table}\n\n| Another | table |\n");
         let read = battery(lines, &report).unwrap();
         assert_eq!(read.summary.join("\n"), table);

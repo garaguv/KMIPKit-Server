@@ -53,18 +53,13 @@ CS-BC-M-CHACHA20-1-21 ChaCha20 came with PKCS#11 3.0. The plugin speaks 2.40, as
 CS-BC-M-CHACHA20-2-21 As CS-BC-M-CHACHA20-1-21
 CS-BC-M-CHACHA20-3-21 As CS-BC-M-CHACHA20-1-21
 CS-BC-M-CHACHA20POLY1305-1-21 As CS-BC-M-CHACHA20-1-21
-CS-AC-M-OAEP-1-21 The player, not the server. The case encrypts with OAEP, which takes random bytes each time (RFC 8017, section 7.1.1, step 2d), and has as the answer the data of one run. The profiles let it vary, where "the operation inherently contains variable output" (KMIP Profiles 2.1, section 4.1.1), and the player does not. The same case of KMIP 3.0 writes `$DATA` there, and passes; and CS-AC-M-OAEP-2-21 decrypts what this one expects (decision 0079)
-CS-AC-M-OAEP-3-21 As CS-AC-M-OAEP-1-21
-CS-AC-M-OAEP-5-21 As CS-AC-M-OAEP-1-21
-CS-AC-M-OAEP-7-21 As CS-AC-M-OAEP-1-21
-CS-AC-M-OAEP-9-21 As CS-AC-M-OAEP-1-21
 
 # What fails with any plugin (conformance/expect-fail-2.1.txt).
 AX-M-1-21 It creates keys and gets them in one batch with *Undo*, which asks to undo every operation before the one that fails (KMIP 2.1, section 9.6). A key that was made and given cannot be undone, so the batch is refused before it starts (decision 0024)
 AX-M-2-21 As AX-M-1-21
 
-# The library.
-PKCS11-M-1-21 The library, which reads the cases, does not read this one: it calls a function `C_Initialize`, and KMIP 2.1 gives the functions of PKCS#11 no names but numbers. The server does not do the operation *PKCS#11* either
+# An operation that the server does not have.
+PKCS11-M-1-21 The server does not do the operation *PKCS#11*, which is all that this case asks for
 
 # What the plugin does not keep.
 OMOS-M-1-21 It registers an opaque object: as BL-M-4-21
