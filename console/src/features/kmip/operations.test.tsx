@@ -230,6 +230,7 @@ describe("one operation", () => {
       internal: 500,
       kmip_off: 403,
       method_not_allowed: 405,
+      no_such_call: 404,
       not_allowed: 403,
       not_compared: 409,
       not_found: 404,
