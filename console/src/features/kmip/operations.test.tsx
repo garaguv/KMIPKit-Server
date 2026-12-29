@@ -131,8 +131,7 @@ test("an operation is found by its name, however it is written, and by what it d
   await userEvent.clear(search);
   await userEvent.type(search, "random bytes");
   expect(screen.getByRole("link", { name: "RNGRetrieve" })).toBeInTheDocument();
-  // Its name is not said twice.
-  expect(screen.getByText("asks the server for random bytes.")).toBeInTheDocument();
+  expect(screen.getByText("Returns random bytes of the server.")).toBeInTheDocument();
   await userEvent.type(search, "x");
   expect(screen.getByText("No operation is like that")).toBeInTheDocument();
 });
@@ -272,8 +271,11 @@ describe("one operation", () => {
   test("is asked for in Spanish, with the names of the standard and what the server says as it says it", async () => {
     language.choose("es");
     open("Destroy", { "POST /api/v1/kmip": { json: refusedKmip("refused_not_allowed") } });
-    const summary = await screen.findByText(/^Destroys the key of an object/);
-    expect(summary).toHaveAttribute("lang", "en");
+    const summary = await screen.findByText(/^Destruye la clave de un objeto/);
+    expect(summary).not.toHaveAttribute("lang");
+    expect(screen.getByRole("group", { name: "UniqueIdentifier" })).toHaveAccessibleDescription(
+      "El identificador del objeto que se destruye.",
+    );
     await userEvent.type(screen.getByRole("textbox", { name: "UniqueIdentifier" }), "a1");
     await userEvent.click(screen.getByRole("button", { name: "Enviar Destroy" }));
     const dialog = await screen.findByRole("dialog", { name: "¿Enviar Destroy?" });
@@ -384,7 +386,7 @@ describe("a secret in an answer", () => {
     // It is not only hidden: what would copy the tree does not have it either.
     expect(container.innerHTML).not.toContain(material);
     await userEvent.click(screen.getByText("KeyValue"));
-    expect(await screen.findByText("a secret, not shown")).toBeInTheDocument();
+    expect(await screen.findByText(/^not shown nor copied/)).toBeInTheDocument();
   });
 
   test("is not foreseen when the server lets none out, and is not drawn if it comes all the same", async () => {

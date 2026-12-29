@@ -5,6 +5,7 @@ import {
   Inline,
   type KeyValue,
   KeyValueList,
+  Name,
   Section,
   Split,
   Stack,
@@ -139,7 +140,7 @@ function partsOf(it: Schemas["Enrolment"], t: ReturnType<typeof useTexts>): KeyV
     ...(it.by === "issuer_and_serial_number"
       ? [{ label: t.certificate.serialNumber, value: <Identifier>{it.serial_number}</Identifier> }]
       : [
-          { label: t.certificate.subject, value: it.subject },
+          { label: t.certificate.subject, value: <Name whole>{it.subject}</Name> },
           {
             label: t.certificate.subjectFingerprint,
             value: <Identifier>{it.subject_sha256}</Identifier>,

@@ -7,6 +7,7 @@ import {
   example,
   exampleKmip,
   expectAccessible,
+  fireEvent,
   refusedKmip,
   render,
   type Said,
@@ -641,4 +642,43 @@ test("in a server with one tenant nothing says so", async () => {
   open();
   await screen.findByRole("button", { name: "Actions" });
   expect(screen.queryByText(/tenant/i)).toBeNull();
+});
+
+test("a name that would be read as another shows what it has, and its dialog asks for what can be typed", async () => {
+  const names = ["abc\u202Egnp.exe"];
+  serve({ [one]: mine({ names, state: "Active" }), ...forKmip });
+  open();
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "abc‹U+202E›gnp.exe" }),
+  ).toBeInTheDocument();
+  const dialog = await choose("Deactivate");
+  expect(
+    within(dialog).getByRole("textbox", {
+      name: "Type 9a604f13, the end of its identifier, to go on",
+    }),
+  ).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("\u202E");
+});
+
+test("an attribute that ends the object says so, and asks for its name as to deactivate it", async () => {
+  const names = ["payroll"];
+  const attributes = [
+    { tag: "DeactivationDate", type: "DateTime", value: "2099-01-01T00:00:00Z" },
+    { tag: "Sensitive", type: "Boolean", value: false },
+  ];
+  serve({ [one]: mine({ names, attributes, state: "Active" }), ...forKmip });
+  open();
+  const dialog = await choose("Change", "Actions of DeactivationDate");
+  // There is one attribute, and nothing to choose.
+  expect(within(dialog).queryByRole("combobox", { name: "Which attribute" })).toBeNull();
+  expect(within(dialog).queryByText(/deactivated at once/)).toBeNull();
+  const date = within(dialog).getByLabelText(/^DeactivationDate/);
+  fireEvent.change(date, { target: { value: "2020-01-01T00:00:00" } });
+  expect(within(dialog).getByText(/^The object is deactivated at once/)).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Change" })).toBeDisabled();
+  await userEvent.type(
+    within(dialog).getByRole("textbox", { name: "Type payroll to go on" }),
+    "payroll",
+  );
+  expect(within(dialog).getByRole("button", { name: "Change" })).toBeEnabled();
 });

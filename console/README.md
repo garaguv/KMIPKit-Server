@@ -28,14 +28,15 @@ and `down` (503). The user `look` may only look: it sees each screen as who can 
 browser says to the server of the examples in which address it is. It works with `npm run dev` alone, and ends
 when you go to another screen.
 
-| Address                               | What is seen                                                                                                                            |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `/objects`                            | The data                                                                                                                                |
-| `/objects?mock=none`                  | There is none: lists with nothing, and what nobody has asked for yet                                                                    |
-| `/objects?mock=slow`                  | It is coming, for 5 seconds                                                                                                             |
-| `/objects?mock=catalogue_unavailable` | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
-| `/comparison?mock=runComparison:busy` | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
-| `/objects?mock=sendKmip:refused`      | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
+| Address                                  | What is seen                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/objects`                               | The data                                                                                                                                |
+| `/objects?mock=none`                     | There is none: lists with nothing, and what nobody has asked for yet                                                                    |
+| `/objects?mock=slow`                     | It is coming, for 5 seconds                                                                                                             |
+| `/objects?mock=catalogue_unavailable`    | It failed, with any `code` of the contract: `not_found`, `busy`, `internal`…                                                            |
+| `/comparison?mock=runComparison:busy`    | The same for one call, by its `operationId`, and the rest as they are. There may be several: `?mock=listNodes:none&mock=getStatus:slow` |
+| `/comparison?mock=runComparison:not_yet` | A server that does not have that call yet                                                                                               |
+| `/objects?mock=sendKmip:refused`         | KMIP refuses what it is asked, which is no error of the call: it gives no secret. Or `refused_not_found`, `refused_not_allowed`         |
 
 The example of a configuration has something to mend. With `/configuration?mock=validateConfiguration:none` nothing is
 wrong, and what the change would do is seen. The metrics move at each answer, for their lines to be seen.
@@ -155,6 +156,8 @@ for `t.` and the name, and fails if nothing uses a text.
   named("capability", `call.${call}`, call); // what the plugin can do, with its field before
   named("setting", setting.id, setting.title, "title"); // by its id: two may have the same path
   named("setting", setting.id, value.summary, { value: value.value });
+  named("kmip", "Create", operation.summary);
+  named("kmip", "Create.request.Attributes", field.summary); // empty, if it has only the name of the field
   ```
 
   A state is most often shown with its badge, which has the tone too. Its `kind` is `state` for that of an object,
@@ -166,9 +169,23 @@ for `t.` and the name, and fails if nothing uses a text.
   <StatusBadge kind="state" name={object.state} />
   ```
 
-  Its texts are in `src/i18n/names.*.ts`. What is there in English has to be in each language; a setting
-  is not, because the server says it in English already. The types refuse a `Sentence` of the
-  contract as a name.
+  Its texts are in `src/i18n/names.*.ts`, and what is there in English has to be in each language. The types
+  refuse a `Sentence` of the contract as a name.
+
+- **The help of the server**, of each setting and of each operation, field and attribute of KMIP, is in
+  `src/i18n/help.*.ts`: by its name, the English of the server **and** what the page says for it.
+
+  ```ts
+  Activate: ["Lets an object be used.", "Permite que un objeto se empiece a usar."],
+  ```
+
+  It is used only while the server says that same English. A newer server, or a plugin of somebody else, that says
+  another thing is shown in English: an old translation could say what is no longer so. `npm run test` lists every
+  help of the examples of the contract that a language lacks, has of another English or has left over, and fails.
+  - `help.en.ts` has the few that the page says better in English too, because its control is not what the server
+    thought of: "in seconds since the Unix epoch" beside a calendar. An empty one is not shown, in any language.
+  - A help that has only the name of its field ("Rotate Date.") is not shown, and needs no translation.
+  - An error, a notice or a line of the log is not help, and stays as the server says it.
 
 - **A failure** is said with `useFailureText()`, by its `code`. `DataView`, `Form`, `ConfirmDialog` and
   `ErrorState` do it already.
@@ -177,8 +194,13 @@ for `t.` and the name, and fails if nothing uses a text.
   "Hay que leerlo otra vez".
 - The gallery, the tests and the errors of a programmer are in English.
 
-**Another language**: its line in [`src/i18n/language.ts`](src/i18n/language.ts), and the typecheck says every
-file that lacks it.
+**Another language**, French for example:
+
+1. Its line in [`src/i18n/language.ts`](src/i18n/language.ts). The typecheck then says every file that lacks it: the
+   `texts.fr.ts` of each folder, `names.fr.ts` and `formats.ts`.
+2. `src/i18n/help.fr.ts`, copied from `help.es.ts`: the English of each pair stays, and the other half is
+   translated. It goes in `named`, in `names.ts`, with the help in English after it, and in `others`, in
+   `help.test.ts`, which then lists what is missing.
 
 ## The controls, and what each is for
 
@@ -220,7 +242,7 @@ A form is made from what the server describes, and each kind of thing has its co
 | `@object`                                     | Its fields, and over them a `PemInput` for a certificate or a key of a pair, which fills them  |
 
 **`KmipFields` is that second table**: it is given the description, some fields of it (those of a request, or of one
-structure) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
+structure), what they are `of` (`"Revoke.request"`, to find their help) and their values, which go to `useSendKmip` as they are. A screen that asks for a few things in other words puts
 its own controls.
 
 - **A setting that nobody wrote is not in the file**, and that is `undefined`, an empty text or no block. To take
@@ -354,6 +376,17 @@ Besides:
   Most servers have one, `default`, and then no word of it is shown: `useTenants().of(tenant)` is what to say, or nothing, and
   `TenantName` says it, under the client or, where no client is said, under the object. The page knows of them only by what
   it was answered already: it asks for nothing to know.
+- **What somebody from outside wrote is a `Name`**: that of an object, a client or a user, the subject of a certificate. It writes
+  what is not seen, as a new line or a mark of direction, keeps apart from what is around, and is cut in a list; `whole` is for the
+  page of what it names. In a text that is made with one inside, `cut(visible(name))` of `#lib/visible`. A `ConfirmDialog` that asks
+  for a name is given its `id` too, for a name that nobody can type.
+- **What this server does not do yet is not offered**: `useDoes("runComparison")` says whether it does a call of the contract, and
+  `NotYet` goes in the place of what needs it. A call that is asked for all the same says so by itself, with nothing to try again.
+- **What an address asks for and the page does not take is said**, with `NotTaken`. What the server finds wrong in a filter is at
+  its control, if `Filters` has the `error` of the list and the control its `path`.
+- **What ends or limits an object for ever says so before it is done**, with `NoWayBack` and `oneWaysIn` of `#lib/oneWay`.
+- **If the session ends while a form is `changed`**, it waits, not drawn, for the same user of the same client. A control of a secret
+  empties itself then, and so does what KMIP answered: what else may be one does it with `whenForgotten` of `#lib/forgotten`.
 - **An object is named with an `ObjectName`** wherever it is: its mark, its name, and its identifier under it. A list of them is an
   `ObjectTable`, with the same columns everywhere. How a line of the audit trail ended is an `Outcome`.
 - **To wait, to be done, to be refused, not to be done and to have no answer are five things**, and look so. A problem of the
@@ -417,7 +450,8 @@ const lines = useAuditLines({ client, operation });
 </DataView>;
 ```
 
-"Refresh" begins again by the first page, and so does who comes back to the screen. A filter that is `undefined` or
+"Refresh" begins again by the first page, and so does each new visit to the screen. Who goes _back_ to it finds the pages that
+there were and its place, also that of a table with a scroll of its own, and nothing is asked again. A filter that is `undefined` or
 an empty text is not sent.
 
 **To change something.** `mutateAsync` gives a promise, which is what `Form` and `ConfirmDialog` wait for: while it is
@@ -488,7 +522,7 @@ navigate(`/objects/${encodeURIComponent(kmipText(values.UniqueIdentifier))}`);
 - Of `#lib/kmip` too: `kmipAttributes(description, object.attributes)` reads the attributes that `useObject` gives, and
   `kmipText` writes any value in a line.
 - **What comes back may be a secret.** No cache has it: do not put it in one. `payload` is the answer as it came, for
-  `JsonTree` to show it whole, with `secrets={kmipSecrets(description)}`: what is in those tags is not drawn.
+  `JsonTree` to show it whole, with `secrets={kmipSecrets(description, operation)}`: what is in those tags is not drawn.
 
 ## What is checked
 

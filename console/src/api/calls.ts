@@ -1,6 +1,8 @@
 import { ApiError, type ApiPath, request } from "./request";
 import { calls, type components, type operations } from "./schema";
 
+export type { ApiPath };
+
 /** What the contract calls each thing that it gives or takes: `Schemas["Client"]`. */
 export type Schemas = components["schemas"];
 

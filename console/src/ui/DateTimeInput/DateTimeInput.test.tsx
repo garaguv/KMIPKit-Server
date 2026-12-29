@@ -50,3 +50,10 @@ test("what is not an instant is as if there was none", () => {
   render(<DateTimeInput label="Date" value="tomorrow" onChange={onChange} />);
   expect(screen.getByLabelText("Date")).toHaveValue("");
 });
+
+test("the end of a range that is before its beginning says so at its field", () => {
+  const late = "2026-12-02T00:00:00Z";
+  render(<DateTimeInput label="To" from={late} value="2026-12-01T00:00:00Z" onChange={vi.fn()} />);
+  expect(screen.getByLabelText("To")).toBeInvalid();
+  expect(screen.getByText(/^It is before the other end/)).toBeInTheDocument();
+});

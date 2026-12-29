@@ -140,13 +140,17 @@ export const es: typeof en = {
     makeWhat: "Un objeto nuevo, de este cliente.",
     noKey: "Sin ninguna clave",
     noKeyWhat: "Se pide al propio servidor. No se usa ningún objeto.",
-    rest: (operations) => count(operations, { one: "operación", other: "operaciones" }),
+    rest: (operations) =>
+      `${count(operations, { one: "operación", other: "operaciones" })} que este cliente puede pedir`,
     restOf: "Con un formulario para cada una, en cada versión de KMIP.",
     stay: "Los secretos de sus objetos no salen a la consola.",
     use: "Usar una clave",
     useWhat: "Con un texto pequeño, para ver que una clave funciona.",
   },
   key: {
+    askServer: "Buscar este nombre entre todas",
+    cannot: (usage) =>
+      `No tiene ${usage} entre sus usos, o no es una clave que haga esto: KMIP lo rechaza.`,
     choose: "Elegirla de la lista",
     coming: "Preguntando qué claves pueden hacerlo",
     failed: (why) =>
@@ -165,6 +169,12 @@ export const es: typeof en = {
     missing:
       "No hay ninguna clave elegida. Hay que esperar a que lleguen, o escribir su identificador.",
     noneLikeThat: "Ninguna clave de las que han llegado tiene eso en su nombre.",
+    noneNamed: "Ninguna clave del cliente tiene ese nombre entero.",
+    noneYet:
+      "Ninguna de las que han llegado tiene eso en su nombre. El nombre entero se puede buscar entre todas.",
+    notOurs: (owner, client) =>
+      `Es del cliente ${owner}, y a KMIP se le pide como ${client}: lo rechaza.`,
+    notThere: "El servidor no tiene ningún objeto con este identificador.",
     notActive: (state) =>
       `Su estado es «${state}», y esto solo lo hace una activa: KMIP lo rechaza.`,
     past: (state) =>
@@ -192,7 +202,10 @@ export const es: typeof en = {
     bits: (bits) => `${bits} bits`,
     is: (bits) => `Tiene ${bits} bits.`,
     label: "Longitud",
+    other: "Otra",
+    refused: "El servidor ha rechazado esta longitud. Hay que elegir otra.",
     unit: "bits",
+    which: "Qué longitud",
   },
   made: {
     certificate: {
@@ -225,6 +238,12 @@ export const es: typeof en = {
       use: (operation) => `Probar el secreto: ${operation}`,
       waits: "El secreto no se puede usar hasta que alguien lo active.",
     },
+  },
+  mode: {
+    hint: "Queda escrito en la clave, para quien pide cifrar y no dice otra manera. No avisa de si los datos se han cambiado.",
+    label: "Cómo cifra",
+    noneHint: "Quien pida cifrar tiene que decir cómo cada vez: si no dice nada, KMIP lo rechaza.",
+    of: { CBC: "CBC, con relleno PKCS5", CTR: "CTR", none: "No escribirlo en la clave" },
   },
   name: {
     hint: "Sirve para buscar por él, y se puede dejar vacío. Ningún otro objeto puede tener el mismo.",

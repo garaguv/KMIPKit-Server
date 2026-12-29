@@ -1,6 +1,7 @@
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 
-import { useSession, useTenants } from "#api";
+import { useSession, useTenants, VisitContext } from "#api";
+import { isUuid, mended } from "#lib/identifier";
 import { defaultTenant, objectPath } from "#lib/tenant";
 import { AppShell, Jump, type JumpPlace, type NavItem } from "#ui";
 
@@ -19,11 +20,7 @@ function objectsOf(
   t: ReturnType<typeof useTexts>,
   tenants: readonly string[],
 ): JumpPlace[] {
-  const digits = text.replace(/[\s\p{Pd}]/gu, "");
-  const isUuid = /^[0-9a-f]{32}$/i.test(digits);
-  const id = isUuid
-    ? digits.toLowerCase().replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")
-    : text;
+  const id = mended(text);
   const byId: JumpPlace = {
     label: t.jump.byId(id),
     icon: "objects",
@@ -42,7 +39,7 @@ function objectsOf(
     icon: "search",
     to: `/objects?name=${encodeURIComponent(text)}`,
   };
-  return isUuid || /^[0-9a-f-]*\d[0-9a-f-]*$/i.test(text)
+  return isUuid(text) || /^[0-9a-f-]*\d[0-9a-f-]*$/i.test(text)
     ? [byId, ...inOthers, byName]
     : [byName, byId, ...inOthers];
 }
@@ -52,6 +49,7 @@ export function Shell() {
   const t = useTexts();
   const { product, notices } = useSession();
   const tenants = useTenants().all;
+  const { key } = useLocation();
   const items: NavItem[] = screens.map(({ name, group, icon, to }) => ({
     label: t.screens[name],
     group: group && t.groups[group],
@@ -78,7 +76,9 @@ export function Shell() {
       foot={<Foot />}
       builtOn={product.built_on}
     >
-      <Outlet />
+      <VisitContext value={key}>
+        <Outlet />
+      </VisitContext>
     </AppShell>
   );
 }

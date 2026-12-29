@@ -9,7 +9,7 @@ import type { Sentence } from "#lib/sentence";
 import { ApiProvider, type Session, SessionContext } from "#api";
 import { ToastProvider } from "#ui";
 
-export { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+export { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 export { default as userEvent } from "@testing-library/user-event";
 /** The headers that the page sends with each method, which the tests of the server send too. */
 export { default as headersOfTheContract } from "../api/headers.json";
@@ -17,7 +17,7 @@ export { certificate } from "./certificate";
 export { example, exampleKmip, exampleOf, refusedKmip, serveExamples } from "./example";
 export { drawHook, pass } from "./hook";
 export { oasis } from "./oasis";
-export { type Asked, type Said, serve } from "./serve";
+export { type Asked, notYet, type Said, serve } from "./serve";
 /** Draws something with nothing around: for what #test puts around by itself. */
 export { render as renderAlone } from "@testing-library/react";
 

@@ -1,4 +1,5 @@
 import type { ConsolePath } from "#lib/path";
+import { cut, visible } from "#lib/visible";
 
 import { Icon } from "../Icon/Icon";
 import { Link } from "../Link/Link";
@@ -15,6 +16,8 @@ export interface BreadcrumbsProps {
 /** Where a page is that is not in the navigation, and the way back. It goes over its PageHeader. */
 export function Breadcrumbs({ items, here }: BreadcrumbsProps) {
   const t = useTexts();
+  const seen = visible(here);
+  const shown = cut(seen);
   return (
     <nav aria-label={t.breadcrumbs}>
       <ol className={styles.list}>
@@ -24,8 +27,13 @@ export function Breadcrumbs({ items, here }: BreadcrumbsProps) {
             <Icon name="chevron-right" />
           </li>
         ))}
-        <li aria-current="page" className={styles.here}>
-          {here}
+        <li
+          aria-current="page"
+          dir="auto"
+          title={shown === seen ? undefined : seen}
+          className={styles.here}
+        >
+          {shown}
         </li>
       </ol>
     </nav>

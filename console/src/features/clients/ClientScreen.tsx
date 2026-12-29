@@ -6,6 +6,7 @@ import {
   DataView,
   Inline,
   Link,
+  NotTaken,
   PageHeader,
   RefreshButton,
   Stack,
@@ -20,6 +21,8 @@ import { useTexts } from "./texts";
 import { usePart } from "./usePart";
 import { Users } from "./Users";
 
+const parts = ["permissions", "users", "connections"] as const;
+
 /** One client: how it is known, what it may do, its users, and what it has open now. */
 export function ClientScreen() {
   const t = useTexts();
@@ -28,7 +31,7 @@ export function ClientScreen() {
   const { client: here } = useSession();
   const tenants = useTenants();
   const tenant = client.data && tenants.of(client.data.tenant);
-  const [part, choose] = usePart(["permissions", "users", "connections"]);
+  const [part, choose] = usePart(parts);
   const inAddress = encodeURIComponent(name);
   return (
     <>
@@ -45,6 +48,7 @@ export function ClientScreen() {
           </Inline>
         }
       />
+      <NotTaken takes={{ part: parts }} />
       <DataView answer={client} what={t.client.what} empty="never">
         {(it) => (
           <Stack>

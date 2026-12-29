@@ -5,6 +5,7 @@ import {
   Identifier,
   ListFoot,
   Moment,
+  Name,
   RefreshButton,
   Section,
   Stack,
@@ -90,7 +91,7 @@ function Tickets({ client: { name, operations } }: ConnectionsProps) {
                 {
                   key: "user",
                   label: t.users.name,
-                  cell: ({ user }) => user ?? t.tickets.noUser,
+                  cell: ({ user }) => (user === null ? t.tickets.noUser : <Name>{user}</Name>),
                 },
                 {
                   key: "ends",

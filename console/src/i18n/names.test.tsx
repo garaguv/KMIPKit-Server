@@ -4,20 +4,41 @@ import type { Sentence } from "#lib/sentence";
 import { act, refusedKmip, renderAlone, screen } from "#test";
 import { kmipReply } from "#lib/kmip";
 
+import type { Help } from "./help";
 import { language } from "./language";
 import { type Named, namedIn, useNamed } from "./names";
 import { en } from "./names.en";
 import { es } from "./names.es";
 
 const id = "clients[](certificate)";
-const named = namedIn({
+const names = {
   ...{ backend: {}, capability: {}, error: {}, node: {}, outcome: {}, reason: {}, run: {} },
   ...{ task: {}, verification: {} },
   journal: { Replace: "Destrucción de una clave que otra ha sustituido" },
   metric: { kmip_requests: "Peticiones atendidas" },
-  setting: { [id]: { title: "El certificado", values: { look: "Mirar" } } },
   state: { Destroyed: "Destruido" },
-});
+};
+const spanish = {
+  kmip: {
+    Hash: ["Hashes.", "Calcula un hash."],
+    "Hash.request.Data": ["Data to hash.", "Los datos."],
+  },
+  setting: {
+    [id]: {
+      title: ["The certificate", "El certificado"],
+      values: { look: ["To look", "Mirar"] },
+    },
+  },
+} satisfies Help;
+const inEnglish = {
+  kmip: {
+    "Hash.request.Data": ["Data to hash.", "What is hashed."],
+    "Log.request.At": ["In seconds since 1970.", "When."],
+    "Log.request.Name": ["Names: Name.", ""],
+  },
+  setting: {},
+} satisfies Help;
+const named = namedIn(names, spanish, inEnglish);
 
 test("what has a name is said by its kind and its name", () => {
   expect(named("state", "Destroyed", "Destroyed")).toBe("Destruido");
@@ -33,6 +54,35 @@ test("when the page has no text the server speaks", () => {
   expect(named("setting", "listen", "Where it listens", "title")).toBe("Where it listens");
   expect(named("setting", id, "By which it is known.", "summary")).toBe("By which it is known.");
   expect(named("setting", id, "To change", { value: "change" })).toBe("To change");
+});
+
+test("a help is said only in the place of the English that it was written for", () => {
+  expect(named("kmip", "Hash", "Hashes.")).toBe("Calcula un hash.");
+  // A newer server, or a plugin of others with a setting of the same id.
+  expect(named("kmip", "Hash", "Hashes, with SHA-3 too.")).toBe("Hashes, with SHA-3 too.");
+  expect(named("setting", id, "Its certificate", "title")).toBe("Its certificate");
+  expect(named("setting", id, "To look at it", { value: "look" })).toBe("To look at it");
+});
+
+test("what the page says in English in the place of the server is under every language", () => {
+  expect(named("kmip", "Hash.request.Data", "Data to hash.")).toBe("Los datos.");
+  expect(named("kmip", "Log.request.At", "In seconds since 1970.")).toBe("When.");
+  expect(named("kmip", "Log.request.Name", "Names: Name.")).toBe("");
+});
+
+test.each([
+  ["@attributes.Name", "Name."],
+  ["@attributes.X_509CertificateSubject", "X.509 Certificate Subject."],
+  ["@attributes.RotateDate", "Rotate Date. KMIP 2.1 and 3.0."],
+  ["Constraints.Constraint", "Constraint, once for each."],
+  ["@attributes.LeaseTime", "Lease Time, in seconds."],
+])("a help that has only the name of its field is none: %s", (key, help) => {
+  expect(named("kmip", key, help)).toBe("");
+});
+
+test("a help that has more than the name is shown", () => {
+  for (const help of ["Salt Length, in bytes.", "Salt Length. Required in KMIP 2.x."])
+    expect(named("kmip", "CryptographicParameters.SaltLength", help)).toBe(help);
 });
 
 test("a component says it in the language of the page", () => {

@@ -167,13 +167,17 @@ export const en = {
     makeWhat: "A new object, of this client.",
     noKey: "With no key",
     noKeyWhat: "Asked of the server itself. No object is used.",
-    rest: (operations: number) => count(operations, { one: "operation", other: "operations" }),
+    rest: (operations: number) =>
+      `${count(operations, { one: "operation", other: "operations" })} that this client may ask for`,
     restOf: "With a form for each, in each version of KMIP.",
     stay: "The secrets of its objects do not leave to the console.",
     use: "Use a key",
     useWhat: "On a small text, to see that a key works.",
   },
   key: {
+    askServer: "Look for this name among all of them",
+    cannot: (usage: string) =>
+      `It has not ${usage} among its uses, or is no key that does this: KMIP refuses it.`,
     choose: "Choose it from the list",
     coming: "Asking which keys can do it",
     failed: (why: string) =>
@@ -192,6 +196,12 @@ export const en = {
       `The keys of ${client} that have ${usage} among their uses cannot be used any more: ${lostIn(lost)}.`,
     missing: "No key is chosen yet. Wait for them to come, or write its identifier.",
     noneLikeThat: "No key that came has that in its name.",
+    noneNamed: "No key of the client has that whole name.",
+    noneYet:
+      "None of those that came has that in its name. The whole name can be looked for among all of them.",
+    notOurs: (owner: string, client: string) =>
+      `It is of the client ${owner}, and KMIP is asked as ${client}: it refuses it.`,
+    notThere: "The server has no object with this identifier.",
     notActive: (state: string) =>
       `Its state is “${state}”, and only an active key does this: KMIP refuses it.`,
     past: (state: string) =>
@@ -216,10 +226,20 @@ export const en = {
     bits: (bits: number) => `${bits} bits`,
     is: (bits: number) => `It has ${bits} bits.`,
     label: "Length",
+    other: "Another",
+    refused: "The server refused this length. Choose another.",
     unit: "bits",
+    which: "Which length",
   },
   /** What is said of an object that was just made. */
   made: { certificate: itsMade, key: itsMade, secret: itsMade },
+  mode: {
+    hint: "It is written on the key, for who asks to encrypt and says no other way. It does not say when the data was changed.",
+    label: "How it encrypts",
+    noneHint:
+      "Whoever asks to encrypt has to say how each time: with nothing said, KMIP refuses it.",
+    of: { CBC: "CBC, with PKCS5 padding", CTR: "CTR", none: "Do not write it on the key" },
+  },
   name: {
     hint: "To find it, or nothing. No other object may have the same.",
     label: "Name",

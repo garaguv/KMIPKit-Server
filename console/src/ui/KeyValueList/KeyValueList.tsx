@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { still } from "#lib/visible";
+
 import { classes } from "../classes";
 import { Nothing } from "../Nothing";
 import styles from "./KeyValueList.module.css";
@@ -33,7 +35,10 @@ export function KeyValueList({ items, aside = false }: KeyValueListProps) {
           tabIndex={path === undefined ? undefined : -1}
         >
           <dt className={styles.label}>{label}</dt>
-          <dd className={styles.value}>{value ?? <Nothing />}</dd>
+          {/* What it is worth may be of outside: it turns nothing of what is around. */}
+          <dd dir="auto" className={styles.value}>
+            {typeof value === "string" ? still(value) : (value ?? <Nothing />)}
+          </dd>
         </div>
       ))}
     </dl>

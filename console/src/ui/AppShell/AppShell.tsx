@@ -64,22 +64,38 @@ export interface AppShellProps {
 /** What whoever uses the page does to move by themselves: the page does not move under them after that. */
 const moves = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
+/** What scrolls in a page: itself, and the tables that have a scroll of their own, in their order. */
+const scrolling = (main: Element | null): Element[] => [
+  document.documentElement,
+  ...(main?.querySelectorAll("[data-scrolls]") ?? []),
+];
+
 /**
- * Goes to a height of the page now, and again each time that the page grows until it gets there: the rows of a list are
+ * Goes to a place of the page now, and again each time that the page grows until it gets there: the rows of a list are
  * drawn after its screen. Gives what stops it.
  */
-function scrollOnceItReaches(height: number, grows: Element | null) {
-  const page = document.documentElement;
+function scrollOnceItReaches(heights: readonly number[], grows: Element | null) {
   const stop = () => {
     watcher.disconnect();
     for (const it of moves) window.removeEventListener(it, stop);
   };
+  /** Whether all of it is where it was. */
+  const go = () => {
+    const all = scrolling(grows);
+    return heights
+      .map((height, at) => {
+        const one = all[at];
+        if (one === undefined) return height === 0;
+        if (one.scrollTop !== height) one.scrollTop = height;
+        // Where it stays is some part of a pixel away.
+        return one.scrollTop >= height - 1;
+      })
+      .every(Boolean);
+  };
   const watcher = new ResizeObserver(() => {
-    page.scrollTop = height;
-    // Where it stays is some part of a pixel away.
-    if (page.scrollTop >= height - 1) stop();
+    if (go()) stop();
   });
-  page.scrollTop = height;
+  go();
   if (grows !== null) watcher.observe(grows);
   for (const it of moves) window.addEventListener(it, stop, { passive: true });
   return stop;
@@ -106,12 +122,12 @@ export function AppShell({
   };
 
   // A page that changes without being loaded says nothing to a screen reader: the focus does.
-  // Who goes back finds it where it was: at that height, once what is there reaches it.
+  // Who goes back finds it where it was, the tables too: at that height, once what is there reaches it.
   const { pathname, key, ...location } = useLocation();
   const state: unknown = location.state;
   const isBack = useNavigationType() === NavigationType.Pop;
   const shown = useRef({ pathname, key });
-  const heights = useRef(new Map<string, number>());
+  const heights = useRef(new Map<string, number[]>());
   useEffect(() => {
     const before = shown.current;
     let stop: (() => void) | undefined;
@@ -124,12 +140,16 @@ export function AppShell({
       if (height !== undefined) stop = scrollOnceItReaches(height, main.current);
     }
     const keep = () => {
-      heights.current.set(key, document.documentElement.scrollTop);
+      heights.current.set(
+        key,
+        scrolling(main.current).map((it) => it.scrollTop),
+      );
     };
-    window.addEventListener("scroll", keep, { passive: true });
+    // What is inside of the page says that it scrolls on its way down alone.
+    window.addEventListener("scroll", keep, { passive: true, capture: true });
     return () => {
       stop?.();
-      window.removeEventListener("scroll", keep);
+      window.removeEventListener("scroll", keep, { capture: true });
     };
   }, [pathname, key, state, isBack]);
 

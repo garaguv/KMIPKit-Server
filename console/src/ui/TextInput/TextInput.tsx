@@ -3,6 +3,7 @@ import { useId } from "react";
 import { classes } from "../classes";
 import { Field, type FieldOptions } from "../Field/Field";
 import field from "../Field/Field.module.css";
+import { useForgotten } from "../forgotten";
 import { useTexts } from "../texts";
 import { type TextLimits, wrongIn } from "./kinds";
 import styles from "./TextInput.module.css";
@@ -37,6 +38,9 @@ export function TextInput({
 }: TextInputProps) {
   const t = useTexts();
   const listId = useId();
+  useForgotten(() => {
+    if (type === "password" && value !== "") onChange("");
+  });
   return (
     <Field
       {...options}

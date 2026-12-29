@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useSignIn } from "#api";
-import { Alert, Form, PlainPage, TextInput } from "#ui";
+import { Alert, Form, PlainPage, Text, TextInput } from "#ui";
 
 import { useTexts } from "./texts";
 
@@ -10,10 +10,12 @@ export interface SignInScreenProps {
   product: string | undefined;
   /** There was a session, and the server ended it. */
   ended: boolean;
+  /** Who was writing something then, which waits for them. */
+  kept?: string | undefined;
 }
 
 /** Asks for a user and a password. The certificate, which is needed too, was given by the browser already. */
-export function SignInScreen({ product, ended }: SignInScreenProps) {
+export function SignInScreen({ product, ended, kept }: SignInScreenProps) {
   const t = useTexts();
   const signIn = useSignIn();
   const [user, setUser] = useState("");
@@ -27,7 +29,11 @@ export function SignInScreen({ product, ended }: SignInScreenProps) {
 
   return (
     <PlainPage rack product={product} title={t.title} description={t.description}>
-      {ended && <Alert tone="info" title={t.ended} announce />}
+      {ended && (
+        <Alert tone="info" title={t.ended} announce>
+          {kept !== undefined && <Text>{t.kept(kept)}</Text>}
+        </Alert>
+      )}
       <Form submitLabel={t.submit} onSubmit={send}>
         <TextInput
           label={t.user}

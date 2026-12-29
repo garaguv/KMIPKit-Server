@@ -5,6 +5,7 @@ import { objectPath } from "#lib/tenant";
 import { CopyButton } from "../CopyButton/CopyButton";
 import { Inline } from "../Inline/Inline";
 import { Moment } from "../Moment/Moment";
+import { Name } from "../Name/Name";
 import { ObjectName } from "../ObjectName/ObjectName";
 import { Stack } from "../Stack/Stack";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
@@ -18,6 +19,8 @@ export interface ObjectRow {
   id: string;
   /** The tenant it is of: another may have the same identifier. Without it, `default`. */
   tenant?: string | undefined;
+  /** It is a user, a group or a credential of its client, or is no more: it has no page to go to. */
+  isElsewhere?: boolean | undefined;
   /** What is known of it besides. Without it only its identifier is: the rest is said to be on its way. */
   known?:
     | {
@@ -61,8 +64,12 @@ export function ObjectTable({
     key,
     label,
     hideNarrow,
-    cell: ({ known, tenant }) =>
-      known === undefined ? <Text muted>{t.objectTable.unknown}</Text> : cell(known, tenant),
+    cell: ({ known, tenant, isElsewhere = false }) =>
+      known === undefined ? (
+        <Text muted>{isElsewhere ? t.objectTable.elsewhere : t.objectTable.unknown}</Text>
+      ) : (
+        cell(known, tenant)
+      ),
   });
   return (
     <Table
@@ -70,7 +77,9 @@ export function ObjectTable({
       captionHidden
       rows={objects}
       rowKey={({ id, tenant = "" }) => `${tenant} ${id}`}
-      rowTo={({ id, tenant }) => objectPath(id, tenant)}
+      rowTo={({ id, tenant, isElsewhere }) =>
+        isElsewhere === true ? undefined : objectPath(id, tenant)
+      }
       rowActions={({ id }) => <CopyButton label={t.identifier.copy(id)} text={id} />}
       columns={[
         {
@@ -102,7 +111,9 @@ export function ObjectTable({
           : [
               column("owner", t.objectTable.owner, ({ owner }, tenant) => (
                 <Stack gap="none">
-                  <Text>{owner}</Text>
+                  <Text>
+                    <Name>{owner}</Name>
+                  </Text>
                   {ofTenants && <TenantName>{tenant}</TenantName>}
                 </Stack>
               )),

@@ -89,6 +89,18 @@ export function BlockShown({
       value: (
         <Stack gap="small">
           <Facts setting={setting} path={from} value={value} page={page} />
+          {chosen === undefined && (
+            <Inline>
+              <Text inline muted>
+                {t.values.unwritten}
+              </Text>
+              {setting.options.map(({ id, key }) => (
+                <Code key={id} quiet>
+                  {key ?? ""}
+                </Code>
+              ))}
+            </Inline>
+          )}
           {chosen !== undefined && (
             <>
               <Code>{chosen.key ?? ""}</Code>
@@ -119,6 +131,23 @@ export function BlockShown({
   return <KeyValueList items={[...items, ...strays]} />;
 }
 
+/** A block that is not in the file: that it is not, and what each of its settings would be worth. */
+export function Unwritten({
+  setting,
+  path,
+}: {
+  setting: Extract<Known, { kind: "block" }>;
+  path: string;
+}) {
+  const t = useTexts();
+  return (
+    <Stack gap="small">
+      <Text muted>{setting.turns_on ? t.unwritten.off : t.unwritten.defaults}</Text>
+      <BlockShown settings={setting.settings} from={path} value={{}} page={setting.page} />
+    </Stack>
+  );
+}
+
 /** What a setting is worth: what is written or, if nothing is, what holds. */
 function Worth({
   setting,
@@ -129,7 +158,6 @@ function Worth({
   path: string;
   value: Value | undefined;
 }) {
-  const t = useTexts();
   const say = useSay();
   const blockName = useBlockName();
   const worth = value ?? defaultOf(setting);
@@ -145,7 +173,7 @@ function Worth({
     return isBlock(worth) ? (
       <BlockShown settings={setting.settings} from={path} value={worth} page={setting.page} />
     ) : (
-      <Text muted>{t.values.unwritten}</Text>
+      <Unwritten setting={setting} path={path} />
     );
   if (!Array.isArray(worth) || worth.length === 0) {
     if (worth === undefined || Array.isArray(worth))

@@ -24,7 +24,8 @@ import {
 
 import { useAround, useBlockName, useSay } from "./around";
 import { About, Facts } from "./Facts";
-import { defaultOf, type Known, keyedOf, type Setting, settledOf } from "./settings";
+import { defaultOf, isCalledBy, type Known, keyedOf, type Setting, settledOf } from "./settings";
+import { Unwritten } from "./SettingShown";
 import { useTexts } from "./texts";
 import { type Block, isBlock, isSecret, join, type Value } from "./tree";
 
@@ -92,7 +93,12 @@ export function SettingField({
           path={place}
           value={isBlock(value) ? value : undefined}
           onChange={onChange}
-          whenOff={facts}
+          whenOff={
+            <>
+              {facts}
+              <Unwritten setting={setting} path={path} />
+            </>
+          }
         >
           {inside}
         </TurnedOn>
@@ -450,6 +456,7 @@ function Control({ setting, at, value, onChange, ...field }: ControlProps) {
           maximum={setting.maximum}
           otherwise={setting.default}
           unit={setting.unit}
+          plain={isCalledBy(setting)}
           value={typeof value === "number" ? value : undefined}
           onChange={onChange}
         />

@@ -1,9 +1,19 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { act, drawHook, example, pass, type Said, serve } from "#test";
+import {
+  act,
+  drawHook,
+  example,
+  notYet,
+  pass,
+  renderAlone as render,
+  type Said,
+  serve,
+} from "#test";
 
+import { ApiProvider } from "./ApiProvider";
 import type { Input } from "./calls";
-import { useAction, useAnswer, usePages, useWatched } from "./queries";
+import { useAction, useAnswer, useDoes, usePages, useWatched, VisitContext } from "./queries";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -223,6 +233,60 @@ test("a list that is asked for again begins by its first page, and keeps it if t
   expect(now().error?.code).toBe("catalogue_unavailable");
   expect(now().data?.items).toHaveLength(2);
   unmount();
-  await pass(1);
+  await pass(3600);
   expect(client.getQueryCache().getAll()).toEqual([]);
+});
+
+test("who goes back to a list finds its pages with nothing asked, and any other visit begins by the first", async () => {
+  const { asked } = threePages();
+  let visit = "first";
+  let isHere = true;
+  let list: ReturnType<typeof usePages<"listAuditLines">> | undefined;
+  function List() {
+    list = usePages("listAuditLines", { client: "app" });
+    return <>{list.data?.items.length}</>;
+  }
+  const page = () => (
+    <ApiProvider>
+      <VisitContext value={visit}>{isHere && <List />}</VisitContext>
+    </ApiProvider>
+  );
+  const { rerender } = render(page());
+  await pass(1);
+  act(() => list?.foot.onMore());
+  await pass(1);
+  act(() => list?.foot.onMore());
+  await pass(1);
+  expect(list?.foot.shown).toBe(3);
+  isHere = false;
+  visit = "an object";
+  rerender(page());
+  await pass(60);
+  isHere = true;
+  visit = "first";
+  rerender(page());
+  await pass(1);
+  expect(list?.foot).toMatchObject({ shown: 3, more: false });
+  expect(asked).toHaveLength(3);
+  isHere = false;
+  rerender(page());
+  isHere = true;
+  visit = "again";
+  rerender(page());
+  await pass(1);
+  expect(list?.foot).toMatchObject({ shown: 2, more: true });
+  expect(asked).toHaveLength(4);
+});
+
+test("whether the server does a call is asked once, and what nobody says is taken as done", async () => {
+  serve({ "PUT /api/v1/adoption": notYet, "PUT /api/v1/restored/accept": failed });
+  const { now } = drawHook(() => [
+    useDoes("adoptKeys"),
+    useDoes("runComparison"),
+    useDoes("acceptRestored"),
+    useDoes(undefined),
+  ]);
+  expect(now()[0]).toBeUndefined();
+  await pass(1);
+  expect(Object.values(now())).toEqual([false, true, true, undefined]);
 });

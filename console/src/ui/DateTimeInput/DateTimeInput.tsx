@@ -1,3 +1,4 @@
+import { isBackwards } from "#lib/dates";
 import { useFormats } from "#i18n";
 
 import { useDraft } from "../draft";
@@ -9,6 +10,8 @@ export interface DateTimeInputProps extends FieldOptions {
   /** As the contract writes an instant, in UTC: `2026-12-27T18:20:33Z`. `undefined` is that there is none. */
   value: string | undefined;
   onChange: (value: string | undefined) => void;
+  /** The other end, of a range that ends here: this one is not before it. */
+  from?: string | undefined;
   disabled?: boolean | undefined;
 }
 
@@ -28,6 +31,7 @@ export function DateTimeInput({
   onChange,
   disabled = false,
   hint,
+  from,
   ...options
 }: DateTimeInputProps) {
   const t = useTexts();
@@ -37,7 +41,11 @@ export function DateTimeInput({
     value === undefined || local(value) === "" ? undefined : t.dateTimeInput.is(dateTime(value));
   const about = [hint, said].filter((it) => it !== undefined);
   return (
-    <Field {...options} hint={about.length === 0 ? undefined : about.join(" ")}>
+    <Field
+      {...options}
+      error={isBackwards(from, value) ? t.dateTimeInput.before : options.error}
+      hint={about.length === 0 ? undefined : about.join(" ")}
+    >
       {(control) => (
         <input
           {...control}

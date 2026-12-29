@@ -35,6 +35,7 @@ export const es: typeof en = {
     cancel: "Cancelar",
     failed: (title, why) => `${title} No se ha hecho: ${why}`,
     type: (name) => `Escribir ${name} para continuar`,
+    typeEnd: (end) => `Escribir ${end}, el final de su identificador, para continuar`,
   },
   copyButton: {
     copied: "Copiado",
@@ -45,7 +46,10 @@ export const es: typeof en = {
     loading: (what) => `Cargando ${what}`,
     old: (what) => `Error al volver a cargar ${what}: esto es lo que había antes`,
   },
-  dateTimeInput: { is: (when) => `Es el ${when}.` },
+  dateTimeInput: {
+    before: "Es anterior al otro extremo: no hay nada entre los dos.",
+    is: (when) => `Es el ${when}.`,
+  },
   diff: {
     added: (line) => `La línea ${number(line)} se añade: `,
     copy: "Copiar el cambio",
@@ -88,7 +92,7 @@ export const es: typeof en = {
       `… cortado: tiene ${count(letters, { one: "letra", many: "de letras", other: "letras" })}`,
     empty: "vacío",
     inside: (parts) => `${number(parts)} dentro`,
-    secret: "un secreto, que no se muestra",
+    secret: "no se muestra ni se copia: puede ser una clave, o lo que una clave protege",
   },
   jump: {
     first: (label) => `Intro va a: ${label}`,
@@ -131,6 +135,19 @@ export const es: typeof en = {
   },
   messages: "Mensajes",
   nothing: "No hay",
+  notTaken: (what) => `La dirección pide algo que esta página no admite, y se deja fuera: ${what}`,
+  noWayBack: {
+    activates: "El objeto se activa en el momento, y no vuelve a estar sin activar.",
+    deactivates:
+      "El objeto se desactiva en el momento: ya no cifra ni firma, y no vuelve a estar activo.",
+    fixed: "Una vez escrito, nadie lo cambia ni lo quita.",
+    limits:
+      "Cuando el límite se gaste, la clave ya no protegerá nada. Su total no se cambia una vez que la clave se usa.",
+    notExtractable: "Desde ese momento el servidor no da la clave a nadie, y no hay vuelta atrás.",
+    sensitive: "Desde ese momento la clave no sale en claro del servidor, y no hay vuelta atrás.",
+    stops:
+      "Desde ahora la clave no cifra ni firma, y en KMIP 3.0 queda desactivada. No hay vuelta atrás.",
+  },
   numberInput: {
     atLeast: (least) => `Como mínimo, ${least}.`,
     atMost: (most) => `Como máximo, ${most}.`,
@@ -152,6 +169,7 @@ export const es: typeof en = {
     },
   },
   objectTable: {
+    elsewhere: "No está en la lista de objetos",
     keyGone: "Sin su clave",
     made: "Creado",
     name: "Nombre",

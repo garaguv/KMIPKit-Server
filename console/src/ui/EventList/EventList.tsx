@@ -6,6 +6,7 @@ import { classes } from "../classes";
 import { Icon } from "../Icon/Icon";
 import { InsideLinkContext } from "../insideLink";
 import { Moment } from "../Moment/Moment";
+import { Name } from "../Name/Name";
 import { ObjectName } from "../ObjectName/ObjectName";
 import { TenantName } from "../TenantName/TenantName";
 import styles from "./EventList.module.css";
@@ -85,7 +86,7 @@ function Event({
           <Moment at={at} timeOnly={byDay} />
           {bySomebody && (
             <span className={styles.who}>
-              {who}
+              {typeof who === "string" && <Name>{who}</Name>}
               {tenant !== undefined && <br />}
               <TenantName>{tenant}</TenantName>
             </span>

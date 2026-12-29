@@ -128,6 +128,7 @@ export const en = {
     private: "The server refuses the file if others than its owner can open it.",
     wholePath: "A path that starts at the root.",
   },
+  fromHere: "To change the file from here:",
   list: {
     add: (name: string) => `Add to ${name}`,
     remove: (name: string) => `Take out of ${name}`,
@@ -195,6 +196,10 @@ export const en = {
   submit: "Check the change",
   title: "Configuration",
   unknownKind: "This console does not know this kind of setting: it is changed in the file.",
+  unwritten: {
+    defaults: "It is not in the file, and this is what holds:",
+    off: "It is off: nothing of it is in the file. Turned on with nothing else, this is what would hold:",
+  },
   values: {
     empty: "none",
     no: "No",

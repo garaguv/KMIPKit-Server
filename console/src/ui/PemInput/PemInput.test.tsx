@@ -2,7 +2,7 @@ import { useState } from "react";
 import { expect, test } from "vitest";
 
 import { fromBase64 } from "#lib/bytes";
-import { certificate, render, screen, userEvent } from "#test";
+import { certificate, fireEvent, render, screen, userEvent } from "#test";
 
 import { type Pem, PemInput } from "./PemInput";
 
@@ -77,4 +77,22 @@ test("what is no PEM is said, and a text that only says it is a certificate is n
   expect(await screen.findByRole("alert")).toHaveTextContent(/no certificate and no key/);
   await open(key.replaceAll("PRIVATE KEY", "CERTIFICATE"));
   expect(await screen.findByText("It says that it is a certificate, and it is not.")).toBeVisible();
+});
+
+test("one that is refused says one thing", async () => {
+  render(
+    <PemInput
+      label="Key"
+      required
+      accept={["CERTIFICATE"]}
+      value={undefined}
+      onChange={() => undefined}
+    />,
+  );
+  fireEvent.change(box(), { target: { value: key } });
+  expect(await screen.findByText(/^It is a PRIVATE KEY/)).toBeInTheDocument();
+  expect(screen.queryByText(/^There is no certificate/)).toBeNull();
+  fireEvent.change(box(), { target: { value: "nothing" } });
+  expect(screen.getByText(/^There is no certificate/)).toBeInTheDocument();
+  expect(screen.queryByText(/^It is a PRIVATE KEY/)).toBeNull();
 });

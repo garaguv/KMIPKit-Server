@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useNamed } from "#i18n";
 import {
   isKmipTyped,
   type KmipField,
@@ -40,6 +41,8 @@ export interface KmipFieldsProps {
   kmip: KmipDescription;
   /** Those of the request of an operation, or of a structure: `structures.RevocationReason`. */
   fields: readonly KmipField[];
+  /** What they are of, by which their help is found: `Revoke.request`, `RevocationReason`. */
+  of: string;
   /** What is written: it goes to `useSendKmip` as it is. An attribute that is `undefined` is there to be filled. */
   value: KmipValues;
   /** Takes what is right, and only that. A structure in which nothing is written is not there. */
@@ -56,7 +59,7 @@ interface FieldsProps extends KmipFieldsProps {
   needed: boolean;
 }
 
-function Fields({ kmip, fields, value, onChange, needed }: FieldsProps) {
+function Fields({ kmip, fields, of, value, onChange, needed }: FieldsProps) {
   const t = useTexts();
   const object = kmip.objects.find((it) => it.object_type === value.ObjectType);
   const ofObject = fields.some(({ tag }) => tag === null);
@@ -81,6 +84,7 @@ function Fields({ kmip, fields, value, onChange, needed }: FieldsProps) {
           key={tag}
           kmip={kmip}
           field={{ ...field, tag }}
+          of={of}
           needed={needed}
           value={value[tag]}
           onChange={(given) => {
@@ -119,13 +123,24 @@ interface ValueProps extends Pick<FieldOptions, "label" | "labelHidden" | "hint"
 
 interface DescribedProps extends Pick<ValueProps, "kmip" | "value" | "onChange"> {
   field: KmipField & { tag: string };
+  of: string;
   needed: boolean;
 }
 
+/** What a field is, in the language of the page. Nothing, if there is no more to say than its name. */
+function useHint() {
+  const named = useNamed();
+  return (of: string, tag: string, summary: KmipField["summary"]) => {
+    const help = summary ? named("kmip", `${of}.${tag}`, summary) : "";
+    return help === "" ? undefined : help;
+  };
+}
+
 /** A field of the description, which may be there once or several times. */
-function Described({ field, needed, ...rest }: DescribedProps) {
+function Described({ field, of, needed, ...rest }: DescribedProps) {
+  const hintOf = useHint();
   const { tag, values: forms, repeated, required = false, secret = false, summary } = field;
-  const about = { label: tag, hint: summary ?? undefined };
+  const about = { label: tag, hint: hintOf(of, tag, summary) };
   if (repeated === true) return <Several {...rest} {...about} forms={forms} secret={secret} />;
   return <Value {...rest} {...about} forms={forms} secret={secret} required={needed && required} />;
 }
@@ -464,6 +479,7 @@ const InStructure = ({ kmip, of, value, ...rest }: InStructureProps) => (
     {...rest}
     kmip={kmip}
     fields={kmip.structures[of ?? ""] ?? []}
+    of={of ?? ""}
     value={isFields(value) ? value : {}}
   />
 );
@@ -542,7 +558,13 @@ function AnAttribute({
   ...group
 }: AttributesProps & Pick<ValueProps, "required" | "onChange">) {
   const t = useTexts();
-  const [tag, setTag] = useDraft(value, (it) => Object.keys(it ?? {})[0] ?? "");
+  // With one alone there is nothing to choose.
+  const [only, another] = kmip.attributes;
+  const isAlone = required && another === undefined && only !== undefined;
+  const [tag, setTag] = useDraft(
+    value,
+    (it) => Object.keys(it ?? {})[0] ?? (isAlone ? (only.tag ?? "") : ""),
+  );
   const change = (chosen: string, one: KmipValue | undefined) => {
     const given = one === undefined ? undefined : { [chosen]: one };
     setTag(chosen, given);
@@ -550,20 +572,22 @@ function AnAttribute({
   };
   return (
     <FieldGroup {...group} required={required}>
-      <Select
-        label={t.kmipFields.attribute}
-        required={required}
-        options={[
-          { value: "", label: required ? t.kmipFields.choose : t.kmipFields.leftOut },
-          ...kmip.attributes.flatMap((it) =>
-            it.tag === null ? [] : { value: it.tag, label: it.tag },
-          ),
-        ]}
-        value={tag}
-        onChange={(chosen) => {
-          change(chosen, undefined);
-        }}
-      />
+      {!isAlone && (
+        <Select
+          label={t.kmipFields.attribute}
+          required={required}
+          options={[
+            { value: "", label: required ? t.kmipFields.choose : t.kmipFields.leftOut },
+            ...kmip.attributes.flatMap((it) =>
+              it.tag === null ? [] : { value: it.tag, label: it.tag },
+            ),
+          ]}
+          value={tag}
+          onChange={(chosen) => {
+            change(chosen, undefined);
+          }}
+        />
+      )}
       {tag !== "" && (
         <OfAttribute
           key={tag}
@@ -584,8 +608,10 @@ function OfAttribute({
   tag,
   ...rest
 }: Pick<ValueProps, "kmip" | "label" | "value" | "onChange"> & { tag: string }) {
+  const hintOf = useHint();
   const { values = [], secret = false, summary } = attributeOf(rest.kmip, tag) ?? {};
-  return <Value {...rest} hint={summary ?? undefined} forms={values} secret={secret} required />;
+  const hint = hintOf("@attributes", tag, summary);
+  return <Value {...rest} hint={hint} forms={values} secret={secret} required />;
 }
 
 interface AnObjectProps extends Pick<ValueProps, "kmip" | "value" | "onChange"> {

@@ -7,6 +7,7 @@ import {
   type Around,
   type Asked,
   certificate,
+  cleanup,
   example,
   exampleKmip,
   expectAccessible,
@@ -139,7 +140,7 @@ describe("what is around every page of KMIP", () => {
     expect(screen.queryByRole("link", { name: "Find objects" })).toBeNull();
     expect(screen.queryByText("On a small text, to see that a key works.")).toBeNull();
     expect(screen.getByText(/^Asked for as the client operators\./)).toBeInTheDocument();
-    expect(screen.getByText("2 operations")).toBeInTheDocument();
+    expect(screen.getByText("2 operations that this client may ask for")).toBeInTheDocument();
     await expectAccessible(container);
   });
 });
@@ -264,7 +265,7 @@ describe("a symmetric key", () => {
       "HMAC_SHA256",
     );
     expect(screen.queryByRole("checkbox", { name: "It encrypts with GCM" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Length" })).toHaveValue("256");
+    expect(screen.getByRole("combobox", { name: "Length" })).toHaveValue("256");
     await userEvent.click(
       screen.getByRole("checkbox", { name: "A program may take it out of the server" }),
     );
@@ -315,6 +316,52 @@ describe("a symmetric key", () => {
     await press("Make the key");
     await screen.findByRole("alert");
     expect(sent().payload).toEqual({ ObjectType: "SymmetricKey", Attributes: {} });
+  });
+
+  test("without GCM has another mode written on it, to encrypt at once", async () => {
+    const { sent } = draw(<CreateKeyScreen />, {
+      "POST /api/v1/kmip": { json: exampleKmip("Create") },
+    });
+    await userEvent.click(await screen.findByRole("checkbox", { name: "It encrypts with GCM" }));
+    expect(screen.getByRole("combobox", { name: "How it encrypts" })).toHaveValue("CBC");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Algorithm" }), "DES3");
+    expect(screen.queryByRole("checkbox", { name: "It encrypts with GCM" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "How it encrypts" })).toHaveValue("CBC");
+    await press("Make the key");
+    await screen.findByText("The key is made");
+    expect(sent().payload.Attributes).toMatchObject({
+      CryptographicAlgorithm: "DES3",
+      CryptographicParameters: { BlockCipherMode: "CBC", PaddingMethod: "PKCS5" },
+    });
+  });
+
+  test("of an HMAC has the usual lengths of its hash first, and a length that is refused says so", async () => {
+    const refused = JSON.parse(
+      JSON.stringify(refusedKmip()).replace(
+        /("tag":"ResultMessage","type":"TextString","value":")[^"]*/,
+        "$1the backend does not make HMAC-SHA512 of 7 bits",
+      ),
+    ) as unknown;
+    draw(<CreateKeyScreen />, { "POST /api/v1/kmip": { json: refused } });
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Algorithm" }),
+      "HMAC_SHA512",
+    );
+    const lengths = screen.getByRole("combobox", { name: "Length" });
+    expect(lengths).toHaveValue("512");
+    expect(
+      within(lengths)
+        .getAllByRole("option")
+        .map((it) => it.textContent),
+    ).toEqual(["512 bits", "1024 bits", "Another"]);
+    await userEvent.selectOptions(lengths, "Another");
+    const box = screen.getByRole("textbox", { name: "Length" });
+    await userEvent.type(box, "7");
+    await press("Make the key");
+    expect(await screen.findByText(/^The server refused this length/)).toBeInTheDocument();
+    expect(box).toBeInvalid();
+    await userEvent.type(box, "2");
+    expect(screen.queryByText(/^The server refused this length/)).toBeNull();
   });
 
   test("that KMIP refuses says why, and what was written stays", async () => {
@@ -632,6 +679,49 @@ describe("a search", () => {
     await press("Find");
     expect(await screen.findByRole("alert")).toHaveTextContent("Permission Denied");
   });
+
+  test("asks by itself for the names that are behind other pages, and a range the other way round is an error", async () => {
+    const [object] = example("listObjects").items;
+    const page = (items: unknown[], next: string | null) => ({
+      json: { ...example("listObjects"), items, next },
+    });
+    const { asked } = draw(<FindScreen />, {
+      "POST /api/v1/kmip": found(["far", "gone"], 2),
+      "GET /api/v1/objects?owner=operators": page([], "2"),
+      "GET /api/v1/objects?owner=operators&cursor=2": page([], "3"),
+      "GET /api/v1/objects?owner=operators&cursor=3": page(
+        [{ ...object, id: "far", names: ["far away"] }],
+        null,
+      ),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Find" }));
+    expect(await screen.findByRole("link", { name: /far away/ })).toBeInTheDocument();
+    // What the list has not, whole, has no page.
+    expect(screen.getAllByText("Not in the list of objects").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: /gone/ })).toBeNull();
+    const before = asked.length;
+    await userEvent.click(screen.getByText("More to look for"));
+    const write = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    write("Made from", "2026-12-02T00:00:00");
+    write("Made until", "2026-12-01T00:00:00");
+    await press("Find");
+    expect(screen.getByLabelText("Made until")).toBeInvalid();
+    expect(asked).toHaveLength(before);
+  });
+
+  test("for users says that they are not objects of the list, and what its address has wrong", async () => {
+    const { asked } = draw(
+      <FindScreen />,
+      { "POST /api/v1/kmip": found(["user-1"], 1) },
+      { at: "/kmip/find?type=User&state=active&from=yesterday" },
+    );
+    expect(await screen.findByText(/it is left out: state=active, from=yesterday$/)).toBeVisible();
+    await press("Search again");
+    expect((await screen.findAllByText("Not in the list of objects")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: /user-1/ })).toBeNull();
+    expect(asked.some(({ path }) => path.startsWith("/api/v1/objects"))).toBe(false);
+  });
 });
 
 describe("a key on a small text", () => {
@@ -878,10 +968,11 @@ describe("a key on a small text", () => {
     expect(screen.getByText(/^Something was changed after/)).toBeInTheDocument();
   });
 
-  test("of a pair takes no key with it: the other half is another object", async () => {
+  test("of a pair takes the other half with it, by its link", async () => {
     draw(
       <UseScreen />,
       {
+        "GET /api/v1/objects/91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13": { json: example("getObject") },
         [objects("Sign")]: keys,
         [objects("Verify")]: keys,
         "POST /api/v1/kmip": { json: exampleKmip("Sign") },
@@ -899,7 +990,7 @@ describe("a key on a small text", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Verify this with its public key" }),
     );
-    expect(await screen.findByRole("radio", { name: "invoices 2026 (public)" })).not.toBeChecked();
+    expect(await screen.findByRole("radio", { name: "invoices 2026 (public)" })).toBeChecked();
     expect(screen.getByRole("textbox", { name: "The bytes: Text" })).toHaveValue("a texts");
   });
 
@@ -951,6 +1042,93 @@ describe("a key on a small text", () => {
       "Hexadecimal",
     );
     expect(shown).toHaveTextContent("546865206b657920776f726b732e");
+  });
+
+  test("that is not in the page that came is asked for by its identifier, however it is written", async () => {
+    const [object] = example("listObjects").items;
+    if (object === undefined) throw new Error("The example has no objects.");
+    const one = {
+      ...example("getObject"),
+      ...object,
+      owner: "operators",
+      names: ["far away"],
+      attributes: [{ tag: "CryptographicUsageMask", type: "Integer", value: "Encrypt|Decrypt" }],
+    };
+    const answers = (more: object = {}): Answers => ({
+      [objects("Encrypt")]: { json: { ...example("listObjects"), items: [], next: "more" } },
+      [`GET /api/v1/objects/${key}`]: { json: { ...one, ...more } },
+      "POST /api/v1/kmip": { json: exampleKmip("Encrypt") },
+    });
+    const { unmount, sent } = draw(
+      <UseScreen />,
+      answers(),
+      at("Encrypt", `?object=${key.toUpperCase().replaceAll("-", "")}`),
+    );
+    expect(await screen.findByRole("radio", { name: "far away" })).toBeChecked();
+    await userEvent.type(screen.getByRole("textbox", { name: "The bytes: Text" }), "a");
+    await press("Encrypt");
+    await waitFor(() => {
+      expect(sent().payload.UniqueIdentifier).toBe(key);
+    });
+    unmount();
+    draw(<UseScreen />, answers({ state: "Deactivated" }), at("Encrypt", `?object=${key}`));
+    expect(await screen.findByRole("radio", { name: "far away" })).toBeChecked();
+    expect(screen.getByText(/^Its state is “Deactivated”, and only an active key/)).toBeVisible();
+    cleanup();
+    draw(<UseScreen />, answers({ owner: "app" }), at("Encrypt", `?object=${key}`));
+    expect(await screen.findByText(/^It is of the client app/)).toBeInTheDocument();
+  });
+
+  test("among more than a page is looked for in the server, by its whole name", async () => {
+    const page = example("listObjects");
+    const { asked } = draw(
+      <UseScreen />,
+      {
+        [objects("Encrypt")]: { json: { ...page, next: "more" } },
+        [`${objects("Encrypt")}&name=far%20away`]: {
+          json: { ...page, items: [{ ...page.items[0], id: "far", names: ["far away"] }] },
+        },
+        [`${objects("Encrypt")}&name=nowhere`]: { json: { ...page, items: [], next: null } },
+      },
+      at("Encrypt"),
+    );
+    const box = await screen.findByRole("searchbox");
+    const before = asked.length;
+    await userEvent.type(box, "far away");
+    expect(asked).toHaveLength(before);
+    await userEvent.type(box, "{Enter}");
+    expect(await screen.findByRole("radio", { name: "far away" })).toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, "nowhere");
+    await press("Look for this name among all of them");
+    await waitFor(() => {
+      expect(box).toHaveAccessibleDescription("No key of the client has that whole name.");
+    });
+  });
+
+  test("gives bytes in hexadecimal, though they could be read, and shows whole what is no secret", async () => {
+    draw(
+      <UseScreen />,
+      {
+        [objects("Encrypt")]: keys,
+        "POST /api/v1/kmip": {
+          json: JSON.parse(
+            JSON.stringify(exampleKmip("Encrypt")).replace(
+              /("tag":"Data","type":"ByteString","value":")[^"]*/,
+              "$1546578742121",
+            ),
+          ),
+        },
+      },
+      at("Encrypt", `?object=${key}`),
+    );
+    await userEvent.type(await screen.findByRole("textbox", { name: "The bytes: Text" }), "a");
+    await press("Encrypt");
+    const shown = await screen.findByRole("region", { name: "The text, encrypted (Data)" });
+    expect(shown).toHaveTextContent("546578742121");
+    await userEvent.click(screen.getByText("The whole answer, as KMIP gives it"));
+    expect((await screen.findAllByText("546578742121")).length).toBeGreaterThan(1);
+    expect(screen.queryByText(/^not shown nor copied/)).toBeNull();
   });
 
   test("that says that a signature is not valid is not a success", async () => {

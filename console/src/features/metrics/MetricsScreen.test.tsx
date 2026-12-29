@@ -195,7 +195,7 @@ test("what the server adds is there by itself, with its own text", async () => {
     },
   });
   const server = await screen.findByRole("region", { name: "The server" });
-  expect(within(server).getByText("Moons in the sky.")).toBeInTheDocument();
+  expect(within(server).getByText("Moons in the sky. (kmipkit_moons)")).toBeInTheDocument();
   expect(tile("The backend")).toHaveTextContent("Not known now");
   expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
 });
@@ -235,4 +235,34 @@ test("if it fails it says why; what there was stays, and it says that it is old"
   await pass(15);
   expect(screen.getByRole("alert")).toHaveTextContent("The server failed");
   expect(screen.getByText("Connections open, of 256 at most")).toBeInTheDocument();
+});
+
+test("the metrics of the console have their names, and one that is not known has its own whole", async () => {
+  const plain = (name: string, labels: Record<string, string> = {}, help = "What it says.") => ({
+    name,
+    help,
+    type: "gauge" as const,
+    samples: [{ labels, value: 3 }],
+  });
+  const now = example("getMetrics");
+  serve({
+    "GET /api/v1/metrics": {
+      json: {
+        ...now,
+        items: [
+          ...now.items,
+          plain("kmipkit_console_sessions"),
+          plain("kmipkit_console_connections_refused_total", { reason: "no_console" }),
+          plain("kmipkit_something_that_nobody_has_seen_before_in_this_page"),
+        ],
+      },
+    },
+  });
+  render(<MetricsScreen />);
+  const group = within(await screen.findByRole("region", { name: "The console" }));
+  expect(group.getByText("Users signed in to the console")).toBeInTheDocument();
+  expect(group.getByText("Its client has not the console")).toBeInTheDocument();
+  expect(
+    screen.getByText("What it says. (kmipkit_something_that_nobody_has_seen_before_in_this_page)"),
+  ).toBeInTheDocument();
 });

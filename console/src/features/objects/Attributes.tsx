@@ -9,6 +9,7 @@ import {
   Inline,
   KmipFields,
   Menu,
+  NoWayBack,
   SearchInput,
   Stack,
   Table,
@@ -16,6 +17,7 @@ import {
   useToast,
 } from "#ui";
 
+import { isGrave, oneWaysIn } from "#lib/oneWay";
 import { defaultTenant } from "#lib/tenant";
 
 import { AttributeValue } from "./AttributeValue";
@@ -189,11 +191,18 @@ function AttributeDialog({
     .find(({ name }) => name === change)
     ?.request.filter(({ tag }) => tag === "NewAttribute");
 
+  const ways = oneWaysIn(attributes, values);
+
   return (
     <ConfirmDialog
       open={open}
       onClose={onClose}
       title={says.title(item?.tag ?? "")}
+      {...(ways.some(isGrave) && {
+        tone: "danger",
+        name: object.names[0] ?? object.id,
+        id: object.id,
+      })}
       confirmLabel={says.action}
       onConfirm={async () => {
         await send(change, {
@@ -215,9 +224,11 @@ function AttributeDialog({
         <KmipFields
           kmip={{ ...description, attributes }}
           fields={fields ?? []}
+          of={`${change}.request`}
           value={values}
           onChange={setValues}
         />
+        <NoWayBack ways={ways} />
         <Text size="small" muted>
           {t.byKmip(change)}
         </Text>

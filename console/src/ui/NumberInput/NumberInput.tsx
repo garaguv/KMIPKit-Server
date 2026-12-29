@@ -25,6 +25,8 @@ export interface NumberInputProps extends FieldOptions {
   otherwise?: number | undefined;
   /** What an `integer` counts, beside it: "bits". */
   unit?: string | undefined;
+  /** It counts nothing: a port, a year. Its limits have no separator of thousands. */
+  plain?: boolean | undefined;
   disabled?: boolean | undefined;
 }
 
@@ -37,6 +39,7 @@ export function NumberInput({
   maximum,
   otherwise,
   unit: suffix,
+  plain = false,
   disabled = false,
   hint,
   ...options
@@ -51,7 +54,7 @@ export function NumberInput({
     return { text: String(count), unit };
   });
 
-  const said = (it: number) => exact(it, kind);
+  const said = (it: number) => (plain ? String(it) : exact(it, kind));
   const limits =
     minimum !== undefined && typeof maximum === "number"
       ? t.numberInput.between(said(minimum), said(maximum))

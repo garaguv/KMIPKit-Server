@@ -1,5 +1,6 @@
 import {
   type KmipItem,
+  kmipLooks,
   kmipPayload,
   type KmipReply,
   kmipReply,
@@ -53,7 +54,8 @@ export function useSendKmip(): SendKmip {
     const reply = kmipReply(await api.sendKmip(kmipRequest(kmip, operation, values)));
     if (reply === undefined) throw new ApiError(200, "unexpected_answer");
     if (reply.status !== "Success") throw new KmipError(reply);
-    askAgain(["getObject", "listObjects"]);
+    // What only looks or uses a key leaves the lists as they were, with the pages that somebody asked for.
+    askAgain(["getObject", ...(kmipLooks.has(operation) ? [] : (["listObjects"] as const))]);
     return { values: kmipPayload(kmip, operation, reply.payload), payload: reply.payload };
   };
 }

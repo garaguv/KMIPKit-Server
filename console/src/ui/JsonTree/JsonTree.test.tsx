@@ -34,7 +34,7 @@ test("a secret is said to be there, and is neither in the page nor in what is co
   const { container } = render(
     <JsonTree label="The answer" value={message} secrets={new Set(["KeyMaterial"])} />,
   );
-  expect(screen.getByText("KeyMaterial").closest("li")).toHaveTextContent("a secret, not shown");
+  expect(screen.getByText("KeyMaterial").closest("li")).toHaveTextContent(/not shown nor copied/);
   expect(container.innerHTML).not.toContain("00ff");
   await user.click(screen.getByRole("button", { name: "Copy: The answer" }));
   const copied = await navigator.clipboard.readText();

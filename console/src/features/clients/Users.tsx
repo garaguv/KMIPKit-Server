@@ -7,6 +7,7 @@ import {
   Inline,
   ListFoot,
   Moment,
+  Name,
   RefreshButton,
   Secret,
   Section,
@@ -49,7 +50,7 @@ export function Users({ client }: UsersProps) {
                 label: t.users.name,
                 cell: (user) => (
                   <Inline>
-                    <Text inline>{user.name}</Text>
+                    <Name>{user.name}</Name>
                     {name === session.client.name && user.name === session.user.name && (
                       <Badge label={t.you} tone="accent" />
                     )}
@@ -82,7 +83,11 @@ export function Users({ client }: UsersProps) {
             caption={t.users.groups.table}
             captionHidden
             columns={[
-              { key: "name", label: t.users.groups.name, cell: (group) => group.name },
+              {
+                key: "name",
+                label: t.users.groups.name,
+                cell: (group) => <Name>{group.name}</Name>,
+              },
               {
                 key: "operations",
                 label: t.operations.title,
@@ -135,11 +140,12 @@ function KmipUsers({ client: { name, kmip_users } }: UsersProps) {
               caption={t.users.made.table}
               captionHidden
               columns={[
-                { key: "name", label: t.users.name, cell: (user) => user.name },
+                { key: "name", label: t.users.name, cell: (user) => <Name>{user.name}</Name> },
                 {
                   key: "groups",
                   label: t.users.made.groups,
-                  cell: ({ groups }) => (groups.length === 0 ? null : groups.join(", ")),
+                  cell: ({ groups }) =>
+                    groups.length === 0 ? null : <Name>{groups.join(", ")}</Name>,
                 },
                 {
                   key: "operations",

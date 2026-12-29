@@ -15,6 +15,8 @@ import {
   KeyMark,
   KeyValueList,
   Link,
+  Name,
+  NotTaken,
   PageHeader,
   RefreshButton,
   Section,
@@ -100,6 +102,7 @@ function OneObject({ id, tenant, asks }: Which & { asks?: Asks }) {
           </>
         }
       />
+      <NotTaken takes={{ part: parts }} />
       <DataView answer={object} what={t.theObject} empty="never">
         {(it) => (
           <Stack gap="vast">
@@ -198,7 +201,9 @@ function Whose({ object: { id, owner, tenant } }: { object: ObjectDetail }) {
         <Text inline muted>
           {t.of}
         </Text>
-        <Link to={`/clients/${encodeURIComponent(owner)}`}>{owner}</Link>
+        <Link to={`/clients/${encodeURIComponent(owner)}`}>
+          <Name>{owner}</Name>
+        </Link>
       </Inline>
       <TenantName>{tenants.of(tenant)}</TenantName>
       <Identifier>{id}</Identifier>
@@ -219,7 +224,12 @@ function Facts({ object }: { object: ObjectDetail }) {
           // One alone is the title.
           ...(names.length === 1
             ? []
-            : [{ label: t.names, value: names.length === 0 ? null : names.join(", ") }]),
+            : [
+                {
+                  label: t.names,
+                  value: names.length === 0 ? null : <Name whole>{names.join(", ")}</Name>,
+                },
+              ]),
           { label: t.version, value: number(object.version) },
           { label: t.keyClass, value: key?.class ?? t.noKey },
           ...(key === null

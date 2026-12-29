@@ -1,4 +1,5 @@
 import { useNamed } from "#i18n";
+import { cut, visible } from "#lib/visible";
 import { Lifecycle, type LifecycleStep } from "#ui";
 
 import { lifeOf, type Step } from "./steps";
@@ -25,7 +26,7 @@ export function Life({ object }: { object: ObjectDetail }) {
   });
   return (
     <Lifecycle
-      label={t.life.of(object.names[0] ?? object.id)}
+      label={t.life.of(cut(visible(object.names[0] ?? object.id)))}
       now={now}
       items={steps.map(({ step, at }): LifecycleStep => ({
         label: step === "made" ? t.made : named("state", stateOf[step], stateOf[step]),

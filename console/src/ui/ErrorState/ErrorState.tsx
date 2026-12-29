@@ -3,6 +3,7 @@ import { type Failure, useFailureText } from "#i18n";
 import { Alert } from "../Alert/Alert";
 import { Button } from "../Button/Button";
 import { Code } from "../Code/Code";
+import { NotYet } from "../NotYet/NotYet";
 import { Stack } from "../Stack/Stack";
 import { Text } from "../Text/Text";
 import { useTexts } from "../texts";
@@ -21,6 +22,7 @@ export interface ErrorStateProps {
 export function ErrorState({ title, error, onRetry, busy }: ErrorStateProps) {
   const t = useTexts();
   const { text, detail } = useFailureText()(error);
+  if (error.code === "not_yet") return <NotYet />;
   return (
     <Alert
       tone="danger"

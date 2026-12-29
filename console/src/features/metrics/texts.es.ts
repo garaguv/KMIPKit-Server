@@ -35,6 +35,7 @@ export const es: typeof en = {
     catalogue: "El catálogo, el diario y la auditoría",
     comparison: "La comparación con el backend",
     connections: "Conexiones",
+    console: "La consola",
     requests: "Peticiones",
     server: "El servidor",
   },

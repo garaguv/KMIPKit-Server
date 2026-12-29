@@ -4,6 +4,7 @@ import {
   example,
   expectAccessible,
   fireEvent,
+  notYet,
   pass,
   render,
   type Said,
@@ -38,6 +39,8 @@ function draw({
   begin?: Said;
   stop?: Said;
   accept?: Said;
+  /** The paths that the server does not have yet. */
+  without?: string[];
 } = {}) {
   const server = {
     status: { ...status, ...given.status },
@@ -45,6 +48,7 @@ function draw({
     adoption: given.adoption ?? { json: example("getAdoption") },
   };
   const all = serve({
+    ...Object.fromEntries((given.without ?? []).map((path) => [`PUT /api/v1${path}`, notYet])),
     "GET /api/v1/status": () => ({ json: server.status }),
     "GET /api/v1/comparison/run": () =>
       typeof server.run === "function" ? server.run() : server.run,
@@ -298,7 +302,7 @@ describe("a catalogue that was restored from a copy", () => {
     draw({ status: { restored: { why, compared: false } } });
     expect(await screen.findByText(why)).toBeInTheDocument();
     expect(screen.getByText(/^First compare it with the backend/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Accept this catalogue" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Accept this catalogue" })).toBeDisabled();
     expect(await screen.findByText(/so this means something else$/)).toBeInTheDocument();
     expect(
       (await section("Keys that no object has")).queryByRole("button", { name: "Adopt" }),
@@ -374,4 +378,21 @@ test("a difference of another tenant says it, and goes to its object there", asy
     `/objects/${gone.object}`,
     `/objects/${gone.object}?tenant=acme`,
   ]);
+});
+
+test("what the server does not do yet is one calm sentence, with no button that leads to it", async () => {
+  const { asked } = draw({
+    without: ["/comparison/run", "/adoption", "/restored/accept"],
+    status: { restored: { why: says("it was restored"), compared: true } },
+  });
+  const part = await section("Each difference");
+  expect(part.getByText("This server does not do this yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Adoption" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Compare|Try again|Accept/ })).toBeNull();
+  expect(screen.queryByText(/^Could not load/)).toBeNull();
+  // What it does is there all the same.
+  expect(
+    (await screen.findAllByText("The catalogue and the backend do not agree"))[0],
+  ).toBeVisible();
+  expect(asked()).toEqual([]);
 });

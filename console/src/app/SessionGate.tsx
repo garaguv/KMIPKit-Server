@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { Activity, type ReactNode, useEffect, useRef } from "react";
 
 import { SessionContext, useSessionState } from "#api";
 import { SignInScreen } from "#features/sign-in";
@@ -40,20 +40,32 @@ export function SessionGate({ children }: { children: ReactNode }) {
       </PlainPage>
     );
   }
-  if (!state.signedIn) return <SignInScreen product={state.product} ended={state.ended} />;
-
-  const { session } = state;
-  if (!session.may.includes("look")) {
+  const { signedIn: isHere } = state;
+  const session = isHere ? state.session : state.kept;
+  if (isHere && !state.session.may.includes("look")) {
     return (
-      <PlainPage product={session.product.name} title={t.mayNot.title}>
-        <Text>{t.mayNot.why(session.client.name)}</Text>
+      <PlainPage product={state.session.product.name} title={t.mayNot.title}>
+        <Text>{t.mayNot.why(state.session.client.name)}</Text>
       </PlainPage>
     );
   }
   return (
-    <SessionContext value={session}>
-      <SessionEnd left={session.ends_in} />
-      {children}
-    </SessionContext>
+    <>
+      {!isHere && (
+        <SignInScreen product={state.product} ended={state.ended} kept={state.kept?.user.name} />
+      )}
+      {session !== undefined && (
+        // What was being written when the session ended waits here, not drawn, for who wrote it.
+        <Activity
+          key={JSON.stringify([session.client.name, session.user.name])}
+          mode={isHere ? "visible" : "hidden"}
+        >
+          <SessionContext value={session}>
+            <SessionEnd left={session.ends_in} />
+            {children}
+          </SessionContext>
+        </Activity>
+      )}
+    </>
   );
 }

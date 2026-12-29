@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { Schemas } from "#api";
+import { cut, visible } from "#lib/visible";
 import { useFormats } from "#i18n";
 import {
   Alert,
@@ -96,7 +97,7 @@ function Answer({ last, onApply, cannot }: AdoptionWentProps) {
       return (
         <Alert
           tone="success"
-          title={t.adopt.did(done.adopted, asked.owner)}
+          title={t.adopt.did(done.adopted, cut(visible(asked.owner)))}
           announce
           actions={
             <Inline>

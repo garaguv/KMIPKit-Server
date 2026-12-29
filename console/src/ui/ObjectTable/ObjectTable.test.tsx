@@ -33,3 +33,15 @@ test("one of which only the identifier came says so, and the owner of all is not
   expect(screen.getAllByText("Not known yet")).toHaveLength(3);
   expect(screen.getByRole("link", { name: "7" })).toBeInTheDocument();
 });
+
+test("a name or an owner of 300 letters is cut, and is whole in its tooltip", () => {
+  const [name, owner] = ["n".repeat(300), "o".repeat(300)];
+  render(
+    <ObjectTable
+      caption="Objects"
+      objects={[{ id: "7", known: { ...known, names: [name], owner } }]}
+    />,
+  );
+  for (const long of [name, owner])
+    expect(screen.getByTitle(long).textContent.length).toBeLessThanOrEqual(64);
+});

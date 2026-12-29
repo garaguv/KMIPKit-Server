@@ -132,6 +132,7 @@ export const es: typeof en = {
     private: "El servidor rechaza el fichero si puede abrirlo alguien que no sea su propietario.",
     wholePath: "Una ruta que empieza en la raíz.",
   },
+  fromHere: "Cambiar el fichero desde aquí:",
   list: {
     add: (name) => `Añadir a ${name}`,
     remove: (name) => `Quitar de ${name}`,
@@ -203,6 +204,10 @@ export const es: typeof en = {
   submit: "Comprobar el cambio",
   title: "Configuración",
   unknownKind: "Esta consola no conoce este tipo de ajuste: se cambia en el fichero.",
+  unwritten: {
+    defaults: "No está en el fichero, y esto es lo que rige:",
+    off: "Está desactivado: no hay nada de esto en el fichero. Al activarlo sin más, esto es lo que regiría:",
+  },
   values: {
     empty: "ninguno",
     no: "No",

@@ -36,6 +36,7 @@ export const en = {
     /** After it was closed. `title` is the question that was asked. */
     failed: (title: string, why: string) => `${title} It was not done: ${why}`,
     type: (name: string) => `Type ${name} to go on`,
+    typeEnd: (end: string) => `Type ${end}, the end of its identifier, to go on`,
   },
   copyButton: {
     copied: "Copied",
@@ -47,7 +48,10 @@ export const en = {
     loading: (what: string) => `Loading ${what}`,
     old: (what: string) => `Could not load ${what} again: this is what there was before`,
   },
-  dateTimeInput: { is: (when: string) => `It is ${when}.` },
+  dateTimeInput: {
+    before: "It is before the other end: nothing is between them.",
+    is: (when: string) => `It is ${when}.`,
+  },
   diff: {
     added: (line: number) => `Line ${number(line)} is put in: `,
     copy: "Copy the change",
@@ -91,7 +95,7 @@ export const en = {
       `… cut: it has ${count(letters, { one: "letter", other: "letters" })}`,
     empty: "empty",
     inside: (parts: number) => `${number(parts)} inside`,
-    secret: "a secret, not shown",
+    secret: "not shown nor copied: it may be a key, or what a key protects",
   },
   jump: {
     first: (label: string) => `Enter goes to: ${label}`,
@@ -135,6 +139,21 @@ export const en = {
   messages: "Messages",
   /** In the place of what there is none of. */
   nothing: "None",
+  notTaken: (what: string) =>
+    `The address asks for something that this page does not take, and it is left out: ${what}`,
+  noWayBack: {
+    activates: "The object is activated at once, and does not go back to not being active.",
+    deactivates:
+      "The object is deactivated at once: it neither encrypts nor signs any more, and does not become active again.",
+    fixed: "Once it is written nobody changes it nor takes it out.",
+    limits:
+      "When the limit is spent the key protects nothing more. Its total is not changed once the key is used.",
+    notExtractable: "From then on the server gives the key to nobody, and it does not go back.",
+    sensitive:
+      "From then on the key does not leave the server in the clear, and it does not go back.",
+    stops:
+      "From now on the key neither encrypts nor signs, and in KMIP 3.0 it is deactivated. It does not go back.",
+  },
   numberInput: {
     atLeast: (least: string) => `At least ${least}.`,
     atMost: (most: string) => `At most ${most}.`,
@@ -156,6 +175,7 @@ export const en = {
     },
   },
   objectTable: {
+    elsewhere: "Not in the list of objects",
     keyGone: "Without its key",
     made: "Made",
     name: "Name",
