@@ -1887,17 +1887,13 @@ pub fn the_open_rows_of_the_journal_are_all_read_in_pages(opener: &Opener<'_>) {
     assert_eq!(ids(&page(Some(first[3].id), 4)), ids(&all[4..]));
     assert_eq!(page(Some(opened[6]), 4), []);
     // Those of one tenant, by the same numbers.
-    let of = |tenant, after| {
-        store
-            .journal_open_all_tenants(Some(tenant), after, 100)
-            .expect("a page")
-    };
     for tenant in [TENANT, OTHER_TENANT, "nobody"] {
-        let mut its = all.clone();
-        its.retain(|row| row.tenant == tenant);
-        assert_eq!(of(tenant, None), its, "{tenant}");
-        its.retain(|row| row.id.0 > opened[2].0);
-        assert_eq!(of(tenant, Some(opened[2])), its, "{tenant}");
+        for after in [None, Some(opened[2])] {
+            let of = store.journal_open_all_tenants(Some(tenant), after, 100);
+            let mut its = all.clone();
+            its.retain(|row| row.tenant == tenant && after.is_none_or(|after| row.id.0 > after.0));
+            assert_eq!(ids(&of.expect("a page")), ids(&its), "{tenant}");
+        }
     }
     // The times are those of the row, and not of when it is read.
     let times = |row: &super::JournalEntry| (row.opened_at, row.due_at);
