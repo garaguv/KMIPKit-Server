@@ -33,6 +33,10 @@ pub enum May {
     /// Whoever has the console.
     Look,
     /// `console: change`, and `console.allow_changes`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no call that changes something is built yet")
+    )]
     Change,
     /// `console.kmip`. What it may ask for is in its `operations`.
     Kmip,
