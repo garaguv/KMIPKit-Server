@@ -34,6 +34,7 @@ fn stranger(lab: &Lab, label: &str) -> KeyRef {
 fn asked(apply: bool) -> Adoption {
     Adoption {
         owner: "lab".to_owned(),
+        tenant: "default".to_owned(),
         state: None,
         chosen: Vec::new(),
         apply,

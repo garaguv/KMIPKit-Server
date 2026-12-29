@@ -522,7 +522,8 @@ A *Create* and a *Create Key Pair* have to say the algorithm, the length and the
 key. With *Set Defaults* (KMIP 2.1 and 3.0) the server has those a request does not say.
 
 > [!WARNING]
-> **It is for the whole server.** Defaults that one client sets are for the keys of every client,
+> **It is for the whole server**, or for the whole [tenant](tenants.md) if there are several. Defaults that
+> one client sets are for the keys of every client of it,
 > in every version of KMIP, and stay after a restart. It is **off** unless the configuration has
 > [`objects.set_defaults`](configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have),
 > and then only a client with `SetDefaults` in its `operations` may ask for it.

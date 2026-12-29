@@ -22,7 +22,7 @@ use super::operations::{
     no_dates, no_masks, refusal, too_large, visible, wanted,
 };
 use super::pairs::{no_links, pair_ids};
-use super::{Core, TENANT, attributes, journal, outcome};
+use super::{Core, attributes, journal, outcome};
 use crate::door::Call;
 use crate::store::{Object, StoreError, Stored, Transaction};
 
@@ -201,21 +201,21 @@ fn replace(
     pairs: &[(&Old, &ObjectId)],
 ) -> Result<(), StoreError> {
     for (old, new) in pairs {
-        let stored = tx.object(TENANT, &old.id)?;
+        let stored = tx.object(call.tenant, &old.id)?;
         match replaceable(call, stored.as_ref(), old.object_type) {
             Ok((copied, _)) if copied == old.copied => {}
             _ => return Err(StoreError::NotFound),
         }
         let stored = stored.ok_or(StoreError::NotFound)?;
-        if tx.journal_open_on(TENANT, &old.id)?.is_some() {
+        if tx.journal_open_on(call.tenant, &old.id)?.is_some() {
             return Err(StoreError::Busy);
         }
         let mut object = stored.object;
         replaced(&mut object, old.generation, new, attributes::now())
             .map_err(|refused| StoreError::Invalid(refused.message))?;
-        tx.replace_object(TENANT, stored.version, &object)?;
+        tx.replace_object(call.tenant, stored.version, &object)?;
         let line = journal::Asked::of(call).line(&old.id, Some(outcome(None)));
-        tx.audit(TENANT, &[line])?;
+        tx.audit(call.tenant, &[line])?;
     }
     Ok(())
 }

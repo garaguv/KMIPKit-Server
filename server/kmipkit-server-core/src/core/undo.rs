@@ -5,7 +5,7 @@ use kmipkit::s2c::Refusal;
 use kmipkit::spec::{Operation, Tag};
 use kmipkit_plugin::RequestId;
 
-use super::{Core, TENANT, catalogue_refusal};
+use super::{Core, catalogue_refusal};
 use crate::door::{Step, Way};
 use crate::store::{AuditLine, StoreError};
 
@@ -39,7 +39,7 @@ impl Core {
     /// batch left it is not written over, and then nothing is undone.
     pub(super) fn undo_steps(
         &self,
-        client: &str,
+        (tenant, client): (&str, &str),
         user: Option<&str>,
         door: Way,
         request: RequestId,
@@ -51,13 +51,13 @@ impl Core {
         let undone = self.transact(|tx| {
             for step in steps.iter().rev() {
                 let id = &step.after.id;
-                let stored = tx.object(TENANT, id)?.ok_or(StoreError::NotFound)?;
-                if stored.object != step.after || tx.journal_open_on(TENANT, id)?.is_some() {
+                let stored = tx.object(tenant, id)?.ok_or(StoreError::NotFound)?;
+                if stored.object != step.after || tx.journal_open_on(tenant, id)?.is_some() {
                     return Err(StoreError::Conflict);
                 }
-                tx.replace_object(TENANT, stored.version, &step.before)?;
+                tx.replace_object(tenant, stored.version, &step.before)?;
                 tx.audit(
-                    TENANT,
+                    tenant,
                     &[AuditLine {
                         request,
                         client: Some(client.to_owned()),

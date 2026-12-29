@@ -33,7 +33,7 @@ use super::crypt::{Asked, Part, key_of, no_such_stream};
 use super::operations::{first, refusal, too_large};
 use super::rekey::linked;
 use super::signing::{RSA_PROTECTS, bad, digest_bytes, unsupported};
-use super::{Core, TENANT, attributes, backend_refusal, catalogue_refusal, journal, material};
+use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, material};
 use crate::door::Call;
 use crate::store::{Object, StoreError};
 
@@ -241,7 +241,7 @@ impl Work {
                     return Err(unsupported(why));
                 }
                 is_undone(core.gate.capabilities(), kept, &parameters)?;
-                core.pair_is_for(kept, &parameters)?;
+                core.pair_is_for(call.tenant, kept, &parameters)?;
                 Key::Public(key)
             }
             Direction::Decrypt => {
@@ -260,6 +260,7 @@ impl Core {
     /// known, and nothing is refused.
     pub(super) fn pair_is_for(
         &self,
+        tenant: &str,
         kept: &[Given],
         used: &CryptographicParameters,
     ) -> Result<(), Refusal> {
@@ -268,7 +269,7 @@ impl Core {
         else {
             return Ok(());
         };
-        let private = match self.transact(|tx| tx.object(TENANT, &ObjectId(private.clone()))) {
+        let private = match self.transact(|tx| tx.object(tenant, &ObjectId(private.clone()))) {
             Ok(Some(stored)) => attributes::read_all(&stored.object)?,
             // A name no object of this server can have, for the second.
             Ok(None) | Err(StoreError::Invalid(_)) => return Ok(()),
@@ -329,7 +330,7 @@ impl Core {
             backend.crypt(&context, label, key, &request)
         });
         answer.map(|crypted| crypted.data).map_err(|error| {
-            self.heard(&asked.id, &error);
+            self.heard(call.tenant, &asked.id, &error);
             let error = one_failure(error);
             log::debug!(
                 "request {}: the backend did not decrypt with {}: {:?}",

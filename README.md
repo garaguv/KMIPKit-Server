@@ -172,7 +172,8 @@ random bytes. [`docs/compare.md`](docs/compare.md) has how the server finds
 that a backend lost a key, or has one nobody knows, and
 [`docs/adopt.md`](docs/adopt.md) how the keys a backend had become objects.
 [`docs/nodes.md`](docs/nodes.md) has how two or three servers are one, so that one
-can stop. [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
+can stop, and [`docs/tenants.md`](docs/tenants.md) how one serves several organisations that do not
+know of each other. [`docs/backup.md`](docs/backup.md) has how to copy the catalogue and restore
 it, and why a restored one waits for somebody to say yes.
 [`docs/metrics.md`](docs/metrics.md) has the numbers the server gives to
 Prometheus, and the alarms worth having.

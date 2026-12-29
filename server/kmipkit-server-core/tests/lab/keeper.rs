@@ -32,7 +32,22 @@ impl Keeper {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Notes the tenant of a call about a key, as a backend that keeps the keys of
+    /// each tenant apart would: it is always the same one, or [`ASTRAY`] says so.
+    fn of_tenant(&self, ctx: &Context<'_>, id: &ObjectId) {
+        let mut all = self.descriptions();
+        let tenant = all.entry(format!("the tenant of {}", id.0));
+        let tenant = tenant.or_insert_with(|| ctx.tenant.to_owned()).clone();
+        if tenant != ctx.tenant {
+            let what = format!("{}: {tenant} and {}", id.0, ctx.tenant);
+            all.insert(ASTRAY.to_owned(), what);
+        }
+    }
 }
+
+/// Where the descriptions have a key that was asked for as that of two tenants.
+pub const ASTRAY: &str = "of two tenants";
 
 impl Backend for Keeper {
     fn capabilities(&self) -> Capabilities {
@@ -51,6 +66,7 @@ impl Backend for Keeper {
         id: &ObjectId,
         key: &KeyRef,
     ) -> Result<KeyFacts, BackendError> {
+        self.of_tenant(ctx, id);
         let mut facts = self.inner.describe_key(ctx, id, key)?;
         if let Some(description) = self.descriptions().get(&id.0) {
             facts.kept.push(Attribute::Description(description.clone()));
@@ -64,14 +80,17 @@ impl Backend for Keeper {
         id: &ObjectId,
         key: &KeyRef,
     ) -> Result<Destroyed, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.destroy_key(ctx, id, key)
     }
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
+        self.of_tenant(ctx, &req.id);
         self.inner.create_key(ctx, req)
     }
 
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
+        self.of_tenant(ctx, &req.id);
         self.inner.import_key(ctx, req)
     }
 
@@ -81,6 +100,7 @@ impl Backend for Keeper {
         id: &ObjectId,
         key: &KeyRef,
     ) -> Result<Material, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.export_key(ctx, id, key)
     }
 
@@ -91,6 +111,7 @@ impl Backend for Keeper {
         key: &KeyRef,
         change: &StateChange,
     ) -> Result<(), BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.set_state(ctx, id, key, change)
     }
 
@@ -101,6 +122,7 @@ impl Backend for Keeper {
         key: &KeyRef,
         change: &AttributeChange,
     ) -> Result<(), BackendError> {
+        self.of_tenant(ctx, id);
         // The key is there, or the fake says how it is not.
         self.inner.describe_key(ctx, id, key)?;
         let mut descriptions = self.descriptions();
@@ -128,10 +150,12 @@ impl Backend for Keeper {
         key: &KeyRef,
         req: &Crypt<'_>,
     ) -> Result<Crypted, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.crypt(ctx, id, key, req)
     }
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
+        self.of_tenant(ctx, &req.id);
         self.inner.create_key_pair(ctx, req)
     }
 
@@ -142,6 +166,7 @@ impl Backend for Keeper {
         key: &KeyRef,
         req: &Sign<'_>,
     ) -> Result<Signed, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.sign(ctx, id, key, req)
     }
 
@@ -156,6 +181,7 @@ impl Backend for Keeper {
         key: &KeyRef,
         req: &Mac<'_>,
     ) -> Result<Maced, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.mac(ctx, id, key, req)
     }
 
@@ -166,6 +192,7 @@ impl Backend for Keeper {
         key: &KeyRef,
         req: &VerifyMac<'_>,
     ) -> Result<Verified, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.verify_mac(ctx, id, key, req)
     }
 
@@ -184,6 +211,7 @@ impl Backend for Keeper {
         key: &KeyRef,
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.decapsulate(ctx, id, key, req)
     }
 
@@ -201,6 +229,7 @@ impl Backend for Keeper {
     }
 
     fn find_key(&self, ctx: &Context<'_>, id: &ObjectId) -> Result<Vec<Found>, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.find_key(ctx, id)
     }
 
@@ -210,6 +239,7 @@ impl Backend for Keeper {
         id: &ObjectId,
         key: &KeyRef,
     ) -> Result<Option<KeyRef>, BackendError> {
+        self.of_tenant(ctx, id);
         self.inner.refresh_ref(ctx, id, key)
     }
 }

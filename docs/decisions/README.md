@@ -63,7 +63,7 @@ record supersedes the old one and both stay.
 | [0074](0074-a-server-of-a-vendor.md) | A server of a vendor | Accepted |
 | [0076](0076-a-plugin-as-a-c-library.md) | A plugin as a C library | Accepted |
 | [0077](0077-kmip-over-https.md) | KMIP over HTTPS, in TTLV, JSON and XML | Accepted |
-| [0078](0078-the-rest-of-the-baseline-server.md) | The rest of the Baseline Server of KMIP 3.0 | Accepted; where the tickets are, replaced by 0083 |
+| [0078](0078-the-rest-of-the-baseline-server.md) | The rest of the Baseline Server of KMIP 3.0 | Accepted; where the tickets are, replaced by 0083; for whom the defaults are, by 0089 |
 | [0079](0079-hash-random-and-rsa-that-encrypts.md) | Hash, random bytes, and RSA that encrypts | Accepted |
 | [0080](0080-contract-0-3-key-encapsulation.md) | Contract 0.3: key encapsulation | Accepted |
 | [0081](0081-several-nodes-of-one-server.md) | Several nodes of one server, first part | Accepted |
@@ -74,6 +74,7 @@ record supersedes the old one and both stay.
 | [0086](0086-the-attributes-of-the-storage-profiles.md) | Quantum Safe, Application Specific Information and Group Link | Accepted |
 | [0087](0087-a-backend-that-erases-later.md) | A backend that erases later | Accepted |
 | [0088](0088-tokens-that-do-less-or-choose-more.md) | Tokens that do less than PKCS#11 has, or choose more | Accepted |
+| [0089](0089-tenants.md) | Tenants | Accepted |
 | [0090](0090-contract-0-4.md) | Contract 0.4: what a service that keeps keys for others asks | Accepted |
 | [0091](0091-a-library-that-is-started-again.md) | A PKCS#11 library that is started again, and what else a token may lack | Accepted |
 | [0100](0100-the-console-and-who-may-use-it.md) | The console, and who may use it | Accepted |

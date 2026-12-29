@@ -45,7 +45,7 @@ use openssl::asn1::Asn1Time;
 use super::import::already_there;
 use super::operations::{changed, name_taken};
 use super::{
-    Core, Saved, TENANT, Working, attributes, backend_refusal, catalogue_refusal, material,
+    Core, Saved, Working, attributes, backend_refusal, catalogue_refusal, material, no_tenant,
     outcome, told,
 };
 use crate::door::{Call, Way};
@@ -94,6 +94,8 @@ type First<T> = Result<Result<(T, Option<String>), Refusal>, StoreError>;
 
 /// Who asks for a change: what the audit trail and the plugin are told.
 pub(super) struct Asked<'a> {
+    /// Whose the object is.
+    pub(super) tenant: &'a str,
     request: RequestId,
     /// The same number as the door logs it.
     correlation: &'a str,
@@ -107,6 +109,7 @@ pub(super) struct Asked<'a> {
 impl<'a> Asked<'a> {
     pub(super) fn of(call: &Call<'a>) -> Asked<'a> {
         Asked {
+            tenant: call.tenant,
             request: call.request,
             correlation: call.correlation,
             identity: call.identity,
@@ -132,16 +135,17 @@ impl<'a> Asked<'a> {
 
     pub(super) fn context(&self, deadline: Instant) -> Context<'_> {
         let mut context = Context::new(self.request, deadline);
-        context.tenant = TENANT;
+        context.tenant = self.tenant;
         context.client = Some(self.identity);
         context
     }
 }
 
-/// The server itself asks: to finish or undo what was cut.
-pub(super) fn own_context<'a>(request: RequestId, deadline: Instant) -> Context<'a> {
+/// The server itself asks, about a key of this tenant: to finish or undo what
+/// was cut.
+pub(super) fn own_context(tenant: &str, request: RequestId, deadline: Instant) -> Context<'_> {
     let mut context = Context::new(request, deadline);
-    context.tenant = TENANT;
+    context.tenant = tenant;
     context
 }
 
@@ -181,9 +185,7 @@ impl Making<'_> {
 /// journal, its label and its reference.
 pub(super) type Replaced = (JournalId, ObjectId, KeyRef);
 
-/// Destroys a key no object is to have. A backend that `keeps` the state
-/// of its keys is asked for it first, whatever this server believes: it
-/// does not destroy a key that is Active, so such a key is revoked before.
+/// Destroys a key no object is to have.
 fn discard(
     backend: &dyn Backend,
     keeps: bool,
@@ -191,6 +193,20 @@ fn discard(
     id: &ObjectId,
     key: &KeyRef,
 ) -> Result<Destroyed, BackendError> {
+    cease(backend, keeps, context, id, key)?;
+    backend.destroy_key(context, id, key)
+}
+
+/// Lets a key be destroyed. A backend that `keeps` the state of its keys is
+/// asked for it first, whatever this server believes: it does not destroy a key
+/// that is Active, so such a key is revoked before.
+pub(super) fn cease(
+    backend: &dyn Backend,
+    keeps: bool,
+    context: &Context<'_>,
+    id: &ObjectId,
+    key: &KeyRef,
+) -> Result<(), BackendError> {
     if keeps {
         let active = match backend.describe_key(context, id, key) {
             Ok(facts) => facts.kept.contains(&Given::State(State::Active.into())),
@@ -207,7 +223,7 @@ fn discard(
             backend.set_state(context, id, key, &change)?;
         }
     }
-    backend.destroy_key(context, id, key)
+    Ok(())
 }
 
 /// Whether an error of the backend may be another one later. The others
@@ -222,7 +238,7 @@ pub(super) fn passing(kind: ErrorKind) -> bool {
 impl Core {
     /// How long a row belongs to the request that opened it: the call to
     /// the backend, and one more to repair. After that the task takes it.
-    fn owned(&self) -> Duration {
+    pub(super) fn owned(&self) -> Duration {
         self.settings.call_timeout * 2
     }
 
@@ -259,22 +275,22 @@ impl Core {
 
         // 1. The intention. If it is not saved the backend is not called.
         let open = |tx: &mut dyn Transaction| {
-            tx.journal_open(TENANT, id, making.label, making.kind, self.owned())
+            tx.journal_open(asked.tenant, id, making.label, making.kind, self.owned())
         };
         let (_working, opened) = loop {
             // Of a new object it is this thread's at once. That of an Import
             // may be there, with an operation at it.
-            let working = self.work_on(id);
+            let working = self.work_on(asked.tenant, id);
             let opened = match working {
                 None => Saved::No(StoreError::Busy),
                 Some(_) => self.save(
                     |tx| {
                         let row = open(tx)?;
-                        tx.audit(TENANT, &[asked.line(id, None)])?;
+                        tx.audit(asked.tenant, &[asked.line(id, None)])?;
                         Ok(row)
                     },
                     |tx, _| open(tx).map(drop),
-                    |tx, row| Ok(open_row(tx, id)? == Some(*row)),
+                    |tx, row| Ok(open_row(tx, asked.tenant, id)? == Some(*row)),
                 ),
             };
             match opened {
@@ -287,9 +303,12 @@ impl Core {
         };
         let row = match opened {
             Saved::Yes(row) => row,
-            Saved::No(StoreError::Busy) => {
-                let refused = catalogue_refusal(NOT_FINISHED);
-                self.audit_line(&asked.line(id, Some(outcome(Some(&refused)))))?;
+            Saved::No(error @ (StoreError::Busy | StoreError::NoTenant)) => {
+                let refused = match error {
+                    StoreError::NoTenant => no_tenant(),
+                    _ => catalogue_refusal(NOT_FINISHED),
+                };
+                self.audit_line(asked.tenant, &asked.line(id, Some(outcome(Some(&refused)))))?;
                 return Err(refused);
             }
             Saved::No(error) | Saved::Unknown(error) => {
@@ -333,23 +352,23 @@ impl Core {
         let saved = loop {
             let saved = self.save(
                 |tx| {
-                    still_ours(tx, id, row, written)?;
+                    still_ours(tx, (asked.tenant, id), row, written)?;
                     beside(tx)?;
                     if let (Some(_), [object]) = (making.label, &objects[..]) {
                         // First: the key it replaces has a row of its own.
-                        tx.journal_close(TENANT, row, JournalEnd::Done, None)?;
+                        tx.journal_close(asked.tenant, row, JournalEnd::Done, None)?;
                         return self.put(tx, asked, object);
                     }
                     for object in &objects {
-                        tx.insert_object(TENANT, object)?;
+                        tx.insert_object(asked.tenant, object)?;
                     }
-                    tx.audit(TENANT, &lines)?;
-                    tx.journal_close(TENANT, row, JournalEnd::Done, None)?;
+                    tx.audit(asked.tenant, &lines)?;
+                    tx.journal_close(asked.tenant, row, JournalEnd::Done, None)?;
                     Ok(None)
                 },
-                |tx, _| self.hold(tx, row),
+                |tx, _| self.hold(tx, asked.tenant, row),
                 |tx, _| {
-                    let stored = tx.object(TENANT, id)?;
+                    let stored = tx.object(asked.tenant, id)?;
                     Ok(stored.is_some_and(|stored| stored.object.label() == label))
                 },
             );
@@ -382,6 +401,7 @@ impl Core {
                     StoreError::NameTaken => name_taken(),
                     StoreError::AlreadyExists => already_there(),
                     StoreError::NotFound => changed(),
+                    StoreError::NoTenant => no_tenant(),
                     StoreError::Busy => catalogue_refusal(NOT_FINISHED),
                     _ => catalogue_refusal("the catalogue failed: the key was not kept"),
                 })
@@ -413,36 +433,36 @@ impl Core {
         object: &Object,
     ) -> Result<Option<Replaced>, StoreError> {
         let id = &object.id;
-        let Some(stored) = tx.object(TENANT, id)? else {
-            tx.insert_object(TENANT, object)?;
-            tx.audit(TENANT, &[asked.line(id, Some(outcome(None)))])?;
+        let Some(stored) = tx.object(asked.tenant, id)? else {
+            tx.insert_object(asked.tenant, object)?;
+            tx.audit(asked.tenant, &[asked.line(id, Some(outcome(None)))])?;
             return Ok(None);
         };
         let old = stored.object;
         let label = old.label().clone();
         let mut object = object.clone();
         object.owner = old.owner;
-        tx.replace_object(TENANT, stored.version, &object)?;
+        tx.replace_object(asked.tenant, stored.version, &object)?;
         // Another key: it begins from what the client says of its uses.
-        let counted = tx.counted(TENANT, id)?;
+        let counted = tx.counted(asked.tenant, id)?;
         let back = counted
             .iter()
             .map(|(name, uses)| (id.clone(), name.as_str(), -uses));
         let back: Vec<_> = back.collect();
         if !back.is_empty() {
-            tx.count(TENANT, &back)?;
+            tx.count(asked.tenant, &back)?;
         }
         let said = "success: it replaced the object that had the identifier";
-        tx.audit(TENANT, &[asked.line(id, Some(said.to_owned()))])?;
+        tx.audit(asked.tenant, &[asked.line(id, Some(said.to_owned()))])?;
         let Some(key) = old.key else {
             return Ok(None);
         };
         let kind = JournalKind::Replace;
-        let row = tx.journal_open(TENANT, id, Some(&label), kind, self.owned())?;
+        let row = tx.journal_open(asked.tenant, id, Some(&label), kind, self.owned())?;
         // One with no label is found by nothing else. A reference that is the key
         // itself is not kept: it is gone when nobody has it.
         if self.gate.capabilities().storage == Storage::Resident {
-            tx.journal_key(TENANT, row, &key)?;
+            tx.journal_key(asked.tenant, row, &key)?;
         }
         Ok(Some((row, label, key)))
     }
@@ -457,16 +477,16 @@ impl Core {
         (row, label, key): &Replaced,
     ) {
         let deadline = self.deadline();
-        let context = own_context(asked.request, deadline);
+        let context = own_context(asked.tenant, asked.request, deadline);
         let keeps = self.keeps_state();
         let gone = self.gate.call(deadline, |backend| {
             discard(backend, keeps, &context, label, key)
         });
         let noted = match gone {
             Ok(gone) => self.change(|tx| {
-                tx.journal_close(TENANT, *row, JournalEnd::Done, None)?;
+                tx.journal_close(asked.tenant, *row, JournalEnd::Done, None)?;
                 let said = format!("success: {REPLACED_GONE}{}", when_erased(gone));
-                tx.audit(TENANT, &[asked.line(id, Some(said))])
+                tx.audit(asked.tenant, &[asked.line(id, Some(said))])
             }),
             Err(error) => {
                 log::warn!(
@@ -475,7 +495,7 @@ impl Core {
                     asked.correlation,
                     id.0
                 );
-                self.transact(|tx| tx.journal_retry(TENANT, *row, &told(&error), AT_ONCE))
+                self.transact(|tx| tx.journal_retry(asked.tenant, *row, &told(&error), AT_ONCE))
             }
         };
         if let Err(error) = noted {
@@ -504,8 +524,8 @@ impl Core {
             _ => "the key was made, and its state sent",
         };
         let noted = self.change(|tx| {
-            still_ours(tx, id, row, 0)?;
-            tx.journal_retry(TENANT, row, sent, self.owned())
+            still_ours(tx, (asked.tenant, id), row, 0)?;
+            tx.journal_retry(asked.tenant, row, sent, self.owned())
         });
         match noted {
             Ok(()) => {}
@@ -550,7 +570,7 @@ impl Core {
     ) {
         let id = making.id;
         let deadline = self.deadline();
-        let context = own_context(asked.request, deadline);
+        let context = own_context(asked.tenant, asked.request, deadline);
         let keeps = self.keeps_state();
         let undone = self.gate.call(deadline, |backend| {
             discard(backend, keeps, &context, making.label(), key)
@@ -560,9 +580,9 @@ impl Core {
                 let said = format!("failed: undone{}", when_erased(gone));
                 let line = asked.line(id, Some(said));
                 self.change(|tx| {
-                    still_ours(tx, id, row, written)?;
-                    tx.journal_close(TENANT, row, JournalEnd::Undone, Some(why))?;
-                    tx.audit(TENANT, std::slice::from_ref(&line))
+                    still_ours(tx, (asked.tenant, id), row, written)?;
+                    tx.journal_close(asked.tenant, row, JournalEnd::Undone, Some(why))?;
+                    tx.audit(asked.tenant, std::slice::from_ref(&line))
                 })
             }
             Err(error) => {
@@ -571,7 +591,7 @@ impl Core {
                     asked.correlation,
                     id.0
                 );
-                self.transact(|tx| tx.journal_retry(TENANT, row, &told(&error), AT_ONCE))
+                self.transact(|tx| tx.journal_retry(asked.tenant, row, &told(&error), AT_ONCE))
             }
         };
         if let Err(error) = noted {
@@ -595,7 +615,7 @@ impl Core {
         creating: bool,
     ) -> Refusal {
         log::warn!("request {}: the backend: {error}", asked.correlation);
-        self.heard(id, error);
+        self.heard(asked.tenant, id, error);
         let refusal = backend_refusal(error, creating);
         // A key that already has the label of an identifier made a moment
         // ago can only be of this very call: not a clear no.
@@ -612,12 +632,12 @@ impl Core {
                 // A task that took the row may have been told otherwise: it
                 // is the one that ends it.
                 true => {
-                    still_ours(tx, id, row, 0)?;
-                    tx.journal_close(TENANT, row, JournalEnd::Failed, Some(&told(error)))?;
+                    still_ours(tx, (asked.tenant, id), row, 0)?;
+                    tx.journal_close(asked.tenant, row, JournalEnd::Failed, Some(&told(error)))?;
                 }
-                false => tx.journal_retry(TENANT, row, &told(error), AT_ONCE)?,
+                false => tx.journal_retry(asked.tenant, row, &told(error), AT_ONCE)?,
             }
-            tx.audit(TENANT, std::slice::from_ref(&line))
+            tx.audit(asked.tenant, std::slice::from_ref(&line))
         });
         if let Err(error) = noted {
             // The row is open and will be due: the task settles it. What
@@ -683,10 +703,10 @@ impl Core {
         // 3. The catalogue says so, with the result and the end of the row.
         let line = asked.line(id, Some(outcome(None) + &when_erased(gone)));
         let saved = self.save(
-            |tx| note_destroyed(tx, TENANT, id, row, &line, erase),
-            |tx, ()| self.hold(tx, row),
+            |tx| note_destroyed(tx, asked.tenant, id, row, &line, erase),
+            |tx, ()| self.hold(tx, asked.tenant, row),
             |tx, ()| {
-                let stored = tx.object(TENANT, id)?;
+                let stored = tx.object(asked.tenant, id)?;
                 Ok(stored.is_none_or(|stored| !erase && stored.object.key.is_none()))
             },
         );
@@ -702,7 +722,7 @@ impl Core {
                     id.0
                 );
                 let why = format!("the catalogue did not save the destruction: {error}");
-                let _ = self.transact(|tx| tx.journal_retry(TENANT, row, &why, AT_ONCE));
+                let _ = self.transact(|tx| tx.journal_retry(asked.tenant, row, &why, AT_ONCE));
                 Err(catalogue_refusal(
                     "the catalogue failed after the key was destroyed: the server finishes it",
                 ))
@@ -735,7 +755,7 @@ impl Core {
         loop {
             // The object is this thread's while it asks, and no longer:
             // the task that settles what the request waits for needs it.
-            if let Some(working) = self.work_on(id) {
+            if let Some(working) = self.work_on(asked.tenant, id) {
                 match self.open(asked, id, kind, &first) {
                     Saved::Yes(Ok((row, begun))) => return Ok((working, row, begun)),
                     Saved::Yes(Err(refusal)) => return Err(refusal),
@@ -753,7 +773,7 @@ impl Core {
             if Instant::now() >= deadline {
                 let refused = catalogue_refusal(NOT_FINISHED);
                 // A refusal has its line, or is the failure to write it.
-                self.audit_line(&asked.line(id, Some(outcome(Some(&refused)))))?;
+                self.audit_line(asked.tenant, &asked.line(id, Some(outcome(Some(&refused)))))?;
                 return Err(refused);
             }
             std::thread::sleep(BUSY_EVERY);
@@ -762,8 +782,13 @@ impl Core {
 
     /// A write on a row of the journal, for [`save`](Core::save) to wait
     /// with: never saved.
-    fn hold(&self, tx: &mut dyn Transaction, row: JournalId) -> Result<(), StoreError> {
-        tx.journal_retry(TENANT, row, "waiting", self.owned())
+    fn hold(
+        &self,
+        tx: &mut dyn Transaction,
+        tenant: &str,
+        row: JournalId,
+    ) -> Result<(), StoreError> {
+        tx.journal_retry(tenant, row, "waiting", self.owned())
     }
 
     /// The transaction of [`journal_begin`](Core::journal_begin): what
@@ -778,29 +803,32 @@ impl Core {
     ) -> Saved<Result<(JournalId, T), Refusal>> {
         self.save(
             |tx| {
-                let stored = tx.object(TENANT, id)?;
+                let stored = tx.object(asked.tenant, id)?;
                 Ok(match first(tx, stored)? {
                     Ok((begun, said)) => {
-                        let row = tx.journal_open(TENANT, id, None, kind, self.owned())?;
-                        tx.audit(TENANT, &[asked.line(id, said)])?;
+                        let row = tx.journal_open(asked.tenant, id, None, kind, self.owned())?;
+                        tx.audit(asked.tenant, &[asked.line(id, said)])?;
                         Ok((row, begun))
                     }
                     Err(refusal) => {
-                        tx.audit(TENANT, &[asked.line(id, Some(outcome(Some(&refusal))))])?;
+                        tx.audit(
+                            asked.tenant,
+                            &[asked.line(id, Some(outcome(Some(&refusal))))],
+                        )?;
                         Err(refusal)
                     }
                 })
             },
             |tx, opened| match opened {
                 Ok(_) => tx
-                    .journal_open(TENANT, id, None, kind, self.owned())
+                    .journal_open(asked.tenant, id, None, kind, self.owned())
                     .map(drop),
                 Err(_) => Ok(()),
             },
             // A refusal whose line may not be there is not answered: what
             // cannot be audited is refused, as a failure of the catalogue.
             |tx, opened| match opened {
-                Ok((row, _)) => Ok(open_row(tx, id)? == Some(*row)),
+                Ok((row, _)) => Ok(open_row(tx, asked.tenant, id)? == Some(*row)),
                 Err(_) => Ok(false),
             },
         )
@@ -840,7 +868,7 @@ impl Core {
             if self.gate.is_down() || stop.load(Ordering::SeqCst) {
                 return false;
             }
-            let Some(_working) = self.work_on(&entry.object) else {
+            let Some(_working) = self.work_on(&entry.tenant, &entry.object) else {
                 // Its request outlived the time the row was its own.
                 self.soon(entry, "a request of this server is still at it");
                 continue;
@@ -951,7 +979,8 @@ impl Core {
         }
 
         let (request, deadline) = (own_request(), self.deadline());
-        let context = own_context(request, deadline);
+        let tenant = entry.tenant.clone();
+        let context = own_context(&tenant, request, deadline);
         let found = match &entry.key {
             Some(key) => Ok(vec![key.clone()]),
             None => self
@@ -1057,7 +1086,7 @@ impl Core {
     }
 
     /// A destruction that was not answered "success": it is finished.
-    fn settle_destruction(&self, entry: &JournalEntry) {
+    pub(super) fn settle_destruction(&self, entry: &JournalEntry) {
         let id = &entry.object;
         let stored = match self.transact(|tx| tx.object(&entry.tenant, id)) {
             Ok(stored) => stored,
@@ -1069,7 +1098,7 @@ impl Core {
             return self.end(entry, JournalEnd::Done, note);
         };
         let (request, deadline) = (own_request(), self.deadline());
-        let context = own_context(request, deadline);
+        let context = own_context(&entry.tenant, request, deadline);
         // Repeating it is not an error: a key that is gone answers well.
         let gone = self.gate.call_always(deadline, |backend| {
             backend.destroy_key(&context, &label, &key)
@@ -1133,7 +1162,7 @@ impl Core {
     }
 
     /// The backend has said its last word, and it is no.
-    fn refused(&self, entry: &JournalEntry, error: &BackendError) {
+    pub(super) fn refused(&self, entry: &JournalEntry, error: &BackendError) {
         let note = "the backend refuses it";
         self.end_with(entry, JournalEnd::Failed, note, Some(&told(error)));
     }
@@ -1159,7 +1188,7 @@ impl Core {
 
     /// The backend did not let an attempt end, for an error that may be
     /// another one later. It is asked how it is: if it fell, the pass ends.
-    fn failed_for_now(&self, entry: &JournalEntry, error: &BackendError) {
+    pub(super) fn failed_for_now(&self, entry: &JournalEntry, error: &BackendError) {
         self.gate.ask_health(self.settings.call_timeout);
         self.soon(entry, &told(error));
     }
@@ -1191,8 +1220,12 @@ impl Core {
 }
 
 /// The open row of an object, if it has one.
-fn open_row(tx: &mut dyn Transaction, id: &ObjectId) -> Result<Option<JournalId>, StoreError> {
-    Ok(tx.journal_open_on(TENANT, id)?.map(|entry| entry.id))
+fn open_row(
+    tx: &mut dyn Transaction,
+    tenant: &str,
+    id: &ObjectId,
+) -> Result<Option<JournalId>, StoreError> {
+    Ok(tx.journal_open_on(tenant, id)?.map(|entry| entry.id))
 }
 
 /// When the row of `entry` is due, as the transaction has left it.
@@ -1232,11 +1265,11 @@ fn taken(asked: &Asked<'_>, id: &ObjectId) -> Refusal {
 /// is saved (`store`, rule 3).
 fn still_ours(
     tx: &mut dyn Transaction,
-    id: &ObjectId,
+    (tenant, id): (&str, &ObjectId),
     row: JournalId,
     written: u32,
 ) -> Result<(), StoreError> {
-    match tx.journal_open_on(TENANT, id)? {
+    match tx.journal_open_on(tenant, id)? {
         Some(entry) if entry.id == row && entry.attempts == written => Ok(()),
         _ => Err(StoreError::Conflict),
     }

@@ -778,12 +778,12 @@ fn landing_late(statement_timeout: Duration, until: &str) -> Lab {
          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()"
     );
     lab.catalogue.client().batch_execute(&slow).unwrap();
-    // The first commit of the server is that of its look at whether the
-    // catalogue was restored, the second that of the intention, and the third
-    // that of the object.
+    // The server commits its look at whether the catalogue was restored, that
+    // at the tenants, that at the defaults of the only one, the intention, and
+    // then the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 4);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 5);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);

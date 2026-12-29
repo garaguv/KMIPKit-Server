@@ -216,6 +216,12 @@ fn client() -> Setting {
                    creates: another name is another client, which does not see the objects of \
                    this one. It is not `(server)`, and does not start with `(users) `, which the \
                    server keeps for itself. With `kmip_users` it has 1016 bytes at most."),
+        text("tenant", "The tenant it is of: it sees nothing of another.")
+            .default("default")
+            .pattern("^[A-Za-z0-9._-]{1,64}$")
+            .more("`kmipkit-server tenant add` makes one, and a file that names one that nobody \
+                   made is refused. A client that is moved to another leaves its objects behind.")
+            .page("docs/tenants.md"),
         one_of("certificate", "Which certificate it is.", vec![
             fingerprint("certificate_sha256", "That certificate and no other, by its SHA-256.")
                 .more("One that renews it has another and has to be written: `openssl x509 -in \
@@ -247,8 +253,9 @@ fn client() -> Setting {
                `console.kmip` is `true`.")
         .without("It has not the console.")
         .needs(&["clients[].users", "console"])
-        .warning("Whoever has the console sees the objects and the audit trail of every client, \
-                  and the configuration."),
+        .warning("Whoever has the console sees the objects and the audit trail of every client, of \
+                  every tenant, and the configuration. So only a client of the tenant `default` \
+                  may have it."),
         list("process_with_keys",
             "The states other than Active in which it may still decrypt with its keys.",
             choice(None, "A state of a key.", &[

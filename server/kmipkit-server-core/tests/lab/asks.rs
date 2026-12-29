@@ -287,7 +287,7 @@ fn pair_item(version: Version, more: Vec<Attribute>) -> RequestBatchItem {
     RequestBatchItem::new(Operation::CreateKeyPair, request.encode(version).unwrap())
 }
 
-fn gcm() -> CryptographicParameters {
+pub fn gcm() -> CryptographicParameters {
     CryptographicParameters::new().block_cipher_mode(BlockCipherMode::Gcm)
 }
 
@@ -302,7 +302,8 @@ fn hmac() -> CryptographicParameters {
     CryptographicParameters::new().cryptographic_algorithm(CryptographicAlgorithm::HmacSha256)
 }
 
-fn encrypt(id: &str, version: Version) -> RequestBatchItem {
+/// *Encrypt*, with GCM.
+pub fn encrypt(id: &str, version: Version) -> RequestBatchItem {
     let request = EncryptRequest {
         unique_identifier: named(id),
         cryptographic_parameters: Some(gcm()),

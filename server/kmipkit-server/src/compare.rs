@@ -63,7 +63,7 @@ pub fn telling(
 
 /// Told to who asks while another is being told.
 pub fn busy(mut asks: UnixStream) {
-    let line = "not done: the server compares or adopts for somebody else: ask again\n";
+    let line = "not done: the server compares, adopts or removes for somebody else: ask again\n";
     asks.write_all(line.as_bytes()).ok();
 }
 

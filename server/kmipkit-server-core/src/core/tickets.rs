@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use kmipkit::s2c::Refusal;
 
-use super::{Begins, Core, TENANT, catalogue_refusal};
+use super::{Begins, Core, catalogue_refusal};
 use crate::door::TicketKeeper;
 use crate::store::{KeptTicket, StoreError, Transaction};
 
@@ -27,7 +27,13 @@ impl Core {
     }
 }
 
-impl TicketKeeper for Core {
+/// The tickets of the clients of a tenant.
+pub(super) struct OfTenant<'a> {
+    pub(super) core: &'a Core,
+    pub(super) tenant: &'a str,
+}
+
+impl TicketKeeper for OfTenant<'_> {
     fn keep(
         &self,
         ticket: &KeptTicket,
@@ -36,21 +42,26 @@ impl TicketKeeper for Core {
         most: u32,
     ) -> Result<bool, Refusal> {
         // Two at once are counted one after the other.
-        self.of_tickets(
-            |tx| tx.keep_ticket(TENANT, ticket, lasts, longest, most),
-            Begins::InTurn(self.turns.begin()),
+        self.core.of_tickets(
+            |tx| tx.keep_ticket(self.tenant, ticket, lasts, longest, most),
+            Begins::InTurn(self.core.turns.begin()),
         )
     }
 
     fn find(&self, value: &[u8; 32]) -> Result<Option<(KeptTicket, bool)>, Refusal> {
-        self.of_tickets(|tx| tx.ticket(TENANT, value), Begins::Alone)
+        self.core
+            .of_tickets(|tx| tx.ticket(self.tenant, value), Begins::Alone)
     }
 
     fn take(&self, value: &[u8; 32]) -> Result<bool, Refusal> {
-        self.of_tickets(|tx| tx.use_ticket(TENANT, value), Begins::Adding)
+        self.core
+            .of_tickets(|tx| tx.use_ticket(self.tenant, value), Begins::Adding)
     }
 
     fn end(&self, value: &[u8; 32], longest: Duration) -> Result<bool, Refusal> {
-        self.of_tickets(|tx| tx.end_ticket(TENANT, value, longest), Begins::Adding)
+        self.core.of_tickets(
+            |tx| tx.end_ticket(self.tenant, value, longest),
+            Begins::Adding,
+        )
     }
 }

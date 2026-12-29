@@ -26,8 +26,8 @@ use kmipkit_plugin::{
 use super::journal::{self, Making};
 use super::material;
 use super::{
-    Core, Settings, TENANT, attributes, backend_refusal, catalogue_refusal, oaep, outcome, signing,
-    users,
+    Core, Settings, attributes, backend_refusal, catalogue_refusal, no_tenant, oaep, outcome,
+    signing, users,
 };
 use crate::door::{Call, Step, seen};
 use crate::store::{Attribute, AuditLine, JournalKind, Object, StoreError, Stored, Transaction};
@@ -409,7 +409,7 @@ impl Core {
                     return Err(no_masks());
                 }
                 let asked = [(ObjectType::SymmetricKey, request.attributes)];
-                let [asked] = self.with_defaults(asked)?;
+                let [asked] = self.with_defaults(call.tenant, asked)?;
                 let mut wanted = wanted(&asked, &self.settings)?;
                 let key = key_wanted(&wanted.given)?;
                 attributes::quantum_safe(&wanted.given)?;
@@ -581,7 +581,7 @@ impl Core {
         }
         let taken = self.transact(|tx| {
             for name in &names {
-                if tx.name_taken(TENANT, name)? {
+                if tx.name_taken(call.tenant, name)? {
                     return Ok(true);
                 }
             }
@@ -600,10 +600,12 @@ impl Core {
     /// The object a client names, for an operation that only reads: as
     /// the catalogue has it, if the client may see it.
     pub(super) fn look(&self, call: &Call<'_>, id: &ObjectId) -> Result<Stored, Refusal> {
-        let stored = self.transact(|tx| tx.object(TENANT, id)).map_err(|error| {
-            log::error!("request {}: the catalogue: {error}", call.correlation);
-            catalogue_refusal("the catalogue is not available")
-        })?;
+        let stored = self
+            .transact(|tx| tx.object(call.tenant, id))
+            .map_err(|error| {
+                log::error!("request {}: the catalogue: {error}", call.correlation);
+                catalogue_refusal("the catalogue is not available")
+            })?;
         visible(call, stored.as_ref())?;
         stored.ok_or_else(|| catalogue_refusal("the server failed"))
     }
@@ -639,7 +641,7 @@ impl Core {
             object: Some(id.clone()),
             outcome: Some(said),
         };
-        self.audit_use(&line, counter)?;
+        self.audit_use(call.tenant, &line, counter)?;
         found
     }
 
@@ -683,23 +685,23 @@ impl Core {
         };
         loop {
             let done = self.change(|tx| {
-                let stored = tx.object(TENANT, id)?;
+                let stored = tx.object(call.tenant, id)?;
                 let changed = change(stored.as_ref());
                 let (Ok(object), Some(stored)) = (&changed, &stored) else {
                     let refused = changed
                         .err()
                         .unwrap_or_else(|| catalogue_refusal("the object is not in the catalogue"));
-                    tx.audit(TENANT, &[line(Some(outcome(Some(&refused))))])?;
+                    tx.audit(call.tenant, &[line(Some(outcome(Some(&refused))))])?;
                     return Ok(Err(refused));
                 };
-                if tx.journal_open_on(TENANT, id)?.is_some() {
+                if tx.journal_open_on(call.tenant, id)?.is_some() {
                     return Err(StoreError::Busy);
                 }
                 match object {
-                    Some(object) => tx.replace_object(TENANT, stored.version, object)?,
-                    None => tx.delete_object(TENANT, stored.version, id)?,
+                    Some(object) => tx.replace_object(call.tenant, stored.version, object)?,
+                    None => tx.delete_object(call.tenant, stored.version, id)?,
                 }
-                tx.audit(TENANT, &[line(said.clone())])?;
+                tx.audit(call.tenant, &[line(said.clone())])?;
                 // What a batch that is undone puts back (decision 0024).
                 // An object that is removed is not: the door lets that
                 // be the last item only.
@@ -753,7 +755,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
-            let mut said = self.said_of(&stored.object, call.version)?;
+            let mut said = self.said_of(call, &stored.object)?;
             if !references.is_empty() {
                 let named = |attribute: &Given| {
                     let names = |reference| attributes::names(reference, attribute);
@@ -1078,13 +1080,14 @@ impl Core {
             outcome: Some(outcome(None)),
         };
         let kept = self.change(|tx| {
-            tx.insert_object(TENANT, object)?;
-            tx.audit(TENANT, std::slice::from_ref(&line))
+            tx.insert_object(call.tenant, object)?;
+            tx.audit(call.tenant, std::slice::from_ref(&line))
         });
         match kept {
             Ok(()) => Ok(()),
             // Nothing of the transaction was saved, its line neither.
             Err(StoreError::NameTaken) => self.answer(call, &object.id, Err(name_taken())),
+            Err(StoreError::NoTenant) => self.answer(call, &object.id, Err(no_tenant())),
             Err(error) => {
                 // The object and its line are saved together or not at
                 // all, and a commit that is cut does not say which.
@@ -1209,7 +1212,7 @@ impl Core {
                     backend.export_key(&context, object.label(), key)
                 });
                 Some(given.map_err(|error| {
-                    self.heard(&object.id, &error);
+                    self.heard(call.tenant, &object.id, &error);
                     log::warn!(
                         "request {}: the backend did not give the key of {}: {error}",
                         call.correlation,

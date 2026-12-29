@@ -437,6 +437,19 @@
             "page": "docs/configuration.md#clients-who-gets-in-and-what-each-may-do"
           },
           {
+            "kind": "text",
+            "id": "clients[].tenant",
+            "key": "tenant",
+            "path": "clients[].tenant",
+            "summary": "The tenant it is of: it sees nothing of another.",
+            "description": "`kmipkit-server tenant add` makes one, and a file that names one that nobody made is refused. A client that is moved to another leaves its objects behind.",
+            "required": false,
+            "default": "default",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$",
+            "takes_effect": "read_again",
+            "page": "docs/tenants.md"
+          },
+          {
             "kind": "one_of",
             "id": "clients[](certificate)",
             "key": null,
@@ -744,7 +757,7 @@
             "path": "clients[].console",
             "summary": "What it may do in this console.",
             "description": "Somebody gets in with the certificate of the client and the password of one of its `users`. What it may do to its own objects from there is in its `operations`, if `console.kmip` is `true`.",
-            "warning": "Whoever has the console sees the objects and the audit trail of every client, and the configuration.",
+            "warning": "Whoever has the console sees the objects and the audit trail of every client, of every tenant, and the configuration. So only a client of the tenant `default` may have it.",
             "required": false,
             "without": "It has not the console.",
             "choices": [

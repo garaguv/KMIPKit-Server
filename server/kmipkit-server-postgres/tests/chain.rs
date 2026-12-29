@@ -200,7 +200,8 @@ fn the_lines_of_before_enter_the_chain() {
         write(&store, 3);
         drop(store);
         let mut client = catalogue.client();
-        let before = "ALTER TABLE meta DROP COLUMN home, DROP COLUMN backend; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
+        let before = "DROP TABLE tenants; ALTER TABLE objects ADD CONSTRAINT objects_id PRIMARY KEY (id); \
+                      ALTER TABLE meta DROP COLUMN home, DROP COLUMN backend; DROP TABLE counters; DROP TABLE tickets; DROP TABLE changes; \
                       DROP TABLE audit_chain; ALTER TABLE audit DROP COLUMN line_hash, \
                       DROP COLUMN place, DROP COLUMN hash, DROP COLUMN door; \
                       DROP INDEX objects_by_reference; \
@@ -215,7 +216,7 @@ fn the_lines_of_before_enter_the_chain() {
         let Err(StoreError::Invalid(why)) = PgStore::look(&config) else {
             panic!("it is not this program's yet");
         };
-        assert!(why.contains("lacks 10 schema changes"), "{why}");
+        assert!(why.contains("lacks 11 schema changes"), "{why}");
 
         let store = PgStore::open(&config, "software").unwrap();
         assert_eq!(store.audit_head().unwrap().waiting, 2503);

@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::door::Door;
 
-use crate::BuiltIn;
 use crate::config::{self, Said, Written};
 use crate::configuration::Configuration;
+use crate::{BuiltIn, tenant};
 
 /// How often the log says that the file could not be read again.
 const EVERY: Duration = Duration::from_secs(60);
@@ -102,6 +102,8 @@ fn take(
     door: &Door,
 ) -> Result<Said, Failure> {
     let config = config::load(file, plugins).map_err(|why| Failure { why, again: false })?;
+    let tenants = core.tenants().map_err(|why| Failure { why, again: true })?;
+    tenant::check(&config.clients, &tenants).map_err(|why| Failure { why, again: false })?;
     let after = config.written();
     let changes = changes(written, &after);
     if !changes.is_empty()
