@@ -562,6 +562,7 @@ impl Core {
         };
         let found = self.look(call, &id).and_then(|stored| {
             let object = &stored.object;
+            material::may_leave(call, object.object_type)?;
             let gone = matches!(
                 object.state.known(),
                 Some(State::Destroyed | State::DestroyedCompromised)

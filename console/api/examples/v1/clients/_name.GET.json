@@ -1,5 +1,6 @@
 {
   "name": "reports",
+  "tenant": "default",
   "certificate": {
     "by": "issuer_and_serial_number",
     "serial_number": "4c019a77e2",

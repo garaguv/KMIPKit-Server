@@ -3,8 +3,25 @@
 A page, served by the server itself, for whoever operates it.
 [Decision 0100](decisions/0100-the-console-and-who-may-use-it.md) has the reasons.
 
-**Today it is a door and little more**: it can be opened, signed in to and signed out of. The page has its
-screens, and the server does not answer yet what they ask for: each says that the server does not have it.
+**The page has all its screens, and the server does not answer yet all that they ask for.** What it does not
+answer, a screen says that the server does not have it. It answers:
+
+| What | Its calls | A line in the audit trail |
+|---|---|---|
+| Whether the server can serve and what is wrong, as [`status`](configuration.md#status_socket-whether-it-can-serve) says it | `getStatus` | No: it answers with PostgreSQL down too |
+| What the server is, where it listens, the operations and the profiles of KMIP it has | `getServer` | No |
+| The plugin, what it can do and how its backend is | `getPlugin` | No |
+| The [metrics](metrics.md), the same as `/metrics` gives, whether the file has the block `metrics` or not | `getMetrics` | No |
+| The [nodes](nodes.md) that have the catalogue open | `listNodes` | Yes |
+| The clients of the file: the tenant of each, how the certificate of each is recognised, what it may ask for, its users, and how many connections it has open in this node | `listClients` | Yes |
+| One client, with each of those connections | `getClient` | Yes |
+| The [users that KMIP made](configuration.md#users-made-by-kmip) for a client: their groups, what they may ask for, and whether they have a password or a certificate | `listKmipUsers` | Yes |
+| The [tickets](configuration.md#tickets) of a client that are good now: whose, until when and for how many requests. Never a ticket, nor its hash | `listTickets` | Yes |
+| The certificates that are [denied](configuration.md#denied_certificates-a-stolen-certificate) | `listDeniedCertificates` | Yes |
+| The objects of every client of every [tenant](tenants.md), by what they are, and one of them with its attributes, its links and what is half done with it. Never the material of a key, nor the hash of a secret one | `listObjects`, `getObject` | Yes |
+| The operations that are open in the [journal](journal.md), of every tenant | `listJournal` | Yes |
+| What whoever is signed in may ask of [KMIP](#kmip-from-the-console) here | `getKmip` | No |
+| A request of [KMIP](#kmip-from-the-console), and its answer | `sendKmip` | Those of the request, as at the door of KMIP |
 
 - **It is for whoever operates the whole server**, and not for one of its clients. Do not give it to
   somebody who should see what is of one client alone. It shows what every [tenant](tenants.md) has, so a file that gives
@@ -115,7 +132,8 @@ From an empty checkout:
    is in *Settings*, *Privacy & Security*, *View Certificates*, *Your Certificates*, *Import*. Chrome and Edge use the certificates of the
    system: in Windows, open the file and say *Current User*.
 5. **Import `lab/clients/test-ca.pem` as an authority**, trusted to identify websites. Without it the browser warns that it does not know who
-   signed the certificate of the server.
+   signed the certificate of the server. If you go on from that warning, the console says that it was opened from another page, which is that
+   one: press *Open the console*.
 6. **Open `https://127.0.0.1:9443/`.** The browser asks which certificate to show: *TEST administrator of a KMIPKit-Server lab*.
    Imported after the browser had tried that address, it may need to be closed and opened again.
 7. **Sign in as `operator`**, with the password of step 3.
@@ -150,6 +168,41 @@ From an empty checkout:
   back. The server tries the file again each minute, so **for a minute after that the old file still says who may sign in**: send the
   `SIGHUP` again when PostgreSQL is back.
 
+## KMIP from the console
+
+With `console.kmip: true` whoever is signed in can ask for operations of KMIP: `POST /api/v1/kmip` takes a request message in the JSON
+of the standard, and answers with its response. [Decision 0103](decisions/0103-kmip-from-the-console.md) has the reasons.
+
+- **It is what that client and that user could ask at the door of KMIP**: the same `operations`, their own objects and no other, the
+  same limits. That the console shows the objects of every client gives no right on them here: one of another client, or of another
+  tenant, is not found.
+- **The message does not say who asks.** One with a credential in its header is *Authentication Not Successful*, whole.
+- **The status is 200 whenever KMIP answers**, also when it refuses: how it went is in the *Result Status*. What is not a message
+  in the JSON of KMIP is 400, `bad_request`, with where it stops being one and none of what it said.
+- *Login* gives no ticket and *Set Endpoint Role* exchanges nothing.
+
+**No secret leaves by it, unless `console.kmip_secret_material` is `true`:**
+
+| What an answer has | Without the setting |
+|---|---|
+| A certificate, a certificate request or a public key | It is given |
+| A symmetric key, a private key, a secret datum, an opaque object | *Permission Denied*, before the backend is asked for it. This server wraps no key |
+| The *Digest* of one of those, against which it can be guessed | It is left out, and *Locate* does not search by it |
+| The *Input Key Material* and the *Random* of *Cryptographic Parameters* | They are left out, and *Locate* does not search by them |
+| What *Decrypt* answers, random bytes, a signature, a MAC | It is given: it is data, and the server does not know what it is. Whoever does not want it leaves `Decrypt` out of the `operations` of that client |
+
+**A known limit**: *Modify Attribute* and *Delete Attribute* take the value that an attribute has now, and say if it is not that one. So
+a client can still try guesses of the *Input Key Material* and the *Random* that are written in an object **of its own**.
+
+Then the whole answer is looked at once more, whatever was asked for. If it still has a secret, which would be a fault of
+the server, it is *General Failure* and the log says it.
+
+> [!WARNING]
+> **A key that is destroyed from a browser does not come back.** The page asks before it does; the server does what it is asked.
+
+An answer that has a key is erased from the memory of the server once it is sent. The library that writes it as JSON makes copies while
+it does, which are freed and not erased, as at the door over HTTPS.
+
 ## What is refused
 
 | What | The answer |
@@ -159,16 +212,23 @@ From an empty checkout:
 | A wrong user or a wrong password, with the same words | 401, `wrong_user_or_password` |
 | Any password after too many wrong ones: the [same wait](configuration.md#users-and-passwords) as in KMIP, and one count for both | 429, `too_many_attempts` |
 | To sign in with PostgreSQL down | 503, `catalogue_unavailable` |
-| What a page of another site asks, or a link in it: open the console by writing its address | 403, `not_from_the_console` |
+| What a page of another site asks | 403, `not_from_the_console` |
+| To open the console by a link of another site, or straight after a warning of the browser about its certificate | 403, with a page that says so and has a link that opens it. It opens at its first screen, whatever the other page asked for |
 | A request to the API without `X-KMIPKit-Console: 1`; and a `POST` or a `DELETE` without the `Origin` of the console | 403, `not_from_the_console` |
 | A `POST` or a `DELETE` that does not say `Content-Type: application/json` | 415, `not_json` |
 | Another method, `OPTIONS` among them | 405, `method_not_allowed` |
+| A call that is not there, for who has signed in | 404, `not_found` |
+| What the client may not do: to change things with `console: look`, or while `console.allow_changes` is not `true`; operations of KMIP while `console.kmip` is not | 403, `not_allowed`, `changes_off` or `kmip_off` |
+| A body of `sendKmip` that is not a message in the JSON of KMIP | 400, `bad_request` |
+| A call that leaves a line in the audit trail, with PostgreSQL down | 503, `catalogue_unavailable` |
+| A parameter that the call does not have, that is there twice, that is empty or that cannot be read | 400, `bad_request` |
+| The next page of a list, asked of another server, after a restart or with other filters | 400, `bad_cursor` |
 | A request with no `Host`, or with two of a header that is looked at; what is not a path; or a sign-in without its user or its password | 400, `bad_request` |
 | A line over 8 KiB, more than 100 headers, or a length that can be read in two ways | 400, and the connection ends |
 | A sign-in over 8 KiB, which is not looked at | 413, `too_large` |
 | A body over `limits.max_request_bytes` | 413, `too_large`, and the connection ends |
 
-An error is JSON as RFC 9457 writes it, with a `code`. To sign out with no session is not one: it is 204, as with it.
+An error is JSON as RFC 9457 writes it, with a `code`, but for that page. To sign out with no session is not one: it is 204, as with it.
 
 **A request whose `Origin` is `null` is refused as one from elsewhere.** A browser writes that for a page that tells nobody where
 it is. The page of the console is given with `Referrer-Policy: no-referrer`, so that a link in it tells nothing to another site. But
@@ -205,6 +265,10 @@ fuzzer sends its door anything ([`fuzz/README.md`](../fuzz/README.md)).
 Tried by hand, on 2026-12-28: a lab with the page of `console/` built in, opened with `curl` as above. Each file came as
 it was built, and the sign-in and the sign-out are those of this page.
 
-**Not tried**: a browser. What this page says of browsers is what they document, and a test sends what the Fetch standard says
+Tried in a browser, on 2026-12-28, Chrome on Windows with a lab whose authority it did not trust: the page loads and works under its
+policy; a user signs in, signs out, and signs in again where it was. The page that says that the console was opened from another one was made
+after that, and has been tried by the tests alone.
+
+**Not tried**: any other browser. What this page says of them is what they document, and a test sends what the Fetch standard says
 that one adds to what the page writes. Nor a balancer in front of it, which has to pass the
 TLS on as it comes: a test sends the header that one would.

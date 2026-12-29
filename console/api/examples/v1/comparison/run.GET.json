@@ -19,11 +19,13 @@
   "differences": [
     {
       "kind": "gone",
+      "tenant": "default",
       "object": "2a9e46f8-71bc-4a05-8d3e-f6b1092c57ea",
       "noted": true
     },
     {
       "kind": "different",
+      "tenant": "default",
       "object": "6f0c3a52-9d1e-4c7b-8a25-0be3f1d4c960",
       "what": [
         {

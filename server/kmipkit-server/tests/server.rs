@@ -4696,6 +4696,19 @@ mod console {
             + "console:\n  address: 127.0.0.1:0\n"
     }
 
+    /// It shows what every tenant has (decision 0089, point 21).
+    #[test]
+    fn a_client_of_a_tenant_may_not_have_the_console() {
+        let folder = Folder::new();
+        let file = with_console(&folder.configuration());
+        let of = |tenant: &str| {
+            let client = format!("    tenant: {tenant}\n    console: change\n");
+            file.replacen("    console: change\n", &client, 1)
+        };
+        folder.refused(&of("acme"), "clients[0].console: the client is of a tenant");
+        assert_eq!(folder.validate(&of("default")), None);
+    }
+
     #[test]
     fn a_lab_has_a_console_and_says_how_it_is_opened() {
         let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
@@ -4739,6 +4752,12 @@ mod console {
         let notices = session["notices"].to_string();
         assert!(notices.contains("NOT FOR PRODUCTION") && notices.contains("THIS IS A LAB"));
         assert_eq!(session["product"]["name"], "KMIPKit-Server");
+        // How it is: with no line, as the next lines say.
+        let status = ("GET", "/api/v1/status");
+        let (_, status) = ask(&mut connection, status, &cookie, "").unwrap();
+        let status: Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["can_serve"], true, "{status}");
+        assert_eq!(status["restored"], json!(null));
         let signed = trail(&catalogue);
         assert_eq!(signed, ["administrator operator console: signIn success"]);
         stop(server, said, &mut log);
@@ -4793,6 +4812,34 @@ mod console {
         // With it open the page of the metrics has every one, and no other.
         assert_eq!(documented_metrics(), metric_types(&numbers));
 
+        // The one node there is, and its line.
+        let nodes = ("GET", "/api/v1/nodes");
+        let (_, nodes) = ask(&mut connection, nodes, &cookie, "").unwrap();
+        let nodes: Value = serde_json::from_str(&nodes).unwrap();
+        assert_eq!(nodes["items"].as_array().unwrap().len(), 1, "{nodes}");
+        assert_eq!(nodes["items"][0]["id"], nodes["this"]);
+
+        // What the program is, and the numbers of its page.
+        let mut looks = |path: &str| -> Value {
+            let (_, said) = ask(&mut connection, ("GET", path), &cookie, "").unwrap();
+            serde_json::from_str(&said).unwrap()
+        };
+        let what = looks("/api/v1/server");
+        let at = |port: u16| json!(format!("127.0.0.1:{port}"));
+        assert_eq!(what["addresses"]["console"], at(port(&log)));
+        assert_eq!(what["addresses"]["metrics"], at(metrics));
+        assert_eq!(
+            (&what["in_lab"], &what["node"]["id"]),
+            (&json!(false), &nodes["this"])
+        );
+        assert_eq!(looks("/api/v1/plugin")["name"], "software");
+        let told = looks("/api/v1/metrics");
+        let told = told["items"].as_array().unwrap().iter();
+        let told = told.map(|one| (&one["name"], &one["type"]));
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let told = told.map(|(name, kind)| (text(name), text(kind))).collect();
+        assert_eq!(documented_metrics(), told);
+
         // Read again: first no changes, and then no console.
         let less = file.replace("  allow_changes: true\n", "");
         folder.write("server.yaml", &less, 0o600);
@@ -4830,6 +4877,7 @@ mod console {
         let lines = trail(&catalogue);
         let ended = [
             "lab ana console: signIn success",
+            "lab ana console: listNodes success",
             "lab ana console: endSession client_changed",
         ];
         assert_eq!(lines, ended);

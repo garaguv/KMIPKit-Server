@@ -1,4 +1,5 @@
 {
+  "tenant": "default",
   "id": "91b2e7d4-05fa-4f63-b1c8-7d2e9a604f13",
   "object_type": "PrivateKey",
   "state": "Active",

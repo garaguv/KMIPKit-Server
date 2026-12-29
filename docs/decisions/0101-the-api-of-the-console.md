@@ -19,7 +19,7 @@ log. The configuration does not: the settings are in the code that reads the fil
 
 1. **A document of OpenAPI 3.1 is the contract**, with an example of each answer. The types of the
    page are generated from it, and the examples are what it is tried with. In each call, `x-needs` says
-   what the server lacked to answer it when this was written.
+   what the server lacks to answer it. One that it answers has none, and a test holds which are.
 2. **Two stages.** The first only looks. The second changes things, and is there only with
    `console.allow_changes: true`, for a client whose `console` is `change`: the configuration, and what
    is done today through the [status socket](../configuration.md#status_socket-whether-it-can-serve)
@@ -39,7 +39,8 @@ log. The configuration does not: the settings are in the code that reads the fil
 ### The audit trail
 
 6. **A call leaves its line before it is answered, and is refused if it cannot**, as an operation of
-   KMIP. Signing out alone is not refused: it only takes away, and its line is written after. Its door is `console json` and its operation `console: ` and the name of the call. A request of KMIP that
+   KMIP. Signing out alone is not refused: it only takes away, and its line is written after. Its door is `console json` and its operation `console: ` and the name of the call. It is written before anything is done, so its
+   `success` says that whoever asked may ask, and not what the answer was. A request of KMIP that
    goes through the console has the line of any request, with that door. **A request that the
    page did not make** (403 `not_from_the_console`) leaves one a minute at most for each client and call, and the metrics count them all: a page
    of somebody else decides how many there are, and would fill a trail that only grows.
@@ -112,7 +113,8 @@ log. The configuration does not: the settings are in the code that reads the fil
     inside a file that the configuration names. A request of KMIP has its own rule, in decision 0103.
 22. **No *Digest* of a secret.** KMIP has the server keep the SHA-256 of an object, with no salt, and whoever has it can
     try passwords against it ([the threat model](../threat-model.md#somebody-who-reads-a-copy-of-the-catalogue)). It is left out
-    of symmetric keys, private keys, secret data and opaque objects. That of a certificate or a public key is given.
+    of symmetric keys, private keys, secret data and opaque objects. That of a certificate, a certificate
+    request or a public key is given.
 23. **No field of an attribute that the description of KMIP marks as a secret.** *Cryptographic Parameters* may have an
     *Input Key Material* and a *Random*, and a client may leave them written in an object. Who looks sees that the attribute is
     there, and the rest of it.
@@ -136,6 +138,7 @@ log. The configuration does not: the settings are in the code that reads the fil
   server, which no client of KMIP can see.
 - A field can be added and the page passes over it. What is taken away or means another thing is another version of the
   path, `/api/v2`.
-- An identifier is unique in its [tenant](0089-tenants.md) and not in the catalogue. So whoever makes the server answer
-  `listObjects`, `getObject` and `listClients` has to give the tenant of each, and `getObject` has to be told which: it can be a
-  parameter with a default. The lines of the trail and of the journal have it already.
+- An identifier is unique in its [tenant](0089-tenants.md) and not in the catalogue. So whatever names an object says its tenant,
+  and `getObject` is told which with `tenant`, `default` unless it is given. `listObjects`, `listJournal` and `listAuditLines` give
+  those of every tenant, or of one. The name of a client is unique in the server: `Client` says its tenant, and what is asked
+  under a client needs no more.

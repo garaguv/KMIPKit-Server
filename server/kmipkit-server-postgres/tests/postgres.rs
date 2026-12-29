@@ -2,6 +2,7 @@
 //! connection, and what an error says.
 
 use std::hash::{BuildHasher, RandomState};
+use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -600,6 +601,35 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
         node.begin().unwrap().commit().unwrap();
+    }
+}
+
+#[test]
+fn the_nodes_are_told_by_their_connections() {
+    let (catalogue, elsewhere) = (TestCatalogue::new(), TestCatalogue::new());
+    let first = catalogue.open("software").expect("a node");
+    let second = catalogue.open("software").expect("a node");
+    // Another catalogue of the same PostgreSQL has nodes of its own.
+    let _other = elsewhere.open("software").expect("a node");
+    // More than one connection of a node is one node, since the oldest.
+    let two = [first.begin().unwrap(), first.begin().unwrap()];
+    let nodes = second.nodes().unwrap();
+    let ids: Vec<_> = nodes.iter().map(|node| node.id.clone()).collect();
+    assert_eq!(ids, [first.node(), second.node()]);
+    assert!(nodes[0].since <= nodes[1].since);
+    for node in &nodes {
+        assert_eq!(node.id.len(), 8);
+        let address = node.address.as_deref();
+        assert!(address.is_none_or(|address| address.parse::<IpAddr>().is_ok()));
+        assert!(node.since.elapsed().unwrap_or_default() < Duration::from_secs(600));
+    }
+    drop(two);
+    drop(first);
+    // PostgreSQL knows it a moment later.
+    let until = Instant::now() + Duration::from_secs(10);
+    while second.nodes().unwrap().len() > 1 {
+        assert!(Instant::now() < until, "a node that ended is still there");
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

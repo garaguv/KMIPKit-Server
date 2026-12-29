@@ -274,7 +274,14 @@ fn to_the_console() {
         corpus.add(&[&[2][..], body.as_bytes()].concat());
     }
     // With a session, whose cookie the fuzzer adds.
-    for path in ["/api/v1/session", "/api/v1/objects?limit=1", "/api", "/"] {
+    for path in [
+        "/api/v1/session",
+        "/api/v1/things?limit=1&name=a%20b",
+        "/api/v1/things?cursor=00",
+        "/api/v1/things/a%2Fb?name=%C3%B1",
+        "/api",
+        "/",
+    ] {
         corpus.add(&[&[3][..], path.as_bytes()].concat());
     }
     for all in [&session, &out] {
@@ -289,6 +296,13 @@ fn to_the_console() {
     }
     for cookies in ["theme=dark", "__Host-console=0", "=; ;a=b=c"] {
         corpus.add(&[&[5][..], cookies.as_bytes()].concat());
+    }
+    for operation in [Operation::Get, Operation::Login, Operation::Query] {
+        let item = RequestBatchItem::new(operation, Vec::new());
+        let request = RequestMessage::new(Version::V3_0, vec![item]);
+        let request = ttlv::encode(&request.encode().unwrap()).unwrap();
+        let (_, body) = http::written(Encoding::Json, &request);
+        corpus.add(&[&[6], &body[..]].concat());
     }
 }
 

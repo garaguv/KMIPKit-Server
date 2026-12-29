@@ -14,6 +14,7 @@ use kmipkit_server_core::core::Core;
 use kmipkit_server_core::core::compare::LastComparison;
 
 use crate::complain;
+use crate::status::Reason;
 
 /// What who asks for it writes in the socket.
 pub const ASKED: &str = "compare";
@@ -110,27 +111,30 @@ pub fn said(path: &str, asked: &str, (well, not_all): (&str, &str)) -> ExitCode 
 
 /// The line of the status about the last comparison of the server's own, and
 /// what of it is wrong.
-pub fn last(last: &LastComparison) -> (String, Option<String>) {
+pub fn last(last: &LastComparison) -> (String, Vec<Reason>) {
     let mut wrong = Vec::new();
     let mut line = match &last.ended {
         None => "none has ended yet".to_owned(),
         Some((ago, compared)) => {
             // A key of the backend that no object has may be of somebody else.
             if compared.gone + compared.different > 0 {
-                wrong.push(format!(
-                    "the backend does not have {} keys of the catalogue, and {} are different",
-                    compared.gone, compared.different
-                ));
+                wrong.push(Reason {
+                    code: "keys",
+                    text: format!(
+                        "the backend does not have {} keys of the catalogue, and {} are different",
+                        compared.gone, compared.different
+                    ),
+                });
             }
             format!("{} s ago: {compared}", ago.as_secs())
         }
     };
     if let Some(why) = &last.failed {
         line += &format!("; the last one did not end: {why}");
-        wrong.push(format!(
-            "the catalogue was not compared with the backend: {why}"
-        ));
+        wrong.push(Reason {
+            code: "comparison",
+            text: format!("the catalogue was not compared with the backend: {why}"),
+        });
     }
-    let wrong = (!wrong.is_empty()).then(|| wrong.join("; "));
     (line, wrong)
 }

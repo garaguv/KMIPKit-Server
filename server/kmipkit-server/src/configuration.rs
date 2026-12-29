@@ -712,7 +712,7 @@ pub(crate) fn finding(said: &str) -> Value {
 }
 
 /// A time as the contract has them: RFC 3339, in UTC.
-fn rfc3339(at: SystemTime) -> String {
+pub fn rfc3339(at: SystemTime) -> String {
     // The library has the calendar, for the JSON of KMIP.
     let date = Item::DateTime(microseconds(at) / 1_000_000);
     let written = codec::json::encode(&Ttlv::new(Tag::ActivationDate, date)).unwrap_or_default();

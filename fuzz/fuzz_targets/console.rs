@@ -1,12 +1,13 @@
 //! What a client with the console sends to its door, over a real TLS connection:
 //! any bytes as all of it, as the path of a request that is right, or as the
 //! body of one that signs in; and, with the cookie of somebody who has signed in,
-//! as a path, as a whole head, or as the other cookies.
+//! as a path, as a whole head, as the other cookies, or as a message of KMIP.
 //!
 //! Nobody can sign in: the passwords are made at the start. So whatever it was, no
 //! call of the API is answered without that cookie, which is in no answer; each one
 //! has every header of the console and none of CORS, a path gives one of the files
-//! of the page or an error, and the door goes on.
+//! of the page or an error, and the door goes on. A message of KMIP is answered by one,
+//! or is a problem, and it never has what the operations of this server leave in it.
 //!
 //! The input is what it is (`WAYS`) and the bytes.
 #![no_main]
@@ -22,16 +23,19 @@ mod product;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::AtomicBool;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use console::frame::{Answers, Call, Line, May, Refused};
 use console::{Console, File};
 use http::{connect, exchange_http};
 use kmipkit::protocol::operations::ServerInformation;
+use kmipkit::spec::{Enumeration as _, Operation, Tag};
 use kmipkit::transport::tls::TlsVersion;
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit_server_core::door::testing::{Authority, Identity, cheap_hash};
 use kmipkit_server_core::door::{
-    Clients, Door, Enrolment, Limits, NoOperations, Settings, WrittenPermissions,
+    self, Clients, Door, Enrolment, Limits, Operations, Refusal, Settings, WrittenPermissions,
 };
 use libfuzzer_sys::fuzz_target;
 use openssl::ssl::SslStream;
@@ -40,7 +44,7 @@ use product::Product;
 /// What a [`Product`] lists: this one has no plugin.
 pub struct BuiltIn;
 
-const WAYS: u8 = 6;
+const WAYS: u8 = 7;
 /// The first of those with a session.
 const SIGNED_IN: u8 = 3;
 
@@ -66,6 +70,67 @@ static PRODUCT: Product = Product {
     source: None,
     notice: true,
     plugins: &[],
+};
+
+/// Every operation is there, and its answer has a key, as if the core had not looked.
+struct Leaks(Vec<Operation>);
+
+const KEY: [u8; 16] = *b"the key it leaks";
+
+impl Operations for Leaks {
+    fn list(&self) -> &[Operation] {
+        &self.0
+    }
+
+    fn perform(&self, _: &mut door::Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
+        let key = Ttlv::new(Tag::KeyMaterial, Value::ByteString(KEY.to_vec()));
+        Ok(vec![Ttlv::structure(Tag::SymmetricKey, vec![key])])
+    }
+}
+
+/// The calls that give back what the frame read of the path and of the query, and KMIP.
+static CALLS: [Call<()>; 3] = [
+    THING,
+    Call {
+        id: "sendKmip",
+        method: "POST",
+        path: "/kmip",
+        query: &[],
+        may: May::Kmip,
+        line: Line::OfKmip,
+        answer: Answers::Kmip(|ask| {
+            let answer = ask.kmip().ask(ask.body());
+            answer.map_err(|at| Refused::bad_request(Some(&at), "is no message"))
+        }),
+        ..THING
+    },
+    Call {
+        id: "listThings",
+        path: "/things",
+        query: &["name", "cursor", "limit"],
+        answer: Answers::Json(|ask| {
+            let after = ask.after()?.unwrap_or_default();
+            let place = format!("{after}{}", ask.limit()?);
+            ask.page(Vec::new(), Some(&place[place.len().saturating_sub(64)..]))
+        }),
+        ..THING
+    },
+];
+
+const THING: Call<()> = Call {
+    id: "getThing",
+    method: "GET",
+    path: "/things/{id}",
+    query: &["name"],
+    may: May::Look,
+    line: Line::First,
+    prolongs: true,
+    status: 200,
+    answer: Answers::Json(|ask| {
+        let (id, name) = (ask.in_path("id"), ask.query("name"));
+        assert!(!id.is_empty() && !id.contains('\0') && name != Some(""));
+        Ok(serde_json::json!({ "id": id, "name": name }))
+    }),
 };
 
 struct Server {
@@ -117,12 +182,16 @@ impl Server {
             clients.add_user("lab", name, hash).unwrap();
         }
         clients.give_console("lab", true);
+        clients.allow_kmip_in_the_console();
+        let all: Vec<Operation> = Operation::ENTRIES.iter().map(|entry| entry.item).collect();
+        let mut permissions = WrittenPermissions::default();
+        permissions.allow("lab", all.clone());
         let mut door = Door::open(
             &settings,
             ("Fuzz", ServerInformation::default()),
             clients,
-            Box::new(WrittenPermissions::default()),
-            Box::new(NoOperations),
+            Box::new(permissions),
+            Box::new(Leaks(all)),
         )
         .unwrap();
         let sessions = kmipkit_server_core::door::console::Settings {
@@ -132,7 +201,7 @@ impl Server {
             sessions_per_user: 4,
             max_sessions: 64,
         };
-        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES);
+        let page = Console::new(&PRODUCT, vec!["a notice"], &FILES, &CALLS, Arc::new(()));
         let port = door.open_console(&settings, &sessions, Box::new(page));
         let port = port.unwrap().port();
         std::fs::remove_dir_all(&folder).unwrap();
@@ -272,9 +341,17 @@ fuzz_target!(|input: &[u8]| {
         2 => signs_in(bytes),
         3 => [&b"GET "[..], bytes, headers, b"Cookie: ", own, b"\r\n\r\n"].concat(),
         4 => [bytes, b"\r\nCookie: ", own, b"\r\n\r\n"].concat(),
-        _ => {
+        5 => {
             let looks = [&b"GET /api/v1/session"[..], headers, b"Cookie: "].concat();
             [&looks[..], bytes, b"; ", own, b"\r\n\r\n"].concat()
+        }
+        _ => {
+            let head = format!(
+                "POST /api/v1/kmip{HEADERS}Origin: https://localhost\r\n\
+                 Content-Type: application/json\r\nCookie: {cookie}\r\nContent-Length: {}\r\n\r\n",
+                bytes.len()
+            );
+            [head.as_bytes(), bytes].concat()
         }
     };
     // The door may close before it has read all of it.
@@ -290,6 +367,8 @@ fuzz_target!(|input: &[u8]| {
         .unwrap_or_default();
     let is_told = |token: &[u8]| said.windows(token.len()).any(|part| part == token);
     assert!(token.is_empty() || !is_told(token), "the token is told");
+    let key = KEY.map(|byte| format!("{byte:02X}")).concat();
+    assert!(!is_told(key.as_bytes()), "a key is told");
 
     let good = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
     let (status, _, page) = exchange_http(&mut server.connect(), good).expect("an answer");

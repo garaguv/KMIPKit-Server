@@ -909,8 +909,9 @@ released yet.
   - A new setting, `other_keys`: with `false`, the list has only the keys the plugin made.
 - **The base of a web console** (decision 0102, [`console/README.md`](console/README.md)): the page, its
   sign-in, its navigation and the components its screens are made of, in English and in Spanish. Its screens,
-  which are below, were tried with the examples of its contract. **The server gives the page, and answers yet only
-  who signs in and out**: each screen says that the server does not have the rest.
+  which are below, were tried with the examples of its contract. **The server gives the page, and does not answer yet
+  all that it asks for**: [`docs/console.md`](docs/console.md) says what it answers, and a screen says that the server does
+  not have the rest.
   - It has a control for each kind of setting and of value of KMIP that the server describes. What is wrong is
     said as it is written, and what the server refuses is put at the place it is about. The password of a user
     is hashed in the browser, and only its hash leaves it.
@@ -1072,7 +1073,20 @@ released yet.
   that client with its password. A session ends after 15 minutes with no request and after 8
   hours in any case (`console.session_idle_seconds`, `console.session_longest_seconds`). The audit
   trail has who signed in and out, and the metrics count its requests. A lab makes the file a
-  browser imports. What the screens of the page ask for comes next.
+  browser imports.
+- **The web console is told how the server is**, also with PostgreSQL down: whether it can serve, what it is, its plugin and
+  its metrics; and which nodes have the catalogue open. Each call but those that say how the server is has its line in the
+  audit trail before it is answered. A new setting, `console.kmip` (false), lets the console ask for operations of KMIP.
+- **The web console is told who gets into the server**: the clients of the file, with the connections each has open in the
+  node that is asked; the users that KMIP made; the tickets of *Login* that are good now; and the certificates that are
+  denied. No password, no ticket and no hash of either is in an answer.
+- **The web console is told what the catalogue has**: the objects of every client of every tenant, by owner, type, state, name, algorithm,
+  length, use and whether the backend lost the key; each with its attributes and whether what it links to is there; and the
+  operations that are half done. Never a key, nor the *Digest* of a secret, nor what a client wrote of one in an attribute.
+- **KMIP from the web console**, with `console.kmip: true` ([`docs/console.md`](docs/console.md#kmip-from-the-console), decision
+  0103): a request in the JSON of the standard, asked as the client and the user that signed in, with what they may at the door of
+  KMIP. A key that is secret does not leave by it, nor its *Digest*, unless the new setting `console.kmip_secret_material`
+  (false) is `true`.
 - Every connection is a whole TLS handshake. A client that came back with a ticket of its last
   session was refused.
 - The check of a password is the same work for a user that is not there as for one that is, also

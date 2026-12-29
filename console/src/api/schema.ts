@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * The objects of the clients
-         * @description The newest first. Those of every client, also of one that is no longer in the file. The users, groups
+         * @description The newest first. Those of every client of every tenant, also of one that is no longer in the file. The users, groups
          *     and credentials that KMIP made are not here (`listKmipUsers`), nor what the server keeps for itself.
          *
          *     The filters are those a *Locate* has, together: an object is found if it is every one of them. A name
@@ -530,7 +530,7 @@ export interface paths {
         };
         /**
          * One object, with its attributes and never its key
-         * @description Its lines of the audit trail are `listAuditLines` with `object`. One that is of no client is `not_found`, as in the list.
+         * @description Its lines of the audit trail are `listAuditLines` with `object` and `tenant`. One that is of no client is `not_found`, as in the list. **An identifier is of one object in its tenant**, and another tenant may have it too: whoever has the object from a list gives the `tenant` it had there.
          */
         get: operations["getObject"];
         put?: never;
@@ -890,10 +890,13 @@ export interface components {
                     operations: components["schemas"]["Operation"][];
                 }[];
             };
+            /** @description It is of one client in the whole server, whatever its tenant. */
             name: string;
             operations: components["schemas"]["Operation"][];
             /** @description The states other than `Active` in which it may still decrypt with its keys. */
             process_with_keys: ("Deactivated" | "Compromised")[];
+            /** @description What the client finds is of it, and so are the users KMIP made for it. `default` if the file says none. */
+            tenant: string;
             /** @description Those of the file. If there are any, each request has to give one and its password. */
             users: {
                 name: string;
@@ -1022,14 +1025,17 @@ export interface components {
             /** @description Whether the object says so already: *Key Value Present*, false. */
             noted: boolean;
             object: string;
+            tenant: string;
         } | {
             /** @constant */
             kind: "back";
             object: string;
+            tenant: string;
         } | {
             /** @constant */
             kind: "different";
             object: string;
+            tenant: string;
             what: {
                 /** @description In the catalogue. `null` if it is not said. */
                 here: string | null;
@@ -1385,7 +1391,7 @@ export interface components {
                 /** @description What it is called there, to look for it with the tools of the backend. */
                 label: string;
             };
-            /** @description The links among its attributes. KMIP does not look for the other end, and this does. */
+            /** @description The links among its attributes. KMIP does not look for the other end, and this does. It is of the tenant of this object: nothing links two. */
             links: {
                 /** @description Whether `getObject` would find it. */
                 exists: boolean;
@@ -1420,6 +1426,8 @@ export interface components {
             /** @description The name of a client, which may no longer be in the file. */
             owner: string;
             state: components["schemas"]["State"];
+            /** @description The tenant of its owner. `getObject` is asked with it. */
+            tenant: string;
         };
         /** @enum {string} */
         ObjectType: "Certificate" | "SymmetricKey" | "PublicKey" | "PrivateKey" | "SecretData" | "OpaqueObject";
@@ -1555,6 +1563,7 @@ export interface components {
                 kind: components["schemas"]["JournalKind"];
                 label: string;
                 object: string;
+                tenant: string;
             }[];
         };
         /**
@@ -1779,6 +1788,8 @@ export interface components {
         Cursor: string;
         /** @description The most items of the page. */
         Limit: number;
+        /** @description Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all. */
+        Tenant: string;
     };
     requestBodies: {
         /** @description There is nothing to say. */
@@ -1879,6 +1890,8 @@ export interface operations {
                 request?: components["schemas"]["RequestNumber"];
                 /** @description How it went: `intention` is the line that is written before the backend is called, and has no outcome. */
                 result?: "success" | "failed" | "unknown" | "intention";
+                /** @description Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all. */
+                tenant?: components["parameters"]["Tenant"];
                 /** @description Before this time. */
                 to?: string;
                 /** @description The name of the user, whole. */
@@ -2293,6 +2306,8 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description The most items of the page. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all. */
+                tenant?: components["parameters"]["Tenant"];
             };
             header?: never;
             path?: never;
@@ -2451,6 +2466,8 @@ export interface operations {
                 owner?: string;
                 /** @description The state it is in now, with the dates that have come. */
                 state?: components["schemas"]["State"];
+                /** @description Those of this [tenant](../../docs/tenants.md) alone. Without it, those of all. */
+                tenant?: components["parameters"]["Tenant"];
                 /** @description What it may be used for, all of them: `Encrypt|Decrypt`. */
                 usage?: string;
             };
@@ -2474,7 +2491,10 @@ export interface operations {
     };
     getObject: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The tenant of the object. */
+                tenant?: string;
+            };
             header?: never;
             path: {
                 /** @description Its *Unique Identifier*. */

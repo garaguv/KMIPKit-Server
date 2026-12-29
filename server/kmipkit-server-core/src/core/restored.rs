@@ -41,6 +41,13 @@ impl Core {
         self.hold_of().why.clone()
     }
 
+    /// The same, with whether a comparison got to its end since, without which
+    /// it is not accepted.
+    pub fn held_and_compared(&self) -> Option<(String, bool)> {
+        let held = self.hold_of();
+        Some((held.why.clone()?, held.compared))
+    }
+
     /// Asks the catalogue whether it was restored: when the server starts,
     /// every few seconds whatever the backend does ([`Core::run`]), and before
     /// any row of the journal, because its PostgreSQL may go back, or another

@@ -486,9 +486,10 @@ fn metrics(file: &mut Section) -> Result<Option<SocketAddr>, String> {
 /// package, which puts the built page in the executable.
 pub const HAS_CONSOLE: bool = cfg!(feature = "console");
 
-/// The block `console`, and whether its clients may change things
-/// (`docs/decisions/0100-the-console-and-who-may-use-it.md`).
-fn console(file: &mut Section) -> Result<Option<(console::Settings, bool)>, String> {
+/// The block `console`, whether its clients may change things, whether they may
+/// ask for operations of KMIP, and whether those may give them a secret
+/// (`docs/decisions/0100-the-console-and-who-may-use-it.md` and 0103).
+fn console(file: &mut Section) -> Result<Option<(console::Settings, [bool; 3])>, String> {
     let Some(mut section) = file.section("console")? else {
         return Ok(None);
     };
@@ -533,8 +534,14 @@ fn console(file: &mut Section) -> Result<Option<(console::Settings, bool)>, Stri
         return Err(section.wrong("sessions_per_user", why));
     }
     let changes = section.flag("allow_changes")?.unwrap_or(false);
+    let kmip = section.flag("kmip")?;
+    let secrets = section.flag("kmip_secret_material")?;
+    if secrets.is_some() && kmip.is_none() {
+        return Err(section.wrong("kmip_secret_material", "needs kmip"));
+    }
     section.end()?;
-    Ok(Some((settings, changes)))
+    let may = [Some(changes), kmip, secrets].map(|flag| flag.unwrap_or(false));
+    Ok(Some((settings, may)))
 }
 
 /// Refuses for the console an address that another door has: one port has one
@@ -899,7 +906,7 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
     let metrics = metrics(&mut file)?;
     let console = match console {
         None => None,
-        Some((settings, changes)) => {
+        Some((settings, [changes, kmip, secrets])) => {
             let others = [
                 ("listen.address", Some(door.address.clone())),
                 (
@@ -914,6 +921,12 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
             apart(&settings.address, &others)?;
             if changes {
                 clients.allow_console_changes();
+            }
+            if kmip {
+                clients.allow_kmip_in_the_console();
+            }
+            if secrets {
+                clients.allow_secrets_in_the_console();
             }
             Some(settings)
         }
@@ -1107,6 +1120,11 @@ pub const DEEPEST: usize = 8;
 /// The file as a tree. Plain YAML and nothing else: one document, no
 /// anchors, aliases or tags, no key written twice.
 pub fn parse(text: &str) -> Result<Node, String> {
+    tree(text, DEEPEST)
+}
+
+/// The same, of a file that is nested no deeper than this.
+pub fn tree(text: &str, deepest: usize) -> Result<Node, String> {
     let mut events = Parser::new_from_str(text).map(|event| match event {
         Ok((event, span)) => Ok((event, span.start.line())),
         Err(error) => Err(format!("line {}: {}", error.marker().line(), error.info())),
@@ -1120,7 +1138,7 @@ pub fn parse(text: &str) -> Result<Node, String> {
             (_, line) if document.is_some() => {
                 return Err(format!("line {line}: a second document"));
             }
-            (event, line) => document = Some(node(event, line, &mut next, 0)?),
+            (event, line) => document = Some(node(event, line, &mut next, deepest)?),
         }
     }
 }
@@ -1129,12 +1147,11 @@ fn node<'a>(
     event: Event<'a>,
     line: usize,
     next: &mut impl FnMut() -> Result<(Event<'a>, usize), String>,
-    depth: usize,
+    deeper: usize,
 ) -> Result<Node, String> {
     let plain = |what: &str| format!("line {line}: {what}");
-    if depth > DEEPEST {
-        return Err(plain("nested too deep"));
-    }
+    let inside = deeper.checked_sub(1);
+    let inside = || inside.ok_or_else(|| plain("nested too deep"));
     match event {
         Event::Scalar(text, style, 0, None) => {
             Ok(Node::Text(text.into_owned(), style == ScalarStyle::Plain))
@@ -1144,7 +1161,7 @@ fn node<'a>(
             loop {
                 match next()? {
                     (Event::SequenceEnd, _) => return Ok(Node::List(items)),
-                    (event, line) => items.push(node(event, line, next, depth + 1)?),
+                    (event, line) => items.push(node(event, line, next, inside()?)?),
                 }
             }
         }
@@ -1160,7 +1177,7 @@ fn node<'a>(
                     return Err(format!("line {line}: the key {key} is written twice"));
                 }
                 let (event, line) = next()?;
-                fields.push((key, node(event, line, next, depth + 1)?));
+                fields.push((key, node(event, line, next, inside()?)?));
             }
         }
         _ => Err(plain("anchors, aliases and tags are not read")),

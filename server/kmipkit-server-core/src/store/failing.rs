@@ -5,9 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::chain::{AuditHead, Chained};
 use super::{
-    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptTicket,
-    KeyRef, News, Object, ObjectId, Place, Search, Store, StoreError, Stored, Tenant, Told,
-    Transaction, Waiting,
+    AuditLine, Audited, InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood,
+    KeptTicket, KeyRef, News, Node, Object, ObjectId, Place, Search, Store, StoreError, Stored,
+    Tenant, TicketPlace, Told, Transaction, Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -169,6 +169,19 @@ impl Store for FailingStore {
         self.there()?.waiting(sent_out)
     }
 
+    fn nodes(&self) -> Result<Vec<Node>, StoreError> {
+        self.there()?.nodes()
+    }
+
+    fn journal_open_all_tenants(
+        &self,
+        tenant: Option<&str>,
+        after: Option<JournalId>,
+        most: u32,
+    ) -> Result<Vec<JournalEntry>, StoreError> {
+        self.there()?.journal_open_all_tenants(tenant, after, most)
+    }
+
     fn restored(&self) -> Result<Option<String>, StoreError> {
         self.there()?.restored()
     }
@@ -247,6 +260,28 @@ impl Transaction for FailingTransaction<'_> {
         most: u32,
     ) -> Result<u32, StoreError> {
         self.read()?.count_objects(tenant, search, most)
+    }
+
+    fn find_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        before: Option<i64>,
+    ) -> Result<Vec<(i64, ObjectId)>, StoreError> {
+        self.read()?
+            .find_of_every_client(tenant, owner, search, before)
+    }
+
+    fn count_of_every_client(
+        &mut self,
+        tenant: &str,
+        owner: Option<&str>,
+        search: &Search,
+        most: u32,
+    ) -> Result<u32, StoreError> {
+        self.read()?
+            .count_of_every_client(tenant, owner, search, most)
     }
 
     fn journal_open(
@@ -391,6 +426,16 @@ impl Transaction for FailingTransaction<'_> {
         longest: Duration,
     ) -> Result<bool, StoreError> {
         self.write()?.end_ticket(tenant, value, longest)
+    }
+
+    fn good_tickets(
+        &mut self,
+        tenant: &str,
+        client: &str,
+        after: Option<TicketPlace>,
+        most: u32,
+    ) -> Result<Vec<KeptGood>, StoreError> {
+        self.read()?.good_tickets(tenant, client, after, most)
     }
 
     fn counted(

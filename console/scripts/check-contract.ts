@@ -89,7 +89,9 @@ function conventions(contract: Contract, document: string, refuse: Refuse) {
       refuse(`${id}: it has no x-permission`);
     for (const flag of ["x-audit", "x-prolongs-the-session"])
       if (typeof call[flag] !== "boolean") refuse(`${id}: it has no ${flag}`);
-    if (typeof call["x-needs"] !== "string") refuse(`${id}: it has no x-needs`);
+    // One that the server answers lacks nothing: its tests hold which are.
+    if (!["string", "undefined"].includes(typeof call["x-needs"]))
+      refuse(`${id}: its x-needs is not a text`);
     if (call.responses.default === undefined) refuse(`${id}: it has no answer by default`);
   }
 

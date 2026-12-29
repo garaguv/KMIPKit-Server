@@ -9,6 +9,8 @@
 //! - **One transaction.** Nothing of them is in the backend: a cut leaves the
 //!   whole object, or none.
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use kmipkit::protocol::attributes::{Attribute as Given, Name};
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{
@@ -433,38 +435,144 @@ impl Core {
         clients: &[(&str, &str)],
         who: &Who<'_>,
     ) -> Result<Option<MadeUser>, Refusal> {
+        self.transact(|tx| who_is(tx, clients, who))
+            .map_err(|error| {
+                log::error!("the users of the catalogue: {error}");
+                catalogue_refusal("the catalogue is not available")
+            })
+    }
+
+    /// The users of a client that KMIP made and are not destroyed, the newest
+    /// first: `most` at most, after this one. `client`: after its tenant.
+    pub fn made_users(
+        &self,
+        client: (&str, &str),
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<SeenUser>, StoreError> {
+        let search = Search {
+            owners: vec![users_owner(client.1)],
+            object_type: Some(ObjectType::User.into()),
+            left_in: Some(locate::ON_LINE.to_vec()),
+            after: after.cloned(),
+            limit: most,
+            ..Search::default()
+        };
         self.transact(|tx| {
-            let mut found = Vec::new();
-            // One search for each client: one of several owners reads every
-            // object of the catalogue.
-            for client in clients.iter().copied() {
-                match who {
-                    Who::Name(name) => {
-                        let name = Given::Name(Name::new(*name));
-                        let users = having(tx, client, ObjectType::User, &name)?;
-                        found.extend(users.into_iter().map(|user| (client, user)));
-                    }
-                    Who::Certificate(hash) => {
-                        let digest = material::certificate_digest(hash.to_vec());
-                        for of in having(tx, client, ObjectType::Certificate, &digest)? {
-                            let of = link(&of, Given::CredentialLink);
-                            let users = having(tx, client, ObjectType::User, &of)?;
-                            found.extend(users.into_iter().map(|user| (client, user)));
-                        }
-                    }
-                }
+            let mut seen = Vec::new();
+            for id in tx.find_objects(client.0, &search)? {
+                seen.extend(see_user(tx, client, id)?);
             }
-            match &found[..] {
-                [(client, user)] => read_user(tx, *client, user),
-                // Two would not say who asks: the rules let nobody make them.
-                _ => Ok(None),
-            }
-        })
-        .map_err(|error| {
-            log::error!("the users of the catalogue: {error}");
-            catalogue_refusal("the catalogue is not available")
+            Ok(seen)
         })
     }
+}
+
+/// A user made by KMIP, for who looks at them: nothing of what it proves to be
+/// it with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenUser {
+    /// Its *Unique Identifier*.
+    pub id: ObjectId,
+    /// Its *Name*.
+    pub name: String,
+    /// The names of its groups that are not destroyed.
+    pub groups: Vec<String>,
+    /// Whether a password is a credential of it.
+    pub has_password: bool,
+    /// Whether a certificate is.
+    pub has_certificate: bool,
+    /// When it was made.
+    pub made_at: SystemTime,
+}
+
+/// The user that is this one, if there is one and no more.
+pub(super) fn who_is(
+    tx: &mut dyn Transaction,
+    clients: &[(&str, &str)],
+    who: &Who<'_>,
+) -> Result<Option<MadeUser>, StoreError> {
+    let mut found = Vec::new();
+    // One search for each client: one of several owners reads every object of
+    // the catalogue.
+    for client in clients.iter().copied() {
+        match who {
+            Who::Name(name) => {
+                let name = Given::Name(Name::new(*name));
+                let users = having(tx, client, ObjectType::User, &name)?;
+                found.extend(users.into_iter().map(|user| (client, user)));
+            }
+            Who::Certificate(hash) => {
+                let digest = material::certificate_digest(hash.to_vec());
+                for of in having(tx, client, ObjectType::Certificate, &digest)? {
+                    let of = link(&of, Given::CredentialLink);
+                    let users = having(tx, client, ObjectType::User, &of)?;
+                    found.extend(users.into_iter().map(|user| (client, user)));
+                }
+            }
+        }
+    }
+    match &found[..] {
+        [(client, user)] => read_user(tx, *client, user),
+        // Two would not say who asks: the rules let nobody make them.
+        _ => Ok(None),
+    }
+}
+
+fn unreadable(id: &ObjectId) -> StoreError {
+    StoreError::Invalid(format!("the user {} cannot be read", id.0))
+}
+
+/// The *Name* of a group.
+fn name_of(group: &Object) -> Result<Option<String>, Refusal> {
+    let mut given = attributes::read_all(group)?.into_iter();
+    Ok(given.find_map(|given| match given {
+        Given::Name(name) => Some(name.value),
+        _ => None,
+    }))
+}
+
+/// A user as it is written, also one that nobody can come in as.
+fn see_user(
+    tx: &mut dyn Transaction,
+    client: (&str, &str),
+    id: ObjectId,
+) -> Result<Option<SeenUser>, StoreError> {
+    let Some(object) = of_users(tx, client, &id)? else {
+        return Ok(None);
+    };
+    let mut user = SeenUser {
+        id,
+        name: String::new(),
+        groups: Vec::new(),
+        has_password: false,
+        has_certificate: false,
+        made_at: UNIX_EPOCH,
+    };
+    for given in attributes::read_all(&object).map_err(|_| unreadable(&user.id))? {
+        match given {
+            Given::Name(name) => user.name = name.value,
+            Given::InitialDate(at) => {
+                let since = Duration::from_secs(u64::try_from(at).unwrap_or_default());
+                user.made_at = UNIX_EPOCH + since;
+            }
+            Given::CredentialLink(Identifier::Reference(id)) => {
+                if let Some(credential) = of_users(tx, client, &ObjectId(id))? {
+                    let is_certificate = of_type(&credential, ObjectType::Certificate);
+                    user.has_certificate |= is_certificate;
+                    user.has_password |= !is_certificate;
+                }
+            }
+            Given::GroupLink(Identifier::Reference(id)) => {
+                if let Some(group) = of_users(tx, client, &ObjectId(id))? {
+                    let name = name_of(&group).map_err(|_| unreadable(&user.id))?;
+                    user.groups.extend(name);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Some(user))
 }
 
 /// A user, with what its links name. One whose credential is not there is
@@ -474,7 +582,7 @@ fn read_user(
     client: (&str, &str),
     id: &ObjectId,
 ) -> Result<Option<MadeUser>, StoreError> {
-    let unreadable = |_| StoreError::Invalid(format!("the user {} cannot be read", id.0));
+    let unreadable = |_| unreadable(id);
     let Some(object) = of_users(tx, client, id)? else {
         return Ok(None);
     };
@@ -503,12 +611,7 @@ fn read_user(
             }
             Given::GroupLink(Identifier::Reference(id)) => {
                 if let Some(group) = of_users(tx, client, &ObjectId(id))? {
-                    let given = attributes::read_all(&group).map_err(unreadable)?;
-                    user.groups
-                        .extend(given.into_iter().find_map(|given| match given {
-                            Given::Name(name) => Some(name.value),
-                            _ => None,
-                        }));
+                    user.groups.extend(name_of(&group).map_err(unreadable)?);
                 }
             }
             _ => {}

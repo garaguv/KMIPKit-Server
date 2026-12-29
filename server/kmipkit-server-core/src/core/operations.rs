@@ -1165,6 +1165,7 @@ impl Core {
             Option<Enumerated<KeyCompressionType>>,
         ),
     ) -> Result<(Vec<Ttlv>, bool), Refusal> {
+        material::may_leave(call, object.object_type)?;
         let kept = retrievable(object, call.version)?;
         let response = GetResponse {
             object_type: object.object_type,

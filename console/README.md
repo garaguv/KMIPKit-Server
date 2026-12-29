@@ -5,7 +5,7 @@ door of its own that is closed unless the configuration opens it. It is in Engli
 
 It has the overview of the server, its objects, the operations of KMIP, who gets in, the audit trail, the
 journal, the comparison with the backend, the backend, the nodes, the metrics and the configuration. **The
-server gives it and answers yet only who signs in and out** ([`docs/console.md`](../docs/console.md)): the screens were
+server gives it and does not answer yet all it asks for** ([`docs/console.md`](../docs/console.md)): the screens were
 tried with the examples of its contract. Why it is made this way is in
 [decision 0102](../docs/decisions/0102-how-the-console-is-built.md).
 

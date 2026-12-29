@@ -18,11 +18,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kmipkit::Version;
-use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
     Attribute as Given, CryptographicParameters, Link, RngParameters, UsageLimits, VendorAttribute,
 };
 use kmipkit::protocol::operations::AttributeReference;
+use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, Enumeration, KeyFormatType, LinkType, ObjectClass, ObjectType,
@@ -853,6 +853,70 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
     Ok(all)
 }
 
+/// What the console shows of an object: all that a client of KMIP 3.0 is told
+/// ([`all`]), and what only 2.x can write, but what is [`untold`].
+pub(super) fn shown(object: &Object, now: i64) -> Result<Vec<Given>, Refusal> {
+    let mut shown = all(object, Version::V3_0, now)?;
+    let kept = read_all(object)?.into_iter();
+    shown.extend(kept.filter(|kept| spoken(kept, Version::V3_0).is_none()));
+    untold(object.object_type, &mut shown);
+    Ok(shown)
+}
+
+/// Whether the object has the counters of KMIP 3.0 ([`add_counters`]).
+pub(super) fn is_counted(object: &Object) -> bool {
+    matches!(
+        object.object_type.known(),
+        Some(
+            ObjectType::Certificate
+                | ObjectType::CertificateRequest
+                | ObjectType::PrivateKey
+                | ObjectType::PublicKey
+                | ObjectType::SymmetricKey
+        )
+    )
+}
+
+/// Whether the material of an object of this type is no secret: what may leave
+/// where no secret does, not wrapped (decision 0103, point 8). A type that is not
+/// here does not.
+pub(super) fn is_public(object_type: Enumerated<ObjectType>) -> bool {
+    matches!(
+        object_type.known(),
+        Some(ObjectType::Certificate | ObjectType::CertificateRequest | ObjectType::PublicKey)
+    )
+}
+
+/// Whether an object found by this would confirm a guess of a secret: by what
+/// [`untold`] takes out.
+pub(super) fn tells_of_a_secret(given: &Given) -> bool {
+    match given {
+        Given::Digest(_) => true,
+        Given::CryptographicParameters(way) => {
+            way.input_key_material.is_some() || way.random.is_some()
+        }
+        _ => false,
+    }
+}
+
+/// Takes out of the attributes of an object what tells of a secret, for where none
+/// may leave: the *Digest* of one, against which it can be guessed, and what
+/// [`without_secrets`] does (decision 0101, points 22 and 23).
+pub(super) fn untold(object_type: Enumerated<ObjectType>, said: &mut Vec<Given>) {
+    said.retain(|one| !matches!(one, Given::Digest(_)) || is_public(object_type));
+    without_secrets(said);
+}
+
+/// Takes out of *Cryptographic Parameters* the two fields that may hold a secret,
+/// which a client may have left written.
+pub(crate) fn without_secrets(said: &mut [Given]) {
+    for one in said {
+        if let Given::CryptographicParameters(parameters) = one {
+            (parameters.input_key_material, parameters.random) = (None, None);
+        }
+    }
+}
+
 /// Adds the five counters of KMIP 3.0 to what is said of an object: those it
 /// was imported with, and what was counted here.
 pub(super) fn add_counters(said: &mut Vec<Given>, counted: &[(String, i64)]) {
@@ -1153,7 +1217,7 @@ pub(super) fn state_of(
 
 #[cfg(test)]
 mod tests {
-    use kmipkit::protocol::attributes::{Link, Name};
+    use kmipkit::protocol::attributes::{CryptographicParameters, Link, Name};
     use kmipkit::spec::{LinkType, NameType, ObjectType, UsageLimitsUnit};
     use kmipkit::ttlv::Ttlv;
     use kmipkit_plugin::ObjectId;
@@ -1255,6 +1319,37 @@ mod tests {
         let group = Given::ObjectGroup("a group".to_owned());
         assert_eq!(carried(&group, Version::V2_0, Version::V2_1).len(), 1);
         assert!(carried(&group, Version::V2_1, Version::V3_0).is_empty());
+    }
+
+    #[test]
+    fn the_console_is_shown_what_any_version_has_and_nothing_secret() {
+        let digest = Given::Digest(kmipkit::protocol::attributes::Digest {
+            hashing_algorithm: kmipkit::spec::HashingAlgorithm::Sha256.into(),
+            digest_value: Some(vec![7; 32]),
+            key_format_type: None,
+        });
+        let group = Given::ObjectGroup("a group".to_owned());
+        let parameters = CryptographicParameters::new().tag_length(16);
+        let with_secrets = parameters
+            .clone()
+            .input_key_material(vec![1; 32])
+            .random(vec![2; 32]);
+        let mut object = object(&[
+            digest.clone(),
+            group.clone(),
+            Given::CryptographicParameters(with_secrets),
+        ]);
+        for object_type in ObjectType::ENTRIES.iter().map(|entry| entry.item) {
+            object.object_type = object_type.into();
+            let shown = shown(&object, 0).unwrap();
+            // A certificate request is made to be handed out, as what it becomes is.
+            use ObjectType::{Certificate, CertificateRequest, PublicKey};
+            let is_public = matches!(object_type, Certificate | CertificateRequest | PublicKey);
+            let digests = shown.iter().filter(|one| matches!(one, Given::Digest(_)));
+            assert_eq!(digests.count(), usize::from(is_public), "{object_type:?}");
+            assert!(shown.contains(&group));
+            assert!(shown.contains(&Given::CryptographicParameters(parameters.clone())));
+        }
     }
 
     #[test]
