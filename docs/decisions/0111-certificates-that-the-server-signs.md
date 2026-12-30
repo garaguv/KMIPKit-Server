@@ -40,7 +40,7 @@ server who may certify, what is taken of a request, which authority signs and wh
    - **What is not allowed is refused, and never left out.** A certificate with less than was asked is a surprise that is found late.
    - No byte of a request is copied: each part is read, held to the rules and written again. A text with a control character, a zero among them, is refused.
 9. **It lasts from its *Activation Date* to its *Deactivation Date*, if the request says them**, and else from now and for `max_days`. An *Activation Date* that has
-   passed is taken as now: a certificate is not of before it was made. Refused: more than `max_days`, a beginning later than that, and an end later than that of the
+   passed is taken as now, also that of a renewal: a certificate is not of before it was made. The object keeps the date. Refused: more than `max_days`, a beginning later than that, and an end later than that of the
    authority.
    - **The two dates are of the object only if the client gave them**, as in a *Register*. So a certificate may be good, by its own dates, while its object is Pre-Active.
      If the server wrote them, *Re-certify*, which copies them, would give a certificate that ends the same day.
@@ -72,6 +72,8 @@ server who may certify, what is taken of a request, which authority signs and wh
 16. ***Re-certify* is for the same key**, by the authority that signed the certificate, under the rules of today: names that are no longer allowed are not renewed. With no
     certificate request the new one has the names and the uses of the old one; with one, those of the request, whose key is the same.
     - One that was revoked, for any reason, is not renewed. One that expired is.
+    - **The old certificate is the proof, and it is public**: a client that may certify can register that of another and renew it with its names, for a key that
+      it does not have. It is of no use to it without the key, and those names it could have asked for.
     - The names of the object, the links, the *Offset* and the dates are as in a *Re-key* ([decision 0061](0061-a-key-that-replaces-another.md)). It is done once.
 
 ### What is written

@@ -74,7 +74,7 @@ authority; the identifiers of both keys; and a random serial number.
 | A public key, or its private one, that is not *Pre-Active* nor *Active* | *Permission Denied* |
 | The key of the authority is not ready: it is not Active, it may leave, it is not that of `certificate_file` | *General Failure*, and the log says why |
 
-**The dates.** Without them the certificate lasts from now and for `max_days`. The object of the certificate has an *Activation Date* and
+**The dates.** Without them the certificate lasts from now and for `max_days`, and from an *Activation Date* that has passed it lasts from now too. The object of the certificate has an *Activation Date* and
 a *Deactivation Date* only if you give them, so without them it is *Pre-Active*, though the certificate is good.
 **Give an *Activation Date* if you may have to revoke it**: a *Pre-Active* object is revoked as compromised and for no other reason, unless it is
 activated before.

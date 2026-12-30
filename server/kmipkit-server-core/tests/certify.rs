@@ -297,8 +297,14 @@ fn what_the_authority_does_not_allow_is_refused_and_nothing_is_signed() {
         let oid = openssl::asn1::Asn1Object::from_str(oid).unwrap();
         X509Extension::new_from_der(&oid, false, &value).unwrap()
     };
+    let many = vec!["a.example.com"; 100];
     lab.cuts.calls();
     for (what, request, reason) in [
+        (
+            "a hundred names and one more",
+            request(&app, vec![san(&many, &[])]),
+            denied,
+        ),
         ("another name", request(&[("CN", "root")], vec![]), denied),
         ("no name", request(&[], vec![]), denied),
         (
@@ -789,6 +795,22 @@ fn what_is_not_of_the_authority_or_was_revoked_is_not_renewed() {
         lab.re_certify(V, &renews(&theirs, Some(&ask), vec![])),
         denied
     );
+
+    // Nor is one of before it was made, by a date that the client gives or that the
+    // object of the old one had.
+    let old = asked(&ask);
+    let old = CertifyRequest {
+        attributes: Some(vec![Attribute::ActivationDate(COME)]),
+        ..old
+    };
+    let old = lab.certify(&old).unwrap();
+    let old = lab.re_certify(V, &renews(&old, None, vec![])).unwrap();
+    let again = renews(&old, None, vec![Attribute::ActivationDate(5)]);
+    for id in [old.clone(), lab.re_certify(V, &again).unwrap()] {
+        let day = openssl::asn1::Asn1Time::days_from_now(0).unwrap();
+        let since = lab.x509(&id).not_before().diff(&day).unwrap();
+        assert!(since.days == 0 && since.secs.abs() < 60, "{since:?}");
+    }
 
     // A request of the same key may have other names, that are allowed too; one of
     // another key is another certificate.

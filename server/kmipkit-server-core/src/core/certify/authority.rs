@@ -131,6 +131,9 @@ pub(super) fn strong(key: &PKey<Public>) -> Result<(), String> {
     }
 }
 
+/// The most names of one certificate, which whoever reads it goes through.
+const MOST_NAMES: usize = 100;
+
 /// Whether a rule of the operator allows this text: the same text, or, of one
 /// that begins with a dot, a name of DNS under it. One with an asterisk is only
 /// what is written so.
@@ -152,6 +155,9 @@ impl Authority {
     pub(super) fn allows(&self, names: &Names) -> Result<(), String> {
         if names.subject.is_empty() && names.dns.is_empty() && names.addresses.is_empty() {
             return Err("a certificate has a subject or an alternative name".to_owned());
+        }
+        if names.subject.len() + names.dns.len() + names.addresses.len() > MOST_NAMES {
+            return Err(format!("a certificate has {MOST_NAMES} names at most"));
         }
         for (part, value) in &names.subject {
             let part = PARTS[*part].0;

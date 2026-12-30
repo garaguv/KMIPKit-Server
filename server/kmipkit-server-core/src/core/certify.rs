@@ -264,21 +264,15 @@ fn allowed(authority: &Authority, said: &Said) -> Result<(u8, Vec<Vec<u8>>), Ref
 }
 
 /// How long a certificate lasts (decision 0111, point 9).
-fn lasts(
-    given: &[Given],
-    authority: &Authority,
-    now: i64,
-    renews: bool,
-) -> Result<(i64, i64), Refusal> {
-    let asked = first!(given, ActivationDate).unwrap_or(now);
-    // One is not of before it was made. That of a renewal is of the certificate
-    // it replaces, which was good then.
-    let from = if renews { asked } else { asked.max(now) };
+fn lasts(given: &[Given], authority: &Authority, now: i64) -> Result<(i64, i64), Refusal> {
+    // One is not of before it was made, whatever date its object has, and whether
+    // the client gave it or the certificate that it replaces.
+    let from = first!(given, ActivationDate).map_or(now, |date| date.max(now));
     let most = i64::from(authority.max_days) * DAY;
     let ends = authority.certificate.ends;
     let to = first!(given, DeactivationDate);
     let to = to.unwrap_or_else(|| from.saturating_add(most).min(ends));
-    let why = if to <= from.max(now) {
+    let why = if to <= from {
         "the certificate would be over before it began"
     } else if from > now.saturating_add(most) || to.saturating_sub(from) > most {
         "the authority does not certify for that long, nor from so late"
@@ -538,7 +532,7 @@ impl Core {
         self.names_free(call, &wanted.given)?;
         let now = attributes::now();
         Ok(Ready {
-            lasts: lasts(&wanted.given, authority, now, false)?,
+            lasts: lasts(&wanted.given, authority, now)?,
             authority,
             said,
             uses,
@@ -648,7 +642,7 @@ impl Core {
         let asked = joined(&old, &taken.rest, now, request.offset)?;
         let mut wanted = self.of_the_object(&asked, &said)?;
         self.names_free(call, &new_names(&old, &wanted))?;
-        let lasts = lasts(&wanted.given, authority, now, true)?;
+        let lasts = lasts(&wanted.given, authority, now)?;
         replaces(&mut wanted, &old, now)?;
         let ready = Ready {
             authority,
@@ -808,7 +802,7 @@ impl Core {
             .signature
             .ok_or_else(|| refused("no signature came"))?;
         let der = x509::signed(&to_be_signed, signed_with, &signature);
-        let good = verified(&authority.certificate, &der, ready.lasts.0.max(ready.now));
+        let good = verified(&authority.certificate, &der, ready.lasts.0);
         let _ = ErrorStack::get();
         match good {
             Ok(serial) => Ok((der, serial)),
