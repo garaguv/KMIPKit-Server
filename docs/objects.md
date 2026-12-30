@@ -851,7 +851,7 @@ the clear in the server, in an answer, in the log or in the audit trail. Decisio
 
 > [!WARNING]
 > **Whoever asks for the parts has them all, so this alone does not share the key among people.** They may join them at once. For that, send each part, wrapped, to another place and under another key, and destroy it here; and
-> join them there, where each is brought by somebody else.
+> join them there. **Only who has all the parts joins them**, in the other place too: those who bring them do it as one client, by turns.
 
 To make one in a place and have it in another:
 
@@ -865,6 +865,7 @@ To make one in a place and have it in another:
   for a MAC. With a mask of several of them, say it. The mask says all that its *ModeOfUse* does.
 - **A part does nothing else**, and is given in no other way: *Invalid Object Type*. It is *Sensitive*, and so is the key.
 - **A part is joined with the same parts always**, and they make one key. Another in the place of one, though it says the same number, is *Permission Denied*; and so is anything that was *Compromised*, a part or the key.
+- **Say its `KeyCheckValue` in *Join Split Key*, if you know it**: at least three bytes. If the parts are of two keys that somebody mixed, the answer is *Invalid Attribute Value* and nothing changes. Without it they make a third key, and are joined with no others from then on.
 - To destroy the parts does not destroy the key, nor the other way round.
 
 | Answer | When |

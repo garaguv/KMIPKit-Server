@@ -239,6 +239,11 @@ impl Lab {
     /// The same, on a catalogue that does not answer while the server starts: it is held, and
     /// attends when a pass finds that it answers.
     pub fn restart_with_the_catalogue_away(&mut self) {
+        self.restart_with_the_catalogue_away_and(|_| ());
+    }
+
+    /// The same, with what `cut` makes of the backend before the catalogue answers.
+    pub fn restart_with_the_catalogue_away_and(&mut self, cut: impl FnOnce(&Cuts)) {
         let backend = opened(&*self.plugin, self.descriptions.as_ref());
         let store = FailingStore::new(Box::new(self.catalogue.open("fake").unwrap()));
         let store = Arc::new(store);
@@ -247,6 +252,7 @@ impl Lab {
         let (shared, gate) = (Box::new(Arc::clone(&store)), Gate::new(Box::new(backend)));
         let core = Arc::new(Core::new(shared, gate, self.settings.clone()));
         assert!(core.held().is_some());
+        cut(&cuts);
         store.away(false);
         core.pass();
         assert_eq!(core.held(), None);

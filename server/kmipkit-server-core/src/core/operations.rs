@@ -500,6 +500,12 @@ impl Core {
                 shell: shell.map(|(shell, _)| shell),
             };
             let leaves = key_block::leaves(facts);
+            if self.is_known_by_its_object(facts, leaves && wanted.extractable, usage)? {
+                made.push(attributes::of_what(&super::derive::hash_of_parts(&[
+                    b"object",
+                    id.0.as_bytes(),
+                ])));
+            }
             Ok(vec![
                 self.new_object(call, id, now, wanted, leaves, made, body),
             ])
@@ -942,7 +948,11 @@ impl Core {
                     |backend, context| backend.import_key(context, &request),
                     |created: &Created| {
                         let key = Some(created.key.clone());
-                        let fixed = key_block::brought(&wanted.given, &request, created, &wrong)?;
+                        let mut fixed =
+                            key_block::brought(&wanted.given, &request, created, &wrong)?;
+                        if request.spec.class == KeyClass::Symmetric {
+                            fixed.extend(self.parts_of(call.tenant, &created.facts)?);
+                        }
                         Ok(vec![object(key, key_block::leaves(&created.facts), fixed)])
                     },
                     |_| Ok(()),

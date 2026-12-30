@@ -433,7 +433,7 @@ pub(crate) const OBJECTS_WITH_KEY: &str = "\
 
 /// What is remembered of a hash.
 pub(crate) const KEY_FACT: &str =
-    "SELECT half, revoked FROM key_facts WHERE tenant = $1 AND hash = $2";
+    "SELECT half, revoked, made_for FROM key_facts WHERE tenant = $1 AND hash = $2";
 
 /// Remembers more of it. What there was stays.
 pub(crate) const REMEMBER: &str = "\

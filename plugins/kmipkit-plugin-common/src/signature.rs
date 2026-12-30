@@ -14,14 +14,14 @@ use kmipkit_plugin::kmipkit::spec::{
 use kmipkit_plugin::{
     BackendError, ErrorKind, KeyClass, KeySpec, Step, StreamRef, ToSign, Verified, Verify,
 };
-use openssl::bn::{BigNum, BigNumContext};
+use openssl::bn::{BigNum, BigNumContext, BigNumRef};
 use openssl::error::ErrorStack;
 use openssl::hash::{Hasher, MessageDigest};
 use openssl::md::{Md, MdRef};
 use openssl::nid::Nid;
 use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Private, Public};
 use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
-use openssl::rsa::Padding;
+use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Verifier};
 
 use crate::error;
@@ -57,6 +57,38 @@ pub const MOST_PKCS8: usize = 6 * 1024;
 /// it chooses each of them, and to test whether one is prime takes a time that grows with the cube of
 /// its length.
 pub fn whole_key(pkcs8: &[u8]) -> Option<PKey<Private>> {
+    checked_key(pkcs8, |rsa| rsa.check_key())
+}
+
+/// The same, of one whose primes whoever sends it has tested, as the server does with a key that comes in the clear:
+/// to test them again is the time of it all over again. Its numbers are still those of one key.
+pub fn key_of_tested_primes(pkcs8: &[u8]) -> Option<PKey<Private>> {
+    checked_key(pkcs8, |rsa| {
+        let numbers = (rsa.p(), rsa.q(), rsa.dmp1(), rsa.dmq1(), rsa.iqmp());
+        let (Some(p), Some(q), Some(dp), Some(dq), Some(qi)) = numbers else {
+            return Ok(false);
+        };
+        let (mut ctx, one) = (BigNumContext::new()?, BigNum::from_u32(1)?);
+        let (mut less, mut number) = (BigNum::new()?, BigNum::new()?);
+        // The private exponent undoes the public one with each prime (RFC 8017, section 3.2).
+        for (prime, own) in [(p, dp), (q, dq)] {
+            less.checked_sub(prime, &one)?;
+            number.nnmod(rsa.d(), &less, &mut ctx)?;
+            let is_it = number == *own;
+            number.mod_mul(rsa.e(), own, &less, &mut ctx)?;
+            if !is_it || number != one {
+                return Ok(false);
+            }
+        }
+        number.mod_mul(q, qi, p, &mut ctx)?;
+        Ok(number == one)
+    })
+}
+
+fn checked_key(
+    pkcs8: &[u8],
+    rsa: impl Fn(&Rsa<Private>) -> Result<bool, ErrorStack>,
+) -> Option<PKey<Private>> {
     if pkcs8.len() > MOST_PKCS8 {
         return None;
     }
@@ -64,7 +96,7 @@ pub fn whole_key(pkcs8: &[u8]) -> Option<PKey<Private>> {
         let key = PKey::private_key_from_pkcs8(pkcs8)?;
         let whole = goes_together(&key)?
             && match key.id() {
-                Id::RSA => key.rsa()?.check_key()?,
+                Id::RSA => rsa(&key.rsa()?)?,
                 Id::EC => key.ec_key()?.check_key().map(|()| true)?,
                 Id::DSA => {
                     let dsa = key.dsa()?;
@@ -91,6 +123,13 @@ fn goes_together(key: &PKeyRef<Private>) -> Result<bool, ErrorStack> {
                 return Ok(false);
             };
             let most = i32::try_from(*RSA_SIGNS.end()).unwrap_or(0);
+            // A modulus may be a prime itself, and one: that of the longest key, tested twice as long
+            // as its own ones are.
+            let one = BigNum::from_u32(1)?;
+            let is_long = |prime: &BigNumRef| *prime <= one || prime.num_bits() > most / 2;
+            if is_long(p) || is_long(q) {
+                return Ok(false);
+            }
             let of_the_key = [rsa.e(), rsa.d(), p, q];
             let parts = [rsa.dmp1(), rsa.dmq1(), rsa.iqmp()];
             let mut all = of_the_key.into_iter().chain(parts.into_iter().flatten());
@@ -615,10 +654,8 @@ pub fn verify<W: From<Hashing> + TryInto<Hashing>>(
 
 #[cfg(test)]
 mod tests {
-    use openssl::dsa::Dsa;
-    use openssl::rsa::Rsa;
-
     use super::*;
+    use openssl::dsa::Dsa;
 
     fn small(number: u32) -> BigNum {
         BigNum::from_u32(number).unwrap()
@@ -674,6 +711,43 @@ mod tests {
             small(1),
         );
         assert!(!goes_together(&PKey::from_rsa(key.unwrap()).unwrap()).unwrap());
+
+        // One that is its own prime, whichever of the two.
+        for (p, q) in [(own(good.n()), small(1)), (small(1), own(good.n()))] {
+            let (e, d) = (own(good.e()), own(good.d()));
+            let one = || small(1);
+            let key = Rsa::from_private_components(own(good.n()), e, d, p, q, one(), one(), one());
+            assert!(!goes_together(&PKey::from_rsa(key.unwrap()).unwrap()).unwrap());
+        }
+        // With primes that somebody tested, the rest is still of one key.
+        let der = |key: &Rsa<Private>| {
+            let key = PKey::from_rsa(key.clone()).unwrap();
+            key.private_key_to_pkcs8().unwrap()
+        };
+        assert!(key_of_tested_primes(&der(&good)).is_some());
+        for changed in 0..5 {
+            let of = |at: usize, number: Option<&BigNumRef>| {
+                let mut number = own(number.unwrap());
+                if at == changed {
+                    number.add_word(2).unwrap();
+                }
+                number
+            };
+            let key = Rsa::from_private_components(
+                own(good.n()),
+                of(0, Some(good.e())),
+                of(1, Some(good.d())),
+                own(good.p().unwrap()),
+                own(good.q().unwrap()),
+                of(2, good.dmp1()),
+                of(3, good.dmq1()),
+                of(4, good.iqmp()),
+            );
+            assert!(
+                key_of_tested_primes(&der(&key.unwrap())).is_none(),
+                "{changed}"
+            );
+        }
 
         let numbers = || [long(2048), long(256), small(2), small(5), small(4)];
         for changed in 0..5 {

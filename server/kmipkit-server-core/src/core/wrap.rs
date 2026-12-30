@@ -902,7 +902,14 @@ impl Core {
             |backend, context| backend.unwrap_key(context, &request),
             |created| {
                 let ways = &request.parameters;
-                let came = came(registered, incoming, ways, created, &self.settings);
+                let owner = call.client;
+                let mut came = came((registered, owner), incoming, ways, created, &self.settings);
+                if let Ok(came) = &mut came
+                    && registered.brought.object_type == ObjectType::SymmetricKey
+                {
+                    came.made
+                        .extend(self.parts_of(call.tenant, &created.facts)?);
+                }
                 let kept = came.and_then(&object);
                 let kept = kept.map_err(|refused| {
                     wrong.replace(Some(refused));
@@ -947,7 +954,7 @@ fn is_wrapped_in_pkcs8(
 /// What the object has of a key that was unwrapped, if it is the key that the request
 /// says.
 fn came(
-    registered: &Registered,
+    (registered, owner): (&Registered, &str),
     incoming: &Incoming,
     parameters: &[CryptographicParameters],
     created: &Created,
@@ -1066,7 +1073,7 @@ fn came(
         }));
     }
     if said.is_some() {
-        let which = split::which_part(facts).ok_or_else(|| {
+        let which = split::which_part(facts, owner).map_err(backend)?.ok_or_else(|| {
             not_here("the backend does not say which key a part is, and nobody could tell it from others")
         })?;
         made.push(attributes::of_a_split_key(&which));

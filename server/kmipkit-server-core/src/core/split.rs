@@ -15,7 +15,7 @@
 //!   first in what it chose.
 //! - **The key has no more than its parts**: what they say of its use, and who may have seen them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use kmipkit::protocol::attributes::Attribute as Given;
 use kmipkit::protocol::operations::{
@@ -130,15 +130,30 @@ pub(super) fn says_all_of_it(given: &[Given], header: &KeyBlockHeader) -> Result
 
 /// Which bytes a part has, by what the backend says of it. `None`: it does not say it, and
 /// nobody would know whether a part that comes is one that was here.
-pub(super) fn which_part(facts: &KeyFacts) -> Option<String> {
-    if let Some(all) = &facts.fingerprint {
-        return Some(hash_of_parts(&[b"part", b"fingerprint", all]));
+///
+/// By a check value, which has a few bytes, it is that of its owner alone: another client may have a part with
+/// the same one, by chance or because it looked for it.
+///
+/// # Errors
+///
+/// What the backend says is no fingerprint.
+pub(super) fn which_part(facts: &KeyFacts, owner: &str) -> Result<Option<String>, &'static str> {
+    if let Some(all) = facts.whole_fingerprint()? {
+        return Ok(Some(hash_of_parts(&[b"part", b"fingerprint", all])));
     }
-    let check = facts.check_value.as_ref()?;
+    let Some(check) = &facts.check_value else {
+        return Ok(None);
+    };
     let (method, length) = (format!("{:?}", check.method), facts.spec.length_bits);
-    let length = length.to_be_bytes();
-    let known = [b"part", method.as_bytes(), &check.value, &length];
-    Some(hash_of_parts(&known))
+    let (method, length) = (method.as_bytes(), length.to_be_bytes());
+    let known = [b"part", method, &check.value, &length, owner.as_bytes()];
+    Ok(Some(hash_of_parts(&known)))
+}
+
+/// What is remembered of a key that was joined, by its bytes, so that a copy of it is seen to be it.
+fn of_the_key(facts: &KeyFacts) -> Result<Option<String>, &'static str> {
+    let known = facts.whole_fingerprint()?;
+    Ok(known.map(|all| hash_of_parts(&[b"joined", all])))
 }
 
 /// Which set these parts are, in their order.
@@ -263,6 +278,8 @@ fn inherited(
     let blocks = key_block::said(header);
     for given in &said {
         let other = match given {
+            // Which key it is to be: it is compared when the key is made.
+            _ if key_block::is_of_the_check(given) => false,
             Given::Vendor(_) if key_block::is_ours(given) => !blocks.contains(given),
             Given::Vendor(_) => false,
             _ => own
@@ -340,8 +357,10 @@ impl Core {
         }
         wanted.sensitive = true;
         // What it is for goes in the key block of each part, so somebody says it.
-        let usage_said = key_block::usage_said(&wanted.given).is_some();
-        let own = (!usage_said).then(|| key_block::usage_for(usage, algorithm));
+        // By its *Key Role Type* before its mask, as a *Create* has it.
+        let is_said = key_block::usage_said(&wanted.given).is_some()
+            || key_block::by_the_role(&wanted.given).is_some();
+        let own = (!is_said).then(|| key_block::usage_for(usage, algorithm));
         let own = own.transpose()?.map(key_block::usage_is);
         let given: Vec<Given> = wanted.given.iter().cloned().chain(own).collect();
         let header = self.header_asked(&given, &mut wanted.extractable)?;
@@ -420,7 +439,8 @@ impl Core {
             .collect();
         // Which part each one is, once they are made.
         let which: RefCell<Vec<String>> = RefCell::default();
-        self.journal_create_all(
+        let alike = Cell::new(false);
+        let made = self.journal_create_all(
             &journal::Asked::of(call),
             &making,
             |at, backend, context| backend.create_key(context, &requests[at]),
@@ -428,7 +448,7 @@ impl Core {
                 let mut objects = Vec::new();
                 for (request, created) in requests.iter().zip(created) {
                     let number = which.borrow().len() + 1;
-                    let known = which_part(&created.facts).ok_or(
+                    let known = which_part(&created.facts, call.client)?.ok_or(
                         "it does not say which key each part is, by a fingerprint or a check value",
                     )?;
                     if which.borrow().contains(&known) {
@@ -443,11 +463,19 @@ impl Core {
             |tx| {
                 let which = which.borrow();
                 let set = which_set(which.iter().map(String::as_str));
-                which
-                    .iter()
-                    .try_for_each(|part| tx.made_for(call.tenant, part, &set))
+                let mut parts = which.iter();
+                let tied = parts.try_for_each(|part| tx.made_for(call.tenant, part, &set));
+                alike.set(tied == Err(StoreError::OtherUse));
+                tied
             },
-        )?;
+        );
+        made.map_err(|refused| match alike.get() {
+            true => catalogue_refusal(
+                "the backend made a part that has the check value of another of this client, and nobody \
+                 could tell one from the other: ask again",
+            ),
+            false => refused,
+        })?;
         // "The ID Placeholder value SHALL be set to the Unique Identifier of the split whose Key
         // Part Identifier is 1."
         *call.placeholder = asked.ids.into_iter().next().map(|id| id.0);
@@ -552,7 +580,7 @@ impl Core {
             let mut wanted = wanted(&given, &self.settings)?;
             attributes::quantum_safe(&wanted.given)?;
             made_here(&mut wanted)?;
-            key_block::is_not_checked(&wanted.given)?;
+            key_block::is_whole_check(&wanted.given)?;
             if wanted.dated && self.keeps_state() {
                 return Err(no_dates());
             }
@@ -653,6 +681,7 @@ impl Core {
         new.header = Some(header);
         let request = JoinKey::new(new, parts.iter().map(|part| part.key.clone()).collect());
         let now = attributes::now();
+        let copy: RefCell<Option<String>> = RefCell::default();
         let made = self.journal_create(
             &asker,
             &Making {
@@ -664,11 +693,28 @@ impl Core {
             },
             |backend, context| backend.join_key(context, &request),
             |created| {
+                // Before anything is written: parts of other keys are tied to nothing.
+                if let Err(refused) = key_block::is_checked(&wanted.given, &created.facts) {
+                    why.replace(Some(refused));
+                    return Err("it is another key than the check value of the client says");
+                }
+                copy.replace(of_the_key(&created.facts)?);
                 let object = self.joined(call, (&id, now), &wanted, &request, created)?;
                 Ok(vec![of_its_parts(object, &parts, &set)?])
             },
             |tx| {
                 may(tx)?;
+                if let Some(copy) = &*copy.borrow() {
+                    // The same bytes by other parts would have another use.
+                    let same = tx.made_for(call.tenant, copy, &set);
+                    same.map_err(|error| match error {
+                        StoreError::OtherUse => {
+                            why.replace(Some(not_of_one_set()));
+                            StoreError::Invalid("the key is of other parts".to_owned())
+                        }
+                        error => error,
+                    })?;
+                }
                 let line = |part: &Ready| asker.line(&part.id, Some(outcome(None)));
                 tx.audit(call.tenant, &parts.iter().map(line).collect::<Vec<_>>())
             },
@@ -679,6 +725,21 @@ impl Core {
         }
         *call.placeholder = Some(id.0);
         Ok(payload)
+    }
+
+    /// The mark of the parts of which a key that comes was joined here before, if it was: what becomes
+    /// of the copy is of the key.
+    pub(super) fn parts_of(
+        &self,
+        tenant: &str,
+        facts: &KeyFacts,
+    ) -> Result<Option<Given>, &'static str> {
+        let Some(copy) = of_the_key(facts)? else {
+            return Ok(None);
+        };
+        let known = self.transact(|tx| tx.key_fact(tenant, &copy));
+        let known = known.map_err(|_| "the catalogue does not say whether it was joined here")?;
+        Ok(known.made_for.as_deref().map(attributes::of_a_split_key))
     }
 
     /// The object of a key that was joined, as that of any key that is made.

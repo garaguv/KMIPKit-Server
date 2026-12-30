@@ -1920,6 +1920,7 @@ fn fact(client: &mut Client, tenant: &str, hash: &str) -> Result<KeyFact, StoreE
                 _ => Half::Trusted,
             }),
             revoked: row.get(1),
+            made_for: row.get(2),
         }
     }))
 }
@@ -1970,6 +1971,7 @@ fn remember(
         let now = KeyFact {
             half: had.half.or(said.half),
             revoked,
+            made_for: had.made_for.clone(),
         };
         if now != had {
             let half = now.half.map(|half| match half {

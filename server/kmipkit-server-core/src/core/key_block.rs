@@ -562,6 +562,24 @@ pub(super) fn is_checked(given: &[Given], facts: &KeyFacts) -> Result<(), Refusa
     }
 }
 
+/// Whether an attribute says which key it is, by its check value.
+pub(super) fn is_of_the_check(given: &Given) -> bool {
+    let of_the_key = [names::CHECK_VALUE.name, names::CHECK_METHOD.name];
+    is_ours(given)
+        && matches!(given, Given::Vendor(one) if of_the_key.contains(&one.attribute_name.as_str()))
+}
+
+/// Whether the check value that a client gives of a key that is still to be made has three bytes at least,
+/// which is what people write of one: with fewer, another key would have it soon.
+pub(super) fn is_whole_check(given: &[Given]) -> Result<(), Refusal> {
+    match value(given, &names::CHECK_VALUE) {
+        Some(Value::ByteString(value)) if value.len() < 3 => Err(wrong(
+            "the Key Check Value of the key has three bytes or more",
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Of a key this server makes, the backend says the check value.
 pub(super) fn is_not_checked(given: &[Given]) -> Result<(), Refusal> {
     let mut all = [names::CHECK_VALUE, names::CHECK_METHOD].into_iter();

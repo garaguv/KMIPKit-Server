@@ -400,7 +400,7 @@ pub struct KeyFacts {
     /// Its check value. Absent: the backend gives none.
     #[prost(message, optional, tag = "10")]
     pub check_value: ::core::option::Option<CheckValue>,
-    /// What tells it from any other key: 16 bytes or more, the same for the same bytes in the same
+    /// What tells it from any other key: from 16 to 64 bytes, the same for the same bytes in the same
     /// algorithm. Absent: the backend does not say it.
     #[prost(bytes = "vec", optional, tag = "11")]
     pub fingerprint: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,

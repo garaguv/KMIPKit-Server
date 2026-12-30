@@ -27,9 +27,13 @@ The facts of [0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)
 7. **A part is of one set, for good.** Those that are made together are, from the start; of those that come, the ones that are joined first. Whoever brought a part that they know, in the place of another, would have keys that differ from the first in what they chose, and use them to find it.
 8. **A set makes one key, for one thing**, however many times it is joined: with one use, which is that of its parts, and either *Extractable* or not. And it is one base of what is derived, as any key that comes back ([0115](0115-derive-key.md), point 11).
 9. **Two parts with the same bytes are refused**: they cancel each other. The parity of 3DES does not count.
-10. **What was compromised is not joined again**: neither a part nor the key that they made, whatever became of its object.
+10. **What was compromised is not joined again**: neither a part nor the key that they made, whatever became of its object. A copy of the key that left and came back, in any way, is known by its fingerprint and counts too. With a backend that gives none, a copy is another key.
 11. **The key has what is known of its parts**: *Never Extractable* and *Always Sensitive* only if they all were, and `CameAs` if somebody brought any.
-12. A part is known by the fingerprint that its backend gives or, with none, by its check value. If two of the parts that a backend makes share that, they are undone, and the client asks again. **A backend that gives neither makes no parts, and takes none.**
+12. **A part is known by the fingerprint that its backend gives** or, with none, by its check value and its owner. Another client of the tenant may have a part with the same few bytes, by chance or because it looked for one, and what it does with it is of its own. If two parts of one client share it, those that were being made are
+    undone, and the client asks again. A backend that gives neither makes no parts, and takes none.
+    - **It opens no second use.** Two clients that bring the same part have each their key, and what it is for is in the key block, which neither can change. What is lost, with such a backend, is that a part of one is not seen to be that of the other: rules 7, 9 and 10 hold for each client and not between two of them.
+13. **Who joins may say which key it is to be**, by its `KeyCheckValue`, of three bytes or more. If the backend makes another, that one is undone, the parts are tied to nothing, and the answer is *Invalid Attribute Value*. The parts of two keys that somebody mixed would make a third, and each of them
+    would be tied to it for good. The answer says no more than the attribute of a key that is joined, and each try makes a key in the backend and leaves its lines in the audit trail.
 
 ## Alternatives rejected
 
@@ -43,4 +47,4 @@ The facts of [0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)
 - The parts are made one after the other within the time of one call, and all are kept or none is: the journal has a row for each ([`journal.md`](../journal.md)).
 - *Create Split Key* takes no *Name*: a name is of one object. It is given to each part later.
 - In KMIP 3.0 a part has the attributes *Key Part Identifier*, *Split Key Method*, *Split Key Parts* and *Split Key Threshold*, and the key a *Joined Split Key Parts Link* to each part. KMIP 2.x says the first four in the object, and has no such link.
-- `key_facts` has a row more for each part and for each set.
+- `key_facts` has a row more for each part, for each set and for each key that was joined.

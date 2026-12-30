@@ -155,6 +155,7 @@
 
 mod checks;
 mod derive;
+mod key_block;
 pub mod ml_kem;
 mod report;
 mod watch;
@@ -169,6 +170,7 @@ use kmipkit_plugin::{CONTRACT, Config, ContractVersion, Plugin, PluginInfo};
 
 use checks::{CHECKS, Closed, Run, Stop};
 pub use derive::{derived, joined};
+pub use key_block::opened_block;
 pub use report::{FileHash, Library};
 use watch::Watched;
 

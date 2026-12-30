@@ -606,6 +606,10 @@ pub struct FakePlugin {
     parity: bool,
     /// Whether no base comes from outside in the clear, nor any of payments.
     own_bases: bool,
+    /// Whether nothing tells its keys apart but a byte of their check value.
+    vague: bool,
+    /// Whether a part does not come in the clear.
+    parts_in_blocks: bool,
     fault: Option<Fault>,
 }
 
@@ -621,6 +625,8 @@ impl FakePlugin {
             cbc: false,
             parity: true,
             own_bases: false,
+            vague: false,
+            parts_in_blocks: false,
             fault: None,
         }
     }
@@ -636,6 +642,19 @@ impl FakePlugin {
     /// base of payments comes in no way: it makes them.
     pub fn with_its_own_bases(mut self) -> FakePlugin {
         self.own_bases = true;
+        self
+    }
+
+    /// The same fake, as a device that takes the parts of a key in a key block alone.
+    pub fn with_parts_in_blocks(mut self) -> FakePlugin {
+        self.parts_in_blocks = true;
+        self
+    }
+
+    /// The same fake, as a device that gives no fingerprint, and check values of one byte: some keys have the
+    /// same one.
+    pub fn with_vague_keys(mut self) -> FakePlugin {
+        self.vague = true;
         self
     }
 
@@ -916,6 +935,8 @@ impl Plugin for FakePlugin {
             cbc: self.cbc,
             parity: self.parity,
             own_bases: self.own_bases,
+            vague: self.vague,
+            parts_in_blocks: self.parts_in_blocks,
             fault: self.fault,
             busy: Mutex::new(()),
             inside: AtomicU32::new(0),
@@ -1289,7 +1310,8 @@ fn is_whole(pkcs8: &[u8]) -> bool {
                 };
                 let (mut ctx, mut product) = (BigNumContext::new()?, BigNum::new()?);
                 product.checked_mul(p, q, &mut ctx)?;
-                Ok(product == *rsa.n() && rsa.check_key()?)
+                let short = p.num_bits().max(q.num_bits()) <= 4096;
+                Ok(short && product == *rsa.n() && rsa.check_key()?)
             }
             Id::EC => key.ec_key()?.check_key().map(|()| true),
             _ => Ok(true),
@@ -1671,6 +1693,10 @@ struct FakeBackend {
     parity: bool,
     /// Whether no base comes from outside in the clear, nor any of payments.
     own_bases: bool,
+    /// Whether nothing tells its keys apart but a byte of their check value.
+    vague: bool,
+    /// Whether a part does not come in the clear.
+    parts_in_blocks: bool,
     fault: Option<Fault>,
     /// Held by the one caller `Fault::OneCallAtATime` lets in.
     busy: Mutex<()>,
@@ -1800,6 +1826,12 @@ impl FakeBackend {
             };
             let value = hmac_sha256(&key.material, &parameters, of).ok();
             facts.check_value = value.map(|mac| CheckValue::new(CheckMethod::Hmac, &mac[..2]));
+        }
+        if self.vague {
+            facts.fingerprint = None;
+            if let Some(check) = &mut facts.check_value {
+                check.value.truncate(1);
+            }
         }
         if self.has(Fault::WrongCheckValue)
             && let Some(check) = &mut facts.check_value
@@ -2231,6 +2263,10 @@ impl Backend for FakeBackend {
         if self.own_bases && req.usage.contains(CryptographicUsageMask::DERIVE_KEY) {
             return Err(no_such_parameters());
         }
+        let part = req.header.as_ref().and_then(KeyBlockHeader::part);
+        if self.parts_in_blocks && part.is_some() {
+            return Err(no_such_parameters());
+        }
         if !matches!(req.material.form, MaterialForm::Clear) {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
@@ -2440,8 +2476,14 @@ impl Backend for FakeBackend {
         let opened = match &req.with {
             UnwrapWith::KeyBlock { id, key } => {
                 let kek = self.wrapping(&mut self.store(), (id, key), needed)?;
-                let (header, key) = unsealed(&kek, 'D', &req.wrapped, how)?;
-                (Some(header), key)
+                // One of the standard, as the checker makes them; or one of its own.
+                match kmipkit_plugin_check::opened_block(&kek, &req.wrapped) {
+                    Some((header, _, key)) => (Some(header), key),
+                    None => {
+                        let (header, key) = unsealed(&kek, 'D', &req.wrapped, how)?;
+                        (Some(header), key)
+                    }
+                }
             }
             UnwrapWith::Pkcs8 { id, key } => {
                 let kek = self.wrapping(&mut self.store(), (id, key), needed)?;

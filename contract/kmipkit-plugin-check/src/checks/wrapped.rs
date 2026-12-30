@@ -272,8 +272,8 @@ fn all(run: &mut Run<'_>) -> Checked {
     let other = run.aes_for(usage(), &KeyBlockHeader::new("D0", 'B'), true)?;
     if let (Some(one), Some(other)) = (&key.facts.fingerprint, &other.facts.fingerprint) {
         ensure!(
-            one.len() >= 16 && one != other,
-            "the fingerprint of a key has 16 bytes or more, and tells it from any other"
+            (16..=64).contains(&one.len()) && one != other,
+            "the fingerprint of a key has from 16 to 64 bytes, and tells it from any other"
         );
     }
     if let Some(kek) = &kek {

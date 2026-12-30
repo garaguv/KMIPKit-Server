@@ -626,7 +626,7 @@ message KeyFacts {
   KeyBlockHeader header = 9;
   // Its check value. Absent: the backend gives none.
   CheckValue check_value = 10;
-  // What tells it from any other key: 16 bytes or more, the same for the same bytes in the same
+  // What tells it from any other key: from 16 to 64 bytes, the same for the same bytes in the same
   // algorithm. Absent: the backend does not say it.
   optional bytes fingerprint = 11;
 }

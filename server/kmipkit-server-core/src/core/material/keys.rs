@@ -509,6 +509,13 @@ fn rsa_checked(rsa: &Rsa<Private>, what: &str) -> Result<(), Refusal> {
         let (Some(p), Some(q)) = (rsa.p(), rsa.q()) else {
             return Ok(false);
         };
+        // A modulus may be a prime itself, and one. The plugins measure it too, those that come wrapped:
+        // the core has no code in common with them.
+        let one = BigNum::from_u32(1)?;
+        let is_long = |prime: &BigNumRef| *prime <= one || prime.num_bits() > RSA_BITS.end() / 2;
+        if is_long(p) || is_long(q) {
+            return Ok(false);
+        }
         let (mut ctx, mut product) = (BigNumContext::new()?, Number::new()?);
         product.checked_mul(p, q, &mut ctx)?;
         Ok::<_, ErrorStack>(**product == *rsa.n())

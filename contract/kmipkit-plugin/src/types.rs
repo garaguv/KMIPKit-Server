@@ -485,7 +485,7 @@ pub struct KeyFacts {
     /// people see that they have the same key. Since 0.5.
     pub check_value: Option<CheckValue>,
     /// What tells this key from any other: **the same for two keys of one algorithm that have the
-    /// same bytes**, and another if they differ. 16 bytes or more. Since 0.5.
+    /// same bytes**, and another if they differ. From 16 to 64 bytes. Since 0.5.
     ///
     /// It is not of the object, the header nor the moment, nor of a key of the backend that changes. A digest
     /// does, or what the key itself makes of a constant, or a MAC under a key that is always the same; **a check value
@@ -523,6 +523,20 @@ impl KeyFacts {
             header: None,
             check_value: None,
             fingerprint: None,
+        }
+    }
+
+    /// The fingerprint, if it has the length of one: from 16 to 64 bytes. Of another the server
+    /// believes nothing: a short one would be of several keys.
+    ///
+    /// # Errors
+    ///
+    /// The backend gives one of another length.
+    pub fn whole_fingerprint(&self) -> Result<Option<&[u8]>, &'static str> {
+        match &self.fingerprint {
+            None => Ok(None),
+            Some(all) if (16..=64).contains(&all.len()) => Ok(Some(all)),
+            Some(_) => Err("the fingerprint of a key has from 16 to 64 bytes"),
         }
     }
 

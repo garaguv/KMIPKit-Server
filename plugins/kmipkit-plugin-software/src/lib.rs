@@ -626,7 +626,7 @@ impl Backend for SoftwareBackend {
                 if !keeps {
                     return Err(unsupported());
                 }
-                PrivateKey::read_whole(&material.bytes).is_some_and(|key| key.spec == *spec)
+                PrivateKey::read_tested(&material.bytes).is_some_and(|key| key.spec == *spec)
             }
             KeyClass::SecretData | KeyClass::Opaque
                 if spec.algorithm.is_none()

@@ -634,7 +634,7 @@ struct kmipkit_facts {
     uint32_t check_method;
     kmipkit_bytes check_value;
     /* What tells this key from any other: the same for two keys of one algorithm with the same
-     * bytes, whatever their objects, their headers and the moment. 16 bytes or more: a digest,
+     * bytes, whatever their objects, their headers and the moment. From 16 to 64 bytes: a digest,
      * or what the key makes of a constant, and never a check value. Of 3DES the parity does
      * not count, and K1 K2 is K1 K2 K1. If you derive with KMIPKIT_DERIVE_HASH, HMAC, HKDF, PBKDF2 or
      * a mode of SP 800-108 with an HMAC, it is one for all the algorithms. The server shows

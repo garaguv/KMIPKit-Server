@@ -27,8 +27,8 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{
-    CreateKey, Created, DeriveKey, DeriveMethod, KeyBlockHeader, KeyClass, KeyRef, KeySpec,
-    ObjectId,
+    CreateKey, Created, DeriveKey, DeriveMethod, KeyBlockHeader, KeyClass, KeyFacts, KeyRef,
+    KeySpec, ObjectId, WrapForm,
 };
 use openssl::hash::MessageDigest;
 
@@ -762,6 +762,21 @@ fn only_derives(kept: &[Given]) -> Result<(), Refusal> {
 }
 
 impl Core {
+    /// Whether a base that was just made at random is known by its object: nobody else has its bytes nor ever will,
+    /// for it does not leave, no change of its attributes lets it (*Extractable* goes from true to false alone),
+    /// and the backend gives no key as it keeps it. Only of one that nothing longer than a check value tells from
+    /// others. It is written when the key is made: of one that was adopted, derived or joined it is not so.
+    pub(super) fn is_known_by_its_object(
+        &self,
+        facts: &KeyFacts,
+        leaves: bool,
+        usage: Mask,
+    ) -> Result<bool, &'static str> {
+        let as_kept = (self.gate.capabilities().wraps).contains(&WrapForm::AsKept);
+        let derives = usage.contains(Mask::DERIVE_KEY);
+        Ok(derives && !leaves && !as_kept && facts.whole_fingerprint()?.is_none())
+    }
+
     fn derive_asked(&self, call: &Call<'_>) -> Result<Asked, Refusal> {
         let request =
             DeriveKeyRequest::decode(&call.item.payload, call.version).map_err(invalid)?;
@@ -969,7 +984,10 @@ impl Core {
             self.heard(call.tenant, &object.id, &error);
             backend_refusal(&error, false)
         })?;
-        let fingerprint = facts.fingerprint.as_deref();
+        let fingerprint = facts.whole_fingerprint().map_err(|why| {
+            log::error!("request {}: the backend: {why}", call.correlation);
+            catalogue_refusal("the backend does not say which key the base is")
+        })?;
         match call.fits(&[identifier(&id, call.version)?]) {
             true => Ok(Ready {
                 key: (label, key),

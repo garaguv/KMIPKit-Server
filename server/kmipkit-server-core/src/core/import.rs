@@ -550,7 +550,10 @@ impl Core {
                     |created: &Created| {
                         let key = Some(created.key.clone());
                         // They were written once already, to count them.
-                        let fixed = key_block::brought(given, &request, created, &wrong)?;
+                        let mut fixed = key_block::brought(given, &request, created, &wrong)?;
+                        if request.spec.class == kmipkit_plugin::KeyClass::Symmetric {
+                            fixed.extend(self.parts_of(call.tenant, &created.facts)?);
+                        }
                         let object = object(key, key_block::leaves(&created.facts), fixed);
                         Ok(vec![object.map_err(|_| "its attributes cannot be kept")?])
                     },

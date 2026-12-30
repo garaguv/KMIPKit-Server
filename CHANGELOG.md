@@ -1193,7 +1193,7 @@ released yet.
   promises nothing of the parity bits of a key of 3DES. A base with the key block usage `B3` derives by the general methods. The option B of EMV is the option A with an account of 16 digits
   or fewer. The checker tries the MACs and the derivations of a backend that takes no key in the clear, and says how.
 - **A key in parts** (decision 0121, [`docs/objects.md`](docs/objects.md#a-key-in-parts)): *Create Split Key* and *Join Split Key*, in the three versions, by exclusive or and with from 2 to 9 parts. The backend makes each part and joins them, and each
-  leaves wrapped, in a key block that says which one it is. All the parts are of who asks for them. **A client needs `CreateSplitKey` and `JoinSplitKey` in its `operations`.** Contract 0.5 has a call for it, `join_key`, and the checker a check, the 23. The software plugin joins keys of AES and of 3DES.
+  leaves wrapped, in a key block that says which one it is. All the parts are of who asks for them. *Join Split Key* takes the check value of the key, and makes none if it is another. **A client needs `CreateSplitKey` and `JoinSplitKey` in its `operations`.** Contract 0.5 has a call for it, `join_key`, and the checker a check, the 23. The software plugin joins keys of AES and of 3DES.
 - **More curves, Ed25519 and SHA-3** (decision 0119): pairs, signatures and registered keys on P-224 and with Ed25519, and on three curves of Brainpool and secp256k1 if the new
   setting `key_pairs.other_curves` turns them on. A public key on any of them verifies always. SHA-3 is where SHA-2 is, in signatures, HMAC and *Derive Key*. An authority and a certificate may be of
   Ed25519. Contract 0.5 has `curves` in the capabilities, and the software plugin has them all.

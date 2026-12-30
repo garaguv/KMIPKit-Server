@@ -18,7 +18,7 @@ use kmipkit::s2c::Refusal;
 use kmipkit::spec::{ObjectType, ResultReason, State};
 use kmipkit_plugin::{Context, ObjectId};
 
-use super::journal::own_request;
+use super::journal::{own_request, passing};
 use super::operations::refusal;
 use super::{Core, attributes, catalogue_refusal, key_block, material};
 use crate::door::Call;
@@ -142,9 +142,9 @@ impl Core {
             Some(mark) => Some(mark.clone()),
             // The backend did not say it when they were given. Not before all the public ones
             // have theirs: this one would be taken for a key that nobody trusted the half of.
-            None if self.marked.load(Ordering::SeqCst) => {
-                self.mark(call.tenant, &object.id).unwrap_or_default()
-            }
+            None if self.marked.load(Ordering::SeqCst) => self
+                .mark(call.tenant, &object.id, &mut true)
+                .unwrap_or_default(),
             None => None,
         };
         let half = match &mark {
@@ -172,6 +172,8 @@ impl Core {
     pub(super) fn mark_all(&self) -> Result<(), StoreError> {
         let tenants = self.store.tenants()?;
         let (mut marked, mut left) = (0_u64, 0_u64);
+        // One that did not answer once is not waited for again: its keys are asked for when they are used.
+        let mut answers = !self.gate.is_down();
         let tenants = tenants.iter().filter(|tenant| tenant.closed.is_none());
         // The public ones first: of a key that has both halves here, one of them trusted, what
         // left is not opened.
@@ -181,10 +183,6 @@ impl Core {
             ObjectType::PrivateKey,
         ];
         for (tenant, kind) in tenants.flat_map(|tenant| kinds.map(|kind| (tenant, kind))) {
-            // A backend that is down says nothing of any: they are asked for when they are used.
-            if kind == ObjectType::PrivateKey && self.gate.is_down() {
-                continue;
-            }
             let mut after: Option<ObjectId> = None;
             loop {
                 let after_it = after.as_ref();
@@ -194,7 +192,7 @@ impl Core {
                 };
                 after = Some(last.clone());
                 for id in &page {
-                    match self.mark(&tenant.name, id) {
+                    match self.mark(&tenant.name, id, &mut answers) {
                         Ok(Some(_)) => marked += 1,
                         // It is on the other side, or somebody took it away.
                         Ok(None) | Err(StoreError::OtherHalf | StoreError::NotFound) => left += 1,
@@ -215,17 +213,28 @@ impl Core {
     /// Gives an object the mark of its key, and what goes with it: from the catalogue, or from the
     /// backend if the object is a private key. `None`: nobody says it, or its other half is on
     /// the other side.
-    fn mark(&self, tenant: &str, id: &ObjectId) -> Result<Option<Given>, StoreError> {
+    ///
+    /// `answers`: whether the backend does. If not it is not asked, and this says when it did not.
+    fn mark(
+        &self,
+        tenant: &str,
+        id: &ObjectId,
+        answers: &mut bool,
+    ) -> Result<Option<Given>, StoreError> {
         let Some(stored) = self.transact(|tx| tx.object(tenant, id))? else {
             return Ok(None);
         };
         let marks = match stored.object.keyed() {
+            Some(_) if stored.object.object_type == ObjectType::PrivateKey && !*answers => {
+                return Ok(None);
+            }
             Some((label, key)) if stored.object.object_type == ObjectType::PrivateKey => {
                 let deadline = Instant::now() + self.settings.call_timeout;
                 let context = Context::new(own_request(), deadline);
                 let facts = self.gate.call(deadline, |backend| {
                     backend.describe_key(&context, &label, &key)
                 });
+                *answers = !facts.as_ref().is_err_and(|error| passing(error.kind));
                 let marked = facts.ok().as_ref().and_then(material::marked_by_its_facts);
                 marked.into_iter().collect()
             }

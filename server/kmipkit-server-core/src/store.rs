@@ -357,12 +357,14 @@ pub enum Half {
 }
 
 /// What a tenant remembers of a key or of a certificate, by its hash, when no object is left.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyFact {
     /// Which half it had first.
     pub half: Option<Half>,
     /// Whether the key was compromised, or the certificate revoked.
     pub revoked: bool,
+    /// What [`made_for`](Transaction::made_for) noted of the hash, if it did.
+    pub made_for: Option<String>,
 }
 
 /// What an object says that is to be remembered ([`Object::remembered`]).

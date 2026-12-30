@@ -2,7 +2,8 @@
 //! It came with contract 0.5.
 
 use crate::joined;
-use kmipkit_plugin::{JoinKey, KeyBlockHeader, KeyPart};
+use crate::key_block::{KEK_BYTES, sealed};
+use kmipkit_plugin::{JoinKey, KeyBlockHeader, KeyPart, UnwrapKey, UnwrapWith, WrapForm};
 
 use super::brought::{BY_WHAT_THEY_DO, How, Known};
 use super::derived::{right, symmetric, twins};
@@ -40,16 +41,72 @@ fn known_part(spec: &KeySpec, number: usize) -> Vec<u8> {
     all
 }
 
+/// How a part that the checker knows gets to the backend.
+#[derive(Clone, Copy)]
+enum Comes<'a> {
+    Clear,
+    /// In a key block, under this key of the backend, whose bytes are [`kek_bytes`].
+    InABlock(&'a Kept),
+}
+
+impl Comes<'_> {
+    fn text(self) -> &'static str {
+        match self {
+            Comes::Clear => How::Clear.text(),
+            Comes::InABlock(_) => "with parts that the checker brought in a key block",
+        }
+    }
+}
+
+/// The key that the checker wraps parts under.
+fn kek_bytes() -> [u8; KEK_BYTES] {
+    let mut bytes = [0x5B; KEK_BYTES];
+    bytes.iter_mut().zip(1..).for_each(|(byte, at)| *byte ^= at);
+    bytes
+}
+
+/// That key in the backend: in the clear or, if it does not take it so, under RSA. `None`: it takes it in no way, or opens
+/// no key block.
+fn kek(run: &mut Run<'_>) -> Result<Option<Kept>, Stop> {
+    let opens = run.capabilities.unwraps.contains(&WrapForm::KeyBlock);
+    let spec = symmetric(CryptographicAlgorithm::Aes, 256);
+    let way = Way {
+        usage: CryptographicUsageMask::UNWRAP_KEY,
+        parameters: Vec::new(),
+    };
+    for how in [How::Clear, How::WithRsa] {
+        if !opens || !run.brings_so(&spec, how) {
+            continue;
+        }
+        let id = run.id();
+        let mut header = KeyBlockHeader::new("K0", 'D');
+        header.exportability = 'N';
+        let known = Known {
+            spec: &spec,
+            bytes: &kek_bytes(),
+            way: &way,
+            header: Some(header),
+            extractable: false,
+            how,
+        };
+        if let Ok(created) = run.bring(&id, &known)? {
+            run.made_to_use(&id, &created)?;
+            return Ok(Some(kept(id, created)));
+        }
+    }
+    Ok(None)
+}
+
 /// A part that is to be in the backend: with these bytes or, with none, one that it makes.
 struct Part<'a> {
     number: usize,
     usage: &'a str,
     extractable: bool,
-    bytes: Option<&'a [u8]>,
+    bytes: Option<(&'a [u8], Comes<'a>)>,
 }
 
 impl<'a> Part<'a> {
-    fn new(number: usize, bytes: Option<&'a [u8]>) -> Part<'a> {
+    fn new(number: usize, bytes: Option<(&'a [u8], Comes<'a>)>) -> Part<'a> {
         Part {
             number,
             usage: "D0",
@@ -80,7 +137,22 @@ fn part_or_why(
         parameters: Vec::new(),
     };
     let created = match part.bytes {
-        Some(bytes) => {
+        Some((bytes, Comes::InABlock(kek))) => {
+            let Some(block) = sealed(&kek_bytes(), &header, spec, bytes) else {
+                return fail("the checker did not make the key block of a part");
+            };
+            run.backend.hide("a part of a key", bytes);
+            let with = UnwrapWith::KeyBlock {
+                id: kek.id.clone(),
+                key: kek.key.clone(),
+            };
+            let (class, leaves) = (KeyClass::Symmetric, part.extractable);
+            let mut request = UnwrapKey::new(id.clone(), class, way.usage, leaves, with, block);
+            request.spec = Some(spec.clone());
+            request.header = Some(header.clone());
+            run.backend.unwrap_key(&run.ctx(), &request)
+        }
+        Some((bytes, Comes::Clear)) => {
             let known = Known {
                 spec,
                 bytes,
@@ -191,27 +263,43 @@ pub(super) fn joined_keys(run: &mut Run<'_>) -> Checked {
 fn one_kind(run: &mut Run<'_>, spec: &KeySpec) -> Result<bool, Stop> {
     let name = named(spec);
     let bytes: Vec<Vec<u8>> = (1..=3).map(|number| known_part(spec, number)).collect();
-    // With parts that the checker knows; or, if the backend takes none, with those it makes.
-    let brings = run.declares_for(Call::ImportKey, spec);
-    let first = match brings {
-        true => part_or_why(run, spec, &Part::new(1, Some(&bytes[0])))?.ok(),
-        false => None,
-    };
-    let known = first.is_some();
+    // With parts that the checker knows, in the clear or in a key block; or, if the backend takes
+    // none, with those it makes.
+    let kek = kek(run)?;
+    let mut ways = Vec::new();
+    ways.extend(
+        run.declares_for(Call::ImportKey, spec)
+            .then_some(Comes::Clear),
+    );
+    let opens = run.declares_for(Call::UnwrapKey, spec);
+    ways.extend(kek.as_ref().filter(|_| opens).map(Comes::InABlock));
+    let mut first = None;
+    for way in ways {
+        let asked = Part::new(1, Some((&bytes[0], way)));
+        match part_or_why(run, spec, &asked)? {
+            Ok(part) => {
+                first = Some((part, way));
+                break;
+            }
+            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {}
+            refused => return ok("a part of a key that the checker knows", refused).map(|_| true),
+        }
+    }
+    let way = first.as_ref().map(|(_, way)| *way);
+    let known = way.is_some();
     if !known && !run.declares_for(Call::CreateKey, spec) {
         run.note(format!(
             "{name}: the backend makes no part of one, and it was not tried"
         ));
         return Ok(false);
     }
-    let how = match known {
-        true => How::Clear.text(),
-        false => BY_WHAT_THEY_DO,
-    };
-    run.note(format!("{name}: tried {how}"));
-    let of = |number: usize| known.then(|| &bytes[number - 1][..]);
+    run.note(format!(
+        "{name}: tried {}",
+        way.map_or(BY_WHAT_THEY_DO, Comes::text)
+    ));
+    let of = |number: usize| way.map(|way| (&bytes[number - 1][..], way));
     let one = match first {
-        Some(first) => first,
+        Some((first, _)) => first,
         None => part(run, spec, &Part::new(1, None))?,
     };
     let two = part(run, spec, &Part::new(2, of(2)))?;
@@ -287,7 +375,11 @@ fn one_kind(run: &mut Run<'_>, spec: &KeySpec) -> Result<bool, Stop> {
     let is_des = spec.algorithm == Some(TDES.into());
     let changed: Vec<u8> = bytes[0].iter().map(|byte| byte ^ 0x30).collect();
     let weak = match known && is_des {
-        true => Some(part(run, spec, &Part::new(2, Some(&changed)))?),
+        true => Some(part(
+            run,
+            spec,
+            &Part::new(2, way.map(|way| (&changed[..], way))),
+        )?),
         false => None,
     };
     if let Some(weak) = &weak {

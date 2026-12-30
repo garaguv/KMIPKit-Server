@@ -661,7 +661,7 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         21,
         "and tells it from any other",
     ),
-    (Fault::ShortFingerprint, 21, "has 16 bytes or more"),
+    (Fault::ShortFingerprint, 21, "has from 16 to 64 bytes"),
     (Fault::IgnoresWhichMac, 13, "gives another MAC"),
     (Fault::LacksADeclaredMac, 13, "which is declared, failed"),
     (
@@ -870,6 +870,32 @@ fn a_fingerprint_may_be_of_the_algorithm_too() {
     let fake = FakePlugin::new().with_capabilities(can);
     let report = run(&fake.with_fault(Fault::FingerprintsTheAlgorithm));
     assert!(report.passed(), "{report}");
+}
+
+/// A device may take the parts of a key in a key block alone: the checker brings those it knows so,
+/// under a key that it knows too, and sees whether they are joined as they are to be.
+#[test]
+fn the_parts_of_a_key_are_brought_as_the_backend_takes_them() {
+    let mut can = FakePlugin::full_capabilities();
+    can.supports
+        .retain(|support| support.call != Call::ImportKey);
+    // The key that wraps them comes in the clear; and, to one that takes none so, under RSA.
+    for fake in [
+        FakePlugin::new().with_parts_in_blocks(),
+        FakePlugin::new().with_capabilities(can),
+    ] {
+        let report = run(&fake);
+        assert!(report.passed(), "{report}");
+        let notes = report.checks[22].notes.join("\n");
+        assert!(notes.contains("brought in a key block"), "{report}");
+    }
+    let wrong = FakePlugin::new()
+        .with_parts_in_blocks()
+        .with_fault(Fault::JoinsWithoutTheLast);
+    let report = run(&wrong);
+    assert_eq!(failed(&report), [23], "{report}");
+    let why = "a key that is not the exclusive or of its parts";
+    assert!(report.to_string().contains(why), "{report}");
 }
 
 /// What is not promised is not asked for.

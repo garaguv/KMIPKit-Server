@@ -5,14 +5,16 @@ use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::{KeyBlock, KeyInformation, KeyValue, KeyWrappingData, SplitKey};
 use kmipkit::protocol::operations::{
     CreateSplitKeyRequest, CreateSplitKeyResponse, DecryptRequest, DecryptResponse, EncryptRequest,
-    EncryptResponse, JoinSplitKeyRequest, JoinSplitKeyResponse,
+    EncryptResponse, JoinSplitKeyRequest, JoinSplitKeyResponse, RegisterResponse,
 };
 use kmipkit::spec::{
     BlockCipherMode, EncodingOption, PaddingMethod, SplitKeyMethod, WrappingMethod,
 };
 use kmipkit_plugin::{
-    ErrorKind, ImportKey, KeyBlockHeader, KeyClass, KeySpec, Material, ObjectId, WrapKey, WrapWith,
+    ErrorKind, ImportKey, KeyBlockHeader, KeyClass, KeySpec, Material, ObjectId, StateChange,
+    WrapKey, WrapWith,
 };
+use openssl::pkey::PKey;
 use openssl::symm::Cipher;
 
 mod lab;
@@ -788,5 +790,187 @@ fn a_re_key_is_of_no_parts() {
         _ => false,
     };
     assert!(!said.iter().any(is_of_parts), "{said:?}");
+    lab.settled();
+}
+
+/// With a backend that tells parts apart by a check value alone, what another client does with
+/// one that has the same is of theirs.
+#[test]
+fn a_check_value_does_not_end_the_part_of_another() {
+    let vague = || Lab::with(FakePlugin::new().with_vague_keys(), Settings::default());
+    let lab = vague();
+    let request = asking(A::Aes, 256, both(), 2);
+    // Two that share it are undone, and are asked for again.
+    let mut tries = std::iter::repeat_with(|| split_as(&lab, V, &request));
+    let parts = tries.find_map(Result::ok).unwrap();
+    let there = vague();
+    let context = Context::new(RequestId([0; 16]), Instant::now() + Duration::from_secs(60));
+    let spec = || KeySpec::new(KeyClass::Symmetric, Some(A::Aes.into()), 256);
+    let clear = |byte: u8| Material::clear(KeyClass::Symmetric, vec![byte; 32]);
+    let with = ObjectId("kek".to_owned());
+    let wrapping = ImportKey::new(with.clone(), spec(), wraps(), false, clear(7));
+    let with_key = there.truth.import_key(&context, &wrapping).unwrap().key;
+    there
+        .truth
+        .set_state(&context, &with, &with_key, &StateChange::Activate)
+        .unwrap();
+    let own = |uses| {
+        vec![
+            Attribute::CryptographicUsageMask(uses),
+            Attribute::ActivationDate(COME),
+        ]
+    };
+    let theirs = |object: &ManagedObject, own: Vec<Attribute>| {
+        let item = asks::register(V, object.clone(), own);
+        let made = lab.one("other", V, item).unwrap();
+        match RegisterResponse::decode(&made, V)
+            .unwrap()
+            .unique_identifier
+        {
+            Identifier::Id(id) => id,
+            other => panic!("not an identifier: {other:?}"),
+        }
+    };
+    let kek = theirs(&aes(7), own(wraps()));
+    let check = |client: &str, id: &str| {
+        let said = lab.attributes_as(client, V, id, &[]).unwrap();
+        said.into_iter().find_map(|one| match one {
+            Attribute::Vendor(one) if one.attribute_name == "KeyCheckValue" => one.attribute_value,
+            _ => None,
+        })
+    };
+    let wanted = check("lab", &parts[0]);
+    let mut found = false;
+    for number in 0..=u8::MAX {
+        let id = ObjectId(format!("a part {number}"));
+        let mut new = ImportKey::new(id.clone(), spec(), Usage::default(), true, clear(number));
+        let mut header = KeyBlockHeader::new("D0", 'B');
+        header.version_number = "c1".to_owned();
+        new.header = Some(header);
+        let key = there.truth.import_key(&context, &new).unwrap().key;
+        let (with, with_key) = (with.clone(), with_key.clone());
+        let how = WrapKey::new(WrapWith::KeyBlock {
+            id: with,
+            key: with_key,
+        });
+        let block = there
+            .truth
+            .wrap_key(&context, &id, &key, &how)
+            .unwrap()
+            .bytes;
+        let mine = theirs(&part(1, 2, wrapped_block(&kek, block)), own(both()));
+        if check("other", &mine) == wanted {
+            let reason = Some(RevocationReasonCode::KeyCompromise);
+            lab.revoke_as("other", V, &mine, reason, Some(now()))
+                .unwrap();
+            found = true;
+        }
+    }
+    assert!(found, "no key of those has that check value");
+    join(&lab, &parts).unwrap();
+}
+
+/// A copy of the key that left, came back and was compromised, is the key.
+#[test]
+fn a_copy_of_the_key_that_was_compromised_counts() {
+    for clear in [false, true] {
+        let lab = Lab::software();
+        let kek = receiver(&lab);
+        let bytes = [[0x31; 32], [0x5A; 32]];
+        let parts = [
+            known(&lab, &kek, (1, 2), &bytes[0]).unwrap(),
+            known(&lab, &kek, (2, 2), &bytes[1]).unwrap(),
+        ];
+        let key = join(&lab, &parts).unwrap();
+        let back = if clear {
+            let whole = xor(&[&bytes[0], &bytes[1]]);
+            let block = KeyBlock::new(KeyFormatType::Raw, whole)
+                .cryptographic_algorithm(A::Aes)
+                .cryptographic_length(256);
+            brings(&lab, &ManagedObject::SymmetricKey(block), both()).unwrap()
+        } else {
+            let left = lab
+                .wrapped(&key, wrapped_with(&lab::wrapping::kek(&lab)))
+                .unwrap();
+            let reason = Some(RevocationReasonCode::CessationOfOperation);
+            lab.revoke(V, &key, reason, None).unwrap();
+            lab.destroy(&key).unwrap();
+            brings(&lab, &left, both()).unwrap()
+        };
+        compromise(&lab, &back);
+        assert_eq!(join(&lab, &parts), Err(DENIED), "in the clear: {clear}");
+        lab.settled();
+    }
+}
+
+fn checked_with(parts: &[String], value: &[u8]) -> JoinSplitKeyRequest {
+    let value = kmipkit::ttlv::Value::ByteString(value.to_vec());
+    let said = vec![
+        Attribute::ActivationDate(COME),
+        ours("KeyCheckValue", value),
+    ];
+    joining(parts, Some(said))
+}
+
+/// Who joins says which key it is to be: parts of two keys that are mixed make none, and are tied to nothing.
+#[test]
+fn a_key_that_is_not_the_one_whose_check_value_is_said_is_not_made() {
+    let lab = Lab::software();
+    let kek = receiver(&lab);
+    let bring = |number, byte: u8| known(&lab, &kek, (number, 2), &[byte; 32]).unwrap();
+    let one = [bring(1, 0x11), bring(2, 0x23)];
+    let other = [bring(1, 0x47), bring(2, 0x5A)];
+    // The check value of a key of AES is the beginning of the CMAC of nothing but zeros.
+    let of = |parts: [u8; 2]| {
+        let key = PKey::cmac(&Cipher::aes_256_cbc(), &[parts[0] ^ parts[1]; 32]).unwrap();
+        let mut signer = openssl::sign::Signer::new_without_digest(&key).unwrap();
+        signer.sign_oneshot_to_vec(&[0; 16]).unwrap()
+    };
+    let right = of([0x11, 0x23]);
+    let ask = |parts: &[String], value: &[u8]| join_as(&lab, "lab", V, &checked_with(parts, value));
+    let count = lab.objects().len();
+    let mixed = [one[0].clone(), other[1].clone()];
+    assert_eq!(ask(&mixed, &right[..5]), Err(R::InvalidAttributeValue));
+    // With fewer bytes than three it would be right by chance, soon.
+    for short in 0..3 {
+        assert_eq!(ask(&mixed, &right[..short]), Err(R::InvalidAttributeValue));
+    }
+    assert_eq!(lab.objects().len(), count);
+    ask(&one, &right[..3]).unwrap();
+    ask(&one, &right[..5]).unwrap();
+    join(&lab, &other).unwrap();
+    lab.settled();
+}
+
+/// The key that was not the one is not left in the backend.
+#[test]
+fn a_key_that_was_not_the_one_is_not_left() {
+    let lab = Lab::new();
+    let parts = split(&lab, 2);
+    let keys = lab.keys().len();
+    let answer = join_as(&lab, "lab", V, &checked_with(&parts, &[0; 5]));
+    assert_eq!(answer, Err(R::InvalidAttributeValue));
+    assert_eq!(lab.keys().len(), keys);
+    join(&lab, &parts).unwrap();
+    lab.settled();
+}
+
+/// A *Key Role Type* says what a key is for before its mask does, as in a *Create*.
+#[test]
+fn the_role_of_a_key_in_parts_goes_before_its_mask() {
+    let lab = Lab::software();
+    let role = CryptographicParameters {
+        key_role_type: Some(kmipkit::spec::KeyRoleType::Zpk.into()),
+        ..CryptographicParameters::new()
+    };
+    let role = Attribute::CryptographicParameters(role);
+    let whole = made_with(&lab, 128, both(), vec![role.clone()]).unwrap();
+    let mut request = asking(A::Aes, 128, both(), 2);
+    request.attributes.push(role);
+    let parts = split_as(&lab, V, &request).unwrap();
+    let key = join(&lab, &parts).unwrap();
+    for id in [&whole, &parts[0], &key] {
+        assert!(lab.attributes(V, id).contains(&text("KeyUsage", "P0")));
+    }
     lab.settled();
 }

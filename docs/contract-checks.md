@@ -262,7 +262,7 @@ the data: it goes to the log of the server, and the client is told one thing.
 | A key is made with what its key block was to say, and its facts say it | 21 | `MakesAnotherHeader`, `HidesItsHeader` |
 | What the facts say is what was asked, with the optional blocks that the backend adds, and no more exportable | 21 | `LosesAnOptionalBlock`, `ExportsMoreThanAsked` |
 | The check value of a key is its own, of a key of HMAC too | 21 | `WrongCheckValue`, `WrongHmacCheckValue`, `ExportsOtherBytes` |
-| The fingerprint of a key, if there is one, has 16 bytes or more, is the same when the key comes back, and is another for another key | 21 | `FingerprintsTheObject`, `FingerprintsAllAlike`, `ShortFingerprint` |
+| The fingerprint of a key, if there is one, has from 16 to 64 bytes, is the same when the key comes back, and is another for another key | 21 | `FingerprintsTheObject`, `FingerprintsAllAlike`, `ShortFingerprint` |
 | It is one for the same bytes in two algorithms, if the backend derives by a method that takes them as they are | 21 | `FingerprintsTheAlgorithm` |
 | A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
 | A key block that is asked for with a narrower mode of use says it, or is refused | 21 | `IgnoresTheModeAsked` |
@@ -338,7 +338,7 @@ What is derived is seen in the clear, by its check value or by what it encrypts.
 | What is made of parts that were made to stay stays, and its facts say so | 23 | `FreesWhatIsJoined`, `SaysExtractable` |
 | A repeat makes no second one | 23 | `DuplicatesOnRepeat` |
 
-It is tried with three parts of a key of AES or of 3DES: with bytes that the checker brings in the clear, if the backend takes a part so; or, if not, with parts that the backend makes, and then
+It is tried with three parts of a key of AES or of 3DES: with bytes that the checker knows, brought in the clear or, if the backend does not take a part so, in a key block of version D under a key that the checker brings too, in the clear or with RSA; or, if it takes none, with parts that the backend makes, and then
 the same parts have to give the same key, and two of them another. A key of 3DES is compared but for its bits of parity. **Said in a note, and not a fault**: two parts with the same bytes that are joined by a backend
 that gives no fingerprint, and a key of 3DES that comes to have the same key of DES twice. The server looks at the first.
 

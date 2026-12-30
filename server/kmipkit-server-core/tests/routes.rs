@@ -21,6 +21,7 @@ use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::Rsa;
 
+use kmipkit_plugin::WrapForm;
 use kmipkit_server_core::extensions::DUKPT_INITIAL_KEY;
 
 mod lab;
@@ -1250,4 +1251,105 @@ fn the_two_that_agree_may_keep_their_secret_in_another_way() {
     let hkdf = hkdf.collect::<Vec<_>>().remove(0);
     derives(&lab, &first, &hkdf, DATA_KEY, 256).unwrap();
     assert_eq!(derives(&lab, &second, &hkdf, MAC_KEY, 256), Err(DENIED));
+}
+
+/// A modulus that is its own prime: the product of the two is right, and neither is one of a key.
+#[test]
+fn a_prime_is_half_as_long_as_its_modulus() {
+    let lab = Lab::software();
+    let small = |number| BigNum::from_u32(number).unwrap();
+    let long = || BigNum::get_rfc3526_prime_8192().unwrap();
+    for turned in [false, true] {
+        let (p, q) = match turned {
+            false => (long(), small(1)),
+            true => (small(1), long()),
+        };
+        let (e, d, one) = (small(65537), small(3), || small(1));
+        let key = Rsa::from_private_components(long(), e, d, p, q, one(), one(), one()).unwrap();
+        let der = PKey::from_rsa(key).unwrap().private_key_to_pkcs8().unwrap();
+        let begun = Instant::now();
+        let kind = (CryptographicAlgorithm::Rsa, 8192);
+        let clear = lab.register(
+            V,
+            &private_block(der.clone(), kind),
+            vec![mask(Usage::SIGN)],
+        );
+        assert_eq!(clear, Err(R::InvalidField));
+        assert!(comes(&lab, &der, kind.0, kind.1, Usage::SIGN).is_err());
+        let took = begun.elapsed();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+    }
+}
+
+/// A base that this server made and that never leaves is known by its object, where the backend tells
+/// keys apart by a check value alone.
+#[test]
+fn a_base_that_never_leaves_is_not_taken_for_another() {
+    let mut can = FakePlugin::full_capabilities();
+    can.wraps.retain(|form| *form != WrapForm::AsKept);
+    let lab = Lab::with(
+        FakePlugin::new().with_capabilities(can).with_vague_keys(),
+        Settings::default(),
+    );
+    let base = |leaves: bool| {
+        let own = vec![text("KeyUsage", "B3"), Attribute::Extractable(leaves)];
+        made_with(&lab, 256, Usage::DERIVE_KEY, own).unwrap()
+    };
+    let check = |id: &str| {
+        let said = lab.attributes(V, id);
+        let mut said = said.into_iter().filter_map(|one| match one {
+            Attribute::Vendor(one) if one.attribute_name == "KeyCheckValue" => one.attribute_value,
+            _ => None,
+        });
+        said.next().unwrap()
+    };
+    let data: Vec<u8> = (1..=32).collect();
+    let of = |uses, block| {
+        let (kind, algorithm) = (ObjectType::SymmetricKey, CryptographicAlgorithm::Aes);
+        Made(kind, algorithm, uses, Some(block))
+    };
+    for leaves in [false, true] {
+        let one = base(leaves);
+        let other =
+            std::iter::repeat_with(|| base(leaves)).find(|other| check(other) == check(&one));
+        let encrypts = &methods(&data)[0];
+        derives(&lab, &one, encrypts, of(Usage::ENCRYPT, ("D0", "E")), 256).unwrap();
+        let macs = of(Usage::MAC_GENERATE, ("M6", "G"));
+        let made = derives(&lab, &other.unwrap(), encrypts, macs, 256).map(drop);
+        // One that may leave comes back as another object: there the check value is all there is.
+        assert_eq!(
+            made,
+            if leaves { Err(DENIED) } else { Ok(()) },
+            "leaves: {leaves}"
+        );
+        // And each is for one thing.
+        let macs = of(Usage::MAC_GENERATE, ("M6", "G"));
+        assert_eq!(derives(&lab, &one, encrypts, macs, 256), Err(DENIED));
+    }
+}
+
+/// With a backend that does not answer nobody waits for each key: they open nothing until it does.
+#[test]
+fn a_backend_that_does_not_answer_is_waited_for_once() {
+    let mut lab = Lab::software();
+    for _ in 0..3 {
+        a_pair(&lab, "lab", false, Usage::SIGN, vec![come()]);
+    }
+    lab.texts("DELETE FROM attributes WHERE name = 'y:Public Key Hash' RETURNING name");
+    lab.texts("DELETE FROM key_facts RETURNING hash");
+    let mut asked = 0;
+    lab.restart_with_the_catalogue_away_and(|cuts| {
+        for _ in 0..3 {
+            cuts.next("describe_key", Cut::RequestLost);
+        }
+        cuts.calls();
+    });
+    asked += lab
+        .cuts
+        .calls()
+        .iter()
+        .filter(|call| **call == "describe_key")
+        .count();
+    assert_eq!(asked, 1);
+    assert_eq!(lab.core.held(), None);
 }
