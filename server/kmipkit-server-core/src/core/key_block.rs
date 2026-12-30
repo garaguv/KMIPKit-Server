@@ -176,64 +176,82 @@ fn usages_of(role: Role) -> &'static [&'static str] {
     }
 }
 
-/// What the uses of KMIP are to a usage: the bits a key with it may have.
+/// What the uses of KMIP are to a usage and a mode: the bits a key with them may have.
 fn bits_of(header: &KeyBlockHeader) -> Mask {
+    let encrypts = Mask::ENCRYPT | Mask::WRAP_KEY;
+    let decrypts = Mask::DECRYPT | Mask::UNWRAP_KEY;
+    let signs = Mask::SIGN | Mask::CERTIFICATE_SIGN | Mask::CRL_SIGN;
+    let macs = Mask::MAC_GENERATE | Mask::MAC_VERIFY;
+    let derives = Mask::DERIVE_KEY | Mask::KEY_AGREEMENT;
     let of_the_mode = match header.mode_of_use {
-        'B' => Mask::ENCRYPT | Mask::DECRYPT | Mask::WRAP_KEY | Mask::UNWRAP_KEY,
-        'E' => Mask::ENCRYPT | Mask::WRAP_KEY,
-        'D' => Mask::DECRYPT | Mask::UNWRAP_KEY,
-        'C' => Mask::MAC_GENERATE | Mask::MAC_VERIFY,
+        'B' => encrypts | decrypts,
+        'E' => encrypts,
+        'D' => decrypts,
+        'C' => macs,
         'G' => Mask::MAC_GENERATE,
-        'V' => Mask::MAC_VERIFY,
-        'X' | 'Y' => Mask::DERIVE_KEY,
-        'N' => {
-            Mask::ENCRYPT
-                | Mask::DECRYPT
-                | Mask::WRAP_KEY
-                | Mask::UNWRAP_KEY
-                | Mask::MAC_GENERATE
-                | Mask::MAC_VERIFY
-                | Mask::DERIVE_KEY
-        }
-        // Signatures, which a symmetric key does not make, and what is of its owner.
+        'V' => Mask::MAC_VERIFY | Mask::VERIFY,
+        'S' => signs,
+        'T' => signs | decrypts,
+        'X' | 'Y' => derives,
+        'N' => encrypts | decrypts | signs | Mask::VERIFY | macs | derives,
+        // What is of its owner says nothing that a mask can.
         _ => Mask::default(),
     };
     let wraps = Mask::WRAP_KEY | Mask::UNWRAP_KEY;
-    let all = [
-        Mask::ENCRYPT,
-        Mask::DECRYPT,
-        Mask::WRAP_KEY,
-        Mask::UNWRAP_KEY,
-        Mask::MAC_GENERATE,
-        Mask::MAC_VERIFY,
-        Mask::DERIVE_KEY,
-    ];
-    let of_a_wrapping_key = header.usage.starts_with('K');
-    let taken = all
-        .into_iter()
-        .filter(|bit| of_the_mode.contains(*bit) && wraps.contains(*bit) == of_a_wrapping_key);
-    taken.fold(Mask::default(), |all, bit| all | bit)
+    let of_the_usage = match header.usage.chars().next() {
+        Some('K') => wraps | derives,
+        Some('D') => Mask::ENCRYPT | Mask::DECRYPT,
+        Some('M') => macs,
+        Some('S') => signs | Mask::VERIFY,
+        // Of these no operation here does anything: what their mask may say of them is
+        // what they are computed with.
+        Some('C' | 'V') => macs,
+        Some('P') => Mask::ENCRYPT | Mask::DECRYPT,
+        // Derived from, whatever the mode says.
+        Some('B' | 'E') => return derives,
+        // Of a country or of a maker.
+        _ => Mask::ENCRYPT | Mask::DECRYPT | macs | derives,
+    };
+    Mask::from_bits(of_the_mode.bits() & of_the_usage.bits())
 }
 
 /// The mode of use of a key with this mask, if the client does not say it.
 fn mode_of(mask: Mask) -> char {
-    let has = |one: Mask, other: Mask| (mask.contains(one), mask.contains(other));
-    let encrypts = mask.contains(Mask::ENCRYPT) || mask.contains(Mask::WRAP_KEY);
-    let decrypts = mask.contains(Mask::DECRYPT) || mask.contains(Mask::UNWRAP_KEY);
-    match (
-        encrypts,
-        decrypts,
-        has(Mask::MAC_GENERATE, Mask::MAC_VERIFY),
-    ) {
-        (true, true, (false, false)) => 'B',
-        (true, false, (false, false)) => 'E',
-        (false, true, (false, false)) => 'D',
-        (false, false, (true, true)) => 'C',
-        (false, false, (true, false)) => 'G',
-        (false, false, (false, true)) => 'V',
-        (false, false, (false, false)) if mask.contains(Mask::DERIVE_KEY) => 'X',
+    let any = |bits: &[Mask]| bits.iter().any(|bit| mask.contains(*bit));
+    let encrypts = any(&[Mask::ENCRYPT, Mask::WRAP_KEY]);
+    let decrypts = any(&[Mask::DECRYPT, Mask::UNWRAP_KEY]);
+    let signs = any(&[Mask::SIGN, Mask::CERTIFICATE_SIGN, Mask::CRL_SIGN]);
+    let (makes, checks) = (any(&[Mask::MAC_GENERATE]), any(&[Mask::MAC_VERIFY]));
+    let verifies = any(&[Mask::VERIFY]);
+    let derives = any(&[Mask::DERIVE_KEY, Mask::KEY_AGREEMENT]);
+    match (encrypts, decrypts, signs, makes, checks || verifies) {
+        (true, true, false, false, false) => 'B',
+        (true, false, false, false, false) => 'E',
+        (false, true, false, false, false) => 'D',
+        (false, false, true, false, false) => 'S',
+        (false, true, true, false, false) => 'T',
+        (false, false, false, true, true) if !verifies => 'C',
+        (false, false, false, true, false) => 'G',
+        (false, false, false, false, true) => 'V',
+        (false, false, false, false, false) if derives => 'X',
         _ => 'N',
     }
+}
+
+/// What the other key of a pair says, of one that says this: the same usage, and the
+/// other half of what it does.
+pub(super) fn facing(header: &KeyBlockHeader) -> KeyBlockHeader {
+    let mut other = header.clone();
+    other.mode_of_use = match header.mode_of_use {
+        'S' => 'V',
+        'V' => 'S',
+        'D' => 'E',
+        'E' => 'D',
+        mode => mode,
+    };
+    // The public key is given to anybody.
+    other.exportability = 'E';
+    other
 }
 
 /// Whether the mask of a key and the roles that its attributes say are of what its key
@@ -270,20 +288,37 @@ pub(super) fn roles_agree(given: &[Given], header: &KeyBlockHeader) -> Result<()
     }
 }
 
-/// Whether the client says anything that is of a key block.
-pub(super) fn is_said(given: &[Given]) -> bool {
-    given.iter().any(is_ours)
-}
-
-/// Refuses what is of the key block of a symmetric key, of anything else.
+/// Refuses what is of the key block of a key, of anything else.
 pub(super) fn not_said(given: &[Given]) -> Result<(), Refusal> {
-    match is_said(given) {
+    match given.iter().any(is_ours) {
         false => Ok(()),
         true => {
-            let why = "of the attributes of KMIPKit, only a symmetric key has those of a key block";
+            let why = "of the attributes of KMIPKit, only a key has those of a key block";
             Err(refusal(ResultReason::InvalidAttribute, why))
         }
     }
+}
+
+/// The usage that the *Key Role Type* of the attributes gives, for a client that says
+/// that alone: KMIP has a role for most of them.
+pub(super) fn by_the_role(given: &[Given]) -> Option<Given> {
+    let mut roles = given.iter().filter_map(|given| match given {
+        Given::CryptographicParameters(said) => said.key_role_type,
+        _ => None,
+    });
+    let usage = usages_of(roles.next()?.known()?).first()?;
+    let usage = Value::TextString((*usage).to_owned());
+    is_not_in(given, &names::KEY_USAGE).then(|| written(&names::KEY_USAGE, usage))
+}
+
+fn is_not_in(given: &[Given], which: &Extension) -> bool {
+    value(given, which).is_none()
+}
+
+/// The usage that the client says, to be that of the other half of a pair too.
+pub(super) fn usage_said(given: &[Given]) -> Option<Given> {
+    let usage = value(given, &names::KEY_USAGE)?;
+    Some(written(&names::KEY_USAGE, usage.clone()))
 }
 
 /// The header of a key that is made, or that comes in the clear, with what the client
@@ -365,7 +400,7 @@ pub(super) fn agrees(
 }
 
 /// The attributes of a header.
-fn said(header: &KeyBlockHeader) -> Vec<Given> {
+pub(super) fn said(header: &KeyBlockHeader) -> Vec<Given> {
     let text = |which, text: String| written(which, Value::TextString(text));
     let mut said = vec![
         text(&names::KEY_USAGE, header.usage.clone()),
@@ -480,7 +515,8 @@ pub(super) fn is_not_checked(given: &[Given]) -> Result<(), Refusal> {
 /// Whether a key may be used so by what its key block says. A key without one is used
 /// by its mask alone.
 ///
-/// The families are those of X9.143: `D` for data, `K` for wrapping and `M` for MACs.
+/// The families are those of X9.143: `D` for data, `K` for wrapping, `M` for MACs and
+/// `S` for signatures.
 /// Every other one is for something that no operation of this server does, and its keys
 /// are kept and given wrapped.
 pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
@@ -488,6 +524,10 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
         return Ok(());
     };
     let usage = header.usage.as_str();
+    let bits = bits_of(&header);
+    let shares = |bit| {
+        usage.starts_with('K') && { bits.contains(bit) || bits.contains(Mask::KEY_AGREEMENT) }
+    };
     let (of_the_usage, bit) = match what {
         Use::Encrypt => (matches!(usage, "D0" | "D1" | "D3"), Mask::ENCRYPT),
         Use::Decrypt => (matches!(usage, "D0" | "D1" | "D3"), Mask::DECRYPT),
@@ -495,10 +535,13 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
         Use::VerifyMac => (usage.starts_with('M'), Mask::MAC_VERIFY),
         Use::Wrap => (usage.starts_with('K'), Mask::WRAP_KEY),
         Use::Unwrap => (usage.starts_with('K'), Mask::UNWRAP_KEY),
-        // Only a pair does these.
-        Use::Sign | Use::Verify | Use::Encapsulate | Use::Decapsulate => return Ok(()),
+        Use::Sign => (usage.starts_with('S'), Mask::SIGN),
+        Use::Verify => (usage.starts_with('S'), Mask::VERIFY),
+        // To share a secret has two bits (decision 0080, point 13).
+        Use::Encapsulate => (shares(Mask::WRAP_KEY), Mask::default()),
+        Use::Decapsulate => (shares(Mask::UNWRAP_KEY), Mask::default()),
     };
-    if of_the_usage && bits_of(&header).contains(bit) {
+    if of_the_usage && bits.contains(bit) {
         return Ok(());
     }
     let mode = header.mode_of_use;
@@ -661,10 +704,22 @@ mod tests {
             ("D0", 'E', both, None, false),
             ("D0", 'B', Mask::WRAP_KEY, None, false),
             ("K0", 'B', both, None, false),
+            (
+                "C0",
+                'C',
+                Mask::MAC_GENERATE | Mask::MAC_VERIFY,
+                Some(Role::Cvk),
+                true,
+            ),
+            ("E1", 'E', Mask::DERIVE_KEY, Some(Role::Mksmc), true),
+            ("S0", 'S', Mask::SIGN | Mask::CERTIFICATE_SIGN, None, true),
+            ("S0", 'S', Mask::DECRYPT, None, false),
+            ("K2", 'X', Mask::KEY_AGREEMENT, None, true),
             ("K0", 'B', Mask::WRAP_KEY, Some(Role::Kek), true),
             ("K0", 'B', Mask::WRAP_KEY, Some(Role::Zpk), false),
             ("P0", 'B', both, Some(Role::Zpk), true),
             ("P0", 'B', both, Some(Role::Dek), false),
+            ("C0", 'N', both, None, false),
             ("M3", 'C', Mask::MAC_VERIFY, Some(Role::Mac97973), true),
             ("M3", 'G', Mask::MAC_VERIFY, None, false),
         ] {
@@ -679,6 +734,9 @@ mod tests {
         // No usage has two roles.
         let mut seen = Vec::new();
         for entry in <Role as kmipkit::spec::Enumeration>::ENTRIES {
+            let alone = [role(entry.item)];
+            let usage = by_the_role(&alone).expect("every role has a usage");
+            assert_eq!(usage_said(&[usage]), by_the_role(&alone));
             let usages = usages_of(entry.item);
             assert!(!usages.is_empty() && !usages.iter().any(|one| seen.contains(one)));
             seen.extend(usages);

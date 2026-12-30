@@ -429,8 +429,10 @@ pub(super) fn merged(common: &[Given], own: &[Given]) -> Vec<Given> {
     let mut merged = own.to_vec();
     for attribute in common {
         let (_, tag) = as_kept(attribute);
-        let one = tag.and_then(rule).is_some_and(|rule| !rule.many);
+        let ours = key_block::is_ours(attribute);
+        let one = ours || tag.and_then(rule).is_some_and(|rule| !rule.many);
         let said = |own: &Given| match one {
+            true if ours => row_name(own) == row_name(attribute),
             true => own.tag() == attribute.tag(),
             false => own == attribute,
         };

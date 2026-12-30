@@ -98,6 +98,29 @@ fn a_key_block_of_somebody_else_is_kept_and_given_back() {
     assert_eq!(described.unwrap(), created.facts);
 }
 
+/// A key for data or for signatures is an ordinary one. Any other leaves in a block.
+#[test]
+fn what_a_key_is_for_says_whether_it_leaves_in_the_clear() {
+    let backend = common::backend("clear", "");
+    let backend = &*backend;
+    let header = |usage: &str, mode| Some(KeyBlockHeader::new(usage, mode));
+    let rsa = KeySpec::new(KeyClass::Private, Some(Rsa.into()), 2048);
+    for (spec, usage, mode, clear) in [
+        (symmetric(Aes, 256), "D0", 'B', true),
+        (symmetric(Aes, 256), "C0", 'C', false),
+        (symmetric(Aes, 256), "K0", 'B', false),
+        (symmetric(HmacSha256, 256), "M7", 'C', false),
+        (rsa.clone(), "S0", 'S', true),
+        (rsa, "K2", 'D', false),
+    ] {
+        let key = made(backend, "key", spec, header(usage, mode), true);
+        assert_eq!(key.facts.header, header(usage, mode));
+        assert_eq!(key.facts.extractable, clear, "{usage}");
+        let exported = backend.export_key(&ctx(), &id("key"), &key.key);
+        assert_eq!(exported.is_ok(), clear, "{usage}");
+    }
+}
+
 #[test]
 fn what_is_not_wrapped_and_why() {
     let backend = common::backend("refused", "");

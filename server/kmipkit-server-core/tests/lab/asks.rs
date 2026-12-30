@@ -316,7 +316,7 @@ pub fn encrypt(id: &str, version: Version) -> RequestBatchItem {
     RequestBatchItem::new(Operation::Encrypt, request.encode(version).unwrap())
 }
 
-fn sign(id: &str, version: Version) -> RequestBatchItem {
+pub fn sign(id: &str, version: Version) -> RequestBatchItem {
     let request = SignRequest {
         unique_identifier: named(id),
         cryptographic_parameters: Some(sha256()),

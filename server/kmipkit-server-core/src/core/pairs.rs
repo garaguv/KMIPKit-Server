@@ -18,7 +18,7 @@ use kmipkit::spec::{
     RecommendedCurve, ResultReason, Tag,
 };
 use kmipkit::ttlv::Ttlv;
-use kmipkit_plugin::{CreateKey, Created, KeyClass, KeySpec, ObjectId};
+use kmipkit_plugin::{CreateKey, Created, KeyBlockHeader, KeyClass, KeySpec, ObjectId};
 
 use super::journal::{self, Making};
 use super::material::ml_kem::{Set, here};
@@ -48,6 +48,8 @@ pub(super) struct Asked {
     private: Wanted,
     public: Wanted,
     pair: Pair,
+    /// What a key block says of each half, if the client says it.
+    headers: Option<(KeyBlockHeader, KeyBlockHeader)>,
     /// When it was read: the *Initial Date* of both.
     now: i64,
 }
@@ -265,7 +267,7 @@ impl Core {
     pub(super) fn half(&self, attributes: &[Given]) -> Result<Wanted, Refusal> {
         let mut half = wanted(attributes, &self.settings)?;
         made_here(&mut half)?;
-        key_block::not_said(&half.given)?;
+        key_block::is_not_checked(&half.given)?;
         no_links(
             &half.given,
             &[LinkType::PublicKeyLink, LinkType::PrivateKeyLink],
@@ -294,12 +296,34 @@ impl Core {
         let pair = pair_wanted(&private, &public, self.settings.rsa_most_bits)?;
         attributes::quantum_safe(private.given.iter().chain(&public.given))?;
         same_parameters(&mut private, &mut public)?;
+        let headers = self.headers_of(&mut private, &public)?;
         Ok(Asked {
             private,
             public,
             pair,
+            headers,
             now,
         })
+    }
+
+    /// What a key block is to say of each half. The usage is one, and the half that does
+    /// not say it has it too; what each does with it is its own.
+    fn headers_of(
+        &self,
+        private: &mut Wanted,
+        public: &Wanted,
+    ) -> Result<Option<(KeyBlockHeader, KeyBlockHeader)>, Refusal> {
+        let said = [&private.given, &public.given].map(|given| key_block::usage_said(given));
+        let usage = same(said[0].clone(), said[1].clone(), "KeyUsage")?;
+        let of = |given: &[Given], extractable: &mut bool| {
+            let own = key_block::usage_said(given);
+            let more = usage.clone().filter(|_| own.is_none());
+            let given: Vec<Given> = given.iter().cloned().chain(more).collect();
+            key_block::asked(&given, extractable)
+        };
+        let of_private = of(&private.given, &mut private.extractable)?;
+        let of_public = of(&public.given, &mut true)?;
+        Ok(self.heard_header(of_private)?.zip(of_public))
     }
 
     /// *Create Key Pair*.
@@ -341,13 +365,15 @@ impl Core {
         let said = halves.map(|half| ways(&half.given, &pair.spec, call.version));
         let said = said.into_iter().find(|ways| !ways.is_empty());
         request.parameters = said.unwrap_or_default();
+        request.header = asked.headers.as_ref().map(|(private, _)| private.clone());
         self.journal_create(
             &journal::Asked::of(call),
             &Making {
                 id,
                 label: None,
                 kind: JournalKind::Create,
-                spec: request.parameters.is_empty().then_some(&request.spec),
+                spec: (request.parameters.is_empty() && request.header.is_none())
+                    .then_some(&request.spec),
                 told: activated(asked.private.active),
             },
             |backend, context| backend.create_key_pair(context, &request),
@@ -412,7 +438,13 @@ impl Core {
         // The server never sees the private key, so its Digest is the one
         // the backend gives, if it does (KMIP 2.1, section 4.21).
         of_private.extend(facts.digests.iter().cloned().map(Given::Digest));
+        let of_private_block = asked.headers.as_ref().map(|(private, _)| private);
+        of_private.extend(key_block::made(of_private_block, facts)?);
         let mut of_public = brought.said;
+        // Those the client says or, if the backend says one by itself, what faces it.
+        let faces = asked.headers.as_ref().map(|(_, public)| public.clone());
+        let faces = faces.or_else(|| facts.header.as_ref().map(key_block::facing));
+        of_public.extend(faces.iter().flat_map(key_block::said));
         for (made, other) in [
             (&mut of_private, link(LinkType::PublicKeyLink, public_id)),
             (&mut of_public, link(LinkType::PrivateKeyLink, id)),
@@ -436,7 +468,7 @@ impl Core {
             format: brought.format,
             shell: Some(brought.shell),
         };
-        let leaves = facts.extractable;
+        let leaves = facts.leaves();
         let private = self.new_object(call, id, now, &asked.private, leaves, of_private, private);
         let public = self.new_object(call, public_id, now, &asked.public, true, of_public, public);
         Ok(vec![private, public])

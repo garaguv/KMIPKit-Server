@@ -41,6 +41,7 @@ use kmipkit_plugin::{
 use super::crypt::{Part, Piece, Use, key_of};
 use super::journal::{self, Making};
 use super::operations::{Body, Registered, first, named, not_destroyed, refusal, ways};
+use super::signing::{RSA_PROTECTS, unsupported};
 use super::{Core, attributes, backend_refusal, catalogue_refusal, key_block, material, oaep};
 use super::{outcome, rekey::linked};
 use crate::door::{Call, Wrapping};
@@ -474,6 +475,11 @@ impl Core {
                         let (id, key) = key_of(kek)?;
                         return Ok(WrapWith::KeyBlock { id, key });
                     }
+                    let bits = first!(kek_kept, CryptographicLength).unwrap_or(0);
+                    if bits < RSA_PROTECTS {
+                        let why = format!("an RSA key wraps from {RSA_PROTECTS} bits");
+                        return Err(unsupported(why));
+                    }
                     let settled = settled(call, said.as_ref(), kek_kept)?;
                     parameters = Some(settled.clone());
                     let shell = kek.public.as_deref();
@@ -631,7 +637,19 @@ impl Core {
         given: &[Given],
         extractable: &mut bool,
     ) -> Result<Option<KeyBlockHeader>, Refusal> {
-        let header = key_block::asked(given, extractable)?;
+        // With a backend that hears it, the Key Role Type alone says it too. With another,
+        // it is a parameter, and no more.
+        let hears = self.gate.capabilities().headers;
+        let role = key_block::by_the_role(given).filter(|_| hears);
+        let given: Vec<Given> = given.iter().cloned().chain(role).collect();
+        self.heard_header(key_block::asked(&given, extractable)?)
+    }
+
+    /// A header, if the backend hears it.
+    pub(super) fn heard_header(
+        &self,
+        header: Option<KeyBlockHeader>,
+    ) -> Result<Option<KeyBlockHeader>, Refusal> {
         if header.is_some() && !self.gate.capabilities().headers {
             return Err(not_here(
                 "the backend keeps nothing of what a key block says of its key",

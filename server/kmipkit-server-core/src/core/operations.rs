@@ -1071,11 +1071,15 @@ impl Core {
                 header: None,
             });
         }
-        // Of the key blocks, those of a symmetric key.
+        let extractable = &mut wanted.extractable;
         let header = match brought.object_type {
-            ObjectType::SymmetricKey => {
-                self.header_asked(&wanted.given, &mut wanted.extractable)?
+            ObjectType::SymmetricKey => self.header_asked(&wanted.given, extractable)?,
+            // The roles of KMIP are of symmetric keys: of a pair, the usage says it.
+            ObjectType::PrivateKey => {
+                self.heard_header(key_block::asked(&wanted.given, extractable)?)?
             }
+            // It is of the catalogue, which keeps anything.
+            ObjectType::PublicKey => key_block::asked(&wanted.given, extractable)?,
             _ => {
                 key_block::not_said(&wanted.given)?;
                 None
@@ -1083,6 +1087,10 @@ impl Core {
         };
         let given = &wanted.given;
         let mut made = said.clone();
+        if brought.object_type == ObjectType::PublicKey {
+            key_block::is_not_checked(given)?;
+            made.extend(header.iter().flat_map(key_block::said));
+        }
         if first!(said, CryptographicAlgorithm).is_none() {
             made.extend(algorithm.map(Given::CryptographicAlgorithm));
         }

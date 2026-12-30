@@ -46,7 +46,8 @@
 //!
 //! It wraps and unwraps keys of AES and of 3DES in the key blocks of ASC X9.143, and
 //! with RSA; and gives any key as it keeps it, which nobody opens without a master key.
-//! **A key that was made with what a key block says of it never leaves in the clear.**
+//! **A key whose key block says that it is not for data nor for signatures
+//! never leaves in the clear.**
 //! **Every cryptographic operation is OpenSSL's.** The two mechanisms are put
 //! together here from its RSA, its ECDH and its HKDF.
 //!
@@ -223,21 +224,23 @@ impl SoftwareBackend {
     /// What the plugin says of a key it opened: with the curve of a private
     /// key, which its reference does not say and its PKCS#8 does.
     ///
-    /// One that has a header leaves in a key block and in no other way, and nothing is
-    /// said of it by which it could be guessed.
+    /// One whose header says that it is for something else than data or signatures leaves in a key block
+    /// and in no other way ([`is_given_clear`]), and nothing is said of it by which it
+    /// could be guessed.
     fn facts(
         spec: KeySpec,
         extractable: bool,
         header: Option<KeyBlockHeader>,
         material: &[u8],
     ) -> Result<KeyFacts, BackendError> {
-        let mut facts = KeyFacts::new(spec, extractable && header.is_none());
+        let clear = is_given_clear(header.as_ref());
+        let mut facts = KeyFacts::new(spec, extractable && clear);
         let exportable = header.as_ref().is_none_or(KeyBlockHeader::is_exportable);
         facts.wrappable = extractable && exportable && is_wrapped(&facts.spec);
         if let Some(header) = header {
             facts.check_value = key_block::check_value(&facts.spec, material);
             facts.header = Some(header);
-            if facts.spec.class == KeyClass::Symmetric {
+            if facts.spec.class == KeyClass::Symmetric && !clear {
                 return Ok(facts);
             }
         }
@@ -357,6 +360,13 @@ fn is_wrapped(spec: &KeySpec) -> bool {
     let mut algorithms = algorithms.into_iter();
     spec.class == KeyClass::Symmetric
         && algorithms.any(|algorithm| spec.algorithm == Some(algorithm.into()))
+}
+
+/// Whether a key with this header may leave in the clear: one for data or for signatures,
+/// as any key that has none. A key for wrapping, for MACs or for anything else goes from one place to the
+/// next in a block that says what it is for.
+fn is_given_clear(header: Option<&KeyBlockHeader>) -> bool {
+    header.is_none_or(|header| header.usage.starts_with(['D', 'S']) && header.is_exportable())
 }
 
 /// Whose a key is when it is given as the plugin keeps it: a reference is of an object,
@@ -585,7 +595,7 @@ impl Backend for SoftwareBackend {
     ) -> Result<Material, BackendError> {
         self.enter(ctx)?;
         let opened = self.open(id, key)?;
-        if !opened.extractable || opened.header.is_some() {
+        if !opened.extractable || !is_given_clear(opened.header.as_ref()) {
             return Err(error(ErrorKind::NotExtractable, "the key was made to stay"));
         }
         Ok(Material::clear(opened.spec.class, opened.material))

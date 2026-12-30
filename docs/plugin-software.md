@@ -200,7 +200,7 @@ key before.
 | Signs and verifies | See "What it signs with". Whole data, long data in pieces, or a digest |
 | Makes and verifies MACs | See "What it signs with". Whole data, or long data in pieces |
 | Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). And ML-KEM, with OpenSSL 3.5 or later: [its warning](crypt.md#a-secret-to-share) is for whoever uses it |
-| Exports | Any of them, in the clear, if it was made to leave and has no `KeyUsage` |
+| Exports | Any of them, in the clear, if it was made to leave. One with a `KeyUsage` that is not of data nor of signatures leaves only wrapped |
 | Wraps and unwraps | See "[Key blocks](#key-blocks)" |
 | Encrypts and decrypts | See the table below. Whole data, or long data in pieces |
 | Decrypts with a private key | RSA of 1024 to 8192 bits, with *OAEP*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, any of them for the mask (MGF1), and a label (*P Source*). Whole data |
@@ -261,8 +261,8 @@ It wraps and unwraps in the three forms of the contract ([`objects.md`](objects.
   256 bits is not under AES of 128 nor under 3DES. *Unsupported Cryptographic Parameters*.
 - The length of a block says the algorithm of its key, and not how long the key is: what fills is
   random.
-- **A key that was made with a `KeyUsage` never leaves in the clear**, and its *Digest* is not said.
-  It has a `KeyCheckValue`: five bytes of the CMAC of zeros with AES, and three of zeros encrypted
+- **A key made with a `KeyUsage` that is not of data (`D`) nor of signatures (`S`) never leaves in the
+  clear**, and its *Digest* is not said. A key with any `KeyUsage` has a `KeyCheckValue`: five bytes of the CMAC of zeros with AES, and three of zeros encrypted
   with 3DES.
 - **3DES with two keys, of 112 bits, encrypts nothing here.** NIST SP 800-131A Rev. 2, section 2,
   disallows it. It is kept and wrapped, for whoever has to move those that are left. The

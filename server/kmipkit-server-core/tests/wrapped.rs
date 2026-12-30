@@ -15,9 +15,10 @@ use kmipkit::ttlv::Value;
 use kmipkit_server_core::extensions::AS_KEPT;
 
 mod lab;
+use kmipkit_plugin::KeyBlockHeader;
 use kmipkit_plugin_fake::Fault;
 use lab::asks::{kem_private, kem_public};
-use lab::makings::{COME, aes, importing, limits, of_key, pair_of};
+use lab::makings::{COME, aes, importing, limits, of_key, of_pair, pair_of};
 use lab::wrapping::*;
 use lab::*;
 
@@ -218,12 +219,6 @@ fn a_key_does_what_its_key_block_says_and_nothing_else() {
     assert_eq!(encrypt(&data), Ok(()));
     // What cannot be true together, and what nobody may say.
     let wrong = R::InvalidAttributeValue;
-    let role = |role: KeyRoleType| {
-        Attribute::CryptographicParameters(CryptographicParameters {
-            key_role_type: Some(role.into()),
-            ..CryptographicParameters::default()
-        })
-    };
     for (usage, mask, more, reason) in [
         ("D0", wraps(), vec![], wrong),
         ("K0", both, vec![], wrong),
@@ -254,8 +249,6 @@ fn a_key_does_what_its_key_block_says_and_nothing_else() {
     }
     let lone = made_with(&lab, 256, both, vec![text("ModeOfUse", "B")]);
     assert_eq!(lone, Err(R::InvalidField));
-    let pair = pair_of(&lab, "lab", vec![text("KeyUsage", "S0")], vec![]);
-    assert_eq!(pair, Err(R::InvalidAttribute));
 
     // Nobody changes it afterwards, and a role is held to it.
     let agrees = of("P0", both, vec![role(KeyRoleType::Zpk)]).unwrap();
@@ -290,6 +283,192 @@ fn a_key_does_what_its_key_block_says_and_nothing_else() {
     let kek = kek(&lab);
     let refused = lab.wrapped(&stays, wrapped_with(&kek)).map(drop);
     assert_eq!(refused, Err(R::NotExtractable));
+    lab.settled();
+}
+
+/// What the backend says that a key is for.
+fn in_the_backend(lab: &Lab, id: &str) -> Option<KeyBlockHeader> {
+    let object = lab.stored(id);
+    let context = Context::new(RequestId([1; 16]), Instant::now() + Duration::from_secs(5));
+    let key = object.key.as_ref().unwrap();
+    let facts = lab.truth.describe_key(&context, object.label(), key);
+    facts.unwrap().header
+}
+
+fn role(role: KeyRoleType) -> Attribute {
+    Attribute::CryptographicParameters(CryptographicParameters {
+        key_role_type: Some(role.into()),
+        ..CryptographicParameters::default()
+    })
+}
+
+/// Most usages have no role in KMIP: the attribute alone makes such a key, and the backend
+/// is told of it. So do the two together, and the role alone where there is one.
+#[test]
+fn a_key_of_any_usage_is_made_and_its_backend_is_told() {
+    let lab = lab();
+    let both = Usage::ENCRYPT | Usage::DECRYPT;
+    let macs = Usage::MAC_GENERATE | Usage::MAC_VERIFY;
+    let make = |version, bits, more: Vec<Attribute>| {
+        let attributes = [key_attributes()[..2].to_vec(), vec![mask(bits)], more].concat();
+        let made = lab.one("lab", version, create_with(version, attributes))?;
+        let made = CreateResponse::decode(&made, version).unwrap();
+        match made.unique_identifier {
+            Identifier::Id(id) => Ok(id),
+            other => panic!("not an identifier: {other:?}"),
+        }
+    };
+    let derive = Usage::DERIVE_KEY;
+    for (usage, bits, mode, of) in [
+        ("B0", derive, 'X', Some(KeyRoleType::Bdk)),
+        ("B1", derive, 'X', Some(KeyRoleType::Dukpt)),
+        ("B2", derive, 'X', None),
+        ("C0", macs, 'C', Some(KeyRoleType::Cvk)),
+        ("D0", both, 'B', Some(KeyRoleType::Dek)),
+        ("D2", Usage::default(), 'N', None),
+        ("D3", both, 'B', None),
+        ("E0", derive, 'X', Some(KeyRoleType::Mkac)),
+        ("E6", derive, 'X', Some(KeyRoleType::Mkoth)),
+        ("I0", Usage::default(), 'N', Some(KeyRoleType::Iv)),
+        ("K0", wraps(), 'B', Some(KeyRoleType::Kek)),
+        ("K1", wraps(), 'B', Some(KeyRoleType::Trkbk)),
+        ("M3", macs, 'C', Some(KeyRoleType::Mac97973)),
+        ("M6", macs, 'C', None),
+        ("P0", both, 'B', Some(KeyRoleType::Zpk)),
+        ("P1", Usage::ENCRYPT, 'E', None),
+        ("V1", macs, 'C', Some(KeyRoleType::Pvkibm)),
+        ("V2", macs, 'C', Some(KeyRoleType::Pvkpvv)),
+        ("V3", macs, 'C', None),
+        ("11", derive, 'X', None),
+        ("14", derive, 'X', None),
+        ("15", Usage::default(), 'N', None),
+    ] {
+        let mut wanted = KeyBlockHeader::new(usage, mode);
+        for version in VERSIONS {
+            let alone = make(version, bits, vec![text("KeyUsage", usage)]).unwrap();
+            assert_eq!(
+                in_the_backend(&lab, &alone).as_ref(),
+                Some(&wanted),
+                "{usage}"
+            );
+            assert_eq!(
+                value(&lab, &alone, "KeyUsage"),
+                Some(Value::TextString(usage.into()))
+            );
+            if let Some(of) = of.map(role) {
+                let by_role = make(version, bits, vec![of.clone()]).unwrap();
+                assert_eq!(
+                    in_the_backend(&lab, &by_role).as_ref(),
+                    Some(&wanted),
+                    "{usage}"
+                );
+                assert!(make(version, bits, vec![of, text("KeyUsage", usage)]).is_ok());
+            }
+        }
+        // With all that a header says.
+        (wanted.version_number, wanted.exportability) = ("12".to_owned(), 'S');
+        let all = vec![
+            text("KeyUsage", usage),
+            text("ModeOfUse", &mode.to_string()),
+            text("KeyVersionNumber", "12"),
+            text("Exportability", "S"),
+        ];
+        let id = make(V, bits, all.clone()).unwrap();
+        assert_eq!(in_the_backend(&lab, &id), Some(wanted.clone()));
+        // Brought in the clear, by the two operations.
+        let brought = [vec![mask(bits)], all].concat();
+        let registered = lab.register(V, &aes(5), brought.clone()).unwrap();
+        let imported = format!("imported {usage}");
+        lab.import(V, &importing(&imported, &aes(5), brought, None))
+            .unwrap();
+        for id in [&registered, &imported] {
+            assert_eq!(in_the_backend(&lab, id), Some(wanted.clone()));
+        }
+    }
+    // What contradicts itself is refused, by each of them.
+    let wrong = Err(R::InvalidAttributeValue);
+    let two = vec![text("KeyUsage", "P0"), role(KeyRoleType::Cvk)];
+    assert_eq!(make(V, both, two.clone()), wrong);
+    assert_eq!(make(V, both, vec![role(KeyRoleType::Cvk)]), wrong);
+    let two = [vec![mask(both)], two].concat();
+    assert_eq!(lab.register(V, &aes(5), two.clone()), wrong);
+    let import = importing("two", &aes(5), two, None);
+    assert_eq!(lab.import(V, &import), Err(R::InvalidAttributeValue));
+
+    // The key that replaces one has what it had, and what the request says instead.
+    let old = make(V, both, vec![text("KeyUsage", "P0")]).unwrap();
+    let mut request = of_key(&old);
+    request.attributes = Some(vec![role(KeyRoleType::Cvk)]);
+    // Its table of errors has no other reason for it.
+    assert_eq!(lab.re_key("lab", V, &request), Err(R::InvalidField));
+    let version = text("KeyVersionNumber", "01");
+    request.attributes = Some(vec![text("KeyUsage", "D0"), version]);
+    let new = lab.re_key("lab", V, &request).unwrap();
+    let new = in_the_backend(&lab, &new).unwrap();
+    assert_eq!(
+        (new.usage.as_str(), new.version_number.as_str()),
+        ("D0", "01")
+    );
+    lab.settled();
+}
+
+/// Of a pair, the usage is one and each key has its own mode of use.
+#[test]
+fn a_pair_has_a_usage_and_each_key_its_half() {
+    let lab = lab();
+    let usage = || text("KeyUsage", "S0");
+    let mode = |mode: &str| text("ModeOfUse", mode);
+    let has = |id: &str| (value(&lab, id, "KeyUsage"), value(&lab, id, "ModeOfUse"));
+    let is = |usage: &str, mode: &str| {
+        let text = |text: &str| Some(Value::TextString(text.to_owned()));
+        (text(usage), text(mode))
+    };
+    // Said of either half, or of both.
+    for (private, public) in [
+        (vec![usage()], vec![]),
+        (vec![], vec![usage()]),
+        (vec![usage(), mode("S")], vec![usage(), mode("V")]),
+    ] {
+        let come = |more: Vec<Attribute>| [vec![come()], more].concat();
+        let (private, public) = pair_of(&lab, "lab", come(private), come(public)).unwrap();
+        assert_eq!(
+            (has(&private), has(&public)),
+            (is("S0", "S"), is("S0", "V"))
+        );
+        assert_eq!(
+            in_the_backend(&lab, &private),
+            Some(KeyBlockHeader::new("S0", 'S'))
+        );
+        assert_eq!(lab.one("lab", V, asks::sign(&private, V)).map(drop), Ok(()));
+        // And so does the one that replaces it.
+        let request = of_pair(&private);
+        let (private, public) = lab.re_key_pair(V, &request).unwrap();
+        assert_eq!(
+            (has(&private), has(&public)),
+            (is("S0", "S"), is("S0", "V"))
+        );
+    }
+    let wrong = Err(R::InvalidAttributeValue);
+    for (private, public) in [
+        (vec![usage()], vec![text("KeyUsage", "D1")]),
+        (vec![text("KeyUsage", "D1")], vec![]),
+        (vec![usage(), mode("V")], vec![]),
+    ] {
+        assert_eq!(pair_of(&lab, "lab", private, public), wrong);
+    }
+    // One that is brought.
+    let uses = |more: Vec<Attribute>| [vec![text("KeyUsage", "K2")], more].concat();
+    let private = kem_private(&lab, uses(vec![]));
+    let public = kem_public(&lab, uses(vec![]));
+    assert_eq!(
+        (has(&private), has(&public)),
+        (is("K2", "D"), is("K2", "E"))
+    );
+    trust(&lab, &public).unwrap();
+    let key = made_with(&lab, 256, Usage::ENCRYPT, vec![]).unwrap();
+    assert!(lab.wrapped(&key, with_rsa(&public)).is_ok());
+    let signs = kem_public(&lab, vec![usage(), mask(Usage::VERIFY)]);
+    assert_eq!(trust(&lab, &signs), Err(R::InvalidAttributeValue));
     lab.settled();
 }
 
@@ -620,6 +799,17 @@ fn rsa_takes_a_key_to_another_place() {
         let silent = lab.register(version, &ManagedObject::SymmetricKey(silent), attributes);
         assert_eq!(silent, Err(R::InvalidField));
     }
+    // One of 1024 bits protects nothing, whoever trusts it.
+    let short = openssl::rsa::Rsa::generate(1024).unwrap();
+    let short = KeyBlock::new(KeyFormatType::X509, short.public_key_to_der().unwrap())
+        .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+        .cryptographic_length(1024);
+    let short = ManagedObject::PublicKey(short);
+    let short = lab.register(V, &short, vec![mask(Usage::WRAP_KEY), come()]);
+    let short = short.unwrap();
+    trust(&lab, &short).unwrap();
+    let refused = lab.wrapped(&key, with_rsa(&short)).map(drop);
+    assert_eq!(refused, Err(R::UnsupportedCryptographicParameters));
     // Those of the key are the ones there are.
     let other = CryptographicParameters::new()
         .padding_method(PaddingMethod::Oaep)

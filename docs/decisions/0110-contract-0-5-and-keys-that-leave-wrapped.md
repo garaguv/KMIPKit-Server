@@ -53,9 +53,12 @@ known it for twenty years, and answers with *trusted* keys.
    [one table](../extensions.md) and in a file for client libraries: a value of *Wrapping
    Method* and eight *Vendor Attributes*. A test holds the table, the file and the code to be
    the same. Their names have no spaces, because the format of the file takes none. The attributes are read-only once the key is made, and are searched by as any other.
-9. **The *Key Role Type* agrees with the `KeyUsage`**, by the table of X9.143, also when a
-   client changes the *Cryptographic Parameters* later. It alone gives a key no header: it is a
-   word of the client that changes, and the usage never does.
+9. **A key of any usage is made with KMIP**: by *Create*, *Create Key Pair*, *Register*, *Import*
+   and *Re-key*. `KeyUsage` says it, alone or with the *Key Role Type*, because X9.143 has many
+   usages that have no role. The role alone says it too, by the table of X9.143, with a backend that
+   hears it; with another it is a parameter, as it was. If the two contradict each other the request is
+   refused, also when a client changes the *Cryptographic Parameters* later. Of a pair the usage is
+   one, and each key has its own mode: one signs and the other verifies.
 10. **An *Import* of a wrapped key says *Not Wrapped***, which is "unwrap it". The server keeps
     no key wrapped by another: it could not say what it is, nor use it.
 11. **A key that comes wrapped has a link to the key that opened it**, *Wrapping Key Link*, as
@@ -68,7 +71,8 @@ known it for twenty years, and answers with *trusted* keys.
     mode allow is refused when the key is made. If the backend made another key than the mask
     says, the usage holds.
 13. **A key whose usage is of none of the operations of this server is kept and given wrapped,
-    and used by nobody.** `D0`, `D1` and `D3` encrypt and decrypt, `M` makes MACs, `K` wraps.
+    and used by nobody.** `D0`, `D1` and `D3` encrypt and decrypt, `M` makes MACs, `S` signs and
+    verifies, `K` wraps.
     Any other, such as a key for PINs, encrypts nothing here whatever its mask has.
 14. **A key that wraps does nothing else.** With *Decrypt* beside *Wrap Key*, its owner would
     open what it wrapped. A mask with more is refused when it is used to wrap.

@@ -688,7 +688,7 @@ wraps and unwraps**, and no key is in the clear in the server. Decision
 | *Wrapping Method* | *Encryption Key Information* | *Encoding Option* | What is given |
 |---|---|---|---|
 | *TR-31* | A symmetric key that wraps | *No Encoding*, or none | A key block of ASC X9.143, version D under AES and B under 3DES |
-| *Encrypt* | A public key of RSA that wraps; to bring one, its private key. *Cryptographic Parameters* with *OAEP* and its hashes, or those the key has | *No Encoding* | The bytes of the key, encrypted |
+| *Encrypt* | A public key of RSA that wraps, of 2048 bits or more; to bring one, its private key. *Cryptographic Parameters* with *OAEP* and its hashes, or those the key has | *No Encoding* | The bytes of the key, encrypted |
 | *As Kept By The Backend*, `0x80000001`, an [extension](extensions.md) | None | *No Encoding*, or none | The key as its backend keeps it. **It needs the permission `as_kept`** |
 
 Which of the three there are is of the backend: the software plugin has them all, and the
@@ -707,7 +707,8 @@ PKCS#11 plugin and the KMIP bridge none. A form it has not is answered *Feature 
 ### What a key block says
 
 A key block has a header, in the clear and tied to the key, that says what the key is for. **A
-client says it when it makes the key**, with *Vendor Attributes* of the *Vendor Identification*
+client says it when it makes or brings the key** (*Create*, *Create Key Pair*, *Register*, *Import*,
+*Re-key*, *Re-key Key Pair*), with *Vendor Attributes* of the *Vendor Identification*
 `KMIPKit` ([the table](extensions.md#the-attributes)): `KeyUsage`, and the others if it wants.
 
 ```text
@@ -722,25 +723,32 @@ Create
 ```
 
 - **The usage goes before the *Cryptographic Usage Mask*, in every use.** `D0`, `D1` and `D3`
-  encrypt and decrypt, those that begin with `M` make MACs, and those that begin with `K` wrap
-  and unwrap. **A key with any other is kept and given wrapped, and no operation uses it**:
+  encrypt and decrypt, those that begin with `M` make MACs, those that begin with `S` sign and
+  verify, and those that begin with `K` wrap and unwrap. **A key with any other is kept and given wrapped, and no operation uses it**:
   *Incompatible Cryptographic Usage Mask*. The mask can only take away, and one that has more
   than the usage and the mode is refused, *Invalid Attribute Value*.
-- The *Key Role Type* of the *Cryptographic Parameters*, if there is one, is that of the usage:
-  `KEK` with `K0`, `DEK` with `D0`. It gives a key no usage by itself.
-- They never change. A *Re-key* gives them to the new key.
+- **A key of any usage is made so**, whether or not an operation uses it: `C0`, `V2`, `P0`, `B0` and
+  those of a country or of a maker, such as `11`. `KeyUsage` alone is enough. Which ones a backend makes
+  is its own to say.
+- **The *Key Role Type* of the *Cryptographic Parameters* says it too**, for the usages that have one:
+  `KEK` is `K0`, `ZPK` is `P0`, `CVK` is `C0`, `DEK` is `D0`. With both, they agree or the request is
+  refused. With a backend that keeps nothing of a key block, the role is a parameter and no more.
+- **Of a pair, the usage is one**, said of either key or in the *Common Attributes*, and each key has its
+  own `ModeOfUse`: `S` and `V` with `S0`. So give a `ModeOfUse` in the attributes of its key, or leave it
+  out.
+- They never change. A *Re-key* gives them to the new key, but for what its request says instead.
 - **A key made without them is used by its mask, and has no key block**: *TR-31* is answered
   *Feature Not Supported*. It leaves with RSA or as the backend keeps it.
 - A key that comes in a key block has what the block says. What the request says too is the same,
   or it is refused.
-- The software plugin gives a key with a `KeyUsage` only wrapped: in the clear it is *Not
-  Extractable*.
+- The software plugin gives a key only wrapped if its usage is not of data or of signatures: in the
+  clear it is *Not Extractable*.
 
 ### Which keys wrap
 
 > [!WARNING]
 > **A client that could choose the key that wraps could take out every key it may ask for**, a
-> *Sensitive* one too. So a key leaves only under one that is **trusted**: its attribute 
+> *Sensitive* one too. So a key leaves only under one that is **trusted**: its attribute
 > `TrustedForWrapping` is true. Give the permission to say it to somebody who brings no keys.
 
 - **The server trusts a key that it made**, if its mask has *Wrap Key* and nothing but *Wrap Key*
