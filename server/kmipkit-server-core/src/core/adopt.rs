@@ -27,7 +27,7 @@ use super::import::chosen;
 use super::journal::own_request;
 use super::material::ml_kem::Set;
 use super::operations::{first, new_id, room};
-use super::{Core, attributes, material, outcome};
+use super::{Core, attributes, key_block, material, outcome};
 use crate::store::{Attribute, AuditLine, Object, StoreError, Transaction};
 
 /// What whoever runs the server asks for.
@@ -211,9 +211,9 @@ impl Known {
             shell,
             rows: Vec::new(),
             names: Vec::new(),
-            extractable: facts.extractable,
+            extractable: facts.leaves(),
             sensitive,
-            never_left: !facts.extractable && first!(facts.kept, NeverExtractable) == Some(true),
+            never_left: !facts.leaves() && first!(facts.kept, NeverExtractable) == Some(true),
             always_sensitive: sensitive && first!(facts.kept, AlwaysSensitive) == Some(true),
             fresh: first!(facts.kept, Fresh) == Some(true),
             not_taken: Vec::new(),
@@ -227,6 +227,7 @@ impl Known {
         made.extend(curve.map(material::on_curve));
         made.extend(facts.digests.iter().cloned().map(Given::Digest));
         made.extend(attributes::fixed(&[], facts)?);
+        made.extend(key_block::of_the_facts(facts)?);
         let rows = made.iter().map(attributes::kept);
         known.rows = rows
             .collect::<Result<_, _>>()

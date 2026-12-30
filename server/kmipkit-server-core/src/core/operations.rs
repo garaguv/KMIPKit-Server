@@ -2,6 +2,7 @@
 //! *Destroy* and *Obliterate*: what a client asks, said to the catalogue
 //! and to the journal.
 
+use std::cell::RefCell;
 use std::time::Instant;
 
 use kmipkit::Version;
@@ -15,19 +16,20 @@ use kmipkit::protocol::{Enumerated, Error as Unreadable, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, Enumeration, KeyCompressionType, KeyFormatType,
-    KeyWrapType, ObjectType, PaddingMethod, ProtectionStorageMask, ResultReason, State, Tag,
-    UniqueIdentifier,
+    ObjectType, PaddingMethod, ProtectionStorageMask, ResultReason, State, Tag, UniqueIdentifier,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit_plugin::{
-    CreateKey, Created, ImportKey, KeyClass, KeyRef, KeySpec, ObjectId, StateChange,
+    CreateKey, Created, ErrorKind, ImportKey, KeyBlockHeader, KeyClass, KeyRef, KeySpec, ObjectId,
+    StateChange,
 };
 
 use super::journal::{self, Making};
 use super::material;
+use super::wrap::{self, Came};
 use super::{
-    Core, Settings, attributes, backend_refusal, catalogue_refusal, no_tenant, oaep, outcome,
-    signing, users,
+    Core, Settings, attributes, backend_refusal, catalogue_refusal, key_block, no_tenant, oaep,
+    outcome, signing, users,
 };
 use crate::door::{Call, Step, seen};
 use crate::store::{Attribute, AuditLine, JournalKind, Object, StoreError, Stored, Transaction};
@@ -81,7 +83,7 @@ pub(super) fn wanted(attributes: &[Given], settings: &Settings) -> Result<Wanted
                 | Given::Extractable(_)
                 | Given::Sensitive(_)
                 | Given::Fresh(_)
-        )
+        ) || key_block::is_ours(attribute)
     };
     let rows = given.iter().filter(|attribute| !written(attribute));
     let rows = rows.map(attributes::kept).collect::<Result<Vec<_>, _>>()?;
@@ -146,24 +148,6 @@ pub(super) fn activated(active: bool) -> &'static [StateChange] {
         true => &[StateChange::Activate],
         false => &[],
     }
-}
-
-/// Refuses a key asked for wrapped.
-// shortcut: a key is given in the clear or not at all: wrapping arrives with
-// the operations that wrap.
-pub(super) fn wrapped_not_asked(
-    specified: bool,
-    wrap: Option<Enumerated<KeyWrapType>>,
-) -> Result<(), Refusal> {
-    if specified {
-        let why = "this server does not wrap a key yet";
-        return Err(refusal(ResultReason::FeatureNotSupported, why));
-    }
-    if wrap.is_some_and(|wrap| wrap.known() != Some(KeyWrapType::NotWrapped)) {
-        let why = "this server gives no wrapped key yet";
-        return Err(refusal(ResultReason::KeyWrapTypeNotSupported, why));
-    }
-    Ok(())
 }
 
 /// The size of a key, of an attribute a client gave.
@@ -414,16 +398,18 @@ impl Core {
                 let key = key_wanted(&wanted.given)?;
                 attributes::quantum_safe(&wanted.given)?;
                 made_here(&mut wanted)?;
+                key_block::is_not_checked(&wanted.given)?;
                 if wanted.dated && self.keeps_state() {
                     return Err(no_dates());
                 }
-                Ok((wanted, key))
+                let header = self.header_asked(&wanted.given, &mut wanted.extractable)?;
+                Ok((wanted, key, header))
             });
         let read = read.and_then(|read| {
             self.names_free(call, &read.0.given)?;
             Ok(read)
         });
-        let (wanted, key) = match read {
+        let (wanted, key, header) = match read {
             Ok(read) => read,
             Err(refused) => return self.refuse(call, refused),
         };
@@ -442,7 +428,7 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
         let now = attributes::now();
-        self.make_key(call, &id, now, &wanted, key, |_| Ok(()))?;
+        self.make_key(call, &id, now, &wanted, key, header, |_| Ok(()))?;
         *call.placeholder = Some(id.0);
         Ok(payload)
     }
@@ -450,6 +436,7 @@ impl Core {
     /// Makes a symmetric key in the backend, and its object, whose *Initial
     /// Date* is `now`: of a *Create*, and of a *Re-key*, which changes the
     /// old key `beside` it ([`journal_create`](Core::journal_create)).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn make_key(
         &self,
         call: &Call<'_>,
@@ -457,12 +444,14 @@ impl Core {
         now: i64,
         wanted: &Wanted,
         (algorithm, bits, usage): (CryptographicAlgorithm, u32, CryptographicUsageMask),
+        header: Option<KeyBlockHeader>,
         beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
     ) -> Result<(), Refusal> {
         let spec = KeySpec::new(KeyClass::Symmetric, Some(algorithm.into()), bits);
         let parameters = ways(&wanted.given, &spec, call.version);
         let mut request = CreateKey::new(id.clone(), spec, usage, wanted.extractable);
         request.parameters = parameters;
+        request.header = header;
         let object = |created: &Created| {
             // What the backend says it made, which the contract lets
             // differ from what it was asked for.
@@ -480,6 +469,11 @@ impl Core {
             // it one (the contract, `KeyFacts::digests`).
             made.extend(facts.digests.iter().cloned().map(Given::Digest));
             made.extend(attributes::fixed(&request.parameters, facts)?);
+            made.extend(key_block::made(request.header.as_ref(), facts)?);
+            let clear = facts.extractable && wanted.extractable && !wanted.sensitive;
+            if wrap::is_born_trusted(&wanted.given, facts.header.as_ref(), clear) {
+                made.push(key_block::trusted());
+            }
             // What a Register of the same key would keep, for Get.
             let shell = material::shell_of_a_new_key(KeyClass::Symmetric, algorithm, length);
             let body = Body {
@@ -489,7 +483,7 @@ impl Core {
                 format: None,
                 shell: shell.map(|(shell, _)| shell),
             };
-            let leaves = facts.extractable;
+            let leaves = facts.leaves();
             Ok(vec![
                 self.new_object(call, id, now, wanted, leaves, made, body),
             ])
@@ -500,7 +494,8 @@ impl Core {
                 id,
                 label: None,
                 kind: JournalKind::Create,
-                spec: request.parameters.is_empty().then_some(&request.spec),
+                spec: (request.parameters.is_empty() && request.header.is_none())
+                    .then_some(&request.spec),
                 told: activated(wanted.active),
             },
             |backend, context| backend.create_key(context, &request),
@@ -841,19 +836,21 @@ impl Core {
                 if request.protection_storage_masks.is_some() {
                     return Err(no_masks());
                 }
-                let registered =
+                let mut registered =
                     self.registered(&request.attributes, &request.object, call.version)?;
-                if registered.spec.is_some() && registered.wanted.dated && self.keeps_state() {
+                let incoming = self.incoming(call, &mut registered, &request.object)?;
+                let secret = registered.spec.is_some() || incoming.is_some();
+                if secret && registered.wanted.dated && self.keeps_state() {
                     return Err(no_dates());
                 }
-                Ok(registered)
+                Ok((registered, incoming))
             });
-        let read = read.and_then(|registered| {
-            self.names_free(call, &registered.wanted.given)?;
-            Ok(registered)
+        let read = read.and_then(|read| {
+            self.names_free(call, &read.0.wanted.given)?;
+            Ok(read)
         });
-        let registered = match read {
-            Ok(registered) => registered,
+        let (registered, incoming) = match read {
+            Ok(read) => read,
             Err(refused) => return self.refuse(call, refused),
         };
         let id = match new_id() {
@@ -867,16 +864,31 @@ impl Core {
             Err(refused) => return self.refuse(call, refused),
         };
 
+        let now = attributes::now();
+        if let Some(incoming) = incoming {
+            let wanted = &registered.wanted;
+            let object = |came: Came| {
+                let object_type = registered.brought.object_type;
+                let (leaves, made, body) = came.apart(object_type);
+                Ok(self.new_object(call, &id, now, wanted, leaves, made, body))
+            };
+            let told = activated(wanted.active);
+            let come = (&registered, &incoming);
+            self.unwrap(call, (&id, None), come, told, object, |_| Ok(()))?;
+            *call.placeholder = Some(id.0);
+            return Ok(payload);
+        }
         let Registered {
             mut brought,
             wanted,
             made,
             spec,
+            header,
+            ..
         } = registered;
         let secret = brought.secret.take().zip(spec);
         let class = secret.as_ref().map(|(secret, _)| secret.class);
-        let now = attributes::now();
-        let object = |key: Option<KeyRef>, leaves: bool, fixed: Option<Given>| {
+        let object = |key: Option<KeyRef>, leaves: bool, fixed: Vec<Given>| {
             let body = Body {
                 object_type: brought.object_type,
                 key,
@@ -893,25 +905,29 @@ impl Core {
                 let mut request =
                     ImportKey::new(id.clone(), spec, usage, wanted.extractable, secret);
                 request.parameters = parameters;
-                self.journal_create(
+                request.header = header;
+                let wrong = RefCell::new(None);
+                let made = self.journal_create(
                     &journal::Asked::of(call),
                     &Making {
                         id: &id,
                         label: None,
                         kind: JournalKind::Import,
-                        spec: request.parameters.is_empty().then_some(&request.spec),
+                        spec: (request.parameters.is_empty() && request.header.is_none())
+                            .then_some(&request.spec),
                         told: activated(wanted.active),
                     },
                     |backend, context| backend.import_key(context, &request),
                     |created: &Created| {
                         let key = Some(created.key.clone());
-                        let fixed = attributes::fixed(&request.parameters, &created.facts)?;
-                        Ok(vec![object(key, created.facts.extractable, fixed)])
+                        let fixed = key_block::brought(&wanted.given, &request, created, &wrong)?;
+                        Ok(vec![object(key, created.facts.leaves(), fixed)])
                     },
                     |_| Ok(()),
-                )?;
+                );
+                made.map_err(|refused| wrong.take().unwrap_or(refused))?;
             }
-            None => self.keep(call, &object(None, true, None))?,
+            None => self.keep(call, &object(None, true, Vec::new()))?,
         }
         *call.placeholder = Some(id.0);
         Ok(payload)
@@ -1006,7 +1022,9 @@ impl Core {
         if let Some(what) = what {
             let block = object.key_block();
             let lacks = |in_block: bool, tag: Tag| {
-                !in_block && !attributes.iter().any(|said| said.tag() == tag)
+                // What is in a wrapped key says it, or the module `wrap` asks for it.
+                let inside = brought.wrapped.is_some();
+                !inside && !in_block && !attributes.iter().any(|said| said.tag() == tag)
             };
             let in_block = (
                 block.is_some_and(|block| block.cryptographic_algorithm.is_some()),
@@ -1027,6 +1045,43 @@ impl Core {
                 return Err(missing(what, name));
             }
         }
+        let spec = algorithm.zip(length);
+        let mut wanted = wanted;
+        if brought.wrapped.is_some() {
+            if first!(wanted.given, CryptographicDomainParameters).is_some() {
+                let why = "the Cryptographic Domain Parameters of a wrapped key are read in it";
+                return Err(refusal(ResultReason::InvalidAttribute, why));
+            }
+            let class = match brought.object_type {
+                ObjectType::PrivateKey => KeyClass::Private,
+                _ => KeyClass::Symmetric,
+            };
+            let came_as = spec.map(|(algorithm, length)| {
+                Ok::<_, Refusal>(KeySpec::new(class, Some(algorithm), bits(length)?))
+            });
+            return Ok(Registered {
+                came_as: came_as
+                    .transpose()?
+                    .filter(|_| class == KeyClass::Symmetric),
+                usage: usage.unwrap_or_default(),
+                brought,
+                wanted,
+                made: Vec::new(),
+                spec: None,
+                header: None,
+            });
+        }
+        // Of the key blocks, those of a symmetric key.
+        let header = match brought.object_type {
+            ObjectType::SymmetricKey => {
+                self.header_asked(&wanted.given, &mut wanted.extractable)?
+            }
+            _ => {
+                key_block::not_said(&wanted.given)?;
+                None
+            }
+        };
+        let given = &wanted.given;
         let mut made = said.clone();
         if first!(said, CryptographicAlgorithm).is_none() {
             made.extend(algorithm.map(Given::CryptographicAlgorithm));
@@ -1066,6 +1121,9 @@ impl Core {
             wanted,
             made,
             spec,
+            header,
+            came_as: None,
+            usage: usage.unwrap_or_default(),
         })
     }
 
@@ -1105,33 +1163,34 @@ impl Core {
         let read = GetRequest::decode(&call.item.payload, call.version)
             .map_err(invalid)
             .and_then(|request| {
-                wrapped_not_asked(
-                    request.key_wrapping_specification.is_some(),
-                    request.key_wrap_type,
-                )?;
+                let (specification, wrap) =
+                    (request.key_wrapping_specification, request.key_wrap_type);
+                let how = wrap::asked(call, specification, wrap)?;
                 let id = named(call, request.unique_identifier)?;
-                Ok((id, (request.key_format_type, request.key_compression_type)))
+                let format = (request.key_format_type, request.key_compression_type);
+                Ok((id, format, how))
             });
-        let (id, format) = match read {
+        let (id, format, how) = match read {
             Ok(read) => read,
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self
             .look(call, &id)
-            .and_then(|stored| self.served(call, &stored.object, format));
+            .and_then(|stored| self.served(call, &stored.object, format, how.as_ref()));
         let (payload, fresh) = match found {
             Ok(found) => found,
             Err(refused) => return self.answer(call, &id, Err(refused)),
         };
+        let said = wrap::said(how.as_ref());
         // KMIP 2.1, section 4.24: Fresh is false "as soon as the object
         // has been served via the Get operation". With the line of the
         // audit trail: if neither is written, nothing is given.
         match fresh {
-            true => self.alter(call, &id, |stored| {
+            true => self.alter_said(call, &id, Some(said), |stored| {
                 // Asked again, with what the object is now: this waits for
                 // an operation that has the object, which may destroy it.
                 let object = visible(call, stored)?;
-                retrievable(object, call.version)?;
+                wrap::retrievable(call, object, how.as_ref())?;
                 let mut object = object.clone();
                 // Another Get was first.
                 if first!(attributes::read_all(&object)?, Fresh) == Some(false) {
@@ -1147,8 +1206,13 @@ impl Core {
             // object may be destroyed, gone or sensitive by now.
             false => {
                 let again = self.look(call, &id);
-                let again = again.and_then(|now| retrievable(&now.object, call.version));
-                self.answer(call, &id, again)?;
+                let again =
+                    again.and_then(|now| wrap::retrievable(call, &now.object, how.as_ref()));
+                let said = match &again {
+                    Ok(_) => said,
+                    Err(refused) => outcome(Some(refused)),
+                };
+                self.answer_said(call, &id, said, None, again)?;
             }
         }
         call.answered(id.0);
@@ -1166,13 +1230,18 @@ impl Core {
             Option<Enumerated<KeyFormatType>>,
             Option<Enumerated<KeyCompressionType>>,
         ),
+        how: Option<&wrap::Asked>,
     ) -> Result<(Vec<Ttlv>, bool), Refusal> {
-        material::may_leave(call, object.object_type)?;
-        let kept = retrievable(object, call.version)?;
+        wrap::may_leave(call, object.object_type, how)?;
+        let kept = wrap::retrievable(call, object, how)?;
+        let whole = match how {
+            Some(how) => self.wrapped(call, (object, &kept), how, format)?,
+            None => self.whole(call, object, format)?,
+        };
         let response = GetResponse {
             object_type: object.object_type,
             unique_identifier: Identifier::Id(object.id.0.clone()),
-            object: self.whole(call, object, format)?,
+            object: whole,
             raw_ttlv: Raw::default(),
             raw_json: Raw::default(),
             raw_xml: Raw::default(),
@@ -1222,7 +1291,12 @@ impl Core {
                         call.correlation,
                         object.id.0
                     );
-                    backend_refusal(&error, false)
+                    // One that leaves wrapped alone, of a backend that gives none so.
+                    let mut refused = backend_refusal(&error, false);
+                    if error.kind == ErrorKind::NotSupported {
+                        refused.reason = ResultReason::NotExtractable;
+                    }
+                    refused
                 })?)
             }
         };
@@ -1284,6 +1358,12 @@ pub(super) struct Registered {
     pub made: Vec<Given>,
     /// What the plugin is asked to keep, if the object has a secret.
     pub spec: Option<(KeySpec, CryptographicUsageMask)>,
+    /// What its key block is to say, of a key that came in the clear.
+    pub header: Option<KeyBlockHeader>,
+    /// Of a key that came wrapped, what the client says it is, if it does.
+    pub came_as: Option<KeySpec>,
+    /// Its *Cryptographic Usage Mask*.
+    pub usage: CryptographicUsageMask,
 }
 
 /// The object a client names, if it may see it.
@@ -1292,10 +1372,18 @@ pub(super) fn visible<'a>(
     stored: Option<&'a Stored>,
 ) -> Result<&'a Object, Refusal> {
     if let Some(Stored { object, .. }) = stored
-        && users::manages(call, &object.owner)
+        && (users::manages(call, &object.owner) || wrap::may_judge(call, object))
     {
         return Ok(object);
     }
+    owned(call, stored)
+}
+
+/// The object a client names, if it is one of its own.
+pub(super) fn owned<'a>(
+    call: &Call<'_>,
+    stored: Option<&'a Stored>,
+) -> Result<&'a Object, Refusal> {
     let found = stored.map(|stored| (stored.object.owner.as_str(), &stored.object));
     seen(call.permissions, call.client, found)
 }
@@ -1303,17 +1391,9 @@ pub(super) fn visible<'a>(
 /// Whether a *Get* gives an object as it is now: its attributes, or why
 /// not.
 pub(super) fn retrievable(object: &Object, version: Version) -> Result<Vec<Given>, Refusal> {
-    let state = attributes::state_of(object, version, attributes::now())?;
-    if matches!(state, Some(State::Destroyed | State::DestroyedCompromised)) {
-        // Section 11.46: "object exists, but has already been
-        // destroyed". The test cases BL-M-8 expect it of a Get.
-        let why = "the object is destroyed";
-        return Err(refusal(ResultReason::ObjectDestroyed, why));
-    }
-    let kept = attributes::read_all(object)?;
-    // Section 11.46: "sensitive keys may not be retrieved unwrapped",
-    // and this server wraps nothing yet. Of any object: the test
-    // cases BL-M-12 have a public key.
+    let kept = not_destroyed(object, version)?;
+    // Section 11.46: "sensitive keys may not be retrieved unwrapped". Of any
+    // object: the test cases BL-M-12 have a public key.
     if first!(kept, Sensitive) == Some(true) {
         let why = "a sensitive object is not given in the clear";
         return Err(refusal(ResultReason::Sensitive, why));
@@ -1323,6 +1403,18 @@ pub(super) fn retrievable(object: &Object, version: Version) -> Result<Vec<Given
         return Err(refusal(ResultReason::NotExtractable, why));
     }
     Ok(kept)
+}
+
+/// The attributes of an object, if it is not destroyed.
+pub(super) fn not_destroyed(object: &Object, version: Version) -> Result<Vec<Given>, Refusal> {
+    let state = attributes::state_of(object, version, attributes::now())?;
+    if matches!(state, Some(State::Destroyed | State::DestroyedCompromised)) {
+        // Section 11.46: "object exists, but has already been
+        // destroyed". The test cases BL-M-8 expect it of a Get.
+        let why = "the object is destroyed";
+        return Err(refusal(ResultReason::ObjectDestroyed, why));
+    }
+    attributes::read_all(object)
 }
 
 /// The object of a *Destroy*, if the client sees it and it is not in use.

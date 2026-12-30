@@ -1134,3 +1134,19 @@ What was seen while it was written:
 - **A plugin cannot always say which ways of *OAEP* it has**: a token and another KMIP server
   have no way to ask them. It is a setting of those two plugins, and the checker says when it
   is missing.
+
+## Contract 0.5
+
+[Decision 0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) has what went in
+and why. What was open here and is closed by it: "A key that may leave an HSM only wrapped is
+`extractable: false`, until the contract has wrapped material". It is `wrappable: true` now.
+
+What was seen while it was written:
+
+- **`supports` does not say which keys are wrapped with which.** The refusal of the backend does,
+  and nothing is lost by then.
+- **The facts have the header of the key and the answer of `wrap_key` that of the block.** They
+  were one thing at first, and the checker asked for them to be the same. A device that turns
+  the mode round would have failed for being right.
+- **A plugin that says `KeyNotFound` of the key that wraps** would have the server take the other
+  one for gone. So the rule has a check of its own.

@@ -173,6 +173,20 @@ export const es: typeof en = {
       unused: "Claves que no están activas: ahora sin uso",
     },
     title: "Permisos especiales",
+    wrapped: {
+      as_kept: {
+        means:
+          "Puede obtener una clave tal como la guarda el backend, y traer una. Quien la tenga, y llegue al backend, la usa sin este servidor.",
+        short: "Claves tal como las guarda el backend",
+      },
+      none: "No tiene más que pedirlas, si entre sus operaciones están Get o Export.",
+      title: "Claves envueltas",
+      trust: {
+        means:
+          "Dice qué claves son de confianza para envolver otras, de cualquier cliente de su inquilino. Una clave solo sale envuelta con una de esas.",
+        short: "Dice qué claves son de confianza para envolver",
+      },
+    },
   },
   tickets: {
     about:

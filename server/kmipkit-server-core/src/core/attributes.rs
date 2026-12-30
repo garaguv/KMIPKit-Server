@@ -32,7 +32,8 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit_plugin::{KeyFacts, is_the_way};
 
-use super::catalogue_refusal;
+use super::{catalogue_refusal, key_block};
+use crate::extensions;
 use crate::store::{Attribute, Condition, Match, Object, ObjectId, SearchKey, Told};
 
 mod change;
@@ -273,6 +274,26 @@ const OF_USERS: [Tag; 2] = [Tag::CredentialLink, Tag::CredentialType];
 /// it gives.
 const VENDOR: Rule = many(Tag::Attribute).free();
 
+/// The rule of a *Vendor Attribute* with these names. Those of this server
+/// ([`crate::extensions`]) have one value. What is of a key block is the client's in the
+/// request that makes the object, and then nobody's; and the mark of a key that is
+/// trusted to wrap is given later, by who has the permission.
+fn vendor_rule(vendor: &str, name: &str) -> Result<Rule, Refusal> {
+    if vendor != extensions::VENDOR {
+        return Ok(VENDOR);
+    }
+    if key_block::is_the_mark(vendor, name) {
+        return Ok(once(Tag::Attribute).free());
+    }
+    match key_block::known(name) {
+        Some(_) => Ok(once(Tag::Attribute).asked()),
+        None => {
+            let why = format!("this server has no attribute {name:?} of its own");
+            Err(refusal(ResultReason::AttributeReadOnly, why))
+        }
+    }
+}
+
 /// The rule of an attribute of the specification, if this server keeps
 /// it.
 fn rule(tag: Tag) -> Option<&'static Rule> {
@@ -373,10 +394,17 @@ pub(super) fn given(attributes: &[Given]) -> Result<Vec<Given>, Refusal> {
             let why = format!("this server does not keep the attribute {name}");
             return Err(refusal(ResultReason::UnsupportedAttribute, why));
         };
-        if rule.by == By::Server {
+        // Of a new object nobody says that it is trusted.
+        let mark = matches!(&attribute, Given::Vendor(one)
+            if key_block::is_the_mark(&one.vendor_identification, &one.attribute_name));
+        if rule.by == By::Server || mark {
             return Err(read_only(ResultReason::AttributeReadOnly, &name));
         }
-        if !rule.many && seen.contains(&rule.tag) {
+        let twice = match key_block::is_ours(&attribute) {
+            true => checked.iter().any(|one| row_name(one) == name),
+            false => seen.contains(&rule.tag),
+        };
+        if !rule.many && twice {
             let why = format!("the attribute {name} is given more than once");
             return Err(refusal(ResultReason::AttributeSingleValued, why));
         }
@@ -426,7 +454,8 @@ pub(super) fn copied(kept: &[Given]) -> Vec<Given> {
         {
             false
         }
-        _ if matches!(attribute, Given::Vendor(_)) => true,
+        // The check value is of the old key, and so is the trust.
+        _ if matches!(attribute, Given::Vendor(_)) => key_block::is_of_the_next(attribute),
         // Section 4.24: a new object is Fresh. 4.38: its Original Creation
         // Date is its own. 4.46: the generator "SHALL NOT be copied".
         Some(Tag::Link | Tag::Fresh | Tag::OriginalCreationDate | Tag::RandomNumberGenerator) => {
@@ -451,7 +480,8 @@ fn heard(attribute: &Given) -> Result<(Given, Option<Rule>), Refusal> {
     match &mut attribute {
         Given::Vendor(vendor) => {
             vendor_rules(vendor)?;
-            return Ok((attribute, Some(VENDOR)));
+            let rule = vendor_rule(&vendor.vendor_identification, &vendor.attribute_name)?;
+            return Ok((attribute, Some(rule)));
         }
         Given::UsageLimits(limits) => {
             // KMIP 2.1, section 4.59: the count starts at the total. "The
@@ -623,6 +653,11 @@ fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
     if vendor.attribute_value.is_none() {
         let why = "a vendor attribute has a value";
         return Err(refusal(ResultReason::InvalidAttributeValue, why));
+    }
+    if vendor.vendor_identification == extensions::VENDOR
+        && let Some(which) = key_block::known(&vendor.attribute_name)
+    {
+        key_block::heard(which, vendor.attribute_value.as_ref())?;
     }
     Ok(())
 }

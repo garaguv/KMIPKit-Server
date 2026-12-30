@@ -235,6 +235,14 @@ never given. Data that no encapsulation gives is `KMIPKIT_ERROR_CRYPTO_FAILURE`,
 whatever is wrong with it, and leaves no key.
 [`contract.md`](contract.md#secrets-to-share) has the three mechanisms.
 
+### Wrapped keys
+
+`wrap_key` answers with `call->wrapped`: the wrapped key and, if it is a key block, the header it has.
+`unwrap_key` answers as `import_key` does. Both are told how in a `kmipkit_wrapping`, whose `form` is
+one of `KMIPKIT_WRAP_KEY_BLOCK`, `KMIPKIT_WRAP_RSA` and `KMIPKIT_WRAP_AS_KEPT`. The forms your library
+has go in `wraps` and `unwraps` of its capabilities, and `headers` says that it hears what a key block
+says of a new key ([`contract.md`](contract.md#keys-that-leave-and-come-wrapped)).
+
 ### Attributes
 
 If your backend keeps KMIP attributes, each comes and goes as its TTLV: the bytes KMIP
@@ -339,8 +347,10 @@ the sanitizers are for.
   `if (KMIPKIT_HAS(request, field))`.
 - A library made for a newer contract than that of the program is not loaded: use the
   program that came with the header.
-- The contract is version 0.4, and while it begins with 0 a new version may ask for
-  changes. 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
+- The contract is version 0.5, and while it begins with 0 a new version may ask for
+  changes. 0.5 has two functions more at the end of the table, `wrap_key` and `unwrap_key`, fields more
+  at the end of `kmipkit_new_key`, of `kmipkit_facts` and of `kmipkit_capabilities`, and an answer more
+  in `kmipkit_call` ([`contract.md`](contract.md#what-05-brought)). 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
   `kmipkit_capabilities`: how a new key is going to be used, the way it was made for, and
   what a backend can say of itself, `identity` among it ([`contract.md`](contract.md#what-04-brought)). 0.3 has two functions more at the
   end of the table, `encapsulate` and `decapsulate`. A library built with the header of

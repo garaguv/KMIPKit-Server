@@ -26,7 +26,7 @@ interface PermissionsProps {
 /** Who the client is, and everything it may do. */
 export function Permissions({ client }: PermissionsProps) {
   const t = useTexts();
-  const { name, certificate, console, operations, process_with_keys } = client;
+  const { name, certificate, console, operations, process_with_keys, wrapped_keys } = client;
   const special = (
     <Section title={t.special.title} description={t.special.about}>
       <KeyValueList
@@ -79,6 +79,28 @@ export function Permissions({ client }: PermissionsProps) {
                   setting="clients[].process_with_keys"
                   client={name}
                   what={t.special.keys.title}
+                />
+              </Stack>
+            ),
+          },
+          {
+            label: t.special.wrapped.title,
+            value: (
+              <Stack gap="tiny">
+                {wrapped_keys.length === 0 ? (
+                  <Text>{t.special.wrapped.none}</Text>
+                ) : (
+                  wrapped_keys.map((what) => (
+                    <Stack key={what} gap="none">
+                      <Text>{t.special.wrapped[what].short}</Text>
+                      <Text muted>{t.special.wrapped[what].means}</Text>
+                    </Stack>
+                  ))
+                )}
+                <ToConfiguration
+                  setting="clients[].wrapped_keys"
+                  client={name}
+                  what={t.special.wrapped.title}
                 />
               </Stack>
             ),

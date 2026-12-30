@@ -984,6 +984,8 @@ export interface components {
             users: {
                 name: string;
             }[];
+            /** @description What it may do with wrapped keys besides asking for them: `as_kept`, to get a key as the backend keeps it and to bring one; and `trust`, to say which keys are trusted to wrap others. */
+            wrapped_keys: ("as_kept" | "trust")[];
         };
         ClientDetail: components["schemas"]["Client"] & {
             /** @description Its connections, in this node. */

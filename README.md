@@ -54,7 +54,7 @@ guide, with Docker and without it.
 | Transport | TTLV over TLS 1.2 or later; and, if the configuration opens that door, TTLV, JSON and XML over HTTPS |
 | Web console | The door of one, in a program that is built with it: a certificate, and a user with its password ([`docs/console.md`](docs/console.md)). The server answers what its screens look at, and requests of KMIP; it does not change anything of its own from there yet |
 
-**What it does not do**, among others: it does not wrap keys, does not derive one
+**What it does not do**, among others: it does not derive one key
 from another and does not replace a key by itself when a date comes; it asks
 for no list of revoked certificates; with [several nodes](docs/nodes.md), data in several
 requests goes on only in the node where it began; and nobody has tried it with an HSM: its
@@ -133,7 +133,7 @@ a plugin that passes the checker, and
 [`docs/plugin-author-c.md`](docs/plugin-author-c.md) does it in C.
 [`docs/contract.md`](docs/contract.md) describes the contract for a vendor, and its
 code has the exact text: `cargo doc --no-deps -p kmipkit-plugin --open`.
-It is at version 0.4, and a change to it takes a written decision
+It is at version 0.5, and a change to it takes a written decision
 ([0009](docs/decisions/0009-contract-0-1-is-closed.md),
 [0032](docs/decisions/0032-contract-0-2.md),
 [0080](docs/decisions/0080-contract-0-3-key-encapsulation.md) and

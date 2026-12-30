@@ -192,7 +192,7 @@ key before.
 
 | What | Kinds |
 |---|---|
-| Creates and imports symmetric keys | AES of 128, 192 and 256 bits; 3DES of 168 bits (three keys, 24 bytes); ChaCha20 and ChaCha20-Poly1305 of 256 bits |
+| Creates and imports symmetric keys | AES of 128, 192 and 256 bits; 3DES of 168 bits (three keys, 24 bytes), and of 112 bits (two keys, 16 bytes), to keep and to wrap alone; ChaCha20 and ChaCha20-Poly1305 of 256 bits |
 | Creates and imports keys of a MAC | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, of 112 to 4096 bits, in whole bytes |
 | Imports | Secret data and opaque objects, of at most 65493 bytes |
 | Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-256, P-384 and P-521; ML-KEM-512, ML-KEM-768 and ML-KEM-1024, if its OpenSSL is 3.5 or later |
@@ -200,7 +200,8 @@ key before.
 | Signs and verifies | See "What it signs with". Whole data, long data in pieces, or a digest |
 | Makes and verifies MACs | See "What it signs with". Whole data, or long data in pieces |
 | Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). And ML-KEM, with OpenSSL 3.5 or later: [its warning](crypt.md#a-secret-to-share) is for whoever uses it |
-| Exports | Any of them, in the clear, if it was made to leave |
+| Exports | Any of them, in the clear, if it was made to leave and has no `KeyUsage` |
+| Wraps and unwraps | See "[Key blocks](#key-blocks)" |
 | Encrypts and decrypts | See the table below. Whole data, or long data in pieces |
 | Decrypts with a private key | RSA of 1024 to 8192 bits, with *OAEP*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, any of them for the mask (MGF1), and a label (*P Source*). Whole data |
 | Gives random bytes | From the generator of OpenSSL |
@@ -242,6 +243,38 @@ the only place where a key is.
   before the tag is checked. The server keeps those pieces, and a client
   gets none of them until the tag has verified ([`crypt.md`](crypt.md)).
 
+## Key blocks
+
+It wraps and unwraps in the three forms of the contract ([`objects.md`](objects.md#wrapped-keys)).
+
+| Form | The key that wraps | The keys it wraps |
+|---|---|---|
+| Key block of ASC X9.143, version D (ISO 20038) | AES of 128, 192 and 256 bits | AES and 3DES |
+| Key block of ASC X9.143, version B | 3DES of 112 and 168 bits | AES and 3DES that are not stronger |
+| RSA with *OAEP* | A public key of 2048 bits or more | AES and 3DES |
+| As it keeps it | The master key | Any that it keeps |
+
+- **It opens the examples of the standards**: those of TR-31:2018, sections A.7.2.2, A.7.3.2 and
+  A.7.4; of X9.143:2021, 8.1 and 8.4.2; and of ISO 20038:2017, B.3. The versions A and C, which
+  X9.143 withdrew, are refused.
+- **A key is not wrapped under a weaker one** (NIST SP 800-57 Part 1 Rev. 5, section 5.6.1): AES of
+  256 bits is not under AES of 128 nor under 3DES. *Unsupported Cryptographic Parameters*.
+- The length of a block says the algorithm of its key, and not how long the key is: what fills is
+  random.
+- **A key that was made with a `KeyUsage` never leaves in the clear**, and its *Digest* is not said.
+  It has a `KeyCheckValue`: five bytes of the CMAC of zeros with AES, and three of zeros encrypted
+  with 3DES.
+- **3DES with two keys, of 112 bits, encrypts nothing here.** NIST SP 800-131A Rev. 2, section 2,
+  disallows it. It is kept and wrapped, for whoever has to move those that are left. The
+  *Cryptographic Length* is 112, and its bytes are 16.
+- **As it keeps it**, a key is its reference with no owner: whoever has it needs this plugin and the
+  same master key. If the master key was replaced, the old one has to be in the settings for it to come
+  back.
+
+> [!WARNING]
+> **Whoever has the file of the master key opens every key that left as the plugin keeps it.**
+> Replacing the master key does not change those that are out.
+
 ## What it signs with
 
 | Key | Signs | Verifies | How |
@@ -276,7 +309,7 @@ SHA-1, MD5 or SHA-3 and CMAC are refused, `UnsupportedParameters`
 | `Unavailable` | The master key that sealed the reference is not in the settings. Also, a call that arrives after its deadline |
 | `KeyNotFound` | The reference is not one of this plugin |
 | `NotExtractable` | The key was made to stay |
-| `CryptoFailure` | The data did not encrypt or did not decrypt |
+| `CryptoFailure` | The data did not encrypt or did not decrypt, or a wrapped key does not open |
 | `BadParameters` | Parameters that cannot be: an IV of a wrong length, a tag where there is none, a mode for a key that has none. Also, long data that is not known, ended or waited too long |
 | `UnsupportedParameters` | What the plugin does not do: a key, a mode or a padding it lacks |
 | `NoSpace` | Material too large for a reference, data larger than `max_message_bytes`, or `max_streams` long data half way already |

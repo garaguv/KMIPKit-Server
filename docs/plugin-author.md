@@ -67,7 +67,7 @@ serde_json = "1"
 kmipkit-plugin-check = { git = "https://github.com/garaguv/KMIPKit-Server" }
 ```
 
-`Cargo.lock` keeps the commit you began with. The contract is version 0.4,
+`Cargo.lock` keeps the commit you began with. The contract is version 0.5,
 and while it begins with 0 a new version may ask for changes in a plugin.
 
 Then put the example in the place of `src/main.rs`, and follow the page with

@@ -40,6 +40,7 @@ mod hash;
 mod import;
 mod journal;
 mod kem;
+mod key_block;
 mod locate;
 pub mod look;
 mod material;
@@ -59,6 +60,7 @@ mod trail;
 mod turn;
 mod undo;
 mod users;
+mod wrap;
 
 pub use attributes::{DescribedAttribute, described_attributes};
 pub use users::SeenUser;

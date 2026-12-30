@@ -94,8 +94,9 @@ An object is kept in two parts
   key in *PKCS#1* or *X.509* is opened, and one that is not a public key
   is refused: *PKCS#1* is also the format of a private key. A public key
   in *Raw* says nothing of itself, and is refused.
-- A key that comes wrapped, and one with attributes inside its *Key
-  Value*, are answered *Feature Not Supported*.
+- A symmetric key may come wrapped, and a private one in one of the ways: see
+  "[Wrapped keys](#wrapped-keys)". One with attributes inside its *Key Value* is answered
+  *Feature Not Supported*.
 - A key is registered with its *Cryptographic Algorithm*, its
   *Cryptographic Length* and its *Cryptographic Usage Mask* (section
   6.1.43, table 293). The first two may be in the *Key Block* alone, and
@@ -114,10 +115,10 @@ An object is kept in two parts
 |---|---|
 | An object that is not there, or that the client does not see | *Object Not Found* |
 | A destroyed object | *Object Destroyed* (section 11.46) |
-| An object whose *Sensitive* is true | *Sensitive*: "sensitive keys may not be retrieved unwrapped", and this server wraps nothing yet |
+| An object whose *Sensitive* is true | *Sensitive*: "sensitive keys may not be retrieved unwrapped". Ask for it [wrapped](#wrapped-keys) |
 | An object whose *Extractable* is false, or a key the backend does not give | *Not Extractable* |
 | A *Key Format Type* this server does not give that object in | *Key Format Type Not Supported*, before the backend is asked for the key |
-| A *Key Wrapping Specification* | *Feature Not Supported* |
+| A *Key Wrapping Specification* | The key, wrapped: see "[Wrapped keys](#wrapped-keys)" |
 | A *Key Wrap Type* other than *Not Wrapped* | *Key Wrap Type Not Supported* |
 | A *Key Compression Type* | *Key Compression Type Not Supported*, unless the object is a public key whose *Key Block* says that same one: it is given as it came. In another format its point is written whole, which is *EC Public Key Type Uncompressed* |
 
@@ -306,7 +307,8 @@ attribute".
 | X.509 Certificate Identifier | 4.61 | Server | One | Of a certificate: its issuer, and its serial number as the certificate has it, with the tag and the length of DER |
 | X.509 Certificate Issuer | 4.62 | Server | One | Of a certificate: the name of its issuer, in DER, and its other names |
 | X.509 Certificate Subject | 4.63 | Server | One | The same, of its subject. An alternative name is an e-mail address, a DNS name, a URI or the bytes of an IP address; those of other kinds are left out |
-| Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y`, which is the server's |
+| Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y` and `KMIPKit`, which are the server's |
+| Vendor Attributes of `KMIPKit` | 4.60 | Client, in the request that makes the object, or server | One | What a key block says of the key, its check value, and whether it is trusted to wrap others: [`extensions.md`](extensions.md) |
 | Vendor Attribute `y`, *Fixed Cryptographic Parameters* | 4.60 | Server | One | Of a key whose backend fixed how it is used, and of the public key of its pair: the only ways it can be used in ([`crypt.md`](crypt.md#a-key-that-is-for-one-way-of-use)). No plugin of this repository has one |
 
 Any other attribute of the specification is answered *Unsupported
@@ -669,11 +671,110 @@ as it was or the new one whole ([`journal.md`](journal.md)).
 |---|---|
 | An object has the identifier, and there is no *Replace Existing*; or it is of another client | *Object Already Exists* |
 | The identifier is not a text that can be one | *Invalid Field* |
-| The key is wrapped, in any way. This server unwraps nothing, and does not keep what it cannot use | *Feature Not Supported* |
+| The key is wrapped, and the *Key Wrap Type* is not *Not Wrapped*, which asks the server to unwrap it. It keeps no key that it cannot use | *Feature Not Supported* |
+| The key is wrapped, and does not open or is not what the request says | As in "[Wrapped keys](#wrapped-keys)" |
 | An attribute is not what the object is, or two of them cannot be true together: *Active* with an *Activation Date* to come, a sign of a compromise without the state *Compromised*, *Always Sensitive* without *Sensitive*, *Never Extractable* with *Extractable* | *Invalid Attribute Value* |
 | An attribute this server does not keep | *Feature Not Supported* |
 | An attribute that says what the object is, and the object does not have | *Attribute Read Only* |
 | A name another object has | *Non Unique Name Attribute* |
+
+## Wrapped keys
+
+A key may leave, and come, encrypted under another: with a *Key Wrapping Specification* in
+*Get* and *Export*, and with *Key Wrapping Data* in *Register* and *Import*. **The backend
+wraps and unwraps**, and no key is in the clear in the server. Decision
+[0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) has the reasons.
+
+| *Wrapping Method* | *Encryption Key Information* | *Encoding Option* | What is given |
+|---|---|---|---|
+| *TR-31* | A symmetric key that wraps | *No Encoding*, or none | A key block of ASC X9.143, version D under AES and B under 3DES |
+| *Encrypt* | A public key of RSA that wraps; to bring one, its private key. *Cryptographic Parameters* with *OAEP* and its hashes, or those the key has | *No Encoding* | The bytes of the key, encrypted |
+| *As Kept By The Backend*, `0x80000001`, an [extension](extensions.md) | None | *No Encoding*, or none | The key as its backend keeps it. **It needs the permission `as_kept`** |
+
+Which of the three there are is of the backend: the software plugin has them all, and the
+PKCS#11 plugin and the KMIP bridge none. A form it has not is answered *Feature Not Supported*.
+
+- **A symmetric key is wrapped in the three; a private one as the backend keeps it.** A key
+  that is not *Extractable* leaves only as the backend keeps it. A *Sensitive* one leaves
+  wrapped in any.
+- The answer has the *Key Block* of the object, with the wrapped key as the bytes of its *Key
+  Value* and the *Key Wrapping Data* that says how. *Get* makes the object not *Fresh*, as always.
+- **To take a key out, a client needs `Get` or `Export`** and a key that wraps, which it sees and
+  is *Active*. Each time leaves two lines in the audit trail: one of the key that wraps, and one
+  of the key that left, which names the other.
+- *Import* needs *Key Wrap Type* with *Not Wrapped*, which is "unwrap it".
+
+### What a key block says
+
+A key block has a header, in the clear and tied to the key, that says what the key is for. **A
+client says it when it makes the key**, with *Vendor Attributes* of the *Vendor Identification*
+`KMIPKit` ([the table](extensions.md#the-attributes)): `KeyUsage`, and the others if it wants.
+
+```text
+Create
+  Object Type            Symmetric Key
+  Attributes
+    Cryptographic Algorithm   AES
+    Cryptographic Length      256
+    Cryptographic Usage Mask  Wrap Key, Unwrap Key
+    Sensitive                 True
+    Attribute   Vendor Identification KMIPKit, Attribute Name "KeyUsage", Attribute Value "K0"
+```
+
+- **The usage goes before the *Cryptographic Usage Mask*, in every use.** `D0`, `D1` and `D3`
+  encrypt and decrypt, those that begin with `M` make MACs, and those that begin with `K` wrap
+  and unwrap. **A key with any other is kept and given wrapped, and no operation uses it**:
+  *Incompatible Cryptographic Usage Mask*. The mask can only take away, and one that has more
+  than the usage and the mode is refused, *Invalid Attribute Value*.
+- The *Key Role Type* of the *Cryptographic Parameters*, if there is one, is that of the usage:
+  `KEK` with `K0`, `DEK` with `D0`. It gives a key no usage by itself.
+- They never change. A *Re-key* gives them to the new key.
+- **A key made without them is used by its mask, and has no key block**: *TR-31* is answered
+  *Feature Not Supported*. It leaves with RSA or as the backend keeps it.
+- A key that comes in a key block has what the block says. What the request says too is the same,
+  or it is refused.
+- The software plugin gives a key with a `KeyUsage` only wrapped: in the clear it is *Not
+  Extractable*.
+
+### Which keys wrap
+
+> [!WARNING]
+> **A client that could choose the key that wraps could take out every key it may ask for**, a
+> *Sensitive* one too. So a key leaves only under one that is **trusted**: its attribute 
+> `TrustedForWrapping` is true. Give the permission to say it to somebody who brings no keys.
+
+- **The server trusts a key that it made**, if its mask has *Wrap Key* and nothing but *Wrap Key*
+  and *Unwrap Key*, and it never leaves in the clear: it was asked for *Sensitive* or not
+  *Extractable*, or its backend gives none in the clear. The *Create* above makes one.
+- **Any other is trusted by a client with the permission `trust`**
+  ([`configuration.md`](configuration.md#wrapped-keys)), with *Set Attribute*: a public key of
+  RSA, or a symmetric key that somebody registered. It may be of another client of its tenant,
+  whose attributes it can read for that. Before you trust a public key, know who has the private
+  one.
+- It is refused for a key that does something besides wrapping, and for a public key with a link
+  to its private key.
+- **A key that came wrapped is not trusted by itself**: whoever brought it may have it.
+- To unwrap, a key need not be trusted: its mask has *Unwrap Key*.
+
+**A key that comes wrapped is always *Sensitive***: it leaves wrapped, and never in the clear.
+
+| What is wrong | *Get*, *Export* | *Register*, *Import* |
+|---|---|---|
+| The key that wraps is not there, or is of another client or another tenant | *Wrapping Object Not Found* | *Invalid Field* |
+| It is destroyed | *Wrapping Object Destroyed* | *Invalid Field* |
+| It is not *Active*, has no *Usage Limits* left, or is not trusted | *Permission Denied* | *Permission Denied* |
+| It is not for wrapping, or does something else too | *Incompatible Cryptographic Usage Mask* | *Permission Denied* |
+| It is not of the type that the method asks for | *Invalid Object Type* | *Invalid Field* |
+| The *Encoding Option* is *TTLV Encoding*, or attributes are asked for in the wrapped key | *Encoding Option Error* | *Invalid Field* |
+| The *Cryptographic Parameters* are not among those of the key that wraps | *Bad Cryptographic Parameters* | *Invalid Field* |
+| The client has not the permission `as_kept` | *Permission Denied* | *Permission Denied* |
+| The key is not *Extractable* | *Not Extractable*; in *Export*, *Permission Denied* | — |
+| With RSA, the `KeyUsage` is not of data, of MACs or of wrapping: it would be lost | *Permission Denied* | *Permission Denied* |
+| The wrapped key does not open. The answer does not say why | — | *Invalid Field* |
+| It is not what the request says: its algorithm, its length, its usage, its check value; or the request says that it is not *Sensitive* | — | *Invalid Attribute Value*, and nothing is left of it |
+
+The reasons are those that the table of errors of each operation has: *Register* and *Import* have
+none for the key that wraps.
 
 ## A key the backend had
 
@@ -788,8 +889,8 @@ exchanges the roles.
   ML-KEM is registered.
 - The public half of a registered private key is not an object: a client
   registers it too, if it wants it.
-- No key is wrapped, to register it or to give it. So an object whose
-  *Sensitive* is true cannot be read by any client: it can be used.
+- No key is wrapped with its attributes, with a *MAC/Signature* of KMIP or with AES Key
+  Wrap; no secret datum is wrapped at all.
 - A certificate is not checked: its dates, its chain and its signature
   are not looked at. Nor is a public key that is not of RSA, of DSA, of
   ML-KEM or of those curves matched with its algorithm and its length, nor a private key with the

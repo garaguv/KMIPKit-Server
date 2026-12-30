@@ -7,12 +7,12 @@ import { useTexts } from "./texts";
 type Client = Schemas["Client"];
 
 /** Whether it may do something besides its operations, which most clients may not. */
-export const hasSpecial = ({ console, process_with_keys }: Client) =>
-  console !== null || process_with_keys.length > 0;
+export const hasSpecial = ({ console, process_with_keys, wrapped_keys }: Client) =>
+  console !== null || process_with_keys.length > 0 || wrapped_keys.length > 0;
 
 /** What it may do besides its operations, in a word each. */
 export function Special({
-  client: { console, process_with_keys, operations },
+  client: { console, process_with_keys, wrapped_keys, operations },
 }: {
   client: Client;
 }) {
@@ -32,6 +32,9 @@ export function Special({
           label={isUsed ? t.special.keys.opens : t.special.keys.unused}
         />
       )}
+      {wrapped_keys.map((what) => (
+        <StatusBadge key={what} tone="warning" label={t.special.wrapped[what].short} />
+      ))}
     </Inline>
   );
 }

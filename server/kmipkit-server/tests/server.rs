@@ -500,6 +500,18 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         &processes("true"),
         "clients[0].process_with_keys: must be a list",
     );
+    // And those over wrapped keys.
+    let wraps = |with: &str| {
+        let key = format!("    wrapped_keys: {with}\ncatalogue:");
+        valid.replace("catalogue:", &key)
+    };
+    for good in ["[]", "[as_kept]", "[trust, as_kept]"] {
+        assert_eq!(folder.validate(&wraps(good)), None, "{good}");
+    }
+    for wrong in ["[all]", "[true]", "[AsKept]"] {
+        let why = "clients[0].wrapped_keys: one of as_kept and trust";
+        folder.refused(&wraps(wrong), why);
+    }
     let twice = valid.replace(
         "catalogue:",
         "  - name: lab\n    certificate_sha256: AB\ncatalogue:",
@@ -3497,6 +3509,111 @@ fn a_key_that_is_not_active_decrypts_if_the_file_says_so_of_the_client() {
     }
 }
 
+/// `wrapped_keys`, from the file to the answer, with the software plugin: a key leaves in
+/// a key block under one that is trusted, comes back, and leaves as the plugin keeps it
+/// (decision 0110).
+#[test]
+fn a_wrapped_key_leaves_if_the_file_says_so_of_the_client() {
+    use kmipkit::protocol::Enumerated;
+    use kmipkit::protocol::attributes::{Attribute, VendorAttribute};
+    use kmipkit::protocol::objects::KeyInformation;
+    use kmipkit::protocol::operations::{
+        CreateRequest, GetRequest, KeyWrappingSpecification, RegisterRequest, SetAttributeRequest,
+    };
+    use kmipkit::spec::{EncodingOption, KeyFormatType, ObjectType, WrappingMethod};
+    use kmipkit::ttlv::Value;
+    use kmipkit_server_core::extensions::AS_KEPT;
+
+    fn ours(name: &str, value: Value) -> Attribute {
+        Attribute::Vendor(VendorAttribute {
+            vendor_identification: "KMIPKit".to_owned(),
+            attribute_name: name.to_owned(),
+            attribute_value: Some(value),
+        })
+    }
+    let usage = |usage: &str| ours("KeyUsage", Value::TextString(usage.to_owned()));
+    let wraps = CryptographicUsageMask::WRAP_KEY | CryptographicUsageMask::UNWRAP_KEY;
+    let both = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+    let how =
+        |method: Enumerated<WrappingMethod>, kek: Option<&Identifier>| KeyWrappingSpecification {
+            wrapping_method: method,
+            encryption_key_information: kek.map(|kek| KeyInformation {
+                unique_identifier: kek.clone(),
+                cryptographic_parameters: None,
+            }),
+            mac_signature_key_information: None,
+            attribute_names: Vec::new(),
+            encoding_option: Some(EncodingOption::NoEncoding.into()),
+        };
+
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let served = folder.served(&catalogue);
+    for (permissions, may) in [("", false), ("    wrapped_keys: [as_kept, trust]\n", true)] {
+        let configuration = served.replace("catalogue:", &format!("{permissions}catalogue:"));
+        let (server, said, mut log, port) = folder.start(&configuration);
+        for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+            let mut client = builder(&folder, port).version(version).connect().unwrap();
+            let mut create = |mask, more: Vec<Attribute>| {
+                let mut attributes = vec![
+                    Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+                    Attribute::CryptographicLength(256),
+                    Attribute::CryptographicUsageMask(mask),
+                    Attribute::ActivationDate(1),
+                ];
+                attributes.extend(more);
+                let request = CreateRequest {
+                    object_type: ObjectType::SymmetricKey.into(),
+                    attributes,
+                    protection_storage_masks: None,
+                };
+                client.send(&request).unwrap().unique_identifier
+            };
+            let kek = create(wraps, vec![usage("K0")]);
+            let plain = create(wraps, vec![]);
+            let key = create(both, vec![usage("P0")]);
+            let get = |how| GetRequest {
+                unique_identifier: Some(key.clone()),
+                key_wrapping_specification: Some(how),
+                ..GetRequest::default()
+            };
+            let tr31 = |kek| how(WrappingMethod::Tr31.into(), Some(kek));
+            let block = client.send(&get(tr31(&kek))).unwrap().object;
+            assert_eq!(
+                block.key_block().unwrap().key_format_type,
+                KeyFormatType::Raw
+            );
+            let back = RegisterRequest {
+                object_type: ObjectType::SymmetricKey.into(),
+                attributes: vec![Attribute::CryptographicUsageMask(both)],
+                object: block,
+                protection_storage_masks: None,
+            };
+            client.send(&back).unwrap();
+
+            // One that could leave in the clear is trusted by who has the permission.
+            let denied = Some(ResultReason::PermissionDenied);
+            let trust = SetAttributeRequest {
+                unique_identifier: Some(plain.clone()),
+                new_attribute: ours("TrustedForWrapping", Value::Boolean(true)),
+            };
+            let as_kept = get(how(Enumerated::from_value(AS_KEPT), None));
+            assert_eq!(refused(client.send(&get(tr31(&plain)))), denied);
+            match may {
+                true => {
+                    client.send(&trust).unwrap();
+                    client.send(&get(tr31(&plain))).unwrap();
+                    client.send(&as_kept).unwrap();
+                }
+                false => {
+                    assert_eq!(refused(client.send(&trust)), denied);
+                    assert_eq!(refused(client.send(&as_kept)), denied);
+                }
+            }
+        }
+        stop(server, said, &mut log);
+    }
+}
+
 /// What the server says when it does not start.
 fn does_not_start(folder: &Folder, configuration: &str) -> String {
     let output = folder.command("run", configuration).output().unwrap();
@@ -4452,7 +4569,7 @@ fn a_plugin_in_another_process_passes_the_checker() {
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["plugin"]["name"], "fake");
     // All but the one that asks for a backend that goes away.
-    assert_eq!(json["totals"]["passed"], 19, "{json}");
+    assert_eq!(json["totals"]["passed"], 20, "{json}");
     assert_eq!(json["checks"][18]["outcome"], "not_tried");
     // What was measured is the plugin, and not this program.
     let measured = json["checks"][19]["notes"][0].as_str().unwrap();

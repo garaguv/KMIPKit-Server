@@ -18,6 +18,9 @@ use openssl::rsa::{Padding, Rsa};
 use std::sync::OnceLock;
 
 use super::makings::{COME, aes, importing, of_key, of_pair, pair_with, registered_with};
+use super::wrapping::{
+    a_block, export_wrapped, get_wrapped, import_wrapped, kek, pin_key, pin_uses, wrapped_with,
+};
 use super::*;
 
 /// An operation, how it is asked, and what makes the objects it needs and
@@ -368,6 +371,18 @@ pub const ASKS: &[Ask] = &[
     ask!(Register, "a key, born Active", |_, v| {
         register(v, aes(7), [vec![uses()], come()].concat())
     }),
+    ask!(Register, "a wrapped key", |lab, v| {
+        let block = a_block(lab);
+        register(v, block, vec![pin_uses()])
+    }),
+    ask!(Register, "a wrapped key, born Active", |lab, v| {
+        let block = a_block(lab);
+        register(v, block, [vec![pin_uses()], come()].concat())
+    }),
+    ask!(Import, "a wrapped key", |lab, v| {
+        let id = format!("import {}", lab.rows().len());
+        import_wrapped(v, &id, &a_block(lab), vec![pin_uses()])
+    }),
     ask!(Import, "a key", |lab, v| {
         // Of no other: the journal keeps the row of one that was undone.
         let id = format!("import {}", lab.rows().len());
@@ -434,6 +449,15 @@ pub const ASKS: &[Ask] = &[
             ..ExportRequest::default()
         };
         RequestBatchItem::new(Operation::Export, request.encode(v).unwrap())
+    }),
+    // The journal has nothing of them: the backend changes nothing.
+    ask!(Get, "a key, wrapped", |lab, v| {
+        let (kek, key) = (kek(lab), pin_key(lab));
+        get_wrapped(v, &key, wrapped_with(&kek))
+    }),
+    ask!(Export, "a key, wrapped", |lab, v| {
+        let (kek, key) = (kek(lab), pin_key(lab));
+        export_wrapped(v, &key, wrapped_with(&kek))
     }),
     ask!(GetAttributes, "", |lab, v| {
         get_attributes_item(v, Some(&key(lab)), &[])
@@ -567,7 +591,7 @@ pub fn slot_name(slot: usize) -> String {
 
 /// The calls to a plugin, as the messages name them. A fuzzer names one by
 /// its place here.
-pub const CALLS: [&str; 24] = [
+pub const CALLS: [&str; 26] = [
     "Greet",
     "Open",
     "Close",
@@ -592,6 +616,8 @@ pub const CALLS: [&str; 24] = [
     "ListKeys",
     "FindKey",
     "RefreshRef",
+    "WrapKey",
+    "UnwrapKey",
 ];
 
 /// Every text of a message.

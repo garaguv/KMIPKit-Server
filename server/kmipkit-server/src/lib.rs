@@ -75,6 +75,8 @@ mod compare;
 mod config;
 mod configuration;
 mod console;
+#[cfg(test)]
+mod extensions;
 mod history;
 mod lab;
 mod machine;

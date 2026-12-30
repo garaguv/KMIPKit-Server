@@ -26,7 +26,7 @@ use super::operations::{
     Body, Wanted, activated, bits, defined, few, first, invalid, made_here, made_now, missing,
     new_id, no_dates, no_masks, refusal, too_large, wanted, ways,
 };
-use super::{Core, attributes, catalogue_refusal, material};
+use super::{Core, attributes, catalogue_refusal, key_block, material};
 use crate::door::Call;
 use crate::store::{JournalKind, Object, StoreError, Transaction};
 
@@ -265,6 +265,7 @@ impl Core {
     pub(super) fn half(&self, attributes: &[Given]) -> Result<Wanted, Refusal> {
         let mut half = wanted(attributes, &self.settings)?;
         made_here(&mut half)?;
+        key_block::not_said(&half.given)?;
         no_links(
             &half.given,
             &[LinkType::PublicKeyLink, LinkType::PrivateKeyLink],

@@ -16,8 +16,8 @@ use kmipkit_server_core::core;
 use kmipkit_server_core::door::console;
 use kmipkit_server_core::door::users::{SERVER_OWNER, USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
-    Clients, Enrolment, Https, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
-    sha256_from_hex,
+    Clients, Enrolment, Https, Limits, MAKE_USERS, PasswordHash, Settings, Wrapping,
+    WrittenPermissions, sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
 use kmipkit_server_core::store::{DEFAULT_TENANT, tenant_name};
@@ -730,6 +730,15 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
             let unknown = "one of Deactivated and Compromised";
             states.push(known.ok_or_else(|| client.wrong("process_with_keys", unknown))?);
         }
+        let mut wrapping = Vec::new();
+        for what in client.list("wrapped_keys")? {
+            let known = match &what {
+                Node::Text(name, _) => Wrapping::ALL.into_iter().find(|one| one.name() == name),
+                _ => None,
+            };
+            let unknown = "one of as_kept and trust";
+            wrapping.push(known.ok_or_else(|| client.wrong("wrapped_keys", unknown))?);
+        }
         let users = client.list("users")?;
         let client_has_users = !users.is_empty();
         for (number, user) in users.into_iter().enumerate() {
@@ -780,6 +789,7 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         clients.enrol(&name, enrolment);
         permissions.allow(&name, operations);
         permissions.allow_processing_with(&name, states);
+        permissions.allow_with_wrapped_keys(&name, wrapping);
     }
 
     for (number, denied) in file.list("denied_certificates")?.into_iter().enumerate() {

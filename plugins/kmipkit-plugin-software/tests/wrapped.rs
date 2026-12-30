@@ -153,7 +153,7 @@ fn what_is_not_wrapped_and_why() {
     assert_eq!(refused("key", &key.key, none), ErrorKind::BadParameters);
 }
 
-/// 3DES of two keys, which is what most payment keys are, in version B and in D.
+/// 3DES of two keys, which is what most of those that are left are, in version B and in D.
 #[test]
 fn a_3des_key_of_112_bits_is_wrapped_with_its_parity_and_encrypts_nothing() {
     let backend = common::backend("two-keys", "");

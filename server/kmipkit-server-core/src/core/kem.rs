@@ -29,7 +29,7 @@ use super::operations::{
     Body, Wanted, activated, first, identifier, invalid, made_here, made_now, named, new_id,
     no_dates, refusal, too_large, wanted, ways,
 };
-use super::{Core, attributes, material, outcome};
+use super::{Core, attributes, key_block, material, outcome};
 use crate::door::Call;
 use crate::store::{AuditLine, JournalKind};
 
@@ -201,6 +201,7 @@ impl Core {
                        and no Cryptographic Domain Parameters";
             return Err(refusal(ResultReason::InvalidAttribute, why));
         }
+        key_block::not_said(given)?;
         made_here(&mut asked.secret)?;
         if asked.secret.dated && self.keeps_state() {
             return Err(no_dates());

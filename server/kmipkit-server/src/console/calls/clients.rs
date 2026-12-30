@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kmipkit::spec::{Enumeration, Operation, State};
-use kmipkit_server_core::door::{Enrolment, subject_text};
+use kmipkit_server_core::door::{Enrolment, Wrapping, subject_text};
 use kmipkit_server_core::store::{ObjectId, TicketPlace};
 use openssl::pkey::{PKey, Public};
 use openssl::sha::sha256;
@@ -122,6 +122,8 @@ fn client(ask: &Ask<'_>, (certificate, name): &(Enrolment, String), open: usize)
     let console = clients.console(name);
     let states = [State::Deactivated, State::Compromised].into_iter();
     let states = states.filter(|state| permissions.processes_with(name, *state));
+    let wrapping = Wrapping::ALL.into_iter();
+    let wrapping = wrapping.filter(|what| permissions.may_with_wrapped_keys(name, *what));
     let users = clients.user_names(name).map(|user| json!({ "name": user }));
     let groups = clients.groups_of(name).map(|groups| {
         let groups = groups.iter();
@@ -135,6 +137,7 @@ fn client(ask: &Ask<'_>, (certificate, name): &(Enrolment, String), open: usize)
         "console": console.map(|change| if change { "change" } else { "look" }),
         "operations": names(&permissions.operations(name)),
         "process_with_keys": states.map(Enumeration::wire_name).collect::<Vec<_>>(),
+        "wrapped_keys": wrapping.map(Wrapping::name).collect::<Vec<_>>(),
         "users": users.collect::<Vec<_>>(),
         "kmip_users": groups,
         "connections": open,

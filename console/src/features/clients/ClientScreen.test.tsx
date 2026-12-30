@@ -68,6 +68,7 @@ test("the client one is signed in with is marked, and its special permissions ar
         ...example("getClient"),
         console: "change",
         process_with_keys: ["Deactivated", "Compromised"],
+        wrapped_keys: ["trust"],
         operations: ["Decrypt", "Teleport"],
       },
     },
@@ -77,6 +78,7 @@ test("the client one is signed in with is marked, and its special permissions ar
   // Over the parts, whichever is seen, and first among the permissions.
   expect(await screen.findAllByText("Console: change")).toHaveLength(2);
   expect(screen.getByText("Uses keys that are not active")).toBeInTheDocument();
+  expect(screen.getAllByText("Says which keys are trusted to wrap")).toHaveLength(2);
   expect(
     screen
       .getAllByRole("heading", { level: 2 })

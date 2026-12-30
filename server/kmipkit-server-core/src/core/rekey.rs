@@ -22,7 +22,7 @@ use super::operations::{
     no_dates, no_masks, refusal, too_large, visible, wanted,
 };
 use super::pairs::{no_links, pair_ids};
-use super::{Core, attributes, journal, outcome};
+use super::{Core, attributes, journal, key_block, outcome};
 use crate::door::Call;
 use crate::store::{Object, StoreError, Stored, Transaction};
 
@@ -260,6 +260,8 @@ impl Core {
             let key = key_wanted(&wanted.given)?;
             attributes::quantum_safe(&wanted.given)?;
             made_here(&mut wanted)?;
+            key_block::is_not_checked(&wanted.given)?;
+            let header = self.header_asked(&wanted.given, &mut wanted.extractable)?;
             if wanted.dated && self.keeps_state() {
                 return Err(no_dates());
             }
@@ -269,15 +271,15 @@ impl Core {
             // Asked before anything changes (decision 0013, point 8).
             let payload = vec![identifier(&id, call.version)?];
             match call.fits(&payload) {
-                true => Ok((old, wanted, key, id, payload)),
+                true => Ok((old, wanted, (key, header), id, payload)),
                 false => Err(too_large()),
             }
         };
-        let (old, wanted, key, id, payload) = match ready() {
+        let (old, wanted, (key, header), id, payload) = match ready() {
             Ok(ready) => ready,
             Err(refused) => return self.answer(call, &old_id, Err(of_the_table(refused))),
         };
-        self.make_key(call, &id, now, &wanted, key, |tx| {
+        self.make_key(call, &id, now, &wanted, key, header, |tx| {
             replace(tx, call, &[(&old, &id)])
         })
         .map_err(of_the_table)?;

@@ -535,6 +535,7 @@ dependencies = [
  "openssl",
  "openssl-sys",
  "roxmltree",
+ "saphyr-parser",
  "serde_core",
  "serde_json",
  "zeroize",

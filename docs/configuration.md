@@ -114,6 +114,8 @@ clients:
     issuer_and_subject_of: clients/app.pem
     operations: [DiscoverVersions, Query, Interop, Log]
     process_with_keys: []
+    # What it may do with wrapped keys besides asking for them: as_kept, trust.
+    wrapped_keys: []
   # Only for a program built with the web console, with its block below:
   # - name: operations
   #   certificate_sha256: "..."
@@ -444,6 +446,7 @@ key, nobody gets in.
 | `issuer_and_subject_of` | Enrols a certificate and those that renew it: a PEM file with a certificate of the client. Two clients cannot have the same subject from the same authority, in whatever file |
 | `operations` | The operations the client may ask for, named as KMIP writes them in JSON and XML: `DiscoverVersions`, `GetAttributes` |
 | `process_with_keys` | Special permissions, none unless they are written: `Deactivated` and `Compromised`, the states other than *Active* in which the client may still decrypt with its keys. Never encrypt. See below |
+| `wrapped_keys` | Special permissions over [wrapped keys](objects.md#wrapped-keys), none unless they are written: `as_kept` and `trust`. See [below](#wrapped-keys) |
 | `users` | The users of the client, each with a `name` and a `password_hash`. None unless they are written, and then each request has to give one. See [below](#users-and-passwords) |
 | `kmip_users` | Users of the client can be made with KMIP 3.0. Off unless it is written. See [below](#users-made-by-kmip) |
 | `console` | Whether the users of the client may sign in to the [web console](#console-the-web-console): `look`, or `change`, which looks too. None unless it is written. It needs `users` and the block `console`. **It is of the whole server**, and not of what is of this client. It is for a client of the tenant `default` alone |
@@ -541,6 +544,37 @@ that does not exist: *Object Not Found*, with the same words.
 
 To take a client out, remove it from the file and have the server
 [read it again](#reading-the-file-again).
+
+### Wrapped keys
+
+To get a key wrapped under one that is trusted, `Get` or `Export` is enough, and to bring one,
+`Register` or `Import`. `wrapped_keys` has the two permissions that these do not give
+([`objects.md`](objects.md#wrapped-keys), decision
+[0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md)):
+
+- `as_kept`: to be given a key in the form in which the backend keeps it, and to bring one.
+- `trust`: to say which keys are trusted to wrap others, its own and those of the other clients of
+  its tenant. To do it, it needs `SetAttribute` too, and `GetAttributes` to look at them.
+
+> [!WARNING]
+> **`as_kept` takes keys out of the control of this server.** Whoever has a key so, and reaches the
+> backend, uses it with no permission of this file, with no line in the audit trail and after it was
+> destroyed here. `Destroy` does not reach the copies. Whoever may bring keys so can bring one that
+> another client took out, or another tenant.
+
+> [!WARNING]
+> **Do not give `trust` to a client that brings keys.** It could register a public key of its own,
+> trust it, and take out every key it may ask for.
+
+```yaml
+clients:
+  - name: custodian
+    certificate_sha256: ...
+    operations: [GetAttributes, SetAttribute]
+    wrapped_keys: [trust]
+```
+
+A user made by KMIP never has either. A lab gives them to none of its clients.
 
 ### Users and passwords
 

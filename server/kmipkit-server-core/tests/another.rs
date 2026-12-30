@@ -12,6 +12,7 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm, LinkType, PaddingMethod};
 use lab::makings::{aes, importing, of_key, of_pair, pair_of};
+use lab::wrapping::{export_wrapped, get_wrapped, wrapped_with};
 use lab::*;
 
 /// The one version with every operation.
@@ -111,6 +112,8 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
     vec![
         get_item(V, some, None),
         asked(Operation::Export, export.encode(V)),
+        get_wrapped(V, id, wrapped_with(id)),
+        export_wrapped(V, id, wrapped_with(id)),
         get_attributes_item(V, some, &[]),
         asked(Operation::GetAttributeList, list.encode(V)),
         Change::Add(comment()).item(V, some),

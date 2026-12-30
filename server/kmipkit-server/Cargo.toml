@@ -45,6 +45,8 @@ saphyr-parser = "0.4.1"
 signal-hook = { version = "0.4", default-features = false }
 
 [dev-dependencies]
+# Reads `vendor.yaml` as a client library does. Its parser of YAML is the one above.
+kmipkit = { workspace = true, features = ["profile-files"] }
 # The certificates of the tests.
 kmipkit-server-core = { path = "../kmipkit-server-core", features = ["testing"] }
 # A catalogue of its own for each test that starts the server.

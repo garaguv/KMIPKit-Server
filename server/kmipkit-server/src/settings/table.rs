@@ -264,6 +264,20 @@ fn client() -> Setting {
             ]))
         .more("Never to encrypt nor to sign. It is for the extraordinary case: leave it out.")
         .without("It uses only keys that are Active."),
+        list("wrapped_keys",
+            "What it may do with wrapped keys besides asking for them.",
+            choice(None, "A permission over wrapped keys.", &[
+                ("as_kept", "To get a key as the backend keeps it, and to bring one."),
+                ("trust", "To say which keys are trusted to wrap others, of any client of its \
+                           tenant."),
+            ]))
+        .more("To get a key wrapped with one that is trusted, `Get` or `Export` is enough. Give \
+               `trust` to somebody who brings no keys: a key leaves only under one that is \
+               trusted, and who could trust their own would take out every key they may ask for.")
+        .without("It has none of the two.")
+        .warning("Who has a key as the backend keeps it, and reaches the backend, uses the key \
+                  without this server: with no permissions, no audit trail and after it was \
+                  destroyed here."),
         list("users", "The users of the client.", user())
             .named_by("name")
             .more("With one or more, each request has to give the name and the password of one of \

@@ -96,7 +96,8 @@ fn an_object_of_another_tenant_is_as_one_that_does_not_exist() {
                 continue;
             }
             about_an_object += 1;
-            if ask.operation == Operation::Import {
+            // One that comes wrapped names the key that wraps it, which is not here.
+            if ask.operation == Operation::Import && ask.how != "a wrapped key" {
                 // The identifier is free here: it is a new object.
                 assert!(told.1, "{what}: {told:?}");
                 continue;

@@ -23,10 +23,11 @@ use kmipkit::ttlv::Ttlv;
 
 use super::attributes::{self, Asked, At, Changed};
 use super::operations::{
-    attribute_bytes, first, identifier, invalid, named, no_dates, refusal, room, too_large, visible,
+    attribute_bytes, first, identifier, invalid, named, no_dates, owned, refusal, room, too_large,
+    visible,
 };
-use super::{Core, catalogue_refusal, journal};
-use crate::door::Call;
+use super::{Core, catalogue_refusal, journal, key_block, wrap};
+use crate::door::{Call, Wrapping};
 use crate::store::{Object, Stored};
 
 impl Core {
@@ -119,7 +120,16 @@ impl Core {
         let keeps = &self.gate.capabilities().keeps;
         let kept_there = tag.is_some_and(|tag| tag != Tag::State && keeps.contains(&tag));
         let changed = |stored: Option<&Stored>| -> Result<(Object, Changed), Refusal> {
-            let mut object = visible(call, stored)?.clone();
+            let mark = asked.is_the_mark();
+            let mut object = match mark {
+                true => visible(call, stored)?.clone(),
+                false => owned(call, stored)?.clone(),
+            };
+            if mark && !(call.permissions).may_with_wrapped_keys(call.client, Wrapping::Trust) {
+                let why = "which keys are trusted to wrap others is said with a permission of its \
+                           own: wrapped_keys, trust";
+                return Err(refusal(ResultReason::PermissionDenied, why));
+            }
             if object.key.is_some() && dated {
                 return Err(no_dates());
             }
@@ -129,6 +139,15 @@ impl Core {
             let left = attributes::apply(&mut object.attributes, &asked, &At { state, now })?;
             if left.value == Some(Given::QuantumSafe(true)) {
                 attributes::quantum_safe(&attributes::read_all(&object)?)?;
+            }
+            if mark || tag == Some(Tag::CryptographicParameters) {
+                let now = attributes::read_all(&object)?;
+                if mark && key_block::is_trusted(&now) {
+                    wrap::may_be_trusted(&object, &now)?;
+                }
+                if let Some(header) = key_block::of(&now).filter(|_| !mark) {
+                    key_block::roles_agree(&now, &header)?;
+                }
             }
             // One that has more, of when the limit was higher, may shrink.
             let has = (object.attributes.len(), attribute_bytes(&object.attributes));
@@ -170,7 +189,8 @@ impl Core {
     pub(super) fn said_of(&self, call: &Call<'_>, object: &Object) -> Result<Vec<Given>, Refusal> {
         let version = call.version;
         let mut said = attributes::all(object, version, attributes::now())?;
-        if !call.gives_secrets {
+        // Who only says whether it is trusted is not told what its secret may be.
+        if !call.gives_secrets || !call.permissions.sees(call.client, &object.owner) {
             attributes::untold(object.object_type, &mut said);
         }
         if version == Version::V3_0 && attributes::is_counted(object) {

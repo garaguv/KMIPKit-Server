@@ -16,9 +16,10 @@ use kmipkit::spec::{AdjustmentType, Enumeration, ResultReason, State, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 
 use super::{
-    By, Change, KEPT_AS, Rule, VENDOR, heard, kept, read, refusal, row_name, rule, set, vendor_id,
+    By, Change, KEPT_AS, Rule, heard, kept, read, refusal, row_name, rule, set, vendor_id,
+    vendor_rule,
 };
-use crate::core::catalogue_refusal;
+use crate::core::{catalogue_refusal, key_block};
 use crate::store::Attribute;
 
 /// What a client asks of one attribute of an object.
@@ -47,6 +48,32 @@ pub(in crate::core) enum Asked {
 }
 
 impl Asked {
+    /// Whether it is the mark of a key that is trusted to wrap others, which asks for a
+    /// permission of its own.
+    pub(in crate::core) fn is_the_mark(&self) -> bool {
+        let of = |given: &Given| match given {
+            Given::Vendor(one) => {
+                key_block::is_the_mark(&one.vendor_identification, &one.attribute_name)
+            }
+            _ => false,
+        };
+        let named = |reference: &AttributeReference| match reference {
+            AttributeReference::Vendor {
+                vendor_identification,
+                attribute_name,
+            } => key_block::is_the_mark(vendor_identification, attribute_name),
+            AttributeReference::Standard(_) => false,
+        };
+        match self {
+            Asked::Add(new) | Asked::Set(new) => of(new),
+            Asked::Modify { current, new } => of(new) || current.as_ref().is_some_and(of),
+            Asked::Adjust { reference, .. } => named(reference),
+            Asked::Delete { current, reference } => {
+                current.as_ref().is_some_and(of) || reference.as_ref().is_some_and(named)
+            }
+        }
+    }
+
     /// The tag of the attribute, to know whether the backend keeps it.
     pub(in crate::core) fn tag(&self) -> Option<Tag> {
         let of = |attribute: &Given| super::as_kept(attribute).1;
@@ -146,15 +173,17 @@ impl Reasons {
         match reference {
             AttributeReference::Vendor {
                 vendor_identification: id,
-                attribute_name: name,
+                attribute_name: attribute,
             } => {
                 vendor_id(id)?;
-                let name = format!("{id}:{name}");
-                match id.as_str() {
-                    // Section 4.60: those of the server.
-                    "y" => Err(self.read_only(&name)),
-                    _ => Ok((name, VENDOR, None)),
+                let name = format!("{id}:{attribute}");
+                // Section 4.60: those of the server.
+                if id == "y" {
+                    return Err(self.read_only(&name));
                 }
+                let of_this = vendor_rule(id, attribute);
+                let rule = of_this.map_err(|_| self.unknown(&name))?;
+                Ok((name, rule, None))
             }
             // shortcut: a link of KMIP 3.0 is named by its value (Current
             // Attribute), not by its tag: the rows of every kind of link

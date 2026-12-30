@@ -71,6 +71,10 @@ stop the server.
 | Replacing an object with *Import* without the permission to destroy it | [`import.rs`](../server/kmipkit-server-core/src/core/import.rs) | `who_may_not_destroy_replaces_nothing_but_what_is_destroyed` |
 | Learning why some *Data* does not decapsulate, by sending many: the answer is the same word for word. What is not said is how long it took | [`kem.rs`](../server/kmipkit-server-core/src/core/kem.rs) | `data_that_is_wrong_has_one_answer` |
 | Choosing the secret of an *Encapsulate*, or making it come out again | The same | `what_is_not_the_mechanism_of_the_key_is_refused_and_never_passed_over` |
+| Taking out a key that it may not have in the clear, by wrapping it with a key of its own. A key leaves only under one that is trusted, and registering a key does not trust it | [`wrap.rs`](../server/kmipkit-server-core/src/core/wrap.rs) | `a_key_leaves_only_under_one_that_somebody_else_trusts` |
+| Getting a key in the clear by taking it out wrapped and bringing it back | The same: what comes wrapped is *Sensitive*, always | `a_key_leaves_in_a_key_block_and_comes_back_with_what_the_block_says`, `each_refusal_of_a_key_that_comes_has_its_reason_and_leaves_nothing` |
+| Using a key for something else than its key block says, with a mask that has more | [`key_block.rs`](../server/kmipkit-server-core/src/core/key_block.rs) | `a_key_does_what_its_key_block_says_and_nothing_else` |
+| Learning why a wrapped key does not open, by sending many | The backend has one answer, and the server too | `each_refusal_of_a_key_that_comes_has_its_reason_and_leaves_nothing`, and the check 21 of the [checker](contract-checks.md) |
 | A key given after it was destroyed, by a *Get* that had begun before | [`operations.rs`](../server/kmipkit-server-core/src/core/operations.rs) | `a_get_that_waited_for_a_destroy_gives_nothing` |
 | A statement of SQL in a name or in an attribute | [`sql.rs`](../server/kmipkit-server-postgres/src/sql.rs) | `what_a_client_sends_is_a_value_and_never_a_statement`, `requests_have_no_statement_outside_this_file` |
 | A request that is too large, too deep, too slow or not KMIP, and too many connections | `door.rs`, `request.rs` | `the_limits_of_a_request_are_kept`, `a_request_larger_than_the_limit_is_refused_and_the_connection_closed`, `a_client_that_falls_silent_is_cut_between_requests_and_inside_one`, `requests_damaged_at_random_are_always_answered`, `no_more_connections_of_one_client_than_its_limit` |
@@ -93,6 +97,14 @@ stop the server.
 - **A stolen certificate** is that client until you [deny
   it](configuration.md#denied_certificates-a-stolen-certificate). The server asks
   for no list of revoked certificates.
+- **A client with [`trust`](configuration.md#wrapped-keys) that also brings keys** can take out every
+  key that it may ask for. It is a permission for somebody else.
+- **A client with [`as_kept`](configuration.md#wrapped-keys)** takes keys out of this server for good:
+  who has one and reaches the backend uses it, and nothing here knows. It can also bring one that
+  another tenant took out, because the backend does not know of tenants, and a key that has no key block
+  with other uses than it had: one that wrapped would then decrypt what it wrapped.
+- **Whoever has the private key of a public one that is trusted** has every key that left under it. The
+  server cannot see where it is.
 - **What a client may do, it may do to everything it owns.** There is no
   permission for one object. Two programs with the same client name share all.
 - **A user of the configuration file is a name in the audit trail and not a

@@ -34,7 +34,9 @@ use kmipkit::protocol::attributes::{
     CryptographicDomainParameters, Digest, X509CertificateIdentifier, X509CertificateIssuer,
     X509CertificateSubject,
 };
-use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject, SecretData};
+use kmipkit::protocol::objects::{
+    KeyBlock, KeyMaterial, KeyValue, KeyWrappingData, ManagedObject, SecretData,
+};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm, Enumeration,
@@ -68,6 +70,9 @@ pub(super) struct Brought {
     /// What is secret, for the plugin. `None`: nothing of the object is,
     /// and the catalogue keeps it whole.
     pub secret: Option<Material>,
+    /// The key, if it came wrapped. Then nothing else is known of it, and `shell` is
+    /// empty until the backend opens it.
+    pub wrapped: Option<Vec<u8>>,
     /// The format it came in, if it is a key or a secret datum.
     pub format: Option<Enumerated<KeyFormatType>>,
     /// What the object says of itself: the attributes the server sets
@@ -148,14 +153,68 @@ fn hashed(object: &ManagedObject) -> Result<Secret<Vec<u8>>, Refusal> {
     }
 }
 
+fn is_wrapped(block: &KeyBlock) -> bool {
+    block.key_wrapping_data.is_some() || matches!(block.key_value, Some(KeyValue::Wrapped(_)))
+}
+
+/// A key that came wrapped: all that is known of it before it is opened is what is said
+/// beside it. `None`: the object is not one that this server unwraps.
+fn come_wrapped(object: &ManagedObject) -> Result<Option<Brought>, Refusal> {
+    let (ManagedObject::SymmetricKey(block) | ManagedObject::PrivateKey(block)) = object else {
+        return Ok(None);
+    };
+    if !is_wrapped(block) {
+        return Ok(None);
+    }
+    let Some(KeyValue::Wrapped(bytes)) = &block.key_value else {
+        let why = "a key with Key Wrapping Data has a Key Value of bytes";
+        return Err(refusal(ResultReason::InvalidField, why));
+    };
+    let is_symmetric = matches!(object, ManagedObject::SymmetricKey(_));
+    if is_symmetric && block.key_format_type != KeyFormatType::Raw {
+        return Err(format_not_taken(block, "a wrapped symmetric key"));
+    }
+    Ok(Some(Brought {
+        object_type: object.object_type(),
+        shell: Vec::new(),
+        secret: None,
+        // Whoever sends it, or listens, has no more than this.
+        wrapped: Some(bytes.to_vec()),
+        format: Some(block.key_format_type),
+        said: said_by(block),
+    }))
+}
+
+/// The object of a shell, with its key wrapped.
+pub(super) fn wrapped(
+    shell: Option<&[u8]>,
+    bytes: Vec<u8>,
+    data: KeyWrappingData,
+) -> Result<ManagedObject, Refusal> {
+    let failed = || catalogue_refusal("the catalogue does not have the form of this object");
+    let mut object = shell.and_then(opened).ok_or_else(failed)?;
+    let block = match &mut object {
+        ManagedObject::SymmetricKey(block) => {
+            // What is wrapped is its bytes, whatever it was registered in.
+            block.key_format_type = KeyFormatType::Raw.into();
+            block
+        }
+        ManagedObject::PrivateKey(block) => block,
+        _ => return Err(failed()),
+    };
+    block.key_value = Some(KeyValue::Wrapped(Secret::new(bytes)));
+    block.key_wrapping_data = Some(data);
+    Ok(object)
+}
+
 /// The material of a key block that came in the clear and alone.
 fn plain(block: &KeyBlock) -> Result<&KeyMaterial, Refusal> {
     match &block.key_value {
+        // Those that may come wrapped have been taken apart ([`come_wrapped`]).
+        Some(KeyValue::Wrapped(_)) => Err(not_yet("of the keys, a symmetric one comes wrapped")),
         _ if block.key_wrapping_data.is_some() => {
-            Err(not_yet("this server does not register a wrapped key yet"))
-        }
-        Some(KeyValue::Wrapped(_)) => {
-            Err(not_yet("this server does not register a wrapped key yet"))
+            let why = "a key with Key Wrapping Data has a Key Value of bytes";
+            Err(refusal(ResultReason::InvalidField, why))
         }
         Some(KeyValue::Plain {
             key_material,
@@ -350,6 +409,9 @@ fn digests(
 /// So its *Digest* is of the key as *Get* gives it, in each format, and
 /// not of the bytes that came.
 pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
+    if let Some(wrapped) = come_wrapped(object)? {
+        return Ok(wrapped);
+    }
     let mut said;
     let (secret, shell, format) = match object {
         ManagedObject::SymmetricKey(block) => {
@@ -474,6 +536,7 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
         object_type: object.object_type(),
         shell: shell_of(&shell)?,
         secret,
+        wrapped: None,
         format,
         said,
     })
@@ -743,7 +806,7 @@ pub(super) fn public_key_of(shell: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Whether an object may leave by the door of this request, before the backend is
-/// asked for its key. This server wraps nothing, so no secret leaves encrypted.
+/// asked for its key in the clear.
 pub(super) fn may_leave(
     call: &Call<'_>,
     object_type: Enumerated<ObjectType>,
@@ -1169,12 +1232,16 @@ mod tests {
         let on_a_curve = KeyBlock::new(KeyFormatType::ECPrivateKey, KEY.to_vec());
         let raw = KeyBlock::new(KeyFormatType::Raw, KEY.to_vec());
         for object in [
-            ManagedObject::SymmetricKey(wrapped),
+            ManagedObject::PublicKey(wrapped.clone()),
             ManagedObject::PrivateKey(on_a_curve),
             ManagedObject::PrivateKey(raw),
         ] {
             let refused = brought_err(&object);
             assert_eq!(refused.reason, ResultReason::FeatureNotSupported);
         }
+        // A symmetric key that is wrapped is for the backend to open.
+        let came = brought(&ManagedObject::SymmetricKey(wrapped)).unwrap();
+        assert_eq!(came.wrapped, Some(KEY.to_vec()));
+        assert!(came.secret.is_none() && came.shell.is_empty());
     }
 }

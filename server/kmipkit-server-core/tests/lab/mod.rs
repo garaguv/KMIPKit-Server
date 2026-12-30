@@ -40,12 +40,13 @@ pub mod asks;
 mod keeper;
 pub mod makings;
 pub mod other;
+pub mod wrapping;
 pub use keeper::{ASTRAY, Descriptions, Keeper};
 pub use kmipkit_server_core::core::tenants::add_tenant;
 pub use kmipkit_server_core::core::{Core, Settings};
 pub use kmipkit_server_core::door::testing::{Desk, cheap_hash};
 pub use kmipkit_server_core::door::{
-    Clients, MAKE_USERS, Operations, Permissions, WrittenPermissions,
+    Clients, MAKE_USERS, Operations, Permissions, Wrapping, WrittenPermissions,
 };
 pub use kmipkit_server_core::gate::{Cut, Cuts, FailingBackend, Gate, Stop};
 pub use kmipkit_server_core::store::{
@@ -702,6 +703,8 @@ fn opened(plugin: &dyn Plugin, descriptions: Option<&Descriptions>) -> Arc<dyn B
     }
 }
 
+/// The client that says which keys are trusted to wrap others.
+pub const CUSTODIAN: &str = "custodian";
 /// The client whose users are made by KMIP, and its user of the file, which a
 /// request of it gives unless it says another.
 pub const MANAGER: &str = "manager";
@@ -751,7 +754,7 @@ pub const THEIR_MANAGER: &str = "the manager of the neighbours";
 /// [`NEIGHBOUR`].
 fn desk_of(core: &Arc<Core>, tenant: &str) -> Desk {
     let (mut clients, mut permissions) = who();
-    let mut names = vec!["lab", "other", "reader", "importer", MANAGER];
+    let mut names = vec!["lab", "other", "reader", "importer", CUSTODIAN, MANAGER];
     names.extend(["Deactivated", "Compromised"]);
     names
         .into_iter()
@@ -780,6 +783,10 @@ pub fn who() -> (Clients, WrittenPermissions) {
         permissions.allow_processing_with(&client, vec![state]);
     }
     permissions.allow("reader", vec![Operation::Query]);
+    // Those of decision 0110, each to one.
+    permissions.allow(CUSTODIAN, all.clone());
+    permissions.allow_with_wrapped_keys(CUSTODIAN, vec![Wrapping::Trust]);
+    permissions.allow_with_wrapped_keys("lab", vec![Wrapping::AsKept]);
     // One that may replace nothing that is not destroyed.
     let but_destroy = |operation: &Operation| *operation != Operation::Destroy;
     permissions.allow(

@@ -2386,7 +2386,7 @@ components:
             issuer_key_sha256: { $ref: "#/components/schemas/Sha256" }
     Client:
       type: object
-      required: [name, tenant, certificate, console, operations, process_with_keys, users, kmip_users, connections]
+      required: [name, tenant, certificate, console, operations, process_with_keys, wrapped_keys, users, kmip_users, connections]
       properties:
         name: { type: string, description: "It is of one client in the whole server, whatever its tenant." }
         tenant: { type: string, description: "What the client finds is of it, and so are the users KMIP made for it. `default` if the file says none." }
@@ -2400,6 +2400,11 @@ components:
           type: array
           description: The states other than `Active` in which it may still decrypt with its keys.
           items: { type: string, enum: [Deactivated, Compromised] }
+        wrapped_keys:
+          type: array
+          description: |
+            What it may do with wrapped keys besides asking for them: `as_kept`, to get a key as the backend keeps it and to bring one; and `trust`, to say which keys are trusted to wrap others.
+          items: { type: string, enum: [as_kept, trust] }
         users:
           type: array
           description: Those of the file. If there are any, each request has to give one and its password.

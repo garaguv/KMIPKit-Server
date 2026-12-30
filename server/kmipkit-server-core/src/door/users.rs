@@ -76,7 +76,8 @@ impl Permissions for OfGroups<'_> {
         self.operations.contains(&operation) && self.client.may(client, operation)
     }
 
-    /// No group has the special permission of decision 0028.
+    /// No group has the special permission of decision 0028, nor those over wrapped
+    /// keys, which the trait denies.
     fn processes_with(&self, _: &str, _: State) -> bool {
         false
     }

@@ -1696,6 +1696,34 @@ export const es: Help = {
         Compromised: ["Somebody else may have it.", "Puede que la tenga alguien más."],
       },
     },
+    "clients[].wrapped_keys": {
+      summary: [
+        "What it may do with wrapped keys besides asking for them.",
+        "Qué puede hacer con claves envueltas además de pedirlas.",
+      ],
+      description: [
+        "To get a key wrapped with one that is trusted, `Get` or `Export` is enough. Give `trust` to somebody who brings no keys: a key leaves only under one that is trusted, and who could trust their own would take out every key they may ask for.",
+        "Para obtener una clave envuelta con otra de confianza basta con `Get` o `Export`. Da `trust` a quien no traiga claves: una clave solo sale envuelta con otra de confianza, y quien pudiera dar esa confianza a las suyas sacaría todas las claves que puede pedir.",
+      ],
+      without: ["It has none of the two.", "No tiene ninguno de los dos."],
+      warning: [
+        "Who has a key as the backend keeps it, and reaches the backend, uses the key without this server: with no permissions, no audit trail and after it was destroyed here.",
+        "Quien tenga una clave tal como la guarda el backend, y llegue al backend, la usa sin este servidor: sin permisos, sin registro de auditoría y después de haberla destruido aquí.",
+      ],
+    },
+    "clients[].wrapped_keys[]": {
+      summary: ["A permission over wrapped keys.", "Un permiso sobre claves envueltas."],
+      values: {
+        as_kept: [
+          "To get a key as the backend keeps it, and to bring one.",
+          "Obtener una clave tal como la guarda el backend, y traer una.",
+        ],
+        trust: [
+          "To say which keys are trusted to wrap others, of any client of its tenant.",
+          "Decir qué claves son de confianza para envolver otras, de cualquier cliente de su inquilino.",
+        ],
+      },
+    },
     "clients[].users": {
       summary: ["The users of the client.", "Los usuarios del cliente."],
       description: [

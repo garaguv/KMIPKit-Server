@@ -1137,3 +1137,15 @@ released yet.
   object is not: the parameter `filter` of `listObjects` (decision 0106). It says the curve of a key, the kind of a certificate and the kind
   of a secret datum, and the page brings the list up to date by itself. **To read a list of the console no longer leaves a line in the audit trail**; to open
   what is in it does. The schema of the catalogue goes from 15 to 16, and there is no way back.
+- **Keys that leave and come wrapped** (decision 0110, [`docs/objects.md`](docs/objects.md#wrapped-keys)): *Get* and *Export* with a *Key
+  Wrapping Specification*, *Register* and *Import* with *Key Wrapping Data*, in the three versions. In a key block of ASC X9.143 (*TR-31*),
+  with RSA and *OAEP*, and as the backend keeps the key. The software plugin has the three.
+  - What a key block says of a key is in attributes of the *Vendor Identification* `KMIPKit`, which a client gives when it makes the key
+    ([`docs/extensions.md`](docs/extensions.md), and [`vendor.yaml`](vendor.yaml) for a client library). **It goes before the *Cryptographic
+    Usage Mask***: a key for something that no operation does is kept and given wrapped, and not used.
+  - **A key leaves only under one that is trusted**, which its owner does not say: `clients[].wrapped_keys` has the permission `trust`, and
+    `as_kept` for a key as the backend keeps it. Neither is given unless it is written.
+  - A client may not give a *Vendor Attribute* of `KMIPKit` that is not one of these.
+  - **Contract 0.5**: two calls more, `wrap_key` and `unwrap_key`. A plugin of 0.4 or before, in a process of its own, works as it did. The
+    checker has a check more, the 21.
+  - The software plugin keeps 3DES keys of 112 bits, to wrap them. It encrypts nothing with them.
