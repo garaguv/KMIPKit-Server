@@ -1,13 +1,14 @@
-# The plugin contract, version 0.4
+# The plugin contract, version 0.5
 
 This page is for a vendor who wants to put its product behind
 KMIPKit-Server and has never seen the server. It describes the whole
 contract. The exact text of each rule is the documentation of the package
 `kmipkit-plugin`: `cargo doc --no-deps -p kmipkit-plugin --open`.
 
-**Contract 0.4 has the calls of 0.3**, and says more with them: what a service that
-keeps keys for others needs to know, and what it has to say of itself
-([below](#what-04-brought)). Contract 0.3 is 0.2 and two calls more: encapsulating
+**Contract 0.5 is 0.4 and three calls more**: wrapping a key and unwrapping it, with what a
+key block says of its key, and deriving one from another ([below](#what-05-brought)). Contract 0.4 has the calls of 0.3,
+and says more with them: what a service that keeps keys for others needs to know, and what
+it has to say of itself ([below](#what-04-brought)). Contract 0.3 is 0.2 and two calls more: encapsulating
 a secret and decapsulating it. Contract 0.2 is 0.1 and five: creating a key pair,
 signing, verifying a signature, making a MAC and verifying one. None changes
 a call of the one before. Contract 0.1 was closed when three backends passed the same
@@ -15,8 +16,9 @@ checker: the fake backend in memory, Cosmian KMS through the [KMIP bridge](plugi
 and SoftHSM through the [PKCS#11 plugin](plugin-pkcs11.md). A change to the contract takes a
 written decision in [`docs/decisions/`](decisions/README.md); that of 0.2 is
 [0032](decisions/0032-contract-0-2.md), that of 0.3,
-[0080](decisions/0080-contract-0-3-key-encapsulation.md), and that of 0.4,
-[0090](decisions/0090-contract-0-4.md).
+[0080](decisions/0080-contract-0-3-key-encapsulation.md), that of 0.4,
+[0090](decisions/0090-contract-0-4.md), and that of 0.5,
+[0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md).
 [`contract-notes.md`](contract-notes.md) has what changed on the way, and
 why.
 
@@ -63,12 +65,16 @@ it is a `Secret`.
 | `create_key` | Creates a key in the backend | `Call::CreateKey` |
 | `import_key` | Keeps a key made elsewhere | `Call::ImportKey` |
 | `export_key` | Gives the material of a key | `Call::ExportKey` |
+| `wrap_key` | Gives a key wrapped: under another key, or as the backend keeps it | `Call::WrapKey` and `wraps` |
+| `unwrap_key` | Keeps a key that comes wrapped | `Call::UnwrapKey` and `unwraps` |
 | `create_key_pair` | Creates a private key in the backend, with its public key | `Call::CreateKeyPair` |
 | `crypt` | Encrypts or decrypts with a key | `Call::Crypt` |
 | `sign` | Signs with a private key | `Call::Sign` |
 | `verify` | Verifies a signature with a public key, which comes in the call | `Call::Verify` |
 | `mac` | Makes a MAC with a key | `Call::Mac` |
 | `verify_mac` | Verifies a MAC with a key | `Call::VerifyMac` |
+| `derive_key` | Makes a key from another one | `Call::DeriveKey` and `derives` |
+| `join_key` | Makes a key of its parts | `Call::JoinKey`, with `headers` |
 | `random` | Gives random bytes from the backend | `Call::Random` |
 | `list_keys` | Lists the keys of the backend, a page at a time | `Call::ListKeys` and `listing` |
 | `find_key` | Finds the keys that have a label | `Call::FindKey`, with `labels` |
@@ -80,7 +86,7 @@ An optional call answers `NotSupported` until the plugin writes it. The
 plugin declares the ones it wrote in its `Capabilities`. A call that is
 not declared never reaches the backend.
 
-The contract has no call to wrap or to derive.
+The contract has no call to derive.
 
 ## What holds for every call
 
@@ -170,7 +176,10 @@ and `find_key` answer the `KeyFacts` of a key: what the backend says is really t
 | Field | What it says |
 |---|---|
 | `spec` | The class, the algorithm, the size and the curve. It may differ from what was asked. The size of a private key is the bits of the modulus of RSA, of the prime `p` of DSA, or of the curve |
-| `extractable` | Whether the backend would give the material |
+| `extractable` | Whether the backend would give the material in the clear, by `export_key` |
+| `wrappable` | Whether it would give it under another key, by `wrap_key` |
+| `header` | What its key block says of it, if it has one: [below](#keys-that-leave-and-come-wrapped) |
+| `check_value` | A few bytes by which two people see that they have the same key, and how they were computed |
 | `public_key` | The public key of a private key, as a DER *SubjectPublicKeyInfo* |
 | `digests` | Digests of the material, if the backend can give them. An HSM gives none for a key that never leaves: the object then has no *Digest* attribute |
 | `backend_id` | The name of the key in the backend, for people to read |
@@ -188,11 +197,11 @@ attributes, which is what OpenSSL writes. That of ML-KEM has the seed, the
 expanded key of FIPS 203, or both (RFC 9935, section 6). `import_key` takes the
 three, and a seed that is not of the key beside it is `BadParameters`;
 `export_key` gives the seed if the backend has it. The server converts to the many
-formats of KMIP. The contract has clear material only; wrapped material
-comes later, with its feature.
+formats of KMIP. The material of `import_key` and `export_key` is clear; a wrapped key has
+[calls of its own](#keys-that-leave-and-come-wrapped).
 
 A key made with `extractable: false` must never leave the backend.
-`export_key` answers `NotExtractable` for it.
+`export_key` answers `NotExtractable` for it, and so does `wrap_key`, but for `AsKept`.
 
 ## How a new key is going to be used
 
@@ -373,6 +382,13 @@ same thing in several ways, or leave it to the key. A plugin sees one:
 `HMAC-SHA256`. The key may be of another algorithm: KMIP lets a client make
 an HMAC with a key that says it is of AES.
 
+- **A CMAC and a CBC-MAC have a *Block Cipher Mode***, `CMAC` or `CBC-MAC`, and then the *Cryptographic
+  Algorithm* is the cipher, that of the key. A CBC-MAC always has a *Padding Method*, `None` or
+  `Zeros`. *Tag Length* asks for the first bytes alone, four or more.
+- **List in `cipher_macs` those that you make**, each with its cipher, its mode and its *Key Role Type*: the
+  server asks for no other. A CBC-MAC with none is algorithm 1 of ISO/IEC 9797-1, and `MAC97972` to
+  `MAC97975` are its algorithms 2 to 5, in the numbers of 1999. A parameter that you do not apply
+  is `UnsupportedParameters`.
 - **A wrong MAC is an answer, not an error**, whatever its length.
 - **Compare in constant time.** A comparison that stops at the first
   different byte tells an attacker how much of a MAC is right.
@@ -416,6 +432,93 @@ are a *key encapsulation mechanism*, a KEM.
 
 A plugin that applies the usage mask of its keys takes *Key Agreement* or *Unwrap
 Key* to decapsulate: KMIP has no bit of its own for it.
+
+## Keys that leave and come wrapped
+
+`wrap_key` gives a key wrapped, and `unwrap_key` keeps one that comes so. There are four
+forms, and `wraps` and `unwraps` say which you have.
+
+| Form | With what | What it gives |
+|---|---|---|
+| `KeyBlock` | A symmetric key of the backend, by its identifier and its reference | A key block of ASC X9.143, in ASCII. Version `D` under AES, `B` under 3DES |
+| `Rsa` | A public key, which comes in the call. To unwrap, a private key of the backend | The bytes of a symmetric key, encrypted with *OAEP* |
+| `Pkcs8` | A symmetric key of AES of the backend, in the same way | **A private key**: its PKCS#8 in DER, that of the material of a private key, with *AES Key Wrap with Padding* and its default IV (RFC 5649). It is what PKCS#11 gives with `CKM_AES_KEY_WRAP_KWP` |
+| `AsKept` | What the backend protects its keys with, which nobody else has | The key in the form in which the backend keeps it |
+
+- **What a key block says of its key is a `KeyBlockHeader`**: the usage, the mode of use, the
+  version number, the exportability and the optional blocks, with the letters of X9.143. If your
+  backend has blocks of another form, translate. Leave out the block that only fills (`PB`).
+- **If you set `headers`, a new key may be asked for with one**, in `CreateKey::header` and
+  `ImportKey::header`. Make the key say that and nothing else, or refuse: the server does not keep a
+  key that says another thing. The facts of a key say its header from then on.
+- **You may add an optional block of your own, and say that the key is less exportable**
+  (`KeyBlockHeader::answers`). If a form that you keep has no place for the exportability, as that of a private
+  key, answer `N`.
+- **`Wrapped::header` is that of the block you made**, not that of the facts. If your backend turns
+  round what the key does, so that whoever gets it does the other half, say it there. The server
+  gives nothing whose header says more than the key has (`gives_no_more_than`).
+- **`WrapKey::mode_of_use` is the *Mode of Use* that the key block is to say**, when it is less than that of the key: a
+  key that does less now than when it was made. Write that one in the block. If your backend cannot, answer `UnsupportedParameters`,
+  and never a block that says more.
+- **`false` in `extractable`, or `N` in the exportability**: `NotExtractable`, with `KeyBlock`,
+  with `Rsa` and with `Pkcs8`. With `AsKept` it is given.
+- **With `AsKept`, what is kept says whether the key leaves**, and not `extractable`: true does not free a key
+  that was made to stay. If what you keep does not say it, the key stays.
+- **A wrapped key that does not open has one answer**: `CryptoFailure`, with the same words
+  whatever was wrong. Do not say that the MAC was good and the rest was not, nor that it opened and is no private key.
+- **A private key that comes is one whole key**: its public half is that of its private one, and the numbers of one of RSA go together. OpenSSL reads one that is not, and gives the public
+  half that it claims: check it (`RSA_check_key`, `EC_KEY_check_key`). One that is not whole does not open, `CryptoFailure`, as what is no key; in the clear, `BadParameters`.
+  **The server cannot see it**: it believes the public key of your facts, and gives certificates for it.
+  **Measure its numbers first**: whoever sends the key chooses each of them. No number of a key of RSA is longer than its modulus, neither prime is longer than half that of the longest key that you take, nor is it one, and the two make the modulus, which is one product; and those of DSA are of the length of its own. To test
+  whether a number of some thousand bytes is prime takes a minute, and no deadline stops OpenSSL. The same holds for the bytes of the key, before anything reads them. Of one that comes in the clear the server has tested the primes already: you need not do it again.
+- **What the request says of the key is what the key is**, or `BadParameters`, and nothing is kept:
+  its class, its `spec` if it is there, its `header` if it is there.
+- **The key that wraps**: if it is not there, `BadParameters`. `KeyNotFound` is of the key that is
+  wrapped, and is a promise that this one is gone. Refuse one that is weaker than the key it would
+  wrap: `UnsupportedParameters`.
+- `unwrap_key` is a creation: a repeat with the same identifier is `AlreadyExists`, and it answers
+  the reference and the facts, as `import_key`.
+
+**The server has decided the rest before it calls you**: that the client may, that the key that
+wraps is [trusted](objects.md#which-keys-wrap), that it is *Active* and that it does nothing else.
+Nothing keeps your backend from refusing more.
+
+> [!WARNING]
+> **`AsKept` takes a key out of the server**: whoever has it, and reaches the backend, uses it with
+> no permission of the server. Declare it if your backend is one that keeps no keys, or if there is
+> another reason for somebody to have them so.
+
+## Keys that are derived
+
+`derive_key` makes a key from another one, the base, and **answers a new key of the backend, and never its bytes**. All that
+holds for `create_key` holds for the new one, which the request describes in `new`: its label, a repeat, its header, its facts.
+
+- **List in `derives` the methods that you have**: the server asks for no other. The documentation of
+  `DeriveMethod` has the table of what each takes: the parameters, the data, the IV, the salt. The server has settled it.
+- **The new key is the first bytes of what the method gives.** If it is longer than that, `BadParameters`, and nothing is made.
+- **Of a key of 3DES, the last bit of each byte is of nobody.** Set it so that the parity is odd, or leave what the method gave: it is the same key.
+  The server compares none, and the checker compares the rest.
+- **A mode of SP 800-108 iterates an HMAC or a CMAC.** If yours has one of them alone, say which in `derives_with`; a mode that is not there has both.
+- **If the base was made to stay, so is the new key**, whatever the request says.
+- **Refuse a key of 3DES with the same key of DES twice**: `BadParameters`. Whoever asks chooses the data, and only you see
+  the key.
+- **Add nothing to the data** of SP 800-108: neither a length nor a separator. The counter has 32 bits, and goes before it.
+- The data may be the number of an account. **Do not write it**, nor in the detail of an error.
+- The base is refused if it is not for deriving. The server has looked already: it does nothing else, and is *Active*.
+
+## Keys in parts
+
+`join_key` makes a key of others that are in the backend, its parts: their exclusive or. **It answers a new key, and never its bytes**, and all that holds for `create_key` holds for it.
+
+- **Declare it for the keys that you join, and only if you do**, in this firmware and in this mode. It is apart from `headers`, which it needs. The server makes no part for a backend that would not join it.
+- **A part is a key whose header has a *Key Version Number* from `c1` to `c9`** (`KeyBlockHeader::part`). The server makes it with `create_key`, at random as any other, and brings it with `unwrap_key` in a key block. Its `usage` is empty: it does nothing but to be joined and to
+  leave in a key block, and any other call with it is refused.
+- **They come in their order**, `c1` first. The server has looked that they are all there, and that their algorithm, length, *Key Usage*, *Mode of Use* and *Exportability* are the same, and those of the new key: you may leave them as they are. If they are not, `BadParameters`, and nothing is made.
+- The *Key Version Number* of the new key is `00`. It has none of the optional blocks of its parts, and may have others of yours: say them in its facts.
+- **Refuse two parts with the same bytes**, if you see it: `BadParameters`. They cancel each other. The server refuses them by their `fingerprint` or, with none, by their check value, so **give one of the two**: of a part that has neither the server keeps nothing.
+- Refuse a key of 3DES that comes to have the same key of DES twice, if you see it.
+- **The parity of a key of 3DES that was joined may be any.** Two odd bytes make an even one. Leave it or set it: it is the same key.
+- What is made of parts that were made to stay stays.
 
 ## Errors
 
@@ -492,6 +595,9 @@ plugin. A call that breaks one never reaches the backend.
 - An IV to encrypt with, in a mode of `makes_iv`, answers `UnsupportedParameters`.
 - An IV that AES cannot have in CBC, CFB or OFB answers `BadParameters`,
   when the parameters name AES and the mode.
+- A key to wrap or to unwrap in a form that is not in `wraps` or `unwraps`, and a new key with a
+  header if the backend has not `headers`, answer `UnsupportedParameters`. A header that no key
+  block can have answers `BadParameters`.
 - A digest in pieces, and a signature or a MAC to verify that does not come
   with the last piece, answer `BadParameters`.
 
@@ -530,6 +636,10 @@ same settings, but for the libraries in `loaded`.
 | `makes_iv` | The modes in which it always chooses the IV of what it encrypts |
 | `oaep` | The ways its private keys undo RSA with *OAEP*, if not all |
 | `identity` | Which backend it is: [below](#which-backend-it-is) |
+| `wraps`, `unwraps` | The forms in which it gives and takes a wrapped key: [above](#keys-that-leave-and-come-wrapped). `supports` has the calls |
+| `curves` | The curves of its private keys besides P-256, P-384 and P-521. `supports` has their bits, and three curves have 256: the server asks for none that is not here |
+| `derives`, `derives_with` | The methods with which it derives a key, and the functions of the modes of SP 800-108: [above](#keys-that-are-derived) |
+| `headers` | Whether it hears what a key block says of a new key |
 
 `supports` is a coarse filter, for the server to refuse early. It names no
 mode of operation. The last word is the error `UnsupportedParameters`. A mode that
@@ -575,7 +685,8 @@ extractable", it would create an extractable key. So a backend lists the
 features it knows, the server names the ones a request uses, and a call
 with a feature the backend does not know is refused before it reaches it.
 The contract defines no feature so far. What 0.4 added can be ignored: a plugin that
-does not see the parameters of a new key makes the key it always made.
+does not see the parameters of a new key makes the key it always made. What 0.5 added cannot, and a
+capability says who hears it, `headers`: without it no key is asked for with one.
 
 `PluginInfo::contract` lists the versions a plugin speaks.
 `Config::core` says the version that is spoken with it.
@@ -584,14 +695,34 @@ does not see the parameters of a new key makes the key it always made.
 
 | The server | The plugin | What happens |
 |---|---|---|
-| 0.4 | 0.4 | All of it |
-| 0.4 | 0.3, 0.2 or 0.1, in a process of its own | It works, in that version. The plugin declares none of the new calls, so the server sends it none and offers its clients none of their operations |
-| 0.3, 0.2 or 0.1 | 0.4, in a process of its own | They do not greet each other: "this side speaks 0.3 and the other 0.4". The server does not start |
+| 0.5 | 0.5 | All of it |
+| 0.5 | 0.4, 0.3, 0.2 or 0.1, in a process of its own | It works, in that version. The plugin declares none of the new calls, so the server sends it none and offers its clients none of their operations |
+| 0.4, 0.3, 0.2 or 0.1 | 0.5, in a process of its own | They do not greet each other: "this side speaks 0.4 and the other 0.5". The server does not start |
 | Either | In the process of the server | Both are compiled with one version of the package |
 
-A plugin of 0.4 declares calls a server of 0.2 has no name for, and a value
+A plugin of 0.5 declares calls a server of 0.4 has no name for, and a value
 that is not known is an error. So a plugin lists one version, the one it was
 compiled with.
+
+### What 0.5 brought
+
+Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md),
+[0114](decisions/0114-what-contract-0-5-lacked.md), [0115](decisions/0115-derive-key.md) and
+[0117](decisions/0117-private-keys-that-leave-wrapped.md) have the reasons.
+
+| What | Where |
+|---|---|
+| Keys that leave and come wrapped | `wrap_key`, `unwrap_key`, `wraps`, `unwraps` and `KeyFacts::wrappable`: [above](#keys-that-leave-and-come-wrapped) |
+| What a key block says of its key | `KeyBlockHeader`, in `CreateKey`, `ImportKey` and `KeyFacts`, and `headers` |
+| The check value of a key | `KeyFacts::check_value` |
+| What tells a key from any other, from 16 to 64 bytes, and no attribute shows | `KeyFacts::fingerprint` |
+| The MACs of a block cipher | `cipher_macs`, and what the parameters of `mac` say: [above](#macs) |
+| A key made from another | `derive_key`, `derives` and `derives_with`: [above](#keys-that-are-derived) |
+| A key made of its parts | `join_key`: [above](#keys-in-parts) |
+
+**To take a plugin from 0.4 to 0.5**, compile it with the new package. No call it wrote has changed,
+and what it does not write answers `NotSupported`. If its keys leave wrapped and never in the clear,
+write `wrap_key` and set `wrappable` in their facts: with it, *Extractable* is true.
 
 ### What 0.4 brought
 
@@ -703,7 +834,7 @@ reasons.
 
 `kmipkit-plugin-check` is the checker a plugin must pass. It takes a
 plugin and its configuration, calls the backend as the server would, and
-writes a report of twenty checks: each passed, failed, was not declared by
+writes a report of twenty-three checks: each passed, failed, was not declared by
 the backend, or was not tried ([`plugin-report.md`](plugin-report.md)). A check that
 needs a key takes one that your backend makes: a symmetric one or, if there is none, the
 private key of a pair.
@@ -758,7 +889,8 @@ create.
     imported comes back the same when it is exported. What OpenSSL encrypted with
     *OAEP* is decrypted, in each way that `oaep` says, or in two if it says none; or in
     the one that the facts of the key say.
-13. A MAC is the right one, and no other verifies.
+13. A MAC is the right one, and no other verifies. If your backend takes no key in the clear, the checker brings one wrapped with
+    RSA; and if it takes none so, it compares the MACs of two keys of the backend. The report says which.
 14. A secret that is shared is the same for both parties, and is another each
     time. Data that no encapsulation gives is `CryptoFailure` and makes no key.
     The checker does the part of the other party with OpenSSL, and with the
@@ -779,6 +911,14 @@ The last five are tried when the author says how long they may take
 19. While the backend is away calls answer `Unavailable` or
     `OutcomeUnknown`, and when it is back its keys are used again.
 20. Memory, open files and threads do not grow with the calls.
+21. A key that leaves wrapped comes back the same, in each form declared, and says what its
+    key block says. A private one is the PKCS#8 that OpenSSL opens. One made to stay does not leave but as the backend keeps it. What does not open has
+    one answer, what is not what the request says leaves nothing, and a key that is not one that wraps
+    does not wrap.
+22. A key that is derived is the right one, by each method declared and with each function that it has. Without a key that
+    the checker knows, as in 13: the same base and data give the same key, and another base another. One that is longer than what the
+    method gives, or of 3DES with one key of DES twice, is refused and leaves none. What comes of a
+    key that was made to stay stays.
 
 The checker cannot see everything. It signs with RSA of 2048 bits, on P-256
 and with Ed25519, always with SHA-256, and its MAC is HMAC-SHA256. It shares
@@ -792,15 +932,19 @@ checks, and that can be told to break each promise they look at
 (`Fault`). It is also the example of every call. `kmipkit-plugin-example` is the
 one of a whole plugin, in a process of its own.
 
-## What 0.4 leaves open
+## What 0.5 leaves open
 
-These are known, and are not part of 0.4.
+These are known, and are not part of 0.5.
 [Decision 0090](decisions/0090-contract-0-4.md#what-stays-out) and
 [`contract-notes.md`](contract-notes.md#contract-02) have the rest, with the
 reason of each. **The contract is not 1.0**: that is a promise not to break it, and a
 plugin written by somebody outside the project comes first.
 
-- **Wrapping and deriving.** There is no call for them.
+- **Deriving with a second secret**, which KMIP has as *Derivation Data*, and in a device: none was tried.
+- **Private keys in a key block, or under RSA.** They leave in PKCS#8 and as the backend keeps them.
+- **TR-34.** [Decision 0117](decisions/0117-private-keys-that-leave-wrapped.md#tr-34) says what is missing.
+- **Wrapping in a device.** The software plugin does it, against the examples of the
+  standards, and so does the fake backend. No device was tried.
 - **Key pairs, signatures and MACs in a device.** The fake backend, the
   software plugin and SoftHSM have them
   ([`plugin-pkcs11.md`](plugin-pkcs11.md)). No HSM and no other server was
@@ -809,8 +953,6 @@ plugin written by somebody outside the project comes first.
   were written from the documents of those services, and tried with none.
 - **ML-KEM in a device.** The software plugin has it, with its key pairs, and so
   does the fake backend. No HSM was tried with it.
-- **Wrapped material.** A key that may leave an HSM only wrapped says
-  `extractable: false` today.
 - **The usage mask of an HSM.** PKCS#11 has an attribute for some uses of
   KMIP and none for others. A plugin that keeps the mask refuses a use it
   cannot apply.

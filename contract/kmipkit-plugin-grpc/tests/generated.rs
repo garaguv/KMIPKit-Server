@@ -117,7 +117,7 @@ fn the_service_is_the_trait() {
         Some(words.map(|w| w[..1].to_uppercase() + &w[1..]).collect())
     });
     let mut expected: Vec<String> = functions.collect();
-    assert_eq!(expected.len(), 21);
+    assert_eq!(expected.len(), 25);
     expected.extend(["Greet", "Open", "Close"].map(str::to_owned));
     calls.sort();
     expected.sort();

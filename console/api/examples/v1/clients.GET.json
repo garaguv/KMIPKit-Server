@@ -13,6 +13,7 @@
         "Query"
       ],
       "process_with_keys": [],
+      "wrapped_keys": [],
       "users": [],
       "kmip_users": null,
       "connections": 0
@@ -36,6 +37,7 @@
       "process_with_keys": [
         "Deactivated"
       ],
+      "wrapped_keys": [],
       "users": [],
       "kmip_users": null,
       "connections": 6
@@ -61,6 +63,7 @@
         "CreateUser"
       ],
       "process_with_keys": [],
+      "wrapped_keys": [],
       "users": [
         {
           "name": "ana"
@@ -123,9 +126,13 @@
         "Ping",
         "Deactivate",
         "Encapsulate",
-        "Decapsulate"
+        "Decapsulate",
+        "DeriveKey",
+        "CreateSplitKey",
+        "JoinSplitKey"
       ],
       "process_with_keys": [],
+      "wrapped_keys": [],
       "users": [
         {
           "name": "vera"
@@ -150,6 +157,7 @@
         "Query"
       ],
       "process_with_keys": [],
+      "wrapped_keys": [],
       "users": [],
       "kmip_users": null,
       "connections": 0

@@ -71,11 +71,16 @@ function valuesIn(der: Uint8Array, { from, to }: DerValue): DerValue[] {
   return values;
 }
 
-/** The curves that have a key of `EC` here, by their OID, with their bits: P-256, P-384 and P-521 (RFC 5480). */
+/** The curves that have a key of `EC` here, by their OID, with their bits: those of NIST (RFC 5480), of Brainpool (RFC 5639) and secp256k1. */
 const curves: Readonly<Record<string, number>> = {
   "2a8648ce3d030107": 256,
   "2b81040022": 384,
   "2b81040023": 521,
+  "2b81040021": 224,
+  "2b2403030208010107": 256,
+  "2b240303020801010b": 384,
+  "2b240303020801010d": 512,
+  "2b8104000a": 256,
 };
 
 /** ML-KEM by its OID (RFC 9935), with the bits of each half as FIPS 203 writes it: its name says no length of a key. */
@@ -92,7 +97,7 @@ export interface KeyFacts {
 }
 
 /**
- * The algorithm and the length of the key that a PEM has: RSA, EC on a curve of `curves`, and ML-KEM.
+ * The algorithm and the length of the key that a PEM has: RSA, EC on a curve of `curves`, Ed25519 (RFC 8410) and ML-KEM.
  * `undefined` for any other, and for what is not a key: nothing is guessed.
  */
 export function keyOf(kind: string, der: Uint8Array): KeyFacts | undefined {
@@ -127,6 +132,7 @@ export function keyOf(kind: string, der: Uint8Array): KeyFacts | undefined {
       const [oid, parameters] = inside(name);
       const post = mlKem[hexOf(oid)];
       if (post !== undefined) return { algorithm: post.algorithm, length: post[half] };
+      if (hexOf(oid) === "2b6570") return { algorithm: "Ed25519", length: 256 };
       if (hexOf(oid) === "2a8648ce3d0201") return ec(parameters);
       if (hexOf(oid) !== "2a864886f70d010101" || key === undefined) return undefined;
       // The public one is in a BIT STRING, whose first byte says how many bits are left over.

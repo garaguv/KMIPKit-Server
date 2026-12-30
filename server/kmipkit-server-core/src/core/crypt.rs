@@ -35,8 +35,10 @@ use kmipkit_plugin::{Crypt, Crypted, Direction, ErrorKind, KeyRef, ObjectId, Ste
 
 use super::hash::Hashing;
 use super::kem::Mechanism;
-use super::operations::{first, invalid, named, refusal, too_large, visible};
-use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, oaep, outcome};
+use super::operations::{first, invalid, named, not_destroyed, refusal, too_large, visible};
+use super::{
+    Core, attributes, backend_refusal, catalogue_refusal, journal, key_block, oaep, outcome, wrap,
+};
 use crate::door::Call;
 use crate::store::Object;
 
@@ -55,6 +57,16 @@ pub(super) enum Use {
     VerifyMac,
     Encapsulate,
     Decapsulate,
+    /// Another key, to give it.
+    Wrap,
+    /// Another key, that comes.
+    Unwrap,
+    /// Another key, that is made of it (the module `derive`).
+    Derive,
+    /// A part of a key, to make it (the module `split`): all that a part does.
+    Join,
+    /// Of the key of an authority (the module `certify`), and of no other.
+    Certify,
 }
 
 impl Use {
@@ -62,12 +74,39 @@ impl Use {
     /// (decision 0028).
     fn protects(self) -> bool {
         match self {
-            Use::Encrypt | Use::Sign | Use::Mac | Use::Encapsulate => true,
-            Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate => false,
+            // To derive is to protect (KMIP 2.1, the usage guide, section 3.11).
+            Use::Encrypt
+            | Use::Sign
+            | Use::Mac
+            | Use::Encapsulate
+            | Use::Wrap
+            | Use::Derive
+            | Use::Join
+            | Use::Certify => true,
+            Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate | Use::Unwrap => false,
         }
     }
 
-    /// What the *Cryptographic Usage Mask* of the key must have: any of them.
+    /// Whether what a private key gives back was protected with its public half, or agreed with it:
+    /// it could be what left this server under that one. **A use that is added says it here.**
+    fn opens(self) -> bool {
+        match self {
+            Use::Decrypt | Use::Decapsulate | Use::Unwrap | Use::Derive => true,
+            // A signature gives nothing back: its padding is never that of what was encrypted.
+            Use::Sign | Use::Certify => false,
+            // Of no private key.
+            Use::Encrypt
+            | Use::Verify
+            | Use::Mac
+            | Use::VerifyMac
+            | Use::Encapsulate
+            | Use::Wrap
+            | Use::Join => false,
+        }
+    }
+
+    /// What the *Cryptographic Usage Mask* of the key must have: any of them. With none it says
+    /// nothing of this: that of a part is what its key will do.
     fn needs(self) -> &'static [CryptographicUsageMask] {
         match self {
             Use::Encrypt => &[CryptographicUsageMask::ENCRYPT],
@@ -76,6 +115,9 @@ impl Use {
             Use::Verify => &[CryptographicUsageMask::VERIFY],
             Use::Mac => &[CryptographicUsageMask::MAC_GENERATE],
             Use::VerifyMac => &[CryptographicUsageMask::MAC_VERIFY],
+            Use::Wrap => &[CryptographicUsageMask::WRAP_KEY],
+            Use::Unwrap => &[CryptographicUsageMask::UNWRAP_KEY],
+            Use::Derive => &[CryptographicUsageMask::DERIVE_KEY],
             // KMIP has no bit for these two (decision 0080, point 13).
             Use::Encapsulate => &[
                 CryptographicUsageMask::KEY_AGREEMENT,
@@ -85,18 +127,30 @@ impl Use {
                 CryptographicUsageMask::KEY_AGREEMENT,
                 CryptographicUsageMask::UNWRAP_KEY,
             ],
+            Use::Certify => &[CryptographicUsageMask::CERTIFICATE_SIGN],
+            Use::Join => &[],
         }
     }
 
     /// Where it is counted (KMIP 3.0, section 4.13), which has no counter for
-    /// a *MAC*, an *Encapsulate* or a *Decapsulate*.
+    /// a *MAC*, an *Encapsulate* or a *Decapsulate*, nor for a key that wraps or that others
+    /// are derived from.
     fn counter(self) -> Option<Tag> {
         match self {
             Use::Encrypt => Some(Tag::EncryptCounter),
             Use::Decrypt => Some(Tag::DecryptCounter),
             Use::Sign => Some(Tag::SignCounter),
             Use::Verify => Some(Tag::SignatureVerifyCounter),
-            Use::Mac | Use::VerifyMac | Use::Encapsulate | Use::Decapsulate => None,
+            // A certificate is counted in the public key it is of.
+            Use::Mac
+            | Use::VerifyMac
+            | Use::Encapsulate
+            | Use::Decapsulate
+            | Use::Wrap
+            | Use::Unwrap
+            | Use::Derive
+            | Use::Join
+            | Use::Certify => None,
         }
     }
 
@@ -453,7 +507,7 @@ fn state_allows(
 
 /// Whether the object is a key of the kind this use takes.
 fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
-    use ObjectType::{PrivateKey, PublicKey, SymmetricKey};
+    use ObjectType::{PrivateKey, PublicKey, SecretData, SplitKey, SymmetricKey};
     let (takes, why): (&[ObjectType], _) = match what {
         Use::Encrypt => (
             &[SymmetricKey, PublicKey],
@@ -469,6 +523,23 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
         Use::VerifyMac => (&[SymmetricKey], "verifies a MAC with a symmetric key"),
         Use::Encapsulate => (&[PublicKey], "encapsulates a secret with a public key"),
         Use::Decapsulate => (&[PrivateKey], "decapsulates a secret with a private key"),
+        Use::Wrap => (
+            &[SymmetricKey, PublicKey],
+            "wraps a key with a symmetric or a public key",
+        ),
+        Use::Unwrap => (
+            &[SymmetricKey, PrivateKey],
+            "unwraps a key with a symmetric or a private key",
+        ),
+        Use::Certify => (&[PrivateKey], "certifies with a private key"),
+        Use::Join => (
+            &[SplitKey],
+            "joins the parts of a key, whose type is Split Key",
+        ),
+        Use::Derive => (
+            &[SymmetricKey, SecretData, PrivateKey, PublicKey],
+            "derives from a symmetric key, a secret datum or two keys that agree",
+        ),
     };
     let object_type = object.object_type.known();
     match object_type.is_some_and(|known| takes.contains(&known)) {
@@ -483,7 +554,7 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
 /// Whether the key of an object may be used now, by the client that asks:
 /// its attributes, and the state whose special permission the use needed,
 /// if it did.
-fn usable(
+pub(super) fn usable(
     call: &Call<'_>,
     object: &Object,
     what: Use,
@@ -505,8 +576,11 @@ fn usable(
     if let Some(why) = out_of_time {
         return Err(refusal(ResultReason::WrongKeyLifecycleState, why));
     }
+    // What the key block of the key says goes first: the mask only takes away.
+    key_block::allows(&kept, what)?;
     let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
-    if !what.needs().iter().any(|bit| mask.contains(*bit)) {
+    let needs = what.needs();
+    if !needs.is_empty() && !needs.iter().any(|bit| mask.contains(*bit)) {
         let why = "the Cryptographic Usage Mask of the key does not allow it";
         let reason = ResultReason::IncompatibleCryptographicUsageMask;
         return Err(refusal(reason, why));
@@ -713,7 +787,17 @@ impl Core {
         // revoked in between is not used for the rest of it, unless the
         // client has the permission its new state asks for.
         let ready = self.look(call, piece.id).and_then(|stored| {
+            if self.is_an_authority(call.tenant, piece.id) {
+                let why = "the key of an authority certifies, and does nothing else";
+                return Err(refusal(ResultReason::PermissionDenied, why));
+            }
+            if matches!(piece.what, Use::Wrap | Use::Unwrap) {
+                not_destroyed(&stored.object, call.version)?;
+            }
             let (kept, special) = usable(call, &stored.object, piece.what)?;
+            if piece.what.opens() && stored.object.object_type == ObjectType::PrivateKey {
+                self.may_open(call, &stored.object, &kept)?;
+            }
             // Only what protects is limited (section 4.59). Looked at
             // before the long data is taken out of the table: a piece that
             // asks for more than is left is refused for its key, and its
@@ -739,12 +823,21 @@ impl Core {
             let work = ready(&stored.object, &kept)?;
             Ok((work, special, units))
         });
+        // Of a key that wraps, the reasons are those of the operation on the other.
+        let ready = ready.map_err(|refused| match piece.what {
+            Use::Wrap | Use::Unwrap => wrap::of_the_table(call.item.operation, refused),
+            _ => refused,
+        });
         let (work, special, units) = match ready {
             Ok(ready) => ready,
             Err(refused) => return self.answer(call, piece.id, Err(refused)),
         };
         if units > 0 {
-            self.allocate(call, piece, units)?;
+            let taken = self.allocate(call, piece, units);
+            taken.map_err(|refused| match piece.what {
+                Use::Wrap | Use::Unwrap => wrap::of_the_table(call.item.operation, refused),
+                _ => refused,
+            })?;
         }
         Ok((work, special))
     }

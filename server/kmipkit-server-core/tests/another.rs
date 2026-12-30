@@ -11,7 +11,9 @@ use kmipkit::protocol::operations::{
     SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm, LinkType, PaddingMethod};
+use lab::asks::{derive, join};
 use lab::makings::{aes, importing, of_key, of_pair, pair_of};
+use lab::wrapping::{export_wrapped, get_wrapped, wrapped_with};
 use lab::*;
 
 /// The one version with every operation.
@@ -111,6 +113,8 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
     vec![
         get_item(V, some, None),
         asked(Operation::Export, export.encode(V)),
+        get_wrapped(V, id, wrapped_with(id)),
+        export_wrapped(V, id, wrapped_with(id)),
         get_attributes_item(V, some, &[]),
         asked(Operation::GetAttributeList, list.encode(V)),
         Change::Add(comment()).item(V, some),
@@ -128,6 +132,8 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
         asked(Operation::MacVerify, verify_mac.encode(V)),
         asked(Operation::Encapsulate, encapsulate.encode(V)),
         asked(Operation::Decapsulate, decapsulate.encode(V)),
+        derive(id, V, vec![]),
+        join(&[id.to_owned(), id.to_owned()], V, vec![]),
         asked(Operation::ReKey, of_key(id).encode(V)),
         asked(Operation::ReKeyKeyPair, of_pair(id).encode(V)),
         asked(Operation::GetUsageAllocation, units.encode(V)),
@@ -150,6 +156,7 @@ fn no_operation_says_or_does_anything_to_the_object_of_another() {
     tried.extend([
         Operation::Create,
         Operation::CreateKeyPair,
+        Operation::CreateSplitKey,
         Operation::Register,
         // Below, and in `tests/import.rs`.
         Operation::Import,

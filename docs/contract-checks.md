@@ -22,7 +22,8 @@ The checks are those of the package
 ([its documentation](../contract/kmipkit-plugin-check/src/lib.rs) lists them).
 The checker speaks no KMIP: it calls the two traits, as the server does.
 Checks 16 to 20 are the endurance part, which is tried when the author gives
-it a time ([`plugin-report.md`](plugin-report.md#the-endurance-part)).
+it a time ([`plugin-report.md`](plugin-report.md#the-endurance-part)). Check 21 came with
+contract 0.5: it is not of that part, and is the last so that no other changed its number.
 
 ## What holds for every call
 
@@ -99,7 +100,7 @@ Nothing looks at these:
 | `export_key` answers `NotExtractable` for it | 1 | `ExportsWhatStays` |
 | A key that is imported and exported comes back the same: a symmetric one its bytes, a private one its PKCS#8 | 1, 12 | `ExportsOtherBytes` |
 | What `export_key` gives is of the class the key has | 1, 12 | `ExportsOtherClass` |
-| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12, 14 | `PairWithoutPublic` |
+| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12, 14, 21 | `PairWithoutPublic` |
 | A digest among the facts is that of the material. Seen for the SHA-256 of a symmetric key that leaves | 2 | `WrongDigest` |
 | `kept` has the usage mask, when the backend keeps it | 1, 2 | `HidesKept` |
 | `kept` has the state, when the backend keeps it | 9 | `HidesKept` |
@@ -211,6 +212,13 @@ of 2048 bits, on P-256 and with Ed25519, and always with SHA-256.
 | The MAC is the right one: that of OpenSSL with the same key | 13 | `WrongMac` |
 | A wrong MAC is an answer, not an error, and is not valid | 13 | `AnyMacIsValid` |
 | The same of a MAC and a *Context String* | 13 | `MacWithoutContext` |
+| Every MAC of `cipher_macs` is made | 13 | `LacksADeclaredMac` |
+| It is the right one: of a CMAC and of algorithms 1 and 3 of ISO 9797-1, that of the checker. Any other of ISO 9797-1 is at least not algorithm 1 | 13 | `IgnoresWhichMac` |
+| A *Tag Length* gives the first bytes | 13 | `IgnoresTheTagLength` |
+| A MAC of another length than its *Tag Length* is not valid | 13 | `VerifiesAShorterMac` |
+
+A MAC of a block cipher is tried with a key that is brought: of a backend that takes none, the report says that
+nobody saw which MAC it is.
 
 Nothing looks at whether two MACs are **compared in constant time**: how
 long a call takes on a machine that does other things is no evidence.
@@ -245,6 +253,94 @@ form of a key, or to a pair, does not fail: the report says it.
 
 Nothing looks at **the detail of the error**, which may say what is wrong with
 the data: it goes to the log of the server, and the client is told one thing.
+
+## Wrapped keys, and what a key block says
+
+| Promise | Check | Proved by |
+|---|---|---|
+| A call that wraps or unwraps is declared with its forms, and the forms with their call | 21 | `WrapsInNoForm` |
+| A key is made with what its key block was to say, and its facts say it | 21 | `MakesAnotherHeader`, `HidesItsHeader` |
+| What the facts say is what was asked, with the optional blocks that the backend adds, and no more exportable | 21 | `LosesAnOptionalBlock`, `ExportsMoreThanAsked` |
+| The check value of a key is its own, of a key of HMAC too | 21 | `WrongCheckValue`, `WrongHmacCheckValue`, `ExportsOtherBytes` |
+| The fingerprint of a key, if there is one, has from 16 to 64 bytes, is the same when the key comes back, and is another for another key | 21 | `FingerprintsTheObject`, `FingerprintsAllAlike`, `ShortFingerprint` |
+| It is one for the same bytes in two algorithms, if the backend derives by a method that takes them as they are | 21 | `FingerprintsTheAlgorithm` |
+| A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
+| A key block that is asked for with a narrower mode of use says it, or is refused | 21 | `IgnoresTheModeAsked` |
+| The answer of `wrap_key` says what the key block does | 21 | `HidesWhatTheBlockSays` |
+| A key that is wrapped comes back the same, in each form | 21 | `UnwrapsAnother` |
+| A repeat makes no second one | 21 | `DuplicatesOnRepeat` |
+| A key made with `extractable: false` is wrapped by no other, and its facts say so | 21 | `WrapsWhatStays`, `SaysExtractable` |
+| Nor one whose key block says `N` | 21 | `WrapsWhatIsNotExported` |
+| As the backend keeps it, both are given | 21 | none |
+| And neither comes back as one that leaves, unless its key block says that it may | 21 | `FreesWhatIsKept` |
+| A key that is not for wrapping wraps none | 21 | `WrapsWithAnyKey` |
+| When the key that wraps is gone the error is `BadParameters`, and never `KeyNotFound`, which is of the other | 21 | `BlamesTheWrappedKey`, `UsesDestroyed` |
+| A key block that was changed anywhere is `CryptoFailure` | 21 | `OpensAnyBlock` |
+| With one detail, whatever was wrong | 21 | `TellsWhyItDoesNotOpen` |
+| What the client said against the wrapped key is `BadParameters` | 21 | `IgnoresWhatWasSaid` |
+| A wrapped key that is refused leaves no key | 21 | `KeepsRefusedKey` |
+| With RSA, the backend opens what OpenSSL encrypted, and OpenSSL what the backend did | 21 | `PairWithoutPublic` |
+| A private key in `Pkcs8` is what OpenSSL opens with the key that wraps, and is a PKCS#8 | 21 | `WrapsAnotherEncoding` |
+| What opens and is no private key is `CryptoFailure`, as what does not open | 21 | `KeepsWhatIsNoKey` |
+| So is a private key whose public half is that of another | 21 | `KeepsHalfOfAnother` |
+| No answer shows a key that was unwrapped | 21 | `MaterialInFacts` |
+
+It is tried with a key of AES, which the backend has to create, and `Pkcs8` with private keys of RSA, on P-256 and of Ed25519,
+if it has them. Nothing looks at these:
+
+- **Whether the inside of a key block is that of ASC X9.143.** The checker reads the
+  header and lets the backend open what it gave: a plugin that wraps and unwraps in a way
+  of its own passes. Try yours with an example of the standard, or with the software
+  plugin on the other side ([`plugin-software.md`](plugin-software.md#key-blocks)).
+- **Whether a key that wraps is as strong as the one that is wrapped.**
+- **How long a private key takes to be refused**, when its numbers are not those of one: measure them before you test them ([`contract.md`](contract.md)).
+- **Whether a key block is as long for a short key as for a long one.** Two that are the
+  same are said in a note.
+- **What `Pkcs8` gives, of a backend that takes no key to wrap with**: it comes back the same, and nobody else opened it.
+- **3DES and keys that a backend keeps with no header**, when it has others.
+
+## Keys that are derived
+
+| Promise | Check | Proved by |
+|---|---|---|
+| The call is declared with its methods, and the methods with it | 22 | `DerivesInNoWay` |
+| Each method that is declared gives the right key | 22 | `DerivesAnother`, `ExportsOtherBytes` |
+| A private key is on the curve that was asked for, for each that is declared | 12 | `MakesAnotherCurve` |
+| A mode of SP 800-108 has each function that it is declared with | 22 | `LacksADeclaredFunction` |
+| The same base and the same data give the same key | 22 | `DerivesAtRandom` |
+| The facts say the key that was asked for | 22 | `SaysAnotherDerivedKey` |
+| A key that is longer than what the method gives is refused, and leaves none | 22 | `DerivesPastTheEnd` |
+| What comes of a key that was made to stay stays, and its facts say so | 22 | `FreesWhatIsDerived`, `SaysExtractable` |
+| A key of 3DES with the same key of DES twice is refused | 22 | `DerivesWeakDes` |
+| A repeat makes no second one | 22 | `DuplicatesOnRepeat` |
+| No answer shows the base | 22 | `MaterialInFacts` |
+
+The right key is that of [`derived`](../contract/kmipkit-plugin-check/src/derive.rs), which its tests hold to the
+examples that others have published, where there are any. Each method is tried with one base. **How it gets to the backend is in the report**, and the same holds for the
+MACs of the check 13:
+
+- in the clear, if the backend takes one so;
+- wrapped with RSA, if it unwraps so and makes a pair of 2048 bits, but for a base of payments (`B0`, `E0` to `E6`), which no client may bring so;
+- or, if it answers `UnsupportedParameters` to those, it is a key of the backend, and nobody knows it. Then the checker sees that the same is the same and another is another, and **not that it is what the standard says**.
+
+What is derived is seen in the clear, by its check value or by what it encrypts. The parity bits of a key of 3DES are not compared.
+
+## Keys that are made of their parts
+
+| Promise | Check | Proved by |
+|---|---|---|
+| The call is declared by a backend that hears what a key block says, as is a base of payments | 22, 23 | `JoinsWithNoHeaders` |
+| A part is made with its header, and its facts say which one it is | 23 | `HidesItsHeader`, `MakesAnotherHeader`, `ExportsMoreThanAsked` |
+| The key is the exclusive or of its parts | 23 | `JoinsWithoutTheLast`, `ExportsOtherBytes` |
+| Parts out of their place, one that is missing or twice, one of another usage and a whole key are refused, and leave no key | 23 | `JoinsAnything` |
+| Two parts with the same bytes are refused, by a backend that gives their fingerprint | 23 | `JoinsTwins` |
+| A part encrypts nothing | 23 | `UsesAPart` |
+| What is made of parts that were made to stay stays, and its facts say so | 23 | `FreesWhatIsJoined`, `SaysExtractable` |
+| A repeat makes no second one | 23 | `DuplicatesOnRepeat` |
+
+It is tried with three parts of a key of AES or of 3DES: with bytes that the checker knows, brought in the clear or, if the backend does not take a part so, in a key block of version D under a key that the checker brings too, in the clear or with RSA; or, if it takes none, with parts that the backend makes, and then
+the same parts have to give the same key, and two of them another. A key of 3DES is compared but for its bits of parity. **Said in a note, and not a fault**: two parts with the same bytes that are joined by a backend
+that gives no fingerprint, and a key of 3DES that comes to have the same key of DES twice. The server looks at the first.
 
 ## Errors, and what must not be shown
 
@@ -364,6 +460,7 @@ nobody has seen it fail:
 - the reference `refresh_ref` gives is of the same key (3);
 - only a backend that declares it answers `Destroyed::Scheduled` (5);
 - a private key decrypts what its public key encrypted (12);
+- as the backend keeps it, a key is given though it must stay (21);
 - AES in CBC with an IV of 3 bytes is refused (6): the fake has no CBC;
 - long data that was half way when the backend went away goes on right, or is
   `BadParameters` (19).

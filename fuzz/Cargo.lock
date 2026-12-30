@@ -503,6 +503,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-plugin-check"
+version = "0.1.0"
+dependencies = [
+ "kmipkit-plugin",
+ "openssl",
+ "serde_json",
+]
+
+[[package]]
 name = "kmipkit-plugin-common"
 version = "0.1.0"
 dependencies = [
@@ -518,6 +527,7 @@ name = "kmipkit-plugin-fake"
 version = "0.1.0"
 dependencies = [
  "kmipkit-plugin",
+ "kmipkit-plugin-check",
  "ml-kem",
  "openssl",
 ]

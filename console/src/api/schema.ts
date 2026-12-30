@@ -984,6 +984,8 @@ export interface components {
             users: {
                 name: string;
             }[];
+            /** @description What it may do with wrapped keys besides asking for them: `as_kept`, to get a key as the backend keeps it and to bring one; and `trust`, to say which keys are trusted to wrap others. */
+            wrapped_keys: ("as_kept" | "trust")[];
         };
         ClientDetail: components["schemas"]["Client"] & {
             /** @description Its connections, in this node. */
@@ -1628,7 +1630,7 @@ export interface components {
             tenant: string;
         };
         /** @enum {string} */
-        ObjectType: "Certificate" | "SymmetricKey" | "PublicKey" | "PrivateKey" | "SecretData" | "OpaqueObject";
+        ObjectType: "Certificate" | "SymmetricKey" | "PublicKey" | "PrivateKey" | "SecretData" | "OpaqueObject" | "PGPKey" | "CertificateRequest" | "SplitKey";
         OneOfSetting: components["schemas"]["AnySetting"] & {
             /**
              * @description One of several settings and no more than one, each with its own key in the same block. It is not written itself.

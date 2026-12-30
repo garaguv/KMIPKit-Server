@@ -1,13 +1,13 @@
 //! The checker a plugin of KMIPKit-Server must pass.
 //!
 //! [`check`] takes a plugin and its configuration, calls its backend as the
-//! server would, and returns a [`Report`]: twenty checks, each passed,
+//! server would, and returns a [`Report`]: twenty-three checks, each passed,
 //! failed, not declared or not tried. A check is not declared when the
 //! backend does not say it does what the check is about, and not tried when
 //! it says so and the checker does not know how to try it. The report says
 //! which, and why.
 //!
-//! It checks contract 0.4 of `kmipkit-plugin`. It speaks no KMIP.
+//! It checks contract 0.5 of `kmipkit-plugin`. It speaks no KMIP.
 //!
 //! # The report
 //!
@@ -107,7 +107,7 @@
 //!     of a call, nor a secret of the settings ([`Options::secrets`]):
 //!     as it is, in hexadecimal, in base64 or as a list of numbers.
 //!
-//! The other five are the endurance part. They are tried when the author
+//! The next five are the endurance part. They are tried when the author
 //! says how long they may take ([`Options::endurance`]). A slow machine
 //! fails none of them: what is slow is said in a note.
 //!
@@ -132,6 +132,15 @@
 //!     the plugin ([`Options::process`]) has no more memory, open files nor
 //!     threads. It is seen on Linux.
 //!
+//! The last one is not of that part, and came with contract 0.5.
+//!
+//! 21. A key that is wrapped, in each form the backend declares, comes back the
+//!     same, with its facts, its header and its check value. A key block says what
+//!     the facts of its key do. One that was changed answers `CryptoFailure`, always
+//!     alike, and leaves no key; what the client says against it, `BadParameters`. A
+//!     key that must stay, and one whose key block says so, answer `NotExtractable`,
+//!     but as the backend keeps them. With RSA the checker is the other side.
+//!
 //! [`docs/contract-checks.md`]: https://github.com/garaguv/KMIPKit-Server/blob/main/docs/contract-checks.md
 //!
 //! # What it does not check
@@ -145,6 +154,8 @@
 //! constant time, or what a plugin writes in its own log.
 
 mod checks;
+mod derive;
+mod key_block;
 pub mod ml_kem;
 mod report;
 mod watch;
@@ -158,6 +169,8 @@ use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{CONTRACT, Config, ContractVersion, Plugin, PluginInfo};
 
 use checks::{CHECKS, Closed, Run, Stop};
+pub use derive::{derived, joined};
+pub use key_block::opened_block;
 pub use report::{FileHash, Library};
 use watch::Watched;
 
@@ -180,7 +193,7 @@ pub struct Report {
     pub date: String,
     /// The libraries of others the backend said it loaded.
     pub libraries: Vec<Library>,
-    /// The twenty checks, in order.
+    /// The twenty-three checks, in order.
     pub checks: Vec<Check>,
 }
 
@@ -247,7 +260,7 @@ pub enum Process {
 /// One check of a [`Report`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
-    /// Its number, from 1 to 20.
+    /// Its number, from 1 to 21.
     pub number: u8,
     /// What it checks.
     pub name: &'static str,

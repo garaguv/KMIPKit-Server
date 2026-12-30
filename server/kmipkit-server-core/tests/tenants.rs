@@ -20,6 +20,7 @@ use kmipkit_server_core::store::StoreError;
 
 mod lab;
 use lab::asks::{ASKS, client, credential, encrypt, group, made, user};
+use lab::authority::certifying;
 use lab::makings::{aes, bytes_of, importing, pair, pair_with, registered};
 use lab::*;
 
@@ -58,7 +59,13 @@ fn answered(lab: &Lab, client: &str, request: &[u8]) -> (String, bool) {
 /// identifiers that nobody has; the backend hears nothing; and nothing changes.
 #[test]
 fn an_object_of_another_tenant_is_as_one_that_does_not_exist() {
-    let lab = Lab::keeping().moved();
+    // Each has an authority, or nobody of the other would certify anything.
+    let (lab, _) = certifying(Lab::keeping(), false);
+    let mut of_the_neighbours = lab.settings.authorities[0].clone();
+    of_the_neighbours.clients = vec![NEIGHBOUR.to_owned()];
+    let (mut lab, _) = certifying(lab.moved(), false);
+    lab.settings.authorities.push(of_the_neighbours);
+    lab.restart();
     let mut about_an_object = 0;
     for ask in ASKS {
         for version in VERSIONS {
@@ -96,7 +103,8 @@ fn an_object_of_another_tenant_is_as_one_that_does_not_exist() {
                 continue;
             }
             about_an_object += 1;
-            if ask.operation == Operation::Import {
+            // One that comes wrapped names the key that wraps it, which is not here.
+            if ask.operation == Operation::Import && ask.how != "a wrapped key" {
                 // The identifier is free here: it is a new object.
                 assert!(told.1, "{what}: {told:?}");
                 continue;

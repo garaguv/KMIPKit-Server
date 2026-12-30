@@ -1134,3 +1134,26 @@ What was seen while it was written:
 - **A plugin cannot always say which ways of *OAEP* it has**: a token and another KMIP server
   have no way to ask them. It is a setting of those two plugins, and the checker says when it
   is missing.
+
+## Contract 0.5
+
+[Decision 0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) has what went in
+and why. What was open here and is closed by it: "A key that may leave an HSM only wrapped is
+`extractable: false`, until the contract has wrapped material". It is `wrappable: true` now.
+
+What was seen while it was written:
+
+- **`supports` does not say which keys are wrapped with which.** The refusal of the backend does,
+  and nothing is lost by then.
+- **The facts have the header of the key and the answer of `wrap_key` that of the block.** They
+  were one thing at first, and the checker asked for them to be the same. A device that turns
+  the mode round would have failed for being right.
+- **A plugin that says `KeyNotFound` of the key that wraps** would have the server take the other
+  one for gone. So the rule has a check of its own.
+- **Whoever wrote the first plugin of a device against it found three things in a day**: an optional block that the
+  device adds by itself, a check value with no name, and a private key with no place for its exportability. The fake
+  backend had none of the three, because whoever wrote it had written the contract. It has them now.
+- **A capability that says "I have MACs" was not enough.** A plugin that reads the fields it knows and passes over the rest
+  makes another MAC, and both sides say *Success*. What tells one algorithm from another is declared.
+- **The hash of a key is not a secret if its facts say it.** The first trial of *HASH* in the checker used SHA-256, and what it
+  derived was the *Digest* that the software plugin gives of the base. The server refuses it, and the checker tries SHA-384.

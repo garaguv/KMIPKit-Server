@@ -66,10 +66,14 @@ The exact text of the interface is in the code:
    closed: the statement itself asks it
    ([decision 0089](decisions/0089-tenants.md)).
 
+9. **A tenant has one half of a key.** `insert_object` and `replace_object` write in `key_facts` what the object says of its key, and answer `OtherHalf` to a private key whose public
+   half is or was trusted, and the other way round ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
+
 | Part of `Transaction` | For |
 |---|---|
 | `insert_object`, `object`, `replace_object`, `delete_object` | Creating, reading, changing and removing an object with its attributes |
 | `name_taken` | Whether an object that is not destroyed has a name |
+| `key_fact`, `made_for` | What the tenant remembers of a key: rule 9 |
 | `find_objects`, `count_objects` | *Locate*: a page of the objects a search asks for, the newest first, and how many there are, counted up to a number |
 | `find_of_every_client`, `count_of_every_client`, `those_of_every_client`, `groups_of_every_client` | The same for the [web console](console.md): whoever the client is that has them, and which of some identifiers are there, of an object or of a group of users. No operation of KMIP asks for it |
 | `journal_open`, `journal_close`, `journal_retry`, `journal_open_on`, `journal_due_all_tenants` | The journal: an operation that goes to the backend, and the task that finishes or undoes what was left |
@@ -137,6 +141,7 @@ the names of an object in its own row, for who looks for a part of one.
 | `objects` | One row per object: identifier, tenant, version, type, state, owner, the reference of the plugin, the label of its key if it is another than the identifier, the class of the key, the format it was registered in, its public part, and what a search asks of the object itself: the three dates that move its state, its usage mask, and its names in small letters |
 | `attributes` | One row per value of an attribute: its name, the whole value as the core encodes it, and what a search compares, a text or a number |
 | `names` | One row per name of an object that is not destroyed: the tenant, the SHA-256 of the text, and the object. The tenant and the hash are its primary key, which is what makes a name unique. The text itself is in `attributes` |
+| `key_facts` | One row per key of a pair, per certificate signed here that was revoked and per base that derived: the tenant and a hash, which are its primary key, and what is known. No row names an object nor a client, and none is ever removed |
 | `counters` | One row per object and counter that is not zero: how many times a key was used ([`objects.md`](objects.md#the-counters)). It goes with the object |
 | `tickets` | One row per ticket of *Login* that is good, or was a short time ago: the SHA-256 of its value, its client, its user, and until when ([`configuration.md`](configuration.md#tickets)). Never the value |
 | `changes` | One row per object that a transaction changed, for ten to twenty minutes: the number of the transaction, the object, the names of the attributes that changed, and the object it replaces. For [who listens](objects.md#a-client-that-listens). Never a value of an attribute |

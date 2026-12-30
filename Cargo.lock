@@ -535,6 +535,7 @@ dependencies = [
  "openssl",
  "openssl-sys",
  "roxmltree",
+ "saphyr-parser",
  "serde_core",
  "serde_json",
  "zeroize",
@@ -597,6 +598,7 @@ name = "kmipkit-plugin-fake"
 version = "0.1.0"
 dependencies = [
  "kmipkit-plugin",
+ "kmipkit-plugin-check",
  "ml-kem",
  "openssl",
 ]
@@ -712,6 +714,7 @@ dependencies = [
  "kmipkit-plugin-check",
  "kmipkit-plugin-fake",
  "kmipkit-plugin-kmip",
+ "kmipkit-plugin-software",
  "kmipkit-server-core",
  "kmipkit-server-grpc",
  "kmipkit-server-postgres",

@@ -7,6 +7,7 @@
 //! nothing, until it was compared with the backend and somebody accepted it.
 //! Then what was open is closed, and the backend is told nothing.
 
+use std::sync::atomic::Ordering;
 use std::sync::{MutexGuard, PoisonError};
 
 use super::Core;
@@ -54,7 +55,23 @@ impl Core {
     /// server accept it, while this one runs.
     pub(super) fn look_whether_restored(&self) -> Result<bool, StoreError> {
         let _alone = self.looking.lock().unwrap_or_else(PoisonError::into_inner);
-        let why = self.store.restored()?;
+        let mut why = self.store.restored()?;
+        if why.is_some() {
+            // It may be of before the marks.
+            self.marked.store(false, Ordering::SeqCst);
+        } else if !self.marked.load(Ordering::SeqCst) {
+            // **Nothing is attended before**: a private key would be used with nobody knowing what its
+            // public half was trusted for.
+            match self.mark_all() {
+                Ok(()) => self.marked.store(true, Ordering::SeqCst),
+                Err(error) => {
+                    why = Some(format!(
+                        "it was not, and its keys have not the hash of their public half yet, which is \
+                         tried again: {error}"
+                    ));
+                }
+            }
+        }
         let mut held = self.hold_of();
         match (&held.why, &why) {
             (None, Some(why)) => log::error!(

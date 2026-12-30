@@ -95,7 +95,7 @@ fn it_has_all_that_it_names_and_nothing_else() {
                     .map(move |one| (of, &**one))
             });
         assert_eq!(named, there.collect(), "{version}");
-        assert_eq!(list(&kmip["objects"]).count(), 6, "{version}");
+        assert_eq!(list(&kmip["objects"]).count(), 9, "{version}");
         // A text is for a person: it has no mark of Markdown, nor of Rust.
         let marks = |text: &str| text.contains(['*', '`', '[', ']']) || text.contains("::");
         for operation in list(&kmip["operations"]) {

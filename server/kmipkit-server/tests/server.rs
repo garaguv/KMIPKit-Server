@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use kmipkit::client::ClientBuilder;
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::{Attribute, Name, WithAttributes};
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name, WithAttributes};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{
     Certificate, KeyBlock, KeyMaterial, KeyValue, ManagedObject, PasswordCredential,
@@ -25,8 +25,9 @@ use kmipkit::protocol::operations::{
 use kmipkit::s2c;
 use kmipkit::spec::{
     BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
-    CryptographicUsageMask, Enumeration, KeyFormatType, ObjectType, Operation, ProfileName,
-    PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
+    CryptographicUsageMask, Enumeration, KeyFormatType, ObjectType, Operation, PaddingMethod,
+    ProfileName, PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
+    ValidityIndicator,
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
@@ -35,11 +36,13 @@ use kmipkit_plugin::{Config, Plugin as _};
 use kmipkit_plugin_software::SoftwarePlugin;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::door::Operations as _;
+use kmipkit_server_core::door::certificates;
 use kmipkit_server_core::door::testing::{Authority, Identity};
 use kmipkit_server_core::gate::Gate;
 use kmipkit_server_core::store::StoreError;
 use kmipkit_server_postgres::PgStore;
 use kmipkit_server_postgres::testing::TestCatalogue;
+use openssl::pkey::{PKey, PKeyRef, Public};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
 use openssl::x509::X509;
 
@@ -266,7 +269,7 @@ const OPERATIONS: &str = "[DiscoverVersions, Query, Interop, Log, SetEndpointRol
     GetAttributes, GetAttributeList, AddAttribute, ModifyAttribute, SetAttribute, \
     AdjustAttribute, DeleteAttribute, Check, Locate, Activate, Revoke, Destroy, Obliterate, \
     Encrypt, Decrypt, CreateKeyPair, Sign, SignatureVerify, MAC, MACVerify, Hash, \
-    RNGRetrieve, RNGSeed, Encapsulate, Decapsulate]";
+    RNGRetrieve, RNGSeed, Encapsulate, Decapsulate, DeriveKey]";
 
 /// The example of `docs/configuration.md`, as it is written there.
 fn example() -> String {
@@ -500,6 +503,18 @@ fn what_a_setting_cannot_be_is_an_error_that_names_it() {
         &processes("true"),
         "clients[0].process_with_keys: must be a list",
     );
+    // And those over wrapped keys.
+    let wraps = |with: &str| {
+        let key = format!("    wrapped_keys: {with}\ncatalogue:");
+        valid.replace("catalogue:", &key)
+    };
+    for good in ["[]", "[as_kept]", "[trust, as_kept]"] {
+        assert_eq!(folder.validate(&wraps(good)), None, "{good}");
+    }
+    for wrong in ["[all]", "[true]", "[AsKept]"] {
+        let why = "clients[0].wrapped_keys: one of as_kept and trust";
+        folder.refused(&wraps(wrong), why);
+    }
     let twice = valid.replace(
         "catalogue:",
         "  - name: lab\n    certificate_sha256: AB\ncatalogue:",
@@ -722,10 +737,10 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own nine, the thirteen of the plugin, the eighteen of the catalogue
+    // Its own nine, the sixteen of the plugin, the eighteen of the catalogue
     // and the three that have no key.
     assert_eq!(client.version(), Version::V3_0);
-    assert_eq!(answer.operations.len(), 43);
+    assert_eq!(answer.operations.len(), 46);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -3497,6 +3512,111 @@ fn a_key_that_is_not_active_decrypts_if_the_file_says_so_of_the_client() {
     }
 }
 
+/// `wrapped_keys`, from the file to the answer, with the software plugin: a key leaves in
+/// a key block under one that is trusted, comes back, and leaves as the plugin keeps it
+/// (decision 0110).
+#[test]
+fn a_wrapped_key_leaves_if_the_file_says_so_of_the_client() {
+    use kmipkit::protocol::Enumerated;
+    use kmipkit::protocol::attributes::{Attribute, VendorAttribute};
+    use kmipkit::protocol::objects::KeyInformation;
+    use kmipkit::protocol::operations::{
+        CreateRequest, GetRequest, KeyWrappingSpecification, RegisterRequest, SetAttributeRequest,
+    };
+    use kmipkit::spec::{EncodingOption, KeyFormatType, ObjectType, WrappingMethod};
+    use kmipkit::ttlv::Value;
+    use kmipkit_server_core::extensions::AS_KEPT;
+
+    fn ours(name: &str, value: Value) -> Attribute {
+        Attribute::Vendor(VendorAttribute {
+            vendor_identification: "KMIPKit".to_owned(),
+            attribute_name: name.to_owned(),
+            attribute_value: Some(value),
+        })
+    }
+    let usage = |usage: &str| ours("KeyUsage", Value::TextString(usage.to_owned()));
+    let wraps = CryptographicUsageMask::WRAP_KEY | CryptographicUsageMask::UNWRAP_KEY;
+    let both = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+    let how =
+        |method: Enumerated<WrappingMethod>, kek: Option<&Identifier>| KeyWrappingSpecification {
+            wrapping_method: method,
+            encryption_key_information: kek.map(|kek| KeyInformation {
+                unique_identifier: kek.clone(),
+                cryptographic_parameters: None,
+            }),
+            mac_signature_key_information: None,
+            attribute_names: Vec::new(),
+            encoding_option: Some(EncodingOption::NoEncoding.into()),
+        };
+
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let served = folder.served(&catalogue);
+    for (permissions, may) in [("", false), ("    wrapped_keys: [as_kept, trust]\n", true)] {
+        let configuration = served.replace("catalogue:", &format!("{permissions}catalogue:"));
+        let (server, said, mut log, port) = folder.start(&configuration);
+        for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+            let mut client = builder(&folder, port).version(version).connect().unwrap();
+            let mut create = |mask, more: Vec<Attribute>| {
+                let mut attributes = vec![
+                    Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+                    Attribute::CryptographicLength(256),
+                    Attribute::CryptographicUsageMask(mask),
+                    Attribute::ActivationDate(1),
+                ];
+                attributes.extend(more);
+                let request = CreateRequest {
+                    object_type: ObjectType::SymmetricKey.into(),
+                    attributes,
+                    protection_storage_masks: None,
+                };
+                client.send(&request).unwrap().unique_identifier
+            };
+            let kek = create(wraps, vec![usage("K0")]);
+            let plain = create(wraps, vec![]);
+            let key = create(both, vec![usage("P0")]);
+            let get = |how| GetRequest {
+                unique_identifier: Some(key.clone()),
+                key_wrapping_specification: Some(how),
+                ..GetRequest::default()
+            };
+            let tr31 = |kek| how(WrappingMethod::Tr31.into(), Some(kek));
+            let block = client.send(&get(tr31(&kek))).unwrap().object;
+            assert_eq!(
+                block.key_block().unwrap().key_format_type,
+                KeyFormatType::Raw
+            );
+            let back = RegisterRequest {
+                object_type: ObjectType::SymmetricKey.into(),
+                attributes: vec![Attribute::CryptographicUsageMask(both)],
+                object: block,
+                protection_storage_masks: None,
+            };
+            client.send(&back).unwrap();
+
+            // One that could leave in the clear is trusted by who has the permission.
+            let denied = Some(ResultReason::PermissionDenied);
+            let trust = SetAttributeRequest {
+                unique_identifier: Some(plain.clone()),
+                new_attribute: ours("TrustedForWrapping", Value::Boolean(true)),
+            };
+            let as_kept = get(how(Enumerated::from_value(AS_KEPT), None));
+            assert_eq!(refused(client.send(&get(tr31(&plain)))), denied);
+            match may {
+                true => {
+                    client.send(&trust).unwrap();
+                    client.send(&get(tr31(&plain))).unwrap();
+                    client.send(&as_kept).unwrap();
+                }
+                false => {
+                    assert_eq!(refused(client.send(&trust)), denied);
+                    assert_eq!(refused(client.send(&as_kept)), denied);
+                }
+            }
+        }
+        stop(server, said, &mut log);
+    }
+}
+
 /// What the server says when it does not start.
 fn does_not_start(folder: &Folder, configuration: &str) -> String {
     let output = folder.command("run", configuration).output().unwrap();
@@ -4452,7 +4572,7 @@ fn a_plugin_in_another_process_passes_the_checker() {
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["plugin"]["name"], "fake");
     // All but the one that asks for a backend that goes away.
-    assert_eq!(json["totals"]["passed"], 19, "{json}");
+    assert_eq!(json["totals"]["passed"], 22, "{json}");
     assert_eq!(json["checks"][18]["outcome"], "not_tried");
     // What was measured is the plugin, and not this program.
     let measured = json["checks"][19]["notes"][0].as_str().unwrap();
@@ -4979,4 +5099,267 @@ mod console {
         );
         folder.refused(&at("nowhere", https), "console.address: ");
     }
+}
+
+/// The certificate of an authority for this key, signed by `by`.
+fn of_an_authority(key: &PKeyRef<Public>, name: &str, by: &certificates::Identity) -> Vec<u8> {
+    let days = |after| openssl::asn1::Asn1Time::days_from_now(after).unwrap();
+    let mut subject = openssl::x509::X509Name::builder().unwrap();
+    subject.append_entry_by_text("CN", name).unwrap();
+    let mut new = X509::builder().unwrap();
+    new.set_version(2).unwrap();
+    new.set_subject_name(&subject.build()).unwrap();
+    new.set_issuer_name(by.certificate().subject_name())
+        .unwrap();
+    new.set_not_before(&days(0)).unwrap();
+    new.set_not_after(&days(30)).unwrap();
+    new.set_pubkey(key).unwrap();
+    let ca = openssl::x509::extension::BasicConstraints::new()
+        .critical()
+        .ca()
+        .build();
+    new.append_extension(ca.unwrap()).unwrap();
+    let own = PKey::private_key_from_pem(&by.key_pem().unwrap()).unwrap();
+    new.sign(&own, openssl::hash::MessageDigest::sha256())
+        .unwrap();
+    new.build().to_pem().unwrap()
+}
+
+/// As an operator does it, with the software plugin: the pair of the authority is
+/// made in the server, its certificate is signed outside, the file names it, and
+/// then a client certifies, renews and validates.
+#[test]
+fn an_authority_whose_key_is_in_the_server_certifies() {
+    for algorithm in [CryptographicAlgorithm::Rsa, CryptographicAlgorithm::Ec] {
+        let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+        let all = OPERATIONS.replace("]", ", Certify, ReCertify, Validate]");
+        let configuration = folder.served(&catalogue).replace(OPERATIONS, &all);
+        let (server, said, mut log, port) = folder.start(&configuration);
+        let mut client = connect(&folder, port);
+        let length = match algorithm {
+            CryptographicAlgorithm::Rsa => 2048,
+            _ => 256,
+        };
+        let now = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+        let now = i64::try_from(now.as_secs()).unwrap();
+        let mut pair = |mask| {
+            let made = client
+                .create_key_pair(algorithm, length)
+                .private_key_attribute(Attribute::CryptographicUsageMask(mask))
+                .private_key_attribute(Attribute::Extractable(false))
+                .public_key_attribute(Attribute::CryptographicUsageMask(
+                    CryptographicUsageMask::VERIFY,
+                ))
+                .attribute(Attribute::ActivationDate(now - 60))
+                .send()
+                .unwrap();
+            let public = client.get(made.public_key_unique_identifier.clone());
+            let public = public.key_format(KeyFormatType::X509).send().unwrap();
+            let public = PKey::public_key_from_der(public.object.key_bytes().unwrap()).unwrap();
+            (made, public)
+        };
+        let (authority, key) = pair(CryptographicUsageMask::CERTIFICATE_SIGN);
+        let (own, own_key) = pair(CryptographicUsageMask::SIGN);
+        stop(server, said, &mut log);
+
+        let above = certificates::Identity::authority("above", (0, 60)).unwrap();
+        let issuing = of_an_authority(&key, "issuing", &above);
+        folder.write("issuing.pem", std::str::from_utf8(&issuing).unwrap(), 0o644);
+        let above = above.certificate_pem().unwrap();
+        folder.write("above.pem", std::str::from_utf8(&above).unwrap(), 0o644);
+        let Identifier::Id(id) = &authority.private_key_unique_identifier else {
+            panic!("not an identifier");
+        };
+        let configuration = format!(
+            "{configuration}authorities:\n  - name: issuing\n    certificate_file: issuing.pem\n    \
+             key: {id}\n    clients: [lab]\n    max_days: 7\n    subject:\n      CN: [.example.com]\n    \
+             dns_names: [.example.com]\n    extended_key_usage: [server_auth]\n\
+             validate:\n  trusted_file: above.pem\n"
+        );
+        let (server, said, mut log, port) = folder.start(&configuration);
+        let mut client = connect(&folder, port);
+        let answer = client.query([QueryFunction::QueryOperations]);
+        assert_eq!(answer.send().unwrap().operations.len(), 49);
+        let name = Attribute::CertificateSubjectCn("a.example.com".to_owned());
+        let kind = Attribute::CertificateType(CertificateType::X509.into());
+        let made = client
+            .certify(own.public_key_unique_identifier.clone())
+            .attribute(name)
+            .attribute(kind)
+            .send()
+            .unwrap();
+        let renewed = client.re_certify(made.unique_identifier.clone()).send();
+        let renewed = renewed.unwrap().unique_identifier;
+        for id in [made.unique_identifier, renewed.clone()] {
+            let given = client.get(id).send().unwrap();
+            let ManagedObject::Certificate(given) = given.object else {
+                panic!("not a certificate");
+            };
+            let given = X509::from_der(&given.certificate_value).unwrap();
+            assert!(given.verify(&key).unwrap());
+            assert!(given.public_key().unwrap().public_eq(&own_key));
+        }
+        let issuing = X509::from_pem(&issuing).unwrap().to_der().unwrap();
+        let chain = client.validate().with(|request| {
+            request.unique_identifiers = vec![renewed];
+            request.certificates = vec![Certificate::new(CertificateType::X509, issuing)];
+        });
+        let found = chain.send().unwrap().validity_indicator;
+        assert_eq!(found, ValidityIndicator::Valid);
+        stop(server, said, &mut log);
+        assert!(!log.lines().any(|line| line.starts_with("ERROR")), "{log}");
+    }
+}
+
+/// The authority of the listener, whose certificates are clients.
+#[test]
+fn an_authority_that_could_sign_a_client_is_refused() {
+    let folder = Folder::new();
+    let valid = folder.configuration();
+    let authority = |more: &str| {
+        format!(
+            "authorities:\n  - name: one\n    certificate_file: clients-ca.pem\n    key: a-key\n    \
+             clients: [lab]\n    extended_key_usage: [client_auth]\n{more}"
+        )
+    };
+    // `lab` is enrolled by its fingerprint, and `app` by its subject.
+    let by_subject = "  - name: app\n    issuer_and_subject_of: clients/app.pem\n    \
+                      operations: [Query]\ncatalogue:\n";
+    let with_app = valid.replace("catalogue:\n", by_subject);
+    let could = authority("    subject:\n      CN: [web, app]\n");
+    let not_that = authority("    subject:\n      CN: [web]\n");
+    assert_eq!(folder.validate(&format!("{valid}{could}")), None);
+    assert_eq!(folder.validate(&format!("{with_app}{not_that}")), None);
+    let error = folder.refused(&format!("{with_app}{could}"), "authorities[0].subject");
+    assert!(error.contains("\"app\""), "{error}");
+
+    // And what an authority cannot be.
+    let good = format!("{valid}{not_that}");
+    for (from, to, key) in [
+        (
+            "clients-ca.pem\n    key:",
+            "clients/app.pem\n    key:",
+            "certificate_file",
+        ),
+        (
+            "clients-ca.pem\n    key:",
+            "nothing.pem\n    key:",
+            "certificate_file",
+        ),
+        ("clients: [lab]", "clients: [nobody]", "clients"),
+        ("clients: [lab]", "clients: []", "clients"),
+        ("[client_auth]", "[ocsp_signing]", "extended_key_usage"),
+        ("[client_auth]", "[]", "extended_key_usage"),
+        ("CN: [web]", "CN: []", "subject"),
+        ("CN: [web]", "C: [es]", "subject"),
+        ("CN: [web]", "CN: ['.a b']", "subject"),
+        ("CN: [web]", "UID: [web]", "subject.UID"),
+        (
+            "    subject:",
+            "    dns_names: ['a/b']\n    subject:",
+            "dns_names",
+        ),
+        (
+            "    subject:",
+            "    ip_addresses: [0.0.0.0/0]\n    subject:",
+            "ip_addresses",
+        ),
+        (
+            "    subject:",
+            "    key_usage: [key_cert_sign]\n    subject:",
+            "key_usage",
+        ),
+        (
+            "    subject:",
+            "    max_days: 36501\n    subject:",
+            "max_days",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        folder.refused(&good.replace(from, to), &format!("authorities[0].{key}"));
+    }
+    let empty = format!("{valid}validate:\n  trusted_file: server.key\n");
+    folder.refused(&empty, "validate.trusted_file");
+}
+
+/// With the software plugin, whose MAC of a cipher the fake one of the other tests
+/// does not make: the example of NIST SP 800-38B for a key of AES-128 and 40 bytes,
+/// in each version; and the CBC-MAC of FIPS 113, where the file turns it on.
+#[test]
+fn a_mac_of_a_cipher_is_the_one_of_nist_and_cbc_mac_is_a_setting() {
+    let bytes = |hex: &str| -> Vec<u8> {
+        let digit = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+        (0..hex.len()).step_by(2).map(digit).collect()
+    };
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue);
+    let mode = |mode| CryptographicParameters::new().block_cipher_mode(mode);
+    let zeros = mode(BlockCipherMode::CbcMac).padding_method(PaddingMethod::Zeros);
+    let data = b"7654321 Now is the time for ".to_vec();
+    let uses = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+    let key = |client: &mut Client, algorithm, length, key: &str| {
+        let block = KeyBlock::raw(bytes(key), algorithm, length);
+        let made = client.register(ManagedObject::SymmetricKey(block));
+        let made = made
+            .cryptographic_usage_mask(uses)
+            .attribute(Attribute::ActivationDate(1_000_000));
+        made.send().unwrap().unique_identifier
+    };
+    let aes = CryptographicAlgorithm::Aes;
+    let des = CryptographicAlgorithm::TripleDes;
+    let of_des = "0123456789abcdef".repeat(3);
+
+    let (server, said, mut log, port) = folder.start(&configuration);
+    for version in Version::ALL {
+        let mut client = builder(&folder, port).version(version).connect().unwrap();
+        let id = key(&mut client, aes, 128, "2b7e151628aed2a6abf7158809cf4f3c");
+        let message = bytes(
+            "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51\
+             30c81c46a35ce411",
+        );
+        let expected = bytes("dfa66747de9ae63030ca32611497c827");
+        let cmac = mode(BlockCipherMode::Cmac);
+        for (parameters, expected) in [
+            (cmac.clone(), &expected[..]),
+            (cmac.clone().tag_length(8), &expected[..8]),
+        ] {
+            let made = client.mac(id.clone(), message.clone());
+            let made = made.parameters(parameters.clone()).send();
+            assert_eq!(made.unwrap().mac_data.unwrap(), expected, "{version}");
+            for (given, right) in [
+                (expected.to_vec(), ValidityIndicator::Valid),
+                (expected[..7].to_vec(), ValidityIndicator::Invalid),
+            ] {
+                let found = client.mac_verify(id.clone(), message.clone(), given);
+                let found = found.parameters(parameters.clone()).send();
+                assert_eq!(found.unwrap().validity_indicator, Some(right.into()));
+            }
+        }
+        // Not turned on.
+        let id = key(&mut client, des, 168, &of_des);
+        let made = client.mac(id, data.clone());
+        let made = made.parameters(zeros.clone()).send();
+        assert_eq!(
+            refused(made),
+            Some(ResultReason::BadCryptographicParameters)
+        );
+    }
+    stop(server, said, &mut log);
+
+    let (server, said, mut log, port) =
+        folder.start(&format!("{configuration}macs:\n  cbc_mac: true\n"));
+    let mut client = connect(&folder, port);
+    let id = key(&mut client, des, 168, &of_des);
+    let made = client.mac(id.clone(), data.clone());
+    let made = made.parameters(zeros).send().unwrap();
+    assert_eq!(made.mac_data.unwrap(), bytes("f1d30f6849312ca4"));
+    // With no padding, it is not whole blocks.
+    let made = client.mac(id, data);
+    let plain = mode(BlockCipherMode::CbcMac);
+    let made = made.parameters(plain).send();
+    assert_eq!(
+        refused(made),
+        Some(ResultReason::BadCryptographicParameters)
+    );
+    stop(server, said, &mut log);
 }

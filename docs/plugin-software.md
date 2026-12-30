@@ -192,15 +192,16 @@ key before.
 
 | What | Kinds |
 |---|---|
-| Creates and imports symmetric keys | AES of 128, 192 and 256 bits; 3DES of 168 bits (three keys, 24 bytes); ChaCha20 and ChaCha20-Poly1305 of 256 bits |
-| Creates and imports keys of a MAC | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, of 112 to 4096 bits, in whole bytes |
+| Creates and imports symmetric keys | AES of 128, 192 and 256 bits; 3DES of 168 bits (three keys, 24 bytes), and of 112 bits (two keys, 16 bytes), to keep and to wrap alone; ChaCha20 and ChaCha20-Poly1305 of 256 bits |
+| Creates and imports keys of a MAC | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, and with the four of SHA-3, of 112 to 4096 bits, in whole bytes |
 | Imports | Secret data and opaque objects, of at most 65493 bytes |
-| Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-256, P-384 and P-521; ML-KEM-512, ML-KEM-768 and ML-KEM-1024, if its OpenSSL is 3.5 or later |
-| Imports private keys | RSA, DSA, EC on the same curves, and ML-KEM with that OpenSSL, as PKCS#8, which is the format of the contract. It answers the public key of each |
+| Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-224, P-256, P-384, P-521, those of Brainpool r1 of 256, 384 and 512 bits, and secp256k1; Ed25519; ML-KEM-512, ML-KEM-768 and ML-KEM-1024, if its OpenSSL is 3.5 or later |
+| Imports private keys | RSA, DSA, EC on the same curves, Ed25519, and ML-KEM with that OpenSSL, as PKCS#8, which is the format of the contract. It answers the public key of each |
 | Signs and verifies | See "What it signs with". Whole data, long data in pieces, or a digest |
 | Makes and verifies MACs | See "What it signs with". Whole data, or long data in pieces |
 | Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). And ML-KEM, with OpenSSL 3.5 or later: [its warning](crypt.md#a-secret-to-share) is for whoever uses it |
-| Exports | Any of them, in the clear, if it was made to leave |
+| Exports | Any of them, in the clear, if it was made to leave. One with a `KeyUsage` that is not of data nor of signatures leaves only wrapped |
+| Wraps and unwraps | See "[Key blocks](#key-blocks)" |
 | Encrypts and decrypts | See the table below. Whole data, or long data in pieces |
 | Decrypts with a private key | RSA of 1024 to 8192 bits, with *OAEP*: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, any of them for the mask (MGF1), and a label (*P Source*). Whole data |
 | Gives random bytes | From the generator of OpenSSL |
@@ -242,14 +243,50 @@ the only place where a key is.
   before the tag is checked. The server keeps those pieces, and a client
   gets none of them until the tag has verified ([`crypt.md`](crypt.md)).
 
+## Key blocks
+
+It wraps and unwraps in the four forms of the contract ([`objects.md`](objects.md#wrapped-keys)).
+
+| Form | The key that wraps | The keys it wraps |
+|---|---|---|
+| Key block of ASC X9.143, version D (ISO 20038) | AES of 128, 192 and 256 bits | AES and 3DES |
+| Key block of ASC X9.143, version B | 3DES of 112 and 168 bits | AES and 3DES that are not stronger |
+| RSA with *OAEP* | A public key of 2048 bits or more | AES and 3DES |
+| *AES Key Wrap with Padding*, over PKCS#8 | AES of 128, 192 and 256 bits | Private keys: of RSA of less than 7680 bits, on P-256 and of Ed25519 with any; those that are stronger, with a longer one |
+| As it keeps it | The master key | Any that it keeps |
+
+- **It opens the examples of the standards**: those of TR-31:2018, sections A.7.2.2, A.7.3.2 and
+  A.7.4; of X9.143:2021, 8.1 and 8.4.2; of ISO 20038:2017, B.3; and of RFC 5649, section 6. The versions A and C, which
+  X9.143 withdrew, are refused.
+- **A key is not wrapped under a weaker one** (NIST SP 800-57 Part 1 Rev. 5, section 5.6.1): AES of
+  256 bits is not under AES of 128 nor under 3DES. *Unsupported Cryptographic Parameters*.
+- The length of a block says the algorithm of its key, and not how long the key is: what fills is
+  random.
+- **A key made with a `KeyUsage` that is not of data (`D`) nor of signatures (`S`) never leaves in the
+  clear**, and its *Digest* is not said. A key with any `KeyUsage` has a `KeyCheckValue`: five bytes of the CMAC of zeros with AES, and three of zeros encrypted
+  with 3DES.
+- **3DES with two keys, of 112 bits, encrypts nothing here.** NIST SP 800-131A Rev. 2, section 2,
+  disallows it. It is kept and wrapped, for whoever has to move those that are left. The
+  *Cryptographic Length* is 112, and its bytes are 16.
+- **As it keeps it**, a key is its reference with no owner: whoever has it needs this plugin and the
+  same master key. If the master key was replaced, the old one has to be in the settings for it to come
+  back.
+
+> [!WARNING]
+> **Whoever has the file of the master key opens every key that left as the plugin keeps it.**
+> Replacing the master key does not change those that are out.
+
 ## What it signs with
 
 | Key | Signs | Verifies | How |
 |---|---|---|---|
 | RSA | 2048 to 8192 bits | 1024 to 8192 bits | *PKCS1 v1.5*, and *PSS* with MGF1 |
-| EC | P-256, P-384, P-521 | The same | ECDSA. The signature is the DER of its two numbers |
+| EC | P-224, P-256, P-384, P-521, Brainpool r1 of 256, 384 and 512 bits, secp256k1 | The same | ECDSA. The signature is the DER of its two numbers |
+| Ed25519 | Yes | Yes | Whole data, with no hash said (FIPS 186-5) |
 
-- **The hashes** are SHA-224, SHA-256, SHA-384 and SHA-512, and to verify
+**The server asks for the curves of Brainpool and secp256k1 only if [`key_pairs.other_curves`](configuration.md#key_pairs-what-create-key-pair-may-ask) has them.**
+
+- **The hashes** are SHA-224, SHA-256, SHA-384 and SHA-512, the four of SHA-3 of the same lengths, and to verify
   SHA-1 too. The mask of PSS takes the same ones.
 - **To verify with PSS**, if the request does not say the length of the salt
   it is read in the signature, and if it does not say the hash of the mask
@@ -257,15 +294,33 @@ the only place where a key is.
   the default.
 - **Any hash goes with any curve.** One as long as the curve is the usual:
   SHA-256 with P-256, SHA-384 with P-384, SHA-512 with P-521.
-- **All the rest is refused**, `UnsupportedParameters`: Ed25519, DSA,
-  secp256k1, P-224, MD5, SHA-3, and what KMIP 3.0 adds
-  ([decision 0033](decisions/0033-key-pairs-and-signatures.md)).
+- **All the rest is refused**, `UnsupportedParameters`: Ed448, DSA,
+  other curves, MD5, and what KMIP 3.0 adds
+  ([decisions 0033](decisions/0033-key-pairs-and-signatures.md) and [0119](decisions/0119-more-curves-and-sha-3.md)).
 
-**Its MACs** are HMAC with SHA-224, SHA-256, SHA-384 and SHA-512. A key of
+**Its MACs** are HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, and with the four of SHA-3. A key of
 one of them makes that one alone, and a key of a cipher makes any. A MAC is
 compared in constant time, and whole: one cut short is wrong. HMAC with
-SHA-1, MD5 or SHA-3 and CMAC are refused, `UnsupportedParameters`
-([decision 0034](decisions/0034-macs.md)).
+SHA-1 or MD5 is refused, `UnsupportedParameters`
+([decision 0034](decisions/0034-macs.md)). A key of AES or of 3DES makes a CMAC and a CBC-MAC
+too, if the *Block Cipher Mode* says it, whole or cut to the *Tag Length*
+([decision 0113](decisions/0113-macs-of-a-block-cipher.md)): with the known answers of NIST SP 800-38B
+and of FIPS 113. Of ISO 9797-1 it has algorithm 1 alone.
+
+## What it derives
+
+[Every method](crypt.md#a-key-made-of-another) of *Derive Key* that the server has, with the hashes of SHA-2 and SHA-3
+([decision 0115](decisions/0115-derive-key.md)). What each gives is that of the published examples of NIST SP 800-108 (the
+counter mode), RFC 5869, RFC 7914, ASC X9.24-1 and X9.24-3 for the initial key, and of the library `pyemv` for the options A and B and the
+session of EMV. For the rest there is none at hand.
+
+A key of 3DES of 112 bits derives those of payments, which have no other size, and makes nothing by *ENCRYPT* nor by CMAC: NIST SP 800-131A
+Rev. 2 lets it protect nothing.
+
+## What it joins
+
+[A key in parts](objects.md#a-key-in-parts), of AES and of 3DES ([decision 0121](decisions/0121-a-key-in-parts.md)). A part leaves in a key block alone, and is used for nothing: a call that would is refused. What is joined has its parity set, if it is of 3DES, and
+two parts with the same bytes, or a key of 3DES with the same key of DES twice, are refused.
 
 ## What it answers when it refuses
 
@@ -276,7 +331,7 @@ SHA-1, MD5 or SHA-3 and CMAC are refused, `UnsupportedParameters`
 | `Unavailable` | The master key that sealed the reference is not in the settings. Also, a call that arrives after its deadline |
 | `KeyNotFound` | The reference is not one of this plugin |
 | `NotExtractable` | The key was made to stay |
-| `CryptoFailure` | The data did not encrypt or did not decrypt |
+| `CryptoFailure` | The data did not encrypt or did not decrypt, or a wrapped key does not open |
 | `BadParameters` | Parameters that cannot be: an IV of a wrong length, a tag where there is none, a mode for a key that has none. Also, long data that is not known, ended or waited too long |
 | `UnsupportedParameters` | What the plugin does not do: a key, a mode or a padding it lacks |
 | `NoSpace` | Material too large for a reference, data larger than `max_message_bytes`, or `max_streams` long data half way already |

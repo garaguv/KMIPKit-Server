@@ -7,9 +7,10 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
-    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Plugin,
-    PluginInfo, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
+    Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated,
+    Found, Health, ImportKey, JoinKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
+    Plugin, PluginInfo, Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey,
+    Wrapped,
 };
 use kmipkit_plugin_check::{Outcome, check};
 use kmipkit_plugin_fake::{FakePlugin, Fault};
@@ -192,6 +193,34 @@ impl Backend for FarBackend {
         let answer = self.0.decapsulate(&ctx, &id, &key, &req.as_decapsulate());
         read(sent(proto::DecapsulateReply::new(answer)).read())
     }
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        let request = proto::DeriveKeyRequest::new(ctx, id, key, req);
+        let (ctx, id, key, req) = read(sent(request).read());
+        let ctx = ctx.as_context();
+        let answer = self.0.derive_key(&ctx, &id, &key, &req.as_derive_key());
+        read(sent(proto::DeriveKeyReply::new(answer)).read())
+    }
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        call!(self.wrap_key(ctx, id, key, req) WrapKeyRequest WrapKeyReply)
+    }
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        call!(self.join_key(ctx, req) JoinKeyRequest JoinKeyReply)
+    }
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        call!(self.unwrap_key(ctx, req) UnwrapKeyRequest UnwrapKeyReply)
+    }
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         let (ctx, bytes) = read(sent(proto::RandomRequest::new(ctx, bytes)).read());
         let answer = self.0.random(&ctx.as_context(), bytes);
@@ -228,8 +257,10 @@ fn the_fake_passes_the_checker_through_the_messages() {
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
     }
-    // The last of them says how much it read, and no other has a thing to say.
+    // The last of them says how much it read; the MACs and what is derived, with which keys they
+    // were tried; and no other has a thing to say.
     let notes = report.checks.iter().flat_map(|check| &check.notes);
+    let notes = notes.filter(|note| !note.ends_with("that the checker brought in the clear"));
     assert_eq!(notes.count(), 1, "{report}");
 }
 

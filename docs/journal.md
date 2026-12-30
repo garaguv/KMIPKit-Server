@@ -19,7 +19,7 @@ The code is `kmipkit_server_core::core` (the journal) and
 `kmipkit_server_core::gate` (the calls to the plugin). The reasons are in
 [decision 0017](decisions/0017-the-journal-and-the-gate.md). Today the
 journal carries *Create* of a symmetric key, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register* and *Import*
-of what has a secret, *Encapsulate* and *Decapsulate*, *Destroy* and *Obliterate*, and the changes of state of a key
+of what has a secret, *Encapsulate* and *Decapsulate*, *Derive Key*, *Create Split Key* and *Join Split Key*, *Destroy* and *Obliterate*, and the changes of state of a key
 whose backend has states of its own: *Activate*, *Deactivate* and *Revoke*
 ([decision 0019](decisions/0019-a-change-of-state-and-the-backend.md)).
 A certificate and a public key have nothing in the backend: registering
@@ -31,7 +31,7 @@ each, with its audit line, and nothing can be cut in between.
 | Step | What | Where |
 |---|---|---|
 | 1 | **The intention.** The row of the journal and the audit line with no outcome, in one transaction | Catalogue |
-| 2 | **The call.** `create_key`, `create_key_pair`, `import_key`, `encapsulate`, `decapsulate`, `destroy_key`, `set_state` or `set_attributes`, with the deadline of the request | Backend |
+| 2 | **The call.** `create_key`, `create_key_pair`, `import_key`, `encapsulate`, `decapsulate`, `derive_key`, `join_key`, `destroy_key`, `set_state` or `set_attributes`, with the deadline of the request | Backend |
 | 3 | **The result.** What changes in the catalogue (the new object; or the state *Destroyed* and no reference; or, for an *Obliterate*, no object), the audit line with the outcome, the end of the row and what is told to [who listens](objects.md#a-client-that-listens), in one transaction | Catalogue |
 
 - The identifier of a new object is made by the server before step 1: a
@@ -74,10 +74,13 @@ write is one change of the catalogue, and each commit is one more.
 | *Re-key* | `create` | 11 | `create_key` |
 | *Re-key*, of a key in use | `create` | 13 | `create_key`, `set_state` |
 | *Re-key Key Pair*, of a pair in use | `create` | 17 | `create_key_pair`, `set_state` |
-| *Register*, a key | `import` | 7 | `import_key` |
-| *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
-| *Import*, a key | `import` | 8 | `import_key` |
-| *Import*, a key that replaces another | `import`, `replace` | 14 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Register*, a key | `import` | 8 | `import_key` |
+| *Register*, a key, born Active | `import` | 10 | `import_key`, `set_state` |
+| *Register*, a wrapped key | `import` | 10 | `unwrap_key` |
+| *Register*, a wrapped key, born Active | `import` | 12 | `unwrap_key`, `set_state` |
+| *Import*, a wrapped key | `import` | 11 | `unwrap_key` |
+| *Import*, a key | `import` | 9 | `import_key` |
+| *Import*, a key that replaces another | `import`, `replace` | 15 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
 | *Import*, a public key that replaces a key | `replace` | 10 | `describe_key`, `set_state`, `destroy_key` |
 | *Destroy* | `destroy` | 9 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
@@ -91,10 +94,16 @@ write is one change of the catalogue, and each commit is one more.
 | *Delete Attribute*, one the backend keeps | `attributes` | 9 | `set_attributes` |
 | *Encapsulate* | `create` | 9 | `encapsulate` |
 | *Encapsulate*, born Active | `create` | 11 | `encapsulate`, `set_state` |
-| *Decapsulate* | `create` | 9 | `decapsulate` |
-| *Decapsulate*, born Active | `create` | 11 | `decapsulate`, `set_state` |
+| *Decapsulate* | `create` | 10 | `decapsulate` |
+| *Decapsulate*, born Active | `create` | 12 | `decapsulate`, `set_state` |
+| *Derive Key* | `create` | 12 | `describe_key`, `derive_key` |
+| *Derive Key*, born Active | `create` | 14 | `describe_key`, `derive_key`, `set_state` |
+| *Create Split Key*, of two parts | `create`, `create` | 12 | `create_key`, `create_key` |
+| *Create Split Key*, of two parts, born Active | `create`, `create` | 16 | `create_key`, `set_state`, `create_key`, `set_state` |
+| *Join Split Key* | `create` | 17 | `join_key` |
+| *Join Split Key*, born Active | `create` | 19 | `join_key`, `set_state` |
 
-With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get Attributes*; *Get Attribute List*; *Check*; *Get Usage Allocation*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Create Credential*; *Create Group*; *Create User*.
+With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get*, a key, wrapped; *Export*, a key, wrapped; *Get Attributes*; *Get Attribute List*; *Check*; *Get Usage Allocation*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Certify*, of a certificate request; *Certify*, of a public key of the server; *Re-certify*; *Validate*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->
 
 **Each of those writes and calls is cut by a test**, and those of the task

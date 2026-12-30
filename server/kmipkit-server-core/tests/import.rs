@@ -302,7 +302,7 @@ fn an_import_that_says_what_is_not_so_is_refused() {
         Identifier::Placeholder(kmipkit::spec::UniqueIdentifier::IdPlaceholder.into());
     assert_eq!(lab.import(V, &request), Err(R::InvalidField));
 
-    // A key that is wrapped, which this server does not open.
+    // A key that is wrapped, and is to be kept so; or that nothing says how to open.
     let mut block = KeyBlock::new(KeyFormatType::Raw, vec![1; 40]);
     block.cryptographic_algorithm = Some(CryptographicAlgorithm::Aes.into());
     block.cryptographic_length = Some(256);
@@ -316,14 +316,14 @@ fn an_import_that_says_what_is_not_so_is_refused() {
         encoding_option: None,
     });
     let wrapped = ManagedObject::SymmetricKey(block);
-    for wrap in [
-        None,
-        Some(KeyWrapType::NotWrapped),
-        Some(KeyWrapType::AsRegistered),
+    for (wrap, reason) in [
+        (None, R::FeatureNotSupported),
+        (Some(KeyWrapType::AsRegistered), R::FeatureNotSupported),
+        (Some(KeyWrapType::NotWrapped), R::InvalidField),
     ] {
         let mut request = importing("a", &wrapped, key_attributes(), None);
         request.key_wrap_type = wrap.map(Into::into);
-        assert_eq!(lab.import(V, &request), Err(R::FeatureNotSupported));
+        assert_eq!(lab.import(V, &request), Err(reason));
     }
 
     // A certificate whose attributes are of another.

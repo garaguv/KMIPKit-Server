@@ -44,7 +44,7 @@ const kmipkit_plugin *kmipkit_plugin_entry(void)
     static const kmipkit_plugin plugin = {
         KMIPKIT_PLUGIN_INIT, "acme", "Acme", "1.0", open_it, close_it, say_what_it_can, health,
         on_key, on_key, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-        NULL, NULL, NULL, NULL, NULL,
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
     };
     return &plugin;
 }

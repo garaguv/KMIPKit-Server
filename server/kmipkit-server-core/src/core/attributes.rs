@@ -20,6 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{
     Attribute as Given, CryptographicParameters, Link, RngParameters, UsageLimits, VendorAttribute,
+    X509CertificateIdentifier,
 };
 use kmipkit::protocol::description::{self, FieldDescription};
 use kmipkit::protocol::operations::AttributeReference;
@@ -32,7 +33,8 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit_plugin::{KeyFacts, is_the_way};
 
-use super::catalogue_refusal;
+use super::{catalogue_refusal, key_block};
+use crate::extensions;
 use crate::store::{Attribute, Condition, Match, Object, ObjectId, SearchKey, Told};
 
 mod change;
@@ -166,6 +168,8 @@ const RULES: &[Rule] = &[
     many(Tag::ApplicationSpecificInformation).free(),
     server(Tag::AlwaysSensitive),
     server(Tag::CertificateLength),
+    // KMIP 3.0 alone (section 4.35.2): the request a certificate was made from.
+    many(Tag::CertificateRequestLink).free(),
     server(Tag::CertificateType),
     // KMIP 3.0, section 4.13: they are in a table of their own
     // ([`add_counters`]), and here with what an Import said.
@@ -200,11 +204,16 @@ const RULES: &[Rule] = &[
     // it from its *Create User*, and nobody changes it (`core/users.rs`).
     many(Tag::GroupLink).free(),
     server(Tag::InitialDate),
+    // KMIP 3.0, sections 4.30, 4.64, 4.65 and 4.66: those of a part of a key, which its object says in
+    // the three versions (the module `split`).
+    server(Tag::KeyPartIdentifier),
     server(Tag::KeyFormatType),
     many(Tag::KeyValueLocation).free(),
     // Section 4.28: only an object whose key the backend lost has it, and it
     // is false (`core/compare.rs`).
     server(Tag::KeyValuePresent),
+    // KMIP 3.0 alone: the parts that a key was made of.
+    many(Tag::JoinedSplitKeyPartsLink).free(),
     server(Tag::LastChangeDate),
     // Sections 4.30 of KMIP 2.1 and 4.34 of 3.0: the longest lease the
     // server gives, which is a setting of its operator.
@@ -254,6 +263,9 @@ const RULES: &[Rule] = &[
     server(Tag::ShortUniqueIdentifier),
     server(Tag::SignCounter),
     server(Tag::SignatureVerifyCounter),
+    server(Tag::SplitKeyMethod),
+    server(Tag::SplitKeyParts),
+    server(Tag::SplitKeyThreshold),
     server(Tag::State),
     server(Tag::UniqueIdentifier),
     server(Tag::X509CertificateIdentifier),
@@ -272,6 +284,26 @@ const OF_USERS: [Tag; 2] = [Tag::CredentialLink, Tag::CredentialType];
 /// it is the client's, to add, change and delete, with as many values as
 /// it gives.
 const VENDOR: Rule = many(Tag::Attribute).free();
+
+/// The rule of a *Vendor Attribute* with these names. Those of this server
+/// ([`crate::extensions`]) have one value. What is of a key block is the client's in the
+/// request that makes the object, and then nobody's; and the mark of a key that is
+/// trusted to wrap is given later, by who has the permission.
+fn vendor_rule(vendor: &str, name: &str) -> Result<Rule, Refusal> {
+    if vendor != extensions::VENDOR {
+        return Ok(VENDOR);
+    }
+    if key_block::is_the_mark(vendor, name) {
+        return Ok(once(Tag::Attribute).free());
+    }
+    match key_block::known(name) {
+        Some(_) => Ok(once(Tag::Attribute).asked()),
+        None => {
+            let why = format!("this server has no attribute {name:?} of its own");
+            Err(refusal(ResultReason::AttributeReadOnly, why))
+        }
+    }
+}
 
 /// The rule of an attribute of the specification, if this server keeps
 /// it.
@@ -373,10 +405,17 @@ pub(super) fn given(attributes: &[Given]) -> Result<Vec<Given>, Refusal> {
             let why = format!("this server does not keep the attribute {name}");
             return Err(refusal(ResultReason::UnsupportedAttribute, why));
         };
-        if rule.by == By::Server {
+        // Of a new object nobody says that it is trusted.
+        let mark = matches!(&attribute, Given::Vendor(one)
+            if key_block::is_the_mark(&one.vendor_identification, &one.attribute_name));
+        if rule.by == By::Server || mark {
             return Err(read_only(ResultReason::AttributeReadOnly, &name));
         }
-        if !rule.many && seen.contains(&rule.tag) {
+        let twice = match key_block::is_ours(&attribute) {
+            true => checked.iter().any(|one| row_name(one) == name),
+            false => seen.contains(&rule.tag),
+        };
+        if !rule.many && twice {
             let why = format!("the attribute {name} is given more than once");
             return Err(refusal(ResultReason::AttributeSingleValued, why));
         }
@@ -401,8 +440,10 @@ pub(super) fn merged(common: &[Given], own: &[Given]) -> Vec<Given> {
     let mut merged = own.to_vec();
     for attribute in common {
         let (_, tag) = as_kept(attribute);
-        let one = tag.and_then(rule).is_some_and(|rule| !rule.many);
+        let ours = key_block::is_ours(attribute);
+        let one = ours || tag.and_then(rule).is_some_and(|rule| !rule.many);
         let said = |own: &Given| match one {
+            true if ours => row_name(own) == row_name(attribute),
             true => own.tag() == attribute.tag(),
             false => own == attribute,
         };
@@ -420,18 +461,19 @@ pub(super) fn merged(common: &[Given], own: &[Given]) -> Vec<Given> {
 pub(super) fn copied(kept: &[Given]) -> Vec<Given> {
     let taken = |attribute: &&Given| match as_kept(attribute).1 {
         // Of the server, which says it again of the new key.
-        _ if fixed_ways(std::slice::from_ref(*attribute))
-            .next()
-            .is_some() =>
-        {
-            false
-        }
-        _ if matches!(attribute, Given::Vendor(_)) => true,
+        _ if matches!(attribute, Given::Vendor(one) if one.vendor_identification == "y") => false,
+        // The check value is of the old key, and so is the trust.
+        _ if matches!(attribute, Given::Vendor(_)) => key_block::is_of_the_next(attribute),
         // Section 4.24: a new object is Fresh. 4.38: its Original Creation
         // Date is its own. 4.46: the generator "SHALL NOT be copied".
-        Some(Tag::Link | Tag::Fresh | Tag::OriginalCreationDate | Tag::RandomNumberGenerator) => {
-            false
-        }
+        Some(
+            Tag::Link
+            | Tag::CertificateRequestLink
+            | Tag::JoinedSplitKeyPartsLink
+            | Tag::Fresh
+            | Tag::OriginalCreationDate
+            | Tag::RandomNumberGenerator,
+        ) => false,
         tag => tag.and_then(rule).is_some_and(|rule| rule.by != By::Server),
     };
     let whole = |attribute: &Given| match attribute {
@@ -451,7 +493,8 @@ fn heard(attribute: &Given) -> Result<(Given, Option<Rule>), Refusal> {
     match &mut attribute {
         Given::Vendor(vendor) => {
             vendor_rules(vendor)?;
-            return Ok((attribute, Some(VENDOR)));
+            let rule = vendor_rule(&vendor.vendor_identification, &vendor.attribute_name)?;
+            return Ok((attribute, Some(rule)));
         }
         Given::UsageLimits(limits) => {
             // KMIP 2.1, section 4.59: the count starts at the total. "The
@@ -616,6 +659,15 @@ fn vendor_id(id: &str) -> Result<(), Refusal> {
 /// not `y`, which is the server's, and it has a value.
 fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
     vendor_id(&vendor.vendor_identification)?;
+    let own = (extensions::VENDOR, extensions::CAME_AS.name);
+    if (
+        &vendor.vendor_identification[..],
+        &vendor.attribute_name[..],
+    ) == own
+    {
+        let why = "how a key came is said by the server";
+        return Err(refusal(ResultReason::AttributeReadOnly, why));
+    }
     if vendor.vendor_identification == "y" {
         let why = "the attributes of the Vendor Identification 'y' are the server's";
         return Err(refusal(ResultReason::AttributeReadOnly, why));
@@ -623,6 +675,11 @@ fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
     if vendor.attribute_value.is_none() {
         let why = "a vendor attribute has a value";
         return Err(refusal(ResultReason::InvalidAttributeValue, why));
+    }
+    if vendor.vendor_identification == extensions::VENDOR
+        && let Some(which) = key_block::known(&vendor.attribute_name)
+    {
+        key_block::heard(which, vendor.attribute_value.as_ref())?;
     }
     Ok(())
 }
@@ -634,6 +691,136 @@ fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
 /// "modifiable by server" (KMIP 2.1, table 60). The *Vendor Identification* `y` is
 /// that of the attributes a server makes and no client changes (section 4.60).
 const FIXED: (&str, &str) = ("y", "Fixed Cryptographic Parameters");
+
+/// The hash of a public key, in a private key, a public one and a certificate: by it the server
+/// finds the other half of a pair, whatever links a client wrote or took away.
+const PUBLIC_KEY_HASH: (&str, &str) = ("y", "Public Key Hash");
+/// Of a secret that two keys share: which two and of what, for the same is made each time.
+const MADE_OF: (&str, &str) = ("y", "Made Of");
+/// Of a part of a key, which it is; and of the key that parts made, which they were.
+const SPLIT_KEY_HASH: (&str, &str) = ("y", "Split Key Hash");
+pub(super) const SPLIT_KEY_HASH_ROW: &str = "y:Split Key Hash";
+/// The names of the rows of the three ([`row_name`]).
+pub(super) const PUBLIC_KEY_HASH_ROW: &str = "y:Public Key Hash";
+pub(super) const SIGNED_HERE_ROW: &str = "y:Signed Here";
+pub(super) const SIGNED_KEY_HASH_ROW: &str = "y:Signed Here Key Hash";
+/// Of a certificate that an authority of this server signed, and of no copy of it: the hash of
+/// its issuer and its serial number.
+const SIGNED_HERE: (&str, &str) = ("y", "Signed Here");
+/// And that of its public key, apart from [`PUBLIC_KEY_HASH`], which any copy has.
+const SIGNED_KEY_HASH: (&str, &str) = ("y", "Signed Here Key Hash");
+
+/// An attribute of the server with a hash, in hexadecimal: a text, which a search has an index for.
+fn hash_in((vendor, name): (&str, &str), hash: &[u8; 32]) -> Given {
+    let hash = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    Given::Vendor(VendorAttribute {
+        vendor_identification: vendor.to_owned(),
+        attribute_name: name.to_owned(),
+        attribute_value: Some(Value::TextString(hash)),
+    })
+}
+
+/// The mark of a key by its public half, as [`material::public_key_hash`](super::material) has it.
+pub(super) fn of_public_key(hash: &[u8; 32]) -> Given {
+    hash_in(PUBLIC_KEY_HASH, hash)
+}
+
+/// The mark of a certificate that this server signed.
+pub(super) fn signed_here(certificate: &X509CertificateIdentifier) -> Given {
+    let mut hash = openssl::sha::Sha256::new();
+    for part in [
+        &certificate.issuer_distinguished_name,
+        &certificate.certificate_serial_number,
+    ] {
+        hash.update(&(part.len() as u64).to_be_bytes());
+        hash.update(part);
+    }
+    hash_in(SIGNED_HERE, &hash.finish())
+}
+
+/// The mark that a certificate signed here has of its key.
+pub(super) fn signed_key(hash: &[u8; 32]) -> Given {
+    hash_in(SIGNED_KEY_HASH, hash)
+}
+
+/// The same, of a hash that is written already.
+pub(super) fn signed_key_text(hash: &str) -> Given {
+    Given::Vendor(VendorAttribute {
+        vendor_identification: SIGNED_KEY_HASH.0.to_owned(),
+        attribute_name: SIGNED_KEY_HASH.1.to_owned(),
+        attribute_value: Some(Value::TextString(hash.to_owned())),
+    })
+}
+
+/// The mark with this name and this hash.
+fn marked((vendor, name): (&str, &str), hash: &str) -> Given {
+    Given::Vendor(VendorAttribute {
+        vendor_identification: vendor.to_owned(),
+        attribute_name: name.to_owned(),
+        attribute_value: Some(Value::TextString(hash.to_owned())),
+    })
+}
+
+/// The hash of the mark with this name.
+fn hash_named<'a>(kept: &'a [Given], name: (&str, &str)) -> Option<&'a str> {
+    let is_it = |given: &&Given| {
+        matches!(given, Given::Vendor(one)
+            if (&one.vendor_identification[..], &one.attribute_name[..]) == name)
+    };
+    kept.iter().find(is_it).and_then(hash_of)
+}
+
+/// The mark of a shared secret.
+pub(super) fn of_what(hash: &str) -> Given {
+    marked(MADE_OF, hash)
+}
+
+/// Of what a shared secret was made.
+pub(super) fn made_of(kept: &[Given]) -> Option<&str> {
+    hash_named(kept, MADE_OF)
+}
+
+/// The mark of a part of a key, or of the key that they made.
+pub(super) fn of_a_split_key(hash: &str) -> Given {
+    marked(SPLIT_KEY_HASH, hash)
+}
+
+pub(super) fn split_mark(kept: &[Given]) -> Option<&str> {
+    hash_named(kept, SPLIT_KEY_HASH)
+}
+
+/// Whether it is one of the marks, which say something of this server and of no other: an
+/// *Export* leaves them out, and an *Import* that brought one would be believed.
+pub(super) fn is_a_mark(given: &Given) -> bool {
+    let marks = [
+        PUBLIC_KEY_HASH,
+        SIGNED_HERE,
+        SIGNED_KEY_HASH,
+        MADE_OF,
+        SPLIT_KEY_HASH,
+    ];
+    matches!(given, Given::Vendor(one)
+        if marks.contains(&(&one.vendor_identification[..], &one.attribute_name[..])))
+}
+
+/// The mark of a public key among these attributes.
+pub(super) fn public_key_mark(kept: &[Given]) -> Option<&Given> {
+    kept.iter().find(|given| {
+        matches!(given, Given::Vendor(one)
+            if (&one.vendor_identification[..], &one.attribute_name[..]) == PUBLIC_KEY_HASH)
+    })
+}
+
+/// The hash that a mark has.
+pub(super) fn hash_of(mark: &Given) -> Option<&str> {
+    match mark {
+        Given::Vendor(VendorAttribute {
+            attribute_value: Some(Value::TextString(hash)),
+            ..
+        }) => Some(hash),
+        _ => None,
+    }
+}
 
 /// The attribute of a new key for which the backend says `facts`, if it fixed how
 /// it is used. Refused if it is not how the client asked: a key is never made
@@ -753,6 +940,17 @@ pub(crate) fn unknown_generator() -> RngParameters {
         fips186_variation: None,
         prediction_resistance: None,
     }
+}
+
+/// Whether an object was revoked, for whatever reason and whatever its state: a
+/// certificate with no *Activation Date* stays Pre-Active when it is.
+pub(super) fn was_revoked(kept: &[Given]) -> bool {
+    kept.iter().any(|given| {
+        matches!(
+            given,
+            Given::RevocationReason(_) | Given::DeactivationReason(_) | Given::CompromiseDate(_)
+        )
+    })
 }
 
 // --- The form they are kept in ---------------------------------------------------
@@ -877,6 +1075,10 @@ pub(super) fn set(rows: &mut Vec<Attribute>, attribute: &Given) -> Result<(), Re
 
 /// An attribute as `version` writes it, if it can.
 fn spoken(attribute: &Given, version: Version) -> Option<Given> {
+    // The library writes them in any version, and KMIP 2.x has them in the object alone.
+    if version != Version::V3_0 && super::split::says_which_part(attribute) {
+        return None;
+    }
     let attribute = match attribute {
         // One attribute for each kind of link in KMIP 3.0.
         Given::Link(link) => link.to_attribute(version).ok()?,
@@ -896,6 +1098,14 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
         Given::State(state.map_or(object.state, Into::into)),
     ];
     all.extend(kept.iter().filter_map(|kept| spoken(kept, version)));
+    // KMIP 3.0 gives a certificate request its subject (section 4.6), and before it
+    // the same attributes are of certificates alone.
+    if version < Version::V3_0 && object.object_type == ObjectType::CertificateRequest {
+        let of_the_subject = |tag: Tag| {
+            tag == Tag::X509CertificateSubject || tag.name().starts_with("Certificate Subject ")
+        };
+        all.retain(|one| !one.tag().known().is_some_and(of_the_subject));
+    }
     // The default format of a certificate is *X.509* in KMIP 2.0 and 2.1
     // (section 4.26, table 81), and *Raw* in 3.0 (table 117).
     //

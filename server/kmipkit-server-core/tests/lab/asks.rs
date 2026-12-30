@@ -3,21 +3,28 @@
 //! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
 
 use kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::objects::PasswordCredential;
+use kmipkit::protocol::objects::{Certificate, KeyBlock};
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DeactivateRequest,
-    DecapsulateRequest, DecryptRequest, EncapsulateRequest, EncryptRequest, EncryptResponse,
-    ExportRequest, GetUsageAllocationRequest, HashRequest, MacRequest, MacResponse,
-    MacVerifyRequest, RngRetrieveRequest, RngSeedRequest, SignRequest, SignResponse,
-    SignatureVerifyRequest,
+    CertifyRequest, CreateCredentialRequest, CreateGroupRequest, CreateSplitKeyRequest,
+    CreateSplitKeyResponse, CreateUserRequest, DeactivateRequest, DecapsulateRequest,
+    DecryptRequest, DerivationParameters, DeriveKeyRequest, EncapsulateRequest, EncryptRequest,
+    EncryptResponse, ExportRequest, GetUsageAllocationRequest, HashRequest, JoinSplitKeyRequest,
+    MacRequest, MacResponse, MacVerifyRequest, ReCertifyRequest, RngRetrieveRequest,
+    RngSeedRequest, SignRequest, SignResponse, SignatureVerifyRequest, ValidateRequest,
 };
-use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm, UsageLimitsUnit};
+use kmipkit::spec::{
+    BlockCipherMode, CertificateType, CredentialType, DerivationMethod, HashingAlgorithm,
+    SplitKeyMethod, UsageLimitsUnit,
+};
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::{Padding, Rsa};
 use std::sync::OnceLock;
 
 use super::makings::{COME, aes, importing, of_key, of_pair, pair_with, registered_with};
+use super::wrapping::{
+    a_block, export_wrapped, get_wrapped, import_wrapped, kek, pin_key, pin_uses, wrapped_with,
+};
 use super::*;
 
 /// An operation, how it is asked, and what makes the objects it needs and
@@ -226,6 +233,69 @@ fn decapsulate(id: &str, version: Version, attributes: Vec<Attribute>) -> Reques
     RequestBatchItem::new(Operation::Decapsulate, request.encode(version).unwrap())
 }
 
+/// A key that others are derived from.
+fn derives(lab: &Lab) -> String {
+    let mask = Attribute::CryptographicUsageMask(CryptographicUsageMask::DERIVE_KEY);
+    lab.register(Version::V2_1, &aes(5), [vec![mask], come()].concat())
+        .unwrap()
+}
+
+/// *Derive Key*, with an HMAC.
+pub fn derive(id: &str, version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let request = DeriveKeyRequest {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifiers: vec![Identifier::Id(id.to_owned())],
+        derivation_method: DerivationMethod::Hmac.into(),
+        derivation_parameters: DerivationParameters {
+            cryptographic_parameters: Some(sha256()),
+            derivation_data: vec![DATA.to_vec().into()],
+            ..DerivationParameters::default()
+        },
+        attributes: [key_attributes(), more].concat(),
+    };
+    RequestBatchItem::new(Operation::DeriveKey, request.encode(version).unwrap())
+}
+
+/// *Create Split Key*, of two parts.
+pub fn split(version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let request = CreateSplitKeyRequest {
+        object_type: ObjectType::SplitKey.into(),
+        unique_identifier: None,
+        split_key_parts: 2,
+        split_key_threshold: 2,
+        split_key_method: SplitKeyMethod::Xor.into(),
+        prime_field_size: None,
+        attributes: [key_attributes(), more].concat(),
+        protection_storage_masks: None,
+    };
+    RequestBatchItem::new(Operation::CreateSplitKey, request.encode(version).unwrap())
+}
+
+/// Two parts of a key, in use.
+fn parts(lab: &Lab) -> Vec<String> {
+    let version = Version::V2_1;
+    let made = lab.one("lab", version, split(version, come())).unwrap();
+    let made = CreateSplitKeyResponse::decode(&made, version).unwrap();
+    let ids = made.unique_identifiers.into_iter().map(|id| match id {
+        Identifier::Id(id) => id,
+        other => panic!("not an identifier: {other:?}"),
+    });
+    ids.collect()
+}
+
+/// *Join Split Key*.
+pub fn join(parts: &[String], version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let ids = parts.iter().map(|id| Identifier::Id(id.clone()));
+    let request = JoinSplitKeyRequest {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifiers: ids.collect(),
+        secret_data_type: None,
+        attributes: Some(more),
+        protection_storage_masks: None,
+    };
+    RequestBatchItem::new(Operation::JoinSplitKey, request.encode(version).unwrap())
+}
+
 fn described(lab: &Lab) -> String {
     let id = key(lab);
     let text = Attribute::Description("the first".to_owned());
@@ -251,7 +321,7 @@ fn revoke(id: &str, version: Version, code: RevocationReasonCode) -> RequestBatc
 
 /// The item of a making of the lab, which asks it itself: the same request,
 /// written here to be cut.
-fn register(
+pub fn register(
     version: Version,
     object: ManagedObject,
     attributes: Vec<Attribute>,
@@ -313,7 +383,7 @@ pub fn encrypt(id: &str, version: Version) -> RequestBatchItem {
     RequestBatchItem::new(Operation::Encrypt, request.encode(version).unwrap())
 }
 
-fn sign(id: &str, version: Version) -> RequestBatchItem {
+pub fn sign(id: &str, version: Version) -> RequestBatchItem {
     let request = SignRequest {
         unique_identifier: named(id),
         cryptographic_parameters: Some(sha256()),
@@ -331,6 +401,18 @@ fn mac(id: &str, version: Version) -> RequestBatchItem {
         ..MacRequest::default()
     };
     RequestBatchItem::new(Operation::Mac, request.encode(version).unwrap())
+}
+
+/// A request for a certificate that the authority of [`authority::certifying`]
+/// signs.
+fn the_request() -> CertifyRequest {
+    let name = authority::a_name(&[("CN", "app")]);
+    let request = authority::a_request(&authority::a_key(), &name, vec![]);
+    authority::of_request(request.to_der().unwrap(), vec![])
+}
+
+fn subject() -> Attribute {
+    Attribute::CertificateSubjectCn("app".to_owned())
 }
 
 macro_rules! ask {
@@ -367,6 +449,18 @@ pub const ASKS: &[Ask] = &[
     ask!(Register, "a key", |_, v| register(v, aes(7), vec![uses()])),
     ask!(Register, "a key, born Active", |_, v| {
         register(v, aes(7), [vec![uses()], come()].concat())
+    }),
+    ask!(Register, "a wrapped key", |lab, v| {
+        let block = a_block(lab);
+        register(v, block, vec![pin_uses()])
+    }),
+    ask!(Register, "a wrapped key, born Active", |lab, v| {
+        let block = a_block(lab);
+        register(v, block, [vec![pin_uses()], come()].concat())
+    }),
+    ask!(Import, "a wrapped key", |lab, v| {
+        let id = format!("import {}", lab.rows().len());
+        import_wrapped(v, &id, &a_block(lab), vec![pin_uses()])
     }),
     ask!(Import, "a key", |lab, v| {
         // Of no other: the journal keeps the row of one that was undone.
@@ -434,6 +528,15 @@ pub const ASKS: &[Ask] = &[
             ..ExportRequest::default()
         };
         RequestBatchItem::new(Operation::Export, request.encode(v).unwrap())
+    }),
+    // The journal has nothing of them: the backend changes nothing.
+    ask!(Get, "a key, wrapped", |lab, v| {
+        let (kek, key) = (kek(lab), pin_key(lab));
+        get_wrapped(v, &key, wrapped_with(&kek))
+    }),
+    ask!(Export, "a key, wrapped", |lab, v| {
+        let (kek, key) = (kek(lab), pin_key(lab));
+        export_wrapped(v, &key, wrapped_with(&kek))
     }),
     ask!(GetAttributes, "", |lab, v| {
         get_attributes_item(v, Some(&key(lab)), &[])
@@ -533,6 +636,44 @@ pub const ASKS: &[Ask] = &[
     ask!(Decapsulate, "born Active", |lab, v| {
         decapsulate(&kem_private(lab, vec![]), v, come())
     }),
+    ask!(Certify, "of a certificate request", |_, v| {
+        authority::certify_item(v, &the_request())
+    }),
+    ask!(Certify, "of a public key of the server", |lab, v| {
+        authority::certify_item(v, &authority::of_public(&pair(lab).1, vec![subject()]))
+    }),
+    ask!(DeriveKey, "", |lab, v| derive(&derives(lab), v, vec![])),
+    ask!(DeriveKey, "born Active", |lab, v| {
+        derive(&derives(lab), v, come())
+    }),
+    ask!(CreateSplitKey, "of two parts", |_, v| split(v, vec![])),
+    ask!(CreateSplitKey, "of two parts, born Active", |_, v| {
+        split(v, come())
+    }),
+    ask!(JoinSplitKey, "", |lab, v| join(&parts(lab), v, vec![])),
+    ask!(JoinSplitKey, "born Active", |lab, v| {
+        join(&parts(lab), v, come())
+    }),
+    ask!(ReCertify, "", |lab, v| {
+        // Where no authority is there is none to renew, and it is refused alike.
+        let old = lab.certify(&authority::of_public(&pair(lab).1, vec![subject()]));
+        let request = ReCertifyRequest {
+            unique_identifier: named(&old.unwrap_or_else(|_| "none".to_owned())),
+            ..ReCertifyRequest::default()
+        };
+        authority::re_certify_item(v, &request)
+    }),
+    ask!(Validate, "", |_, v| {
+        let key = authority::a_key();
+        let own = authority::a_certificate(&key, "root", true, (None, &key), (-1, 1));
+        let own = Certificate::new(CertificateType::X509, own.to_der().unwrap());
+        let request = ValidateRequest {
+            certificates: vec![own],
+            unique_identifiers: vec![],
+            validity_date: None,
+        };
+        authority::validate_item(v, &request)
+    }),
     ask!(CreateCredential, "", |_, v| credential(v)),
     ask!(CreateGroup, "", |lab, v| group(v, new_name(lab))),
     ask!(CreateUser, "", |lab, v| {
@@ -567,7 +708,7 @@ pub fn slot_name(slot: usize) -> String {
 
 /// The calls to a plugin, as the messages name them. A fuzzer names one by
 /// its place here.
-pub const CALLS: [&str; 24] = [
+pub const CALLS: [&str; 28] = [
     "Greet",
     "Open",
     "Close",
@@ -592,6 +733,10 @@ pub const CALLS: [&str; 24] = [
     "ListKeys",
     "FindKey",
     "RefreshRef",
+    "WrapKey",
+    "UnwrapKey",
+    "DeriveKey",
+    "JoinKey",
 ];
 
 /// Every text of a message.

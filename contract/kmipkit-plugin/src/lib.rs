@@ -6,7 +6,7 @@
 //! keeps the keys and does the cryptography with them, in its *backend*: an
 //! HSM, another key manager, an encrypted file.
 //!
-//! **This is contract 0.4.** Contract 0.1 was closed when two plugins
+//! **This is contract 0.5.** Contract 0.1 was closed when two plugins
 //! written against real backends had met it, a KMIP server and a PKCS#11
 //! token. 0.2 adds five calls to it, [`create_key_pair`], [`sign`],
 //! [`verify`], [`mac`] and [`verify_mac`], and 0.3 two, [`encapsulate`] and
@@ -14,7 +14,9 @@
 //! others asked for: how a new key is going to be used
 //! ([`CreateKey::parameters`]), the ways a backend undoes RSA with OAEP
 //! ([`Capabilities::oaep`]), and what counts in
-//! [`Capabilities::max_message_bytes`]. A server of 0.4 works with a plugin
+//! [`Capabilities::max_message_bytes`]. 0.5 adds three: [`wrap_key`] and [`unwrap_key`], for
+//! the keys that leave and come wrapped, with what a key block says of a
+//! key ([`KeyBlockHeader`]); [`derive_key`]; and [`join_key`]. A server of 0.5 works with a plugin
 //! process of an older one, and offers its clients nothing of what is new. A
 //! change to the contract takes a written decision of the project.
 //!
@@ -25,6 +27,10 @@
 //! [`verify_mac`]: Backend::verify_mac
 //! [`encapsulate`]: Backend::encapsulate
 //! [`decapsulate`]: Backend::decapsulate
+//! [`wrap_key`]: Backend::wrap_key
+//! [`unwrap_key`]: Backend::unwrap_key
+//! [`derive_key`]: Backend::derive_key
+//! [`join_key`]: Backend::join_key
 //!
 //! # What a plugin writes
 //!
@@ -179,14 +185,20 @@
 
 mod backend;
 mod checked;
+mod derive;
 mod error;
+mod join;
+mod key_block;
 mod types;
 
 pub use kmipkit;
 
 pub use backend::{Backend, Plugin};
 pub use checked::checked;
+pub use derive::{DeriveKey, DeriveMethod, PseudorandomFunction};
 pub use error::{BackendError, ErrorKind};
+pub use join::{JoinKey, KeyPart, MOST_PARTS};
+pub use key_block::{CheckMethod, CheckValue, KeyBlock, KeyBlockHeader, OptionalBlock};
 pub use types::*;
 
 #[cfg(test)]
@@ -268,18 +280,37 @@ mod tests {
                 &VerifyMac::new(&parameters, b"data", b"mac"),
             )),
             kind(Bare.encapsulate(&ctx, &Encapsulate::new(create.clone(), &parameters, b"key"))),
+            kind(Bare.derive_key(
+                &ctx,
+                &id,
+                &key,
+                &DeriveKey::new(create.clone(), DeriveMethod::Hash, &parameters, b""),
+            )),
+            kind(Bare.join_key(&ctx, &JoinKey::new(create.clone(), Vec::new()))),
             kind(Bare.decapsulate(
                 &ctx,
                 &id,
                 &key,
                 &Decapsulate::new(create, &parameters, b"data"),
             )),
+            kind(Bare.wrap_key(&ctx, &id, &key, &WrapKey::new(WrapWith::AsKept))),
+            kind(Bare.unwrap_key(
+                &ctx,
+                &UnwrapKey::new(
+                    id.clone(),
+                    KeyClass::Symmetric,
+                    usage,
+                    false,
+                    UnwrapWith::AsKept,
+                    b"key",
+                ),
+            )),
             kind(Bare.random(&ctx, 8)),
             kind(Bare.list_keys(&ctx, None, 10)),
             kind(Bare.find_key(&ctx, &id)),
             kind(Bare.refresh_ref(&ctx, &id, &key)),
         ];
-        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 17]);
+        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 21]);
     }
 
     #[test]
@@ -322,10 +353,37 @@ mod tests {
                 Verify::new(&data, &parameters, ToSign::Data(&data), &data)
             ),
             format!("{:?}", Mac::new(&parameters, &data)),
+            format!("{:?}", Wrapped::new(data)),
+            format!(
+                "{:?}",
+                UnwrapKey::new(
+                    ObjectId("id".to_owned()),
+                    KeyClass::Symmetric,
+                    usage,
+                    true,
+                    UnwrapWith::AsKept,
+                    data,
+                )
+            ),
+            format!(
+                "{:?}",
+                WrapWith::Rsa {
+                    public_key: data.to_vec(),
+                    parameters: parameters.clone(),
+                }
+            ),
             format!("{:?}", VerifyMac::new(&parameters, &data, &data)),
             format!("{:?}", Encapsulate::new(secret.clone(), &parameters, &data)),
             format!("{:?}", Encapsulated::new(created, data.to_vec())),
-            format!("{:?}", Decapsulate::new(secret, &parameters, &data)),
+            format!("{:?}", Decapsulate::new(secret.clone(), &parameters, &data)),
+            format!(
+                "{:?}",
+                DeriveKey {
+                    iv: Some(&data),
+                    salt: Some(&data),
+                    ..DeriveKey::new(secret, DeriveMethod::Hkdf, &parameters, &data)
+                }
+            ),
         ] {
             assert!(!shows_the_secret(&text), "{text}");
             assert!(text.contains("<32 bytes>"), "{text}");
@@ -370,8 +428,8 @@ mod tests {
     }
 
     #[test]
-    fn this_package_is_contract_0_4() {
-        assert_eq!(CONTRACT.to_string(), "0.4");
+    fn this_package_is_contract_0_5() {
+        assert_eq!(CONTRACT.to_string(), "0.5");
         assert_eq!(PluginInfo::new("p", "v", "1").contract, [CONTRACT]);
         assert_eq!(Config::new("{}").core, CONTRACT);
     }

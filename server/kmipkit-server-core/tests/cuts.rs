@@ -15,6 +15,7 @@
 
 mod lab;
 use lab::asks::{ASKS, Ask, client, version};
+use lab::authority::certifying;
 use lab::*;
 
 /// The kinds of row there are, and the test that cuts each.
@@ -225,11 +226,16 @@ impl Ends {
     }
 }
 
+/// The lab of this file: with an authority, so that no operation is missing.
+fn a_lab() -> Lab {
+    certifying(Lab::keeping().moved(), false).0
+}
+
 /// Cuts every operation that opens a row of one of these kinds.
 fn cut_each(kinds: &[&str]) {
     let mut cut = 0;
     for ask in ASKS {
-        let mut lab = Lab::keeping().moved();
+        let mut lab = a_lab();
         let (steps, before, done) = whole(&lab, ask);
         if !steps.rows.iter().any(|row| kinds.contains(&row.as_str())) {
             continue;
@@ -287,7 +293,8 @@ fn cut_each(kinds: &[&str]) {
                 mirrored(lab);
                 lab.cuts.next(steps.calls.last().unwrap(), left.clone());
                 let told = Some(lab.one("lab", version, item).is_ok());
-                assert_eq!(lab.phases().last().unwrap(), "open", "{name}");
+                // Of several keys, those after the one that was cut were never made.
+                assert_eq!(open(&lab.phases()), 1, "{name}");
                 lab.later(1000);
                 lab.store.fail_at(0);
                 lab.cuts.calls();
@@ -350,7 +357,7 @@ fn a_change_of_an_attribute_cut_at_each_step_is_in_both_or_in_neither() {
 
 #[test]
 fn every_operation_is_asked_and_its_steps_are_in_the_documentation() {
-    let lab = Lab::keeping();
+    let lab = a_lab();
     for operation in lab.core.list() {
         assert!(
             ASKS.iter().any(|ask| ask.operation == *operation),

@@ -562,6 +562,30 @@ fn text_of(name: &X509NameRef) -> String {
     parts.collect::<Vec<_>>().join(", ")
 }
 
+/// What a client may do with wrapped keys besides asking for them, each with its own
+/// permission (decision 0110).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrapping {
+    /// To be given a key in the form in which its backend keeps it, and to bring one.
+    /// Who has it, and reaches the backend, uses the key without this server.
+    AsKept,
+    /// To say which keys are trusted to wrap others, also those of another client.
+    Trust,
+}
+
+impl Wrapping {
+    /// All of them.
+    pub const ALL: [Wrapping; 2] = [Wrapping::AsKept, Wrapping::Trust];
+
+    /// Its name in the configuration file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Wrapping::AsKept => "as_kept",
+            Wrapping::Trust => "trust",
+        }
+    }
+}
+
 /// What each client may do. What it does not say is denied.
 pub trait Permissions: Send + Sync {
     /// Whether the client may ask for the operation at all.
@@ -580,6 +604,11 @@ pub trait Permissions: Send + Sync {
     /// of *Deactivated* and *Compromised* alone: no answer opens another.
     fn processes_with(&self, client: &str, state: State) -> bool;
 
+    /// Whether the client has this permission over wrapped keys.
+    fn may_with_wrapped_keys(&self, _client: &str, _what: Wrapping) -> bool {
+        false
+    }
+
     /// Whether the client may know that an object of `owner` exists.
     fn sees(&self, client: &str, owner: &str) -> bool;
 
@@ -597,6 +626,7 @@ pub trait Permissions: Send + Sync {
 pub struct WrittenPermissions {
     operations: Vec<(String, Vec<Operation>)>,
     states: Vec<(String, Vec<State>)>,
+    wrapping: Vec<(String, Vec<Wrapping>)>,
 }
 
 impl WrittenPermissions {
@@ -608,6 +638,11 @@ impl WrittenPermissions {
     /// Lets the client process with its keys in these states.
     pub fn allow_processing_with(&mut self, client: impl Into<String>, states: Vec<State>) {
         self.states.push((client.into(), states));
+    }
+
+    /// Gives the client these permissions over wrapped keys.
+    pub fn allow_with_wrapped_keys(&mut self, client: impl Into<String>, what: Vec<Wrapping>) {
+        self.wrapping.push((client.into(), what));
     }
 }
 
@@ -626,6 +661,11 @@ impl Permissions for WrittenPermissions {
     fn processes_with(&self, client: &str, state: State) -> bool {
         let mut written = self.states.iter().filter(|(name, _)| name == client);
         written.any(|(_, states)| states.contains(&state))
+    }
+
+    fn may_with_wrapped_keys(&self, client: &str, what: Wrapping) -> bool {
+        let mut written = self.wrapping.iter().filter(|(name, _)| name == client);
+        written.any(|(_, all)| all.contains(&what))
     }
 
     fn sees(&self, client: &str, owner: &str) -> bool {
@@ -732,6 +772,11 @@ mod tests {
         assert!(permissions.processes_with("lab", State::Deactivated));
         assert!(!permissions.processes_with("lab", State::Compromised));
         assert!(!permissions.processes_with("other", State::Deactivated));
+        assert!(!permissions.may_with_wrapped_keys("lab", Wrapping::Trust));
+        permissions.allow_with_wrapped_keys("lab", vec![Wrapping::Trust]);
+        assert!(permissions.may_with_wrapped_keys("lab", Wrapping::Trust));
+        assert!(!permissions.may_with_wrapped_keys("lab", Wrapping::AsKept));
+        assert!(!permissions.may_with_wrapped_keys("other", Wrapping::Trust));
         assert!(permissions.sees("lab", "lab"));
         assert!(!permissions.sees("lab", "other"));
         // A search is of the same owners: one answer, said two ways.

@@ -779,11 +779,12 @@ fn landing_late(statement_timeout: Duration, until: &str) -> Lab {
     );
     lab.catalogue.client().batch_execute(&slow).unwrap();
     // The server commits its look at whether the catalogue was restored, that
-    // at the tenants, that at the defaults of the only one, the intention, and
+    // at the tenants, that at the defaults of the only one, those at the tenants and at
+    // the three kinds of object that may lack the hash of their key, the intention, and
     // then the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 5);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 9);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);
@@ -1597,8 +1598,17 @@ fn query_offers_what_the_backend_declares() {
         Operation::MacVerify,
         Operation::Encapsulate,
         Operation::Decapsulate,
+        Operation::DeriveKey,
+        Operation::JoinSplitKey,
     ];
-    let and_uses = |first: &[Operation]| [first, &uses].concat();
+    let and_uses = |first: &[Operation]| {
+        let mut all = [first, &uses].concat();
+        // Nobody makes the parts of a key where no key is made.
+        if first.contains(&Operation::Create) {
+            all.insert(all.len() - 1, Operation::CreateSplitKey);
+        }
+        all
+    };
     assert_eq!(
         offered(&Lab::new()),
         and_uses(&[
@@ -1630,7 +1640,7 @@ fn query_offers_what_the_backend_declares() {
         let said = kmipkit::protocol::operations::QueryResponse::decode(&fields, version).unwrap();
         let able = &said.capability_information[0];
         assert_eq!(able.streaming_capability, Some(true));
-        assert_eq!(said.object_types.len(), 6);
+        assert_eq!(said.object_types.len(), 8);
     }
     let cannot_create = Lab::declaring(|capabilities| {
         capabilities

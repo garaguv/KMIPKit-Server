@@ -19,12 +19,13 @@ use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::Attribute as Given;
 use kmipkit::spec::{Enumeration, Mask, Tag};
 use kmipkit_plugin::{
-    Backend, BackendError, Call as Declared, Context, ErrorKind, Found, KeyFacts, KeyRef,
+    Backend, BackendError, Call as Declared, Context, ErrorKind, Found, KeyBlockHeader, KeyFacts,
+    KeyRef,
 };
 
 use super::journal::{own_context, own_request, passing};
 use super::operations::first;
-use super::{Core, attributes, material, of_tenant, told};
+use super::{Core, attributes, key_block, material, of_tenant, told};
 use crate::store::{
     AuditLine, DEFAULT_TENANT, InTenant, Object, ObjectId, Store as _, StoreError, Stored,
     Transaction,
@@ -440,13 +441,19 @@ impl Core {
             let there = spec.length_bits.to_string();
             same("length", length.to_string(), there);
         }
+        let of_a_block = |header: Option<KeyBlockHeader>| match header {
+            Some(header) => format!("{header:?}"),
+            None => "none".to_owned(),
+        };
+        let here = of_a_block(key_block::of(&kept));
+        same("key block", here, of_a_block(facts.header.clone()));
         // A client may say of a key that may leave that it may not any more,
         // and that is the server's to keep. What a backend is held to is
         // what the key was made with.
-        if facts.extractable && first!(kept, NeverExtractable) == Some(true) {
+        if key_block::leaves(facts) && first!(kept, NeverExtractable) == Some(true) {
             what.push("it was made never to leave, and the backend would give it".to_owned());
         }
-        if !facts.extractable && first!(kept, Extractable) == Some(true) {
+        if !key_block::leaves(facts) && first!(kept, Extractable) == Some(true) {
             what.push("it may leave, and the backend would not give it".to_owned());
         }
         for tag in &self.gate.capabilities().keeps {

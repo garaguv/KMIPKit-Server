@@ -6,7 +6,7 @@ use crate::{WireError, proto};
 
 /// The most entries of all the lists of one answer. An entry is a key of a
 /// page, a digest, a kept attribute, a way of use, a name of a feature, a
-/// supported call, a loaded library, a way of OAEP, a limit or a version:
+/// supported call, a loaded library, a way of OAEP, a limit, a MAC, an optional block or a version:
 /// anything there may be many of that is not a number.
 ///
 /// An empty entry is 2 bytes in a message and up to some 400 in memory. So
@@ -62,7 +62,12 @@ macro_rules! replies {
     };
 }
 
-const FACTS: &[Lists] = &[many(4, &[]), many(6, &[]), many(7, &[])];
+const FACTS: &[Lists] = &[
+    many(4, &[]),
+    many(6, &[]),
+    many(7, &[]),
+    one(9, &[many(5, &[])]),
+];
 const CREATED: &[Lists] = &[one(2, &[one(2, FACTS)])];
 const FOUND: &[Lists] = &[one(2, &[many(1, &[one(3, FACTS)])])];
 
@@ -70,7 +75,7 @@ replies! {
     GreetReply: &[one(1, &[many(1, &[])])];
     OpenReply: &[];
     CloseReply: &[];
-    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[])])];
+    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[]), many(19, &[]), many(22, &[])])];
     HealthReply: &[];
     DescribeKeyReply: &[one(2, FACTS)];
     DestroyKeyReply: &[];
@@ -87,6 +92,10 @@ replies! {
     VerifyMacReply: &[];
     EncapsulateReply: &[one(2, &[one(1, &[one(2, FACTS)])])];
     DecapsulateReply: CREATED;
+    WrapKeyReply: &[one(2, &[one(2, &[many(5, &[])])])];
+    UnwrapKeyReply: CREATED;
+    DeriveKeyReply: CREATED;
+    JoinKeyReply: CREATED;
     RandomReply: &[];
     ListKeysReply: FOUND;
     FindKeyReply: FOUND;

@@ -31,7 +31,7 @@ kmipkit-server check-plugin plugin.yaml --json plugin-report.json
 ## The first line
 
 ```text
-kmipkit-plugin-check 0.1.0: the plugin example 0.1.0, by KMIPKit, tried against contract 0.4 of KMIPKit-Server on 2026-12-25 (UTC). No KMIP was spoken: the server speaks KMIP 2.0, 2.1 and 3.0, and the contract knows no version of it. Libraries the plugin says it loaded: none. The core of KMIPKit-Server has had no external audit.
+kmipkit-plugin-check 0.1.0: the plugin example 0.1.0, by KMIPKit, tried against contract 0.5 of KMIPKit-Server on 2026-12-25 (UTC). No KMIP was spoken: the server speaks KMIP 2.0, 2.1 and 3.0, and the contract knows no version of it. Libraries the plugin says it loaded: none. The core of KMIPKit-Server has had no external audit.
 ```
 
 | It says | What that is |
@@ -77,7 +77,7 @@ nothing but `create_key` passes too.
 
 ## The endurance part
 
-Checks 1 to 15 take a few seconds. Checks 16 to 20 are tried when they are
+Checks 1 to 15, and 21, take a few seconds. Checks 16 to 20 are tried when they are
 given a time, and are `not tried` without it:
 
 ```rust
@@ -140,7 +140,7 @@ changes its meaning. New fields may come.
 | `report` | `"kmipkit-plugin-check"` |
 | `format` | `1` |
 | `checker` | The version of the checker |
-| `contract` | The version of the contract, such as `"0.4"` |
+| `contract` | The version of the contract, such as `"0.5"` |
 | `kmip_spoken` | `false` |
 | `date` | The day, in UTC, such as `"2026-12-25"` |
 | `plugin` | `name`, `vendor`, `version`, and `contract`: the versions it speaks |

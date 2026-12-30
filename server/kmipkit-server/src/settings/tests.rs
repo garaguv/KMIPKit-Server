@@ -168,6 +168,8 @@ impl Files {
                 "catalogue.password_file" => "password",
                 "audit.key_file" => "audit.key",
                 "clients[].issuer_and_subject_of" => "clients/test-client-1.pem",
+                "authorities[].subject.C[]" => "ES",
+                "authorities[].ip_addresses[]" => "192.0.2.0/24",
                 "plugin.process.socket" => "/run/plugin/plugin.sock",
                 "plugin.name" => ["software", "software", "kmip", "fake"][turn],
                 "plugin.settings(kmip).profile" => "cosmian_kms/5.30.0",
@@ -264,7 +266,11 @@ fn with_what_it_takes(file: &Value, setting: &Setting, place: &str, value: Value
         "plugin.settings(software).master_keys[].number" => {
             with(&file, "plugin.settings.seal_with", Some(value))
         }
-        "clients[].name" => with(&file, "clients[0].kmip_users", None),
+        // And an authority names its clients.
+        "clients[].name" => {
+            let file = with(&file, "clients[0].kmip_users", None);
+            with(&file, "authorities", None)
+        }
         // The console is for a client of `default` alone.
         "clients[].tenant" => with(&file, "clients[0].console", None),
         // A session does not last longer with no request than at most.
@@ -506,7 +512,9 @@ fn what_is_at_the_edge_is_taken_and_what_is_beyond_is_refused() {
 #[test]
 fn what_only_a_text_says_is_so() {
     let files = Files::new("texts");
-    let (whole, name) = (files.whole(0), "clients[0].name");
+    // An authority names its clients.
+    let whole = with(&files.whole(0), "authorities", None);
+    let name = "clients[0].name";
     let named = |bytes: usize| with(&whole, name, Some("x".repeat(bytes).into()));
     files.read(&named(1016)).map(drop).unwrap();
     assert_eq!(files.wrong(&named(1017)).0, name);

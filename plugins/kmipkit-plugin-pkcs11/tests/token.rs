@@ -646,7 +646,7 @@ fn the_ciphers_give_what_openssl_gives() {
         let bytes = if bits == 168 { 24 } else { bits as usize / 8 };
         // The bytes of a DES key have odd parity.
         let material: Vec<u8> = (1..=bytes as u8)
-            .map(|byte| (byte << 1) | u8::from((byte << 1).count_ones() % 2 == 0))
+            .map(|byte| (byte << 1) | u8::from((byte << 1).count_ones().is_multiple_of(2)))
             .collect();
         let name = id("cipher");
         let spec = symmetric(algorithm, bits);

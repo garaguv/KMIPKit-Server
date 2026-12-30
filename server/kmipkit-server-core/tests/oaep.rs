@@ -366,7 +366,7 @@ fn what_the_backend_would_not_decrypt_is_not_encrypted() {
 fn fixed_of(lab: &Lab, id: &str) -> Vec<Attribute> {
     let all = lab.attributes(V, id);
     let is = |given: &Attribute| match given {
-        Attribute::Vendor(vendor) => vendor.vendor_identification == "y",
+        Attribute::Vendor(vendor) => vendor.attribute_name == "Fixed Cryptographic Parameters",
         _ => false,
     };
     all.into_iter().filter(is).collect()

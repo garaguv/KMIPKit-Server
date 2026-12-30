@@ -578,21 +578,21 @@ describe("what there is already", () => {
     write("3019301306072a8648ce3d020106082a8648ce3d03010703020004");
     expect(await screen.findByText("It is a key of EC, of 256 bits.")).toBeInTheDocument();
     await press("Choose another");
-    // Ed25519, of which this page says nothing.
-    write("300b300506032b657003020001");
+    // Ed448, of which this page says nothing.
+    write("300b300506032b657103020001");
     await userEvent.selectOptions(
       await screen.findByRole("combobox", { name: "Algorithm" }),
-      "Ed25519",
+      "Ed448",
     );
-    await userEvent.type(screen.getByRole("textbox", { name: "Length" }), "256");
+    await userEvent.type(screen.getByRole("textbox", { name: "Length" }), "456");
     await press("Register it");
     await screen.findByRole("alert");
     expect(sent().payload.PublicKey).toEqual({
       KeyBlock: {
         KeyFormatType: "X_509",
-        KeyValue: { KeyMaterial: "300b300506032b657003020001" },
-        CryptographicAlgorithm: "Ed25519",
-        CryptographicLength: 256,
+        KeyValue: { KeyMaterial: "300b300506032b657103020001" },
+        CryptographicAlgorithm: "Ed448",
+        CryptographicLength: 456,
       },
     });
   });

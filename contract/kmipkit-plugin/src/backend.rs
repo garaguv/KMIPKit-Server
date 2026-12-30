@@ -4,12 +4,14 @@ use std::time::Instant;
 
 use kmipkit::Secret;
 
+use crate::derive::DeriveKey;
 use crate::error::{BackendError, ErrorKind};
+use crate::join::JoinKey;
 use crate::types::{
     AttributeChange, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted, Cursor,
     Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey, KeyFacts, KeyPage,
-    KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign, Signed, StateChange, Verified,
-    Verify, VerifyMac,
+    KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign, Signed, StateChange, UnwrapKey,
+    Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 /// The code that knows how to speak to one kind of backend. A server has
@@ -172,6 +174,56 @@ pub trait Backend: Send + Sync {
     ) -> Result<Material, BackendError> {
         let _ = (ctx, id, key);
         not_supported("export_key")
+    }
+
+    /// Gives a key wrapped: under another key of the backend, with a public key, or
+    /// as the backend keeps it. Declared with
+    /// [`Call::WrapKey`](crate::Call::WrapKey) and the forms in
+    /// [`Capabilities::wraps`]. Since 0.5.
+    ///
+    /// - The key never leaves the backend in the clear, not even to the plugin if its
+    ///   backend can do it whole.
+    /// - A key made with `extractable: false`, and one whose key block says that it is
+    ///   not to be exported, answer [`NotExtractable`](ErrorKind::NotExtractable) in
+    ///   every form but [`AsKept`](crate::WrapWith::AsKept), which only the backend
+    ///   opens.
+    /// - A key that is weaker than the one it would wrap, or that is not for wrapping,
+    ///   is [`UnsupportedParameters`](ErrorKind::UnsupportedParameters).
+    /// - Of a key that has no header ([`KeyFacts::header`]), a key block would have
+    ///   nothing to say: `UnsupportedParameters`.
+    /// - A key that is not there is [`KeyNotFound`](ErrorKind::KeyNotFound), if it is
+    ///   the one that is asked for; if it is the one that wraps, `BadParameters`: the
+    ///   server would believe that the first is gone.
+    /// - [`Wrapped::header`] is what the key block that was made says. The server refuses
+    ///   one that gives more than the key has.
+    /// - The server has decided whether the key that wraps is to be trusted.
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        let _ = (ctx, id, key, req);
+        not_supported("wrap_key")
+    }
+
+    /// Keeps a key that comes wrapped. Declared with
+    /// [`Call::UnwrapKey`](crate::Call::UnwrapKey) and the forms in
+    /// [`Capabilities::unwraps`]. Since 0.5.
+    ///
+    /// The rules of [`create_key`](Backend::create_key) hold for the new key, a
+    /// repeat included. [`Created::facts`] says what the wrapped key says of itself,
+    /// and the server refuses what the client said against it.
+    ///
+    /// - A wrapped key that does not open is [`CryptoFailure`](ErrorKind::CryptoFailure)
+    ///   with one detail, whatever was wrong: its MAC, its padding, its length.
+    /// - What the client said and the wrapped key denies is
+    ///   [`BadParameters`](ErrorKind::BadParameters).
+    /// - The key that unwraps, when it is not there, is `BadParameters`.
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        let _ = (ctx, req);
+        not_supported("unwrap_key")
     }
 
     /// Takes a change of state to a backend that has states of its own.
@@ -376,6 +428,59 @@ pub trait Backend: Send + Sync {
     ) -> Result<Created, BackendError> {
         let _ = (ctx, id, key, req);
         not_supported("decapsulate")
+    }
+
+    /// Makes a key from another one, in the backend. Declared with
+    /// [`Call::DeriveKey`](crate::Call::DeriveKey), and each method in
+    /// [`Capabilities::derives`]. Since 0.5.
+    ///
+    /// `id` and `key` are of the base. **The new key is one more of the backend**: the
+    /// request describes it in [`DeriveKey::new`](field@crate::DeriveKey::new), and the rules of
+    /// [`create_key`](Backend::create_key) hold for it, with its label, a repeat and its header. The
+    /// answer is its reference and its facts, and **never its bytes**.
+    ///
+    /// - **What comes of a key that was made to stay stays**, whatever the request says.
+    /// - A new key that is longer than what the method gives is
+    ///   [`BadParameters`](ErrorKind::BadParameters), and so is one of 3DES that has the same key
+    ///   of DES twice: whoever asks chooses the data. Nothing is made.
+    /// - The data may be the number of an account: do not write it, nor in the detail of an
+    ///   error.
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        let _ = (ctx, id, key, req);
+        not_supported("derive_key")
+    }
+
+    /// Makes a key of its parts, which are keys of the backend: their exclusive or. Declared with
+    /// [`Call::JoinKey`](crate::Call::JoinKey) for the keys that the backend joins, apart from
+    /// everything else: not all that have [`Capabilities::headers`], which it needs, do it. Since 0.5.
+    ///
+    /// **A part** is a key that was made with [`create_key`](Backend::create_key), at random as any other, or
+    /// that came in a key block, and whose header says which part it is
+    /// ([`KeyBlockHeader::part`](crate::KeyBlockHeader::part)). Its usage mask is empty: a part does nothing but to be joined
+    /// and to leave in a key block, and a call that uses it for anything else is refused.
+    ///
+    /// The rules of `create_key` hold for the new key, with its label, a repeat and its header. The
+    /// answer is its reference and its facts, and **never its bytes**.
+    ///
+    /// - **The parts come in their order**: the first is `c1` and the rest follow. All have the algorithm,
+    ///   the length, the *Key Usage*, the *Mode of Use* and the *Exportability* of the new key, which the server looks at
+    ///   before it calls: a backend that cannot give the new key others has not to. The *Key Version Number* of the new one is
+    ///   `00`. Its optional blocks are those that the backend puts, and not those of the parts. What is not
+    ///   so is [`BadParameters`](ErrorKind::BadParameters), and nothing is made.
+    /// - **Two parts with the same bytes cancel each other**, and with 3DES two halves alike are a key
+    ///   of DES. A backend that sees it answers `BadParameters`. The server looks at the
+    ///   parts too, by their [`fingerprint`](crate::KeyFacts::fingerprint) or their check value.
+    /// - The bits of parity of a key of 3DES are not the key: what is joined may have them in any way.
+    /// - What is made of a part that was made to stay stays, whatever the request says.
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        let _ = (ctx, req);
+        not_supported("join_key")
     }
 
     /// Gives random bytes from the backend: exactly `bytes` of them.

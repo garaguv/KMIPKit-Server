@@ -16,7 +16,8 @@ const objects = [
   { ...nothing, object_type: "Certificate", certificate_type: "X_509" },
   { ...nothing, object_type: "SecretData", secret_data_type: "Password" },
   { ...nothing, object_type: "OpaqueObject" },
-  { ...nothing, object_type: "PGPKey" },
+  { ...nothing, object_type: "PGPKey", algorithm: "RSA", length: 2048 },
+  { ...nothing, object_type: "Group" },
 ];
 
 export const gallery: GalleryEntry = {

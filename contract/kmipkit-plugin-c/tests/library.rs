@@ -14,11 +14,13 @@ use kmipkit_plugin::kmipkit::spec::{
     RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
-    AttributeChange, Backend, CONTRACT, Call, Client, Config, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated,
-    ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
-    Listing, Mac, Maced, Material, Oaep, ObjectId, Plugin, Sign, Signed, StateChange, Step,
-    Storage, StreamRef, ToSign, Verified, Verify, VerifyMac,
+    AttributeChange, Backend, CONTRACT, Call, CheckMethod, CheckValue, CipherMac, Client, Config,
+    Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, DeriveMethod,
+    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
+    Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyPart, KeyRef,
+    KeySpec, Listing, Mac, Maced, Material, Oaep, ObjectId, OptionalBlock, Plugin,
+    PseudorandomFunction, Sign, Signed, StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey,
+    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -103,7 +105,22 @@ fn facts_all() -> KeyFacts {
     facts.backend_id = Some("slot ñ".to_owned());
     facts.kept = vec![Attribute::State(State::Active.into())];
     facts.parameters = vec![parameters(), CryptographicParameters::new()];
+    facts.wrappable = true;
+    facts.header = Some(header());
+    facts.check_value = Some(CheckValue::new(CheckMethod::Cmac, b"kcv"));
+    facts.fingerprint = Some(b"sixteen bytes...".to_vec());
     facts
+}
+
+fn header() -> KeyBlockHeader {
+    let mut header = KeyBlockHeader::new("P0", 'E');
+    (header.version_number, header.exportability) = ("12".to_owned(), 'S');
+    let block = |id: &str, data: &str| OptionalBlock {
+        id: id.to_owned(),
+        data: data.to_owned(),
+    };
+    header.optional = vec![block("KS", "FFFF"), block("TS", "")];
+    header
 }
 
 fn facts_none() -> KeyFacts {
@@ -176,6 +193,10 @@ fn what_the_backend_says_of_itself() {
         Call::RefreshRef,
         Call::Encapsulate,
         Call::Decapsulate,
+        Call::WrapKey,
+        Call::UnwrapKey,
+        Call::DeriveKey,
+        Call::JoinKey,
     ];
     assert_eq!(calls, every);
     let first = &can.supports[0];
@@ -205,6 +226,36 @@ fn what_the_backend_says_of_itself() {
     let modes = [BlockCipherMode::Ccm.into(), Enumerated::from_value(0x12345)];
     assert_eq!(can.makes_iv, modes);
     assert_eq!(can.identity.as_deref(), Some("cluster ñ"));
+    let forms = [
+        WrapForm::KeyBlock,
+        WrapForm::Rsa,
+        WrapForm::AsKept,
+        WrapForm::Pkcs8,
+    ];
+    assert_eq!((&can.wraps[..], &can.unwraps[..]), (&forms[..], &forms[..]));
+    assert!(can.headers);
+    let macs = [
+        CipherMac::cmac(CryptographicAlgorithm::Aes),
+        CipherMac::cbc_mac(
+            CryptographicAlgorithm::TripleDes,
+            Some(KeyRoleType::Mac97973),
+        ),
+    ];
+    assert_eq!(can.cipher_macs[..2], macs);
+    assert_eq!(can.cipher_macs.len(), 3);
+    let methods = [
+        DeriveMethod::Pbkdf2,
+        DeriveMethod::Agree,
+        DeriveMethod::EmvSessionKey,
+    ];
+    assert_eq!(can.derives, methods);
+    let curves = [
+        RecommendedCurve::Secp256k1.into(),
+        Enumerated::from_value(0x12345),
+    ];
+    assert_eq!(can.curves, curves);
+    let counter = (DeriveMethod::Counter, PseudorandomFunction::Cmac);
+    assert_eq!(can.derives_with, [counter]);
 
     let soon = Instant::now() + Duration::from_secs(3600);
     let how = || "how it is".to_owned();
@@ -277,6 +328,7 @@ fn the_calls_that_leave_or_find_a_key() {
     let ways = || vec![parameters(), CryptographicParameters::new()];
     let mut request = CreateKey::new(id("all"), private(), usage, true);
     request.parameters = ways();
+    request.header = Some(header());
     let done = backend.create_key(all, &request).unwrap();
     assert_eq!(done, created(facts_all()));
     let done = backend.create_key_pair(all, &request).unwrap();
@@ -284,6 +336,7 @@ fn the_calls_that_leave_or_find_a_key() {
     let material = Material::clear(KeyClass::Private, b"material");
     let mut request = ImportKey::new(id("all"), private(), usage, true, material);
     request.parameters = ways();
+    request.header = Some(header());
     let done = backend.import_key(all, &request).unwrap();
     assert_eq!(done, created(facts_all()));
 
@@ -384,6 +437,7 @@ fn the_calls_that_share_a_secret() {
     let secret = || {
         let mut secret = CreateKey::new(id("all"), private(), usage, true);
         secret.parameters = vec![parameters(), CryptographicParameters::new()];
+        secret.header = Some(header());
         secret
     };
     let opaque = KeySpec::new(KeyClass::Opaque, None, 8);
@@ -404,6 +458,91 @@ fn the_calls_that_share_a_secret() {
     let request = Decapsulate::new(other(), no, b"");
     let done = backend.decapsulate(none, &id("none"), key, &request);
     assert_eq!(done.unwrap(), created(facts_none()));
+
+    let mut request = DeriveKey::new(secret(), DeriveMethod::Pbkdf2, every, b"data");
+    request.iv = Some(b"iv");
+    request.salt = Some(b"salt");
+    request.iterations = u32::MAX;
+    let done = backend.derive_key(all, &id("all"), key, &request).unwrap();
+    assert_eq!(done, created(facts_all()));
+    let mut request = DeriveKey::new(other(), DeriveMethod::Agree, no, b"");
+    request.public_key = Some(b"public");
+    let done = backend.derive_key(none, &id("none"), key, &request);
+    assert_eq!(done.unwrap(), created(facts_none()));
+
+    let part = |name: &str, key: &[u8]| KeyPart {
+        id: id(name),
+        key: KeyRef(key.to_vec()),
+    };
+    let parts = vec![part("one", b"first"), part("two", b"second")];
+    let done = backend.join_key(all, &JoinKey::new(secret(), parts.clone()));
+    assert_eq!(done.unwrap(), created(facts_all()));
+    let done = backend.join_key(none, &JoinKey::new(other(), parts));
+    assert_eq!(done.unwrap(), created(facts_none()));
+}
+
+#[test]
+fn the_calls_that_wrap_and_unwrap() {
+    let backend = open();
+    let two = Two::new();
+    let (all, none) = (&two.all(), &context());
+    let (kek, kek_ref) = (|| id("kek"), || KeyRef(b"KEK".to_vec()));
+    for with in [
+        WrapWith::KeyBlock {
+            id: kek(),
+            key: kek_ref(),
+        },
+        WrapWith::Rsa {
+            public_key: b"public".to_vec(),
+            parameters: parameters(),
+        },
+        WrapWith::AsKept,
+        WrapWith::Pkcs8 {
+            id: kek(),
+            key: kek_ref(),
+        },
+    ] {
+        let mut request = WrapKey::new(with);
+        request.mode_of_use = (request.with.form() == WrapForm::KeyBlock).then_some('E');
+        for (ctx, id) in [(all, id("all")), (none, id("none"))] {
+            let done = backend.wrap_key(ctx, &id, &key(), &request).unwrap();
+            let mut expected = Wrapped::new(b"WRAPPED");
+            expected.header = (id.0 == "all").then(header);
+            assert_eq!(done, expected);
+        }
+    }
+
+    let created = |facts| Created::new(KeyRef(b"new".to_vec()), facts);
+    for with in [
+        UnwrapWith::KeyBlock {
+            id: kek(),
+            key: kek_ref(),
+        },
+        UnwrapWith::Rsa {
+            id: kek(),
+            key: kek_ref(),
+            parameters: parameters(),
+        },
+        UnwrapWith::AsKept,
+        UnwrapWith::Pkcs8 {
+            id: kek(),
+            key: kek_ref(),
+        },
+    ] {
+        let usage = CryptographicUsageMask::SIGN | CryptographicUsageMask::VERIFY;
+        let class = KeyClass::Private;
+        let mut request = UnwrapKey::new(id("all"), class, usage, true, with, b"wrapped");
+        request.spec = Some(private());
+        request.parameters = vec![parameters(), CryptographicParameters::new()];
+        request.header = Some(header());
+        let done = backend.unwrap_key(all, &request).unwrap();
+        assert_eq!(done, created(facts_all()));
+        let (nothing, with) = (CryptographicUsageMask::default(), request.with);
+        let class = KeyClass::Symmetric;
+        let request = UnwrapKey::new(id("unsaid"), class, nothing, false, with, b"wrapped");
+        let done = backend.unwrap_key(none, &request).unwrap();
+        assert_eq!(done, created(facts_none()));
+    }
 }
 
 /// Two texts that C would read alike do not reach it, nor a number that would

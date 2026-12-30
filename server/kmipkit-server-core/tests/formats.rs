@@ -369,7 +369,7 @@ fn a_key_on_a_curve_may_be_registered_by_the_name_of_ecdsa() {
         }
     }
     // A key that is not read keeps the name it came with.
-    let other = public(&made(Nid::SECP256K1), Some(ECDSA));
+    let other = public(&made(Nid::BRAINPOOL_P256T1), Some(ECDSA));
     let id = lab.register(V21, &other, of(ECDSA, 256)).unwrap();
     let said = lab.attributes(V21, &id);
     assert!(said.contains(&Attribute::CryptographicAlgorithm(ECDSA.into())));

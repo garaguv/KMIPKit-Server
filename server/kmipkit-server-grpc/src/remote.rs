@@ -40,9 +40,10 @@ use std::time::{Duration, Instant};
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Config, Context, CreateKey, Created,
-    Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found,
-    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
-    StateChange, Step, StreamRef, Verified, Verify, VerifyMac,
+    Crypt, Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated,
+    ErrorKind, Found, Health, ImportKey, JoinKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material,
+    ObjectId, Sign, Signed, StateChange, Step, StreamRef, UnwrapKey, Verified, Verify, VerifyMac,
+    WrapKey, Wrapped,
 };
 use kmipkit_plugin_grpc::{Reply, WireError, largest_message, proto};
 use prost::Message;
@@ -103,6 +104,10 @@ const MAC: Rpc = rpc!("Mac", false, false);
 const VERIFY_MAC: Rpc = rpc!("VerifyMac", false, false);
 const ENCAPSULATE: Rpc = rpc!("Encapsulate", true, false);
 const DECAPSULATE: Rpc = rpc!("Decapsulate", true, false);
+const WRAP_KEY: Rpc = rpc!("WrapKey", false, true);
+const UNWRAP_KEY: Rpc = rpc!("UnwrapKey", true, false);
+const DERIVE_KEY: Rpc = rpc!("DeriveKey", true, false);
+const JOIN_KEY: Rpc = rpc!("JoinKey", true, false);
 const RANDOM: Rpc = rpc!("Random", false, true);
 const LIST_KEYS: Rpc = rpc!("ListKeys", false, false);
 const FIND_KEY: Rpc = rpc!("FindKey", false, false);
@@ -752,6 +757,34 @@ impl Backend for Remote {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         ask!(self.DECAPSULATE(ctx, id, key, req) DecapsulateRequest DecapsulateReply)
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        ask!(self.DERIVE_KEY(ctx, id, key, req) DeriveKeyRequest DeriveKeyReply)
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        ask!(self.JOIN_KEY(ctx, req) JoinKeyRequest JoinKeyReply)
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        ask!(self.WRAP_KEY(ctx, id, key, req) WrapKeyRequest WrapKeyReply)
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        ask!(self.UNWRAP_KEY(ctx, req) UnwrapKeyRequest UnwrapKeyReply)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

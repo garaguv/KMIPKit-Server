@@ -37,7 +37,10 @@
     "Ping",
     "Deactivate",
     "Encapsulate",
-    "Decapsulate"
+    "Decapsulate",
+    "DeriveKey",
+    "CreateSplitKey",
+    "JoinSplitKey"
   ],
   "secret_material": false,
   "defaults_are_set": false,

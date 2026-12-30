@@ -405,8 +405,14 @@
                   "Certificate": {
                     "$ref": "#/components/schemas/Certificate"
                   },
+                  "CertificateRequest": {
+                    "$ref": "#/components/schemas/CertificateRequest"
+                  },
                   "OpaqueObject": {
                     "$ref": "#/components/schemas/OpaqueObject"
+                  },
+                  "PGPKey": {
+                    "$ref": "#/components/schemas/PGPKey"
                   },
                   "PrivateKey": {
                     "$ref": "#/components/schemas/PrivateKey"
@@ -416,6 +422,9 @@
                   },
                   "SecretData": {
                     "$ref": "#/components/schemas/SecretData"
+                  },
+                  "SplitKey": {
+                    "$ref": "#/components/schemas/SplitKey"
                   },
                   "SymmetricKey": {
                     "$ref": "#/components/schemas/SymmetricKey"
@@ -429,7 +438,17 @@
                   },
                   {
                     "required": [
+                      "CertificateRequest"
+                    ]
+                  },
+                  {
+                    "required": [
                       "OpaqueObject"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "PGPKey"
                     ]
                   },
                   {
@@ -445,6 +464,11 @@
                   {
                     "required": [
                       "SecretData"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "SplitKey"
                     ]
                   },
                   {
@@ -727,6 +751,209 @@
                         }
                       ],
                       "description": "Unique Identifier of the new key."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It was not done. `code` says why.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kmip/operations/DeriveKey": {
+      "post": {
+        "operationId": "DeriveKey",
+        "summary": "Makes a key or a secret from others the server has.",
+        "tags": [
+          "kmip"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ObjectType",
+                  "DerivationMethod",
+                  "DerivationParameters",
+                  "Attributes"
+                ],
+                "properties": {
+                  "ObjectType": {
+                    "$ref": "#/components/schemas/ObjectType",
+                    "description": "Object Type to create: a symmetric key or secret data."
+                  },
+                  "UniqueIdentifier": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Reference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "NameReference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Enumeration"
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/UniqueIdentifier"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      ]
+                    },
+                    "description": "Unique Identifier of each object to derive from; at least one."
+                  },
+                  "DerivationMethod": {
+                    "$ref": "#/components/schemas/DerivationMethod",
+                    "description": "Derivation Method."
+                  },
+                  "DerivationParameters": {
+                    "$ref": "#/components/schemas/DerivationParameters",
+                    "description": "Derivation Parameters."
+                  },
+                  "Attributes": {
+                    "$ref": "#/components/schemas/Attributes",
+                    "description": "Attributes of the new object; its length must be among them."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It is done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "UniqueIdentifier"
+                  ],
+                  "properties": {
+                    "UniqueIdentifier": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Reference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "NameReference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Enumeration"
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/UniqueIdentifier"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      ],
+                      "description": "Unique Identifier of the new object."
                     }
                   },
                   "additionalProperties": false
@@ -1286,8 +1513,14 @@
                     "Certificate": {
                       "$ref": "#/components/schemas/Certificate"
                     },
+                    "CertificateRequest": {
+                      "$ref": "#/components/schemas/CertificateRequest"
+                    },
                     "OpaqueObject": {
                       "$ref": "#/components/schemas/OpaqueObject"
+                    },
+                    "PGPKey": {
+                      "$ref": "#/components/schemas/PGPKey"
                     },
                     "PrivateKey": {
                       "$ref": "#/components/schemas/PrivateKey"
@@ -1297,6 +1530,9 @@
                     },
                     "SecretData": {
                       "$ref": "#/components/schemas/SecretData"
+                    },
+                    "SplitKey": {
+                      "$ref": "#/components/schemas/SplitKey"
                     },
                     "SymmetricKey": {
                       "$ref": "#/components/schemas/SymmetricKey"
@@ -1310,7 +1546,17 @@
                     },
                     {
                       "required": [
+                        "CertificateRequest"
+                      ]
+                    },
+                    {
+                      "required": [
                         "OpaqueObject"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "PGPKey"
                       ]
                     },
                     {
@@ -1326,6 +1572,11 @@
                     {
                       "required": [
                         "SecretData"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "SplitKey"
                       ]
                     },
                     {
@@ -5224,6 +5475,423 @@
         }
       }
     },
+    "/kmip/operations/CreateSplitKey": {
+      "post": {
+        "operationId": "CreateSplitKey",
+        "summary": "Makes a key in parts, or splits one the server has.",
+        "tags": [
+          "kmip"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ObjectType",
+                  "SplitKeyParts",
+                  "SplitKeyThreshold",
+                  "SplitKeyMethod",
+                  "Attributes"
+                ],
+                "properties": {
+                  "ObjectType": {
+                    "$ref": "#/components/schemas/ObjectType",
+                    "description": "Object Type to create: a split key."
+                  },
+                  "UniqueIdentifier": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "value"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "Reference"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "value"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "NameReference"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "value"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "Enumeration"
+                          },
+                          "value": {
+                            "$ref": "#/components/schemas/UniqueIdentifier"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    ],
+                    "description": "Unique Identifier of the key to split; a new key is generated if absent."
+                  },
+                  "SplitKeyParts": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "Split Key Parts: how many parts."
+                  },
+                  "SplitKeyThreshold": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "Split Key Threshold: how many parts rebuild the key."
+                  },
+                  "SplitKeyMethod": {
+                    "$ref": "#/components/schemas/SplitKeyMethod",
+                    "description": "Split Key Method."
+                  },
+                  "PrimeFieldSize": {
+                    "$ref": "#/components/schemas/Number",
+                    "description": "Prime Field Size, a big integer, for the methods that use one."
+                  },
+                  "Attributes": {
+                    "$ref": "#/components/schemas/Attributes",
+                    "description": "Attributes of the parts."
+                  },
+                  "ProtectionStorageMasks": {
+                    "$ref": "#/components/schemas/ProtectionStorageMasks",
+                    "description": "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It is done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "UniqueIdentifier": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "value"
+                            ],
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "Reference"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "value"
+                            ],
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "NameReference"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "value"
+                            ],
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "Enumeration"
+                              },
+                              "value": {
+                                "$ref": "#/components/schemas/UniqueIdentifier"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      },
+                      "description": "Unique Identifier of each part created."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It was not done. `code` says why.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kmip/operations/JoinSplitKey": {
+      "post": {
+        "operationId": "JoinSplitKey",
+        "summary": "Rebuilds a key or a secret from its parts.",
+        "tags": [
+          "kmip"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ObjectType"
+                ],
+                "properties": {
+                  "ObjectType": {
+                    "$ref": "#/components/schemas/ObjectType",
+                    "description": "Object Type to create from the parts."
+                  },
+                  "UniqueIdentifier": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Reference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "NameReference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Enumeration"
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/UniqueIdentifier"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      ]
+                    },
+                    "description": "Unique Identifier of each part to join; at least the threshold."
+                  },
+                  "SecretDataType": {
+                    "$ref": "#/components/schemas/SecretDataType",
+                    "description": "Secret Data Type, when the parts form secret data."
+                  },
+                  "Attributes": {
+                    "$ref": "#/components/schemas/Attributes",
+                    "description": "Attributes of the new object."
+                  },
+                  "ProtectionStorageMasks": {
+                    "$ref": "#/components/schemas/ProtectionStorageMasks",
+                    "description": "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It is done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "UniqueIdentifier"
+                  ],
+                  "properties": {
+                    "UniqueIdentifier": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Reference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "NameReference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Enumeration"
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/UniqueIdentifier"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      ],
+                      "description": "Unique Identifier of the new object."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It was not done. `code` says why.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/kmip/operations/Import": {
       "post": {
         "operationId": "Import",
@@ -5326,8 +5994,14 @@
                   "Certificate": {
                     "$ref": "#/components/schemas/Certificate"
                   },
+                  "CertificateRequest": {
+                    "$ref": "#/components/schemas/CertificateRequest"
+                  },
                   "OpaqueObject": {
                     "$ref": "#/components/schemas/OpaqueObject"
+                  },
+                  "PGPKey": {
+                    "$ref": "#/components/schemas/PGPKey"
                   },
                   "PrivateKey": {
                     "$ref": "#/components/schemas/PrivateKey"
@@ -5337,6 +6011,9 @@
                   },
                   "SecretData": {
                     "$ref": "#/components/schemas/SecretData"
+                  },
+                  "SplitKey": {
+                    "$ref": "#/components/schemas/SplitKey"
                   },
                   "SymmetricKey": {
                     "$ref": "#/components/schemas/SymmetricKey"
@@ -5350,7 +6027,17 @@
                   },
                   {
                     "required": [
+                      "CertificateRequest"
+                    ]
+                  },
+                  {
+                    "required": [
                       "OpaqueObject"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "PGPKey"
                     ]
                   },
                   {
@@ -5366,6 +6053,11 @@
                   {
                     "required": [
                       "SecretData"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "SplitKey"
                     ]
                   },
                   {
@@ -5664,8 +6356,14 @@
                     "Certificate": {
                       "$ref": "#/components/schemas/Certificate"
                     },
+                    "CertificateRequest": {
+                      "$ref": "#/components/schemas/CertificateRequest"
+                    },
                     "OpaqueObject": {
                       "$ref": "#/components/schemas/OpaqueObject"
+                    },
+                    "PGPKey": {
+                      "$ref": "#/components/schemas/PGPKey"
                     },
                     "PrivateKey": {
                       "$ref": "#/components/schemas/PrivateKey"
@@ -5675,6 +6373,9 @@
                     },
                     "SecretData": {
                       "$ref": "#/components/schemas/SecretData"
+                    },
+                    "SplitKey": {
+                      "$ref": "#/components/schemas/SplitKey"
                     },
                     "SymmetricKey": {
                       "$ref": "#/components/schemas/SymmetricKey"
@@ -5688,7 +6389,17 @@
                     },
                     {
                       "required": [
+                        "CertificateRequest"
+                      ]
+                    },
+                    {
+                      "required": [
                         "OpaqueObject"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "PGPKey"
                       ]
                     },
                     {
@@ -5704,6 +6415,11 @@
                     {
                       "required": [
                         "SecretData"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "SplitKey"
                       ]
                     },
                     {
@@ -7899,6 +8615,12 @@
             "$ref": "#/components/schemas/KeyFormatType",
             "description": "Key Format Type."
           },
+          "KeyPartIdentifier": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Key Part Identifier. KMIP 3.0."
+          },
           "KeyValueLocation": {
             "type": "array",
             "items": {
@@ -7981,6 +8703,56 @@
               ]
             },
             "description": "Links: Certificate Link. KMIP 3.0, like every link below."
+          },
+          "CertificateRequestLink": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "NameReference"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "Enumeration"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/UniqueIdentifier"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                }
+              ]
+            },
+            "description": "Certificate Request Link."
           },
           "ChildLink": {
             "type": "array",
@@ -8231,6 +9003,56 @@
               ]
             },
             "description": "Group Link."
+          },
+          "JoinedSplitKeyPartsLink": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "NameReference"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "Enumeration"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/UniqueIdentifier"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                }
+              ]
+            },
+            "description": "Joined Split Key Parts Link."
           },
           "NextLink": {
             "type": "array",
@@ -8890,6 +9712,22 @@
             "$ref": "#/components/schemas/Bytes",
             "description": "Short Unique Identifier."
           },
+          "SplitKeyMethod": {
+            "$ref": "#/components/schemas/SplitKeyMethod",
+            "description": "Split Key Method."
+          },
+          "SplitKeyParts": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Split Key Parts."
+          },
+          "SplitKeyThreshold": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Split Key Threshold."
+          },
           "State": {
             "$ref": "#/components/schemas/State",
             "description": "State."
@@ -9211,6 +10049,12 @@
             "$ref": "#/components/schemas/KeyFormatType",
             "description": "Key Format Type."
           },
+          "KeyPartIdentifier": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Key Part Identifier. KMIP 3.0."
+          },
           "KeyValueLocation": {
             "$ref": "#/components/schemas/KeyValueLocation",
             "description": "Key Value Location."
@@ -9275,6 +10119,53 @@
               }
             ],
             "description": "Links: Certificate Link. KMIP 3.0, like every link below."
+          },
+          "CertificateRequestLink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "NameReference"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "Enumeration"
+                  },
+                  "value": {
+                    "$ref": "#/components/schemas/UniqueIdentifier"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              }
+            ],
+            "description": "Certificate Request Link."
           },
           "ChildLink": {
             "anyOf": [
@@ -9510,6 +10401,53 @@
               }
             ],
             "description": "Group Link."
+          },
+          "JoinedSplitKeyPartsLink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "NameReference"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "Enumeration"
+                  },
+                  "value": {
+                    "$ref": "#/components/schemas/UniqueIdentifier"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              }
+            ],
+            "description": "Joined Split Key Parts Link."
           },
           "NextLink": {
             "anyOf": [
@@ -10085,6 +11023,22 @@
             "$ref": "#/components/schemas/Bytes",
             "description": "Short Unique Identifier."
           },
+          "SplitKeyMethod": {
+            "$ref": "#/components/schemas/SplitKeyMethod",
+            "description": "Split Key Method."
+          },
+          "SplitKeyParts": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Split Key Parts."
+          },
+          "SplitKeyThreshold": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Split Key Threshold."
+          },
           "State": {
             "$ref": "#/components/schemas/State",
             "description": "State."
@@ -10237,16 +11191,19 @@
           "Fresh",
           "InitialDate",
           "KeyFormatType",
+          "KeyPartIdentifier",
           "KeyValueLocation",
           "KeyValuePresent",
           "LastChangeDate",
           "LeaseTime",
           "CertificateLink",
+          "CertificateRequestLink",
           "ChildLink",
           "CredentialLink",
           "DerivationObjectLink",
           "DerivedObjectLink",
           "GroupLink",
+          "JoinedSplitKeyPartsLink",
           "NextLink",
           "ParentLink",
           "PKCS_12CertificateLink",
@@ -10281,6 +11238,9 @@
           "RotateOffset",
           "Sensitive",
           "ShortUniqueIdentifier",
+          "SplitKeyMethod",
+          "SplitKeyParts",
+          "SplitKeyThreshold",
           "State",
           "UniqueIdentifier",
           "UsageLimits",
@@ -10431,6 +11391,24 @@
           "CertificateValue": {
             "$ref": "#/components/schemas/Bytes",
             "description": "Certificate Value: the certificate, in the encoding of its type (DER for X.509)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CertificateRequest": {
+        "type": "object",
+        "required": [
+          "CertificateRequestType",
+          "CertificateRequestValue"
+        ],
+        "properties": {
+          "CertificateRequestType": {
+            "$ref": "#/components/schemas/CertificateRequestType",
+            "description": "Certificate Request Type."
+          },
+          "CertificateRequestValue": {
+            "$ref": "#/components/schemas/Bytes",
+            "description": "Certificate Request Value."
           }
         },
         "additionalProperties": false
@@ -10645,6 +11623,38 @@
               "$ref": "#/components/schemas/ObjectDefaults"
             },
             "description": "Object Defaults, once for each set of object types."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DerivationParameters": {
+        "type": "object",
+        "properties": {
+          "CryptographicParameters": {
+            "$ref": "#/components/schemas/CryptographicParameters",
+            "description": "Cryptographic Parameters: the pseudo-random function."
+          },
+          "InitializationVector": {
+            "$ref": "#/components/schemas/Bytes",
+            "description": "Initialization Vector."
+          },
+          "DerivationData": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bytes"
+            },
+            "description": "Derivation Data: data to derive from, unless it is in secret data objects named by the request.",
+            "x-secret": true
+          },
+          "Salt": {
+            "$ref": "#/components/schemas/Bytes",
+            "description": "Salt, for PBKDF2."
+          },
+          "IterationCount": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Iteration Count, for PBKDF2."
           }
         },
         "additionalProperties": false
@@ -11147,6 +12157,26 @@
         },
         "additionalProperties": false
       },
+      "PGPKey": {
+        "type": "object",
+        "required": [
+          "PGPKeyVersion",
+          "KeyBlock"
+        ],
+        "properties": {
+          "PGPKeyVersion": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "PGP Key Version."
+          },
+          "KeyBlock": {
+            "$ref": "#/components/schemas/KeyBlock",
+            "description": "Key Block."
+          }
+        },
+        "additionalProperties": false
+      },
       "PasswordCredential": {
         "type": "object",
         "properties": {
@@ -11422,6 +12452,49 @@
               "type": "string"
             },
             "description": "Alternate Failover Endpoints."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SplitKey": {
+        "type": "object",
+        "required": [
+          "SplitKeyParts",
+          "KeyPartIdentifier",
+          "SplitKeyThreshold",
+          "SplitKeyMethod",
+          "KeyBlock"
+        ],
+        "properties": {
+          "SplitKeyParts": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Split Key Parts: how many parts the key was split into."
+          },
+          "KeyPartIdentifier": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Key Part Identifier: which part this is."
+          },
+          "SplitKeyThreshold": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Split Key Threshold: how many parts rebuild the key."
+          },
+          "SplitKeyMethod": {
+            "$ref": "#/components/schemas/SplitKeyMethod",
+            "description": "Split Key Method."
+          },
+          "PrimeFieldSize": {
+            "$ref": "#/components/schemas/Number",
+            "description": "Prime Field Size, a big integer; only for the methods that use one."
+          },
+          "KeyBlock": {
+            "$ref": "#/components/schemas/KeyBlock",
+            "description": "Key Block."
           }
         },
         "additionalProperties": false
@@ -12129,6 +13202,22 @@
         ],
         "description": "One that the standard gives no name to is its number, in hexadecimal."
       },
+      "CertificateRequestType": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "CRMF",
+              "PKCS_10",
+              "PEM"
+            ]
+          },
+          {
+            "pattern": "^0x[0-9A-Fa-f]{8}$"
+          }
+        ],
+        "description": "One that the standard gives no name to is its number, in hexadecimal."
+      },
       "CertificateType": {
         "type": "string",
         "anyOf": [
@@ -12338,6 +13427,29 @@
               "DeactivationDate",
               "ProtectStopDate",
               "UsageLimit"
+            ]
+          },
+          {
+            "pattern": "^0x[0-9A-Fa-f]{8}$"
+          }
+        ],
+        "description": "One that the standard gives no name to is its number, in hexadecimal."
+      },
+      "DerivationMethod": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "PBKDF2",
+              "HASH",
+              "HMAC",
+              "ENCRYPT",
+              "NIST800_108_C",
+              "NIST800_108_F",
+              "NIST800_108_DPI",
+              "AsymmetricKey",
+              "AWSSignatureVersion4",
+              "HKDF"
             ]
           },
           {
@@ -13109,6 +14221,23 @@
               "Unspecified",
               "Cryptographic",
               "Unsupported"
+            ]
+          },
+          {
+            "pattern": "^0x[0-9A-Fa-f]{8}$"
+          }
+        ],
+        "description": "One that the standard gives no name to is its number, in hexadecimal."
+      },
+      "SplitKeyMethod": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "XOR",
+              "PolynomialSharingGF2_16",
+              "PolynomialSharingPrimeField",
+              "PolynomialSharingGF2_8"
             ]
           },
           {

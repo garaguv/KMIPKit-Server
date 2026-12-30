@@ -59,14 +59,20 @@ fn only_creates() -> Capabilities {
 }
 
 #[test]
-fn the_fake_passes_the_fifteen_checks_and_none_is_skipped() {
+fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
     let report = run(&FakePlugin::new());
     assert!(report.passed(), "{report}");
-    assert_eq!(report.checks.len(), 20);
+    assert_eq!(report.checks.len(), 23);
     assert!(skipped(&report).is_empty(), "{report}");
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
-        assert_eq!(check.notes, Vec::<String>::new(), "{report}");
+    }
+    // The MACs and what is derived say with which keys they were tried, and no other has a thing
+    // to say.
+    for check in &report.checks[..14] {
+        let in_the_clear = |note: &String| note.ends_with("that the checker brought in the clear");
+        assert_eq!(check.notes.is_empty(), check.number != 13, "{report}");
+        assert!(check.notes.iter().all(in_the_clear), "{report}");
     }
     // The last one says how much it read, and what it cannot read.
     let [read] = &report.checks[14].notes[..] else {
@@ -79,7 +85,7 @@ fn the_fake_passes_the_fifteen_checks_and_none_is_skipped() {
 
     let text = report.to_string();
     assert!(
-        text.ends_with("15 passed, 0 failed, 0 not declared, 5 not tried"),
+        text.ends_with("18 passed, 0 failed, 0 not declared, 5 not tried"),
         "{text}"
     );
 }
@@ -94,7 +100,7 @@ fn the_first_line_says_what_was_tried_and_what_it_is_not() {
     let version = env!("CARGO_PKG_VERSION");
     for said in [
         &format!("kmipkit-plugin-check {version}: the plugin fake 0.1.0, by KMIPKit,"),
-        "tried against contract 0.4 of KMIPKit-Server",
+        "tried against contract 0.5 of KMIPKit-Server",
         &format!("on {} (UTC)", report.date),
         "No KMIP was spoken",
         "Libraries the plugin says it loaded: none.",
@@ -151,20 +157,20 @@ fn the_report_as_json_says_the_same() {
     assert_eq!(json["report"], "kmipkit-plugin-check");
     assert_eq!(json["format"], 1);
     assert_eq!(json["checker"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["contract"], "0.4");
+    assert_eq!(json["contract"], "0.5");
     assert_eq!(json["kmip_spoken"], false);
     assert_eq!(json["date"], report.date.as_str());
     assert_eq!(json["plugin"]["name"], "fake");
-    assert_eq!(json["plugin"]["contract"][0], "0.4");
+    assert_eq!(json["plugin"]["contract"][0], "0.5");
     assert_eq!(json["core_externally_audited"], false);
     assert_eq!(json["signed"], false);
     assert_eq!(json["no_check_failed"], true);
     let totals = serde_json::json!({
-        "passed": 8, "failed": 0, "not_declared": 7, "not_tried": 5
+        "passed": 8, "failed": 0, "not_declared": 10, "not_tried": 5
     });
     assert_eq!(json["totals"], totals);
     let checks = json["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 20);
+    assert_eq!(checks.len(), 23);
     assert_eq!(checks[0]["number"], 1);
     assert_eq!(checks[0]["outcome"], "passed");
     assert_eq!(checks[0]["why"], serde_json::Value::Null);
@@ -193,7 +199,11 @@ fn the_report_as_json_says_the_same() {
 fn the_report_says_what_was_skipped_because_it_is_not_declared() {
     let report = run(&FakePlugin::new().with_capabilities(only_creates()));
     assert!(report.passed(), "{report}");
-    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14], "{report}");
+    assert_eq!(
+        skipped(&report),
+        [4, 6, 9, 10, 12, 13, 14, 21, 22, 23],
+        "{report}"
+    );
 
     let text = report.to_string();
     for why in [
@@ -207,7 +217,7 @@ fn the_report_says_what_was_skipped_because_it_is_not_declared() {
         assert!(text.contains(why), "{why}: {text}");
     }
     assert!(
-        text.ends_with("8 passed, 0 failed, 7 not declared, 5 not tried"),
+        text.ends_with("8 passed, 0 failed, 10 not declared, 5 not tried"),
         "{text}"
     );
     assert!(
@@ -223,7 +233,11 @@ fn a_backend_that_only_imports_is_checked_with_imported_keys() {
     capabilities.supports.push(Support::new(Call::ExportKey));
     let report = run(&FakePlugin::new().with_capabilities(capabilities));
     assert!(report.passed(), "{report}");
-    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14], "{report}");
+    assert_eq!(
+        skipped(&report),
+        [4, 6, 9, 10, 12, 13, 14, 21, 22, 23],
+        "{report}"
+    );
 }
 
 #[test]
@@ -235,7 +249,7 @@ fn a_backend_that_makes_no_key_passes_what_needs_none() {
     // What is left: the declarations, the feature, the deadline.
     assert_eq!(
         skipped(&report),
-        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14],
+        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 21, 22, 23],
         "{report}"
     );
 }
@@ -303,9 +317,11 @@ fn a_backend_that_can_do_less_and_says_so_passes() {
 fn a_backend_of_pairs_alone_is_checked_with_them() {
     let mut capabilities = FakePlugin::full_capabilities();
     capabilities.supports.retain(|support| {
+        let of_keys = [Call::ImportKey, Call::WrapKey, Call::UnwrapKey];
         support.class.is_none_or(|class| class == KeyClass::Private)
-            && support.call != Call::ImportKey
+            && !of_keys.contains(&support.call)
     });
+    (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
     let report = run(&FakePlugin::new().with_capabilities(capabilities));
     assert!(report.passed(), "{report}");
     // What is of symmetric keys: encrypting and MACs.
@@ -532,6 +548,186 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         15,
         "the answer of import_key shows the material of an imported key, in hexadecimal",
     ),
+    // Those that are wrong with any key are wrong with one that is wrapped.
+    (Fault::UsesDestroyed, 21, "with a key that was destroyed,"),
+    (Fault::DuplicatesOnRepeat, 21, "again with the identifier"),
+    (
+        Fault::SaysExtractable,
+        21,
+        "says in its facts that it leaves",
+    ),
+    (Fault::PairWithoutPublic, 21, "have no public key"),
+    (Fault::MaterialInFacts, 21, "the answer of unwrap_key shows"),
+    (
+        Fault::ExportsOtherBytes,
+        21,
+        "a check value that is not its own",
+    ),
+    (
+        Fault::WrapsWhatStays,
+        21,
+        "of a key made with extractable: false,",
+    ),
+    (
+        Fault::WrapsWhatIsNotExported,
+        21,
+        "of a key whose key block says N,",
+    ),
+    (Fault::HidesItsHeader, 21, "and its facts say None"),
+    (
+        Fault::MakesAnotherHeader,
+        21,
+        "was asked for a key whose key block",
+    ),
+    (
+        Fault::AnotherHeaderInBlock,
+        21,
+        "which is more than its facts",
+    ),
+    (
+        Fault::HidesWhatTheBlockSays,
+        21,
+        "and the answer of wrap_key that it says None",
+    ),
+    (Fault::OpensAnyBlock, 21, "with its MAC changed, succeeded"),
+    (Fault::TellsWhyItDoesNotOpen, 21, "says why"),
+    (Fault::UnwrapsAnother, 21, "and the one that was wrapped is"),
+    (
+        Fault::WrapsWithAnyKey,
+        21,
+        "a key that is not for wrapping, succeeded",
+    ),
+    (
+        Fault::BlamesTheWrappedKey,
+        21,
+        "with a key that was destroyed, answered KeyNotFound",
+    ),
+    (
+        Fault::IgnoresWhatWasSaid,
+        21,
+        "said to have another length, succeeded",
+    ),
+    (Fault::KeepsRefusedKey, 21, "left a key in the backend"),
+    (
+        Fault::WrongCheckValue,
+        21,
+        "a check value that is not its own",
+    ),
+    (Fault::WrapsInNoForm, 21, "the two must agree"),
+    (
+        Fault::LosesAnOptionalBlock,
+        21,
+        "a key with an optional block whose key block says",
+    ),
+    (Fault::ExportsMoreThanAsked, 21, "and its facts say"),
+    (Fault::FreesWhatIsKept, 21, "makes a key that leaves"),
+    (
+        Fault::WrongHmacCheckValue,
+        21,
+        "a key of HMAC-SHA256 is not its own",
+    ),
+    (
+        Fault::IgnoresTheModeAsked,
+        21,
+        "and it was asked to say less",
+    ),
+    (
+        Fault::WrapsAnotherEncoding,
+        21,
+        "gives what is not the PKCS#8 of that key",
+    ),
+    (
+        Fault::KeepsWhatIsNoKey,
+        21,
+        "that is no private key, succeeded",
+    ),
+    (
+        Fault::KeepsHalfOfAnother,
+        21,
+        "whose public half is that of another key, succeeded",
+    ),
+    (
+        Fault::FingerprintsTheObject,
+        21,
+        "has another fingerprint than it had",
+    ),
+    (
+        Fault::FingerprintsTheAlgorithm,
+        21,
+        "as a key of AES and as one of HMAC",
+    ),
+    (
+        Fault::FingerprintsAllAlike,
+        21,
+        "and tells it from any other",
+    ),
+    (Fault::ShortFingerprint, 21, "has from 16 to 64 bytes"),
+    (Fault::IgnoresWhichMac, 13, "gives another MAC"),
+    (Fault::LacksADeclaredMac, 13, "which is declared, failed"),
+    (
+        Fault::IgnoresTheTagLength,
+        13,
+        "does not give the first four bytes",
+    ),
+    (Fault::VerifiesAShorterMac, 13, "half a MAC is not valid"),
+    (Fault::DuplicatesOnRepeat, 22, "again with the identifier"),
+    (Fault::SaysExtractable, 22, "makes a key that leaves"),
+    (Fault::ExportsOtherBytes, 22, "gives another key"),
+    (Fault::MaterialInFacts, 22, "the answer of derive_key shows"),
+    (
+        Fault::MakesAnotherCurve,
+        12,
+        "was asked for, and the facts are of another",
+    ),
+    (Fault::DerivesAnother, 22, "gives another key"),
+    (Fault::DerivesAtRandom, 22, "gives another key"),
+    (
+        Fault::LacksADeclaredFunction,
+        22,
+        "derive_key, Counter with Cmac, which is declared, failed",
+    ),
+    (Fault::DerivesPastTheEnd, 22, "of more bytes than it gives"),
+    (Fault::FreesWhatIsDerived, 22, "that leaves from one"),
+    (
+        Fault::DerivesWeakDes,
+        22,
+        "whose two keys of DES are the same",
+    ),
+    (Fault::SaysAnotherDerivedKey, 22, "and its facts say"),
+    (Fault::DerivesInNoWay, 22, "the two must agree"),
+    (Fault::DuplicatesOnRepeat, 23, "again with the identifier"),
+    (
+        Fault::SaysExtractable,
+        23,
+        "of parts that were made to stay",
+    ),
+    (Fault::HidesItsHeader, 23, "a part of a key was made"),
+    (Fault::ExportsMoreThanAsked, 23, "a part of a key was made"),
+    (
+        Fault::ExportsOtherBytes,
+        23,
+        "the exclusive or of its parts",
+    ),
+    (Fault::MakesAnotherHeader, 23, "a part of a key was made"),
+    (
+        Fault::JoinsWithoutTheLast,
+        23,
+        "the exclusive or of its parts",
+    ),
+    (Fault::JoinsAnything, 23, "of parts in another order"),
+    (Fault::JoinsTwins, 23, "which have one fingerprint"),
+    (
+        Fault::FreesWhatIsJoined,
+        23,
+        "of parts that were made to stay",
+    ),
+    (Fault::UsesAPart, 23, "with a part of a key"),
+    (
+        Fault::JoinsWithNoHeaders,
+        22,
+        "have nothing of what a key block says",
+    ),
+    (Fault::JoinsWithNoHeaders, 23, "and headers is not"),
 ];
 
 /// Each way of being wrong is caught by its check, and by no other.
@@ -553,6 +749,177 @@ fn each_fault_fails_its_check() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// A device may give no key in the clear and take none: its MACs and what it derives are tried with
+/// keys that come wrapped with RSA or, if it takes none either, with its own.
+#[test]
+fn a_backend_with_no_key_in_the_clear_is_tried_with_what_it_has() {
+    let mut wrapped = FakePlugin::full_capabilities();
+    let clear = [Call::ImportKey, Call::ExportKey];
+    wrapped
+        .supports
+        .retain(|support| !clear.contains(&support.call));
+    let mut alone = wrapped.clone();
+    alone
+        .supports
+        .retain(|support| support.call != Call::UnwrapKey);
+    alone.unwraps.clear();
+    let run = |capabilities: &Capabilities, fault: Option<Fault>| {
+        let fake = FakePlugin::new().with_capabilities(capabilities.clone());
+        run(&match fault {
+            Some(fault) => fake.with_fault(fault),
+            None => fake,
+        })
+    };
+    for (capabilities, says) in [
+        (&wrapped, "brought wrapped with RSA"),
+        (&alone, "compared with each other"),
+    ] {
+        let report = run(capabilities, None);
+        assert!(report.passed(), "{report}");
+        for (check, name) in [
+            (13, "HMAC-SHA256"),
+            (13, "CMAC with AES"),
+            (22, "Counter with Cmac"),
+            (22, "Encrypt"),
+        ] {
+            let check = &report.checks[check - 1];
+            assert_eq!(check.outcome, Outcome::Passed, "{report}");
+            let said = |note: &String| note.starts_with(name) && note.contains(says);
+            assert!(check.notes.iter().any(said), "{name}: {report}");
+        }
+        for (fault, check) in [
+            (Fault::AnyMacIsValid, 13),
+            (Fault::DerivesAtRandom, 22),
+            (Fault::FreesWhatIsDerived, 22),
+        ] {
+            let report = run(capabilities, Some(fault));
+            assert_eq!(failed(&report), [check], "{fault:?}: {report}");
+        }
+    }
+    // Which one it is, is seen where the key is known.
+    let report = run(&wrapped, Some(Fault::DerivesAnother));
+    assert_eq!(failed(&report), [22], "{report}");
+}
+
+/// A device may give private keys in the clear and no symmetric one: it is not asked for one.
+#[test]
+fn a_backend_that_gives_some_keys_in_the_clear_is_asked_for_those() {
+    let mut some = FakePlugin::full_capabilities();
+    some.supports
+        .retain(|support| support.call != Call::ExportKey);
+    let private = Support::keys(Call::ExportKey, KeyClass::Private, None, &[]);
+    some.supports.push(private);
+    let report = run(&FakePlugin::new().with_capabilities(some));
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[0].notes.join("\n");
+    assert!(notes.contains("export_key is not declared for"), "{report}");
+}
+
+/// It may take keys in the clear, and no base to derive from: another way is tried, and that of
+/// payments is made in the backend, for no client brings it under RSA. Its check value says
+/// whether what comes of it is right, where the base is known.
+#[test]
+fn a_base_gets_to_the_backend_as_it_can() {
+    let report = run(&FakePlugin::new().with_its_own_bases());
+    assert!(report.passed(), "{report}");
+    let notes = &report.checks[21].notes;
+    let says = |name: &str, how: &str| {
+        let is_it = |note: &String| note.starts_with(name) && note.contains(how);
+        assert!(notes.iter().any(is_it), "{name}: {report}");
+    };
+    says("Counter with Hmac", "brought wrapped with RSA");
+    for name in ["DukptInitialKey", "EmvCardKeyA", "EmvSessionKey"] {
+        says(name, "compared with each other");
+    }
+
+    // Nothing of 3DES is seen in the clear, and the base is known.
+    let mut of_payments = FakePlugin::full_capabilities();
+    of_payments
+        .supports
+        .retain(|support| support.call != Call::ExportKey);
+    of_payments.derives = vec![
+        kmipkit_plugin::DeriveMethod::DukptInitialKey,
+        kmipkit_plugin::DeriveMethod::EmvCardKeyA,
+    ];
+    let fake = || FakePlugin::new().with_capabilities(of_payments.clone());
+    let report = run(&fake());
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[21].notes.join("\n");
+    assert!(!notes.contains("did not see which it is"), "{report}");
+    let report = run(&fake().with_fault(Fault::DerivesAnother));
+    assert_eq!(failed(&report), [22], "{report}");
+    assert!(
+        report
+            .to_string()
+            .contains("DukptInitialKey, gives another key"),
+        "{report}"
+    );
+}
+
+/// A device that makes the fingerprint with the cipher of the key has two for the same bytes, and that
+/// is well if it derives by no method that takes them as they are.
+#[test]
+fn a_fingerprint_may_be_of_the_algorithm_too() {
+    let mut can = FakePlugin::full_capabilities();
+    can.derives = vec![
+        kmipkit_plugin::DeriveMethod::DukptInitialKey,
+        kmipkit_plugin::DeriveMethod::Encrypt,
+    ];
+    let fake = FakePlugin::new().with_capabilities(can);
+    let report = run(&fake.with_fault(Fault::FingerprintsTheAlgorithm));
+    assert!(report.passed(), "{report}");
+}
+
+/// A device may take the parts of a key in a key block alone: the checker brings those it knows so,
+/// under a key that it knows too, and sees whether they are joined as they are to be.
+#[test]
+fn the_parts_of_a_key_are_brought_as_the_backend_takes_them() {
+    let mut can = FakePlugin::full_capabilities();
+    can.supports
+        .retain(|support| support.call != Call::ImportKey);
+    // The key that wraps them comes in the clear; and, to one that takes none so, under RSA.
+    for fake in [
+        FakePlugin::new().with_parts_in_blocks(),
+        FakePlugin::new().with_capabilities(can),
+    ] {
+        let report = run(&fake);
+        assert!(report.passed(), "{report}");
+        let notes = report.checks[22].notes.join("\n");
+        assert!(notes.contains("brought in a key block"), "{report}");
+    }
+    let wrong = FakePlugin::new()
+        .with_parts_in_blocks()
+        .with_fault(Fault::JoinsWithoutTheLast);
+    let report = run(&wrong);
+    assert_eq!(failed(&report), [23], "{report}");
+    let why = "a key that is not the exclusive or of its parts";
+    assert!(report.to_string().contains(why), "{report}");
+}
+
+/// What is not promised is not asked for.
+#[test]
+fn a_device_may_have_one_function_and_leave_the_parity_as_it_comes() {
+    let cmac = kmipkit_plugin::PseudorandomFunction::Cmac;
+    let mut one = FakePlugin::full_capabilities();
+    one.derives_with = [
+        kmipkit_plugin::DeriveMethod::Counter,
+        kmipkit_plugin::DeriveMethod::Feedback,
+    ]
+    .map(|method| (method, cmac))
+    .to_vec();
+    let report = run(&FakePlugin::new()
+        .with_no_parity()
+        .with_capabilities(one.clone()));
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[21].notes.join("\n");
+    assert!(notes.contains("Counter with Cmac"), "{notes}");
+    assert!(!notes.contains("Counter with Hmac"), "{notes}");
+    one.derives
+        .retain(|method| *method != kmipkit_plugin::DeriveMethod::Counter);
+    let report = run(&FakePlugin::new().with_capabilities(one));
+    assert_eq!(failed(&report), [22], "{report}");
 }
 
 /// A device may make its keys and take none: what is wrong with its answer to
@@ -729,6 +1096,10 @@ impl Backend for Coarse {
             calls.extend([Call::ImportKey, Call::VerifyMac]);
         }
         capabilities.supports = calls.into_iter().map(Support::new).collect();
+        (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
+        capabilities.headers = false;
+        capabilities.cipher_macs.clear();
+        capabilities.derives.clear();
         capabilities.labels = false;
         capabilities.listing = Listing::No;
         capabilities
@@ -1145,7 +1516,7 @@ impl Backend for Panics {
 
 fn all_fail_with(plugin: &Broken, why: &str) {
     let report = run(plugin);
-    assert_eq!(failed(&report), (1..=20).collect::<Vec<u8>>(), "{report}");
+    assert_eq!(failed(&report), (1..=23).collect::<Vec<u8>>(), "{report}");
     assert!(report.to_string().contains(why), "{report}");
 }
 
@@ -1167,13 +1538,13 @@ fn opens_a_backend_that_panics() -> Result<Box<dyn Backend>, BackendError> {
 
 #[test]
 fn a_plugin_that_cannot_be_checked_fails_every_check() {
-    let later = ContractVersion { major: 0, minor: 5 };
+    let later = ContractVersion { major: 0, minor: 6 };
     all_fail_with(
         &Broken {
             contract: later,
             open: opens_the_fake,
         },
-        "does not speak contract 0.4",
+        "does not speak contract 0.5",
     );
     all_fail_with(
         &Broken {
@@ -1204,7 +1575,7 @@ fn a_plugin_that_panics_when_it_opens_again_is_checked_no_more() {
             _ => panic!("no settings"),
         },
     });
-    assert_eq!(failed(&report).len(), 20, "{report}");
+    assert_eq!(failed(&report).len(), 23, "{report}");
     let Outcome::Failed(first) = &report.checks[0].outcome else {
         panic!("{report}")
     };
@@ -1235,7 +1606,7 @@ impl Plugin for Nameless {
 #[test]
 fn a_plugin_that_panics_when_asked_who_it_is_fails_every_check() {
     let report = run(&Nameless);
-    assert_eq!(failed(&report).len(), 20, "{report}");
+    assert_eq!(failed(&report).len(), 23, "{report}");
     assert!(
         report.to_string().contains("the plugin panicked: no name"),
         "{report}"
@@ -1257,5 +1628,5 @@ fn a_backend_that_panics_fails_the_check_and_not_the_checker() {
             .contains("the plugin panicked: a defect of the plugin"),
         "{report}"
     );
-    assert_eq!(report.checks.len(), 20);
+    assert_eq!(report.checks.len(), 23);
 }

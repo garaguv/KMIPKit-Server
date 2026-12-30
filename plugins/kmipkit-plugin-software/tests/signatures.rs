@@ -28,7 +28,9 @@ use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 
 use common::{ctx, id, usage};
 
-use HashingAlgorithm::{Sha1, Sha224, Sha256, Sha384, Sha512};
+use HashingAlgorithm::{
+    Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
+};
 
 const DATA: &[u8] = b"what is signed";
 
@@ -42,6 +44,11 @@ fn ec(curve: RecommendedCurve, bits: u32) -> KeySpec {
     let mut spec = KeySpec::new(KeyClass::Private, Some(algorithm), bits);
     spec.curve = Some(curve.into());
     spec
+}
+
+fn ed25519() -> KeySpec {
+    let algorithm = CryptographicAlgorithm::Ed25519.into();
+    KeySpec::new(KeyClass::Private, Some(algorithm), 256)
 }
 
 fn create(backend: &dyn Backend, name: &str, spec: &KeySpec) -> Result<Created, BackendError> {
@@ -66,6 +73,10 @@ fn md(hash: HashingAlgorithm) -> MessageDigest {
         Sha256 => MessageDigest::sha256(),
         Sha384 => MessageDigest::sha384(),
         Sha512 => MessageDigest::sha512(),
+        Sha3_224 => MessageDigest::sha3_224(),
+        Sha3_256 => MessageDigest::sha3_256(),
+        Sha3_384 => MessageDigest::sha3_384(),
+        Sha3_512 => MessageDigest::sha3_512(),
         other => panic!("{other:?}"),
     }
 }
@@ -155,6 +166,12 @@ fn a_pair_is_made_whole_and_says_what_it_is() {
         ec(RecommendedCurve::P256, 256),
         ec(RecommendedCurve::P384, 384),
         ec(RecommendedCurve::P521, 521),
+        ec(RecommendedCurve::P224, 224),
+        ec(RecommendedCurve::Brainpoolp256r1, 256),
+        ec(RecommendedCurve::Brainpoolp384r1, 384),
+        ec(RecommendedCurve::Brainpoolp512r1, 512),
+        ec(RecommendedCurve::Secp256k1, 256),
+        ed25519(),
     ] {
         let created = create(&*backend, "object", &spec).unwrap();
         let object = id("object");
@@ -166,7 +183,9 @@ fn a_pair_is_made_whole_and_says_what_it_is() {
         // was asked for.
         let pkcs8 = backend.export_key(&ctx(), &object, &created.key).unwrap();
         let key = PKey::private_key_from_pkcs8(&pkcs8.bytes).unwrap();
-        assert_eq!(key.bits(), spec.length_bits);
+        if spec.algorithm != ed25519().algorithm {
+            assert_eq!(key.bits(), spec.length_bits);
+        }
         let public = created.facts.public_key.as_deref();
         assert_eq!(public, Some(&key.public_key_to_der().unwrap()[..]));
 
@@ -174,6 +193,7 @@ fn a_pair_is_made_whole_and_says_what_it_is() {
         // of KMIP writes it.
         let digest = &created.facts.digests[..];
         let (format, hashed) = match (key.rsa(), spec.curve) {
+            (Err(_), None) => (KeyFormatType::Pkcs8, key.private_key_to_pkcs8().unwrap()),
             (Ok(rsa), None) => (KeyFormatType::Pkcs1, rsa.private_key_to_der().unwrap()),
             (_, curve) => {
                 let ec = key.ec_key().unwrap();
@@ -215,7 +235,7 @@ fn a_pair_is_made_whole_and_says_what_it_is() {
         rsa(2047),
         rsa(8192),
         ec(RecommendedCurve::P256, 384),
-        ec(RecommendedCurve::P224, 224),
+        ec(RecommendedCurve::Secp224k1, 225),
         no_curve,
         dsa,
     ] {
@@ -257,13 +277,16 @@ fn keys() -> Vec<(KeySpec, PKey<Private>, Vec<How>)> {
         let group = EcGroup::from_curve_name(nid).unwrap();
         PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap()
     };
-    let hashes = [Sha224, Sha256, Sha384, Sha512];
+    let hashes = [
+        Sha224, Sha256, Sha384, Sha512, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
+    ];
     let mut of_rsa: Vec<How> = hashes.map(How::Pkcs1).to_vec();
     of_rsa.extend([
         How::Pss(Sha224, Sha224, 28),
         How::Pss(Sha256, Sha256, 32),
         How::Pss(Sha384, Sha384, 48),
         How::Pss(Sha512, Sha512, 64),
+        How::Pss(Sha3_256, Sha3_256, 32),
         // Another mask, no salt, and the longest one: the test case
         // CS-AC-M-1 of the Profiles has it.
         How::Pss(Sha256, Sha512, 32),
@@ -290,9 +313,96 @@ fn keys() -> Vec<(KeySpec, PKey<Private>, Vec<How>)> {
         (
             ec(RecommendedCurve::P521, 521),
             on(Nid::SECP521R1),
+            of_a_curve.clone(),
+        ),
+        (
+            ec(RecommendedCurve::P224, 224),
+            on(Nid::SECP224R1),
+            of_a_curve.clone(),
+        ),
+        (
+            ec(RecommendedCurve::Brainpoolp256r1, 256),
+            on(Nid::BRAINPOOL_P256R1),
+            of_a_curve.clone(),
+        ),
+        (
+            ec(RecommendedCurve::Brainpoolp384r1, 384),
+            on(Nid::BRAINPOOL_P384R1),
+            of_a_curve.clone(),
+        ),
+        (
+            ec(RecommendedCurve::Brainpoolp512r1, 512),
+            on(Nid::BRAINPOOL_P512R1),
+            of_a_curve.clone(),
+        ),
+        (
+            ec(RecommendedCurve::Secp256k1, 256),
+            on(Nid::SECP256K1),
             of_a_curve,
         ),
     ]
+}
+
+/// The second test of RFC 8032, section 7.1; and what would be another algorithm.
+#[test]
+fn ed25519_gives_the_published_signature_and_signs_nothing_but_data() {
+    let bytes = |hex: &str| -> Vec<u8> {
+        let digit = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+        (0..hex.len()).step_by(2).map(digit).collect()
+    };
+    let secret = bytes("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
+    let expected = bytes(
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da\
+         085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+    );
+    let backend = common::backend("ed25519", "");
+    let id_of_ed25519 = openssl::pkey::Id::ED25519;
+    let key = PKey::private_key_from_raw_bytes(&secret, id_of_ed25519).unwrap();
+    let created = import(&*backend, "object", ed25519(), &key);
+    let spki = created.facts.public_key.clone().unwrap();
+    let parameters =
+        CryptographicParameters::new().cryptographic_algorithm(CryptographicAlgorithm::Ed25519);
+    let sign = |parameters: &CryptographicParameters, input: ToSign<'_>, step: Step| {
+        let mut request = Sign::new(parameters, input);
+        request.step = step;
+        backend.sign(&ctx(), &id("object"), &created.key, &request)
+    };
+    let made = sign(&parameters, ToSign::Data(&[0x72]), Step::Whole).unwrap();
+    assert_eq!(made.signature, Some(expected.clone()));
+    for (data, signature, valid) in [
+        (&[0x72][..], &expected[..], true),
+        (&[0x73], &expected, false),
+        (&[0x72], &expected[..63], false),
+        (&[0x72], &[], false),
+    ] {
+        let request = Verify::new(&spki, &parameters, ToSign::Data(data), signature);
+        let answer = backend.verify(&ctx(), &request).unwrap();
+        assert_eq!(answer.valid, Some(valid));
+    }
+    let hashed = parameters.clone().hashing_algorithm(Sha512);
+    let whole = Step::Whole;
+    for (parameters, input, step, expected) in [
+        (
+            &hashed,
+            ToSign::Data(DATA),
+            whole.clone(),
+            ErrorKind::BadParameters,
+        ),
+        (
+            &parameters,
+            ToSign::Digest(&[7; 64]),
+            whole,
+            ErrorKind::UnsupportedParameters,
+        ),
+        (
+            &parameters,
+            ToSign::Data(DATA),
+            Step::Begin,
+            ErrorKind::UnsupportedParameters,
+        ),
+    ] {
+        assert_eq!(kind(sign(parameters, input, step)), expected);
+    }
 }
 
 #[test]
@@ -584,7 +694,8 @@ fn a_private_key_decrypts_with_oaep_what_openssl_encrypted() {
     let mut failures = vec![
         ask(&right, &changed).err(),
         ask(&right, &[0xFF; 256]).err(),
-        ask(&right, &sent[1..]).err(),
+        // Not without the first: it is zero once in 256 times, and then it is the same number.
+        ask(&right, &sent[..255]).err(),
         ask(&right, b"").err(),
         ask(&oaep(Sha256, Sha256, b"another"), &sent).err(),
         ask(&oaep(Sha1, Sha256, b"a label"), &sent).err(),

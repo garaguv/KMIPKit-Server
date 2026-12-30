@@ -14,9 +14,10 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     Backend, BackendError, CONTRACT, Call, Config, Context, ContractVersion, CreateKey, Crypt,
-    Decapsulate, Direction, Encapsulate, ErrorKind, Health, KeyClass, KeyFacts, KeyRef, KeySpec,
-    LoadedLibrary, Mac, ObjectId, Plugin, PluginInfo, RequestId, Sign, StateChange, Step,
-    StreamRef, ToSign, Verify, VerifyMac,
+    Decapsulate, Direction, Encapsulate, ErrorKind, Health, KeyBlockHeader, KeyClass, KeyFacts,
+    KeyRef, KeySpec, LoadedLibrary, Mac, ObjectId, Plugin, PluginInfo, RequestId, Sign,
+    StateChange, Step, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verify, VerifyMac, WrapKey,
+    WrapWith,
 };
 use kmipkit_plugin_check::{Options, Outcome, check, check_with};
 use kmipkit_plugin_fake::{FakePlugin, Fault as Fake};
@@ -494,11 +495,12 @@ fn long_data_does_not_go_on_in_another_connection() {
     sign.step = verify.step.clone();
     let signed = backend.sign(&ctx(), &id("long"), &key, &sign);
     fails(signed, ErrorKind::BadParameters, "went with it");
-    let mut mac = Mac::new(&parameters, b"data");
+    let of_a_mac = CryptographicParameters::new();
+    let mut mac = Mac::new(&of_a_mac, b"data");
     mac.step = verify.step.clone();
     let maced = backend.mac(&ctx(), &id("long"), &key, &mac);
     fails(maced, ErrorKind::BadParameters, "went with it");
-    let mut verify_mac = VerifyMac::new(&parameters, b"data", b"mac");
+    let mut verify_mac = VerifyMac::new(&of_a_mac, b"data", b"mac");
     verify_mac.step = verify.step.clone();
     let verified = backend.verify_mac(&ctx(), &id("long"), &key, &verify_mac);
     fails(verified, ErrorKind::BadParameters, "went with it");
@@ -555,13 +557,26 @@ fn a_connection_cut_while_a_key_is_made_leaves_its_outcome_unknown() {
     fails(made, ErrorKind::OutcomeUnknown, "");
     until_it_is_back(&*backend);
 
+    // And of a key that comes wrapped. One that leaves changes nothing.
+    let (class, usage) = (KeyClass::Symmetric, CryptographicUsageMask::ENCRYPT);
+    let request = UnwrapKey::new(id("new"), class, usage, true, UnwrapWith::AsKept, b"key");
+    served.next("UnwrapKey", Fault::Cuts);
+    let made = backend.unwrap_key(&ctx(), &request);
+    fails(made, ErrorKind::OutcomeUnknown, "");
+    until_it_is_back(&*backend);
+    served.next("WrapKey", Fault::Cuts);
+    let request = WrapKey::new(WrapWith::AsKept);
+    let wrapped = backend.wrap_key(&ctx(), &id("new"), &KeyRef(vec![1]), &request);
+    fails(wrapped, ErrorKind::Unavailable, "");
+    until_it_is_back(&*backend);
+
     let verify = Verify::new(b"key", &parameters, ToSign::Data(b"data"), b"signature");
     served.next("Verify", Fault::Cuts);
     let verified = backend.verify(&ctx(), &verify);
     fails(verified, ErrorKind::Unavailable, "");
 }
 
-/// A plugin written with an older contract, 0.1, 0.2 or 0.3: it says so, takes
+/// A plugin written with an older contract, 0.1 to 0.4: it says so, takes
 /// no other from the server, and declares nothing it has never heard of.
 struct Old(FakePlugin, ContractVersion);
 
@@ -581,6 +596,7 @@ impl Plugin for Old {
 
 #[test]
 fn a_plugin_of_an_older_contract_works_and_is_asked_for_nothing_new() {
+    let of_0_5 = [Call::WrapKey, Call::UnwrapKey];
     let of_0_3 = [Call::Encapsulate, Call::Decapsulate];
     let of_0_2 = [
         Call::CreateKeyPair,
@@ -589,9 +605,10 @@ fn a_plugin_of_an_older_contract_works_and_is_asked_for_nothing_new() {
         Call::Mac,
         Call::VerifyMac,
     ];
-    old_plugin(1, &[&of_0_2[..], &of_0_3].concat());
-    old_plugin(2, &of_0_3);
-    old_plugin(3, &[]);
+    old_plugin(1, &[&of_0_2[..], &of_0_3, &of_0_5].concat());
+    old_plugin(2, &[of_0_3, of_0_5].concat());
+    old_plugin(3, &of_0_5);
+    old_plugin(4, &of_0_5);
 }
 
 fn old_plugin(minor: u16, new: &[Call]) {
@@ -601,6 +618,8 @@ fn old_plugin(minor: u16, new: &[Call]) {
         .supports
         .retain(|support| !new.contains(&support.call));
     capabilities.identity = None;
+    (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
+    capabilities.headers = false;
     let old = Old(FakePlugin::new().with_capabilities(capabilities), version);
     let place = Place::new();
     let served = Served::new(Arc::new(old), &place.socket()).unwrap();
@@ -613,7 +632,18 @@ fn old_plugin(minor: u16, new: &[Call]) {
     let can = backend.capabilities();
     assert!(can.oaep.is_empty() && can.limits.is_empty() && can.makes_iv.is_empty());
     assert_eq!(can.identity, None);
+    assert!(can.wraps.is_empty() && can.unwraps.is_empty() && !can.headers);
+    assert_eq!(created.facts.header, None);
     served.calls();
+    // What a key block says of a key would be passed over in silence, and the key
+    // would be for anything: it is not sent.
+    let mut asked = aes("for PINs");
+    asked.header = Some(KeyBlockHeader::new("P0", 'E'));
+    let made = backend.create_key(&ctx(), &asked);
+    fails(made, ErrorKind::UnsupportedParameters, "key block");
+    let wrap = WrapKey::new(WrapWith::AsKept);
+    let wrapped = backend.wrap_key(&ctx(), &id("old"), &created.key, &wrap);
+    fails(wrapped, ErrorKind::NotSupported, "does not declare");
 
     let parameters = CryptographicParameters::default();
     if new.contains(&Call::Verify) {

@@ -245,9 +245,9 @@ server does not have, and says so.
 
 | Configuration | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Transport error | Not in this version | Not run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 362 | 0 | 169 | 0 | 6 | 0 | 81 | 10 |
-| 2.1 TTLV/TLS | 380 | 0 | 175 | 0 | 6 | 0 | 57 | 10 |
-| 3.0 TTLV/TLS | 397 | 0 | 200 | 0 | 8 | 0 | 13 | 10 |
+| 2.0 TTLV/TLS | 388 | 0 | 143 | 0 | 6 | 0 | 81 | 10 |
+| 2.1 TTLV/TLS | 406 | 0 | 149 | 0 | 6 | 0 | 57 | 10 |
+| 3.0 TTLV/TLS | 423 | 0 | 174 | 0 | 8 | 0 | 13 | 10 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does

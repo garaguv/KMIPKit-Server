@@ -5,7 +5,7 @@
 //! one says the same, for a plugin that runs in a process of its own: it
 //! adds no call, no field, no error and no default. `proto/plugin.proto` has
 //! the messages and the service, with their rules; [`proto`] is the code
-//! `prost` makes from it. Contract 0.4, and 0.3, 0.2 and 0.1 with a plugin that speaks
+//! `prost` makes from it. Contract 0.5, and 0.4 to 0.1 with a plugin that speaks
 //! no other ([`SPOKEN`]).
 //!
 //! **Nothing here listens or connects.** The two sides that do are written
@@ -72,8 +72,9 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::{
-    CONTRACT, Client, Context, ContractVersion, CreateKey, Crypt, Decapsulate, Direction,
-    Encapsulate, Feature, Mac, RequestId, Sign, Step, ToSign, Verify, VerifyMac,
+    CONTRACT, Client, Context, ContractVersion, CreateKey, Crypt, Decapsulate, DeriveKey,
+    DeriveMethod, Direction, Encapsulate, Feature, Mac, RequestId, Sign, Step, ToSign, Verify,
+    VerifyMac,
 };
 
 mod calls;
@@ -90,6 +91,8 @@ pub use entries::{Lists, MOST_ENTRIES, Reply, bounded};
 ///
 /// The requests and the answers have a `new` and a `read`. Whoever uses
 /// those does not need the fields.
+// How large a variant is is the affair of `prost`.
+#[allow(clippy::large_enum_variant)]
 pub mod proto {
     pub use crate::secret::Secret;
 
@@ -133,18 +136,19 @@ pub fn largest_message(max_message_bytes: u32) -> u32 {
 }
 
 /// The versions of the contract a server can speak with these messages: the
-/// one of the package `kmipkit-plugin`, 0.3, 0.2 and 0.1.
+/// one of the package `kmipkit-plugin`, and 0.4 to 0.1.
 ///
 /// What 0.2 adds to 0.1, and 0.3 to 0.2, is calls, each with its messages,
 /// and their names among the calls a backend declares. A plugin that speaks
 /// an older one declares none of the new, so it is asked for none, and all
 /// it says is read as before. What 0.4 adds is fields: such a plugin passes
 /// over those of a request, and does not say those of an answer, whose absence
-/// is what it meant. The other way round there is nothing in
+/// is what it meant; and 0.5 adds both. The other way round there is nothing in
 /// common: a plugin that declares a call an older server has never heard of
 /// could not be read, so it says only the version it was written from.
-pub const SPOKEN: [ContractVersion; 4] = [
+pub const SPOKEN: [ContractVersion; 5] = [
     CONTRACT,
+    ContractVersion { major: 0, minor: 4 },
     ContractVersion { major: 0, minor: 3 },
     ContractVersion { major: 0, minor: 2 },
     ContractVersion { major: 0, minor: 1 },
@@ -163,12 +167,12 @@ pub const SPOKEN: [ContractVersion; 4] = [
 /// use kmipkit_plugin::{CONTRACT, ContractVersion};
 /// use kmipkit_plugin_grpc::agree;
 ///
-/// let next = ContractVersion { major: 0, minor: 5 };
+/// let next = ContractVersion { major: 0, minor: 6 };
 /// assert_eq!(agree(&[CONTRACT], &[next, CONTRACT]).unwrap(), CONTRACT);
 /// let error = agree(&[CONTRACT], &[next]).unwrap_err();
 /// assert_eq!(
 ///     error.to_string(),
-///     "no version of the contract in common: this side speaks 0.4 and the other 0.5"
+///     "no version of the contract in common: this side speaks 0.5 and the other 0.6"
 /// );
 /// ```
 pub fn agree(
@@ -437,5 +441,43 @@ impl OwnedDecapsulate {
 impl fmt::Debug for OwnedDecapsulate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.as_decapsulate().fmt(f)
+    }
+}
+
+/// A [`DeriveKey`] that came in a message. Its data is erased when it is dropped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnedDeriveKey {
+    /// The new key.
+    pub new: CreateKey,
+    /// How it is derived.
+    pub method: DeriveMethod,
+    /// The hash, the mode or the function of the method.
+    pub parameters: CryptographicParameters,
+    /// What it is derived with.
+    pub data: Secret<Vec<u8>>,
+    /// The IV.
+    pub iv: Option<Vec<u8>>,
+    /// The salt.
+    pub salt: Option<Vec<u8>>,
+    /// How many times, or 0.
+    pub iterations: u32,
+    /// The public key of the other party.
+    pub public_key: Option<Vec<u8>>,
+}
+
+impl OwnedDeriveKey {
+    /// The request to call a backend with.
+    pub fn as_derive_key(&self) -> DeriveKey<'_> {
+        let mut request =
+            DeriveKey::new(self.new.clone(), self.method, &self.parameters, &self.data);
+        (request.iv, request.salt) = (self.iv.as_deref(), self.salt.as_deref());
+        (request.iterations, request.public_key) = (self.iterations, self.public_key.as_deref());
+        request
+    }
+}
+
+impl fmt::Debug for OwnedDeriveKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_derive_key().fmt(f)
     }
 }

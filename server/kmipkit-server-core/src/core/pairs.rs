@@ -9,24 +9,24 @@
 //! the operation leaves both or neither.
 
 use kmipkit::Version;
-use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, Link};
 use kmipkit::protocol::operations::{CreateKeyPairRequest, CreateKeyPairResponse, Payload, Raw};
+use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, Enumeration, LinkType, ObjectType,
     RecommendedCurve, ResultReason, Tag,
 };
 use kmipkit::ttlv::Ttlv;
-use kmipkit_plugin::{CreateKey, Created, KeyClass, KeySpec, ObjectId};
+use kmipkit_plugin::{CreateKey, Created, KeyBlockHeader, KeyClass, KeySpec, ObjectId};
 
 use super::journal::{self, Making};
 use super::material::ml_kem::{Set, here};
 use super::operations::{
     Body, Wanted, activated, bits, defined, few, first, invalid, made_here, made_now, missing,
-    new_id, no_dates, no_masks, refusal, too_large, wanted, ways,
+    new_id, no_dates, no_masks, refusal, told_use, too_large, wanted, ways,
 };
-use super::{Core, attributes, catalogue_refusal, material};
+use super::{Core, Settings, attributes, catalogue_refusal, key_block, material};
 use crate::door::Call;
 use crate::store::{JournalKind, Object, StoreError, Transaction};
 
@@ -48,6 +48,8 @@ pub(super) struct Asked {
     private: Wanted,
     public: Wanted,
     pair: Pair,
+    /// What a key block says of each half, if the client says it.
+    headers: Option<(KeyBlockHeader, KeyBlockHeader)>,
     /// When it was read: the *Initial Date* of both.
     now: i64,
 }
@@ -72,7 +74,8 @@ fn same<T: PartialEq>(
 }
 
 /// What the attributes of a request say that both keys are.
-fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<Pair, Refusal> {
+fn pair_wanted(private: &Wanted, public: &Wanted, settings: &Settings) -> Result<Pair, Refusal> {
+    let rsa_most_bits = settings.rsa_most_bits;
     let (private, public) = (&private.given, &public.given);
     macro_rules! both {
         ($attribute:ident, $name:literal) => {
@@ -127,15 +130,26 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
             }
             let (curve, length) = material::curve_for(named, length).ok_or_else(|| {
                 value(
-                    "this server has the curves P-256, P-384 and P-521, whose Cryptographic \
-                     Length is 256, 384 and 521",
+                    "this server has the curves P-224, P-256, P-384 and P-521, whose Cryptographic \
+                     Length is 224, 256, 384 and 521, three of Brainpool and secp256k1",
                 )
             })?;
+            is_let(curve, settings).map_err(|refused| value(refused.message))?;
             (CryptographicAlgorithm::Ec, Some(curve), length)
+        }
+        Some(CryptographicAlgorithm::Ed25519) => {
+            if domain.is_some() || length.is_some_and(|length| length != 256) {
+                let why = "a key of Ed25519 has 256 bits and no Cryptographic Domain Parameters";
+                return Err(value(why));
+            }
+            (CryptographicAlgorithm::Ed25519, None, 256)
         }
         _ => {
             let set = ml_kem.ok_or_else(|| {
-                value("this server makes key pairs of RSA, of ML-KEM and, with a curve, of EC")
+                value(
+                    "this server makes key pairs of RSA, of Ed25519, of ML-KEM and, with a curve, of \
+                     EC",
+                )
             })?;
             here()?;
             if domain.is_some() {
@@ -160,6 +174,32 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
         spec,
         usage,
     })
+}
+
+/// Whether the operator lets private keys be on a curve that NIST allows and does not recommend.
+/// A public key on one is read, and verifies, whatever it says.
+pub(super) fn is_let(curve: RecommendedCurve, settings: &Settings) -> Result<(), Refusal> {
+    match !material::APART.contains(&curve) || settings.other_curves.contains(&curve) {
+        true => Ok(()),
+        false => {
+            let why = format!(
+                "this server has no private keys on {}: key_pairs.other_curves",
+                curve.name()
+            );
+            Err(refusal(
+                ResultReason::UnsupportedCryptographicParameters,
+                why,
+            ))
+        }
+    }
+}
+
+/// The same, by the attributes of a private key.
+pub(super) fn is_on_one_of_them(kept: &[Given], settings: &Settings) -> Result<(), Refusal> {
+    let curve = first!(kept, CryptographicDomainParameters).and_then(|it| it.recommended_curve);
+    curve
+        .and_then(Enumerated::known)
+        .map_or(Ok(()), |curve| is_let(curve, settings))
 }
 
 /// *Cryptographic Parameters* are the same for both keys (KMIP 2.1, table
@@ -190,7 +230,7 @@ pub(super) fn no_links(given: &[Given], kinds: &[LinkType]) -> Result<(), Refusa
     match links.any(|link| link.link_type.known().is_some_and(|of| kinds.contains(&of))) {
         true => {
             let why = "the server makes the links between the keys of a pair, and between a key \
-                       and the one that replaces it";
+                       and the one that replaces it or is derived from it";
             Err(refusal(ResultReason::AttributeReadOnly, why))
         }
         false => Ok(()),
@@ -265,6 +305,7 @@ impl Core {
     pub(super) fn half(&self, attributes: &[Given]) -> Result<Wanted, Refusal> {
         let mut half = wanted(attributes, &self.settings)?;
         made_here(&mut half)?;
+        key_block::is_not_checked(&half.given)?;
         no_links(
             &half.given,
             &[LinkType::PublicKeyLink, LinkType::PrivateKeyLink],
@@ -290,15 +331,37 @@ impl Core {
         if private.dated && self.keeps_state() {
             return Err(no_dates());
         }
-        let pair = pair_wanted(&private, &public, self.settings.rsa_most_bits)?;
+        let pair = pair_wanted(&private, &public, &self.settings)?;
         attributes::quantum_safe(private.given.iter().chain(&public.given))?;
         same_parameters(&mut private, &mut public)?;
+        let headers = self.headers_of(&mut private, &public)?;
         Ok(Asked {
             private,
             public,
             pair,
+            headers,
             now,
         })
+    }
+
+    /// What a key block is to say of each half. The usage is one, and the half that does
+    /// not say it has it too; what each does with it is its own.
+    fn headers_of(
+        &self,
+        private: &mut Wanted,
+        public: &Wanted,
+    ) -> Result<Option<(KeyBlockHeader, KeyBlockHeader)>, Refusal> {
+        let said = [&private.given, &public.given].map(|given| key_block::usage_said(given));
+        let usage = same(said[0].clone(), said[1].clone(), "KeyUsage")?;
+        let of = |given: &[Given], extractable: &mut bool| {
+            let own = key_block::usage_said(given);
+            let more = usage.clone().filter(|_| own.is_none());
+            let given: Vec<Given> = given.iter().cloned().chain(more).collect();
+            key_block::asked(&given, extractable)
+        };
+        let of_private = of(&private.given, &mut private.extractable)?;
+        let of_public = of(&public.given, &mut true)?;
+        Ok(self.heard_header(of_private)?.zip(of_public))
     }
 
     /// *Create Key Pair*.
@@ -332,7 +395,7 @@ impl Core {
         let mut request = CreateKey::new(
             id.clone(),
             pair.spec.clone(),
-            pair.usage,
+            told_use(pair.usage),
             asked.private.extractable,
         );
         // Of one key alone, they are of both (`same_parameters`).
@@ -340,13 +403,15 @@ impl Core {
         let said = halves.map(|half| ways(&half.given, &pair.spec, call.version));
         let said = said.into_iter().find(|ways| !ways.is_empty());
         request.parameters = said.unwrap_or_default();
+        request.header = asked.headers.as_ref().map(|(private, _)| private.clone());
         self.journal_create(
             &journal::Asked::of(call),
             &Making {
                 id,
                 label: None,
                 kind: JournalKind::Create,
-                spec: request.parameters.is_empty().then_some(&request.spec),
+                spec: (request.parameters.is_empty() && request.header.is_none())
+                    .then_some(&request.spec),
                 told: activated(asked.private.active),
             },
             |backend, context| backend.create_key_pair(context, &request),
@@ -408,10 +473,17 @@ impl Core {
             Given::KeyFormatType(format.into()),
         ];
         of_private.extend(pair.curve.map(material::on_curve));
+        of_private.extend(attributes::public_key_mark(&brought.said).cloned());
         // The server never sees the private key, so its Digest is the one
         // the backend gives, if it does (KMIP 2.1, section 4.21).
         of_private.extend(facts.digests.iter().cloned().map(Given::Digest));
+        let of_private_block = asked.headers.as_ref().map(|(private, _)| private);
+        of_private.extend(key_block::made(of_private_block, facts)?);
         let mut of_public = brought.said;
+        // Those the client says or, if the backend says one by itself, what faces it.
+        let faces = asked.headers.as_ref().map(|(_, public)| public.clone());
+        let faces = faces.or_else(|| facts.header.as_ref().map(key_block::facing));
+        of_public.extend(faces.iter().flat_map(key_block::said));
         for (made, other) in [
             (&mut of_private, link(LinkType::PublicKeyLink, public_id)),
             (&mut of_public, link(LinkType::PrivateKeyLink, id)),
@@ -435,7 +507,7 @@ impl Core {
             format: brought.format,
             shell: Some(brought.shell),
         };
-        let leaves = facts.extractable;
+        let leaves = key_block::leaves(facts);
         let private = self.new_object(call, id, now, &asked.private, leaves, of_private, private);
         let public = self.new_object(call, public_id, now, &asked.public, true, of_public, public);
         Ok(vec![private, public])

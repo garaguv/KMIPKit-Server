@@ -12,12 +12,16 @@ use std::time::Duration;
 
 use kmipkit::spec::{Enumeration, Operation, State};
 use kmipkit::transport::tls::TlsVersion;
+use kmipkit_plugin::ObjectId;
 use kmipkit_server_core::core;
+use kmipkit_server_core::core::certify::{
+    Authority, Certificate, EXTENDED_USES, KEY_USES, PARTS, certificates_in,
+};
 use kmipkit_server_core::door::console;
 use kmipkit_server_core::door::users::{SERVER_OWNER, USERS_OWNER, users_owner};
 use kmipkit_server_core::door::{
-    Clients, Enrolment, Https, Limits, MAKE_USERS, PasswordHash, Settings, WrittenPermissions,
-    sha256_from_hex,
+    Clients, Enrolment, Https, Limits, MAKE_USERS, PasswordHash, Settings, Wrapping,
+    WrittenPermissions, sha256_from_hex,
 };
 use kmipkit_server_core::store::chain::AuditKey;
 use kmipkit_server_core::store::{DEFAULT_TENANT, tenant_name};
@@ -679,8 +683,8 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
     }
 
     let console = console(&mut file)?;
-    let authorities = std::fs::read(&door.client_ca_file);
-    let authorities = authorities.map_err(|e| format!("listen.client_ca_file: {e}"))?;
+    let accepted = std::fs::read(&door.client_ca_file);
+    let accepted = accepted.map_err(|e| format!("listen.client_ca_file: {e}"))?;
     let (mut clients, mut permissions) = (Clients::default(), WrittenPermissions::default());
     for (number, client) in file.list("clients")?.into_iter().enumerate() {
         let mut client = Section::of(format!("clients[{number}]"), client)?;
@@ -689,11 +693,11 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         // refused.
         name_fits(&name).map_err(|why| client.wrong("name", &why))?;
         let like = client.text("issuer_and_subject_of")?;
-        let enrolment = match (certificate(&mut client, folder, &authorities)?, like) {
+        let enrolment = match (certificate(&mut client, folder, &accepted)?, like) {
             (Some(enrolment), None) => enrolment,
             (None, Some(like)) => std::fs::read(folder.join(like))
                 .map_err(|error| error.to_string())
-                .and_then(|pem| Enrolment::issuer_and_subject_of(&pem, &authorities))
+                .and_then(|pem| Enrolment::issuer_and_subject_of(&pem, &accepted))
                 .map_err(|why| client.wrong("issuer_and_subject_of", &why))?,
             _ => {
                 let why = "give certificate_sha256, issuer_and_serial_number or \
@@ -729,6 +733,15 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
             let known = known.filter(|s| matches!(s, State::Deactivated | State::Compromised));
             let unknown = "one of Deactivated and Compromised";
             states.push(known.ok_or_else(|| client.wrong("process_with_keys", unknown))?);
+        }
+        let mut wrapping = Vec::new();
+        for what in client.list("wrapped_keys")? {
+            let known = match &what {
+                Node::Text(name, _) => Wrapping::ALL.into_iter().find(|one| one.name() == name),
+                _ => None,
+            };
+            let unknown = "one of as_kept and trust";
+            wrapping.push(known.ok_or_else(|| client.wrong("wrapped_keys", unknown))?);
         }
         let users = client.list("users")?;
         let client_has_users = !users.is_empty();
@@ -780,11 +793,12 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         clients.enrol(&name, enrolment);
         permissions.allow(&name, operations);
         permissions.allow_processing_with(&name, states);
+        permissions.allow_with_wrapped_keys(&name, wrapping);
     }
 
     for (number, denied) in file.list("denied_certificates")?.into_iter().enumerate() {
         let mut denied = Section::of(format!("denied_certificates[{number}]"), denied)?;
-        let certificate = certificate(&mut denied, folder, &authorities)?.ok_or_else(|| {
+        let certificate = certificate(&mut denied, folder, &accepted)?.ok_or_else(|| {
             let why = "give certificate_sha256 or issuer_and_serial_number";
             format!("{}: {why}", denied.path)
         })?;
@@ -876,6 +890,16 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         if let Some(bits) = pairs.number("rsa_max_bits", 8192)? {
             core.rsa_most_bits = bits as u32;
         }
+        for named in pairs.texts("other_curves")? {
+            let known = core::OTHER_CURVES
+                .iter()
+                .find(|curve| curve.name() == named);
+            let wrong = || {
+                let all = core::OTHER_CURVES.map(|curve| curve.name()).join(", ");
+                pairs.wrong("other_curves", &format!("not one of {all}"))
+            };
+            core.other_curves.push(*known.ok_or_else(wrong)?);
+        }
         pairs.end()?;
     }
 
@@ -896,11 +920,31 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         hash.end()?;
     }
 
+    if let Some(mut macs) = file.section("macs")? {
+        if let Some(made) = macs.flag("cbc_mac")? {
+            core.cbc_mac = made;
+        }
+        if let Some(bytes) = macs.number("shortest_tag", 8)? {
+            if bytes < 4 {
+                return Err(macs.wrong("shortest_tag", "must be a whole number from 4 to 8"));
+            }
+            core.shortest_tag = bytes as i32;
+        }
+        macs.end()?;
+    }
+
     if let Some(mut random) = file.section("random")? {
         if let Some(bytes) = random.number("max_bytes", 1 << 20)? {
             core.random_most_bytes = bytes as u32;
         }
         random.end()?;
+    }
+
+    core.authorities = authorities(&mut file, folder, &clients)?;
+    if let Some(mut validate) = file.section("validate")? {
+        core.trusted = trusted(&validate.file("trusted_file", folder)?)
+            .map_err(|why| validate.wrong("trusted_file", &why))?;
+        validate.end()?;
     }
 
     let metrics = metrics(&mut file)?;
@@ -959,6 +1003,112 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         console,
         log_level,
     })
+}
+
+/// The certificates that *Validate* trusts, in DER.
+fn trusted(path: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let pem = std::fs::read(path).map_err(|error| error.to_string())?;
+    let all = certificates_in(&pem)?;
+    match all.is_empty() {
+        true => Err("it has no certificate".to_owned()),
+        false => Ok(all),
+    }
+}
+
+/// The block `authorities`: who signs certificates, for whom and which
+/// (`docs/decisions/0111-certificates-that-the-server-signs.md`).
+fn authorities(
+    file: &mut Section,
+    folder: &Path,
+    clients: &Clients,
+) -> Result<Vec<Authority>, String> {
+    let mut all: Vec<Authority> = Vec::new();
+    for (number, written) in file.list("authorities")?.into_iter().enumerate() {
+        let mut written = Section::of(format!("authorities[{number}]"), written)?;
+        let name = written.required("name")?;
+        name_fits(&name).map_err(|why| written.wrong("name", &why))?;
+        if all.iter().any(|one| one.name == name) {
+            return Err(written.wrong("name", "this authority is written twice"));
+        }
+        let certificate = std::fs::read(written.file("certificate_file", folder)?)
+            .map_err(|error| error.to_string())
+            .and_then(|pem| Certificate::from_pem(&pem))
+            .map_err(|why| written.wrong("certificate_file", &why))?;
+        let key = ObjectId(written.required("key")?);
+
+        let theirs = written.texts("clients")?;
+        let known = |name: &String| clients.enrolled().iter().any(|(_, client)| client == name);
+        if theirs.is_empty() || !theirs.iter().all(known) {
+            let why = "say which of the clients of this file may certify with it, by their names";
+            return Err(written.wrong("clients", why));
+        }
+        // Its key is of one tenant.
+        let tenant = clients.tenant_of(&theirs[0]).to_owned();
+        if theirs.iter().any(|name| clients.tenant_of(name) != tenant) {
+            return Err(written.wrong("clients", "all of them are of one tenant"));
+        }
+        let mut subject = Vec::new();
+        if let Some(mut parts) = written.section("subject")? {
+            for (part, _) in PARTS {
+                subject.push((part, parts.texts(part)?));
+            }
+            parts.end()?;
+        }
+        let networks = written.texts("ip_addresses")?.into_iter();
+        let networks = networks.map(|network| network.parse());
+        let addresses = networks.collect::<Result<_, String>>();
+
+        let mut key_usage = 0;
+        for named in written.texts("key_usage")? {
+            let known = KEY_USES.iter().find(|(name, _)| *name == named);
+            let (_, bit) = known.ok_or_else(|| written.wrong("key_usage", "not one of them"))?;
+            key_usage |= bit;
+        }
+        let mut extended_key_usage = Vec::new();
+        for named in written.texts("extended_key_usage")? {
+            let known = EXTENDED_USES.iter().find(|(name, _)| *name == named);
+            let wrong = || written.wrong("extended_key_usage", "not one of them");
+            extended_key_usage.push(known.ok_or_else(wrong)?.1);
+        }
+        let authority = Authority {
+            name,
+            tenant,
+            clients: theirs,
+            key,
+            certificate,
+            max_days: written.number("max_days", 36_500)?.unwrap_or(90) as u32,
+            subject,
+            dns_names: written.texts("dns_names")?,
+            addresses: addresses.map_err(|why| written.wrong("ip_addresses", &why))?,
+            // The first of them: to sign.
+            key_usage: match key_usage {
+                0 => KEY_USES[0].1,
+                said => said,
+            },
+            extended_key_usage,
+        };
+        let checked = authority.check();
+        checked.map_err(|(key, why)| written.wrong(key, &why))?;
+        for (enrolled, client) in clients.enrolled() {
+            if let Enrolment::IssuerAndSubject {
+                issuer_key,
+                subject,
+            } = enrolled
+                && authority.certificate.has_key(issuer_key)
+                && authority.may_be_given(subject)
+            {
+                let why = format!(
+                    "whoever certifies with it could have a certificate with the subject of the \
+                     client {client:?}, which is enrolled by issuer_and_subject_of, and be that \
+                     client: enrol it by its fingerprint, or do not allow that subject"
+                );
+                return Err(written.wrong("subject", &why));
+            }
+        }
+        written.end()?;
+        all.push(authority);
+    }
+    Ok(all)
 }
 
 /// The operations a client, or a group, may ask for.
@@ -1280,6 +1430,15 @@ impl Section {
         self.take(key)
             .map(|node| Section::of(name, node))
             .transpose()
+    }
+
+    /// A list of texts, none of them empty.
+    fn texts(&mut self, key: &str) -> Result<Vec<String>, String> {
+        let texts = self.list(key)?.into_iter().map(|text| match text {
+            Node::Text(text, _) if !text.is_empty() => Ok(text),
+            _ => Err(self.wrong(key, "must be a list of texts")),
+        });
+        texts.collect()
     }
 
     /// A list, empty if the key is not written.

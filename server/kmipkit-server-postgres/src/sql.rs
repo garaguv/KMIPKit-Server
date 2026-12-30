@@ -431,6 +431,48 @@ pub(crate) const OBJECTS_WITH_KEY: &str = "\
     SELECT id FROM objects WHERE tenant = $1 AND id > $2 AND key_ref IS NOT NULL \
     ORDER BY id LIMIT $3::bigint";
 
+/// What is remembered of a hash.
+pub(crate) const KEY_FACT: &str =
+    "SELECT half, revoked, made_for FROM key_facts WHERE tenant = $1 AND hash = $2";
+
+/// Remembers more of it. What there was stays.
+pub(crate) const REMEMBER: &str = "\
+    INSERT INTO key_facts (tenant, hash, half, revoked) VALUES ($1, $2, $3, $4) \
+    ON CONFLICT (tenant, hash) DO UPDATE SET \
+        half = COALESCE(key_facts.half, EXCLUDED.half), \
+        revoked = key_facts.revoked OR EXCLUDED.revoked";
+
+/// Whether an object is a private key with this hash.
+pub(crate) const IS_THAT_PRIVATE_KEY: &str = "\
+    SELECT 1 FROM objects o JOIN attributes a ON a.tenant = o.tenant AND a.object_id = o.id \
+    WHERE o.tenant = $1 AND o.id = $2 AND o.object_type = 4 \
+        AND a.name = 'y:Public Key Hash' AND a.text_key = $3";
+
+/// Whether the owner has the other half of a key: an object of this type, with this hash
+/// and left in one of these states, or in any with none.
+pub(crate) const OWNER_HAS_HALF: &str = "\
+    SELECT 1 FROM attributes a JOIN objects o ON o.tenant = a.tenant AND o.id = a.object_id \
+    WHERE a.tenant = $1 AND a.name = 'y:Public Key Hash' \
+        AND (a.tenant || ' ' || a.text_key) = ($1 || ' ' || $3) \
+        AND o.owner = $2 AND o.object_type = $4 \
+        AND ($5::bigint[] IS NULL OR o.state = ANY ($5)) LIMIT 1";
+
+/// Notes what the keys that come of a hash are for, if nobody did.
+pub(crate) const NOTE_USE: &str = "\
+    INSERT INTO key_facts (tenant, hash, made_for) VALUES ($1, $2, $3) \
+    ON CONFLICT (tenant, hash) DO NOTHING";
+
+pub(crate) const NOTED_USE: &str = "SELECT made_for FROM key_facts WHERE tenant = $1 AND hash = $2";
+
+/// A page of the objects of a type that have no hash and may have one: those that are not
+/// destroyed.
+pub(crate) const WITH_NO_HASH: &str = "\
+    SELECT o.id FROM objects o WHERE o.tenant = $1 AND o.id > $2 \
+        AND o.object_type = $4 AND o.state NOT IN (5, 6) \
+        AND NOT EXISTS (SELECT 1 FROM attributes a WHERE a.tenant = $1 AND a.object_id = o.id \
+            AND a.name = 'y:Public Key Hash') \
+    ORDER BY o.id LIMIT $3::bigint";
+
 /// Which of these references an object has.
 pub(crate) const KNOWN_KEYS_ALL_TENANTS: &str =
     "SELECT key_ref FROM objects WHERE key_ref = ANY($1)";

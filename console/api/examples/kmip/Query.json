@@ -41,7 +41,10 @@
     "Obliterate",
     "Deactivate",
     "Encapsulate",
-    "Decapsulate"
+    "Decapsulate",
+    "DeriveKey",
+    "CreateSplitKey",
+    "JoinSplitKey"
   ],
   "ObjectType": [
     "Certificate",

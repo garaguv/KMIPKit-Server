@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Contract 0.4 between KMIPKit-Server and a plugin, as the messages of a
+// Contract 0.5 between KMIPKit-Server and a plugin, as the messages of a
 // plugin that runs in a process of its own.
 //
 // The contract is the Rust package `kmipkit-plugin`: these messages say it
@@ -94,6 +94,14 @@ service Plugin {
   rpc Encapsulate(EncapsulateRequest) returns (EncapsulateReply);
   // Recovers with a private key a secret that is shared. Since 0.3.
   rpc Decapsulate(DecapsulateRequest) returns (DecapsulateReply);
+  // Gives a key wrapped. Since 0.5.
+  rpc WrapKey(WrapKeyRequest) returns (WrapKeyReply);
+  // Keeps a key that comes wrapped. Since 0.5.
+  rpc UnwrapKey(UnwrapKeyRequest) returns (UnwrapKeyReply);
+  // Makes a key from another one. Since 0.5.
+  rpc DeriveKey(DeriveKeyRequest) returns (DeriveKeyReply);
+  // Makes a key of its parts. Since 0.5.
+  rpc JoinKey(JoinKeyRequest) returns (JoinKeyReply);
   // Gives random bytes from the backend.
   rpc Random(RandomRequest) returns (RandomReply);
   // Lists what is in the backend, a page at a time.
@@ -316,6 +324,100 @@ message Capabilities {
   // Which backend this is: one line of text, with no secret. Not there: it
   // cannot be said.
   optional string identity = 15;
+  // The forms in which `WrapKey` gives a key. Since 0.5, as those below.
+  repeated WrapForm wraps = 16;
+  // The forms in which `UnwrapKey` takes one.
+  repeated WrapForm unwraps = 17;
+  // Whether its keys have what a key block says of them. Absent: they do not.
+  optional bool headers = 18;
+  // The MACs of a block cipher that it makes and verifies. None: none.
+  repeated CipherMac cipher_macs = 19;
+  // The methods with which `DeriveKey` derives a key.
+  repeated DeriveMethod derives = 20;
+  // The curves of its private keys, besides P-256, P-384 and P-521: KMIP Recommended
+  // Curves.
+  repeated uint32 curves = 21;
+  // The functions of the modes of NIST SP 800-108 among them. A mode that is not here
+  // has both.
+  repeated DeriveWith derives_with = 22;
+}
+
+// What a mode of NIST SP 800-108 iterates. Since 0.5.
+enum PseudorandomFunction {
+  // Not sent.
+  PSEUDORANDOM_FUNCTION_UNSPECIFIED = 0;
+  // An HMAC.
+  PSEUDORANDOM_FUNCTION_HMAC = 1;
+  // The CMAC of the cipher of the base.
+  PSEUDORANDOM_FUNCTION_CMAC = 2;
+}
+
+// A mode of NIST SP 800-108 and a function that it has. Since 0.5.
+message DeriveWith {
+  // The mode.
+  optional DeriveMethod method = 1;
+  // The function.
+  optional PseudorandomFunction function = 2;
+}
+
+// How a key is derived from another. What each takes is in the contract. Since
+// 0.5.
+enum DeriveMethod {
+  // Not sent.
+  DERIVE_METHOD_UNSPECIFIED = 0;
+  // The data, encrypted with the base.
+  DERIVE_METHOD_ENCRYPT = 1;
+  // The hash of the base.
+  DERIVE_METHOD_HASH = 2;
+  // The HMAC of the data.
+  DERIVE_METHOD_HMAC = 3;
+  // NIST SP 800-108, in counter mode.
+  DERIVE_METHOD_COUNTER = 4;
+  // In feedback mode.
+  DERIVE_METHOD_FEEDBACK = 5;
+  // In double pipeline iteration mode.
+  DERIVE_METHOD_DOUBLE_PIPELINE = 6;
+  // HKDF.
+  DERIVE_METHOD_HKDF = 7;
+  // PBKDF2.
+  DERIVE_METHOD_PBKDF2 = 8;
+  // What ECDH gives.
+  DERIVE_METHOD_AGREE = 9;
+  // The initial key of a terminal that uses DUKPT.
+  DERIVE_METHOD_DUKPT_INITIAL_KEY = 10;
+  // The key of a card, by the option A of EMV.
+  DERIVE_METHOD_EMV_CARD_KEY_A = 11;
+  // By the option B.
+  DERIVE_METHOD_EMV_CARD_KEY_B = 12;
+  // By the option C.
+  DERIVE_METHOD_EMV_CARD_KEY_C = 13;
+  // The key of a session of a card.
+  DERIVE_METHOD_EMV_SESSION_KEY = 14;
+}
+
+// A MAC of a block cipher, in the words of the parameters of a MAC. Since 0.5.
+message CipherMac {
+  // The KMIP Cryptographic Algorithm: the cipher.
+  optional uint32 algorithm = 1;
+  // The KMIP Block Cipher Mode: CMAC or CBC-MAC.
+  optional uint32 mode = 2;
+  // The KMIP Key Role Type: which one of ISO/IEC 9797-1. Absent: a CMAC, or
+  // algorithm 1.
+  optional uint32 role = 3;
+}
+
+// How a key is wrapped. Since 0.5.
+enum WrapForm {
+  // Not sent.
+  WRAP_FORM_UNSPECIFIED = 0;
+  // A key block of ASC X9.143, under another key of the backend.
+  WRAP_FORM_KEY_BLOCK = 1;
+  // Encrypted with a public key of RSA and OAEP.
+  WRAP_FORM_RSA = 2;
+  // As the backend keeps it.
+  WRAP_FORM_AS_KEPT = 3;
+  // The PKCS#8 of a private key, under an AES key of the backend.
+  WRAP_FORM_PKCS8 = 4;
 }
 
 // The most data of a call. Since 0.4.
@@ -414,6 +516,14 @@ enum Call {
   CALL_ENCAPSULATE = 14;
   // `Decapsulate`.
   CALL_DECAPSULATE = 15;
+  // `WrapKey`. Since 0.5, as those below.
+  CALL_WRAP_KEY = 16;
+  // `UnwrapKey`.
+  CALL_UNWRAP_KEY = 17;
+  // `DeriveKey`.
+  CALL_DERIVE_KEY = 18;
+  // `JoinKey`.
+  CALL_JOIN_KEY = 19;
 }
 
 // A library of somebody else that a plugin has loaded.
@@ -509,6 +619,59 @@ message KeyFacts {
   // The only ways this key can be used in, if the backend fixed them. None: it
   // did not. Since 0.4.
   repeated CryptographicParameters parameters = 7;
+  // Whether the backend would give it wrapped by another key. Absent: it would
+  // not. Since 0.5, as those below.
+  optional bool wrappable = 8;
+  // What the key block of the key says of it. Absent: it has none.
+  KeyBlockHeader header = 9;
+  // Its check value. Absent: the backend gives none.
+  CheckValue check_value = 10;
+  // What tells it from any other key: from 16 to 64 bytes, the same for the same bytes in the same
+  // algorithm. Absent: the backend does not say it.
+  optional bytes fingerprint = 11;
+}
+
+// What a key block says of its key, but for its algorithm. Each is as ASC X9.143
+// writes it. Since 0.5.
+message KeyBlockHeader {
+  // Key Usage: two characters.
+  optional string usage = 1;
+  // Mode of Use: one.
+  optional string mode_of_use = 2;
+  // Key Version Number: two.
+  optional string version_number = 3;
+  // Exportability: one.
+  optional string exportability = 4;
+  // The Optional Blocks, but for the one that only fills.
+  repeated OptionalBlock optional_blocks = 5;
+}
+
+// An Optional Block of a key block. Since 0.5.
+message OptionalBlock {
+  // Its two characters.
+  optional string id = 1;
+  // What it has.
+  optional string data = 2;
+}
+
+// The check value of a key. Since 0.5.
+message CheckValue {
+  // How it was made.
+  optional CheckMethod method = 1;
+  // The first bytes of the result.
+  optional bytes value = 2;
+}
+
+// How a check value is made. Since 0.5.
+enum CheckMethod {
+  // Not sent.
+  CHECK_METHOD_UNSPECIFIED = 0;
+  // The key encrypts a block of zeros.
+  CHECK_METHOD_ZEROS = 1;
+  // The CMAC of a block of zeros.
+  CHECK_METHOD_CMAC = 2;
+  // The HMAC of no data.
+  CHECK_METHOD_HMAC = 3;
 }
 
 // A KMIP Digest.
@@ -602,6 +765,9 @@ message CreateKey {
   // How the client says it is going to use the key. None: it did not say.
   // Since 0.4.
   repeated CryptographicParameters parameters = 5;
+  // What the key block of the key says of it. Absent: the client said nothing.
+  // Since 0.5.
+  KeyBlockHeader header = 6;
 }
 
 // Creates a key. The identifier is in `create`, as in the contract.
@@ -668,6 +834,8 @@ message ImportKey {
   // How the client says it is going to use the key, as in `CreateKey`. Since
   // 0.4.
   repeated CryptographicParameters parameters = 6;
+  // What the key block of the key says of it, as in `CreateKey`. Since 0.5.
+  KeyBlockHeader header = 7;
 }
 
 // Keeps a key made elsewhere. The identifier is in `import`, as in the
@@ -1185,6 +1353,220 @@ message DecapsulateReply {
     // The backend says no.
     BackendError error = 1;
     // The secret, which the backend keeps.
+    Created created = 2;
+  }
+}
+
+// --- Derived keys. Since 0.5 ----------------------------------------------------
+
+// Makes a key from another one.
+message DeriveKeyRequest {
+  // Who asks.
+  Context context = 1;
+  // The identifier of the base.
+  optional string id = 2;
+  // Its reference.
+  Secret key = 3;
+  // What is derived, and how.
+  DeriveKey derive = 4;
+}
+
+// What is derived, and how.
+message DeriveKey {
+  // The new key.
+  CreateKey new = 1;
+  // The method.
+  optional DeriveMethod method = 2;
+  // The hash, the mode or the function of the method.
+  CryptographicParameters parameters = 3;
+  // What it is derived with. It may be the number of an account.
+  Secret data = 4;
+  // The IV.
+  optional bytes iv = 5;
+  // The salt.
+  optional bytes salt = 6;
+  // How many times. Absent: the method has none.
+  optional uint32 iterations = 7;
+  // The public key of the other party: a DER SubjectPublicKeyInfo.
+  optional bytes public_key = 8;
+}
+
+// The new key, or none.
+message DeriveKeyReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The new key, which the backend keeps.
+    Created created = 2;
+  }
+}
+
+// --- Keys in parts. Since 0.5 ---------------------------------------------------
+
+// Makes a key of its parts.
+message JoinKeyRequest {
+  // Who asks.
+  Context context = 1;
+  // What is made, and of what.
+  JoinKey join = 4;
+}
+
+// What is made, and of what.
+message JoinKey {
+  // The new key.
+  CreateKey new = 1;
+  // The parts, from 2 to 9, in their order.
+  repeated KeyPart parts = 2;
+}
+
+// A part of a key, which is in the backend.
+message KeyPart {
+  // The identifier of its object.
+  optional string id = 1;
+  // Its reference.
+  Secret key = 2;
+}
+
+// The new key, or none.
+message JoinKeyReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The new key, which the backend keeps.
+    Created created = 2;
+  }
+}
+
+// --- Wrapped keys. Since 0.5 --------------------------------------------------
+
+// Gives a key wrapped.
+message WrapKeyRequest {
+  // Who asks.
+  Context context = 1;
+  // The identifier of the key that is wrapped.
+  optional string id = 2;
+  // Its reference.
+  Secret key = 3;
+  // How it is wrapped.
+  WrapKey wrap = 4;
+}
+
+// What a key is wrapped with.
+message WrapKey {
+  // One of the four.
+  oneof with {
+    // Another key of the backend, in a key block.
+    KeyInBackend key_block = 1;
+    // A public key of RSA.
+    WrapWithRsa rsa = 2;
+    // The backend's own.
+    Done as_kept = 3;
+    // An AES key of the backend, over the PKCS#8 of a private one.
+    KeyInBackend pkcs8 = 4;
+  }
+  // The Mode of Use that the key block says, if it is less than that of the key.
+  optional string mode_of_use = 5;
+}
+
+// A key of the backend, for a call that uses two.
+message KeyInBackend {
+  // Its identifier.
+  optional string id = 1;
+  // Its reference.
+  Secret key = 2;
+}
+
+// A public key to wrap with.
+message WrapWithRsa {
+  // The public key, as a DER SubjectPublicKeyInfo.
+  optional bytes public_key = 1;
+  // How, as the server settled it.
+  CryptographicParameters parameters = 2;
+}
+
+// A wrapped key, or none.
+message WrapKeyReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The wrapped key.
+    Wrapped wrapped = 2;
+  }
+}
+
+// A wrapped key.
+message Wrapped {
+  // Its bytes.
+  Secret bytes = 1;
+  // What the key block says of the key. Absent: it is no key block.
+  KeyBlockHeader header = 2;
+}
+
+// Keeps a key that comes wrapped. The identifier is in `unwrap`, as in the
+// contract.
+message UnwrapKeyRequest {
+  reserved 2, 3;
+  // Who asks.
+  Context context = 1;
+  // What comes.
+  UnwrapKey unwrap = 4;
+}
+
+// A key that comes wrapped.
+message UnwrapKey {
+  // The identifier of the new object.
+  optional string id = 1;
+  // The class of the key.
+  optional KeyClass class = 2;
+  // What the client says the key is. Absent: it did not say.
+  KeySpec spec = 3;
+  // What the key may be used for: a KMIP Cryptographic Usage Mask.
+  optional uint32 usage = 4;
+  // False: the backend must never give the key.
+  optional bool extractable = 5;
+  // How the client says it is going to use the key. None: it did not say.
+  repeated CryptographicParameters parameters = 6;
+  // What its key block says. Absent: nobody said it.
+  KeyBlockHeader header = 7;
+  // What it was wrapped with.
+  UnwrapWith with = 8;
+  // The wrapped key.
+  Secret wrapped = 9;
+}
+
+// What a key that comes was wrapped with.
+message UnwrapWith {
+  // One of the four.
+  oneof with {
+    // Another key of the backend, in a key block.
+    KeyInBackend key_block = 1;
+    // The public key of a private one of the backend.
+    UnwrapWithRsa rsa = 2;
+    // The backend's own.
+    Done as_kept = 3;
+    // An AES key of the backend, over the PKCS#8 of a private one.
+    KeyInBackend pkcs8 = 4;
+  }
+}
+
+// A private key to unwrap with.
+message UnwrapWithRsa {
+  // The private key.
+  KeyInBackend key = 1;
+  // How, as the server settled it.
+  CryptographicParameters parameters = 2;
+}
+
+// The new key, or none.
+message UnwrapKeyReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The new key.
     Created created = 2;
   }
 }

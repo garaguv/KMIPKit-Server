@@ -154,6 +154,30 @@ static const kmipkit_parameters *every_parameter(void)
     return &it;
 }
 
+static const kmipkit_optional_block BLOCKS[] = {{"KS", "FFFF"}, {"TS", ""}};
+static const kmipkit_key_block_header HEADER = {
+    .size = sizeof(kmipkit_key_block_header),
+    .usage = "P0",
+    .mode_of_use = "E",
+    .version_number = "12",
+    .exportability = "S",
+    .optional_blocks = BLOCKS,
+    .optional_count = 2,
+};
+
+static uint32_t header_is_right(kmipkit_call *call, const kmipkit_key_block_header *header)
+{
+    CHECK(header->size == sizeof(kmipkit_key_block_header));
+    CHECK(is(header->usage, "P0") && is(header->mode_of_use, "E"));
+    CHECK(is(header->version_number, "12") && is(header->exportability, "S"));
+    CHECK(header->optional_count == 2);
+    for (int at = 0; at < 2; at++) {
+        CHECK(is(header->optional_blocks[at].id, BLOCKS[at].id));
+        CHECK(is(header->optional_blocks[at].data, BLOCKS[at].data));
+    }
+    return KMIPKIT_OK;
+}
+
 static const uint8_t ACTIVE[16] = {0x42, 0x00, 0x8D, 0x05, 0, 0, 0, 4, 0, 0, 0, 2};
 
 /* `then` with the facts of the example: with everything, or with nothing. */
@@ -183,6 +207,11 @@ static const uint8_t ACTIVE[16] = {0x42, 0x00, 0x8D, 0x05, 0, 0, 0, 4, 0, 0, 0, 
             facts.kept_count = 1;                                                                  \
             facts.parameters = ways;                                                               \
             facts.parameters_count = 2;                                                            \
+            facts.wrappable = true;                                                                \
+            facts.header = &HEADER;                                                                \
+            facts.check_method = KMIPKIT_CHECK_CMAC;                                               \
+            facts.check_value = give("kcv");                                                       \
+            facts.fingerprint = give("sixteen bytes...");                                          \
         }                                                                                          \
         then;                                                                                      \
     } while (0)
@@ -218,12 +247,26 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const kmipkit_limit limits[] = {{KMIPKIT_CALL_DECAPSULATE, 1024},
                                            {KMIPKIT_CALL_RANDOM, 4095}};
     static const uint32_t makes_iv[] = {KMIPKIT_BLOCK_CIPHER_MODE_CCM, 0x12345};
-    kmipkit_support supports[15];
+    static const uint32_t derives[] = {KMIPKIT_DERIVE_PBKDF2, KMIPKIT_DERIVE_AGREE,
+                                       KMIPKIT_DERIVE_EMV_SESSION_KEY};
+    static const kmipkit_derive_with derives_with[] = {
+        {KMIPKIT_DERIVE_COUNTER, KMIPKIT_FUNCTION_CMAC}};
+    static const uint32_t curves[] = {KMIPKIT_RECOMMENDED_CURVE_SECP256K1, 0x12345};
+    static const kmipkit_cipher_mac cipher_macs[] = {
+        {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_CMAC, 0},
+        {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_3DES, KMIPKIT_BLOCK_CIPHER_MODE_CBC_MAC,
+         KMIPKIT_KEY_ROLE_TYPE_MAC97973},
+        /* No MAC, but what the test asks for with every parameter. */
+        {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_GCM,
+         KMIPKIT_KEY_ROLE_TYPE_CVK}};
+    static const uint32_t wraps[] = {KMIPKIT_WRAP_KEY_BLOCK, KMIPKIT_WRAP_RSA,
+                                     KMIPKIT_WRAP_AS_KEPT, KMIPKIT_WRAP_PKCS8};
+    kmipkit_support supports[19];
     kmipkit_loaded loaded = {"/lib/acme.so", {0}};
     kmipkit_capabilities can;
     CHECK(backend == &backend_of_this);
     memset(supports, 0, sizeof(supports));
-    for (uint32_t at = 0; at < 15; at++)
+    for (uint32_t at = 0; at < 19; at++)
         supports[at].call = at + 1;
     supports[0].key_class = KMIPKIT_CLASS_SYMMETRIC;
     supports[0].algorithm = KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES;
@@ -243,7 +286,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.keeps_count = 3;
     can.destroy = KMIPKIT_DESTROY_SCHEDULED;
     can.supports = supports;
-    can.supports_count = 15;
+    can.supports_count = 19;
     can.loaded = &loaded;
     can.loaded_count = 1;
     can.oaep = oaep;
@@ -253,6 +296,19 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.makes_iv = makes_iv;
     can.makes_iv_count = 2;
     can.identity = "cluster \xc3\xb1";
+    can.wraps = wraps;
+    can.wraps_count = 4;
+    can.unwraps = wraps;
+    can.unwraps_count = 4;
+    can.headers = true;
+    can.cipher_macs = cipher_macs;
+    can.cipher_macs_count = 3;
+    can.derives = derives;
+    can.derives_count = 3;
+    can.curves = curves;
+    can.curves_count = 2;
+    can.derives_with = derives_with;
+    can.derives_with_count = 1;
     call->capabilities(call, &can);
     return KMIPKIT_OK;
 }
@@ -300,8 +356,10 @@ static uint32_t new_key(kmipkit_call *call, const kmipkit_new_key *request, bool
         for (int at = 0; at < 2; at++)
             if (parameters_are_right(call, request->parameters[at], at == 0) != KMIPKIT_OK)
                 return KMIPKIT_ERROR_INTERNAL;
+        if (header_is_right(call, request->header) != KMIPKIT_OK)
+            return KMIPKIT_ERROR_INTERNAL;
     } else {
-        CHECK(request->parameters_count == 0);
+        CHECK(request->parameters_count == 0 && request->header == NULL);
         CHECK(request->spec.key_class == KMIPKIT_CLASS_OPAQUE);
         CHECK(request->spec.algorithm == 0 && request->spec.curve == 0);
         CHECK(request->spec.length_bits == 8 && request->usage == 0 && !request->extractable);
@@ -545,6 +603,87 @@ static uint32_t decapsulate(void *backend, kmipkit_call *call, const char *id, k
     return create_key(backend, call, request->secret);
 }
 
+/* The key that wraps is there or not as the form asks. */
+static uint32_t wrapping_is_right(kmipkit_call *call, const kmipkit_wrapping *request, bool unwraps)
+{
+    bool rsa = request->form == KMIPKIT_WRAP_RSA;
+    CHECK(request->size == sizeof(kmipkit_wrapping));
+    bool symmetric =
+        request->form == KMIPKIT_WRAP_KEY_BLOCK || request->form == KMIPKIT_WRAP_PKCS8;
+    CHECK(rsa || symmetric || request->form == KMIPKIT_WRAP_AS_KEPT);
+    if (symmetric || (rsa && unwraps))
+        CHECK(is(request->wrapping_id, "kek") && same(request->wrapping_key, "KEK"));
+    else
+        CHECK(request->wrapping_id == NULL && request->wrapping_key.data == NULL);
+    if (rsa && !unwraps)
+        CHECK(same(request->public_key, "public"));
+    else
+        CHECK(request->public_key.data == NULL);
+    if (rsa)
+        return parameters_are_right(call, request->parameters, true);
+    CHECK(request->parameters == NULL);
+    return KMIPKIT_OK;
+}
+
+static uint32_t wrap_key(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                         const kmipkit_wrapping *request)
+{
+    (void)backend;
+    CHECK_KEY();
+    if (wrapping_is_right(call, request, false) != KMIPKIT_OK)
+        return KMIPKIT_ERROR_INTERNAL;
+    CHECK(request->wrapped.data == NULL && request->new_key == NULL);
+    if (request->form == KMIPKIT_WRAP_KEY_BLOCK)
+        CHECK(is(request->mode_of_use, "E"));
+    else
+        CHECK(request->mode_of_use == NULL);
+    call->wrapped(call, give("WRAPPED"), all ? &HEADER : NULL);
+    return KMIPKIT_OK;
+}
+
+static uint32_t unwrap_key(void *backend, kmipkit_call *call, const kmipkit_wrapping *request)
+{
+    if (wrapping_is_right(call, request, true) != KMIPKIT_OK)
+        return KMIPKIT_ERROR_INTERNAL;
+    CHECK(same(request->wrapped, "wrapped"));
+    if (request->new_key->spec.length_bits == 0) {
+        /* The client did not say what the key is. */
+        CHECK(is(request->new_key->id, "unsaid") && request->new_key->spec.algorithm == 0);
+        CHECK(request->new_key->spec.key_class == KMIPKIT_CLASS_SYMMETRIC);
+        WITH_FACTS(false, call->created(call, give("new"), &facts));
+        return KMIPKIT_OK;
+    }
+    return create_key(backend, call, request->new_key);
+}
+
+static uint32_t derive_key(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                           const kmipkit_derivation *request)
+{
+    CHECK_KEY();
+    CHECK(request->size == sizeof(kmipkit_derivation));
+    CHECK_PARAMETERS();
+    CHECK(same(request->data, all ? "data" : ""));
+    if (all) {
+        CHECK(request->method == KMIPKIT_DERIVE_PBKDF2 && request->iterations == 4294967295u);
+        CHECK(same(request->iv, "iv") && same(request->salt, "salt"));
+        CHECK(request->public_key.data == NULL);
+    } else {
+        CHECK(request->method == KMIPKIT_DERIVE_AGREE && request->iterations == 0);
+        CHECK(request->iv.data == NULL && request->salt.data == NULL);
+        CHECK(same(request->public_key, "public"));
+    }
+    return create_key(backend, call, request->new_key);
+}
+
+static uint32_t join_key(void *backend, kmipkit_call *call, const kmipkit_joining *request)
+{
+    CHECK(request->size == sizeof(kmipkit_joining));
+    CHECK(request->parts_count == 2);
+    CHECK(is(request->parts[0].id, "one") && same(request->parts[0].key, "first"));
+    CHECK(is(request->parts[1].id, "two") && same(request->parts[1].key, "second"));
+    return create_key(backend, call, request->new_key);
+}
+
 const kmipkit_plugin *kmipkit_plugin_entry(void)
 {
     static const kmipkit_plugin plugin = {
@@ -575,6 +714,10 @@ const kmipkit_plugin *kmipkit_plugin_entry(void)
         .refresh_ref = refresh_ref,
         .encapsulate = encapsulate,
         .decapsulate = decapsulate,
+        .wrap_key = wrap_key,
+        .unwrap_key = unwrap_key,
+        .derive_key = derive_key,
+        .join_key = join_key,
     };
     return &plugin;
 }

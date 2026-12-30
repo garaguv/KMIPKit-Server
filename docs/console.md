@@ -231,7 +231,7 @@ the message of KMIP. Decisions [0103](decisions/0103-kmip-from-the-console.md) a
 | What an answer has | Without the setting |
 |---|---|
 | A certificate, a certificate request or a public key | It is given |
-| A symmetric key, a private key, a secret datum, an opaque object | *Permission Denied*, before the backend is asked for it. This server wraps no key |
+| A symmetric key, a private key, a secret datum, an opaque object, a PGP key | *Permission Denied*, before the backend is asked for it. A key [wrapped](objects.md#wrapped-keys) under another is given; as the backend keeps it, it is not |
 | The *Digest* of one of those, against which it can be guessed | It is left out, and *Locate* does not search by it |
 | The *Input Key Material* and the *Random* of *Cryptographic Parameters* | They are left out, and *Locate* does not search by them |
 | What *Decrypt* answers, random bytes, a signature, a MAC | It is given: it is data, and the server does not know what it is. Whoever does not want it leaves `Decrypt` out of the `operations` of that client |

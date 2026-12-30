@@ -221,6 +221,26 @@ impl Session {
                     backend.decapsulate(ctx, &id, &key, &req.as_decapsulate())
                 })
             }
+            "DeriveKey" => {
+                call!(Changes DeriveKeyRequest DeriveKeyReply, |backend, ctx, id, key, req| {
+                    backend.derive_key(ctx, &id, &key, &req.as_derive_key())
+                })
+            }
+            "JoinKey" => {
+                call!(Changes JoinKeyRequest JoinKeyReply, |backend, ctx, req| {
+                    backend.join_key(ctx, &req)
+                })
+            }
+            "WrapKey" => {
+                call!(Gives WrapKeyRequest WrapKeyReply, |backend, ctx, id, key, req| {
+                    backend.wrap_key(ctx, &id, &key, &req)
+                })
+            }
+            "UnwrapKey" => {
+                call!(Changes UnwrapKeyRequest UnwrapKeyReply, |backend, ctx, req| {
+                    backend.unwrap_key(ctx, &req)
+                })
+            }
             "Random" => {
                 call!(Gives RandomRequest RandomReply, |backend, ctx, bytes| {
                     backend.random(ctx, bytes)

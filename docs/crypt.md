@@ -1,7 +1,8 @@
 # Encrypting, decrypting and sharing a secret
 
 What the server does when a client asks *Encrypt* or *Decrypt*, and at the end
-[*Encapsulate* or *Decapsulate*](#a-secret-to-share). The
+[*Encapsulate* or *Decapsulate*](#a-secret-to-share), and the keys that
+[*Derive Key*](#a-key-made-of-another) makes. The
 reasons are in [decision 0026](decisions/0026-encrypt-and-decrypt.md), and
 in [0028](decisions/0028-a-key-that-is-not-active.md) for a key that is not
 *Active*. With a key of RSA, see [below](#with-a-key-of-rsa).
@@ -266,9 +267,8 @@ the secret in it**.
 
 **Before you use it:**
 
-- **The secret is not a key yet.** Derive one from it, more so with `RSASVE`, whose
-  secret is as long as the modulus. This server does not perform *Derive Key*: until
-  it does, a client that has to use the secret gets it, with *Get*.
+- **The secret is not a key yet.** [Derive one from it](#a-key-made-of-another), with *HKDF*, more so with
+  `RSASVE`, whose secret is as long as the modulus.
 - **Nothing says who encapsulated.** Anybody with the public key can. If it matters,
   the other party has to prove who it is in another way.
 - **A secret that comes back is not a proof that both have the same.** *Data* that
@@ -301,6 +301,75 @@ Usage Mask* is *Derive Key* if the request gives none. It is *Active* if its
 The audit trail has the line of the key and those of the new object. If either
 cannot be written there is no secret. An operation that is cut half way is undone
 ([`journal.md`](journal.md)).
+
+## A key made of another
+
+*Derive Key* makes a *Symmetric Key* or a *Secret Data* from a key or a secret that the server has. **The answer is the
+identifier of a new object, and never its bytes.** It is offered in the three versions if the backend has it: the
+[software plugin](plugin-software.md) does. The reasons are in decision
+[0115](decisions/0115-derive-key.md).
+
+```text
+Derive Key
+  Object Type             Symmetric Key
+  Unique Identifier       (the base)
+  Derivation Method       HKDF
+  Derivation Parameters
+    Cryptographic Parameters   Hashing Algorithm SHA-256
+    Derivation Data            "orders, 2027"
+    Salt                       (some random bytes)
+  Attributes
+    Cryptographic Algorithm    AES
+    Cryptographic Length       256
+    Cryptographic Usage Mask   Encrypt, Decrypt
+```
+
+| *Derivation Method* | The base | *Cryptographic Parameters* | *Derivation Data* | Besides |
+|---|---|---|---|---|
+| *HKDF* | A key or a secret | *Hashing Algorithm*. If not, SHA-256 | The info. It may be left out | *Salt*, if you have one |
+| *NIST800-108-C*, *-F*, *-DPI* | The same | *Hashing Algorithm*, for an HMAC; or *Block Cipher Mode* `CMAC`, with a key of AES. If not, what the key is of | All the fixed input: *Label*, a zero, *Context* and, if you use it, the length. **Nothing is added** | With *-F*, the *Initialization Vector* may be there |
+| *HMAC* | The same | *Hashing Algorithm*. A key of HMAC has its own, and they are passed over | What the HMAC is of | |
+| *HASH* | The same | *Hashing Algorithm*: not SHA-256, which the *Digest* of the base tells | None | |
+| *ENCRYPT* | A key of AES or of 3DES | *Block Cipher Mode* `ECB` or `CBC` | Whole blocks | With `CBC`, the *Initialization Vector* |
+| *PBKDF2* | A *Secret Data* of the type *Password* | *Hashing Algorithm* | None | *Salt*, of 16 bytes or more, and *Iteration Count*, from 1000 to 1000000 |
+| *Asymmetric Key* | **Two**: a private and a public key on one curve | None | None | It gives a *Secret Data* of 256, 384 or 528 bits: all that ECDH gives |
+| *DUKPT Initial Key*, `0x80000001` | A base with the `KeyUsage` `B0` | None | The *Key Serial Number*, of 10 bytes and with its counter at zero; with AES, the *Initial Key ID*, of 8 | [An extension](extensions.md#values-of-derivation-method), as those below |
+| *EMV Card Key A* and *B*, `0x80000002` and `3`, which are the same with an account of 16 digits or fewer; *C*, of AES, `4` | The key of an issuer, `E0` to `E6` | None | The digits of the account and the two of its sequence number, two in a byte, and an `F` at the end if they are odd | |
+| *EMV Session Key*, `0x80000005` | The key of a card, `E0` to `E6` | None | The diversification value, of a block | |
+
+- **If in doubt, *HKDF*** with a different *Derivation Data* for each thing that a key is for.
+- **To agree on a key with somebody**: *Asymmetric Key* with your private key and their public one, both with *Derive Key* in
+  their mask, and then *HKDF* of the *Secret Data* that it gives. What two keys agree on is not a key.
+- **The base derives and does nothing else.** Its *Cryptographic Usage Mask* has *Derive Key*, and besides it no more than *Key
+  Agreement*. It is *Active*. Its *Usage Limits* are taken: one each time, or the bytes of the new key.
+- **The new key has no more than its base.** If the base is not *Extractable*, or is *Sensitive*, so is what comes of it. If it has a
+  [key block](objects.md#wrapped-keys), the new key says its `KeyUsage`.
+- **A key that wraps is not derived**, and neither is one for payments but by its own methods.
+- **A base derives for one thing, the first that you ask for**: the type, the algorithm, the mask, the key block, and whether what comes of it leaves and is *Sensitive*. For another it is *Permission Denied*, with any data and by any
+  method, because they have bytes in common. **To have keys of several kinds from one base use *HKDF*, with other *Derivation Data* for each, or *PBKDF2* with another *Salt***: *encrypt* and *authenticate*, for one.
+- **What is derived derives nothing**: derive each key from the first base. What two keys agree on is the exception, and does nothing else.
+- **A base with a [key block](objects.md#wrapped-keys)**: `B0` and `E0` to `E6` derive by the methods of payments; `B3`, which X9.143 has for keys that derive and nothing else, and those that begin with
+  `K` and have the mode `X`, by the others.
+- The new object has a link to its base. **To find all that was derived from a base, *Locate* by the *Derivation Base Object*
+  link** (in KMIP 3.0, *Derivation Object Link*). The base has a link to the first 100 alone, and derives as many as it is asked for.
+
+> [!WARNING]
+> **The same base and the same data give the same key, always.** To destroy a key that was derived does not take it from who may
+> derive it again: what has to be destroyed is the base. And a new key needs new data.
+
+| What is wrong | The answer |
+|---|---|
+| The base is not there, or is of another client | *Object Not Found* |
+| Its state or its dates do not allow it | *Wrong Key Lifecycle State* |
+| Its mask has not *Derive Key*, or has more | *Incompatible Cryptographic Usage Mask* |
+| Its *Usage Limits* have not that much left; *HASH* with the hash of its *Digest*; or a `KeyUsage` that this method does not make, or of another base | *Permission Denied* |
+| It is not of the type that the method takes: *PBKDF2* of what is no password | *Invalid Object Type* |
+| The new key is longer than what the method gives, has less than 112 bits or more than 8192, wraps, or has more than its base | *Invalid Field* |
+| The data is missing, is not of the method or is not what it has to be: a block of zeros, two blocks alike in ECB, a serial number that counts | *Invalid Field* |
+| A parameter is missing or is not of the method | *Bad Cryptographic Parameters* |
+| The server or the backend has not that method, or that hash | *Unsupported Cryptographic Parameters* |
+
+The audit trail has a line of each base and those of the new object. **The data is in none**, nor in the log.
 
 ## What is left of it
 

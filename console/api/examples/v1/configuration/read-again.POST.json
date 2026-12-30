@@ -58,7 +58,8 @@
         ],
         "process_with_keys": [
           "Deactivated"
-        ]
+        ],
+        "wrapped_keys": []
       },
       {
         "name": "reports",
@@ -137,7 +138,10 @@
           "Ping",
           "Deactivate",
           "Encapsulate",
-          "Decapsulate"
+          "Decapsulate",
+          "DeriveKey",
+          "CreateSplitKey",
+          "JoinSplitKey"
         ],
         "console": "change",
         "users": [
@@ -221,7 +225,8 @@
       "max_per_client": 16
     },
     "key_pairs": {
-      "rsa_max_bits": 4096
+      "rsa_max_bits": 4096,
+      "other_curves": []
     },
     "signatures": {
       "verify_sha1": true

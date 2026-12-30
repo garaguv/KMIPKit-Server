@@ -23,7 +23,7 @@ attributes; where they differ, this page says so.
 | *Create Key Pair* | A new private key in the backend, and its public key: two objects, linked. See [`signatures.md`](signatures.md) | 2.0, 2.1, 3.0 |
 | *Re-key* | A new symmetric key that takes the place of another: see "A key that replaces another" | 2.0, 2.1, 3.0 |
 | *Re-key Key Pair* | The same, of a pair | 2.0, 2.1, 3.0 |
-| *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate | 2.0, 2.1, 3.0 |
+| *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate, a certificate request, a PGP key | 2.0, 2.1, 3.0 |
 | *Import* | An object of another server, with its identifier and its attributes: see "From one server to another" | 2.0, 2.1, 3.0 |
 | *Export* | The object, as *Get*, with all its attributes: see the same | 2.0, 2.1, 3.0 |
 | *Get* | The object, with its secret if it has one and it may leave, in the format it came in or in another the request asks for | 2.0, 2.1, 3.0 |
@@ -43,6 +43,10 @@ attributes; where they differ, this page says so.
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Encapsulate*, *Decapsulate* | A secret shared with the owner of a public key, as a new secret datum: see [`crypt.md`](crypt.md#a-secret-to-share) | 3.0 |
+| *Derive Key* | A key, or a secret datum, made of another that the server has, **if the backend does it**: see [`crypt.md`](crypt.md#a-key-made-of-another) | 2.0, 2.1, 3.0 |
+| *Create Split Key*, *Join Split Key* | A new key in parts, and the key that they make, **if the backend joins them**: see "[A key in parts](#a-key-in-parts)" | 2.0, 2.1, 3.0 |
+| *Certify*, *Re-certify* | A certificate for a public key, signed by an authority whose key is in the backend, **if the configuration has one**: see [`certificates.md`](certificates.md) | 2.0, 2.1, 3.0 |
+| *Validate* | Whether a chain of certificates is good, **if the configuration says which to trust**: see the same | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
 | *Create Credential*, *Create Group*, *Create User* | The users of a client, if the configuration turns them on: see [`configuration.md`](configuration.md#users-made-by-kmip) | 3.0 |
 
@@ -50,7 +54,7 @@ attributes; where they differ, this page says so.
   the object an earlier item of the same batch left (section 6.1). In
   KMIP 2.0 and 2.1 that is the last object the batch made or found
   (*Create*, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*,
-  *Export*, *Locate*), as their section 6.1 and each of them say, and reading or changing another object in between does not
+  *Export*, *Locate*, *Derive Key*, *Create Split Key*, whose first part it is, *Join Split Key*, *Certify*, *Re-certify*), as their section 6.1 and each of them say, and reading or changing another object in between does not
   replace it. In KMIP 3.0 it is the object of the last item that answered
   a *Unique Identifier* (section 6.1: "any operations that successfully
   completes and returns a Unique Identifier"), except the operations that
@@ -76,31 +80,41 @@ An object is kept in two parts
   format of its class: the bytes of a symmetric key, of a secret datum,
   of an opaque object; the PKCS#8 of a private key.
 - **The rest is in the catalogue**: the object as KMIP 2.1 writes it,
-  without its secret. A certificate and a public key have nothing secret,
-  and are whole in the catalogue: no call to the backend is made for
-  them.
+  without its secret. A certificate, a request for one and a public key have
+  nothing secret, and are whole in the catalogue: no call to the backend is
+  made for them.
 
 | *Register* of | Formats taken | Where it is kept |
 |---|---|---|
 | A symmetric key | *Raw*, *Transparent Symmetric Key* | The key in the backend |
 | A secret datum | *Raw*, *Opaque* | Its bytes in the backend; its *Secret Data Type* in the catalogue |
 | An opaque object | — | Its bytes in the backend; its *Opaque Data Type* in the catalogue |
-| A private key | Of RSA: *PKCS#1*, *PKCS#8*, *Transparent RSA Private Key*. Of DSA: *Transparent DSA Private Key*, *PKCS#8*. Of EC, on P-256, P-384 and P-521: *Transparent EC Private Key*, *PKCS#8* | The key in the backend, as its PKCS#8 |
+| A private key | Of RSA: *PKCS#1*, *PKCS#8*, *Transparent RSA Private Key*. Of DSA: *Transparent DSA Private Key*, *PKCS#8*. Of EC, on [one of its curves](signatures.md#making-a-pair): *Transparent EC Private Key*, *PKCS#8*. Of Ed25519: *PKCS#8* | The key in the backend, as its PKCS#8 |
 | A public key | *PKCS#1*, *X.509*, and the four *Transparent* public formats (RSA, DSA, DH, EC) | The catalogue |
 | A certificate | X.509 | The catalogue |
+| A certificate request | PKCS#10, in DER or in PEM, and nothing with it. Not CRMF | The catalogue |
+| A PGP key | *Raw*: its text in ASCII armor | The catalogue, if the text is seen to have a public key and nothing else. If not, its text in the backend, as that of an opaque object |
+| A part of a key | *Raw*, wrapped in a key block and in no other way | The part in the backend; which one it is, in the catalogue |
 | Any other object | — | Not yet: *Feature Not Supported* |
 
 - **What cannot be seen to be public is not kept as a public key.** A
   key in *PKCS#1* or *X.509* is opened, and one that is not a public key
   is refused: *PKCS#1* is also the format of a private key. A public key
   in *Raw* says nothing of itself, and is refused.
-- A key that comes wrapped, and one with attributes inside its *Key
-  Value*, are answered *Feature Not Supported*.
+- A symmetric key may come wrapped, and a private one in two of the ways: see
+  "[Wrapped keys](#wrapped-keys)". One with attributes inside its *Key Value* is answered
+  *Feature Not Supported*.
+- **A PGP key is kept as it came, and no operation uses it**
+  ([decision 0112](decisions/0112-certificate-requests-and-pgp-keys.md)). The server
+  says nothing of what is in its text: its algorithm and its length are those the
+  *Key Block* says, if it says them.
+- **A certificate request says who it is of in KMIP 3.0 alone**, in its *Certificate
+  Attributes*: before it they are of a certificate.
 - A key is registered with its *Cryptographic Algorithm*, its
   *Cryptographic Length* and its *Cryptographic Usage Mask* (section
   6.1.43, table 293). The first two may be in the *Key Block* alone, and
   the request says them even where the server reads them in the key. A
-  secret datum, an opaque object and a certificate need none: the test
+  secret datum, an opaque object, a certificate, a request for one and a PGP key need none: the test
   cases of the Baseline Server register them so.
 - **What a request says twice it says alike.** An attribute the object
   itself gives (the algorithm of a *Key Block*, the *Certificate Type*)
@@ -114,10 +128,10 @@ An object is kept in two parts
 |---|---|
 | An object that is not there, or that the client does not see | *Object Not Found* |
 | A destroyed object | *Object Destroyed* (section 11.46) |
-| An object whose *Sensitive* is true | *Sensitive*: "sensitive keys may not be retrieved unwrapped", and this server wraps nothing yet |
+| An object whose *Sensitive* is true | *Sensitive*: "sensitive keys may not be retrieved unwrapped". Ask for it [wrapped](#wrapped-keys) |
 | An object whose *Extractable* is false, or a key the backend does not give | *Not Extractable* |
 | A *Key Format Type* this server does not give that object in | *Key Format Type Not Supported*, before the backend is asked for the key |
-| A *Key Wrapping Specification* | *Feature Not Supported* |
+| A *Key Wrapping Specification* | The key, wrapped: see "[Wrapped keys](#wrapped-keys)" |
 | A *Key Wrap Type* other than *Not Wrapped* | *Key Wrap Type Not Supported* |
 | A *Key Compression Type* | *Key Compression Type Not Supported*, unless the object is a public key whose *Key Block* says that same one: it is given as it came. In another format its point is written whole, which is *EC Public Key Type Uncompressed* |
 
@@ -133,8 +147,8 @@ An object is kept in two parts
 
 ### The formats of a key
 
-The server reads an RSA key, a DSA key, a key on the curves P-256, P-384
-and P-521 and, with OpenSSL 3.5 or later, one of ML-KEM, private or public, and gives it in any format of its algorithm
+The server reads an RSA key, a DSA key, a key on the curves P-224, P-256, P-384 and P-521, on three of Brainpool
+and on secp256k1, one of Ed25519 and, with OpenSSL 3.5 or later, one of ML-KEM, private or public, and gives it in any format of its algorithm
 ([decision 0025](decisions/0025-the-formats-of-a-key.md)). OpenSSL reads
 it and writes it: the server parses no key by hand. The first format of
 each row is the default one of KMIP for that key (section 4.26, table
@@ -175,11 +189,11 @@ each row is the default one of KMIP for that key (section 4.26, table
   Field*; an attribute of the request with another, *Invalid Attribute
   Value*. The length of an RSA key is that of its modulus, of a DSA key
   that of its prime `p`, and of a key on a curve that of the curve.
-- **`ECDSA` is taken for `EC`** in a key on P-256, P-384 or P-521, and the
+- **`ECDSA` is taken for `EC`** in a key on a curve that the server reads, and the
   object says `EC`. The *Key Block* of a public key given in the format it
   came in still says what it said. A key on another curve is not read, and
   keeps the name it came with.
-- **KMIP says no default format for ML-KEM**, and its table has no row for it. Here they
+- **KMIP says no default format for ML-KEM nor for Ed25519**, and its table has no row for them. Here they
   are the first of each row, which say the algorithm themselves
   ([decision 0082](decisions/0082-ml-kem.md)).
 - **Each half of an ML-KEM pair has its own length**, in the bits of that key as FIPS
@@ -204,8 +218,8 @@ each row is the default one of KMIP for that key (section 4.26, table
   Supported*. The three values of the Chinese remainder theorem may be
   missing: they are computed.
 - **What this server does not register** is answered *Feature Not
-  Supported*: a private key of another algorithm or curve (DH, Ed25519,
-  secp256k1, ML-DSA, SLH-DSA), a format of another kind of key, *PKCS#12*. *Register*
+  Supported*: a private key of another algorithm or curve (DH, Ed448,
+  X25519, ML-DSA, SLH-DSA), a format of another kind of key, *PKCS#12*. *Register*
   has no *Key Format Type Not Supported* among its errors (section
   6.1.43.1): that one is of a *Get*.
 - **The two halves of a pair are not matched.** A *Link* from a private
@@ -247,7 +261,7 @@ attribute".
 |---|---|---|---|---|
 | Activation Date | 4.1 | Client | One | See "The state". When the backend keeps *State*, only one that has already come, given when the object is made |
 | Alternative Name | 4.2 | Client | Many | |
-| Always Sensitive | 4.3 | Server | One | The first value of *Sensitive* |
+| Always Sensitive | 4.3 | Server | One | The first value of *Sensitive*. **It is of the object, and does not say that nobody has seen the key** |
 | Application Specific Information | 4.4 | Client | Many | With its data: the server writes that of no namespace, and without it answers *Application Namespace Not Supported* |
 | Certificate Subject CN, O, OU, Email, C, ST, L, UID, Serial Number, Title, DC, DN Qualifier; and the same of the issuer | 4.6 | Server | Many | Read from a certificate when it is registered. A part that is not text is left out |
 | Certificate Type | 4.7 | Server | One | X.509 |
@@ -273,13 +287,15 @@ attribute".
 | Group Link | 4.35.7 of 3.0 | Client | Many | KMIP 3.0 only. The group is not looked for, and it gives nobody a permission. That of a user is given in its *Create User* |
 | Initial Date | 4.25 | Server | One | When the object was made |
 | Key Format Type | 4.26 | Server | One | *Raw* for a key the server made. The format an object was registered in; *Opaque* for an opaque object; for a certificate, the default of each version: *X.509* in 2.0 and 2.1, *Raw* in 3.0, and the same in its *Digest*. A search finds it by *X.509* |
+| Key Part Identifier, Split Key Method, Split Key Parts, Split Key Threshold | 3.0: 4.30 and 4.64 to 4.66 | Server | One each | Of a part of a key. KMIP 2.x has them in the object alone |
+| Joined Split Key Parts Link | 3.0: 4.35.8 | Client or server | Many | Of a key that was made of its parts: one for each |
 | Key Value Location | 4.27 | Client | Many | |
 | Key Value Present | 4.28 | Server | One | False, once the backend no longer has the key. Any other object does not have it ([`compare.md`](compare.md)) |
 | Lease Time | 4.30 | Server | One | The setting `objects.lease_time_seconds`, 3600 unless told. No lease is granted yet |
 | Last Change Date | 4.29 | Server | One | When it was made, and each time an operation changes it |
 | Link | 4.31 | Client | Many | In KMIP 3.0, one attribute for each kind of link. The object it names is not looked for |
 | Name | 4.32 | Client | Many | A structure in KMIP 2.x, a text in 3.0. Of one object of the server: see "A name" |
-| Never Extractable | 4.33 | Server | One | True if *Extractable* was false from the start |
+| Never Extractable | 4.33 | Server | One | True if *Extractable* was false from the start, of the object too |
 | NIST Key Type | 4.34 | Client | Many | |
 | Object Class | 3.0, 4.40 | Server | One | *User*, and *System* of a user, a group and a credential. KMIP 3.0 only |
 | Object Group | 4.35 | Client | Many | KMIP 2.0 and 2.1 only |
@@ -306,7 +322,12 @@ attribute".
 | X.509 Certificate Identifier | 4.61 | Server | One | Of a certificate: its issuer, and its serial number as the certificate has it, with the tag and the length of DER |
 | X.509 Certificate Issuer | 4.62 | Server | One | Of a certificate: the name of its issuer, in DER, and its other names |
 | X.509 Certificate Subject | 4.63 | Server | One | The same, of its subject. An alternative name is an e-mail address, a DNS name, a URI or the bytes of an IP address; those of other kinds are left out |
-| Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y`, which is the server's |
+| Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y` and `KMIPKit`, which are the server's |
+| Vendor Attributes of `KMIPKit` | 4.60 | Client, in the request that makes the object, or server | One | What a key block says of the key, its check value, and whether it is trusted to wrap others: [`extensions.md`](extensions.md) |
+| Vendor Attribute `y`, *Public Key Hash* | 4.60 | Server | One | Of a private key, a public key and a certificate: a SHA-256 of the public key, in hexadecimal. The two halves of a pair have the same |
+| Vendor Attribute `y`, *Split Key Hash* | 4.60 | Server | One | Of a part of a key, which one it is by its bytes; of the key that parts made, which they were |
+| Vendor Attribute `y`, *Made Of* | 4.60 | Server | One | Of a secret that two keys share: a hash of which two, and of what |
+| Vendor Attributes `y`, *Signed Here* and *Signed Here Key Hash* | 4.60 | Server | One | Of a certificate that an authority of this server signed, and of no copy of it ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)) |
 | Vendor Attribute `y`, *Fixed Cryptographic Parameters* | 4.60 | Server | One | Of a key whose backend fixed how it is used, and of the public key of its pair: the only ways it can be used in ([`crypt.md`](crypt.md#a-key-that-is-for-one-way-of-use)). No plugin of this repository has one |
 
 Any other attribute of the specification is answered *Unsupported
@@ -668,12 +689,196 @@ as it was or the new one whole ([`journal.md`](journal.md)).
 | What is wrong | The answer, in every version |
 |---|---|
 | An object has the identifier, and there is no *Replace Existing*; or it is of another client | *Object Already Exists* |
+| It is a private key whose public one is or was [trusted](#which-keys-wrap) | *Permission Denied* |
 | The identifier is not a text that can be one | *Invalid Field* |
-| The key is wrapped, in any way. This server unwraps nothing, and does not keep what it cannot use | *Feature Not Supported* |
+| The key is wrapped, and the *Key Wrap Type* is not *Not Wrapped*, which asks the server to unwrap it. It keeps no key that it cannot use | *Feature Not Supported* |
+| The key is wrapped, and does not open or is not what the request says | As in "[Wrapped keys](#wrapped-keys)" |
 | An attribute is not what the object is, or two of them cannot be true together: *Active* with an *Activation Date* to come, a sign of a compromise without the state *Compromised*, *Always Sensitive* without *Sensitive*, *Never Extractable* with *Extractable* | *Invalid Attribute Value* |
 | An attribute this server does not keep | *Feature Not Supported* |
 | An attribute that says what the object is, and the object does not have | *Attribute Read Only* |
 | A name another object has | *Non Unique Name Attribute* |
+
+## Wrapped keys
+
+A key may leave, and come, encrypted under another: with a *Key Wrapping Specification* in
+*Get* and *Export*, and with *Key Wrapping Data* in *Register* and *Import*. **The backend
+wraps and unwraps**, and no key is in the clear in the server. Decision
+[0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) has the reasons.
+
+| *Wrapping Method* | *Encryption Key Information* | *Encoding Option* | What is given |
+|---|---|---|---|
+| *TR-31* | A symmetric key that wraps | *No Encoding*, or none | A key block of ASC X9.143, version D under AES and B under 3DES |
+| *Encrypt* | A public key of RSA that wraps, of 2048 bits or more; to bring one, its private key. *Cryptographic Parameters* with *OAEP* and its hashes, or those the key has | *No Encoding* | The bytes of the key, encrypted |
+| *Encrypt* | A symmetric key of AES that wraps. *Cryptographic Parameters* with the *Block Cipher Mode* `AESKeyWrapPadding`, or those the key has | *No Encoding* | **A private key**: its PKCS#8, encrypted as RFC 5649 says. The request has the *Key Format Type* `PKCS#8` |
+| *As Kept By The Backend*, `0x80000001`, an [extension](extensions.md) | None | *No Encoding*, or none | The key as its backend keeps it. **It needs the permission `as_kept`** |
+
+Which of the four there are is of the backend: the software plugin has them all, and the
+PKCS#11 plugin and the KMIP bridge none. A form it has not is answered *Feature Not Supported*.
+
+- **A symmetric key is wrapped with *TR-31* and with RSA, a private one with AES, and both as the backend keeps them** (decision
+  [0117](decisions/0117-private-keys-that-leave-wrapped.md)). A key
+  that is not *Extractable* leaves only as the backend keeps it. A *Sensitive* one leaves
+  wrapped in any.
+- The answer has the *Key Block* of the object, with the wrapped key as the bytes of its *Key
+  Value* and the *Key Wrapping Data* that says how. *Get* makes the object not *Fresh*, as always.
+- **To take a key out, a client needs `Get` or `Export`** and a key that wraps, which it sees and
+  is *Active*. Each time leaves two lines in the audit trail: one of the key that wraps, and one
+  of the key that left, which names the other.
+- **A key that is *Deactivated* or *Compromised*, or past its *Protect Stop Date*, leaves only for a client that may still use it so**
+  ([`process_with_keys`](configuration.md#clients-who-gets-in-and-what-each-may-do)): *Permission Denied*. One that is *Pre-Active* leaves.
+- *Import* needs *Key Wrap Type* with *Not Wrapped*, which is "unwrap it".
+
+### What a key block says
+
+A key block has a header, in the clear and tied to the key, that says what the key is for. **A
+client says it when it makes or brings the key** (*Create*, *Create Key Pair*, *Register*, *Import*,
+*Re-key*, *Re-key Key Pair*), with *Vendor Attributes* of the *Vendor Identification*
+`KMIPKit` ([the table](extensions.md#the-attributes)): `KeyUsage`, and the others if it wants.
+
+```text
+Create
+  Object Type            Symmetric Key
+  Attributes
+    Cryptographic Algorithm   AES
+    Cryptographic Length      256
+    Cryptographic Usage Mask  Wrap Key, Unwrap Key
+    Sensitive                 True
+    Attribute   Vendor Identification KMIPKit, Attribute Name "KeyUsage", Attribute Value "K0"
+```
+
+- **The usage goes before the *Cryptographic Usage Mask*, in every use.** `D0`, `D1` and `D3`
+  encrypt and decrypt, those that begin with `M` make MACs, those that begin with `S` sign and
+  verify, and those that begin with `K` wrap and unwrap. **A key with any other is kept and given wrapped, and no operation uses it**:
+  *Incompatible Cryptographic Usage Mask*. The mask can only take away, and one that has more
+  than the usage and the mode is refused, *Invalid Attribute Value*.
+- **A key of any usage is made so**, whether or not an operation uses it: `C0`, `V2`, `P0`, `B0` and
+  those of a country or of a maker, such as `11`. `KeyUsage` alone is enough. Which ones a backend makes
+  is its own to say.
+- **The *Key Role Type* of the *Cryptographic Parameters* says it too**, for the usages that have one:
+  `KEK` is `K0`, `ZPK` is `P0`, `CVK` is `C0`, `DEK` is `D0`. With both, they agree or the request is
+  refused. With a backend that keeps nothing of a key block, the role is a parameter and no more.
+- **A key that is not *Extractable* has the `Exportability` `N`**, and one with `N` is not *Extractable*. Said both ways, it is
+  refused.
+- **The object says what its backend made**: it may have an optional block that nobody asked for, such as `HM`, the
+  hash of a key of HMAC, and be less exportable than it was asked.
+- **Of a pair, the usage is one**, said of either key or in the *Common Attributes*, and each key has its
+  own `ModeOfUse`: `S` and `V` with `S0`. So give a `ModeOfUse` in the attributes of its key, or leave it
+  out.
+- **The block that leaves says what the key may do now**: a key with the mode `B` whose mask only encrypts leaves with `E`, and one that is over, with `D`. If no
+  letter says it, *Permission Denied*.
+
+> [!WARNING]
+> ***Usage Limits* and dates do not travel in a key block**, nor in any other form. Whoever gets the key has it with no limit and for ever. If that matters, give a
+> new key instead.
+
+- They never change. A *Re-key* gives them to the new key, but for what its request says instead.
+- **A key made without them is used by its mask, and has no key block**: *TR-31* is answered
+  *Feature Not Supported*. It leaves with RSA or as the backend keeps it.
+- A key that comes in a key block has what the block says. What the request says too is the same,
+  or it is refused.
+- The software plugin gives a key only wrapped if its usage is not of data or of signatures: in the
+  clear it is *Not Extractable*.
+
+### Which keys wrap
+
+> [!WARNING]
+> **A client that could choose the key that wraps could take out every key it may ask for**, a
+> *Sensitive* one too. So a key leaves only under one that is **trusted**: its attribute
+> `TrustedForWrapping` is true. Give the permission to say it to somebody who brings no keys.
+
+- **The server trusts a key that it made**, if its mask has *Wrap Key* and nothing but *Wrap Key*
+  and *Unwrap Key*, and it never leaves in the clear: it was asked for *Sensitive* or not
+  *Extractable*, or its backend gives none in the clear. The *Create* above makes one.
+- **Any other is trusted by a client with the permission `trust`**
+  ([`configuration.md`](configuration.md#wrapped-keys)), with *Set Attribute*: a public key of
+  RSA, or a symmetric key that somebody registered. It may be of another client of its tenant,
+  whose attributes it can read for that. Before you trust a public key, know who has the private
+  one.
+- It is refused for a key that does something besides wrapping, and for a public key whose private one is or was in
+  this server, whoever had it.
+- **Look at `CameAs` before you trust a symmetric key.** Whoever brought it in the clear knows it, and may open what it wraps. `Wrapped` and `AsKept` do not mean that nobody knows it: they say how it came the last time, and it may have
+  been in the clear before.
+
+> [!WARNING]
+> **Once a public key is trusted, its private one never comes into this tenant**, neither if the trust is taken away nor if the public key is destroyed: *Permission Denied*. Trust the keys of other
+> places alone ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
+- **A key that came wrapped is not trusted by itself**: whoever brought it may have it.
+- To unwrap, a key need not be trusted: its mask has *Unwrap Key*.
+- **To wrap private keys**, its `KeyUsage` is `K0`, or it has none.
+
+```text
+Get
+  Unique Identifier          (the private key)
+  Key Format Type            PKCS#8
+  Key Wrapping Specification
+    Wrapping Method            Encrypt
+    Encryption Key Information
+      Unique Identifier          (the key of AES)
+      Cryptographic Parameters   Block Cipher Mode AESKeyWrapPadding
+    Encoding Option            No Encoding
+```
+
+Whoever has the same key of AES opens it with no server: `openssl enc -d -id-aes256-wrap-pad -iv A65959A6 -K (the key, in hexadecimal)`.
+
+**A key that comes wrapped is always *Sensitive***: it leaves wrapped, and never in the clear.
+
+**A key that comes as its backend keeps it is *Extractable* only if its key block says so**, with the `Exportability` `E` or
+`S`. If it has no key block, it is not. Otherwise a key that was not to leave would, once it had gone round.
+
+| What is wrong | *Get*, *Export* | *Register*, *Import* |
+|---|---|---|
+| The key that wraps is not there, or is of another client or another tenant | *Wrapping Object Not Found* | *Invalid Field* |
+| It is destroyed | *Wrapping Object Destroyed* | *Invalid Field* |
+| It is not *Active*, has no *Usage Limits* left, or is not trusted | *Permission Denied* | *Permission Denied* |
+| It is not for wrapping, or does something else too | *Incompatible Cryptographic Usage Mask* | *Permission Denied* |
+| It is not of the type that the method asks for | *Invalid Object Type* | *Invalid Field* |
+| The *Encoding Option* is *TTLV Encoding*, or attributes are asked for in the wrapped key | *Encoding Option Error* | *Invalid Field* |
+| The *Key Format Type* is not the one of the form: `Raw`, or `PKCS#8` for a private key with *Encrypt*, which has to be said | *Key Format Type Not Supported* | *Key Format Type Not Supported* |
+| The *Cryptographic Parameters* are not among those of the key that wraps | *Bad Cryptographic Parameters* | *Invalid Field* |
+| The client has not the permission `as_kept` | *Permission Denied* | *Permission Denied* |
+| The key is not *Extractable* | *Not Extractable*; in *Export*, *Permission Denied* | — |
+| With *Encrypt*, the `KeyUsage` is not of data, of MACs, of wrapping or of signatures: it would be lost | *Permission Denied* | *Permission Denied* |
+| The wrapped key does not open. The answer does not say why | — | *Invalid Field* |
+| It is not what the request says: its algorithm, its length, its usage, its check value; or the request says that it is not *Sensitive*, or that a key which came as its backend keeps it is *Extractable* and its key block does not | — | *Invalid Attribute Value*, and nothing is left of it |
+
+The reasons are those that the table of errors of each operation has: *Register* and *Import* have
+none for the key that wraps.
+
+## A key in parts
+
+*Create Split Key* makes a new key in from 2 to 9 parts, and *Join Split Key* makes the key of them all: their exclusive or. **The backend makes each part at random and joins them**, and neither a part nor the key is ever in
+the clear in the server, in an answer, in the log or in the audit trail. Decision [0121](decisions/0121-a-key-in-parts.md) has the reasons.
+
+> [!WARNING]
+> **Whoever asks for the parts has them all, so this alone does not share the key among people.** They may join them at once. For that, send each part, wrapped, to another place and under another key, and destroy it here; and
+> join them there. **Only who has all the parts joins them**, in the other place too: those who bring them do it as one client, by turns.
+
+To make one in a place and have it in another:
+
+1. *Create Split Key* with the *Split Key Method* `XOR`, as many *Split Key Parts* as people, the same *Split Key Threshold*, and the attributes that the key is to have. It answers the identifiers of the parts, in their order.
+2. *Get* or *Export* each part with *TR-31*, each under a key that is [trusted](#which-keys-wrap): that of the place where it goes. *Destroy* it, once it got there.
+3. In the other place, *Register* each part, with its *Key Wrapping Data*, its *Key Part Identifier* and the *Split Key Parts*.
+4. *Activate* the parts, if they have no *Activation Date* that came, and *Join Split Key* with the identifiers of all of them, in any order.
+
+- **The key has the algorithm, the length, the mask and the key block of its parts**, and a request that says another is *Invalid Attribute Value*. Say in *Join Split Key* what is of the object: a *Name*, an *Activation Date*.
+- **It says what it is for in a key block**, and so do its parts. If you do not say its [`KeyUsage`](extensions.md), it is by its mask: `D0` for *Encrypt* and *Decrypt*, `K0` for *Wrap Key* and *Unwrap Key*, `B3` for *Derive Key*, and `M6` or `M7`
+  for a MAC. With a mask of several of them, say it. The mask says all that its *ModeOfUse* does.
+- **A part does nothing else**, and is given in no other way: *Invalid Object Type*. It is *Sensitive*, and so is the key.
+- **A part is joined with the same parts always**, and they make one key. Another in the place of one, though it says the same number, is *Permission Denied*; and so is anything that was *Compromised*, a part or the key.
+- **A key is of the same parts always**: the same one in other parts is *Permission Denied*, also when the first are destroyed. To share it among others, make another key.
+- **Say its `KeyCheckValue` in *Join Split Key*, if you know it**: at least three bytes. Only as many as the backend gives are compared, which are five of AES and three of 3DES with the software plugin. If the parts are of two keys that somebody mixed, the answer is *Invalid Attribute Value* and nothing changes. Without it they make a third key, and are joined with no others from then on.
+- To destroy the parts does not destroy the key, nor the other way round.
+
+| Answer | When |
+|---|---|
+| *Feature Not Supported* | Another *Split Key Method*, or the *Unique Identifier* of a key that exists |
+| *Invalid Field* | A number of parts that is not from 2 to 9, another *Split Key Threshold*, or parts that are not all those of one key, each once |
+| *Non Unique Name Attribute* | *Create Split Key* with a *Name*: it would be of several objects |
+| *Permission Denied* | A part of another set, a key that was joined of other parts, a part that is not *Active*, or one that was compromised |
+| *Unsupported Cryptographic Parameters* | The backend does not join keys of that algorithm or length |
+| *Operation Not Supported* | The backend joins none |
+
+The software plugin joins keys of AES and of 3DES. The PKCS#11 plugin and the KMIP bridge join none.
 
 ## A key the backend had
 
@@ -782,14 +987,15 @@ exchanges the roles.
   it is deleted by its value.
 - No key is replaced by itself when a date comes: a client that asks for it, with *Rotate
   Automatic* and a *Rotate Interval*, is refused.
+- A key that exists is not split, and there is no *Split Key Method* but *XOR*.
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
-- No key on another curve than P-256, P-384 and P-521 is converted, nor
-  registered if it is private. No private key but of RSA, of DSA, of EC and of
-  ML-KEM is registered.
+- No key on another curve than those that [the server reads](#the-formats-of-a-key) is converted, nor
+  registered if it is private. No private key but of RSA, of DSA, of EC, of Ed25519 and of
+  ML-KEM is registered. On a curve of Brainpool or secp256k1, only if the operator turns it on: *Feature Not Supported*.
 - The public half of a registered private key is not an object: a client
   registers it too, if it wants it.
-- No key is wrapped, to register it or to give it. So an object whose
-  *Sensitive* is true cannot be read by any client: it can be used.
+- No key is wrapped with its attributes nor with a *MAC/Signature* of KMIP, and no symmetric one
+  with AES Key Wrap; no secret datum is wrapped at all.
 - A certificate is not checked: its dates, its chain and its signature
   are not looked at. Nor is a public key that is not of RSA, of DSA, of
   ML-KEM or of those curves matched with its algorithm and its length, nor a private key with the

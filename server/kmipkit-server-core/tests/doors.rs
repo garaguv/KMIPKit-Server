@@ -156,7 +156,12 @@ fn all_by(way: Way, version: Version) -> [Vec<String>; 3] {
     // What the lab made for them to be asked has no door of its own.
     let mine = "SELECT DISTINCT door FROM audit WHERE client = 'reader'";
     assert_eq!(lab.texts(mine), [[Some(way.text().to_owned())]]);
-    let lines = lab.audit().into_iter().map(|line| format!("{line:?}"));
+    // The name of a key that wraps is another in each lab.
+    let lines = lab.audit().into_iter().map(|mut line| {
+        let unnamed = line.3.split_once(" with ").map(|(said, _)| said.to_owned());
+        line.3 = unnamed.unwrap_or(line.3);
+        format!("{line:?}")
+    });
     [answers, objects.collect(), lines.collect()]
 }
 

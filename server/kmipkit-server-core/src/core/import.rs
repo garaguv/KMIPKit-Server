@@ -8,6 +8,7 @@
 //! one of a *Replace Existing* are both in the backend until the catalogue has
 //! changed from one to the other.
 
+use std::cell::RefCell;
 use std::time::Instant;
 
 use kmipkit::protocol::attributes::Attribute as Given;
@@ -16,21 +17,23 @@ use kmipkit::protocol::operations::{ExportRequest, ExportResponse, ImportRequest
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    KeyFormatType, ObjectClass, ObjectType, Operation, ResultReason, RevocationReasonCode, State,
-    Tag,
+    KeyFormatType, KeyWrapType, ObjectClass, ObjectType, Operation, ResultReason,
+    RevocationReasonCode, State, Tag,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Created, ImportKey, KeyRef, ObjectId, StateChange};
 use openssl::x509::X509;
 
+use super::facts::other_half;
 use super::journal::{self, BUSY_EVERY, Making, NOT_FINISHED};
 use super::operations::{
     Body, Registered, changed, few, first, identifier, invalid, name_taken, named, new_id,
-    no_dates, refusal, retrievable, room, too_large, visible, ways, wrapped_not_asked,
+    no_dates, refusal, room, told_use, too_large, visible, ways,
 };
-use super::{Core, attributes, catalogue_refusal, material, no_tenant};
+use super::wrap::{self, Came, Incoming};
+use super::{Core, attributes, catalogue_refusal, key_block, material, no_tenant, outcome};
 use crate::door::Call;
-use crate::store::{JournalKind, Object, StoreError, Stored};
+use crate::store::{JournalKind, Object, StoreError, Stored, Transaction};
 
 /// The longest *Unique Identifier* a client may give, which is in an index of
 /// the catalogue (`docs/catalogue.md`, "Sizes and shapes").
@@ -41,6 +44,8 @@ struct Imported {
     id: ObjectId,
     replace: bool,
     registered: Registered,
+    /// Its key, if it came wrapped.
+    incoming: Option<Incoming>,
     /// The attributes a server sets by itself, as the client gives them.
     theirs: Vec<Given>,
     /// The state it comes in, if it is not one its dates give.
@@ -99,7 +104,11 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
     match attribute.tag().known() {
         // A key is in a format; that of a certificate has two names: Raw in
         // KMIP 3.0 and X.509 before it.
-        Some(Tag::KeyFormatType) => object == ObjectType::Certificate,
+        // The one of a request for one is PKCS#10.
+        Some(Tag::KeyFormatType) => matches!(
+            object,
+            ObjectType::Certificate | ObjectType::CertificateRequest
+        ),
         Some(
             Tag::AlwaysSensitive
             | Tag::CertifyCounter
@@ -136,6 +145,16 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
 
 /// Whether what an *Import* says of a certificate is what it is.
 fn of_the_certificate(attribute: &Given, object: &ManagedObject) -> bool {
+    if let (Given::X509CertificateSubject(said), ManagedObject::CertificateRequest(_)) =
+        (attribute, object)
+    {
+        let brought = material::brought(object).map(|brought| brought.said);
+        let own = brought
+            .ok()
+            .and_then(|own| first!(own, X509CertificateSubject));
+        return own
+            .is_some_and(|own| own.subject_distinguished_name == said.subject_distinguished_name);
+    }
     let ManagedObject::Certificate(certificate) = object else {
         return false;
     };
@@ -160,6 +179,22 @@ fn of_the_certificate(attribute: &Given, object: &ManagedObject) -> bool {
         }
         _ => true,
     }
+}
+
+/// Whether a *Digest* that the client says is not another than one of the server's own.
+fn digest_can_be(made: &[Given], said: &Given) -> bool {
+    let Given::Digest(said) = said else {
+        return true;
+    };
+    !made.iter().any(|made| match made {
+        Given::Digest(made) => {
+            let one =
+                made.key_format_type.is_none() || made.key_format_type == said.key_format_type;
+            one && made.hashing_algorithm == said.hashing_algorithm
+                && made.digest_value != said.digest_value
+        }
+        _ => false,
+    })
 }
 
 impl Imported {
@@ -265,6 +300,10 @@ impl Core {
             let why = "the Object Type is not that of the object";
             return Err(refusal(ResultReason::InvalidField, why));
         }
+        if object_type == ObjectType::SplitKey {
+            let why = "a part of a key is registered, and not imported";
+            return Err(refusal(ResultReason::FeatureNotSupported, why));
+        }
         few(request.attributes.len(), &self.settings)?;
         let (mut theirs, rest): (Vec<Given>, Vec<Given>) = (request.attributes.iter().cloned())
             .partition(|attribute| of_a_server(attribute, object_type));
@@ -285,6 +324,16 @@ impl Core {
             }
         }
         let mut registered = self.registered(&rest, object, call.version)?;
+        // KMIP 2.1, section 6.1.25: Not Wrapped is "unwrap the key before storing it",
+        // and this server keeps no key wrapped by another.
+        let unwraps = request.key_wrap_type;
+        let unwraps = unwraps.is_some_and(|wrap| wrap.known() == Some(KeyWrapType::NotWrapped));
+        if registered.brought.wrapped.is_some() && !unwraps {
+            let why = "this server keeps a key unwrapped, in its backend: the Key Wrap Type of an \
+                       Import of a wrapped key is Not Wrapped";
+            return Err(refusal(ResultReason::KeyWrapTypeNotSupported, why));
+        }
+        let incoming = self.incoming(call, &mut registered, object)?;
 
         // The count of the Usage Limits is the client's here: what is left.
         for attribute in &rest {
@@ -311,19 +360,15 @@ impl Core {
                 | Given::SignatureVerifyCounter(uses) => *uses >= 0,
                 Given::NeverExtractable(never) => !never || !wanted.extractable,
                 Given::KeyFormatType(said) => {
-                    matches!(said.known(), Some(KeyFormatType::Raw | KeyFormatType::X509))
+                    let has: &[KeyFormatType] = match object_type {
+                        ObjectType::CertificateRequest => &[KeyFormatType::Pkcs10],
+                        _ => &[KeyFormatType::Raw, KeyFormatType::X509],
+                    };
+                    said.known().is_some_and(|said| has.contains(&said))
                 }
                 // One of the server's own that says another thing. A hash or a
                 // format it does not have is the word of the client.
-                Given::Digest(said) => !registered.made.iter().any(|made| match made {
-                    Given::Digest(made) => {
-                        let one = made.key_format_type.is_none()
-                            || made.key_format_type == said.key_format_type;
-                        one && made.hashing_algorithm == said.hashing_algorithm
-                            && made.digest_value != said.digest_value
-                    }
-                    _ => false,
-                }),
+                Given::Digest(_) => digest_can_be(&registered.made, attribute),
                 Given::X509CertificateIdentifier(_)
                 | Given::X509CertificateIssuer(_)
                 | Given::X509CertificateSubject(_) => of_the_certificate(attribute, object),
@@ -354,7 +399,8 @@ impl Core {
         room(&rows, &self.settings)?;
         // The state of a key that was revoked is moved by no date.
         let moves = !matches!(state, Some(State::Deactivated | State::Compromised));
-        if registered.spec.is_some() && wanted.dated && moves && self.keeps_state() {
+        let secret = registered.spec.is_some() || incoming.is_some();
+        if secret && wanted.dated && moves && self.keeps_state() {
             return Err(no_dates());
         }
         let mut theirs = theirs;
@@ -365,6 +411,7 @@ impl Core {
             id,
             replace: request.replace_existing == Some(true),
             registered,
+            incoming,
             theirs,
             state,
         })
@@ -431,11 +478,38 @@ impl Core {
             return self.answer(call, &id, Err(refused));
         }
 
+        let asked = journal::Asked::of(call);
+        let still_free =
+            |tx: &mut dyn Transaction| match free(tx.object(call.tenant, &id)?.as_ref()) {
+                Ok(()) => Ok(()),
+                Err(_) => Err(StoreError::AlreadyExists),
+            };
+        if let Some(incoming) = &imported.incoming {
+            let registered = &imported.registered;
+            let now = attributes::now();
+            let object = |came: Came| {
+                let theirs = &imported.theirs;
+                if !theirs.iter().all(|said| digest_can_be(&came.made, said)) {
+                    return Err(wrong("the attribute Digest is not that of the wrapped key"));
+                }
+                let (leaves, made, body) = came.apart(registered.brought.object_type);
+                let wanted = &registered.wanted;
+                let mut object = self.new_object(call, &id, now, wanted, leaves, made, body);
+                object.label = Some(label.clone());
+                imported.over(&mut object)?;
+                Ok(object)
+            };
+            let (told, come) = (imported.told(), (registered, incoming));
+            self.unwrap(call, (&id, Some(&label)), come, &told, object, still_free)?;
+            *call.placeholder = Some(id.0);
+            return Ok(payload);
+        }
+
         let secret = imported.registered.brought.secret.take();
         let secret = secret.zip(imported.registered.spec.take());
         let class = secret.as_ref().map(|(secret, _)| secret.class);
         let now = attributes::now();
-        let object = |key: Option<KeyRef>, leaves: bool, fixed: Option<Given>| {
+        let object = |key: Option<KeyRef>, leaves: bool, fixed: Vec<Given>| {
             let registered = &imported.registered;
             let brought = &registered.brought;
             let body = Body {
@@ -452,39 +526,43 @@ impl Core {
             imported.over(&mut object)?;
             Ok::<_, Refusal>(object)
         };
-        let asked = journal::Asked::of(call);
         match secret {
             Some((secret, (spec, usage))) => {
                 let extractable = imported.registered.wanted.extractable;
                 let given = &imported.registered.wanted.given;
                 let parameters = ways(given, &spec, call.version);
-                let mut request = ImportKey::new(label.clone(), spec, usage, extractable, secret);
+                let mut request =
+                    ImportKey::new(label.clone(), spec, told_use(usage), extractable, secret);
                 request.parameters = parameters;
-                self.journal_create(
+                request.header = imported.registered.header.clone();
+                let wrong = RefCell::new(None);
+                let made = self.journal_create(
                     &asked,
                     &Making {
                         id: &id,
                         label: Some(&label),
                         kind: JournalKind::Import,
-                        spec: request.parameters.is_empty().then_some(&request.spec),
+                        spec: (request.parameters.is_empty() && request.header.is_none())
+                            .then_some(&request.spec),
                         told: &imported.told(),
                     },
                     |backend, context| backend.import_key(context, &request),
                     |created: &Created| {
                         let key = Some(created.key.clone());
                         // They were written once already, to count them.
-                        let fixed = attributes::fixed(&request.parameters, &created.facts)?;
-                        let object = object(key, created.facts.extractable, fixed);
+                        let mut fixed = key_block::brought(given, &request, created, &wrong)?;
+                        if request.spec.class == kmipkit_plugin::KeyClass::Symmetric {
+                            fixed.extend(self.parts_of(call.tenant, &created.facts)?);
+                        }
+                        let object = object(key, key_block::leaves(&created.facts), fixed);
                         Ok(vec![object.map_err(|_| "its attributes cannot be kept")?])
                     },
-                    |tx| match free(tx.object(call.tenant, &id)?.as_ref()) {
-                        Ok(()) => Ok(()),
-                        Err(_) => Err(StoreError::AlreadyExists),
-                    },
-                )?;
+                    still_free,
+                );
+                made.map_err(|refused| wrong.take().unwrap_or(refused))?;
             }
             None => {
-                let object = match object(None, true, None) {
+                let object = match object(None, true, Vec::new()) {
                     Ok(object) => object,
                     Err(refused) => return self.answer(call, &id, Err(refused)),
                 };
@@ -531,6 +609,7 @@ impl Core {
             }
             // Nothing of the transaction was saved, its line neither.
             Err(StoreError::NameTaken) => self.answer(call, id, Err(name_taken())),
+            Err(StoreError::OtherHalf) => self.answer(call, id, Err(other_half(true))),
             Err(StoreError::AlreadyExists) => self.answer(call, id, Err(already_there())),
             Err(StoreError::NoTenant) => self.answer(call, id, Err(no_tenant())),
             Err(StoreError::Busy) => self.answer(call, id, Err(catalogue_refusal(NOT_FINISHED))),
@@ -550,20 +629,20 @@ impl Core {
         let read = ExportRequest::decode(&call.item.payload, call.version)
             .map_err(invalid)
             .and_then(|request| {
-                wrapped_not_asked(
-                    request.key_wrapping_specification.is_some(),
-                    request.key_wrap_type,
-                )?;
+                let (specification, wrap) =
+                    (request.key_wrapping_specification, request.key_wrap_type);
+                let how = wrap::asked(call, specification, wrap)?;
                 let id = named(call, request.unique_identifier)?;
-                Ok((id, (request.key_format_type, request.key_compression_type)))
+                let format = (request.key_format_type, request.key_compression_type);
+                Ok((id, format, how))
             });
-        let (id, format) = match read {
+        let (id, format, how) = match read {
             Ok(read) => read,
             Err(refused) => return self.refuse(call, refused),
         };
         let found = self.look(call, &id).and_then(|stored| {
             let object = &stored.object;
-            material::may_leave(call, object.object_type)?;
+            wrap::may_leave(call, object.object_type, how.as_ref())?;
             let gone = matches!(
                 object.state.known(),
                 Some(State::Destroyed | State::DestroyedCompromised)
@@ -582,18 +661,27 @@ impl Core {
                     left
                 }
                 false => {
-                    exportable(object, call)?;
-                    let whole = self.whole(call, object, format)?;
+                    let kept = exportable(object, call, how.as_ref())?;
+                    let whole = match &how {
+                        Some(how) => self.wrapped(call, (object, &kept), how, format)?,
+                        None => self.whole(call, object, format)?,
+                    };
                     // Asked again: the backend took its time, and the object
                     // may be destroyed, gone or sensitive by now.
-                    exportable(&self.look(call, &id)?.object, call)?;
+                    exportable(&self.look(call, &id)?.object, call, how.as_ref())?;
                     whole
                 }
             };
             let response = ExportResponse {
                 object_type: object.object_type,
                 unique_identifier: Identifier::Id(id.0.clone()),
-                attributes: self.said_of(call, object)?,
+                attributes: {
+                    let mut said = self.said_of(call, object)?;
+                    said.retain(|one| {
+                        !attributes::is_a_mark(one) && !key_block::says_how_it_came(one)
+                    });
+                    said
+                },
                 object: whole,
                 raw_ttlv: Raw::default(),
                 raw_json: Raw::default(),
@@ -611,7 +699,11 @@ impl Core {
                 false => Err(too_large()),
             }
         });
-        let payload = self.answer(call, &id, found)?;
+        let said = match &found {
+            Ok(_) => wrap::said(how.as_ref()),
+            Err(refused) => outcome(Some(refused)),
+        };
+        let payload = self.answer_said(call, &id, said, None, found)?;
         // "The server SHALL copy the Unique Identifier returned by this
         // operations into the ID Placeholder", in KMIP 2.x too.
         *call.placeholder = Some(id.0);
@@ -621,9 +713,13 @@ impl Core {
 
 /// Whether an object may leave: as a *Get* decides it, with the reasons the
 /// table of errors of *Export* has.
-fn exportable(object: &Object, call: &Call<'_>) -> Result<(), Refusal> {
-    match retrievable(object, call.version) {
-        Ok(_) => Ok(()),
+fn exportable(
+    object: &Object,
+    call: &Call<'_>,
+    how: Option<&wrap::Asked>,
+) -> Result<Vec<Given>, Refusal> {
+    match wrap::retrievable(call, object, how) {
+        Ok(kept) => Ok(kept),
         Err(refused) if refused.reason == ResultReason::ObjectDestroyed => Err(changed()),
         Err(mut refused) => {
             if matches!(

@@ -16,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReason, Tag};
+use kmipkit::spec::{
+    Enumeration, ObjectType, Operation, ProfileName, RecommendedCurve, ResultReason, Tag,
+};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, DestroyKind, ErrorKind, Health};
 
@@ -32,14 +34,18 @@ use kmipkit_plugin::RequestId;
 pub mod adopt;
 // For the battery of the store, which holds a search to `state_at`.
 pub(crate) mod attributes;
+pub mod certify;
 mod change;
 pub mod compare;
 mod crypt;
 mod defaults;
+mod derive;
+mod facts;
 mod hash;
 mod import;
 mod journal;
 mod kem;
+mod key_block;
 mod locate;
 pub mod look;
 mod material;
@@ -51,6 +57,7 @@ mod random;
 mod rekey;
 pub mod restored;
 mod signing;
+mod split;
 mod states;
 mod tell;
 pub mod tenants;
@@ -59,18 +66,25 @@ mod trail;
 mod turn;
 mod undo;
 mod users;
+mod validate;
+mod wrap;
 
 pub use attributes::{DescribedAttribute, described_attributes};
+pub use material::APART as OTHER_CURVES;
 pub use users::SeenUser;
 
 /// The objects a client may have.
-pub const OBJECT_TYPES: [ObjectType; 6] = [
+pub const OBJECT_TYPES: [ObjectType; 9] = [
     ObjectType::Certificate,
     ObjectType::SymmetricKey,
     ObjectType::PublicKey,
     ObjectType::PrivateKey,
     ObjectType::SecretData,
     ObjectType::OpaqueObject,
+    ObjectType::PgpKey,
+    ObjectType::CertificateRequest,
+    // Of a server whose backend joins the parts of a key, and of no other.
+    ObjectType::SplitKey,
 ];
 
 /// What the log says of who is of this tenant: nothing of the default one, as
@@ -176,6 +190,9 @@ pub struct Settings {
     /// The largest RSA key a client may have made, in bits. 4096: finding
     /// the primes of one of 8192 takes a processor many seconds.
     pub rsa_most_bits: u32,
+    /// The curves that NIST allows and does not recommend on which there are private keys
+    /// ([`OTHER_CURVES`]). None.
+    pub other_curves: Vec<RecommendedCurve>,
     /// Whether a signature with SHA-1 is verified. It is never made. True:
     /// NIST SP 800-131A Rev. 2, section 9, allows it for "legacy use".
     pub verify_sha1: bool,
@@ -183,12 +200,24 @@ pub struct Settings {
     pub hash_sha1: bool,
     /// Whether *Hash* hashes with MD5.
     pub hash_md5: bool,
+    /// Whether *MAC* and *MAC Verify* make a CBC-MAC. False: whoever may ask for the
+    /// MAC of texts of several lengths can make that of another.
+    pub cbc_mac: bool,
+    /// The fewest bytes of the MAC of a block cipher that is cut short, from 4. Eight: 64
+    /// bits, below which NIST SP 800-38B, appendix A.2, asks to look at who may guess and
+    /// how many times.
+    pub shortest_tag: i32,
     /// The most bytes one *RNG Retrieve* is given.
     pub random_most_bytes: u32,
     /// For how long the audit trail may fail to be sent out of the
     /// catalogue ([`Core::audit_is_sent`]) before the server performs
     /// nothing more. `None`, for ever: the server says so and goes on.
     pub audit_refuse_after: Option<Duration>,
+    /// The authorities that sign certificates. None: *Certify* and *Re-certify*
+    /// are not offered.
+    pub authorities: Vec<certify::Authority>,
+    /// The certificates, in DER, that *Validate* trusts. None: it is not offered.
+    pub trusted: Vec<Vec<u8>>,
     /// How often the catalogue is compared with the backend. A day.
     pub compare_interval: Duration,
     /// How long after a backend said it does not have a key it is asked
@@ -214,11 +243,16 @@ impl Default for Settings {
             stream_idle: Duration::from_secs(60),
             streams_per_client: 16,
             rsa_most_bits: 4096,
+            other_curves: Vec::new(),
             verify_sha1: true,
             hash_sha1: true,
             hash_md5: false,
+            cbc_mac: false,
+            shortest_tag: 8,
             random_most_bytes: 65_536,
             audit_refuse_after: None,
+            authorities: Vec::new(),
+            trusted: Vec::new(),
             compare_interval: Duration::from_secs(86_400),
             compare_confirm_after: Duration::from_secs(60),
         }
@@ -233,6 +267,7 @@ pub struct Core {
     /// What [`Operations::list`] answers: what this backend can do.
     operations: Vec<Operation>,
     /// The profiles it fulfils, if the door does.
+    object_types: Vec<ObjectType>,
     profiles: Vec<ProfileName>,
     /// The objects a thread of this process is changing in the backend.
     /// The catalogue says the same to every node, by the time a row of the
@@ -251,6 +286,9 @@ pub struct Core {
     audit_sent: Mutex<Instant>,
     /// Whether the catalogue was restored from a copy.
     held: Mutex<restored::Held>,
+    /// Whether the keys of the catalogue have their marks ([`facts`]), since it was last
+    /// held: nothing is attended before.
+    marked: AtomicBool,
     /// Held while the catalogue is asked it: the last answer is the newest.
     looking: Mutex<()>,
     /// Whose turn it is, of the changes that lost to another.
@@ -312,6 +350,30 @@ impl Core {
         if capabilities.declares(Declared::Decapsulate) {
             operations.push(Operation::Decapsulate);
         }
+        if capabilities.declares(Declared::DeriveKey) {
+            operations.push(Operation::DeriveKey);
+        }
+        let (splits, joins) = split::offered(capabilities);
+        if splits {
+            operations.push(Operation::CreateSplitKey);
+        }
+        if joins {
+            operations.push(Operation::JoinSplitKey);
+        }
+        let types = OBJECT_TYPES.iter().copied();
+        let types = types.filter(|of| joins || *of != ObjectType::SplitKey);
+        let object_types: Vec<ObjectType> = types.collect();
+        match (
+            settings.authorities.is_empty(),
+            capabilities.declares(Declared::Sign),
+        ) {
+            (true, _) => {}
+            (false, true) => operations.extend([Operation::Certify, Operation::ReCertify]),
+            (false, false) => log::warn!(
+                "there are authorities, and the backend does not sign: Certify and Re-certify are \
+                 not offered"
+            ),
+        }
         // What only the catalogue answers is offered whatever the backend.
         operations.extend([
             Operation::Register,
@@ -334,11 +396,14 @@ impl Core {
         ]);
         // No key is used: the core does them with any backend.
         operations.extend([Operation::Hash, Operation::RngRetrieve, Operation::RngSeed]);
+        if !settings.trusted.is_empty() {
+            operations.push(Operation::Validate);
+        }
         if settings.set_defaults {
             operations.push(Operation::SetDefaults);
         }
         let all = [&door::OPERATIONS, operations.as_slice()].concat();
-        let profiles = profiles::fulfilled(&all, &OBJECT_TYPES, capabilities);
+        let profiles = profiles::fulfilled(&all, &object_types, capabilities);
         // The door offers them to the clients that may have users.
         operations.extend(MAKE_USERS);
         // Until the task asks it: what whoever opened the gate was told.
@@ -351,6 +416,7 @@ impl Core {
             gate,
             settings,
             operations,
+            object_types,
             profiles,
             working: Mutex::default(),
             streams: Mutex::default(),
@@ -359,6 +425,7 @@ impl Core {
             watched: Mutex::default(),
             audit_sent: Mutex::new(Instant::now()),
             held: Mutex::default(),
+            marked: AtomicBool::new(false),
             looking: Mutex::default(),
             turns: turn::Turns::default(),
         };
@@ -815,7 +882,7 @@ impl Operations for Core {
 
     /// Those a client registers, whatever the backend makes.
     fn object_types(&self) -> &[ObjectType] {
-        &OBJECT_TYPES
+        &self.object_types
     }
 
     fn profiles(&self) -> &[ProfileName] {
@@ -837,6 +904,9 @@ impl Operations for Core {
             Some(Operation::CreateKeyPair) => self.create_key_pair(call),
             Some(Operation::ReKey) => self.re_key(call),
             Some(Operation::ReKeyKeyPair) => self.re_key_key_pair(call),
+            Some(Operation::Certify) => self.certify(call),
+            Some(Operation::ReCertify) => self.re_certify(call),
+            Some(Operation::Validate) => self.validate(call),
             Some(Operation::Destroy) => self.destroy(call),
             Some(Operation::Register) => self.register(call),
             Some(Operation::Import) => self.import(call),
@@ -868,6 +938,9 @@ impl Operations for Core {
             Some(Operation::RngSeed) => self.rng_seed(call),
             Some(Operation::Encapsulate) => self.encapsulate(call),
             Some(Operation::Decapsulate) => self.decapsulate(call),
+            Some(Operation::DeriveKey) => self.derive_key(call),
+            Some(Operation::CreateSplitKey) => self.create_split_key(call),
+            Some(Operation::JoinSplitKey) => self.join_split_key(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),

@@ -20,9 +20,10 @@ use kmipkit::protocol::objects::{
 use kmipkit::protocol::operations::*;
 use kmipkit::spec::{
     AdjustmentType, BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
-    CryptographicUsageMask as Mask, HashingAlgorithm, InteropFunction, KeyFormatType, ObjectType,
-    Operation, PaddingMethod, QueryFunction, RecommendedCurve, ResultReason, ResultStatus,
-    RevocationReasonCode, SecretDataType, Tag, TicketType, UsageLimitsUnit,
+    CryptographicUsageMask as Mask, DerivationMethod, HashingAlgorithm, InteropFunction,
+    KeyFormatType, ObjectType, Operation, PaddingMethod, QueryFunction, RecommendedCurve,
+    ResultReason, ResultStatus, RevocationReasonCode, SecretDataType, SplitKeyMethod, Tag,
+    TicketType, UsageLimitsUnit,
 };
 use kmipkit::ttlv::{Ttlv, Value as Item};
 use kmipkit_server_core::core::Settings;
@@ -668,6 +669,56 @@ impl Every<'_> {
         let answer = self.good(Operation::Decapsulate, &request);
         self.made.push(made(&answer));
 
+        // A key of another one.
+        let base = RegisterRequest {
+            attributes: vec![A::CryptographicUsageMask(Mask::DERIVE_KEY)],
+            ..register(&aes(&random::<32>()), vec![])
+        };
+        let base = made(&self.good(Operation::Register, &base));
+        self.active(&base);
+        let request = DeriveKeyRequest {
+            object_type: ObjectType::SymmetricKey.into(),
+            unique_identifiers: vec![id(&base)],
+            derivation_method: DerivationMethod::Hkdf.into(),
+            derivation_parameters: DerivationParameters {
+                derivation_data: vec![data.to_vec().into()],
+                ..DerivationParameters::default()
+            },
+            attributes: of_aes(),
+        };
+        let answer = self.good(Operation::DeriveKey, &request);
+        self.made.extend([base, made(&answer)]);
+
+        // A key in parts, and the key that they make.
+        let request = CreateSplitKeyRequest {
+            object_type: ObjectType::SplitKey.into(),
+            unique_identifier: None,
+            split_key_parts: 2,
+            split_key_threshold: 2,
+            split_key_method: SplitKeyMethod::Xor.into(),
+            prime_field_size: None,
+            attributes: of_aes(),
+            protection_storage_masks: None,
+        };
+        let answer = self.good(Operation::CreateSplitKey, &request);
+        let answer = CreateSplitKeyResponse::decode(&answer.payload.unwrap(), V).unwrap();
+        let parts = answer.unique_identifiers;
+        for part in &parts {
+            let Identifier::Id(part) = part else {
+                panic!("not an identifier: {part:?}")
+            };
+            self.active(part);
+        }
+        let request = JoinSplitKeyRequest {
+            object_type: ObjectType::SymmetricKey.into(),
+            unique_identifiers: parts,
+            secret_data_type: None,
+            attributes: None,
+            protection_storage_masks: None,
+        };
+        // Neither the parts nor the key leave in the clear, so they are not looked for.
+        self.good(Operation::JoinSplitKey, &request);
+
         // Those of no key.
         let request = HashRequest {
             cryptographic_parameters: sha256,
@@ -1216,9 +1267,9 @@ fn what_whoever_signed_in_may_ask_is_told() {
         .map(name)
         .collect();
     assert_eq!(operations[..3], ["Create", "CreateKeyPair", "Register"]);
-    assert_eq!(operations.len(), 44);
+    assert_eq!(operations.len(), 47);
     // What does nothing here, what a setting turns on, and what no server has.
-    for not in ["Login", "SetEndpointRole", "SetDefaults", "DeriveKey"] {
+    for not in ["Login", "SetEndpointRole", "SetDefaults", "Archive"] {
         assert!(!operations.iter().any(|one| one == not), "{not}");
     }
 
@@ -1232,7 +1283,7 @@ fn what_whoever_signed_in_may_ask_is_told() {
             &said["client"],
             said["operations"].as_array().unwrap().len()
         ),
-        (&json!("looks"), 41)
+        (&json!("looks"), 44)
     );
 }
 
@@ -1241,7 +1292,7 @@ fn a_client_may_ask_for_its_operations_and_no_more() {
     let lab = lab();
     let mut browser = lab.console.signed_in(&lab.console.admin);
     let mut permissions = WrittenPermissions::default();
-    permissions.allow("admin", vec![Operation::Ping, Operation::DeriveKey]);
+    permissions.allow("admin", vec![Operation::Ping, Operation::Archive]);
     let clients = {
         let mut clients = Clients::default();
         let print = lab.console.admin.fingerprint();
@@ -1329,7 +1380,7 @@ fn what_cannot_be_is_a_problem_that_quotes_nothing_and_leaves_its_line() {
         (secret, ""),
         ("ping", ""),
         ("Login", ""),
-        ("DeriveKey", ""),
+        ("Archive", ""),
         ("Encapsulate", "?version=2.1"),
     ];
     for (operation, query) in not_there {

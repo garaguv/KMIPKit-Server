@@ -2,7 +2,7 @@
 //! 2.1, sections 6.1.55 and 6.1.56; 3.0, sections 6.1.62 and 6.1.63), with a
 //! key pair (decision 0033); and *MAC* and *MAC Verify* (2.0, sections
 //! 6.1.31 and 6.1.32; 2.1, sections 6.1.32 and 6.1.33; 3.0, sections 6.1.38
-//! and 6.1.39), with a symmetric key (decision 0034). The four prove, or
+//! and 6.1.39), with a symmetric key (decisions 0034 and 0113). The four prove, or
 //! look at a proof, and are one path.
 //!
 //! The backend signs and makes a MAC with the key it holds, and verifies a
@@ -27,8 +27,8 @@ use kmipkit::protocol::operations::{
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm, MaskGenerator,
-    PaddingMethod, ResultReason, ValidityIndicator,
+    BlockCipherMode, CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm,
+    KeyRoleType, MaskGenerator, PaddingMethod, ResultReason, ValidityIndicator,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{
@@ -39,7 +39,8 @@ use super::crypt::{
     Correlation, GoesOn, Part, Piece, Place, Stream, Use, given, key_of, name_of, no_such_stream,
 };
 use super::operations::{first, invalid, named, refusal, too_large};
-use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, material};
+use super::pairs::is_on_one_of_them;
+use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, key_block, material};
 use crate::door::Call;
 
 /// The hashes that sign, with their bytes: those of FIPS 180-4 and FIPS
@@ -133,6 +134,19 @@ where
     }
 }
 
+/// KMIP 3.0 has these for the algorithms this server does not sign with. Asked and not done is
+/// refused, and never passed over.
+fn not_applied(said: &CryptographicParameters) -> Result<(), Refusal> {
+    let flags = [said.deterministic, said.internal, said.external_mu];
+    match flags.contains(&Some(true)) || said.context_string.is_some() || said.random.is_some() {
+        false => Ok(()),
+        true => Err(unsupported(
+            "this server signs with no Deterministic, Internal, External Mu, Context String or \
+             Random",
+        )),
+    }
+}
+
 /// How a request signs, in the one form a plugin is told
 /// (`kmipkit_plugin::Sign`), or why it cannot.
 ///
@@ -175,8 +189,29 @@ pub(super) fn settled(
         return Err(bad("the parameters name another algorithm than the key's"));
     }
     // A DSA key is registered and given, and nothing else.
-    if ![CryptographicAlgorithm::Rsa, CryptographicAlgorithm::Ec].contains(&key) {
-        return Err(unsupported("this server signs with RSA and EC keys"));
+    let signs_with = [
+        CryptographicAlgorithm::Rsa,
+        CryptographicAlgorithm::Ec,
+        CryptographicAlgorithm::Ed25519,
+    ];
+    if !signs_with.contains(&key) {
+        return Err(unsupported(
+            "this server signs with RSA, EC and Ed25519 keys",
+        ));
+    }
+    not_applied(said)?;
+    if key == CryptographicAlgorithm::Ed25519 {
+        // It hashes the data itself, twice, and says with nothing how (FIPS 186-5, section 7.6).
+        // Asked and not done is refused.
+        if hash.is_some() || said.hashing_algorithm.is_some() || said.padding_method.is_some() {
+            return Err(bad(
+                "Ed25519 has no Hashing Algorithm nor Padding Method: it signs the data",
+            ));
+        }
+        return Ok(CryptographicParameters {
+            cryptographic_algorithm: Some(key.into()),
+            ..CryptographicParameters::default()
+        });
     }
 
     let hash = one(said.hashing_algorithm, hash, "Hashing Algorithm")?
@@ -198,15 +233,6 @@ pub(super) fn settled(
         hashing_algorithm: Some(hash),
         ..CryptographicParameters::default()
     };
-    // KMIP 3.0 has these for the algorithms this server does not sign with.
-    // Asked and not done is refused, and never passed over.
-    let flags = [said.deterministic, said.internal, said.external_mu];
-    if flags.contains(&Some(true)) || said.context_string.is_some() || said.random.is_some() {
-        return Err(unsupported(
-            "this server signs with no Deterministic, Internal, External Mu, Context String or \
-             Random",
-        ));
-    }
     if key != CryptographicAlgorithm::Rsa {
         return Ok(settled);
     }
@@ -262,7 +288,7 @@ pub(super) fn settled(
 
 /// The MACs, with the hash of each: HMAC with the hashes that sign
 /// ([`HASHES`]). The two short ones of SHA-512 have no name in KMIP.
-const MACS: [(CryptographicAlgorithm, HashingAlgorithm); 8] = [
+pub(super) const MACS: [(CryptographicAlgorithm, HashingAlgorithm); 8] = [
     (CryptographicAlgorithm::HmacSha224, HashingAlgorithm::Sha224),
     (CryptographicAlgorithm::HmacSha256, HashingAlgorithm::Sha256),
     (CryptographicAlgorithm::HmacSha384, HashingAlgorithm::Sha384),
@@ -285,7 +311,7 @@ const MACS: [(CryptographicAlgorithm, HashingAlgorithm); 8] = [
     ),
 ];
 
-/// The other MACs KMIP names, which this server does not make: a key of one
+/// The other MACs KMIP names as an algorithm, which this server does not make: a key of one
 /// is not a key of a cipher.
 const OTHER_MACS: [CryptographicAlgorithm; 3] = [
     CryptographicAlgorithm::HmacSha1,
@@ -296,6 +322,89 @@ const OTHER_MACS: [CryptographicAlgorithm; 3] = [
 /// The smallest key that makes a MAC, in bits (NIST SP 800-131A Rev. 2,
 /// section 10).
 const MAC_MAKES: i32 = 112;
+
+/// What the operator says of the MACs of a block cipher: whether a CBC-MAC is made, and the
+/// fewest bytes of one that is cut short.
+type CipherMacs = (bool, i32);
+
+/// The MAC of a block cipher that a request asks for by its *Block Cipher Mode*:
+/// CMAC, or CBC-MAC if the operator lets it (decision 0113). The *Cryptographic
+/// Algorithm*, if the parameters say it, is that of the key.
+fn settled_cipher_mac(
+    said: &CryptographicParameters,
+    kept: &[Given],
+    (cbc_mac, shortest): CipherMacs,
+) -> Result<CryptographicParameters, Refusal> {
+    let key = first!(kept, CryptographicAlgorithm).and_then(Enumerated::known);
+    let (cipher, block) = match key {
+        Some(CryptographicAlgorithm::Aes) => (CryptographicAlgorithm::Aes, 16),
+        Some(CryptographicAlgorithm::TripleDes) => (CryptographicAlgorithm::TripleDes, 8),
+        _ => {
+            return Err(bad(
+                "a CMAC and a CBC-MAC are made with a key of AES or of 3DES",
+            ));
+        }
+    };
+    if said
+        .cryptographic_algorithm
+        .is_some_and(|named| named != cipher)
+    {
+        let why = "with a Block Cipher Mode, the Cryptographic Algorithm is that of the key";
+        return Err(bad(why));
+    }
+    // These would make another MAC. Asked and not done is refused.
+    if said.hashing_algorithm.is_some() || said.context_string.is_some() {
+        let why = "a MAC of a block cipher has no Hashing Algorithm nor Context String";
+        return Err(bad(why));
+    }
+    let tag = said.tag_length;
+    if tag.is_some_and(|bytes| !(shortest..=block).contains(&bytes)) {
+        let why = format!("the Tag Length of this MAC is from {shortest} to {block} bytes");
+        return Err(bad(why));
+    }
+    let role = said.key_role_type;
+    let padding = said.padding_method;
+    let (padding, role) = match said.block_cipher_mode.and_then(Enumerated::known) {
+        Some(BlockCipherMode::Cmac) => {
+            // It has a padding of its own.
+            if padding.is_some_and(|padding| padding != PaddingMethod::None) || role.is_some() {
+                return Err(bad("a CMAC has no Padding Method nor Key Role Type"));
+            }
+            (None, None)
+        }
+        Some(BlockCipherMode::CbcMac) if cbc_mac => {
+            // ISO 16609 is algorithm 1 of ISO 9797-1, which has no role for a backend. The
+            // others end in another way, and it is told which.
+            let role = match role.map(Enumerated::known) {
+                None | Some(Some(KeyRoleType::Mac16609 | KeyRoleType::Mac97971)) => None,
+                Some(Some(
+                    KeyRoleType::Mac97972
+                    | KeyRoleType::Mac97973
+                    | KeyRoleType::Mac97974
+                    | KeyRoleType::Mac97975,
+                )) => role,
+                _ => return Err(bad("there is no MAC of that Key Role Type")),
+            };
+            let padding = padding.unwrap_or(PaddingMethod::None.into());
+            if padding != PaddingMethod::None && padding != PaddingMethod::Zeros {
+                return Err(bad("the Padding Method of a CBC-MAC is None or Zeros"));
+            }
+            (Some(padding), role)
+        }
+        Some(BlockCipherMode::CbcMac) => {
+            return Err(bad("this server makes no CBC-MAC: macs.cbc_mac"));
+        }
+        _ => return Err(bad("the Block Cipher Mode of a MAC is CMAC or CBC-MAC")),
+    };
+    Ok(CryptographicParameters {
+        cryptographic_algorithm: Some(cipher.into()),
+        block_cipher_mode: said.block_cipher_mode,
+        padding_method: padding,
+        key_role_type: role,
+        tag_length: tag,
+        ..CryptographicParameters::default()
+    })
+}
 
 /// Which MAC a request asks, in the one form a plugin is told
 /// (`kmipkit_plugin::Mac`), or why it cannot.
@@ -312,7 +421,15 @@ fn settled_mac(
     said: &CryptographicParameters,
     kept: &[Given],
     makes: bool,
+    of_a_cipher: CipherMacs,
 ) -> Result<CryptographicParameters, Refusal> {
+    if makes && first!(kept, CryptographicLength).is_some_and(|bits| bits < MAC_MAKES) {
+        let why = format!("a key makes a MAC from {MAC_MAKES} bits");
+        return Err(bad(why));
+    }
+    if said.block_cipher_mode.is_some() {
+        return settled_cipher_mac(said, kept, of_a_cipher);
+    }
     let mac = |named: Enumerated<CryptographicAlgorithm>| {
         let known = MACS.iter().find(|(known, _)| named == *known);
         known.map(|(_, hash)| *hash)
@@ -330,17 +447,10 @@ fn settled_mac(
     if said.hashing_algorithm.is_some_and(|other| other != hash) {
         return Err(bad("the parameters name another hash than the MAC's"));
     }
-    // These would make another MAC: a CMAC, a shorter one, one bound to a
-    // context. Asked and not done is refused, as in `settled`.
-    if said.block_cipher_mode.is_some()
-        || said.tag_length.is_some()
-        || said.context_string.is_some()
-    {
-        let why = "an HMAC has no Block Cipher Mode, Tag Length or Context String";
-        return Err(bad(why));
-    }
-    if makes && first!(kept, CryptographicLength).is_some_and(|bits| bits < MAC_MAKES) {
-        let why = format!("a key makes a MAC from {MAC_MAKES} bits");
+    // These would make another MAC: a shorter one, one bound to a context.
+    // Asked and not done is refused, as in `settled`.
+    if said.tag_length.is_some() || said.context_string.is_some() {
+        let why = "an HMAC has no Tag Length nor Context String";
         return Err(bad(why));
     }
     Ok(CryptographicParameters {
@@ -553,12 +663,23 @@ impl Core {
     ) -> Result<Work, Refusal> {
         let settle = |said: &CryptographicParameters| {
             if matches!(piece.what, Use::Mac | Use::VerifyMac) {
-                let settled = settled_mac(said, kept, piece.what == Use::Mac)?;
+                let said = key_block::which_mac(kept, said);
+                let of_a_cipher = (self.settings.cbc_mac, self.settings.shortest_tag);
+                let settled = settled_mac(&said, kept, piece.what == Use::Mac, of_a_cipher)?;
+                key_block::makes(kept, &settled)?;
+                if settled.block_cipher_mode.is_some()
+                    && !self.gate.capabilities().makes_cipher_mac(&settled)
+                {
+                    return Err(bad("the backend does not make this MAC"));
+                }
                 attributes::made_for(kept, &settled)?;
                 return Ok(settled);
             }
             let signs = piece.what == Use::Sign;
             let settled = settled(said, kept, signs, self.settings.verify_sha1)?;
+            if signs {
+                is_on_one_of_them(kept, &self.settings)?;
+            }
             attributes::made_for(kept, &settled)?;
             let bytes = settled.hashing_algorithm.and_then(digest_bytes);
             if asked.digested && bytes != i32::try_from(asked.data.len()).ok() {
@@ -785,7 +906,6 @@ mod tests {
     use HashingAlgorithm as H;
     use PaddingMethod as P;
     use ResultReason as R;
-    use kmipkit::spec::BlockCipherMode;
 
     use super::*;
 
@@ -917,6 +1037,7 @@ mod tests {
     #[test]
     fn what_is_missing_or_contradicts_is_bad_and_what_is_weak_is_not_done() {
         let (rsa, ec) = (key(A::Rsa, 2048), key(A::Ec, 256));
+        let ed25519 = key(A::Ed25519, 256);
         let pkcs1 = told(A::Rsa, H::Sha256, Some(P::Pkcs1V1_5));
         let bad = Err(R::BadCryptographicParameters);
         for (said, key) in [
@@ -926,6 +1047,8 @@ mod tests {
             (named(S::RsassaPss), &rsa),
             (pkcs1.clone(), &ec),
             (named(S::EcdsaWithSha256), &rsa),
+            // It has no hash that anybody says.
+            (told(A::Ed25519, H::Sha512, None), &ed25519),
             (
                 Parameters {
                     hashing_algorithm: Some(H::Sha512.into()),
@@ -956,7 +1079,7 @@ mod tests {
         let oaep = told(A::Rsa, H::Sha256, Some(P::Oaep));
         for (said, key) in [
             (told(A::Dsa, H::Sha256, None), key(A::Dsa, 2048)),
-            (told(A::Ed25519, H::Sha512, None), key(A::Ed25519, 256)),
+            (told(A::Ed448, H::Sha512, None), key(A::Ed448, 456)),
             (oaep, rsa.clone()),
         ] {
             assert_eq!(sign(&said, &key), not_done, "{said:?}");
@@ -998,7 +1121,7 @@ mod tests {
             ..Parameters::default()
         };
         let settled = |said: &Parameters, key: &[Given], makes| {
-            settled_mac(said, key, makes).map_err(|refused| refused.reason)
+            settled_mac(said, key, makes, (false, 8)).map_err(|refused| refused.reason)
         };
         let (aes, hmac) = (key(A::Aes, 128), key(A::HmacSha256, 256));
         // MACs this server does not make: a key of one makes no other.
@@ -1032,6 +1155,7 @@ mod tests {
                 tag_length: Some(16),
                 ..mac(A::HmacSha256)
             };
+            // The name of one MAC and the mode of another.
             let cmac = Parameters {
                 block_cipher_mode: Some(BlockCipherMode::Cmac.into()),
                 ..mac(A::HmacSha256)
@@ -1054,5 +1178,91 @@ mod tests {
         let short = key(A::HmacSha256, 104);
         assert!(settled(&none, &short, true).is_err());
         assert_eq!(settled(&none, &short, false), sha256);
+    }
+
+    #[test]
+    fn a_mac_of_a_cipher_is_named_by_its_mode() {
+        use BlockCipherMode as M;
+        let of = |mode: M| Parameters {
+            block_cipher_mode: Some(mode.into()),
+            ..Parameters::default()
+        };
+        let named = |cipher: A, said: Parameters| Parameters {
+            cryptographic_algorithm: Some(cipher.into()),
+            ..said
+        };
+        let settled = |said: &Parameters, key: &[Given], cbc_mac| {
+            settled_mac(said, key, true, (cbc_mac, 8)).map_err(|refused| refused.reason)
+        };
+        let (aes, des) = (key(A::Aes, 256), key(A::TripleDes, 168));
+        let short = |said: Parameters, bytes| Parameters {
+            tag_length: Some(bytes),
+            ..said
+        };
+        let filled = |said: Parameters, padding: P| Parameters {
+            padding_method: Some(padding.into()),
+            ..said
+        };
+        let role = |said: Parameters, role: KeyRoleType| Parameters {
+            key_role_type: Some(role.into()),
+            ..said
+        };
+        // The cipher may be said or not, and the backend is always told it.
+        for (key, cipher) in [(&aes, A::Aes), (&des, A::TripleDes)] {
+            let cmac = named(cipher, of(M::Cmac));
+            for said in [of(M::Cmac), cmac.clone(), filled(of(M::Cmac), P::None)] {
+                assert_eq!(settled(&said, key, false), Ok(cmac.clone()), "{said:?}");
+            }
+            let short = short(cmac.clone(), 8);
+            assert_eq!(settled(&short, key, false), Ok(short.clone()));
+            // A CBC-MAC says how it is filled, whoever leaves it out.
+            let plain = filled(named(cipher, of(M::CbcMac)), P::None);
+            let zeros = filled(of(M::CbcMac), P::Zeros);
+            assert_eq!(settled(&of(M::CbcMac), key, true), Ok(plain.clone()));
+            assert_eq!(settled(&zeros, key, true), Ok(named(cipher, zeros.clone())));
+            for named in [KeyRoleType::Mac16609, KeyRoleType::Mac97971] {
+                assert_eq!(
+                    settled(&role(of(M::CbcMac), named), key, true),
+                    Ok(plain.clone())
+                );
+            }
+        }
+        // The other algorithms of ISO 9797-1: the backend is told which.
+        for named_so in [KeyRoleType::Mac97972, KeyRoleType::Mac97975] {
+            let asked = role(of(M::CbcMac), named_so);
+            let told = filled(named(A::TripleDes, asked.clone()), P::None);
+            assert_eq!(settled(&asked, &des, true), Ok(told));
+        }
+        // As short as the operator lets it.
+        let four = short(of(M::Cmac), 4);
+        assert!(settled_mac(&four, &des, true, (false, 4)).is_ok());
+        assert!(settled_mac(&short(of(M::Cmac), 3), &des, true, (false, 4)).is_err());
+        let sha256 = Parameters {
+            hashing_algorithm: Some(H::Sha256.into()),
+            ..of(M::Cmac)
+        };
+        for (said, key, cbc_mac) in [
+            // Only where the operator lets it.
+            (of(M::CbcMac), &aes, false),
+            (of(M::Cbc), &aes, true),
+            (named(A::TripleDes, of(M::Cmac)), &aes, true),
+            (named(A::HmacSha256, of(M::Cmac)), &aes, true),
+            (of(M::Cmac), &key(A::HmacSha256, 256), true),
+            (of(M::Cmac), &key(A::ChaCha20, 256), true),
+            (sha256, &aes, true),
+            // Too short, and longer than a block.
+            (short(of(M::Cmac), 7), &aes, true),
+            (short(of(M::Cmac), 17), &aes, true),
+            (short(of(M::Cmac), 9), &des, true),
+            (filled(of(M::Cmac), P::Zeros), &aes, true),
+            (filled(of(M::CbcMac), P::Pkcs5), &aes, true),
+            // A role that is of no MAC.
+            (role(of(M::CbcMac), KeyRoleType::Dek), &des, true),
+            (role(of(M::CbcMac), KeyRoleType::Mac97973), &des, false),
+            (role(of(M::Cmac), KeyRoleType::Mac16609), &des, true),
+        ] {
+            let refused = Err(R::BadCryptographicParameters);
+            assert_eq!(settled(&said, key, cbc_mac), refused, "{said:?}");
+        }
     }
 }

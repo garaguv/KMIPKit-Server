@@ -27,7 +27,7 @@ use super::import::chosen;
 use super::journal::own_request;
 use super::material::ml_kem::Set;
 use super::operations::{first, new_id, room};
-use super::{Core, attributes, material, outcome};
+use super::{Core, attributes, key_block, material, outcome};
 use crate::store::{Attribute, AuditLine, Object, StoreError, Transaction};
 
 /// What whoever runs the server asks for.
@@ -187,6 +187,12 @@ impl Known {
         if first!(facts.kept, ObjectClass).is_some_and(|class| class != ObjectClass::User) {
             return Err("it is a key of the backend itself: its Object Class is not User".into());
         }
+        let part = facts.header.as_ref().and_then(|header| header.part());
+        if let Some(part) = part {
+            return Err(format!(
+                "it is the part {part} of a key, and the backend does not say of how many"
+            ));
+        }
         let algorithm = spec.algorithm.map(material::of_a_key);
         let algorithm = algorithm.ok_or("the backend does not say its algorithm")?;
         let length = i32::try_from(spec.length_bits).unwrap_or(0);
@@ -211,9 +217,10 @@ impl Known {
             shell,
             rows: Vec::new(),
             names: Vec::new(),
-            extractable: facts.extractable,
+            extractable: key_block::leaves(facts),
             sensitive,
-            never_left: !facts.extractable && first!(facts.kept, NeverExtractable) == Some(true),
+            never_left: !key_block::leaves(facts)
+                && first!(facts.kept, NeverExtractable) == Some(true),
             always_sensitive: sensitive && first!(facts.kept, AlwaysSensitive) == Some(true),
             fresh: first!(facts.kept, Fresh) == Some(true),
             not_taken: Vec::new(),
@@ -226,7 +233,9 @@ impl Known {
         let curve = spec.curve.and_then(Enumerated::known);
         made.extend(curve.map(material::on_curve));
         made.extend(facts.digests.iter().cloned().map(Given::Digest));
+        made.extend(material::marked_by_its_facts(facts));
         made.extend(attributes::fixed(&[], facts)?);
+        made.extend(key_block::of_the_facts(facts)?);
         let rows = made.iter().map(attributes::kept);
         known.rows = rows
             .collect::<Result<_, _>>()
@@ -604,6 +613,10 @@ impl Core {
             }
             // Not of the catalogue, but of this key.
             Err(StoreError::Invalid(why)) => return Ok(Err(why)),
+            Err(StoreError::OtherHalf) => {
+                let why = "its public half is or was trusted in the tenant to wrap keys that leave";
+                return Ok(Err(why.to_owned()));
+            }
             // Nobody knows whether this one was saved. Whoever runs it again
             // finds it.
             Err(error) => return Err(catalogue(error)),

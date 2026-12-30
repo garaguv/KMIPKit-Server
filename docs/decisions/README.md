@@ -39,7 +39,7 @@ record supersedes the old one and both stay.
 | [0031](0031-a-plugin-in-another-process-its-own-side.md) | A plugin in another process: its own side | Accepted |
 | [0032](0032-contract-0-2.md) | Contract 0.2: key pairs, signatures and MACs | Accepted |
 | [0033](0033-key-pairs-and-signatures.md) | Key pairs and signatures | Accepted |
-| [0034](0034-macs.md) | MACs | Accepted |
+| [0034](0034-macs.md) | MACs | Accepted; CMAC is in 0113 |
 | [0035](0035-the-pkcs11-plugin.md) | The PKCS#11 plugin | Accepted; point 9 goes on in 0050, 7, 13 and 14 in 0088, and 5, 10 and 19 in 0091, which replaces 21 |
 | [0036](0036-the-kmip-bridge.md) | The KMIP bridge | Accepted |
 | [0037](0037-a-key-that-is-born-active.md) | A key that is born Active in a backend with states of its own | Accepted |
@@ -84,3 +84,15 @@ record supersedes the old one and both stay.
 | [0104](0104-an-address-for-each-operation-of-kmip.md) | An address for each operation of KMIP in the console | Accepted |
 | [0105](0105-the-overview-of-the-server.md) | The overview of the server | Accepted |
 | [0106](0106-a-list-that-is-filtered-and-looks-by-itself.md) | A list that is filtered, and that looks by itself | Accepted |
+| [0110](0110-contract-0-5-and-keys-that-leave-wrapped.md) | Contract 0.5, and keys that leave wrapped | Accepted |
+| [0111](0111-certificates-that-the-server-signs.md) | Certificates that the server signs, and those it looks at | Accepted |
+| [0112](0112-certificate-requests-and-pgp-keys.md) | Certificate requests and PGP keys as objects | Accepted |
+| [0113](0113-macs-of-a-block-cipher.md) | MACs of a block cipher: CMAC and CBC-MAC | Accepted |
+| [0114](0114-what-contract-0-5-lacked.md) | What contract 0.5 lacked for keys of a key block and for MACs | Accepted |
+| [0115](0115-derive-key.md) | *Derive Key*: a key made of another | Accepted; the links of a base are in 0116 |
+| [0116](0116-the-links-of-a-base.md) | The links of a base that derives many keys | Accepted |
+| [0117](0117-private-keys-that-leave-wrapped.md) | Private keys that leave and come wrapped, and TR-34 | Accepted |
+| [0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md) | What the server holds to, of keys and certificates that went out | Accepted |
+| [0119](0119-more-curves-and-sha-3.md) | More curves, Ed25519 and SHA-3 | Accepted |
+| [0120](0120-no-split-keys.md) | No split keys | Replaced by 0121 |
+| [0121](0121-a-key-in-parts.md) | A key in parts, all of who asks for them | Accepted |

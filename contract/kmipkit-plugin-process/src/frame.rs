@@ -91,24 +91,31 @@ pub(crate) fn decode<Q: Message + Default>(message: &[u8]) -> Result<Q, Status> 
     Q::decode(message).map_err(|_| MALFORMED)
 }
 
+/// Whether [`few_entries`] looks inside this field, so many steps down.
+fn may_have_lists(depth: u32, field: u32) -> bool {
+    match depth {
+        0 => matches!(field, 1 | 4),
+        1 => matches!(field, 1 | 6 | 7),
+        2 => field == 6,
+        _ => false,
+    }
+}
+
 /// Refuses a request with more than [`MOST_ENTRIES`] fields. An empty entry of
 /// a list is 2 bytes in a message and many more in memory, so its size does
 /// not bound what reading it takes.
 ///
 /// The lists of the requests are at the top of the message, one step inside
-/// the fields 1 and 4, the context and what the call takes, or in the field 1 of
-/// that one, the new key of a secret that is shared. A test looks for one that is
-/// anywhere else.
+/// the fields 1 and 4, the context and what the call takes, or in a field of that
+/// one: 1, the new key of a secret that is shared, and 6 and 7, what a key block says
+/// of a new key, which is in 6 of the first too. A test looks for one that is anywhere
+/// else.
 fn few_entries(message: &[u8]) -> Result<(), Status> {
     fn walk(mut message: &[u8], depth: u32, left: &mut usize) -> Option<()> {
         while !message.is_empty() {
             *left = left.checked_sub(1)?;
             let (field, wire) = decode_key(&mut message).ok()?;
-            let has_lists = match depth {
-                0 => matches!(field, 1 | 4),
-                1 => field == 1,
-                _ => false,
-            };
+            let has_lists = may_have_lists(depth, field);
             if !has_lists || wire != WireType::LengthDelimited {
                 skip_field(wire, field, &mut message, DecodeContext::default()).ok()?;
                 continue;
@@ -203,6 +210,16 @@ mod tests {
         assert!(decode::<proto::EncapsulateRequest>(&shares(MOST_ENTRIES - 2)).is_ok());
         let refused = decode::<proto::EncapsulateRequest>(&shares(MOST_ENTRIES - 1));
         assert_eq!(refused, Err(MALFORMED));
+        // And what the key block of a new key has.
+        let blocks = |place, count: usize| inside(4, &inside(place, &inside(5, &[]).repeat(count)));
+        assert_eq!(
+            decode::<proto::CreateKeyRequest>(&blocks(6, MOST_ENTRIES)),
+            Err(MALFORMED)
+        );
+        assert_eq!(
+            decode::<proto::UnwrapKeyRequest>(&blocks(7, MOST_ENTRIES)),
+            Err(MALFORMED)
+        );
         // A text in that place is not taken for one.
         let named = inside(4, &inside(1, b"6fa459ea-ee8a-41eb-9a03-0242ac130003"));
         assert!(decode::<proto::CreateKeyRequest>(&named).is_ok());
@@ -228,7 +245,7 @@ mod tests {
                     continue;
                 };
                 // With whether the walk goes there.
-                let walked = matches!(field.number(), 1 | 4);
+                let walked = may_have_lists(0, field.number());
                 let mut deep: Vec<_> = inside.fields().map(|field| (field, 1, walked)).collect();
                 while let Some((below, depth, walked)) = deep.pop() {
                     if below.is_list() {
@@ -236,7 +253,7 @@ mod tests {
                         assert!(walked, "{}: {}", field.full_name(), below.full_name());
                     }
                     if let Kind::Message(inside) = below.kind() {
-                        let walked = walked && depth == 1 && below.number() == 1;
+                        let walked = walked && may_have_lists(depth, below.number());
                         let fields = inside.fields();
                         deep.extend(fields.map(|field| (field, depth + 1, walked)));
                     }

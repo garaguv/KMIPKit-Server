@@ -37,6 +37,20 @@ test("one that the server lets with none of its lengths is not there, and any is
   expect(algorithmsFor(any, "CreateKeyPair", "Private", ["RSA"], 4096)).toEqual([]);
 });
 
+test("a length that is of no curve by itself is not offered", () => {
+  const curves = [
+    {
+      call: "CreateKeyPair",
+      class: "Private" as const,
+      algorithm: "EC",
+      lengths: [224, 256, 384, 512, 521],
+    },
+  ];
+  expect(algorithmsFor(curves, "CreateKeyPair", "Private", ["EC"], 4096)).toEqual([
+    { name: "EC", lengths: [224, 256, 384, 521] },
+  ]);
+});
+
 test("each algorithm begins with a length that it has", () => {
   expect(lengthFor({ name: "AES", lengths: [128, 256] })).toBe(256);
   expect(lengthFor({ name: "RSA", lengths: [2048, 3072, 4096] })).toBe(3072);
@@ -46,7 +60,7 @@ test("each algorithm begins with a length that it has", () => {
 
 test("what is written on a key has the names of the description", () => {
   const fields = structures.CryptographicParameters ?? [];
-  for (const algorithm of ["RSA", "EC", "ML_KEM_768"])
+  for (const algorithm of ["RSA", "EC", "Ed25519", "ML_KEM_768"])
     for (const purpose of purposesOf(algorithm))
       for (const [tag, value] of Object.entries(parametersOf(algorithm, 384, purpose) ?? {})) {
         const of = fields.find((field) => field.tag === tag)?.values[0]?.of;
@@ -57,6 +71,9 @@ test("what is written on a key has the names of the description", () => {
     expect(masks.CryptographicUsageMask).toContain(use);
   expect(parametersOf("EC", 521, "sign")).toEqual({ HashingAlgorithm: "SHA_512" });
   expect(parametersOf("EC", 256, "agree")).toBeUndefined();
+  // It takes no hash, and does nothing but sign.
+  expect(purposesOf("Ed25519")).toEqual(["sign"]);
+  expect(parametersOf("Ed25519", 256, "sign")).toBeUndefined();
 });
 
 test("the bits of a key are those of its bytes, but one of each byte in DES", () => {

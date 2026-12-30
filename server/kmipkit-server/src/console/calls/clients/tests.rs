@@ -20,7 +20,7 @@ use kmipkit::ttlv::{self, Ttlv};
 use kmipkit_plugin::Client;
 use kmipkit_server_core::core::tenants::add_tenant;
 use kmipkit_server_core::door::testing::{Authority, Desk, cheap_hash};
-use kmipkit_server_core::door::{Clients, MAKE_USERS, PasswordHash, WrittenPermissions};
+use kmipkit_server_core::door::{Clients, MAKE_USERS, PasswordHash, Wrapping, WrittenPermissions};
 use kmipkit_server_core::store::KeptTicket;
 use openssl::base64::encode_block;
 use openssl::ssl::{SslConnector, SslMethod, SslStream, SslVerifyMode};
@@ -106,6 +106,7 @@ impl House {
         may.push(Operation::Destroy);
         permissions.allow("house", may);
         permissions.allow_processing_with("house", vec![State::Compromised, State::Deactivated]);
+        permissions.allow_with_wrapped_keys("house", vec![Wrapping::Trust, Wrapping::AsKept]);
 
         let (pem, like) = (self.authority.pem(), self.of_odd.to_pem().unwrap());
         let by_serial = Enrolment::issuer_and_serial_number(&pem, &self.serial(), &pem);
@@ -297,6 +298,7 @@ fn the_clients_are_those_of_the_file_in_its_order() {
                 "Login", "Locate", "Get", "CreateCredential", "CreateGroup", "CreateUser", "Destroy"
             ],
             "process_with_keys": ["Deactivated", "Compromised"],
+            "wrapped_keys": ["as_kept", "trust"],
             "users": [{ "name": "eve" }],
             "kmip_users": { "groups": [
                 { "name": "readers", "operations": ["Get", "Locate"] },
@@ -318,6 +320,7 @@ fn the_clients_are_those_of_the_file_in_its_order() {
             "console": null,
             "operations": [],
             "process_with_keys": [],
+            "wrapped_keys": [],
             "users": [],
             "kmip_users": null,
             "connections": 0,

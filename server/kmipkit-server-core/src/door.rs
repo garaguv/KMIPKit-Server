@@ -43,8 +43,10 @@ mod withheld;
 
 use console::Console;
 
+pub use balancer::Network;
 pub use clients::{
-    Clients, Enrolment, Permissions, WrittenPermissions, seen, sha256_from_hex, subject_text,
+    Clients, Enrolment, Permissions, Wrapping, WrittenPermissions, seen, sha256_from_hex,
+    subject_text,
 };
 pub use kmipkit::s2c::Refusal;
 pub use passwords::PasswordHash;

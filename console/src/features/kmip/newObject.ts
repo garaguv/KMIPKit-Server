@@ -7,6 +7,9 @@ export interface Algorithm {
   lengths: readonly number[];
 }
 
+/** The lengths that say a curve of `EC` by themselves. Another, such as 512, is of curves that are asked for by their name. */
+const curveLengths = [224, 256, 384, 521];
+
 /** What the backend says that it does with the keys of a class, of what KMIP has a name for. */
 export function algorithmsFor(
   supports: Schemas["Plugin"]["capabilities"]["supports"],
@@ -19,7 +22,9 @@ export function algorithmsFor(
   for (const { call: own, class: ownClass, algorithm, lengths } of supports) {
     if (own !== call || (ownClass !== null && ownClass !== keyClass)) continue;
     for (const name of names.filter((it) => algorithm === null || it === algorithm)) {
-      const allowed = lengths.filter((it) => name !== "RSA" || it <= rsaBits);
+      const allowed = lengths.filter((it) =>
+        name === "RSA" ? it <= rsaBits : name !== "EC" || curveLengths.includes(it),
+      );
       // Any length is another thing than none that the server lets.
       if (!found.has(name) && (lengths.length === 0 || allowed.length > 0))
         found.set(name, { name, lengths: allowed });
@@ -84,9 +89,11 @@ export const purposes: Readonly<Record<Purpose, { private: string[]; public: str
 export const purposesOf = (algorithm: string): Purpose[] =>
   saysItsLength(algorithm)
     ? ["agree"]
-    : algorithm === "EC"
-      ? ["sign", "agree"]
-      : ["sign", "encrypt", "agree"];
+    : algorithm === "Ed25519"
+      ? ["sign"]
+      : algorithm === "EC"
+        ? ["sign", "agree"]
+        : ["sign", "encrypt", "agree"];
 
 const mgf1 = { MaskGenerator: "MGF1", MaskGeneratorHashingAlgorithm: "SHA_256" };
 
@@ -104,7 +111,7 @@ export function parametersOf(
   if (algorithm === "RSA" && purpose === "encrypt")
     return { PaddingMethod: "OAEP", HashingAlgorithm: "SHA_256", ...mgf1 };
   if (algorithm !== "EC" || purpose !== "sign") return undefined;
-  const hash = { 256: "SHA_256", 384: "SHA_384", 521: "SHA_512" }[length ?? 0];
+  const hash = { 224: "SHA_256", 256: "SHA_256", 384: "SHA_384", 521: "SHA_512" }[length ?? 0];
   return hash === undefined ? undefined : { HashingAlgorithm: hash };
 }
 

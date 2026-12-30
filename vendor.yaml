@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-vendor.schema.json
+#
+# What KMIPKit-Server adds to KMIP, in the format of KMIPKit for what a vendor adds
+# (https://github.com/garaguv/KMIPKit/blob/main/vendors/README.md). docs/extensions.md
+# says what each is for. A test holds this file, that page and the code to be the same.
+format: 1
+product: KMIPKit-Server
+short_name: kmipkit_server
+website: https://github.com/garaguv/KMIPKit-Server
+
+enumerations:
+  Wrapping Method:
+    rows:
+      - value: "80000001"
+        name: As Kept By The Backend
+        description: >-
+          The key is wrapped as its backend keeps it, under a key that never leaves the
+          backend. No Encryption Key Information goes with it.
+  Derivation Method:
+    rows:
+      - value: "80000001"
+        name: DUKPT Initial Key
+        description: >-
+          The initial key of a terminal, of a base derivation key, with its Key Serial Number (ASC
+          X9.24-1) or, with AES, its Initial Key ID (ASC X9.24-3).
+      - value: "80000002"
+        name: EMV Card Key A
+        description: The key of a card, of that of its issuer, by the option A of EMV Book 2, annex A1.4.
+      - value: "80000003"
+        name: EMV Card Key B
+        description: The key of a card by the option B, which is another than A for accounts of more than 16 digits.
+      - value: "80000004"
+        name: EMV Card Key C
+        description: The key of a card by the option C, which is of AES.
+      - value: "80000005"
+        name: EMV Session Key
+        description: The key of a session, of that of a card. The common session key of EMV Book 2, annex A1.3.
+
+attributes:
+  vendor_identification: KMIPKit
+  rows:
+    - attribute_name: KeyUsage
+      name: Key Usage
+      type: Text String
+      client: sets
+      description: >-
+        What the key is for, as a key block of ASC X9.143 says it, in two characters: K0,
+        for one. Given in the request that makes or brings the key, and never changed.
+    - attribute_name: ModeOfUse
+      name: Mode of Use
+      type: Text String
+      client: sets
+      description: What may be done with the key, as its key block says it, in one character.
+    - attribute_name: KeyVersionNumber
+      name: Key Version Number
+      type: Text String
+      client: sets
+      description: The version of the key in its key block, in two characters. 00, if it has none.
+    - attribute_name: Exportability
+      name: Exportability
+      type: Text String
+      client: sets
+      description: Whether the key may leave under another one, as its key block says it. E, N or S.
+    - attribute_name: OptionalBlocks
+      name: Optional Blocks
+      type: Text String
+      client: sets
+      description: The optional blocks of the key block of the key, one after the other, as it writes them.
+    - attribute_name: KeyCheckValue
+      name: Key Check Value
+      type: Byte String
+      client: sets
+      description: >-
+        A few bytes by which two people see that they have the same key. The server gives it;
+        with a key that comes from outside, the server compares the one it is given.
+    - attribute_name: KeyCheckValueMethod
+      name: Key Check Value Method
+      type: Text String
+      client: sets
+      description: How the Key Check Value is computed. Zeros, CMAC or HMAC.
+    - attribute_name: TrustedForWrapping
+      name: Trusted For Wrapping
+      type: Boolean
+      client: sets
+      description: Whether other keys may leave wrapped with this one. It is given with a permission of its own.
+    - attribute_name: CameAs
+      name: Came As
+      type: Text String
+      client: reads
+      description: >-
+        How a symmetric key that a client brought came. Clear, Wrapped or AsKept. One that the server made
+        has none.

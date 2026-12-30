@@ -20,15 +20,21 @@
 //!
 //! ```text
 //! byte  0       the class: 1 symmetric, 2 private, 3 secret data, 4 opaque
-//! byte  1       flags: 1, the key may leave; 2, the key has an algorithm
+//! byte  1       flags: 1, the key may leave; 2, the key has an algorithm; 4, it has a
+//!               header
 //! bytes 2..6    the algorithm, as its KMIP number, or zero
 //! bytes 6..10   the size of the key in bits
-//! bytes 10..    the material: of a private key, its PKCS#8 in DER
+//! 4 bytes       with a header: how long it is, the high byte first
+//! its bytes     with a header: what the key block of the key says of it, as a key
+//!               block writes it
+//! the rest      the material: of a private key, its PKCS#8 in DER
 //! ```
 
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
-use kmipkit_plugin::{BackendError, ErrorKind, KeyClass, KeyRef, KeySpec, ObjectId};
+use kmipkit_plugin::{
+    BackendError, ErrorKind, KeyBlock, KeyBlockHeader, KeyClass, KeyRef, KeySpec, ObjectId,
+};
 use openssl::symm::{Cipher, Mode};
 use zeroize::Zeroizing;
 
@@ -47,6 +53,7 @@ pub(crate) const MOST_MATERIAL: usize = KeyRef::MAX_BYTES - HEAD - NONCE - TAG -
 
 const EXTRACTABLE: u8 = 1;
 const HAS_ALGORITHM: u8 = 2;
+const HAS_HEADER: u8 = 4;
 
 /// The classes of the record.
 const CLASSES: [(u8, KeyClass); 4] = [
@@ -60,6 +67,7 @@ const CLASSES: [(u8, KeyClass); 4] = [
 pub(crate) struct Opened {
     pub(crate) spec: KeySpec,
     pub(crate) extractable: bool,
+    pub(crate) header: Option<KeyBlockHeader>,
     pub(crate) material: Secret<Vec<u8>>,
     /// Whether the reference is as a new one would be: the format of today,
     /// sealed with the master key that seals today.
@@ -83,12 +91,23 @@ pub(crate) fn seal(
     id: &ObjectId,
     spec: &KeySpec,
     extractable: bool,
+    header: Option<&KeyBlockHeader>,
     material: &[u8],
 ) -> Result<KeyRef, BackendError> {
     let internal = |what: &str| error(ErrorKind::Internal, format!("sealing a key: {what}"));
     let class = CLASSES.iter().find(|(_, class)| *class == spec.class);
     let (class, _) = class.ok_or_else(|| internal("a class the plugin does not keep"))?;
-    if material.len() > MOST_MATERIAL {
+    let mut said = Vec::new();
+    if let Some(header) = header {
+        // Its version and its algorithm are not looked at when it is read.
+        let written = header.written('D', 'A', 0, 1).ok_or_else(|| {
+            let why = "this is not what a key block can say of its key";
+            error(ErrorKind::BadParameters, why)
+        })?;
+        said.extend_from_slice(&(written.len() as u32).to_be_bytes());
+        said.extend_from_slice(written.as_bytes());
+    }
+    if said.len() + material.len() > MOST_MATERIAL {
         return Err(error(
             ErrorKind::NoSpace,
             format!(
@@ -104,11 +123,15 @@ pub(crate) fn seal(
     if spec.algorithm.is_some() {
         flags |= HAS_ALGORITHM;
     }
+    if header.is_some() {
+        flags |= HAS_HEADER;
+    }
     // Its whole size at once: a buffer that grows leaves copies behind.
-    let mut record = Zeroizing::new(Vec::with_capacity(RECORD + material.len()));
+    let mut record = Zeroizing::new(Vec::with_capacity(RECORD + said.len() + material.len()));
     record.extend_from_slice(&[*class, flags]);
     record.extend_from_slice(&spec.algorithm.map_or(0, Enumerated::value).to_be_bytes());
     record.extend_from_slice(&spec.length_bits.to_be_bytes());
+    record.extend_from_slice(&said);
     record.extend_from_slice(material);
 
     let (number, key) = keys.sealing();
@@ -193,15 +216,26 @@ pub(crate) fn open(keys: &MasterKeys, id: &ObjectId, key: &KeyRef) -> Result<Ope
     let (class, flags) = (record[0], record[1]);
     let class = CLASSES.iter().find(|(number, _)| *number == class);
     let (_, class) = class.ok_or_else(internal)?;
-    if flags & !(EXTRACTABLE | HAS_ALGORITHM) != 0 {
+    if flags & !(EXTRACTABLE | HAS_ALGORITHM | HAS_HEADER) != 0 {
         return Err(internal());
     }
     let word = |at: usize| number_of(&record[at - 1..]);
     let algorithm = (flags & HAS_ALGORITHM != 0).then(|| Enumerated::from_value(word(2)));
+    let mut rest = &record[RECORD..];
+    let mut header = None;
+    if flags & HAS_HEADER != 0 {
+        let (length, after) = rest.split_at_checked(4).ok_or_else(internal)?;
+        let length = u32::from_be_bytes([length[0], length[1], length[2], length[3]]);
+        let said = after.split_at_checked(length as usize);
+        let (said, after) = said.ok_or_else(internal)?;
+        header = Some(KeyBlock::read(said).ok_or_else(internal)?.header);
+        rest = after;
+    }
     Ok(Opened {
         spec: KeySpec::new(*class, algorithm, word(6)),
         extractable: flags & EXTRACTABLE != 0,
-        material: Secret::from(&record[RECORD..]),
+        header,
+        material: Secret::from(rest),
         // There is one format: a reference is old when its master key is.
         current: number == keys.sealing().0,
     })

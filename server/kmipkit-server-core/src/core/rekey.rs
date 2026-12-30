@@ -22,12 +22,12 @@ use super::operations::{
     no_dates, no_masks, refusal, too_large, visible, wanted,
 };
 use super::pairs::{no_links, pair_ids};
-use super::{Core, attributes, journal, outcome};
+use super::{Core, attributes, journal, key_block, outcome};
 use crate::door::Call;
 use crate::store::{Object, StoreError, Stored, Transaction};
 
 /// A key that is to be replaced, as it was when the client asked.
-struct Old {
+pub(super) struct Old {
     id: ObjectId,
     object_type: ObjectType,
     /// What the new key takes from it ([`attributes::copied`]).
@@ -44,7 +44,7 @@ fn link(kind: LinkType, id: &ObjectId) -> Given {
 /// is a field that is wrong or a feature that is not there: the table (KMIP
 /// 2.1, tables 307 and 312) has none of the reasons about attributes that
 /// *Create* has.
-fn of_the_table(mut refused: Refusal) -> Refusal {
+pub(super) fn of_the_table(mut refused: Refusal) -> Refusal {
     refused.reason = match refused.reason {
         ResultReason::AttributeReadOnly
         | ResultReason::AttributeSingleValued
@@ -128,7 +128,7 @@ fn moved(copied: Vec<Given>, now: i64, offset: Option<u32>) -> Result<Vec<Given>
 
 /// The attributes of the new key: those a client gives, and what it does
 /// not say, of the old one. Of an attribute with several values, all.
-fn joined(
+pub(super) fn joined(
     old: &Old,
     asked: &[Given],
     now: i64,
@@ -151,7 +151,7 @@ fn joined(
 
 /// The names a new key has and its old one had not: those that may be
 /// another object's.
-fn new_names(old: &Old, wanted: &Wanted) -> Vec<Given> {
+pub(super) fn new_names(old: &Old, wanted: &Wanted) -> Vec<Given> {
     let names = wanted.given.iter();
     let names = names.filter(|given| matches!(given, Given::Name(_)));
     names
@@ -162,7 +162,7 @@ fn new_names(old: &Old, wanted: &Wanted) -> Vec<Given> {
 
 /// Links the new key to the one it replaces, and says which of the set it
 /// is: the latest, and one generation after the old one.
-fn replaces(wanted: &mut Wanted, old: &Old, now: i64) -> Result<(), Refusal> {
+pub(super) fn replaces(wanted: &mut Wanted, old: &Old, now: i64) -> Result<(), Refusal> {
     for attribute in [
         link(LinkType::ReplacedObjectLink, &old.id),
         Given::RotateDate(now),
@@ -195,7 +195,7 @@ fn replaced(object: &mut Object, generation: i32, new: &ObjectId, now: i64) -> R
 /// trail, in the transaction that saves the new ones. It says
 /// [`StoreError::NotFound`] of a key that is no longer as the new one was
 /// made from: destroyed, replaced, or with other attributes.
-fn replace(
+pub(super) fn replace(
     tx: &mut dyn Transaction,
     call: &Call<'_>,
     pairs: &[(&Old, &ObjectId)],
@@ -222,7 +222,7 @@ fn replace(
 
 impl Core {
     /// The object a client asks to replace, and all its attributes.
-    fn old(
+    pub(super) fn old(
         &self,
         call: &Call<'_>,
         id: ObjectId,
@@ -260,6 +260,8 @@ impl Core {
             let key = key_wanted(&wanted.given)?;
             attributes::quantum_safe(&wanted.given)?;
             made_here(&mut wanted)?;
+            key_block::is_not_checked(&wanted.given)?;
+            let header = self.header_asked(&wanted.given, &mut wanted.extractable)?;
             if wanted.dated && self.keeps_state() {
                 return Err(no_dates());
             }
@@ -269,15 +271,15 @@ impl Core {
             // Asked before anything changes (decision 0013, point 8).
             let payload = vec![identifier(&id, call.version)?];
             match call.fits(&payload) {
-                true => Ok((old, wanted, key, id, payload)),
+                true => Ok((old, wanted, (key, header), id, payload)),
                 false => Err(too_large()),
             }
         };
-        let (old, wanted, key, id, payload) = match ready() {
+        let (old, wanted, (key, header), id, payload) = match ready() {
             Ok(ready) => ready,
             Err(refused) => return self.answer(call, &old_id, Err(of_the_table(refused))),
         };
-        self.make_key(call, &id, now, &wanted, key, |tx| {
+        self.make_key(call, &id, now, &wanted, key, header, |tx| {
             replace(tx, call, &[(&old, &id)])
         })
         .map_err(of_the_table)?;

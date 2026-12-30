@@ -402,3 +402,35 @@ fn the_suite_takes_the_pair_that_the_backend_makes() {
         assert!(lab.keys().is_empty());
     }
 }
+
+/// A private key whose public half was trusted to take keys out is left out, by its reason, and the
+/// others are adopted.
+#[test]
+fn the_private_half_of_a_key_that_was_trusted_is_not_adopted() {
+    let lab = Lab::new();
+    let mut spec = KeySpec::new(
+        KeyClass::Private,
+        Some(CryptographicAlgorithm::Rsa.into()),
+        2048,
+    );
+    spec.curve = None;
+    let label = ObjectId("a pair of somebody".to_owned());
+    let request = CreateKey::new(label, spec, CryptographicUsageMask::UNWRAP_KEY, true);
+    let made = lab.truth.create_key_pair(&context(), &request).unwrap();
+    let mut block = kmipkit::protocol::objects::KeyBlock::new(
+        KeyFormatType::X509,
+        made.facts.public_key.unwrap(),
+    );
+    block.cryptographic_algorithm = Some(CryptographicAlgorithm::Rsa.into());
+    block.cryptographic_length = Some(2048);
+    let wraps = Attribute::CryptographicUsageMask(CryptographicUsageMask::WRAP_KEY);
+    let public = lab.register(V, &ManagedObject::PublicKey(block), vec![wraps]);
+    let trusted = lab::wrapping::trusted(true);
+    let trusts = lab.change_as(CUSTODIAN, V, &public.unwrap(), Change::Set(trusted));
+    assert_eq!(trusts, Ok(()));
+    stranger(&lab, "payroll");
+    let (done, said) = adopted(&lab, &asked(true));
+    assert_eq!(counts(done), (0, 1, 1));
+    let why = "its public half is or was trusted";
+    assert!(said.iter().any(|line| line.contains(why)), "{said:?}");
+}

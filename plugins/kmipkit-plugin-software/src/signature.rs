@@ -22,11 +22,13 @@ use kmipkit_plugin::kmipkit::spec::{
     CryptographicAlgorithm, HashingAlgorithm, KeyFormatType, RecommendedCurve, Tag,
 };
 use kmipkit_plugin::kmipkit::ttlv::{self, Ttlv, Value};
-use kmipkit_plugin::{BackendError, Crypt, Crypted, ErrorKind, KeyClass, KeySpec};
+use kmipkit_plugin::{BackendError, Crypt, Crypted, ErrorKind, KeyClass, KeySpec, Sign};
 use kmipkit_plugin_common::ml_kem::{SEED_BYTES, Set, is_there};
 use kmipkit_plugin_common::oaep::Oaep;
-pub(crate) use kmipkit_plugin_common::signature::CURVES;
-use kmipkit_plugin_common::signature::{Plan, Scheme, spec_of};
+pub(crate) use kmipkit_plugin_common::signature::{CURVES, OTHER_CURVES, curves};
+use kmipkit_plugin_common::signature::{
+    Plan, Scheme, key_of_tested_primes, of_ed25519, spec_of, whole_key,
+};
 use openssl::ec::{EcGroup, EcKey};
 use openssl::error::ErrorStack;
 use openssl::nid::Nid;
@@ -34,6 +36,7 @@ use openssl::pkey::{Id, PKey, Private};
 use openssl::pkey_ctx::PkeyCtx;
 use openssl::rand::rand_priv_bytes;
 use openssl::rsa::Rsa;
+use openssl::sign::Signer;
 use zeroize::Zeroizing;
 
 use crate::error;
@@ -78,6 +81,16 @@ impl PrivateKey {
         PrivateKey::of(PKey::private_key_from_pkcs8(pkcs8).ok()?)
     }
 
+    /// One that comes in the clear, by the server, which tested its primes: the rest is seen again.
+    pub(crate) fn read_tested(pkcs8: &[u8]) -> Option<PrivateKey> {
+        PrivateKey::of(key_of_tested_primes(pkcs8)?)
+    }
+
+    /// One that comes wrapped, and nobody has seen: it is a whole key.
+    pub(crate) fn read_whole(pkcs8: &[u8]) -> Option<PrivateKey> {
+        PrivateKey::of(whole_key(pkcs8)?)
+    }
+
     fn of(key: PKey<Private>) -> Option<PrivateKey> {
         let spec = match key.id() {
             Id::DSA => KeySpec::new(
@@ -100,10 +113,13 @@ impl PrivateKey {
                 let known = |entry: &&(RecommendedCurve, Nid, u32)| {
                     curve == entry.0 && spec.length_bits == entry.2
                 };
-                let (_, nid, _) = CURVES.iter().find(known).ok_or_else(|| not_made(spec))?;
+                let (_, nid, _) = curves().find(known).ok_or_else(|| not_made(spec))?;
                 EcGroup::from_curve_name(*nid)
                     .and_then(|group| EcKey::generate(&group))
                     .and_then(PKey::from_ec_key)
+            }
+            (Some(CryptographicAlgorithm::Ed25519), None) if spec.length_bits == 256 => {
+                PKey::generate_ed25519()
             }
             // FIPS 203, algorithm 19: a pair is made of 64 random bytes.
             (Some(_), None) => {
@@ -143,6 +159,13 @@ impl PrivateKey {
         Ok(signature)
     }
 
+    /// Signs with Ed25519, whose signature is of the data itself.
+    pub(crate) fn sign_ed25519(&self, req: &Sign<'_>) -> Result<Vec<u8>, BackendError> {
+        let data = of_ed25519(req.parameters, &req.step, req.input)?;
+        let mut signer = Signer::new_without_digest(&self.key).map_err(failed)?;
+        signer.sign_oneshot_to_vec(data).map_err(failed)
+    }
+
     /// Decrypts with OAEP, if it is a key of RSA.
     pub(crate) fn decrypt(&self, req: &Crypt<'_>) -> Result<Crypted, BackendError> {
         if self.key.id() != Id::RSA {
@@ -172,8 +195,10 @@ impl PrivateKey {
                 let pkcs1 = rsa.private_key_to_der().map_err(failed)?;
                 (KeyFormatType::Pkcs1, Secret::new(pkcs1))
             }
-            // KMIP says no default for ML-KEM: decision 0082 does.
-            None if Set::of(&self.key).is_some() => (KeyFormatType::Pkcs8, self.pkcs8()?),
+            // KMIP says no default for them: decisions 0082 and 0119 do.
+            None if self.key.id() == Id::ED25519 || Set::of(&self.key).is_some() => {
+                (KeyFormatType::Pkcs8, self.pkcs8()?)
+            }
             None => return Ok(None),
             // A structure is hashed as the TTLV of its Key Material.
             Some(curve) => {

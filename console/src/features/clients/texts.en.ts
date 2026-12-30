@@ -173,6 +173,20 @@ export const en = {
       unused: "Keys that are not active: no use now",
     },
     title: "Special permissions",
+    wrapped: {
+      as_kept: {
+        means:
+          "It may get a key as the backend keeps it, and bring one. Who has it, and reaches the backend, uses it without this server.",
+        short: "Keys as the backend keeps them",
+      },
+      none: "It has no other than to ask for them, if its operations have Get or Export.",
+      title: "Wrapped keys",
+      trust: {
+        means:
+          "It says which keys are trusted to wrap others, of any client of its tenant. A key leaves only under one of those.",
+        short: "Says which keys are trusted to wrap",
+      },
+    },
   },
   tickets: {
     about:

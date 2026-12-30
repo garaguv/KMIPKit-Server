@@ -1,5 +1,6 @@
 //! The checks, and what they share. Those of the endurance part are in
-//! [`endurance`].
+//! [`endurance`], that of the wrapped keys in [`wrapped`], and the MACs of a block cipher in
+//! [`cipher_macs`].
 
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,10 +17,11 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, ErrorKind,
-    Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, Mac, Material,
-    Oaep, ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign, Verify,
-    VerifyMac, is_the_way,
+    Created, Crypt, Cursor, Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed,
+    Direction, Encapsulate, ErrorKind, Feature, Found, Health, ImportKey, JoinKey, KeyClass,
+    KeyFacts, KeyPart, KeyRef, KeySpec, Listing, Mac, Material, Oaep, ObjectId, Plugin, RequestId,
+    Sign, StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verify, VerifyMac,
+    WrapKey, WrapWith, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::hash::{MessageDigest, hash};
@@ -82,7 +84,13 @@ macro_rules! ensure {
 }
 
 // After the macro it uses.
+mod brought;
+mod cipher_macs;
+mod curves;
+mod derived;
 mod endurance;
+mod joined;
+mod wrapped;
 
 /// A call that must work.
 fn ok<T>(call: &str, result: Result<T, BackendError>) -> Result<T, Stop> {
@@ -253,6 +261,8 @@ pub(crate) struct Run<'a> {
     capabilities: Capabilities,
     /// What the running check created, to destroy when it ends.
     made: Vec<(ObjectId, KeyRef)>,
+    /// The pair that unwraps the keys the checker brings, if one was made.
+    opener: Option<brought::Opener>,
     /// What the running check has to tell.
     pub(crate) notes: Vec<String>,
     /// Why the backend could not be opened again, when it could not.
@@ -289,6 +299,7 @@ impl<'a> Run<'a> {
             capabilities: backend.capabilities(),
             backend,
             made: Vec::new(),
+            opener: None,
             notes: Vec::new(),
             closed: None,
             stamp,
@@ -607,7 +618,7 @@ fn compromised() -> StateChange {
 type Check = fn(&mut Run<'_>) -> Checked;
 
 /// The checks, in order, each with what it checks.
-pub(crate) const CHECKS: [(&str, Check); 20] = [
+pub(crate) const CHECKS: [(&str, Check); 23] = [
     (
         "What is declared works, and what is not declared answers NotSupported",
         declared_works,
@@ -681,6 +692,18 @@ pub(crate) const CHECKS: [(&str, Check); 20] = [
     (
         "Memory, files and threads do not grow with the calls",
         endurance::growth,
+    ),
+    (
+        "A key that is wrapped comes back the same, and one that must stay does not leave",
+        wrapped::wrapped_keys,
+    ),
+    (
+        "A key that is derived is the right one, and stays if its base does",
+        derived::derived_keys,
+    ),
+    (
+        "A key that is made of its parts is their exclusive or, and a part does nothing else",
+        joined::joined_keys,
     ),
 ];
 
@@ -872,10 +895,42 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         let answer = backend.encapsulate(&ctx, &request).map(|made| made.secret);
         created.extend(not_declared("encapsulate", answer, &mut wrong));
     }
+    if !run.declares(Call::JoinKey) {
+        let part = KeyPart {
+            id: id.clone(),
+            key: key.clone(),
+        };
+        let request = JoinKey::new(secret.clone(), vec![part.clone(), part]);
+        let answer = backend.join_key(&ctx, &request);
+        created.extend(not_declared("join_key", answer, &mut wrong));
+    }
+    if !run.declares(Call::DeriveKey) {
+        let request = DeriveKey::new(secret.clone(), DeriveMethod::Hash, &nothing, b"");
+        let answer = backend.derive_key(&ctx, &id, &key, &request);
+        created.extend(not_declared("derive_key", answer, &mut wrong));
+    }
     if !run.declares(Call::Decapsulate) {
         let request = Decapsulate::new(secret, &nothing, b"data");
         let answer = backend.decapsulate(&ctx, &id, &key, &request);
         created.extend(not_declared("decapsulate", answer, &mut wrong));
+    }
+    if !run.declares(Call::WrapKey) {
+        let request = WrapKey::new(WrapWith::AsKept);
+        let answer = backend.wrap_key(&ctx, &id, &key, &request);
+        not_declared("wrap_key", answer, &mut wrong);
+    }
+    if !run.declares(Call::UnwrapKey) {
+        let with = UnwrapWith::AsKept;
+        let request = UnwrapKey::new(
+            id.clone(),
+            KeyClass::Symmetric,
+            usage(),
+            false,
+            with,
+            b"key",
+        );
+        let answer = backend.unwrap_key(&ctx, &request);
+        created.extend(not_declared("unwrap_key", answer, &mut wrong));
     }
     if !run.declares(Call::Random) {
         not_declared("random", backend.random(&ctx, 16), &mut wrong);
@@ -1019,7 +1074,7 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
                 "import_key was given {spec:?}, and its facts say {:?}",
                 created.facts.spec
             );
-            Some((id, created.key, bytes, spec.class))
+            Some((id, created.key, bytes, spec))
         }
         None => {
             if run.declares(Call::ImportKey) {
@@ -1039,8 +1094,18 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
              set_attributes were not tried with one",
         );
     }
-    if makes && run.declares(Call::ExportKey) {
-        if let Some((id, key, bytes, class)) = &imported {
+    // What is declared to leave is of some keys, and may not be of the one that was tried.
+    let gives = |run: &Run<'_>, spec: &KeySpec| run.declares_for(Call::ExportKey, spec);
+    let tried = imported.as_ref().map(|(.., spec)| spec.clone());
+    let tried = tried.or_else(|| run.spec_for(Call::CreateKey));
+    if let Some(spec) = tried.filter(|spec| run.declares(Call::ExportKey) && !gives(run, spec)) {
+        run.note(format!(
+            "export_key is not declared for {}, and was not tried with one",
+            named(&spec)
+        ));
+    } else if makes && run.declares(Call::ExportKey) {
+        if let Some((id, key, bytes, spec)) = &imported {
+            let class = &spec.class;
             let material = ok("export_key", run.backend.export_key(&run.ctx(), id, key))?;
             ensure!(
                 *material.bytes == *bytes,
@@ -1146,6 +1211,9 @@ fn facts_agree(run: &mut Run<'_>) -> Checked {
         return Ok(());
     }
     let leaves = run.make(true)?;
+    if !run.declares_for(Call::ExportKey, &leaves.asked) {
+        return Ok(());
+    }
     let sha256 = Enumerated::Known(HashingAlgorithm::Sha256);
     let raw = Some(Enumerated::Known(KeyFormatType::Raw));
     let digests = leaves.facts.digests.iter();
@@ -1303,7 +1371,7 @@ fn destroy_twice(run: &mut Run<'_>) -> Checked {
 
     // Every other call about it answers the same.
     let (id, key) = (&made.id, &made.key);
-    if run.declares(Call::ExportKey) {
+    if run.declares_for(Call::ExportKey, &made.asked) {
         let export = run.backend.export_key(&run.ctx(), id, key);
         refused("export_key of a destroyed key", export, &gone)?;
     }
@@ -2243,12 +2311,7 @@ impl Run<'_> {
     /// Whether the backend declares a call for keys like this one, or for
     /// any.
     fn declares_for(&self, call: Call, spec: &KeySpec) -> bool {
-        self.capabilities.supports.iter().any(|support| {
-            support.call == call
-                && support.class.is_none_or(|class| class == spec.class)
-                && (support.algorithm.is_none() || support.algorithm == spec.algorithm)
-                && (support.lengths.is_empty() || support.lengths.contains(&spec.length_bits))
-        })
+        self.capabilities.declares_for(call, spec)
     }
 
     /// Takes note of a new key, and activates it as the server does before
@@ -2301,6 +2364,7 @@ fn signatures(run: &mut Run<'_>) -> Checked {
             tried += usize::from(verify_with(run, kind)?);
         }
     }
+    tried += curves::other_curves(run)?;
     tried += usize::from(oaep(run)?);
     let declared = [Call::CreateKeyPair, Call::Sign, Call::Verify];
     if tried == 0 && !declared.into_iter().any(|call| run.declares(call)) {
@@ -2690,9 +2754,12 @@ fn sign_with(
         let first = format!("sign, the first piece of long data with {name},");
         let begin = sign(Step::Begin, ToSign::Data(&data[..10]));
         let Some(stream) = begun(&first, begin, |signed| signed.stream)? else {
-            notes.push(format!(
-                "the backend does not sign long data in pieces with {name}"
-            ));
+            // What hashes by itself takes the data whole.
+            if scheme.hashes() {
+                notes.push(format!(
+                    "the backend does not sign long data in pieces with {name}"
+                ));
+            }
             continue;
         };
         let middle = format!("sign, a middle piece of long data with {name},");
@@ -2831,6 +2898,7 @@ fn verify_with(run: &mut Run<'_>, kind: KeyKind) -> Result<bool, Stop> {
         let input = ToSign::Data(&data[..60]);
         let begin = verify(&scheme.parameters, Step::Begin, &public, input, None);
         match begun(&first, begin, |verified| verified.stream)? {
+            None if !scheme.hashes() => {}
             None => notes.push(format!(
                 "the backend does not verify long data in pieces with {name}"
             )),
@@ -2853,6 +2921,22 @@ fn verify_with(run: &mut Run<'_>, kind: KeyKind) -> Result<bool, Stop> {
 // --- 13 -----------------------------------------------------------------------
 
 fn macs(run: &mut Run<'_>) -> Checked {
+    let hmac = hmacs(run);
+    let any = run.declares(Call::Mac) || run.declares(Call::VerifyMac);
+    if !any || run.capabilities.cipher_macs.is_empty() || matches!(hmac, Err(Stop::Failed(_))) {
+        return hmac;
+    }
+    let tried = cipher_macs::cipher_macs(run)?;
+    match hmac {
+        Err(Stop::Skipped(why) | Stop::NotTried(why)) if tried => {
+            run.note(why);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn hmacs(run: &mut Run<'_>) -> Checked {
     let (makes, verifies) = (run.declares(Call::Mac), run.declares(Call::VerifyMac));
     if !makes && !verifies {
         return skip("neither mac nor verify_mac is declared");
@@ -2867,29 +2951,40 @@ fn macs(run: &mut Run<'_>) -> Checked {
     for algorithm in [hmac, aes()] {
         let id = run.id();
         let spec = KeySpec::new(KeyClass::Symmetric, Some(algorithm), 256);
-        if !run.declares_for(Call::ImportKey, &spec) {
+        let Some(how) = run.brings(&spec) else {
             continue;
-        }
-        let material = Material::clear(KeyClass::Symmetric, secret.clone());
+        };
         let parameters = CryptographicParameters::new().cryptographic_algorithm(hmac);
-        let asked = (Call::ImportKey, &spec, &Way::new(usage, parameters));
-        match run.ask(&run.ctx(), &id, asked, false, Some(material)) {
+        let known = brought::Known {
+            spec: &spec,
+            bytes: &secret,
+            way: &Way::new(usage, parameters),
+            header: None,
+            extractable: false,
+            how,
+        };
+        match run.bring(&id, &known)? {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => continue,
             other => {
                 let created = ok("import_key, a key to make a MAC with,", other)?;
                 run.made_to_use(&id, &created)?;
+                run.note(format!("HMAC-SHA256: tried {}", how.text()));
                 key = Some((id, created.key));
                 break;
             }
         }
     }
-    let Some((id, key)) = key else {
-        return not_tried(
-            "the backend imports no key of 32 bytes, of HMAC-SHA256 nor of AES: the checker cannot \
-             tell what its MAC must be",
-        );
-    };
     let parameters = CryptographicParameters::new().cryptographic_algorithm(hmac);
+    let Some((id, key)) = key else {
+        let specs = [hmac, aes()].map(|one| KeySpec::new(KeyClass::Symmetric, Some(one), 256));
+        return match run.macs_by_what_they_do("HMAC-SHA256", &specs, &parameters, 32)? {
+            true => Ok(()),
+            false => not_tried(
+                "the backend takes no key of 32 bytes, of HMAC-SHA256 nor of AES, and makes a MAC with \
+                 none of its own",
+            ),
+        };
+    };
     let mut more = parameters.clone();
     more.context_string = Some(b"a context".to_vec());
     let data = pattern(100);
@@ -3660,6 +3755,7 @@ fn nothing_shown(run: &mut Run<'_>) -> Checked {
     // A key that leaves is seen when it leaves, and then where it is said.
     if run.declares(Call::ExportKey)
         && let Ok(made) = run.make(true)
+        && run.declares_for(Call::ExportKey, &made.asked)
     {
         let _ = run.backend.export_key(&run.ctx(), &made.id, &made.key);
         let _ = run.describe(&made);

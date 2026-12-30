@@ -50,6 +50,11 @@
 //!    [`journal_open`](Transaction::journal_open) of a creation, answer
 //!    [`StoreError::NoTenant`] if nobody added the tenant, or if it was closed
 //!    since: the catalogue sees to it, whatever each server believes.
+//! 9. **A tenant has one half of a key** (decision 0118).
+//!    [`insert_object`](Transaction::insert_object) and
+//!    [`replace_object`](Transaction::replace_object) remember what an object says of its key
+//!    ([`Object::remembered`]), for good, and answer [`StoreError::OtherHalf`] to a private key
+//!    whose public half is or was trusted to wrap, and the other way round.
 //!
 //! # Key material
 //!
@@ -277,6 +282,17 @@ pub trait Store: Send + Sync {
         most: u32,
     ) -> Result<Vec<ObjectId>, StoreError>;
 
+    /// The objects of this type of a tenant that are not destroyed and have no *Public Key
+    /// Hash*, which this server gives them (`core::facts`), as
+    /// [`objects_with_key`](Store::objects_with_key) pages them.
+    fn with_no_hash(
+        &self,
+        tenant: &str,
+        object_type: ObjectType,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError>;
+
     /// Which of these references an object has, of any tenant.
     fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError>;
 
@@ -328,6 +344,38 @@ pub struct Node {
     pub address: Option<String>,
     /// Since when its oldest connection is open, by the clock of the catalogue.
     pub since: SystemTime,
+}
+
+/// Which half of a key the tenant had first. The other does not come any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Half {
+    /// The private one is or was here.
+    Private,
+    /// The public one is or was trusted to wrap: keys left for whoever has the private one,
+    /// and that is another place.
+    Trusted,
+}
+
+/// What a tenant remembers of a key or of a certificate, by its hash, when no object is left.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyFact {
+    /// Which half it had first.
+    pub half: Option<Half>,
+    /// Whether the key was compromised, or the certificate revoked.
+    pub revoked: bool,
+    /// What [`made_for`](Transaction::made_for) noted of the hash, if it did.
+    pub made_for: Option<String>,
+}
+
+/// What an object says that is to be remembered ([`Object::remembered`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Remembered {
+    /// Of what: a hash in hexadecimal.
+    pub hash: String,
+    /// Which half of the key the object is, if that counts.
+    pub half: Option<Half>,
+    /// Whether it was compromised or revoked.
+    pub revoked: bool,
 }
 
 /// How many objects are of a type and in a state.
@@ -437,6 +485,16 @@ impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
         (**self).objects_with_key(tenant, after, most)
     }
 
+    fn with_no_hash(
+        &self,
+        tenant: &str,
+        object_type: ObjectType,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        (**self).with_no_hash(tenant, object_type, after, most)
+    }
+
     fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         (**self).known_keys(keys)
     }
@@ -510,6 +568,14 @@ pub trait Transaction {
         version: u64,
         id: &ObjectId,
     ) -> Result<(), StoreError>;
+
+    /// What the tenant remembers of a hash of [`Object::remembered`]: nothing, if it was never
+    /// written. It is written with the objects, and stays when they are gone.
+    fn key_fact(&mut self, tenant: &str, hash: &str) -> Result<KeyFact, StoreError>;
+
+    /// Notes what the keys that come of a hash are for, the first time.
+    /// [`StoreError::OtherUse`] if it was for something else. It is never forgotten.
+    fn made_for(&mut self, tenant: &str, hash: &str, what: &str) -> Result<(), StoreError>;
 
     /// Whether an object of the tenant that is not destroyed has this
     /// name (rule 7), whoever owns it. For a caller that would rather not
@@ -1210,6 +1276,11 @@ pub enum StoreError {
     /// Another object of the tenant has this name, or the object would
     /// have it twice.
     NameTaken,
+    /// The other half of this key is or was in the tenant: a private key whose public half is
+    /// trusted to take keys out, or the other way round. Nothing says whose it is.
+    OtherHalf,
+    /// The same bytes were made already, for something else.
+    OtherUse,
     /// Nobody added this tenant to the catalogue, or it was closed.
     NoTenant,
     /// Another change won. Nothing was overwritten: read again, and try the
@@ -1273,6 +1344,10 @@ impl fmt::Display for StoreError {
             StoreError::NameTaken => {
                 f.write_str("the catalogue already has an object of that name")
             }
+            StoreError::OtherHalf => {
+                f.write_str("the tenant has or had the other half of this key")
+            }
+            StoreError::OtherUse => f.write_str("the same key was made for something else"),
             StoreError::NoTenant => f.write_str(
                 "the catalogue has no such tenant, or it was removed: nothing is added to it",
             ),

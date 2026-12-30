@@ -43,6 +43,11 @@
 //! decrypts with OAEP. With the same keys it shares secrets (*Encapsulate* and
 //! *Decapsulate*): RSASVE and DHKEM. It keeps DSA private keys that are
 //! imported, and gives them back.
+//!
+//! It wraps and unwraps keys of AES and of 3DES in the key blocks of ASC X9.143, and
+//! with RSA; and gives any key as it keeps it, which nobody opens without a master key.
+//! **A key whose key block says that it is not for data nor for signatures
+//! never leaves in the clear.**
 //! **Every cryptographic operation is OpenSSL's.** The two mechanisms are put
 //! together here from its RSA, its ECDH and its HKDF.
 //!
@@ -78,7 +83,11 @@
 //! ```
 
 mod cipher;
+mod derive;
+mod join;
 mod kem;
+mod key_block;
+mod key_wrap;
 mod mac;
 mod master;
 #[allow(unsafe_code)]
@@ -95,12 +104,15 @@ use kmipkit_plugin::kmipkit::spec::{
     CryptographicAlgorithm, HashingAlgorithm, KeyFormatType, ProtectionStorageMask,
 };
 use kmipkit_plugin::{
-    Backend, BackendError, Call, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted,
-    Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Health, ImportKey, KeyClass,
-    KeyFacts, KeyRef, KeySpec, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo,
-    Sign, Signed, Step, Storage, StreamRef, Support, Verified, Verify, VerifyMac, checked,
+    Backend, BackendError, Call, Capabilities, CipherMac, Config, Context, CreateKey, Created,
+    Crypt, Crypted, Decapsulate, DeriveKey, Destroyed, Direction, Encapsulate, Encapsulated,
+    ErrorKind, Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec,
+    Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage,
+    StreamRef, Support, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
+    WrapWith, Wrapped, checked,
 };
 use kmipkit_plugin_common::ml_kem;
+use kmipkit_plugin_common::oaep::Oaep;
 use kmipkit_plugin_common::signature::{self as signatures, Hashed, Hashing, Input, Plan};
 use kmipkit_plugin_common::streams::{Streams, other_use};
 use zeroize::Zeroizing;
@@ -159,10 +171,11 @@ fn error(kind: ErrorKind, detail: impl Into<String>) -> BackendError {
 
 /// The private keys the plugin keeps: those the server converts to and
 /// from the formats of KMIP.
-const PRIVATE: [CryptographicAlgorithm; 3] = [
+const PRIVATE: [CryptographicAlgorithm; 4] = [
     CryptographicAlgorithm::Rsa,
     CryptographicAlgorithm::Ec,
     CryptographicAlgorithm::Dsa,
+    CryptographicAlgorithm::Ed25519,
 ];
 
 /// What is done with long data.
@@ -215,8 +228,40 @@ impl SoftwareBackend {
 
     /// What the plugin says of a key it opened: with the curve of a private
     /// key, which its reference does not say and its PKCS#8 does.
-    fn facts(spec: KeySpec, extractable: bool, material: &[u8]) -> Result<KeyFacts, BackendError> {
-        let mut facts = KeyFacts::new(spec, extractable);
+    ///
+    /// One whose header says that it is for something else than data or signatures leaves in a key block
+    /// and in no other way ([`is_given_clear`]), and nothing is said of it by which it
+    /// could be guessed.
+    fn facts(
+        spec: KeySpec,
+        extractable: bool,
+        header: Option<KeyBlockHeader>,
+        material: &[u8],
+    ) -> Result<KeyFacts, BackendError> {
+        let clear = is_given_clear(header.as_ref());
+        let mut facts = KeyFacts::new(spec, extractable && clear);
+        if matches!(facts.spec.class, KeyClass::Symmetric | KeyClass::SecretData) {
+            let mut bytes = Zeroizing::new(material.to_vec());
+            key_block::with_parity(&facts.spec, &mut bytes);
+            // K1 K2 K1 is K1 K2.
+            let is_des = facts.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into());
+            if is_des && bytes.len() == 24 && openssl::memcmp::eq(&bytes[..8], &bytes[16..]) {
+                bytes.truncate(16);
+            }
+            // Not the Digest that an object says, which the server shows.
+            let of = Zeroizing::new([&b"the fingerprint of a key"[..], &bytes[..]].concat());
+            facts.fingerprint = Some(openssl::sha::sha256(&of).to_vec());
+        }
+        let exportable = header.as_ref().is_none_or(KeyBlockHeader::is_exportable);
+        let is_private = facts.spec.class == KeyClass::Private;
+        facts.wrappable = extractable && exportable && (is_wrapped(&facts.spec) || is_private);
+        if let Some(header) = header {
+            facts.check_value = key_block::check_value(&facts.spec, material);
+            facts.header = Some(header);
+            if facts.spec.class == KeyClass::Symmetric && !clear {
+                return Ok(facts);
+            }
+        }
         // A symmetric key in the contract is its bytes, which is the Raw
         // format of KMIP. Secret data and opaque objects arrive through the
         // server, which hashes them in the format they came in.
@@ -244,16 +289,52 @@ impl SoftwareBackend {
         id: &ObjectId,
         spec: &KeySpec,
         extractable: bool,
+        header: Option<&KeyBlockHeader>,
         material: &[u8],
     ) -> Result<Created, BackendError> {
-        let key = seal::seal(&self.keys, id, spec, extractable, material)?;
+        let key = seal::seal(&self.keys, id, spec, extractable, header, material)?;
         // The size and the class, and nothing the request said besides.
         let spec = KeySpec::new(spec.class, spec.algorithm, spec.length_bits);
-        Ok(Created::new(key, Self::facts(spec, extractable, material)?))
+        let facts = Self::facts(spec, extractable, header.cloned(), material)?;
+        Ok(Created::new(key, facts))
     }
 
     fn open(&self, id: &ObjectId, key: &KeyRef) -> Result<Opened, BackendError> {
         seal::open(&self.keys, id, key)
+    }
+
+    /// A key that is used. A part of one does nothing but to be joined and to leave.
+    fn whole(&self, id: &ObjectId, key: &KeyRef) -> Result<Opened, BackendError> {
+        let opened = self.open(id, key)?;
+        match opened.header.as_ref().and_then(KeyBlockHeader::part) {
+            None => Ok(opened),
+            Some(_) => {
+                let why = "it is a part of a key, which does nothing but to be joined";
+                Err(error(ErrorKind::UnsupportedParameters, why))
+            }
+        }
+    }
+
+    /// The key that wraps or unwraps. One that is not there is not `KeyNotFound`, which
+    /// is of the key that is wrapped.
+    fn wrapping(&self, id: &ObjectId, key: &KeyRef) -> Result<Opened, BackendError> {
+        self.whole(id, key).map_err(|mut gone| {
+            if gone.kind == ErrorKind::KeyNotFound {
+                gone.kind = ErrorKind::BadParameters;
+            }
+            gone
+        })
+    }
+
+    /// The key of the backend that a key block is under.
+    fn kek(&self, id: &ObjectId, key: &KeyRef) -> Result<Opened, BackendError> {
+        let kek = self.wrapping(id, key)?;
+        let is_for_it = |header: &KeyBlockHeader| header.usage.starts_with('K');
+        if !kek.header.as_ref().is_none_or(is_for_it) {
+            let why = "the key block of this key says that it is not for wrapping";
+            return Err(error(ErrorKind::UnsupportedParameters, why));
+        }
+        Ok(kek)
     }
 
     /// Makes the MAC of the data, to give it or to compare it.
@@ -267,7 +348,7 @@ impl SoftwareBackend {
         data: &[u8],
     ) -> Result<Macced, BackendError> {
         // Every piece opens the reference, as in `crypt`.
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         let of = id.0.as_bytes();
         let (name, mut mac) = match step {
             Step::Whole | Step::Begin => {
@@ -300,6 +381,33 @@ fn key_bytes(spec: &KeySpec) -> Option<usize> {
     cipher::key_bytes(spec).or_else(|| mac::key_bytes(spec))
 }
 
+/// Whether the plugin gives a key like this under another one.
+fn is_wrapped(spec: &KeySpec) -> bool {
+    let algorithms = [
+        CryptographicAlgorithm::Aes,
+        CryptographicAlgorithm::TripleDes,
+    ];
+    let mut algorithms = algorithms.into_iter();
+    spec.class == KeyClass::Symmetric
+        && algorithms.any(|algorithm| spec.algorithm == Some(algorithm.into()))
+}
+
+/// Whether a key with this header may leave in the clear: one for data or for signatures,
+/// as any key that has none, and is no part of one. A key for wrapping, for MACs or for anything else goes from one place to the
+/// next in a block that says what it is for.
+fn is_given_clear(header: Option<&KeyBlockHeader>) -> bool {
+    header.is_none_or(|header| {
+        let clear = header.usage.starts_with(['D', 'S']) && header.is_exportable();
+        clear && header.part().is_none()
+    })
+}
+
+/// Whose a key is when it is given as the plugin keeps it: a reference is of an object,
+/// and this is of none. No object has an identifier like it.
+fn nobody() -> ObjectId {
+    ObjectId("as the software plugin keeps it".to_owned())
+}
+
 /// The private key of a reference, which this plugin read before it kept
 /// it.
 fn private_key(material: &[u8]) -> Result<PrivateKey, BackendError> {
@@ -318,6 +426,8 @@ impl Backend for SoftwareBackend {
         for (algorithm, sizes) in cipher::KEYS {
             let bits: Vec<u32> = sizes.iter().map(|(bits, _)| *bits).collect();
             for call in [Call::CreateKey, Call::ImportKey, Call::Crypt] {
+                let mut bits = bits.clone();
+                bits.retain(|bits| call != Call::Crypt || cipher::encrypts(algorithm, *bits));
                 let algorithm = Some(algorithm.into());
                 let keys = Support::keys(call, KeyClass::Symmetric, algorithm, &bits);
                 capabilities.supports.push(keys);
@@ -339,18 +449,26 @@ impl Backend for SoftwareBackend {
             private(Call::ImportKey, algorithm, &[]);
         }
         let curves = signature::CURVES.map(|(_, _, bits)| bits);
+        let mut every_curve: Vec<u32> = signature::curves().map(|(_, _, bits)| *bits).collect();
+        every_curve.sort_unstable();
+        every_curve.dedup();
         private(
             Call::CreateKeyPair,
             CryptographicAlgorithm::Rsa,
             &signature::RSA_MADE,
         );
-        private(Call::CreateKeyPair, CryptographicAlgorithm::Ec, &curves);
-        for call in [
-            Call::Sign,
-            Call::Verify,
-            Call::Encapsulate,
-            Call::Decapsulate,
-        ] {
+        private(
+            Call::CreateKeyPair,
+            CryptographicAlgorithm::Ec,
+            &every_curve,
+        );
+        private(Call::CreateKeyPair, CryptographicAlgorithm::Ed25519, &[256]);
+        for call in [Call::Sign, Call::Verify] {
+            private(call, CryptographicAlgorithm::Rsa, &[]);
+            private(call, CryptographicAlgorithm::Ec, &every_curve);
+            private(call, CryptographicAlgorithm::Ed25519, &[256]);
+        }
+        for call in [Call::Encapsulate, Call::Decapsulate] {
             private(call, CryptographicAlgorithm::Rsa, &[]);
             private(call, CryptographicAlgorithm::Ec, &curves);
         }
@@ -373,7 +491,33 @@ impl Backend for SoftwareBackend {
             Support::new(Call::ExportKey),
             Support::new(Call::Random),
             Support::new(Call::RefreshRef),
+            // In a key block and with RSA, keys of AES and of 3DES alone; in PKCS#8, private
+            // ones.
+            Support::new(Call::WrapKey),
+            Support::new(Call::UnwrapKey),
+            Support::new(Call::DeriveKey),
+            Support::keys(Call::JoinKey, KeyClass::Symmetric, None, &[]),
         ]);
+        capabilities.wraps = vec![
+            WrapForm::KeyBlock,
+            WrapForm::Rsa,
+            WrapForm::AsKept,
+            WrapForm::Pkcs8,
+        ];
+        capabilities.unwraps.clone_from(&capabilities.wraps);
+        capabilities.headers = true;
+        capabilities.derives = derive::METHODS.to_vec();
+        capabilities.curves = signature::OTHER_CURVES
+            .map(|(curve, ..)| curve.into())
+            .to_vec();
+        let ciphers = [
+            CryptographicAlgorithm::Aes,
+            CryptographicAlgorithm::TripleDes,
+        ];
+        for cipher in ciphers {
+            let macs = [CipherMac::cmac(cipher), CipherMac::cbc_mac(cipher, None)];
+            capabilities.cipher_macs.extend(macs);
+        }
         capabilities
     }
 
@@ -390,7 +534,12 @@ impl Backend for SoftwareBackend {
     ) -> Result<KeyFacts, BackendError> {
         self.enter(ctx)?;
         let opened = self.open(id, key)?;
-        Self::facts(opened.spec, opened.extractable, &opened.material)
+        Self::facts(
+            opened.spec,
+            opened.extractable,
+            opened.header,
+            &opened.material,
+        )
     }
 
     /// The plugin holds nothing to erase: the server forgets the reference,
@@ -417,7 +566,11 @@ impl Backend for SoftwareBackend {
         let mut material = Zeroizing::new(vec![0; bytes]);
         openssl::rand::rand_priv_bytes(&mut material)
             .map_err(|_| error(ErrorKind::Internal, "OpenSSL gave no random bytes"))?;
-        self.keep(&req.id, &req.spec, req.extractable, &material)
+        let header = req.header.as_ref();
+        if header.is_some() {
+            key_block::with_parity(&req.spec, &mut material);
+        }
+        self.keep(&req.id, &req.spec, req.extractable, header, &material)
     }
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
@@ -429,7 +582,8 @@ impl Backend for SoftwareBackend {
             ));
         }
         let pair = PrivateKey::new(&req.spec)?;
-        self.keep(&req.id, &req.spec, req.extractable, &pair.pkcs8()?)
+        let header = req.header.as_ref();
+        self.keep(&req.id, &req.spec, req.extractable, header, &pair.pkcs8()?)
     }
 
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
@@ -460,7 +614,7 @@ impl Backend for SoftwareBackend {
                 let known = PRIVATE
                     .iter()
                     .find(|it| spec.algorithm == Some((**it).into()));
-                let curve = |curve| signature::CURVES.iter().any(|(known, ..)| curve == *known);
+                let curve = |curve| signature::curves().any(|(known, ..)| curve == *known);
                 let keeps = match known {
                     Some(CryptographicAlgorithm::Ec) => spec.curve.is_some_and(curve),
                     Some(_) => spec.curve.is_none(),
@@ -472,7 +626,7 @@ impl Backend for SoftwareBackend {
                 if !keeps {
                     return Err(unsupported());
                 }
-                PrivateKey::read(&material.bytes).is_some_and(|key| key.spec == *spec)
+                PrivateKey::read_tested(&material.bytes).is_some_and(|key| key.spec == *spec)
             }
             KeyClass::SecretData | KeyClass::Opaque
                 if spec.algorithm.is_none()
@@ -490,7 +644,8 @@ impl Backend for SoftwareBackend {
                 "the material is not what the request says",
             ));
         }
-        self.keep(&req.id, spec, req.extractable, &material.bytes)
+        let header = req.header.as_ref();
+        self.keep(&req.id, spec, req.extractable, header, &material.bytes)
     }
 
     fn export_key(
@@ -501,10 +656,137 @@ impl Backend for SoftwareBackend {
     ) -> Result<Material, BackendError> {
         self.enter(ctx)?;
         let opened = self.open(id, key)?;
-        if !opened.extractable {
+        if !opened.extractable || !is_given_clear(opened.header.as_ref()) {
             return Err(error(ErrorKind::NotExtractable, "the key was made to stay"));
         }
         Ok(Material::clear(opened.spec.class, opened.material))
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        self.enter(ctx)?;
+        let opened = self.open(id, key)?;
+        let header = opened.header.as_ref();
+        if matches!(req.with, WrapWith::AsKept) {
+            let kept = seal::seal(
+                &self.keys,
+                &nobody(),
+                &opened.spec,
+                opened.extractable,
+                header,
+                &opened.material,
+            )?;
+            let mut wrapped = Wrapped::new(kept.0);
+            wrapped.header.clone_from(&opened.header);
+            return Ok(wrapped);
+        }
+        if !opened.extractable || !header.is_none_or(KeyBlockHeader::is_exportable) {
+            return Err(error(ErrorKind::NotExtractable, "the key was made to stay"));
+        }
+        match &req.with {
+            WrapWith::KeyBlock { id, key } => {
+                let kek = self.kek(id, key)?;
+                let mut header = header.cloned().ok_or_else(|| {
+                    let why = "the key was not made with what a key block would say of it";
+                    error(ErrorKind::UnsupportedParameters, why)
+                })?;
+                header.mode_of_use = req.mode_of_use.unwrap_or(header.mode_of_use);
+                let key = (&opened.spec, &opened.material[..]);
+                key_block::wrap((&kek.spec, &kek.material), &header, key)
+            }
+            WrapWith::Rsa {
+                public_key,
+                parameters,
+            } if is_wrapped(&opened.spec) => {
+                // The way is that of the private key that will open it.
+                let request = Crypt::new(Direction::Decrypt, parameters, &[]);
+                let wrapped = Oaep::of(&request)?.wrap(public_key, &opened.material)?;
+                Ok(Wrapped::new(wrapped))
+            }
+            WrapWith::Pkcs8 { id, key } if opened.spec.class == KeyClass::Private => {
+                let kek = self.kek(id, key)?;
+                key_wrap::is_strong_enough(&kek, &opened.spec)?;
+                Ok(Wrapped::new(key_wrap::wrap(&kek, &opened.material)?))
+            }
+            _ => Err(error(
+                ErrorKind::UnsupportedParameters,
+                "the plugin does not wrap a key like this in this form",
+            )),
+        }
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let mut extractable = req.extractable;
+        let (header, spec, material) = match &req.with {
+            UnwrapWith::KeyBlock { id, key } => {
+                let kek = self.kek(id, key)?;
+                let (header, spec, key) =
+                    key_block::unwrap((&kek.spec, &kek.material), &req.wrapped)?;
+                (Some(header), spec, key)
+            }
+            UnwrapWith::Rsa {
+                id,
+                key,
+                parameters,
+            } => {
+                let opened = self.wrapping(id, key)?;
+                if opened.spec.class != KeyClass::Private {
+                    let why = "what RSA wrapped is opened with a private key";
+                    return Err(error(ErrorKind::UnsupportedParameters, why));
+                }
+                let request = Crypt::new(Direction::Decrypt, parameters, &req.wrapped);
+                let key = private_key(&opened.material)?.decrypt(&request)?.data;
+                let spec = req.spec.clone().ok_or_else(|| {
+                    let why = "bytes alone do not say what key they are";
+                    error(ErrorKind::BadParameters, why)
+                })?;
+                if !is_wrapped(&spec) || key_bytes(&spec) != Some(key.len()) {
+                    let why = "the wrapped key is not what the request says";
+                    return Err(error(ErrorKind::BadParameters, why));
+                }
+                (req.header.clone(), spec, key)
+            }
+            UnwrapWith::Pkcs8 { id, key } => {
+                let kek = self.kek(id, key)?;
+                let clear = key_wrap::unwrap(&kek, &req.wrapped)?;
+                // Whether it did not open or is no key: nobody is told which.
+                let read = clear.and_then(|clear| PrivateKey::read_whole(&clear));
+                let read = read.ok_or_else(|| {
+                    error(ErrorKind::CryptoFailure, "the wrapped key does not open")
+                })?;
+                key_wrap::is_strong_enough(&kek, &read.spec)?;
+                (req.header.clone(), read.spec.clone(), read.pkcs8()?)
+            }
+            UnwrapWith::AsKept => {
+                let kept = KeyRef(req.wrapped.clone());
+                // One of a master key that is not here is no key that is lost.
+                let opened = seal::open(&self.keys, &nobody(), &kept).map_err(|_| {
+                    error(ErrorKind::CryptoFailure, "the wrapped key does not open")
+                })?;
+                // What was made to stay stays.
+                extractable &= opened.extractable;
+                let spec = Self::facts(opened.spec, false, None, &opened.material)?.spec;
+                (opened.header, spec, opened.material)
+            }
+            _ => {
+                let why = "the plugin does not know this form";
+                return Err(error(ErrorKind::UnsupportedParameters, why));
+            }
+        };
+        let other = spec.class != req.class
+            || req.spec.as_ref().is_some_and(|said| *said != spec)
+            || (req.header.is_some() && req.header != header);
+        if other {
+            let why = "the wrapped key is not what the request says";
+            return Err(error(ErrorKind::BadParameters, why));
+        }
+        self.keep(&req.id, &spec, extractable, header.as_ref(), &material)
     }
 
     fn crypt(
@@ -517,7 +799,7 @@ impl Backend for SoftwareBackend {
         self.enter(ctx)?;
         // Every piece opens the reference: a piece is not taken with a
         // reference that is not the object's.
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         if opened.spec.class == KeyClass::Private {
             return private_key(&opened.material)?.decrypt(req);
         }
@@ -582,7 +864,7 @@ impl Backend for SoftwareBackend {
         req: &Sign<'_>,
     ) -> Result<Signed, BackendError> {
         self.enter(ctx)?;
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         if opened.spec.class != KeyClass::Private {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
@@ -590,6 +872,9 @@ impl Backend for SoftwareBackend {
             ));
         }
         let key = private_key(&opened.material)?;
+        if key.key.id() == openssl::pkey::Id::ED25519 {
+            return Ok(Signed::new(key.sign_ed25519(req)?));
+        }
         let hashed = signatures::hashed(
             &self.streams,
             &Input {
@@ -651,7 +936,7 @@ impl Backend for SoftwareBackend {
         self.enter(ctx)?;
         let new = &req.secret;
         let (secret, data) = kem::encapsulate(req.public_key, req.parameters, &new.spec)?;
-        let secret = self.keep(&new.id, &new.spec, new.extractable, &secret)?;
+        let secret = self.keep(&new.id, &new.spec, new.extractable, None, &secret)?;
         Ok(Encapsulated::new(secret, data))
     }
 
@@ -663,7 +948,7 @@ impl Backend for SoftwareBackend {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.enter(ctx)?;
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         if opened.spec.class != KeyClass::Private {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
@@ -673,7 +958,52 @@ impl Backend for SoftwareBackend {
         let key = private_key(&opened.material)?;
         let new = &req.secret;
         let secret = kem::decapsulate(&key, req.parameters, &new.spec, req.data)?;
-        self.keep(&new.id, &new.spec, new.extractable, &secret)
+        self.keep(&new.id, &new.spec, new.extractable, None, &secret)
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let opened = self.whole(id, key)?;
+        let new = &req.new;
+        let whole = new.spec.length_bits.is_multiple_of(8) && new.spec.length_bits > 0;
+        let bytes = match new.spec.class {
+            KeyClass::Symmetric => key_bytes(&new.spec),
+            KeyClass::SecretData if new.spec.algorithm.is_none() && whole => {
+                usize::try_from(new.spec.length_bits / 8).ok()
+            }
+            _ => None,
+        };
+        let bytes = bytes.ok_or_else(|| {
+            let why = format!("the plugin derives no key like {:?}", new.spec);
+            error(ErrorKind::UnsupportedParameters, why)
+        })?;
+        let made = derive::derive(&opened.spec, &opened.material, req, bytes, ctx.deadline)?;
+        let extractable = new.extractable && opened.extractable;
+        self.keep(&new.id, &new.spec, extractable, new.header.as_ref(), &made)
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let (new, mut parts) = (&req.new, Vec::new());
+        for part in &req.parts {
+            parts.push(self.open(&part.id, &part.key)?);
+        }
+        let header = new.header.as_ref();
+        let good = header
+            .is_some_and(|header| header.part().is_none() && join::are_its_parts(&parts, header));
+        if !good || parts.iter().any(|part| part.spec != new.spec) {
+            let why = "these are not the parts of a key like the new one, each in its place";
+            return Err(error(ErrorKind::BadParameters, why));
+        }
+        let key = join::joined(&parts)?;
+        let extractable = new.extractable && parts.iter().all(|part| part.extractable);
+        self.keep(&new.id, &new.spec, extractable, header, &key)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
@@ -703,6 +1033,7 @@ impl Backend for SoftwareBackend {
             id,
             &opened.spec,
             opened.extractable,
+            opened.header.as_ref(),
             &opened.material,
         )
         .map(Some)

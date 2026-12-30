@@ -90,7 +90,7 @@ KMIPKit-Server/target/debug/kmipkit-server check-plugin plugin.yaml
 It ends with 0 if nothing failed, and its last line is:
 
 ```
-9 passed, 0 failed, 6 not declared, 5 not tried
+9 passed, 0 failed, 9 not declared, 5 not tried
 ```
 
 [`plugin-report.md`](plugin-report.md) says how to read the report. **The checker
@@ -235,6 +235,24 @@ never given. Data that no encapsulation gives is `KMIPKIT_ERROR_CRYPTO_FAILURE`,
 whatever is wrong with it, and leaves no key.
 [`contract.md`](contract.md#secrets-to-share) has the three mechanisms.
 
+### Derived keys
+
+`derive_key` makes a key too: answer with `call->created`, and never with its bytes. The table of what each method takes is
+beside `kmipkit_derivation`, in the header. [`contract.md`](contract.md#keys-that-are-derived) has what to refuse.
+
+### Keys in parts
+
+`join_key` makes a key of others that you have, in the order of `kmipkit_joining`: answer with `call->created`. A part is a key whose `version_number` is from `c1` to `c9`, that `create_key` made or that came in a key block.
+[`contract.md`](contract.md#keys-in-parts) has what they are and what to refuse.
+
+### Wrapped keys
+
+`wrap_key` answers with `call->wrapped`: the wrapped key and, if it is a key block, the header it has.
+`unwrap_key` answers as `import_key` does. Both are told how in a `kmipkit_wrapping`, whose `form` is
+one of `KMIPKIT_WRAP_KEY_BLOCK`, `KMIPKIT_WRAP_RSA`, `KMIPKIT_WRAP_PKCS8` and `KMIPKIT_WRAP_AS_KEPT`. The forms your library
+has go in `wraps` and `unwraps` of its capabilities, and `headers` says that it hears what a key block
+says of a new key ([`contract.md`](contract.md#keys-that-leave-and-come-wrapped)).
+
 ### Attributes
 
 If your backend keeps KMIP attributes, each comes and goes as its TTLV: the bytes KMIP
@@ -339,8 +357,10 @@ the sanitizers are for.
   `if (KMIPKIT_HAS(request, field))`.
 - A library made for a newer contract than that of the program is not loaded: use the
   program that came with the header.
-- The contract is version 0.4, and while it begins with 0 a new version may ask for
-  changes. 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
+- The contract is version 0.5, and while it begins with 0 a new version may ask for
+  changes. 0.5 has four functions more at the end of the table, `wrap_key`, `unwrap_key`, `derive_key` and `join_key`, fields more
+  at the end of `kmipkit_new_key`, of `kmipkit_facts` and of `kmipkit_capabilities`, and an answer more
+  in `kmipkit_call` ([`contract.md`](contract.md#what-05-brought)). 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
   `kmipkit_capabilities`: how a new key is going to be used, the way it was made for, and
   what a backend can say of itself, `identity` among it ([`contract.md`](contract.md#what-04-brought)). 0.3 has two functions more at the
   end of the table, `encapsulate` and `decapsulate`. A library built with the header of

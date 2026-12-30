@@ -1137,3 +1137,63 @@ released yet.
   object is not: the parameter `filter` of `listObjects` (decision 0106). It says the curve of a key, the kind of a certificate and the kind
   of a secret datum, and the page brings the list up to date by itself. **To read a list of the console no longer leaves a line in the audit trail**; to open
   what is in it does. The schema of the catalogue goes from 15 to 16, and there is no way back.
+- **Keys that leave and come wrapped** (decision 0110, [`docs/objects.md`](docs/objects.md#wrapped-keys)): *Get* and *Export* with a *Key
+  Wrapping Specification*, *Register* and *Import* with *Key Wrapping Data*, in the three versions. In a key block of ASC X9.143 (*TR-31*),
+  with RSA and *OAEP*, and as the backend keeps the key. The software plugin has the three.
+  - What a key block says of a key is in attributes of the *Vendor Identification* `KMIPKit`, which a client gives when it makes the key
+    ([`docs/extensions.md`](docs/extensions.md), and [`vendor.yaml`](vendor.yaml) for a client library). **It goes before the *Cryptographic
+    Usage Mask***: a key for something that no operation does is kept and given wrapped, and not used.
+  - **A key leaves only under one that is trusted**, which its owner does not say: `clients[].wrapped_keys` has the permission `trust`, and
+    `as_kept` for a key as the backend keeps it. Neither is given unless it is written.
+  - A client may not give a *Vendor Attribute* of `KMIPKit` that is not one of these.
+  - **Contract 0.5**: two calls more, `wrap_key` and `unwrap_key`. A plugin of 0.4 or before, in a process of its own, works as it did. The
+    checker has a check more, the 21. A backend may add an optional block to a header, and says which MACs of a block cipher it
+    makes (decision 0114).
+  - A key that comes as its backend keeps it is *Extractable* only if its key block says that it is exported.
+  - The software plugin keeps 3DES keys of 112 bits, to wrap them. It encrypts nothing with them.
+- ***Derive Key*, in the three versions** (decision 0115, [`docs/crypt.md`](docs/crypt.md#a-key-made-of-another)): *HKDF*, the three modes of NIST SP
+  800-108, *HMAC*, *HASH*, *ENCRYPT*, *PBKDF2* of a password and *Asymmetric Key* (ECDH); and, as values of extension, the initial key of
+  DUKPT and the keys of EMV for a card and for a session. The new key stays in the backend, and has no more than its base. The software plugin
+  has them all. Contract 0.5 has a call for it, `derive_key`, and the checker a check, the 22. **A client needs `DeriveKey` in its
+  `operations`.**
+- **The server signs certificates, and says whether a chain is good**, in the three versions of KMIP and only if the configuration
+  file says so (decision 0111, [`docs/certificates.md`](docs/certificates.md)):
+  - ***Certify* and *Re-certify***, with an authority of the new setting `authorities`, whose key is in the backend: from a certificate
+    request of PKCS#10, or for the public key of a pair of the server with none. The names, the uses, the days and the clients are
+    those the operator wrote, and what is not written is refused. The key of an authority does nothing else, and is not given wrapped
+    either.
+  - ***Validate***, with the certificates of the new setting `validate.trusted_file`. No revocation list is read.
+  - With none of the two settings the server offers what it did.
+- **Two types of object more, in the three versions: *Certificate Request* and *PGP Key*** (decision 0112). A request of PKCS#10 is registered, and
+  *Certify* and *Re-certify* take it by its identifier. A PGP key is kept as it came: in the catalogue if its text is seen to have nothing but a
+  public key, and in the backend if not.
+- ***MAC* and *MAC Verify* make a CMAC**, with a key of AES or of 3DES, asked for by the *Block Cipher Mode* `CMAC`, whole or cut to
+  a *Tag Length* of 8 bytes or more (decision 0113). The software plugin makes it, with the known answers of NIST SP 800-38B. **CBC-MAC is there too,
+  and off**: the new setting `macs.cbc_mac`, which turns on the algorithms 2 to 5 of ISO 9797-1 too, with a backend that has them.
+  `macs.shortest_tag` lets a MAC be of 4 bytes. A key whose key block says which MAC it is for makes that one alone.
+- **A private key leaves and comes wrapped by a key of AES** (decision 0117, [`docs/objects.md`](docs/objects.md#wrapped-keys)), in the three versions:
+  its PKCS#8 with the *Block Cipher Mode* `AESKeyWrapPadding`, which is RFC 5649 and what PKCS#11 does. The key that wraps is one that is trusted, as for any other.
+  Contract 0.5 has the form, `Pkcs8`, and the software plugin has it.
+- **A base derives as many keys as it is asked for** (decision 0116). It has a link to the first 100, and each key has one to its base,
+  by which *Locate* finds them all.
+- **What is held of keys and certificates that went out** (decision 0118):
+  - A tenant has the private half of a key or trusts the public one to take keys out, whichever came first and for good. A private key whose public half is or was trusted does not come in.
+  - What is known of a compromised key, of a revoked certificate and of a trusted public key stays when its object is obliterated or replaced: a table more in the catalogue (schema change 17).
+  - A private key that comes wrapped is one whole key, on a curve that is on. A public key of Ed25519 of small order is refused.
+  - `CameAs`, a new attribute, says how a symmetric key that a client brought came.
+  - A base derives for one thing, and what is derived derives nothing (decision 0115).
+  - Contract 0.5 has `fingerprint` in the facts of a key, by which the server knows that two objects have the same bytes. No attribute shows it.
+  - The numbers of a private key that comes wrapped are measured before they are checked.
+  - A key that is *Deactivated* or *Compromised*, or past its *Protect Stop Date*, leaves wrapped only for a client that has that state in `process_with_keys`.
+    Its key block says what it may do now, and no more.
+  - *Re-certify* with no certificate request is for a certificate that the server signed, whose private key the client has. A key that was compromised gets no
+    certificate again. *Validate* knows the certificates that the server signed and that were revoked, also by their value.
+  - The software plugin stops deriving from a password at the deadline of the call.
+- **What a device says of how it derives** (decision 0115): contract 0.5 has `derives_with`, for a backend whose modes of NIST SP 800-108 have a CMAC and no HMAC, or the other way round, and
+  promises nothing of the parity bits of a key of 3DES. A base with the key block usage `B3` derives by the general methods. The option B of EMV is the option A with an account of 16 digits
+  or fewer. The checker tries the MACs and the derivations of a backend that takes no key in the clear, and says how.
+- **A key in parts** (decision 0121, [`docs/objects.md`](docs/objects.md#a-key-in-parts)): *Create Split Key* and *Join Split Key*, in the three versions, by exclusive or and with from 2 to 9 parts. The backend makes each part and joins them, and each
+  leaves wrapped, in a key block that says which one it is. All the parts are of who asks for them. *Join Split Key* takes the check value of the key, and makes none if it is another. **A client needs `CreateSplitKey` and `JoinSplitKey` in its `operations`.** Contract 0.5 has a call for it, `join_key`, and the checker a check, the 23. The software plugin joins keys of AES and of 3DES.
+- **More curves, Ed25519 and SHA-3** (decision 0119): pairs, signatures and registered keys on P-224 and with Ed25519, and on three curves of Brainpool and secp256k1 if the new
+  setting `key_pairs.other_curves` turns them on. A public key on any of them verifies always. SHA-3 is where SHA-2 is, in signatures, HMAC and *Derive Key*. An authority and a certificate may be of
+  Ed25519. Contract 0.5 has `curves` in the capabilities, and the software plugin has them all.

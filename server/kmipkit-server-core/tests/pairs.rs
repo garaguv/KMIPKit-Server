@@ -453,6 +453,81 @@ fn a_pair_is_refused_with_its_reason_and_makes_nothing() {
     lab.settled();
 }
 
+/// NIST allows some curves and does not recommend them: there are private keys on one only if the
+/// operator wrote it. A public key on it is read, and that is no secret of anybody.
+#[test]
+fn a_curve_that_nist_only_allows_is_a_setting() {
+    let k256 = || curve(RecommendedCurve::Secp256k1);
+    let on_it = || {
+        let ec = algorithm(CryptographicAlgorithm::Ec);
+        pair(vec![ec, k256()], vec![], vec![])
+    };
+    let group = openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::SECP256K1).unwrap();
+    let key = openssl::ec::EcKey::generate(&group).unwrap();
+    let key = openssl::pkey::PKey::from_ec_key(key).unwrap();
+    let block = |format, bytes| {
+        kmipkit::protocol::objects::KeyBlock::new(format, bytes)
+            .cryptographic_algorithm(CryptographicAlgorithm::Ec)
+            .cryptographic_length(256)
+    };
+    let private = block(KeyFormatType::Pkcs8, key.private_key_to_pkcs8().unwrap());
+    let private = ManagedObject::PrivateKey(private);
+    let public = block(KeyFormatType::X509, key.public_key_to_der().unwrap());
+    let public = ManagedObject::PublicKey(public);
+    let mask = |mask| vec![Attribute::CryptographicUsageMask(mask)];
+
+    let mut lab = Lab::new();
+    let refused = Err(ResultReason::InvalidAttributeValue);
+    assert_eq!(lab.pair(&on_it()), refused);
+    let refused = Err(ResultReason::FeatureNotSupported);
+    assert_eq!(lab.register(V, &private, mask(SIGN)), refused);
+    let id = lab.register(V, &public, mask(VERIFY)).unwrap();
+    assert!(lab.attributes(V, &id).contains(&k256()));
+
+    lab.settings.other_curves = vec![RecommendedCurve::Secp256k1];
+    lab.restart();
+    for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+        let [private, public] = lab.pair_in(version, &on_it()).unwrap();
+        for id in [private, public] {
+            assert!(lab.attributes(V, &id).contains(&k256()));
+        }
+    }
+    assert!(lab.register(V, &private, mask(SIGN)).is_ok());
+    // The bits alone are of the curve that is recommended.
+    let mut of_256 = on_it();
+    of_256.common_attributes.as_mut().unwrap()[1] = Attribute::CryptographicLength(256);
+    let [id, _] = lab.pair(&of_256).unwrap();
+    assert!(
+        lab.attributes(V, &id)
+            .contains(&curve(RecommendedCurve::P256))
+    );
+    lab.settled();
+}
+
+/// Ed25519 has one length and no parameters.
+#[test]
+fn a_pair_of_ed25519_says_nothing_but_its_name() {
+    let lab = Lab::new();
+    let ed25519 = || algorithm(CryptographicAlgorithm::Ed25519);
+    for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+        let request = pair(vec![ed25519()], vec![], vec![]);
+        for id in lab.pair_in(version, &request).unwrap() {
+            let said = lab.attributes(V, &id);
+            assert!(said.contains(&ed25519()));
+            assert!(said.contains(&Attribute::CryptographicLength(256)));
+        }
+    }
+    let with = |more| lab.pair(&pair(vec![ed25519(), more], vec![], vec![]));
+    assert!(with(Attribute::CryptographicLength(256)).is_ok());
+    for wrong in [
+        Attribute::CryptographicLength(255),
+        curve(RecommendedCurve::P256),
+    ] {
+        assert_eq!(with(wrong), Err(ResultReason::InvalidAttributeValue));
+    }
+    lab.settled();
+}
+
 #[test]
 fn the_largest_rsa_key_is_a_setting() {
     let settings = Settings {

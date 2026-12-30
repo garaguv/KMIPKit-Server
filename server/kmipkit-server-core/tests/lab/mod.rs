@@ -37,15 +37,17 @@ pub use kmipkit_plugin::{
 pub use kmipkit_plugin_fake::FakePlugin;
 
 pub mod asks;
+pub mod authority;
 mod keeper;
 pub mod makings;
 pub mod other;
+pub mod wrapping;
 pub use keeper::{ASTRAY, Descriptions, Keeper};
 pub use kmipkit_server_core::core::tenants::add_tenant;
 pub use kmipkit_server_core::core::{Core, Settings};
 pub use kmipkit_server_core::door::testing::{Desk, cheap_hash};
 pub use kmipkit_server_core::door::{
-    Clients, MAKE_USERS, Operations, Permissions, WrittenPermissions,
+    Clients, MAKE_USERS, Operations, Permissions, Wrapping, WrittenPermissions,
 };
 pub use kmipkit_server_core::gate::{Cut, Cuts, FailingBackend, Gate, Stop};
 pub use kmipkit_server_core::store::{
@@ -141,6 +143,14 @@ impl Lab {
         lab
     }
 
+    /// The software plugin, in this process: what it encrypts is what others would. It does not
+    /// list its keys.
+    pub fn software() -> Lab {
+        let plugin = Arc::new(Software::new());
+        let truth: Arc<dyn Backend> = Arc::from(plugin.open(&Config::new("{}")).unwrap());
+        Lab::on(plugin, Arc::clone(&truth), truth, Settings::default(), None)
+    }
+
     fn on(
         plugin: Arc<dyn Plugin>,
         truth: Arc<dyn Backend>,
@@ -224,6 +234,35 @@ impl Lab {
         let (store, cuts, core, desk) = started(&self.catalogue, backend, &self.settings);
         (self.store, self.cuts, self.core, self.desk) = (store, cuts, core, desk);
         self.desk = desk_of(&self.core, self.tenant);
+    }
+
+    /// The same, on a catalogue that does not answer while the server starts: it is held, and
+    /// attends when a pass finds that it answers.
+    pub fn restart_with_the_catalogue_away(&mut self) {
+        self.restart_with_the_catalogue_away_and(|_| ());
+    }
+
+    /// The same, with what `cut` makes of the backend before the catalogue answers.
+    pub fn restart_with_the_catalogue_away_and(&mut self, cut: impl FnOnce(&Cuts)) {
+        let backend = opened(&*self.plugin, self.descriptions.as_ref());
+        let store = FailingStore::new(Box::new(self.catalogue.open("fake").unwrap()));
+        let store = Arc::new(store);
+        store.away(true);
+        let (backend, cuts) = FailingBackend::new(backend);
+        let (shared, gate) = (Box::new(Arc::clone(&store)), Gate::new(Box::new(backend)));
+        let core = Arc::new(Core::new(shared, gate, self.settings.clone()));
+        assert!(core.held().is_some());
+        cut(&cuts);
+        store.away(false);
+        core.pass();
+        assert_eq!(core.held(), None);
+        (self.store, self.cuts, self.core) = (store, cuts, core);
+        self.desk = desk_of(&self.core, self.tenant);
+    }
+
+    /// Lets a client process with its keys in this state, until the lab starts again.
+    pub fn permit(&mut self, client: &str, state: State) {
+        self.desk = desk_with(&self.core, self.tenant, Some((client, state)));
     }
 
     // --- What a client asks ----------------------------------------------------
@@ -654,6 +693,9 @@ impl Lab {
     /// are those of the objects.
     pub fn settled(&self) {
         self.ended();
+        if !self.truth.capabilities().declares(Call::ListKeys) {
+            return;
+        }
         let labels = "SELECT coalesce(key_label, id) FROM objects WHERE key_ref IS NOT NULL";
         let mut of_objects: Vec<_> = self.texts(labels).into_iter().flatten().collect();
         of_objects.sort();
@@ -691,6 +733,45 @@ fn labels(backend: &dyn Backend) -> Vec<Option<String>> {
     }
 }
 
+/// The software plugin with a master key of its own, whatever settings it is opened with.
+struct Software(std::path::PathBuf);
+
+impl Software {
+    fn new() -> Software {
+        static LABS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let lab = LABS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("lab-{}-{lab}", std::process::id());
+        // Cargo says it to tests, and the fuzzers have this file too.
+        let Some(folder) = option_env!("CARGO_TARGET_TMPDIR") else {
+            panic!("only a test has a folder of its own");
+        };
+        let folder = std::path::Path::new(folder).join(name);
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        kmipkit_plugin_software::create_master_key_file(&folder.join("master.key")).unwrap();
+        Software(folder)
+    }
+}
+
+impl Drop for Software {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Plugin for Software {
+    fn info(&self) -> kmipkit_plugin::PluginInfo {
+        kmipkit_plugin_software::SoftwarePlugin.info()
+    }
+
+    fn open(&self, _: &Config) -> Result<Box<dyn Backend>, kmipkit_plugin::BackendError> {
+        let file = self.0.join("master.key");
+        let settings =
+            format!(r#"{{"master_keys": [{{"number": 1, "file": {file:?}}}], "seal_with": 1}}"#);
+        kmipkit_plugin_software::SoftwarePlugin.open(&Config::new(settings))
+    }
+}
+
 fn opened(plugin: &dyn Plugin, descriptions: Option<&Descriptions>) -> Arc<dyn Backend> {
     let inner = plugin.open(&Config::new("{}")).unwrap();
     match descriptions.map(Arc::clone) {
@@ -702,6 +783,8 @@ fn opened(plugin: &dyn Plugin, descriptions: Option<&Descriptions>) -> Arc<dyn B
     }
 }
 
+/// The client that says which keys are trusted to wrap others.
+pub const CUSTODIAN: &str = "custodian";
 /// The client whose users are made by KMIP, and its user of the file, which a
 /// request of it gives unless it says another.
 pub const MANAGER: &str = "manager";
@@ -750,8 +833,16 @@ pub const THEIR_MANAGER: &str = "the manager of the neighbours";
 /// The door of a core, whose clients are of this tenant but for those of
 /// [`NEIGHBOUR`].
 fn desk_of(core: &Arc<Core>, tenant: &str) -> Desk {
+    desk_with(core, tenant, None)
+}
+
+/// The same, where a client has one special permission more (decision 0028).
+fn desk_with(core: &Arc<Core>, tenant: &str, more: Option<(&str, State)>) -> Desk {
     let (mut clients, mut permissions) = who();
-    let mut names = vec!["lab", "other", "reader", "importer", MANAGER];
+    if let Some((client, state)) = more {
+        permissions.allow_processing_with(client, vec![state]);
+    }
+    let mut names = vec!["lab", "other", "reader", "importer", CUSTODIAN, MANAGER];
     names.extend(["Deactivated", "Compromised"]);
     names
         .into_iter()
@@ -780,6 +871,10 @@ pub fn who() -> (Clients, WrittenPermissions) {
         permissions.allow_processing_with(&client, vec![state]);
     }
     permissions.allow("reader", vec![Operation::Query]);
+    // Those of decision 0110, each to one.
+    permissions.allow(CUSTODIAN, all.clone());
+    permissions.allow_with_wrapped_keys(CUSTODIAN, vec![Wrapping::Trust]);
+    permissions.allow_with_wrapped_keys("lab", vec![Wrapping::AsKept]);
     // One that may replace nothing that is not destroyed.
     let but_destroy = |operation: &Operation| *operation != Operation::Destroy;
     permissions.allow(

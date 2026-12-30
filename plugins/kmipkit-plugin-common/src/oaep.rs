@@ -10,7 +10,7 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{BackendError, Crypt, Direction, ErrorKind, Oaep as Way, Step};
 use openssl::error::ErrorStack;
-use openssl::pkey::{HasPrivate, PKeyRef};
+use openssl::pkey::{HasPrivate, HasPublic, Id, PKey, PKeyRef};
 use openssl::pkey_ctx::PkeyCtx;
 use openssl::rsa::Padding;
 use zeroize::Zeroizing;
@@ -100,6 +100,37 @@ impl<'a> Oaep<'a> {
             mask: hash_of(Some(mask.unwrap_or(sha1)), true)?,
             label: parameters.p_source.as_deref().unwrap_or_default(),
         })
+    }
+
+    /// Encrypts with OpenSSL: a key that is wrapped with a public one. One of fewer than
+    /// 2048 bits protects nothing (NIST SP 800-131A Rev. 2, section 6).
+    pub fn wrap(&self, public_key: &[u8], key: &[u8]) -> Result<Vec<u8>, BackendError> {
+        let public = PKey::public_key_from_der(public_key)
+            .ok()
+            .filter(|public| public.id() == Id::RSA)
+            .ok_or_else(|| error(ErrorKind::BadParameters, "the public key is not one of RSA"))?;
+        if public.bits() < 2048 {
+            let why = "a key of RSA wraps from 2048 bits";
+            return Err(error(ErrorKind::UnsupportedParameters, why));
+        }
+        self.encrypt(&public, key).map_err(|_| {
+            let why = "the key does not fit in what this one encrypts";
+            error(ErrorKind::UnsupportedParameters, why)
+        })
+    }
+
+    fn encrypt<T: HasPublic>(&self, key: &PKeyRef<T>, data: &[u8]) -> Result<Vec<u8>, ErrorStack> {
+        let mut output = Vec::new();
+        let mut ctx = PkeyCtx::new(key)?;
+        ctx.encrypt_init()?;
+        ctx.set_rsa_padding(Padding::PKCS1_OAEP)?;
+        ctx.set_rsa_oaep_md(self.hash.md())?;
+        ctx.set_rsa_mgf1_md(self.mask.md())?;
+        if !self.label.is_empty() {
+            ctx.set_rsa_oaep_label(self.label)?;
+        }
+        ctx.encrypt_to_vec(data, &mut output)?;
+        Ok(output)
     }
 
     /// Decrypts with OpenSSL, which looks at the padding in constant time.

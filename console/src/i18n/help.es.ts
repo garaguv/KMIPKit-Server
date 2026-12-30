@@ -973,6 +973,87 @@ export const es: Help = {
       "Unique Identifier of the new secret data.",
       "El identificador de los datos secretos nuevos.",
     ],
+    DeriveKey: [
+      "Makes a key or a secret from others the server has.",
+      "Crea una clave o un secreto a partir de otros que tiene el servidor.",
+    ],
+    "DeriveKey.request.ObjectType": [
+      "Object Type to create: a symmetric key or secret data.",
+      "Lo que se crea: una clave simétrica o unos datos secretos.",
+    ],
+    "DeriveKey.request.UniqueIdentifier": [
+      "Unique Identifier of each object to derive from; at least one.",
+      "El identificador de cada objeto del que se deriva; uno por lo menos.",
+    ],
+    "DeriveKey.request.Attributes": [
+      "Attributes of the new object; its length must be among them.",
+      "Los atributos del objeto nuevo. Su longitud tiene que estar entre ellos.",
+    ],
+    "DeriveKey.response.UniqueIdentifier": [
+      "Unique Identifier of the new object.",
+      "El identificador del objeto nuevo.",
+    ],
+    CreateSplitKey: [
+      "Makes a key in parts, or splits one the server has.",
+      "Crea una clave en partes, o parte una que ya tiene el servidor.",
+    ],
+    "CreateSplitKey.request.ObjectType": [
+      "Object Type to create: a split key.",
+      "Qué se crea: partes de una clave.",
+    ],
+    "CreateSplitKey.request.UniqueIdentifier": [
+      "Unique Identifier of the key to split; a new key is generated if absent.",
+      "El identificador de la clave que se parte. Si no se da, la clave es nueva.",
+    ],
+    "CreateSplitKey.request.SplitKeyParts": ["Split Key Parts: how many parts.", "Cuántas partes."],
+    "CreateSplitKey.request.SplitKeyThreshold": [
+      "Split Key Threshold: how many parts rebuild the key.",
+      "Cuántas partes hacen falta para tener la clave.",
+    ],
+    "CreateSplitKey.request.PrimeFieldSize": [
+      "Prime Field Size, a big integer, for the methods that use one.",
+      "Un número entero grande, para los métodos que lo usan.",
+    ],
+    "CreateSplitKey.request.Attributes": [
+      "Attributes of the parts.",
+      "Los atributos de las partes.",
+    ],
+    "CreateSplitKey.request.ProtectionStorageMasks": [
+      "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use.",
+      "Las maneras aceptables de proteger el objeto nuevo donde se guarda: el servidor puede usar cualquiera de ellas.",
+    ],
+    "CreateSplitKey.response.UniqueIdentifier": [
+      "Unique Identifier of each part created.",
+      "El identificador de cada parte creada.",
+    ],
+    JoinSplitKey: [
+      "Rebuilds a key or a secret from its parts.",
+      "Crea la clave o el secreto que forman sus partes.",
+    ],
+    "JoinSplitKey.request.ObjectType": [
+      "Object Type to create from the parts.",
+      "Qué se crea con las partes.",
+    ],
+    "JoinSplitKey.request.UniqueIdentifier": [
+      "Unique Identifier of each part to join; at least the threshold.",
+      "El identificador de cada parte: al menos tantas como hacen falta.",
+    ],
+    "JoinSplitKey.request.SecretDataType": [
+      "Secret Data Type, when the parts form secret data.",
+      "El tipo de los datos secretos, si es eso lo que forman las partes.",
+    ],
+    "JoinSplitKey.request.Attributes": [
+      "Attributes of the new object.",
+      "Los atributos del objeto nuevo.",
+    ],
+    "JoinSplitKey.request.ProtectionStorageMasks": [
+      "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use.",
+      "Las maneras aceptables de proteger el objeto nuevo donde se guarda: el servidor puede usar cualquiera de ellas.",
+    ],
+    "JoinSplitKey.response.UniqueIdentifier": [
+      "Unique Identifier of the new object.",
+      "El identificador del objeto nuevo.",
+    ],
     "@attributes.ActivationDate": [
       "Activation Date: when the object may begin to be used.",
       "Cuándo se puede empezar a usar el objeto.",
@@ -1140,6 +1221,19 @@ export const es: Help = {
       "Key Format Type: the format that was hashed, for keys and secret data.",
       "El formato del que se calculó el hash, para claves y datos secretos.",
     ],
+    "DerivationParameters.CryptographicParameters": [
+      "Cryptographic Parameters: the pseudo-random function.",
+      "La función pseudoaleatoria.",
+    ],
+    "DerivationParameters.DerivationData": [
+      "Derivation Data: data to derive from, unless it is in secret data objects named by the request.",
+      "Los datos de los que se deriva, si no están en unos datos secretos que nombre la petición.",
+    ],
+    "DerivationParameters.Salt": ["Salt, for PBKDF2.", "El salt, para PBKDF2."],
+    "DerivationParameters.IterationCount": [
+      "Iteration Count, for PBKDF2.",
+      "El número de iteraciones, para PBKDF2.",
+    ],
     "ExtensionInformation.ExtensionTag": [
       "Extension Tag: the tag of the item.",
       "La etiqueta (tag) del elemento.",
@@ -1266,6 +1360,22 @@ export const es: Help = {
     "TransparentECPublicKey.QString": [
       "Q String: the public point, as a Byte String.",
       "El punto público, como Byte String.",
+    ],
+    "SplitKey.SplitKeyParts": [
+      "Split Key Parts: how many parts the key was split into.",
+      "En cuántas partes está la clave.",
+    ],
+    "SplitKey.KeyPartIdentifier": [
+      "Key Part Identifier: which part this is.",
+      "Cuál de las partes es esta.",
+    ],
+    "SplitKey.SplitKeyThreshold": [
+      "Split Key Threshold: how many parts rebuild the key.",
+      "Cuántas partes hacen falta para tener la clave.",
+    ],
+    "SplitKey.PrimeFieldSize": [
+      "Prime Field Size, a big integer; only for the methods that use one.",
+      "Un número entero grande, solo para los métodos que lo usan.",
     ],
     "UsageLimits.UsageLimitsTotal": [
       "Usage Limits Total: the limit for the whole life of the object.",
@@ -1694,6 +1804,34 @@ export const es: Help = {
       values: {
         Deactivated: ["Its time of use is over.", "Ya ha pasado su tiempo de uso."],
         Compromised: ["Somebody else may have it.", "Puede que la tenga alguien más."],
+      },
+    },
+    "clients[].wrapped_keys": {
+      summary: [
+        "What it may do with wrapped keys besides asking for them.",
+        "Qué puede hacer con claves envueltas además de pedirlas.",
+      ],
+      description: [
+        "To get a key wrapped with one that is trusted, `Get` or `Export` is enough. Give `trust` to somebody who brings no keys: a key leaves only under one that is trusted, and who could trust their own would take out every key they may ask for.",
+        "Para obtener una clave envuelta con otra de confianza basta con `Get` o `Export`. Da `trust` a quien no traiga claves: una clave solo sale envuelta con otra de confianza, y quien pudiera dar esa confianza a las suyas sacaría todas las claves que puede pedir.",
+      ],
+      without: ["It has none of the two.", "No tiene ninguno de los dos."],
+      warning: [
+        "Who has a key as the backend keeps it, and reaches the backend, uses the key without this server: with no permissions, no audit trail and after it was destroyed here.",
+        "Quien tenga una clave tal como la guarda el backend, y llegue al backend, la usa sin este servidor: sin permisos, sin registro de auditoría y después de haberla destruido aquí.",
+      ],
+    },
+    "clients[].wrapped_keys[]": {
+      summary: ["A permission over wrapped keys.", "Un permiso sobre claves envueltas."],
+      values: {
+        as_kept: [
+          "To get a key as the backend keeps it, and to bring one.",
+          "Obtener una clave tal como la guarda el backend, y traer una.",
+        ],
+        trust: [
+          "To say which keys are trusted to wrap others, of any client of its tenant.",
+          "Decir qué claves son de confianza para envolver otras, de cualquier cliente de su inquilino.",
+        ],
       },
     },
     "clients[].users": {
@@ -2495,6 +2633,29 @@ export const es: Help = {
         "Cuanto más grande es, más tiempo ocupa un procesador crearla. Con menos de 2048 no se crea ninguna clave RSA. A una que se registra no se le aplica.",
       ],
     },
+    "key_pairs.other_curves": {
+      summary: [
+        "The curves that NIST allows and does not recommend, for private keys.",
+        "Las curvas que NIST permite y no recomienda, para claves privadas.",
+      ],
+      description: [
+        "They are made, registered and sign only if they are written here. With a public key on one of them the server verifies always. If the backend has not one of them, it is refused all the same.",
+        "Solo se crean, se registran y firman si están escritas aquí. Con una clave pública sobre cualquiera de ellas el servidor verifica siempre. Si el backend no tiene alguna, se rechaza igualmente.",
+      ],
+      without: [
+        "There are P-224, P-256, P-384 and P-521 alone, and Ed25519.",
+        "Solo hay P-224, P-256, P-384 y P-521, y Ed25519.",
+      ],
+    },
+    "key_pairs.other_curves[]": {
+      summary: ["A curve, by its name in KMIP.", "Una curva, por su nombre en KMIP."],
+      values: {
+        BRAINPOOLP256R1: ["Of Brainpool, of 256 bits.", "De Brainpool, de 256 bits."],
+        BRAINPOOLP384R1: ["Of Brainpool, of 384 bits.", "De Brainpool, de 384 bits."],
+        BRAINPOOLP512R1: ["Of Brainpool, of 512 bits.", "De Brainpool, de 512 bits."],
+        SECP256K1: ["That of Bitcoin and of others like it.", "La de Bitcoin y otros parecidos."],
+      },
+    },
     signatures: {
       title: ["What is verified", "Lo que se verifica"],
       summary: ["What is verified.", "Lo que se verifica."],
@@ -2534,6 +2695,35 @@ export const es: Help = {
         "No está en ninguna norma del NIST. Es para un cliente que tiene que comparar hashes de ficheros antiguos, y para nada más.",
       ],
     },
+    macs: {
+      title: ["What makes a MAC", "Con qué se calcula un MAC"],
+      summary: [
+        "What MAC and MAC Verify make, besides HMAC and CMAC.",
+        "Lo que calculan MAC y MAC Verify, además de HMAC y CMAC.",
+      ],
+    },
+    "macs.cbc_mac": {
+      summary: ["Whether they make a CBC-MAC.", "Si calculan un CBC-MAC."],
+      description: [
+        "ISO 9797-1, algorithms 1 to 5, and ISO 16609, with a key of AES or of 3DES: those that the backend has. For a client that speaks with one that knows no other.",
+        "Son los algoritmos 1 a 5 de ISO 9797-1, y el de ISO 16609, con una clave AES o 3DES: los que tenga el backend. Es para un cliente que habla con otro que no conoce más.",
+      ],
+      warning: [
+        "With `true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another text. Only where every text has the same length, or begins with it.",
+        "Con `true`, quien puede pedir el CBC-MAC de textos de varias longitudes puede calcular el de otro texto. Solo donde todos los textos tienen la misma longitud, o empiezan con ella.",
+      ],
+    },
+    "macs.shortest_tag": {
+      summary: [
+        "The fewest bytes of a CMAC or of a CBC-MAC that is cut short.",
+        "El mínimo de bytes de un CMAC o de un CBC-MAC recortado.",
+      ],
+      description: ["Programs of payments use 4.", "Los programas de pagos usan 4."],
+      warning: [
+        "One of 4 bytes is guessed once in some four thousand million tries, and nothing here counts the tries of MAC Verify.",
+        "Uno de 4 bytes se acierta una vez de cada cuatro mil millones de intentos, más o menos, y nada cuenta aquí los intentos de MAC Verify.",
+      ],
+    },
     random: {
       title: ["What RNG Retrieve gives", "Lo que da RNG Retrieve"],
       summary: ["What RNG Retrieve gives.", "Lo que da RNG Retrieve."],
@@ -2546,6 +2736,248 @@ export const es: Help = {
       description: [
         "More is Server Limit Exceeded.",
         "Si son más, se responde Server Limit Exceeded.",
+      ],
+    },
+    authorities: {
+      title: ["Who signs certificates", "Quién firma certificados"],
+      summary: [
+        "Who signs certificates, for whom and which.",
+        "Quién firma certificados, para quién y cuáles.",
+      ],
+      description: [
+        "What is not written of one is not allowed.",
+        "Lo que no se escribe de una autoridad no está permitido.",
+      ],
+      warning: [
+        "A client that may certify gets a certificate with any name that is written here, and everybody who trusts the authority believes it.",
+        "Un cliente que puede certificar consigue un certificado con cualquier nombre que esté escrito aquí, y todo el que confía en la autoridad se lo cree.",
+      ],
+      without: ["Certify and Re-certify are not offered.", "No se ofrecen Certify ni Re-certify."],
+    },
+    "authorities[]": {
+      summary: [
+        "An authority: a key that signs certificates, for whom and which.",
+        "Una autoridad: una clave que firma certificados, para quién y cuáles.",
+      ],
+    },
+    "authorities[].name": {
+      summary: ["Its name, of your choice.", "Su nombre, el que se quiera."],
+      description: [
+        "It is what the log and the audit trail say.",
+        "Es lo que dicen el registro y la auditoría.",
+      ],
+    },
+    "authorities[].certificate_file": {
+      summary: [
+        "The certificate of the authority, in PEM, and nothing else.",
+        "El certificado de la autoridad, en PEM, y nada más.",
+      ],
+      description: [
+        "It must be of an authority. No certificate lasts longer than it.",
+        "Tiene que ser el de una autoridad. Ningún certificado dura más que él.",
+      ],
+    },
+    "authorities[].key": {
+      summary: [
+        "The Unique Identifier of its private key, a key of this server.",
+        "El identificador (Unique Identifier) de su clave privada, que es una clave de este servidor.",
+      ],
+      description: [
+        "Active, with Certificate Sign in its Cryptographic Usage Mask, not Extractable and with no Usage Limits. From then on it does nothing but certify.",
+        "Activa, con Certificate Sign en su Cryptographic Usage Mask, no extraíble (Extractable) y sin Usage Limits. A partir de ese momento solo sirve para certificar.",
+      ],
+    },
+    "authorities[].clients": {
+      summary: [
+        "The clients that may certify with it.",
+        "Los clientes que pueden certificar con ella.",
+      ],
+      description: [
+        "Each needs `Certify` or `ReCertify` in its `operations` too. The key is of the tenant of these clients, which is one.",
+        "Cada uno necesita además `Certify` o `ReCertify` en sus `operations`. La clave es de la organización de estos clientes, que es una sola.",
+      ],
+    },
+    "authorities[].clients[]": {
+      summary: ["The name of a client of this file.", "El nombre de un cliente de este fichero."],
+    },
+    "authorities[].max_days": {
+      summary: ["The most days a certificate lasts.", "El máximo de días que dura un certificado."],
+      description: [
+        "One lasts that long when the client does not say. Nobody publishes which were revoked, so the shorter the better.",
+        "Es lo que dura cuando el cliente no lo dice. Nadie publica cuáles se han revocado, así que cuanto menos, mejor.",
+      ],
+    },
+    "authorities[].subject": {
+      summary: [
+        "What the subject of a certificate may have.",
+        "Lo que puede tener el sujeto de un certificado.",
+      ],
+      description: [
+        "A request with another part, or another value, is refused.",
+        "Se rechaza una petición que tenga otra parte u otro valor.",
+      ],
+    },
+    "authorities[].subject.C": {
+      summary: ["The countries, in two capital letters.", "Los países, en dos letras mayúsculas."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.C[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.ST": {
+      summary: ["The states or provinces.", "Las provincias o los estados."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.ST[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.L": {
+      summary: ["The places.", "Las localidades."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.L[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.O": {
+      summary: ["The organizations.", "Las organizaciones."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.O[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.OU": {
+      summary: ["The units of an organization.", "Las unidades de una organización."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.OU[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.CN": {
+      summary: ["The common names.", "Los nombres comunes."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.CN[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].dns_names": {
+      summary: [
+        "The names of DNS a certificate may have.",
+        "Los nombres de DNS que puede tener un certificado.",
+      ],
+      description: [
+        "One with an asterisk is allowed only if it is written with it.",
+        "Uno con asterisco solo se permite si está escrito con él.",
+      ],
+      without: ["No certificate has one.", "Ningún certificado tiene uno."],
+    },
+    "authorities[].dns_names[]": {
+      summary: [
+        "A name, `a.example.com`, or all under one, `.example.com`.",
+        "Un nombre, `a.example.com`, o todos los que hay debajo de uno, `.example.com`.",
+      ],
+    },
+    "authorities[].ip_addresses": {
+      summary: [
+        "The addresses a certificate may have.",
+        "Las direcciones que puede tener un certificado.",
+      ],
+      without: ["No certificate has one.", "Ningún certificado tiene una."],
+    },
+    "authorities[].ip_addresses[]": {
+      summary: [
+        "An address, `192.0.2.1`, or a network, `192.0.2.0/24`.",
+        "Una dirección, `192.0.2.1`, o una red, `192.0.2.0/24`.",
+      ],
+    },
+    "authorities[].key_usage": {
+      summary: [
+        "What the key of a certificate may do (Key Usage).",
+        "Lo que puede hacer la clave de un certificado (Key Usage).",
+      ],
+      description: [
+        "A certificate has those its request asks for, or all of these if it asks for none. To sign certificates is not one: no authority is certified.",
+        "Un certificado tiene los usos que pide su petición, o todos estos si no pide ninguno. Firmar certificados no es uno de ellos: no se certifica a ninguna autoridad.",
+      ],
+      without: ["`digital_signature` alone.", "Solo `digital_signature`."],
+    },
+    "authorities[].key_usage[]": {
+      summary: ["A use of a key.", "Un uso de una clave."],
+      values: {
+        digital_signature: [
+          "To sign, as a server and a client do in TLS.",
+          "Firmar, como hacen en TLS un servidor y un cliente.",
+        ],
+        content_commitment: [
+          "To sign what cannot be denied later.",
+          "Firmar lo que después no se puede negar.",
+        ],
+        key_encipherment: [
+          "To encrypt keys. Not of a key on a curve.",
+          "Cifrar claves. No es de una clave sobre una curva.",
+        ],
+        data_encipherment: [
+          "To encrypt data. Not of a key on a curve.",
+          "Cifrar datos. No es de una clave sobre una curva.",
+        ],
+        key_agreement: [
+          "To agree on keys. Not of a key of RSA.",
+          "Acordar claves. No es de una clave RSA.",
+        ],
+      },
+    },
+    "authorities[].extended_key_usage": {
+      summary: [
+        "What a certificate may be shown for (Extended Key Usage).",
+        "Para qué se puede presentar un certificado (Extended Key Usage).",
+      ],
+      description: [
+        "A certificate has those its request asks for, or all of these if it asks for none.",
+        "Un certificado tiene los que pide su petición, o todos estos si no pide ninguno.",
+      ],
+    },
+    "authorities[].extended_key_usage[]": {
+      summary: ["A purpose.", "Una finalidad."],
+      values: {
+        server_auth: ["A server of TLS.", "Un servidor de TLS."],
+        client_auth: ["A client of TLS.", "Un cliente de TLS."],
+        code_signing: ["Who signs a program.", "Quien firma un programa."],
+      },
+    },
+    validate: {
+      title: ["What Validate trusts", "En qué confía Validate"],
+      summary: ["What Validate trusts.", "En qué confía Validate."],
+      warning: [
+        "No revocation list is read: a certificate that its authority revoked is Valid, unless it is an object of this server that was revoked here.",
+        "No se lee ninguna lista de revocación: un certificado que revocó su autoridad es Valid, salvo que sea un objeto de este servidor y se haya revocado aquí.",
+      ],
+      without: ["Validate is not offered.", "No se ofrece Validate."],
+    },
+    "validate.trusted_file": {
+      summary: [
+        "The certificates at which a chain may end, in PEM.",
+        "Los certificados en los que puede acabar una cadena, en PEM.",
+      ],
+      description: [
+        "Those of the authorities you trust. They are not those of `listen`, nor of `authorities`, unless you write them.",
+        "Los de las autoridades en las que se confía. No son los de `listen` ni los de `authorities`, salvo que se escriban aquí.",
       ],
     },
     status_socket: {

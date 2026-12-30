@@ -16,6 +16,7 @@ const icons: Readonly<Partial<Record<string, IconName>>> = {
   Certificate: "certificate",
   CertificateRequest: "certificate",
   OpaqueObject: "opaque",
+  PGPKey: "lock",
   PrivateKey: "lock",
   PublicKey: "public",
   SecretData: "password",
