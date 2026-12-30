@@ -31,6 +31,8 @@ pub(crate) fn file_of(plugins: &[BuiltIn]) -> Setting {
         signatures(),
         hash(),
         random(),
+        authorities(),
+        validate(),
         status_socket(),
         metrics(),
         console(),
@@ -640,6 +642,97 @@ fn random() -> Setting {
     ])
         .title("What RNG Retrieve gives")
         .page("#random-what-rng-retrieve-gives")
+}
+
+/// Those a part of a subject may have.
+fn part(key: &'static str, summary: &str) -> Setting {
+    list(key, summary, text(None, "A text, or a dot and a name of DNS: any name under it."))
+        .without("No certificate has it.")
+}
+
+fn authorities() -> Setting {
+    let one = block(None, "An authority: a key that signs certificates, for whom and which.", vec![
+        name("Its name, of your choice.")
+            .more("It is what the log and the audit trail say."),
+        file("certificate_file", "The certificate of the authority, in PEM, and nothing else.")
+            .required()
+            .more("It must be of an authority. No certificate lasts longer than it."),
+        text("key", "The Unique Identifier of its private key, a key of this server.")
+            .required()
+            .more("Active, with Certificate Sign in its Cryptographic Usage Mask, not Extractable \
+                   and with no Usage Limits. From then on it does nothing but certify."),
+        list("clients", "The clients that may certify with it.",
+            text(None, "The name of a client of this file."))
+            .required()
+            .at_least(1)
+            .more("Each needs `Certify` or `ReCertify` in its `operations` too. The key is of the \
+                   tenant of these clients, which is one."),
+        count("max_days", "The most days a certificate lasts.", 90, 36_500)
+            .more("One lasts that long when the client does not say. Nobody publishes which were \
+                   revoked, so the shorter the better."),
+        block("subject", "What the subject of a certificate may have.", vec![
+            part("C", "The countries, in two capital letters."),
+            part("ST", "The states or provinces."),
+            part("L", "The places."),
+            part("O", "The organizations."),
+            part("OU", "The units of an organization."),
+            part("CN", "The common names."),
+        ])
+            .more("A request with another part, or another value, is refused."),
+        list("dns_names", "The names of DNS a certificate may have.",
+            text(None, "A name, `a.example.com`, or all under one, `.example.com`."))
+            .more("One with an asterisk is allowed only if it is written with it.")
+            .without("No certificate has one."),
+        list("ip_addresses", "The addresses a certificate may have.",
+            text(None, "An address, `192.0.2.1`, or a network, `192.0.2.0/24`.")
+                .pattern("^[0-9A-Fa-f:.]+(/[0-9]+)?$"))
+            .without("No certificate has one."),
+        list("key_usage", "What the key of a certificate may do (Key Usage).",
+            choice(None, "A use of a key.", &[
+                ("digital_signature", "To sign, as a server and a client do in TLS."),
+                ("content_commitment", "To sign what cannot be denied later."),
+                ("key_encipherment", "To encrypt keys. Not of a key on a curve."),
+                ("data_encipherment", "To encrypt data. Not of a key on a curve."),
+                ("key_agreement", "To agree on keys. Not of a key of RSA."),
+            ]))
+            .more("A certificate has those its request asks for, or all of these if it asks for \
+                   none. To sign certificates is not one: no authority is certified.")
+            .without("`digital_signature` alone."),
+        list("extended_key_usage", "What a certificate may be shown for (Extended Key Usage).",
+            choice(None, "A purpose.", &[
+                ("server_auth", "A server of TLS."),
+                ("client_auth", "A client of TLS."),
+                ("code_signing", "Who signs a program."),
+            ]))
+            .required()
+            .at_least(1)
+            .more("A certificate has those its request asks for, or all of these if it asks for \
+                   none."),
+    ]);
+    list("authorities", "Who signs certificates, for whom and which.", one)
+        .named_by("name")
+        .needs(&["clients"])
+        .title("Who signs certificates")
+        .more("What is not written of one is not allowed.")
+        .without("Certify and Re-certify are not offered.")
+        .page("#authorities-who-signs-certificates")
+        .warning("A client that may certify gets a certificate with any name that is written \
+                  here, and everybody who trusts the authority believes it.")
+}
+
+fn validate() -> Setting {
+    block("validate", "What Validate trusts.", vec![
+        file("trusted_file", "The certificates at which a chain may end, in PEM.")
+            .required()
+            .more("Those of the authorities you trust. They are not those of `listen`, nor of \
+                   `authorities`, unless you write them."),
+    ])
+        .turns_on()
+        .title("What Validate trusts")
+        .without("Validate is not offered.")
+        .page("#validate-what-validate-trusts")
+        .warning("No revocation list is read: a certificate that its authority revoked is Valid, \
+                  unless it is an object of this server that was revoked here.")
 }
 
 fn status_socket() -> Setting {

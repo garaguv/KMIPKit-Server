@@ -26,7 +26,7 @@ use openssl::x509::X509;
 use super::journal::{self, BUSY_EVERY, Making, NOT_FINISHED};
 use super::operations::{
     Body, Registered, changed, few, first, identifier, invalid, name_taken, named, new_id,
-    no_dates, refusal, retrievable, room, too_large, visible, ways, wrapped_not_asked,
+    no_dates, refusal, retrievable, room, told_use, too_large, visible, ways, wrapped_not_asked,
 };
 use super::{Core, attributes, catalogue_refusal, material, no_tenant};
 use crate::door::Call;
@@ -458,7 +458,8 @@ impl Core {
                 let extractable = imported.registered.wanted.extractable;
                 let given = &imported.registered.wanted.given;
                 let parameters = ways(given, &spec, call.version);
-                let mut request = ImportKey::new(label.clone(), spec, usage, extractable, secret);
+                let mut request =
+                    ImportKey::new(label.clone(), spec, told_use(usage), extractable, secret);
                 request.parameters = parameters;
                 self.journal_create(
                     &asked,

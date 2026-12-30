@@ -32,6 +32,7 @@ use kmipkit_plugin::RequestId;
 pub mod adopt;
 // For the battery of the store, which holds a search to `state_at`.
 pub(crate) mod attributes;
+pub mod certify;
 mod change;
 pub mod compare;
 mod crypt;
@@ -59,6 +60,7 @@ mod trail;
 mod turn;
 mod undo;
 mod users;
+mod validate;
 
 pub use attributes::{DescribedAttribute, described_attributes};
 pub use users::SeenUser;
@@ -189,6 +191,11 @@ pub struct Settings {
     /// catalogue ([`Core::audit_is_sent`]) before the server performs
     /// nothing more. `None`, for ever: the server says so and goes on.
     pub audit_refuse_after: Option<Duration>,
+    /// The authorities that sign certificates. None: *Certify* and *Re-certify*
+    /// are not offered.
+    pub authorities: Vec<certify::Authority>,
+    /// The certificates, in DER, that *Validate* trusts. None: it is not offered.
+    pub trusted: Vec<Vec<u8>>,
     /// How often the catalogue is compared with the backend. A day.
     pub compare_interval: Duration,
     /// How long after a backend said it does not have a key it is asked
@@ -219,6 +226,8 @@ impl Default for Settings {
             hash_md5: false,
             random_most_bytes: 65_536,
             audit_refuse_after: None,
+            authorities: Vec::new(),
+            trusted: Vec::new(),
             compare_interval: Duration::from_secs(86_400),
             compare_confirm_after: Duration::from_secs(60),
         }
@@ -312,6 +321,17 @@ impl Core {
         if capabilities.declares(Declared::Decapsulate) {
             operations.push(Operation::Decapsulate);
         }
+        match (
+            settings.authorities.is_empty(),
+            capabilities.declares(Declared::Sign),
+        ) {
+            (true, _) => {}
+            (false, true) => operations.extend([Operation::Certify, Operation::ReCertify]),
+            (false, false) => log::warn!(
+                "there are authorities, and the backend does not sign: Certify and Re-certify are \
+                 not offered"
+            ),
+        }
         // What only the catalogue answers is offered whatever the backend.
         operations.extend([
             Operation::Register,
@@ -334,6 +354,9 @@ impl Core {
         ]);
         // No key is used: the core does them with any backend.
         operations.extend([Operation::Hash, Operation::RngRetrieve, Operation::RngSeed]);
+        if !settings.trusted.is_empty() {
+            operations.push(Operation::Validate);
+        }
         if settings.set_defaults {
             operations.push(Operation::SetDefaults);
         }
@@ -837,6 +860,9 @@ impl Operations for Core {
             Some(Operation::CreateKeyPair) => self.create_key_pair(call),
             Some(Operation::ReKey) => self.re_key(call),
             Some(Operation::ReKeyKeyPair) => self.re_key_key_pair(call),
+            Some(Operation::Certify) => self.certify(call),
+            Some(Operation::ReCertify) => self.re_certify(call),
+            Some(Operation::Validate) => self.validate(call),
             Some(Operation::Destroy) => self.destroy(call),
             Some(Operation::Register) => self.register(call),
             Some(Operation::Import) => self.import(call),

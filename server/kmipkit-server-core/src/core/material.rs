@@ -57,7 +57,7 @@ use crate::door::Call;
 mod keys;
 pub(super) mod ml_kem;
 
-pub(super) use keys::curve_for;
+pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of};
 
 /// What a *Register* brings, taken apart.
 pub(super) struct Brought {
@@ -585,7 +585,7 @@ fn alternative(names: Option<Stack<GeneralName>>) -> Vec<Vec<u8>> {
 }
 
 /// The first element of some DER: its contents, and what follows it.
-fn element(der: &[u8]) -> Option<(&[u8], &[u8])> {
+pub(super) fn element(der: &[u8]) -> Option<(&[u8], &[u8])> {
     let (first, after) = (*der.get(1)?, der.get(2..)?);
     let (length, after) = match usize::from(first) {
         short @ 0..=0x7F => (short, after),
@@ -615,6 +615,18 @@ fn serial_number(certificate: &[u8]) -> Option<&[u8]> {
     (fields.first() == Some(&0x02)).then(|| &fields[..fields.len() - after.len()])
 }
 
+/// What a public key says of itself in the attributes of its certificate, if it is
+/// of an algorithm this server knows.
+pub(super) fn said_by_key(key: &PKey<Public>) -> Vec<Given> {
+    let algorithm = keys::algorithm_of(key).map(|algorithm| {
+        [
+            Given::CryptographicAlgorithm(algorithm.into()),
+            Given::CryptographicLength(keys::bits_of(key)),
+        ]
+    });
+    algorithm.into_iter().flatten().collect()
+}
+
 /// What an X.509 certificate says of itself: the attributes of sections
 /// 4.6, 4.8, 4.15, 4.17, 4.22, 4.26 and 4.61 to 4.63 of KMIP 2.1. A part of
 /// a name that is not text is left out, and so is the algorithm of a public
@@ -641,11 +653,8 @@ fn said_by_certificate(der: &[u8]) -> Result<Vec<Given>, Refusal> {
     };
     name(certificate.subject_name(), true);
     name(certificate.issuer_name(), false);
-    if let Ok(key) = certificate.public_key()
-        && let Some(algorithm) = keys::algorithm_of(&key)
-    {
-        said.push(Given::CryptographicAlgorithm(algorithm.into()));
-        said.push(Given::CryptographicLength(keys::bits_of(&key)));
+    if let Ok(key) = certificate.public_key() {
+        said.extend(said_by_key(&key));
     }
     let failed = |_| catalogue_refusal("the server failed");
     let issuer = certificate.issuer_name().to_der().map_err(failed)?;

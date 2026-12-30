@@ -2427,6 +2427,413 @@
       ]
     },
     {
+      "kind": "list",
+      "id": "authorities",
+      "key": "authorities",
+      "path": "authorities",
+      "title": "Who signs certificates",
+      "summary": "Who signs certificates, for whom and which.",
+      "description": "What is not written of one is not allowed.",
+      "warning": "A client that may certify gets a certificate with any name that is written here, and everybody who trusts the authority believes it.",
+      "required": false,
+      "without": "Certify and Re-certify are not offered.",
+      "named_by": "name",
+      "minimum_items": 0,
+      "needs": [
+        "clients"
+      ],
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#authorities-who-signs-certificates",
+      "items": {
+        "settings": [
+          {
+            "kind": "text",
+            "id": "authorities[].name",
+            "key": "name",
+            "path": "authorities[].name",
+            "summary": "Its name, of your choice.",
+            "description": "It is what the log and the audit trail say.",
+            "required": true,
+            "pattern": "^[^\\u0000]+$",
+            "max_bytes": 1024,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates"
+          },
+          {
+            "kind": "file",
+            "id": "authorities[].certificate_file",
+            "key": "certificate_file",
+            "path": "authorities[].certificate_file",
+            "summary": "The certificate of the authority, in PEM, and nothing else.",
+            "description": "It must be of an authority. No certificate lasts longer than it.",
+            "required": true,
+            "private": false,
+            "whole_path": false,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates"
+          },
+          {
+            "kind": "text",
+            "id": "authorities[].key",
+            "key": "key",
+            "path": "authorities[].key",
+            "summary": "The Unique Identifier of its private key, a key of this server.",
+            "description": "Active, with Certificate Sign in its Cryptographic Usage Mask, not Extractable and with no Usage Limits. From then on it does nothing but certify.",
+            "required": true,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates"
+          },
+          {
+            "kind": "list",
+            "id": "authorities[].clients",
+            "key": "clients",
+            "path": "authorities[].clients",
+            "summary": "The clients that may certify with it.",
+            "description": "Each needs `Certify` or `ReCertify` in its `operations` too. The key is of the tenant of these clients, which is one.",
+            "required": true,
+            "minimum_items": 1,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates",
+            "items": {
+              "kind": "text",
+              "id": "authorities[].clients[]",
+              "key": null,
+              "path": "authorities[].clients[]",
+              "summary": "The name of a client of this file.",
+              "required": false,
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#authorities-who-signs-certificates"
+            }
+          },
+          {
+            "kind": "integer",
+            "id": "authorities[].max_days",
+            "key": "max_days",
+            "path": "authorities[].max_days",
+            "summary": "The most days a certificate lasts.",
+            "description": "One lasts that long when the client does not say. Nobody publishes which were revoked, so the shorter the better.",
+            "required": false,
+            "default": 90,
+            "minimum": 1,
+            "maximum": 36500,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates"
+          },
+          {
+            "settings": [
+              {
+                "kind": "list",
+                "id": "authorities[].subject.C",
+                "key": "C",
+                "path": "authorities[].subject.C",
+                "summary": "The countries, in two capital letters.",
+                "required": false,
+                "without": "No certificate has it.",
+                "minimum_items": 0,
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#authorities-who-signs-certificates",
+                "items": {
+                  "kind": "text",
+                  "id": "authorities[].subject.C[]",
+                  "key": null,
+                  "path": "authorities[].subject.C[]",
+                  "summary": "A text, or a dot and a name of DNS: any name under it.",
+                  "required": false,
+                  "takes_effect": "restart",
+                  "page": "docs/configuration.md#authorities-who-signs-certificates"
+                }
+              },
+              {
+                "kind": "list",
+                "id": "authorities[].subject.ST",
+                "key": "ST",
+                "path": "authorities[].subject.ST",
+                "summary": "The states or provinces.",
+                "required": false,
+                "without": "No certificate has it.",
+                "minimum_items": 0,
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#authorities-who-signs-certificates",
+                "items": {
+                  "kind": "text",
+                  "id": "authorities[].subject.ST[]",
+                  "key": null,
+                  "path": "authorities[].subject.ST[]",
+                  "summary": "A text, or a dot and a name of DNS: any name under it.",
+                  "required": false,
+                  "takes_effect": "restart",
+                  "page": "docs/configuration.md#authorities-who-signs-certificates"
+                }
+              },
+              {
+                "kind": "list",
+                "id": "authorities[].subject.L",
+                "key": "L",
+                "path": "authorities[].subject.L",
+                "summary": "The places.",
+                "required": false,
+                "without": "No certificate has it.",
+                "minimum_items": 0,
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#authorities-who-signs-certificates",
+                "items": {
+                  "kind": "text",
+                  "id": "authorities[].subject.L[]",
+                  "key": null,
+                  "path": "authorities[].subject.L[]",
+                  "summary": "A text, or a dot and a name of DNS: any name under it.",
+                  "required": false,
+                  "takes_effect": "restart",
+                  "page": "docs/configuration.md#authorities-who-signs-certificates"
+                }
+              },
+              {
+                "kind": "list",
+                "id": "authorities[].subject.O",
+                "key": "O",
+                "path": "authorities[].subject.O",
+                "summary": "The organizations.",
+                "required": false,
+                "without": "No certificate has it.",
+                "minimum_items": 0,
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#authorities-who-signs-certificates",
+                "items": {
+                  "kind": "text",
+                  "id": "authorities[].subject.O[]",
+                  "key": null,
+                  "path": "authorities[].subject.O[]",
+                  "summary": "A text, or a dot and a name of DNS: any name under it.",
+                  "required": false,
+                  "takes_effect": "restart",
+                  "page": "docs/configuration.md#authorities-who-signs-certificates"
+                }
+              },
+              {
+                "kind": "list",
+                "id": "authorities[].subject.OU",
+                "key": "OU",
+                "path": "authorities[].subject.OU",
+                "summary": "The units of an organization.",
+                "required": false,
+                "without": "No certificate has it.",
+                "minimum_items": 0,
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#authorities-who-signs-certificates",
+                "items": {
+                  "kind": "text",
+                  "id": "authorities[].subject.OU[]",
+                  "key": null,
+                  "path": "authorities[].subject.OU[]",
+                  "summary": "A text, or a dot and a name of DNS: any name under it.",
+                  "required": false,
+                  "takes_effect": "restart",
+                  "page": "docs/configuration.md#authorities-who-signs-certificates"
+                }
+              },
+              {
+                "kind": "list",
+                "id": "authorities[].subject.CN",
+                "key": "CN",
+                "path": "authorities[].subject.CN",
+                "summary": "The common names.",
+                "required": false,
+                "without": "No certificate has it.",
+                "minimum_items": 0,
+                "takes_effect": "restart",
+                "page": "docs/configuration.md#authorities-who-signs-certificates",
+                "items": {
+                  "kind": "text",
+                  "id": "authorities[].subject.CN[]",
+                  "key": null,
+                  "path": "authorities[].subject.CN[]",
+                  "summary": "A text, or a dot and a name of DNS: any name under it.",
+                  "required": false,
+                  "takes_effect": "restart",
+                  "page": "docs/configuration.md#authorities-who-signs-certificates"
+                }
+              }
+            ],
+            "kind": "block",
+            "id": "authorities[].subject",
+            "key": "subject",
+            "path": "authorities[].subject",
+            "summary": "What the subject of a certificate may have.",
+            "description": "A request with another part, or another value, is refused.",
+            "required": false,
+            "turns_on": false,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates"
+          },
+          {
+            "kind": "list",
+            "id": "authorities[].dns_names",
+            "key": "dns_names",
+            "path": "authorities[].dns_names",
+            "summary": "The names of DNS a certificate may have.",
+            "description": "One with an asterisk is allowed only if it is written with it.",
+            "required": false,
+            "without": "No certificate has one.",
+            "minimum_items": 0,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates",
+            "items": {
+              "kind": "text",
+              "id": "authorities[].dns_names[]",
+              "key": null,
+              "path": "authorities[].dns_names[]",
+              "summary": "A name, `a.example.com`, or all under one, `.example.com`.",
+              "required": false,
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#authorities-who-signs-certificates"
+            }
+          },
+          {
+            "kind": "list",
+            "id": "authorities[].ip_addresses",
+            "key": "ip_addresses",
+            "path": "authorities[].ip_addresses",
+            "summary": "The addresses a certificate may have.",
+            "required": false,
+            "without": "No certificate has one.",
+            "minimum_items": 0,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates",
+            "items": {
+              "kind": "text",
+              "id": "authorities[].ip_addresses[]",
+              "key": null,
+              "path": "authorities[].ip_addresses[]",
+              "summary": "An address, `192.0.2.1`, or a network, `192.0.2.0/24`.",
+              "required": false,
+              "pattern": "^[0-9A-Fa-f:.]+(/[0-9]+)?$",
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#authorities-who-signs-certificates"
+            }
+          },
+          {
+            "kind": "list",
+            "id": "authorities[].key_usage",
+            "key": "key_usage",
+            "path": "authorities[].key_usage",
+            "summary": "What the key of a certificate may do (Key Usage).",
+            "description": "A certificate has those its request asks for, or all of these if it asks for none. To sign certificates is not one: no authority is certified.",
+            "required": false,
+            "without": "`digital_signature` alone.",
+            "minimum_items": 0,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates",
+            "items": {
+              "kind": "choice",
+              "id": "authorities[].key_usage[]",
+              "key": null,
+              "path": "authorities[].key_usage[]",
+              "summary": "A use of a key.",
+              "required": false,
+              "choices": [
+                {
+                  "summary": "To sign, as a server and a client do in TLS.",
+                  "value": "digital_signature"
+                },
+                {
+                  "summary": "To sign what cannot be denied later.",
+                  "value": "content_commitment"
+                },
+                {
+                  "summary": "To encrypt keys. Not of a key on a curve.",
+                  "value": "key_encipherment"
+                },
+                {
+                  "summary": "To encrypt data. Not of a key on a curve.",
+                  "value": "data_encipherment"
+                },
+                {
+                  "summary": "To agree on keys. Not of a key of RSA.",
+                  "value": "key_agreement"
+                }
+              ],
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#authorities-who-signs-certificates"
+            }
+          },
+          {
+            "kind": "list",
+            "id": "authorities[].extended_key_usage",
+            "key": "extended_key_usage",
+            "path": "authorities[].extended_key_usage",
+            "summary": "What a certificate may be shown for (Extended Key Usage).",
+            "description": "A certificate has those its request asks for, or all of these if it asks for none.",
+            "required": true,
+            "minimum_items": 1,
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#authorities-who-signs-certificates",
+            "items": {
+              "kind": "choice",
+              "id": "authorities[].extended_key_usage[]",
+              "key": null,
+              "path": "authorities[].extended_key_usage[]",
+              "summary": "A purpose.",
+              "required": false,
+              "choices": [
+                {
+                  "summary": "A server of TLS.",
+                  "value": "server_auth"
+                },
+                {
+                  "summary": "A client of TLS.",
+                  "value": "client_auth"
+                },
+                {
+                  "summary": "Who signs a program.",
+                  "value": "code_signing"
+                }
+              ],
+              "takes_effect": "restart",
+              "page": "docs/configuration.md#authorities-who-signs-certificates"
+            }
+          }
+        ],
+        "kind": "block",
+        "id": "authorities[]",
+        "key": null,
+        "path": "authorities[]",
+        "summary": "An authority: a key that signs certificates, for whom and which.",
+        "required": false,
+        "turns_on": false,
+        "takes_effect": "restart",
+        "page": "docs/configuration.md#authorities-who-signs-certificates"
+      }
+    },
+    {
+      "settings": [
+        {
+          "kind": "file",
+          "id": "validate.trusted_file",
+          "key": "trusted_file",
+          "path": "validate.trusted_file",
+          "summary": "The certificates at which a chain may end, in PEM.",
+          "description": "Those of the authorities you trust. They are not those of `listen`, nor of `authorities`, unless you write them.",
+          "required": true,
+          "private": false,
+          "whole_path": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#validate-what-validate-trusts"
+        }
+      ],
+      "kind": "block",
+      "id": "validate",
+      "key": "validate",
+      "path": "validate",
+      "title": "What Validate trusts",
+      "summary": "What Validate trusts.",
+      "warning": "No revocation list is read: a certificate that its authority revoked is Valid, unless it is an object of this server that was revoked here.",
+      "required": false,
+      "without": "Validate is not offered.",
+      "turns_on": true,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#validate-what-validate-trusts"
+    },
+    {
       "kind": "file",
       "id": "status_socket",
       "key": "status_socket",

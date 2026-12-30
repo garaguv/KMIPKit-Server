@@ -26,7 +26,7 @@ use kmipkit::s2c;
 use kmipkit::spec::{
     BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
     CryptographicUsageMask, Enumeration, KeyFormatType, ObjectType, Operation, ProfileName,
-    PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
+    PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag, ValidityIndicator,
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
@@ -35,11 +35,13 @@ use kmipkit_plugin::{Config, Plugin as _};
 use kmipkit_plugin_software::SoftwarePlugin;
 use kmipkit_server_core::core::Core;
 use kmipkit_server_core::door::Operations as _;
+use kmipkit_server_core::door::certificates;
 use kmipkit_server_core::door::testing::{Authority, Identity};
 use kmipkit_server_core::gate::Gate;
 use kmipkit_server_core::store::StoreError;
 use kmipkit_server_postgres::PgStore;
 use kmipkit_server_postgres::testing::TestCatalogue;
+use openssl::pkey::{PKey, PKeyRef, Public};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
 use openssl::x509::X509;
 
@@ -4979,4 +4981,185 @@ mod console {
         );
         folder.refused(&at("nowhere", https), "console.address: ");
     }
+}
+
+/// The certificate of an authority for this key, signed by `by`.
+fn of_an_authority(key: &PKeyRef<Public>, name: &str, by: &certificates::Identity) -> Vec<u8> {
+    let days = |after| openssl::asn1::Asn1Time::days_from_now(after).unwrap();
+    let mut subject = openssl::x509::X509Name::builder().unwrap();
+    subject.append_entry_by_text("CN", name).unwrap();
+    let mut new = X509::builder().unwrap();
+    new.set_version(2).unwrap();
+    new.set_subject_name(&subject.build()).unwrap();
+    new.set_issuer_name(by.certificate().subject_name())
+        .unwrap();
+    new.set_not_before(&days(0)).unwrap();
+    new.set_not_after(&days(30)).unwrap();
+    new.set_pubkey(key).unwrap();
+    let ca = openssl::x509::extension::BasicConstraints::new()
+        .critical()
+        .ca()
+        .build();
+    new.append_extension(ca.unwrap()).unwrap();
+    let own = PKey::private_key_from_pem(&by.key_pem().unwrap()).unwrap();
+    new.sign(&own, openssl::hash::MessageDigest::sha256())
+        .unwrap();
+    new.build().to_pem().unwrap()
+}
+
+/// As an operator does it, with the software plugin: the pair of the authority is
+/// made in the server, its certificate is signed outside, the file names it, and
+/// then a client certifies, renews and validates.
+#[test]
+fn an_authority_whose_key_is_in_the_server_certifies() {
+    for algorithm in [CryptographicAlgorithm::Rsa, CryptographicAlgorithm::Ec] {
+        let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+        let all = OPERATIONS.replace("]", ", Certify, ReCertify, Validate]");
+        let configuration = folder.served(&catalogue).replace(OPERATIONS, &all);
+        let (server, said, mut log, port) = folder.start(&configuration);
+        let mut client = connect(&folder, port);
+        let length = match algorithm {
+            CryptographicAlgorithm::Rsa => 2048,
+            _ => 256,
+        };
+        let now = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+        let now = i64::try_from(now.as_secs()).unwrap();
+        let mut pair = |mask| {
+            let made = client
+                .create_key_pair(algorithm, length)
+                .private_key_attribute(Attribute::CryptographicUsageMask(mask))
+                .private_key_attribute(Attribute::Extractable(false))
+                .public_key_attribute(Attribute::CryptographicUsageMask(
+                    CryptographicUsageMask::VERIFY,
+                ))
+                .attribute(Attribute::ActivationDate(now - 60))
+                .send()
+                .unwrap();
+            let public = client.get(made.public_key_unique_identifier.clone());
+            let public = public.key_format(KeyFormatType::X509).send().unwrap();
+            let public = PKey::public_key_from_der(public.object.key_bytes().unwrap()).unwrap();
+            (made, public)
+        };
+        let (authority, key) = pair(CryptographicUsageMask::CERTIFICATE_SIGN);
+        let (own, own_key) = pair(CryptographicUsageMask::SIGN);
+        stop(server, said, &mut log);
+
+        let above = certificates::Identity::authority("above", (0, 60)).unwrap();
+        let issuing = of_an_authority(&key, "issuing", &above);
+        folder.write("issuing.pem", std::str::from_utf8(&issuing).unwrap(), 0o644);
+        let above = above.certificate_pem().unwrap();
+        folder.write("above.pem", std::str::from_utf8(&above).unwrap(), 0o644);
+        let Identifier::Id(id) = &authority.private_key_unique_identifier else {
+            panic!("not an identifier");
+        };
+        let configuration = format!(
+            "{configuration}authorities:\n  - name: issuing\n    certificate_file: issuing.pem\n    \
+             key: {id}\n    clients: [lab]\n    max_days: 7\n    subject:\n      CN: [.example.com]\n    \
+             dns_names: [.example.com]\n    extended_key_usage: [server_auth]\n\
+             validate:\n  trusted_file: above.pem\n"
+        );
+        let (server, said, mut log, port) = folder.start(&configuration);
+        let mut client = connect(&folder, port);
+        let answer = client.query([QueryFunction::QueryOperations]);
+        assert_eq!(answer.send().unwrap().operations.len(), 46);
+        let name = Attribute::CertificateSubjectCn("a.example.com".to_owned());
+        let kind = Attribute::CertificateType(CertificateType::X509.into());
+        let made = client
+            .certify(own.public_key_unique_identifier.clone())
+            .attribute(name)
+            .attribute(kind)
+            .send()
+            .unwrap();
+        let renewed = client.re_certify(made.unique_identifier.clone()).send();
+        let renewed = renewed.unwrap().unique_identifier;
+        for id in [made.unique_identifier, renewed.clone()] {
+            let given = client.get(id).send().unwrap();
+            let ManagedObject::Certificate(given) = given.object else {
+                panic!("not a certificate");
+            };
+            let given = X509::from_der(&given.certificate_value).unwrap();
+            assert!(given.verify(&key).unwrap());
+            assert!(given.public_key().unwrap().public_eq(&own_key));
+        }
+        let issuing = X509::from_pem(&issuing).unwrap().to_der().unwrap();
+        let chain = client.validate().with(|request| {
+            request.unique_identifiers = vec![renewed];
+            request.certificates = vec![Certificate::new(CertificateType::X509, issuing)];
+        });
+        let found = chain.send().unwrap().validity_indicator;
+        assert_eq!(found, ValidityIndicator::Valid);
+        stop(server, said, &mut log);
+        assert!(!log.lines().any(|line| line.starts_with("ERROR")), "{log}");
+    }
+}
+
+/// The authority of the listener, whose certificates are clients.
+#[test]
+fn an_authority_that_could_sign_a_client_is_refused() {
+    let folder = Folder::new();
+    let valid = folder.configuration();
+    let authority = |more: &str| {
+        format!(
+            "authorities:\n  - name: one\n    certificate_file: clients-ca.pem\n    key: a-key\n    \
+             clients: [lab]\n    extended_key_usage: [client_auth]\n{more}"
+        )
+    };
+    // `lab` is enrolled by its fingerprint, and `app` by its subject.
+    let by_subject = "  - name: app\n    issuer_and_subject_of: clients/app.pem\n    \
+                      operations: [Query]\ncatalogue:\n";
+    let with_app = valid.replace("catalogue:\n", by_subject);
+    let could = authority("    subject:\n      CN: [web, app]\n");
+    let not_that = authority("    subject:\n      CN: [web]\n");
+    assert_eq!(folder.validate(&format!("{valid}{could}")), None);
+    assert_eq!(folder.validate(&format!("{with_app}{not_that}")), None);
+    let error = folder.refused(&format!("{with_app}{could}"), "authorities[0].subject");
+    assert!(error.contains("\"app\""), "{error}");
+
+    // And what an authority cannot be.
+    let good = format!("{valid}{not_that}");
+    for (from, to, key) in [
+        (
+            "clients-ca.pem\n    key:",
+            "clients/app.pem\n    key:",
+            "certificate_file",
+        ),
+        (
+            "clients-ca.pem\n    key:",
+            "nothing.pem\n    key:",
+            "certificate_file",
+        ),
+        ("clients: [lab]", "clients: [nobody]", "clients"),
+        ("clients: [lab]", "clients: []", "clients"),
+        ("[client_auth]", "[ocsp_signing]", "extended_key_usage"),
+        ("[client_auth]", "[]", "extended_key_usage"),
+        ("CN: [web]", "CN: []", "subject"),
+        ("CN: [web]", "C: [es]", "subject"),
+        ("CN: [web]", "CN: ['.a b']", "subject"),
+        ("CN: [web]", "UID: [web]", "subject.UID"),
+        (
+            "    subject:",
+            "    dns_names: ['a/b']\n    subject:",
+            "dns_names",
+        ),
+        (
+            "    subject:",
+            "    ip_addresses: [0.0.0.0/0]\n    subject:",
+            "ip_addresses",
+        ),
+        (
+            "    subject:",
+            "    key_usage: [key_cert_sign]\n    subject:",
+            "key_usage",
+        ),
+        (
+            "    subject:",
+            "    max_days: 36501\n    subject:",
+            "max_days",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        folder.refused(&good.replace(from, to), &format!("authorities[0].{key}"));
+    }
+    let empty = format!("{valid}validate:\n  trusted_file: server.key\n");
+    folder.refused(&empty, "validate.trusted_file");
 }

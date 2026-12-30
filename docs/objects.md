@@ -43,6 +43,8 @@ attributes; where they differ, this page says so.
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Encapsulate*, *Decapsulate* | A secret shared with the owner of a public key, as a new secret datum: see [`crypt.md`](crypt.md#a-secret-to-share) | 3.0 |
+| *Certify*, *Re-certify* | A certificate for a public key, signed by an authority whose key is in the backend, **if the configuration has one**: see [`certificates.md`](certificates.md) | 2.0, 2.1, 3.0 |
+| *Validate* | Whether a chain of certificates is good, **if the configuration says which to trust**: see the same | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
 | *Create Credential*, *Create Group*, *Create User* | The users of a client, if the configuration turns them on: see [`configuration.md`](configuration.md#users-made-by-kmip) | 3.0 |
 
@@ -50,7 +52,7 @@ attributes; where they differ, this page says so.
   the object an earlier item of the same batch left (section 6.1). In
   KMIP 2.0 and 2.1 that is the last object the batch made or found
   (*Create*, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*,
-  *Export*, *Locate*), as their section 6.1 and each of them say, and reading or changing another object in between does not
+  *Export*, *Locate*, *Certify*, *Re-certify*), as their section 6.1 and each of them say, and reading or changing another object in between does not
   replace it. In KMIP 3.0 it is the object of the last item that answered
   a *Unique Identifier* (section 6.1: "any operations that successfully
   completes and returns a Unique Identifier"), except the operations that

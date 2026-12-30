@@ -368,6 +368,8 @@ fn nothing_is_changed_by_asking() {
     let first = lab.looks("/configuration");
     let another = json!([{ "name": "another", "certificate_sha256": "b5".repeat(32) }]);
     let mut other = with(&file, "clients", Some(another));
+    // An authority names its clients.
+    other = with(&other, "authorities", None);
     for (place, value) in [
         ("status_socket", json!("new.sock")),
         ("audit.send_to", json!("new.jsonl")),

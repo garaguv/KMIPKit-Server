@@ -755,6 +755,17 @@ pub(crate) fn unknown_generator() -> RngParameters {
     }
 }
 
+/// Whether an object was revoked, for whatever reason and whatever its state: a
+/// certificate with no *Activation Date* stays Pre-Active when it is.
+pub(super) fn was_revoked(kept: &[Given]) -> bool {
+    kept.iter().any(|given| {
+        matches!(
+            given,
+            Given::RevocationReason(_) | Given::DeactivationReason(_) | Given::CompromiseDate(_)
+        )
+    })
+}
+
 // --- The form they are kept in ---------------------------------------------------
 
 /// The name of the row of an attribute: the one the specification gives

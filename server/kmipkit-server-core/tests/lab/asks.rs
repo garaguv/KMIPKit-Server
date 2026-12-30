@@ -3,16 +3,18 @@
 //! (`tests/cuts.rs`), and to start the fuzzers from (`fuzz/`).
 
 use kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::objects::PasswordCredential;
+use kmipkit::protocol::objects::{Certificate, KeyBlock};
 use kmipkit::protocol::operations::{
-    CreateCredentialRequest, CreateGroupRequest, CreateUserRequest, DeactivateRequest,
-    DecapsulateRequest, DecryptRequest, EncapsulateRequest, EncryptRequest, EncryptResponse,
-    ExportRequest, GetUsageAllocationRequest, HashRequest, MacRequest, MacResponse,
-    MacVerifyRequest, RngRetrieveRequest, RngSeedRequest, SignRequest, SignResponse,
-    SignatureVerifyRequest,
+    CertifyRequest, CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
+    DeactivateRequest, DecapsulateRequest, DecryptRequest, EncapsulateRequest, EncryptRequest,
+    EncryptResponse, ExportRequest, GetUsageAllocationRequest, HashRequest, MacRequest,
+    MacResponse, MacVerifyRequest, ReCertifyRequest, RngRetrieveRequest, RngSeedRequest,
+    SignRequest, SignResponse, SignatureVerifyRequest, ValidateRequest,
 };
-use kmipkit::spec::{BlockCipherMode, CredentialType, HashingAlgorithm, UsageLimitsUnit};
+use kmipkit::spec::{
+    BlockCipherMode, CertificateType, CredentialType, HashingAlgorithm, UsageLimitsUnit,
+};
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::{Padding, Rsa};
 use std::sync::OnceLock;
@@ -333,6 +335,18 @@ fn mac(id: &str, version: Version) -> RequestBatchItem {
     RequestBatchItem::new(Operation::Mac, request.encode(version).unwrap())
 }
 
+/// A request for a certificate that the authority of [`authority::certifying`]
+/// signs.
+fn the_request() -> CertifyRequest {
+    let name = authority::a_name(&[("CN", "app")]);
+    let request = authority::a_request(&authority::a_key(), &name, vec![]);
+    authority::of_request(request.to_der().unwrap(), vec![])
+}
+
+fn subject() -> Attribute {
+    Attribute::CertificateSubjectCn("app".to_owned())
+}
+
 macro_rules! ask {
     ($operation:ident, $how:literal, $item:expr) => {
         Ask {
@@ -532,6 +546,32 @@ pub const ASKS: &[Ask] = &[
     }),
     ask!(Decapsulate, "born Active", |lab, v| {
         decapsulate(&kem_private(lab, vec![]), v, come())
+    }),
+    ask!(Certify, "of a certificate request", |_, v| {
+        authority::certify_item(v, &the_request())
+    }),
+    ask!(Certify, "of a public key of the server", |lab, v| {
+        authority::certify_item(v, &authority::of_public(&pair(lab).1, vec![subject()]))
+    }),
+    ask!(ReCertify, "", |lab, v| {
+        // Where no authority is there is none to renew, and it is refused alike.
+        let old = lab.certify(&authority::of_public(&pair(lab).1, vec![subject()]));
+        let request = ReCertifyRequest {
+            unique_identifier: named(&old.unwrap_or_else(|_| "none".to_owned())),
+            ..ReCertifyRequest::default()
+        };
+        authority::re_certify_item(v, &request)
+    }),
+    ask!(Validate, "", |_, v| {
+        let key = authority::a_key();
+        let own = authority::a_certificate(&key, "root", true, (None, &key), (-1, 1));
+        let own = Certificate::new(CertificateType::X509, own.to_der().unwrap());
+        let request = ValidateRequest {
+            certificates: vec![own],
+            unique_identifiers: vec![],
+            validity_date: None,
+        };
+        authority::validate_item(v, &request)
     }),
     ask!(CreateCredential, "", |_, v| credential(v)),
     ask!(CreateGroup, "", |lab, v| group(v, new_name(lab))),

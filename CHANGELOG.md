@@ -1137,3 +1137,10 @@ released yet.
   object is not: the parameter `filter` of `listObjects` (decision 0106). It says the curve of a key, the kind of a certificate and the kind
   of a secret datum, and the page brings the list up to date by itself. **To read a list of the console no longer leaves a line in the audit trail**; to open
   what is in it does. The schema of the catalogue goes from 15 to 16, and there is no way back.
+- **The server signs certificates, and says whether a chain is good**, in the three versions of KMIP and only if the configuration
+  file says so (decision 0111, [`docs/certificates.md`](docs/certificates.md)):
+  - ***Certify* and *Re-certify***, with an authority of the new setting `authorities`, whose key is in the backend: from a certificate
+    request of PKCS#10, or for the public key of a pair of the server with none. The names, the uses, the days and the clients are
+    those the operator wrote, and what is not written is refused. The key of an authority does nothing else.
+  - ***Validate***, with the certificates of the new setting `validate.trusted_file`. No revocation list is read.
+  - With none of the two settings the server offers what it did.
