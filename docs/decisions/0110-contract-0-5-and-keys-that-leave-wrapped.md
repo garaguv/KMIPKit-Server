@@ -95,9 +95,9 @@ known it for twenty years, and answers with *trusted* keys.
       none. Nobody has seen it and nobody will, and neither attribute goes back.
     - **Not to a key that came wrapped.** Its owner may have registered it in the clear first,
       taken it out under a trusted key and brought it back.
-    - **Not to a public key whose private one has a link here.** What it wraps would come back
-      into this server as a key for something else. A client can leave the link out, so whoever
-      trusts a public key has to know where its private one is.
+    - **Not to a public key whose private one is here**, with a link or without it, whoever has it: what it
+      wraps would be opened in this server. It is asked again each time it wraps
+      ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
 16. **A key that comes wrapped is *Sensitive*, always**, and a request that says otherwise is
     refused. Without it a *Sensitive* key would leave wrapped, come back as another that is not,
     and leave in the clear.
@@ -105,7 +105,8 @@ known it for twenty years, and answers with *trusted* keys.
     for MACs or for wrapping. A key for PINs would arrive as a key for anything.
 18. **The state of the key that wraps counts as that of a key that encrypts**
     ([0028](0028-a-key-that-is-not-active.md)): only an *Active* one wraps, and with the special
-    permission one that is not still unwraps. Its *Usage Limits* are taken.
+    permission one that is not still unwraps. Its *Usage Limits* are taken. That of the key that is wrapped counts
+    too since [0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md).
 
 ## Decision: as the backend keeps it
 

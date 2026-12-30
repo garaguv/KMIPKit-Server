@@ -15,9 +15,10 @@ use kmipkit::ttlv::Value;
 use kmipkit_server_core::extensions::AS_KEPT;
 
 mod lab;
+use kmipkit::protocol::operations::RegisterResponse;
 use kmipkit_plugin::KeyBlockHeader;
 use kmipkit_plugin_fake::Fault;
-use lab::asks::{kem_private, kem_public};
+use lab::asks::{kem_private, kem_private_of, kem_public};
 use lab::makings::{COME, aes, importing, limits, of_key, of_pair, pair_of};
 use lab::wrapping::*;
 use lab::*;
@@ -464,6 +465,10 @@ fn a_pair_has_a_usage_and_each_key_its_half() {
         (has(&private), has(&public)),
         (is("K2", "D"), is("K2", "E"))
     );
+    // It wraps for a private key that is in another place.
+    let reason = Some(RevocationReasonCode::CessationOfOperation);
+    lab.revoke(V, &private, reason, None).unwrap();
+    lab.destroy(&private).unwrap();
     trust(&lab, &public).unwrap();
     let key = made_with(&lab, 256, Usage::ENCRYPT, vec![]).unwrap();
     assert!(lab.wrapped(&key, with_rsa(&public)).is_ok());
@@ -770,11 +775,22 @@ fn as_the_backend_keeps_it_a_key_has_a_permission_of_its_own() {
 
 #[test]
 fn rsa_takes_a_key_to_another_place() {
-    let lab = lab();
+    // The private key is somewhere else: another tenant is that.
+    let lab = lab().moved();
     let key = made_with(&lab, 256, Usage::ENCRYPT, vec![]).unwrap();
-    // With no link between them: the private key is somewhere else.
     let public = kem_public(&lab, vec![]);
-    let private = kem_private(&lab, vec![]);
+    let private = kem_private_of(&lab, NEIGHBOUR, vec![]);
+    let theirs = |version, object: &ManagedObject, attributes| {
+        let item = asks::register(version, object.clone(), attributes);
+        let made = lab.one(NEIGHBOUR, version, item)?;
+        match RegisterResponse::decode(&made, version)
+            .unwrap()
+            .unique_identifier
+        {
+            Identifier::Id(id) => Ok(id),
+            other => panic!("not an identifier: {other:?}"),
+        }
+    };
     trust(&lab, &public).unwrap();
     for version in VERSIONS {
         let object = lab
@@ -783,11 +799,9 @@ fn rsa_takes_a_key_to_another_place() {
         assert_eq!(wrapped_bytes(&object).len(), 256);
         let object = under(&object, &private);
         let attributes = vec![mask(Usage::ENCRYPT)];
-        let back = lab.register(version, &object, attributes.clone()).unwrap();
-        assert!(
-            lab.attributes(V, &back)
-                .contains(&Attribute::Sensitive(true))
-        );
+        let back = theirs(version, &object, attributes.clone()).unwrap();
+        let said = lab.attributes_as(NEIGHBOUR, V, &back, &[]).unwrap();
+        assert!(said.contains(&Attribute::Sensitive(true)));
         // The bytes say nothing of what they are.
         let ManagedObject::SymmetricKey(block) = object else {
             panic!("not a symmetric key");
@@ -796,7 +810,7 @@ fn rsa_takes_a_key_to_another_place() {
             cryptographic_length: None,
             ..block
         };
-        let silent = lab.register(version, &ManagedObject::SymmetricKey(silent), attributes);
+        let silent = theirs(version, &ManagedObject::SymmetricKey(silent), attributes);
         assert_eq!(silent, Err(R::InvalidField));
     }
     // One of 1024 bits protects nothing, whoever trusts it.

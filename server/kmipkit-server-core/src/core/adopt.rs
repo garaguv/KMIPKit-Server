@@ -227,6 +227,7 @@ impl Known {
         let curve = spec.curve.and_then(Enumerated::known);
         made.extend(curve.map(material::on_curve));
         made.extend(facts.digests.iter().cloned().map(Given::Digest));
+        made.extend(material::marked_by_its_facts(facts));
         made.extend(attributes::fixed(&[], facts)?);
         made.extend(key_block::of_the_facts(facts)?);
         let rows = made.iter().map(attributes::kept);

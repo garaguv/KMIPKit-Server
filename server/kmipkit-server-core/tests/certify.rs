@@ -36,17 +36,6 @@ fn named(id: &str) -> Option<Identifier> {
     Some(Identifier::Id(id.to_owned()))
 }
 
-/// The object a link of this kind names, each of them.
-fn links(said: &[Attribute], kind: LinkType) -> Vec<String> {
-    let links = said.iter().filter_map(Attribute::as_link);
-    let links = links.filter(|link| link.link_type == kind);
-    let id = |id| match id {
-        Identifier::Id(id) | Identifier::Reference(id) => id,
-        other => panic!("not an identifier: {other:?}"),
-    };
-    links.map(|link| id(link.linked_object)).collect()
-}
-
 fn san(names: &[&str], addresses: &[&str]) -> X509Extension {
     let mut all = SubjectAlternativeName::new();
     for name in names {
@@ -146,21 +135,6 @@ fn a_request_is_certified_and_the_certificate_says_what_the_authority_allows() {
         assert!(authority.has_key(&public_of(&lab, "other", &partner(&lab))));
         lab.settled();
     }
-}
-
-/// The public key of the authority, which is of the client `other`.
-fn partner(lab: &Lab) -> String {
-    let key = &lab.settings.authorities[0].key.0;
-    let said = lab.attributes_as("other", V, key, &[]).unwrap();
-    links(&said, LinkType::PublicKeyLink)[0].clone()
-}
-
-/// The certificate of the authority of the lab: made again, with the same key and
-/// the same names.
-fn authority_der(lab: &Lab, above: &Above) -> X509 {
-    let key = public_of(lab, "other", &partner(lab));
-    let by = (Some(&above.certificate), &*above.key);
-    a_certificate(&key, "issuing", true, by, (-10, 365))
 }
 
 #[test]
@@ -645,6 +619,7 @@ fn the_key_of_an_authority_does_nothing_but_certify() {
 #[test]
 fn of_several_authorities_the_client_says_which() {
     let (mut lab, above) = certifying(Lab::new(), false);
+    let of_the_client = request(&[("CN", "app")], vec![]);
     let ask = |lab: &Lab, version, issuer: Option<Vec<u8>>| {
         let issuer = issuer.map(|name| {
             Attribute::X509CertificateIssuer(X509CertificateIssuer {
@@ -652,9 +627,8 @@ fn of_several_authorities_the_client_says_which() {
                 issuer_alternative_names: vec![],
             })
         });
-        let request = request(&[("CN", "app")], vec![]);
         let attributes = issuer.into_iter().collect();
-        let request = of_request(request.to_der().unwrap(), attributes);
+        let request = of_request(of_the_client.to_der().unwrap(), attributes);
         lab.certify_as("lab", version, &request)
     };
     let name = |cn: &str| a_name(&[("O", "Example"), ("CN", cn)]).to_der().unwrap();
@@ -689,6 +663,8 @@ fn of_several_authorities_the_client_says_which() {
     // It is renewed by the one that signed it, and nobody says which.
     let renewed = ReCertifyRequest {
         unique_identifier: named(&id),
+        certificate_request_type: Some(CertificateRequestType::Pkcs10.into()),
+        certificate_request_value: Some(of_the_client.to_der().unwrap()),
         ..ReCertifyRequest::default()
     };
     let id = lab.re_certify(V, &renewed).unwrap();
@@ -804,8 +780,12 @@ fn what_is_not_of_the_authority_or_was_revoked_is_not_renewed() {
         ..old
     };
     let old = lab.certify(&old).unwrap();
-    let old = lab.re_certify(V, &renews(&old, None, vec![])).unwrap();
-    let again = renews(&old, None, vec![Attribute::ActivationDate(5)]);
+    // Nothing here says that the client has its key: a request that it signed does.
+    assert_eq!(lab.re_certify(V, &renews(&old, None, vec![])), denied);
+    let old = lab
+        .re_certify(V, &renews(&old, Some(&ask), vec![]))
+        .unwrap();
+    let again = renews(&old, Some(&ask), vec![Attribute::ActivationDate(5)]);
     for id in [old.clone(), lab.re_certify(V, &again).unwrap()] {
         let day = openssl::asn1::Asn1Time::days_from_now(0).unwrap();
         let since = lab.x509(&id).not_before().diff(&day).unwrap();
@@ -834,16 +814,19 @@ fn what_is_not_of_the_authority_or_was_revoked_is_not_renewed() {
     // One whose names the operator does not allow any more.
     let rules = std::mem::take(&mut lab.settings.authorities[0].subject);
     lab.restart();
-    assert_eq!(lab.re_certify(V, &renews(&id, None, vec![])), denied);
+    assert_eq!(lab.re_certify(V, &renews(&id, Some(&host), vec![])), denied);
     lab.settings.authorities[0].subject = rules;
     lab.restart();
     // One that was revoked, for any reason, and one that is destroyed.
     lab.activate(&id).unwrap();
     let why = RevocationReasonCode::PrivilegeWithdrawn;
     lab.revoke(V, &id, Some(why), None).unwrap();
-    assert_eq!(lab.re_certify(V, &renews(&id, None, vec![])), denied);
+    assert_eq!(lab.re_certify(V, &renews(&id, Some(&host), vec![])), denied);
     lab.destroy(&id).unwrap();
-    assert!(lab.re_certify(V, &renews(&id, None, vec![])).is_err());
+    assert!(
+        lab.re_certify(V, &renews(&id, Some(&host), vec![]))
+            .is_err()
+    );
     // One of a key that somebody else has.
     let (private, public) = a_pair(&lab, "lab", false, SIGN, vec![]);
     let id = lab.certify(&of_public(&public, vec![cn("app")])).unwrap();
@@ -1022,12 +1005,12 @@ fn a_chain_is_valid_only_to_who_the_operator_trusts() {
         weak.sign(&above.key, MessageDigest::sha1()).unwrap();
         assert_eq!(ask(&[&weak.build()], &[]), Ok(invalid));
     }
-    // One that was revoked here is not good; but it is only so for who sees it.
+    // One that was revoked here is not good, by its object and by its value.
     lab.activate(&id).unwrap();
     let why = RevocationReasonCode::CessationOfOperation;
     lab.revoke(V, &id, Some(why), None).unwrap();
     assert_eq!(lab.validate(V, &[&issuing], &[&id], None), Ok(invalid));
-    assert_eq!(lab.validate(V, &[&issuing, &leaf], &[], None), Ok(valid));
+    assert_eq!(lab.validate(V, &[&issuing, &leaf], &[], None), Ok(invalid));
     lab.destroy(&id).unwrap();
     assert_eq!(lab.validate(V, &[&issuing], &[&id], None), wrong);
     let key = lab.create().unwrap();

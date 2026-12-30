@@ -345,6 +345,7 @@ of_the_header! {
         parameters: *const kmipkit_parameters,
         wrapped: kmipkit_bytes,
         new_key: *const kmipkit_new_key,
+        mode_of_use: Text,
     }
     struct kmipkit_derivation {
         size: usize,
@@ -2009,6 +2010,9 @@ impl Backend for Library {
         let wrapping = wrapping.as_ref().map(|(id, key)| (id, *key));
         let mut request = wrapping_for_c(form, wrapping, parameters.as_ref());
         request.public_key = lend_if(public_key);
+        let mode = req.mode_of_use.map(|mode| text(&mode.to_string()));
+        let mode = mode.transpose()?;
+        request.mode_of_use = point_text(mode.as_ref());
         let function = ("wrap_key", self.opened.table.wrap_key);
         self.on_key_with(function, false, ctx, (id, key), &request, |given| {
             given.wrapped.take()
@@ -2179,6 +2183,7 @@ fn wrapping_for_c(
         parameters: point(parameters),
         wrapped: lend_if(None),
         new_key: null(),
+        mode_of_use: null(),
     }
 }
 

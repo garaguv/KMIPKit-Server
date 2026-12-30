@@ -1398,6 +1398,8 @@ message WrapKey {
     // An AES key of the backend, over the PKCS#8 of a private one.
     KeyInBackend pkcs8 = 4;
   }
+  // The Mode of Use that the key block says, if it is less than that of the key.
+  optional string mode_of_use = 5;
 }
 
 // A key of the backend, for a call that uses two.

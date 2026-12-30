@@ -201,6 +201,27 @@ pub(super) fn private_bits_of(key: &PKeyRef<Private>) -> i32 {
     ml_kem::Set::of(key).map_or_else(|| bits_of(key), |set| set.bits(true))
 }
 
+/// The SHA-256 of a public key, or of the public half of a private one, written in one way: the
+/// same key has the same hash, whoever wrote it and however.
+pub(in crate::core) fn public_key_hash<T: HasPublic>(key: &PKeyRef<T>) -> Option<[u8; 32]> {
+    let der = match key.id() {
+        Id::RSA => {
+            let rsa = key.rsa().ok()?;
+            let (n, e) = (rsa.n().to_owned().ok()?, rsa.e().to_owned().ok()?);
+            Rsa::from_public_components(n, e).ok()?.public_key_to_der()
+        }
+        Id::EC => {
+            // Its point may come compressed, and its curve by its numbers.
+            let ec = key.ec_key().ok()?;
+            let point = point_of(&ec).ok()?;
+            let curve = ec.group().curve_name().map_or(0, |nid| nid.as_raw());
+            Ok([&curve.to_be_bytes()[..], &point].concat())
+        }
+        _ => key.public_key_to_der(),
+    };
+    der.ok().map(|der| openssl::sha::sha256(&der))
+}
+
 fn failed(_: ErrorStack) -> Refusal {
     catalogue_refusal("the server failed")
 }

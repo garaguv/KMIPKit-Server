@@ -228,6 +228,11 @@ impl Lab {
         self.desk = desk_of(&self.core, self.tenant);
     }
 
+    /// Lets a client process with its keys in this state, until the lab starts again.
+    pub fn permit(&mut self, client: &str, state: State) {
+        self.desk = desk_with(&self.core, self.tenant, Some((client, state)));
+    }
+
     // --- What a client asks ----------------------------------------------------
 
     pub fn ask_as(&self, client: &str, request: &RequestMessage) -> ResponseMessage {
@@ -754,7 +759,15 @@ pub const THEIR_MANAGER: &str = "the manager of the neighbours";
 /// The door of a core, whose clients are of this tenant but for those of
 /// [`NEIGHBOUR`].
 fn desk_of(core: &Arc<Core>, tenant: &str) -> Desk {
+    desk_with(core, tenant, None)
+}
+
+/// The same, where a client has one special permission more (decision 0028).
+fn desk_with(core: &Arc<Core>, tenant: &str, more: Option<(&str, State)>) -> Desk {
     let (mut clients, mut permissions) = who();
+    if let Some((client, state)) = more {
+        permissions.allow_processing_with(client, vec![state]);
+    }
     let mut names = vec!["lab", "other", "reader", "importer", CUSTODIAN, MANAGER];
     names.extend(["Deactivated", "Compromised"]);
     names

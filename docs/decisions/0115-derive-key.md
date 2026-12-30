@@ -54,7 +54,7 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
    an object never changes, so it holds for its whole life.
    - The key block goes first, as always: only a usage that begins with `B`, `E` or `K` derives.
 8. **The new key has no more than its base.** If the base is not *Extractable* or is *Sensitive*, so is the new key;
-   its *Exportability* goes no further; and *Always Sensitive* and *Never Extractable* are true only if they are of the base. What the client
+   its *Exportability* goes no further; and *Always Sensitive* and *Never Extractable* are true only if they are of the base. Neither says that nobody has seen the key ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)). What the client
    says against it is refused, and what it leaves out is as the base. **This is what keeps a client that may not
    *Encrypt* from encrypting**: it would have to read the result.
 9. **What tells of the base is refused:**

@@ -1,17 +1,19 @@
 //! Keys that are derived from others (decision 0115): what each method of the contract
-//! gives. OpenSSL has the hashes, the ciphers, HKDF, PBKDF2 and ECDH, and what goes around
+//! gives. OpenSSL has the hashes, the ciphers, HKDF and ECDH, and what goes around
 //! them is here. All that comes of a base is erased when it is dropped.
 //!
 //! A key of 3DES of 112 bits encrypts nothing in this plugin, and it does not derive by
 //! encrypting either. The initial keys of DUKPT and the keys of a card are another thing:
 //! they have no other size with 3DES, and are kept and given wrapped.
 
+use std::time::Instant;
+
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, HashingAlgorithm};
 use kmipkit_plugin::{BackendError, DeriveKey, DeriveMethod, ErrorKind, KeyClass, KeySpec};
 use openssl::derive::Deriver;
 use openssl::error::ErrorStack;
-use openssl::hash::MessageDigest;
+use openssl::hash::{Hasher, MessageDigest};
 use openssl::md::{Md, MdRef};
 use openssl::md_ctx::MdCtx;
 use openssl::pkey::{Id, PKey};
@@ -130,6 +132,60 @@ impl<'a> Block<'a> {
     fn halves(&self, one: &[u8], other: &[u8]) -> Result<Bytes, BackendError> {
         self.encrypt(None, &[one, other].concat())
     }
+}
+
+/// PBKDF2 (RFC 8018, section 5.2). That of OpenSSL does not stop, and a password may ask for a
+/// second of a processor or more: this one looks at the time as it goes.
+fn pbkdf2(
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    digest: MessageDigest,
+    bytes: usize,
+    until: Instant,
+) -> Result<Bytes, BackendError> {
+    // The two halves of an HMAC with this key (RFC 2104), begun once for all.
+    let mut key = Bytes::new(vec![0; digest.block_size()]);
+    match password.len() > key.len() {
+        true => {
+            let hash = openssl::hash::hash(digest, password).map_err(failed)?;
+            key[..hash.len()].copy_from_slice(&hash);
+        }
+        false => key[..password.len()].copy_from_slice(password),
+    }
+    let begun = |with: u8| {
+        let pad = Bytes::new(key.iter().map(|byte| byte ^ with).collect());
+        let mut hasher = Hasher::new(digest)?;
+        hasher.update(&pad)?;
+        Ok(hasher)
+    };
+    let (inner, outer) = (begun(0x36).map_err(failed)?, begun(0x5C).map_err(failed)?);
+    let hmac = |parts: &[&[u8]]| {
+        let (mut inner, mut outer) = (inner.clone(), outer.clone());
+        parts.iter().try_for_each(|part| inner.update(part))?;
+        outer.update(&inner.finish()?)?;
+        outer.finish()
+    };
+    let mut out = Bytes::new(Vec::with_capacity(bytes + digest.size()));
+    for block in 1_u32.. {
+        if out.len() >= bytes {
+            break;
+        }
+        let mut last = hmac(&[salt, &block.to_be_bytes()]).map_err(failed)?;
+        let mut sum = Bytes::new(last.to_vec());
+        for iteration in 1..iterations {
+            if iteration % 1000 == 0 && Instant::now() >= until {
+                return Err(error(ErrorKind::Unavailable, "the deadline had passed"));
+            }
+            last = hmac(&[&last]).map_err(failed)?;
+            sum.iter_mut()
+                .zip(last.iter())
+                .for_each(|(sum, byte)| *sum ^= byte);
+        }
+        out.extend_from_slice(&sum);
+    }
+    out.truncate(bytes);
+    Ok(out)
 }
 
 /// The hash of a request: SHA-2.
@@ -386,6 +442,7 @@ pub(crate) fn derive(
     base: &[u8],
     req: &DeriveKey<'_>,
     bytes: usize,
+    until: Instant,
 ) -> Result<Bytes, BackendError> {
     use DeriveMethod as M;
     let mut key = match req.method {
@@ -429,11 +486,14 @@ pub(crate) fn derive(
         M::Hkdf => hkdf(base, req, bytes)?,
         M::Pbkdf2 => {
             let salt = req.salt.ok_or_else(|| bad("PBKDF2 has a salt"))?;
-            let mut out = Bytes::new(vec![0; bytes]);
-            let digest = hash_of(req)?.digest;
-            let count = req.iterations as usize;
-            openssl::pkcs5::pbkdf2_hmac(base, salt, count, digest, &mut out).map_err(failed)?;
-            out
+            pbkdf2(
+                base,
+                salt,
+                req.iterations,
+                hash_of(req)?.digest,
+                bytes,
+                until,
+            )?
         }
         M::Agree => {
             let agreed = agree(base, req)?;
@@ -463,6 +523,8 @@ pub(crate) fn derive(
 mod tests {
     use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
     use kmipkit_plugin::{CreateKey, ObjectId};
+
+    use std::time::Duration;
 
     use super::*;
 
@@ -512,7 +574,8 @@ mod tests {
         let new = CreateKey::new(ObjectId("new".to_owned()), new, Default::default(), true);
         let mut request = DeriveKey::new(new, method, parameters, &data);
         change(&mut request);
-        derive(&spec(algorithm, base.len()), &base, &request, size)
+        let until = Instant::now() + Duration::from_secs(60);
+        derive(&spec(algorithm, base.len()), &base, &request, size, until)
             .map(|key| key.to_vec())
             .map_err(|error| error.kind)
     }
@@ -565,6 +628,31 @@ mod tests {
         let expected = "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc\
                         49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783";
         assert_eq!(made, Ok(bytes(expected)));
+    }
+
+    /// The same as OpenSSL, for any length; and it stops when its time is over.
+    #[test]
+    fn a_password_is_worked_on_until_the_deadline_and_no_longer() {
+        let far = Instant::now() + Duration::from_secs(60);
+        for (digest, password, bytes) in [
+            (MessageDigest::sha256(), &[7; 20][..], 32),
+            (MessageDigest::sha512(), &[7; 200], 65),
+            (MessageDigest::sha224(), &[], 64),
+        ] {
+            let mut expected = vec![0; bytes];
+            openssl::pkcs5::pbkdf2_hmac(password, b"a salt", 1234, digest, &mut expected).unwrap();
+            let made = pbkdf2(password, b"a salt", 1234, digest, bytes, far).unwrap();
+            assert_eq!(*made, expected);
+        }
+        let begun = Instant::now();
+        let soon = begun + Duration::from_millis(20);
+        let digest = MessageDigest::sha256();
+        let stopped = pbkdf2(b"password", b"a salt", 1_000_000_000, digest, 32, soon);
+        assert_eq!(
+            stopped.map_err(|error| error.kind),
+            Err(ErrorKind::Unavailable)
+        );
+        assert!(begun.elapsed() < Duration::from_secs(5));
     }
 
     /// Those of ASC X9.24-1 and X9.24-3 for the initial key, and of the library `pyemv` for a card

@@ -245,6 +245,7 @@ impl Work {
                 Key::Public(key)
             }
             Direction::Decrypt => {
+                core.opens_what_left(call, kept)?;
                 let (label, key) = key_of(object)?;
                 Key::Private(label, key)
             }

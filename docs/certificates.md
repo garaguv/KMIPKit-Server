@@ -95,6 +95,12 @@ allowed is not renewed.
 - **If the old one has dates they are copied, and the new one ends the same day.** Give an *Offset*, 0 for now, and it lasts as long as the old one did;
   or give the dates.
 - One that expired is renewed. One that was revoked is not, nor is one that another authority signed: ask for a *Certify*.
+- **Without a certificate request, it is only for a certificate that this server signed for a public key that is an object of yours**, with its private key in
+  the backend. A certificate is public, and to have one proves nothing. Any other needs the request, which the key signs: *Permission Denied*.
+
+> [!WARNING]
+> **A key that was revoked as compromised gets no certificate again**, by *Certify* nor by *Re-certify*: neither with a new request nor with another copy of
+> its certificate. It counts if it was revoked so in its certificate of this server, or in its private key. Make another key.
 
 ## *Validate*
 
@@ -110,8 +116,9 @@ Give a chain, each certificate by its value or by its *Unique Identifier*, in an
 A chain that is not one, such as two certificates that nothing joins, is *Invalid Field*.
 
 > [!WARNING]
-> **A certificate that its authority revoked is *Valid*.** The server reads no revocation list (CRL) and asks no OCSP responder. It knows only of a certificate
-> that is an object of this server, was revoked here with *Revoke*, and is given by its *Unique Identifier*.
+> **A certificate that another authority revoked is *Valid*.** The server reads no revocation list (CRL) and asks no OCSP responder. It knows of a certificate that
+> it signed itself and that was revoked here with *Revoke*, however it is given; and of any other object of yours that was, if it is given by its *Unique Identifier*. A copy
+> that somebody registered and revoked says nothing.
 
 It does not say what the certificate is for, nor whether its name is that of who shows it: whoever asked looks at that.
 

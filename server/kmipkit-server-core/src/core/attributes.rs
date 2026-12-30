@@ -20,6 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{
     Attribute as Given, CryptographicParameters, Link, RngParameters, UsageLimits, VendorAttribute,
+    X509CertificateIdentifier,
 };
 use kmipkit::protocol::description::{self, FieldDescription};
 use kmipkit::protocol::operations::AttributeReference;
@@ -452,12 +453,7 @@ pub(super) fn merged(common: &[Given], own: &[Given]) -> Vec<Given> {
 pub(super) fn copied(kept: &[Given]) -> Vec<Given> {
     let taken = |attribute: &&Given| match as_kept(attribute).1 {
         // Of the server, which says it again of the new key.
-        _ if fixed_ways(std::slice::from_ref(*attribute))
-            .next()
-            .is_some() =>
-        {
-            false
-        }
+        _ if matches!(attribute, Given::Vendor(one) if one.vendor_identification == "y") => false,
         // The check value is of the old key, and so is the trust.
         _ if matches!(attribute, Given::Vendor(_)) => key_block::is_of_the_next(attribute),
         // Section 4.24: a new object is Fresh. 4.38: its Original Creation
@@ -677,6 +673,92 @@ fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
 /// "modifiable by server" (KMIP 2.1, table 60). The *Vendor Identification* `y` is
 /// that of the attributes a server makes and no client changes (section 4.60).
 const FIXED: (&str, &str) = ("y", "Fixed Cryptographic Parameters");
+
+/// The hash of a public key, in a private key, a public one and a certificate: by it the server
+/// finds the other half of a pair, whatever links a client wrote or took away.
+const PUBLIC_KEY_HASH: (&str, &str) = ("y", "Public Key Hash");
+/// Of a certificate that an authority of this server signed, and of no copy of it: the hash of
+/// its issuer and its serial number.
+const SIGNED_HERE: (&str, &str) = ("y", "Signed Here");
+/// And that of its public key, apart from [`PUBLIC_KEY_HASH`], which any copy has.
+const SIGNED_KEY_HASH: (&str, &str) = ("y", "Signed Here Key Hash");
+
+/// An attribute of the server with a hash, in hexadecimal: a text, which a search has an index for.
+fn hash_in((vendor, name): (&str, &str), hash: &[u8; 32]) -> Given {
+    let hash = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    Given::Vendor(VendorAttribute {
+        vendor_identification: vendor.to_owned(),
+        attribute_name: name.to_owned(),
+        attribute_value: Some(Value::TextString(hash)),
+    })
+}
+
+/// The mark of a key by its public half, as [`material::public_key_hash`](super::material) has it.
+pub(super) fn of_public_key(hash: &[u8; 32]) -> Given {
+    hash_in(PUBLIC_KEY_HASH, hash)
+}
+
+/// The mark of a certificate that this server signed.
+pub(super) fn signed_here(certificate: &X509CertificateIdentifier) -> Given {
+    let mut hash = openssl::sha::Sha256::new();
+    for part in [
+        &certificate.issuer_distinguished_name,
+        &certificate.certificate_serial_number,
+    ] {
+        hash.update(&(part.len() as u64).to_be_bytes());
+        hash.update(part);
+    }
+    hash_in(SIGNED_HERE, &hash.finish())
+}
+
+/// The mark that a certificate signed here has of its key.
+pub(super) fn signed_key(hash: &[u8; 32]) -> Given {
+    hash_in(SIGNED_KEY_HASH, hash)
+}
+
+/// Whether it is one of the three marks, which say something of this server and of no other: an
+/// *Export* leaves them out, and an *Import* that brought one would be believed.
+pub(super) fn is_a_mark(given: &Given) -> bool {
+    let marks = [PUBLIC_KEY_HASH, SIGNED_HERE, SIGNED_KEY_HASH];
+    matches!(given, Given::Vendor(one)
+        if marks.contains(&(&one.vendor_identification[..], &one.attribute_name[..])))
+}
+
+/// Whether the server has to remember this object: a certificate that it signed, or a key that
+/// was compromised. No certificate is made for such a key again.
+pub(super) fn is_remembered(object: &Object) -> Result<bool, Refusal> {
+    let compromised = matches!(
+        object.state.known(),
+        Some(State::Compromised | State::DestroyedCompromised)
+    );
+    let kept = read_all(object)?;
+    let marks = kept.iter().filter(|given| is_a_mark(given));
+    let signed =
+        |given: &Given| matches!(given, Given::Vendor(one) if one.attribute_name == SIGNED_HERE.1);
+    let mut marks = marks.peekable();
+    Ok(marks.peek().is_some() && (compromised || marks.any(signed)))
+}
+
+/// The mark of a public key among these attributes.
+pub(super) fn public_key_mark(kept: &[Given]) -> Option<&Given> {
+    kept.iter().find(|given| {
+        matches!(given, Given::Vendor(one)
+            if (&one.vendor_identification[..], &one.attribute_name[..]) == PUBLIC_KEY_HASH)
+    })
+}
+
+/// A search by one of these marks, or by another attribute of this server, which it has an index
+/// for.
+pub(super) fn by_mark(mark: &Given) -> Option<Condition> {
+    let row = kept(mark).ok()?;
+    let matches = match row.key {
+        SearchKey::Text(text) => Match::Text(text),
+        SearchKey::Number(number) => Match::Number(number),
+        _ => return None,
+    };
+    let name = row.name;
+    Some(Condition { name, matches })
+}
 
 /// The attribute of a new key for which the backend says `facts`, if it fixed how
 /// it is used. Refused if it is not how the client asked: a key is never made

@@ -72,8 +72,9 @@ server who may certify, what is taken of a request, which authority signs and wh
 16. ***Re-certify* is for the same key**, by the authority that signed the certificate, under the rules of today: names that are no longer allowed are not renewed. With no
     certificate request the new one has the names and the uses of the old one; with one, those of the request, whose key is the same.
     - One that was revoked, for any reason, is not renewed. One that expired is.
-    - **The old certificate is the proof, and it is public**: a client that may certify can register that of another and renew it with its names, for a key that
-      it does not have. It is of no use to it without the key, and those names it could have asked for.
+    - **A certificate is public, and is no proof.** With no certificate request it is renewed only if this server signed it and the client has its private
+      key here, as in point 13. Any other needs a request ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
+    - **A key that was revoked as compromised gets no certificate again**, by any way.
     - The names of the object, the links, the *Offset* and the dates are as in a *Re-key* ([decision 0061](0061-a-key-that-replaces-another.md)). It is done once.
 
 ### What is written
@@ -92,7 +93,8 @@ server who may certify, what is taken of a request, which authority signs and wh
     are not one chain, it is *Invalid Field*.
 22. ***Unknown* is that the chain does not get to one that is trusted**; *Invalid*, that something in it is wrong.
 23. **Of revocation it knows what this server knows.** A certificate that is given by its *Unique Identifier* and was revoked here is *Invalid*. **No revocation list is read
-    and no OCSP responder is asked.** One given by its value is not looked for among the objects: any client could register the certificate of another and revoke it.
+    and no OCSP responder is asked.** One given by its value counts as revoked if this server signed it and it was revoked here. A copy
+    that a client registered and revoked says nothing: it could be the certificate of another.
 
 ## What the test cases of OASIS ask
 

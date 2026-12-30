@@ -988,7 +988,9 @@ impl Core {
                 }
                 other => other.clone(),
             };
-            let mut same = said.iter().filter(|said| said.tag() == attribute.tag());
+            // A Vendor Attribute of the object says nothing of another.
+            let same = said.iter().filter(|said| !matches!(said, Given::Vendor(_)));
+            let mut same = same.filter(|said| said.tag() == attribute.tag());
             match same.next() {
                 None => asked.push(attribute.clone()),
                 Some(first) if [attribute, &read].contains(&first) => {}

@@ -103,6 +103,7 @@ impl KeyBlockHeader {
         let halves: &[char] = match key.mode_of_use {
             'B' | 'D' | 'E' => &['D', 'E'],
             'C' | 'G' | 'V' => &['G', 'V'],
+            'T' => &['D', 'S'],
             // It says nothing of what the key may do.
             'N' => &['B', 'C', 'D', 'E', 'G', 'S', 'T', 'V', 'X', 'Y'],
             _ => &[],

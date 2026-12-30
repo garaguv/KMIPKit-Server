@@ -588,7 +588,8 @@ fn every_field_of_every_request_travels() {
                 key: key(),
             },
         ] {
-            let request = WrapKey::new(with);
+            let mut request = WrapKey::new(with);
+            request.mode_of_use = Some('E');
             whole(
                 "WrapKeyRequest",
                 proto::WrapKeyRequest::new(ctx, &id(), &key(), &request),

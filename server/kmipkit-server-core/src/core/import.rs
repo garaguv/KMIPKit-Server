@@ -438,6 +438,11 @@ impl Core {
             if !replace || visible(call, Some(stored)).is_err() {
                 return Err(already_there());
             }
+            if attributes::is_remembered(&stored.object)? {
+                let why = "a certificate that this server signed, and a key that was compromised, \
+                           are not replaced: what is known of them would be lost";
+                return Err(refusal(ResultReason::PermissionDenied, why));
+            }
             // What is replaced is destroyed.
             let destroyed = matches!(
                 stored.object.state.known(),
@@ -666,7 +671,11 @@ impl Core {
             let response = ExportResponse {
                 object_type: object.object_type,
                 unique_identifier: Identifier::Id(id.0.clone()),
-                attributes: self.said_of(call, object)?,
+                attributes: {
+                    let mut said = self.said_of(call, object)?;
+                    said.retain(|one| !attributes::is_a_mark(one));
+                    said
+                },
                 object: whole,
                 raw_ttlv: Raw::default(),
                 raw_json: Raw::default(),

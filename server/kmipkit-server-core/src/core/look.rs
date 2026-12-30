@@ -401,7 +401,8 @@ mod tests {
         }
     }
 
-    /// The store, this file, and the calls of the console: no operation of KMIP.
+    /// The store, this file, and the calls of the console. Of the operations of KMIP, `wrap.rs`
+    /// alone: whether a half of a key is in the tenant, and never whose it is (decision 0118).
     #[test]
     fn nothing_but_the_console_crosses_the_wall() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -426,6 +427,7 @@ mod tests {
             ]),
             [
                 "kmipkit-server-core/src/core/look.rs",
+                "kmipkit-server-core/src/core/wrap.rs",
                 "kmipkit-server-core/src/store.rs",
                 "kmipkit-server-core/src/store/battery.rs",
                 "kmipkit-server-core/src/store/failing.rs",

@@ -621,6 +621,11 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "a key of HMAC-SHA256 is not its own",
     ),
     (
+        Fault::IgnoresTheModeAsked,
+        21,
+        "and it was asked to say less",
+    ),
+    (
         Fault::WrapsAnotherEncoding,
         21,
         "gives what is not the PKCS#8 of that key",

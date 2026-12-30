@@ -650,12 +650,13 @@ impl Backend for SoftwareBackend {
         match &req.with {
             WrapWith::KeyBlock { id, key } => {
                 let kek = self.kek(id, key)?;
-                let header = header.ok_or_else(|| {
+                let mut header = header.cloned().ok_or_else(|| {
                     let why = "the key was not made with what a key block would say of it";
                     error(ErrorKind::UnsupportedParameters, why)
                 })?;
+                header.mode_of_use = req.mode_of_use.unwrap_or(header.mode_of_use);
                 let key = (&opened.spec, &opened.material[..]);
-                key_block::wrap((&kek.spec, &kek.material), header, key)
+                key_block::wrap((&kek.spec, &kek.material), &header, key)
             }
             WrapWith::Rsa {
                 public_key,
@@ -938,7 +939,7 @@ impl Backend for SoftwareBackend {
             let why = format!("the plugin derives no key like {:?}", new.spec);
             error(ErrorKind::UnsupportedParameters, why)
         })?;
-        let made = derive::derive(&opened.spec, &opened.material, req, bytes)?;
+        let made = derive::derive(&opened.spec, &opened.material, req, bytes, ctx.deadline)?;
         let extractable = new.extractable && opened.extractable;
         self.keep(&new.id, &new.spec, extractable, new.header.as_ref(), &made)
     }

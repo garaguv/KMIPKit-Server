@@ -368,6 +368,8 @@ pub enum Fault {
     FreesWhatIsKept,
     /// The check value of a key of HMAC is that of some data (21).
     WrongHmacCheckValue,
+    /// A key block that is asked for with a narrower mode of use says that of the key (21).
+    IgnoresTheModeAsked,
     /// A private key leaves in another form than PKCS#8 (21).
     WrapsAnotherEncoding,
     /// What was wrapped and is no private key is kept as one (21).
@@ -403,7 +405,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 109] = [
+    pub const ALL: [Fault; 110] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -501,6 +503,7 @@ impl Fault {
         Fault::ExportsMoreThanAsked,
         Fault::FreesWhatIsKept,
         Fault::WrongHmacCheckValue,
+        Fault::IgnoresTheModeAsked,
         Fault::WrapsAnotherEncoding,
         Fault::KeepsWhatIsNoKey,
         Fault::IgnoresWhichMac,
@@ -2170,6 +2173,11 @@ impl Backend for FakeBackend {
                     let why = "the key has nothing that a key block would say";
                     error(ErrorKind::UnsupportedParameters, why)
                 })?;
+                if let Some(mode) = req.mode_of_use
+                    && !self.has(Fault::IgnoresTheModeAsked)
+                {
+                    header.mode_of_use = mode;
+                }
                 if self.has(Fault::AnotherHeaderInBlock) {
                     header.mode_of_use = 'N';
                 }

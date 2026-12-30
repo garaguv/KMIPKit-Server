@@ -1176,3 +1176,10 @@ released yet.
   Contract 0.5 has the form, `Pkcs8`, and the software plugin has it.
 - **A base derives as many keys as it is asked for** (decision 0116). It has a link to the first 100, and each key has one to its base,
   by which *Locate* finds them all.
+- **What is held of keys and certificates that went out** (decision 0118):
+  - A public key whose private half is in the server wraps no key, whoever has it, and a private key whose public half is trusted opens nothing.
+  - A key that is *Deactivated* or *Compromised*, or past its *Protect Stop Date*, leaves wrapped only for a client that has that state in `process_with_keys`.
+    Its key block says what it may do now, and no more.
+  - *Re-certify* with no certificate request is for a certificate that the server signed, whose private key the client has. A key that was compromised gets no
+    certificate again. *Validate* knows the certificates that the server signed and that were revoked, also by their value.
+  - The software plugin stops deriving from a password at the deadline of the call.

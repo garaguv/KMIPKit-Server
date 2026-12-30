@@ -280,7 +280,7 @@ fn revoke(id: &str, version: Version, code: RevocationReasonCode) -> RequestBatc
 
 /// The item of a making of the lab, which asks it itself: the same request,
 /// written here to be cut.
-fn register(
+pub fn register(
     version: Version,
     object: ManagedObject,
     attributes: Vec<Attribute>,

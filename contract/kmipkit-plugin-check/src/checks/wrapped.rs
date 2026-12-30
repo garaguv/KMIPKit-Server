@@ -542,6 +542,32 @@ fn in_a_key_block(run: &mut Run<'_>, key: &Kept, kek: &Kept) -> Checked {
         run.note("two key blocks of one key are the same: the length of a shorter key shows");
     }
 
+    // One that is to do less where it goes.
+    if has.is_some_and(|has| has.mode_of_use == 'B') {
+        let mut request = WrapKey::new(kek.wraps());
+        request.mode_of_use = Some('E');
+        let answer = run
+            .backend
+            .wrap_key(&run.ctx(), &key.id, &key.key, &request);
+        let lacks = |error: &BackendError| error.kind == ErrorKind::UnsupportedParameters;
+        if answer.as_ref().is_err_and(lacks) {
+            run.note(
+                "the backend makes no key block with a narrower mode of use than that of the key",
+            );
+        } else {
+            let less = ok("wrap_key, with a narrower mode of use,", answer)?;
+            let read = KeyBlock::read(&less.bytes);
+            let mode = read.map(|block| block.header.mode_of_use);
+            ensure!(
+                matches!(mode, Some('E' | 'D'))
+                    && less
+                        .header
+                        .is_some_and(|header| Some(header.mode_of_use) == mode),
+                "wrap_key gave a key block with the mode of use {mode:?}, and it was asked to say less"
+            );
+        }
+    }
+
     // With a key that is for something else, and with none.
     let refuses = [
         ErrorKind::UnsupportedParameters,

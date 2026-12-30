@@ -483,7 +483,8 @@ fn the_calls_that_wrap_and_unwrap() {
             key: kek_ref(),
         },
     ] {
-        let request = WrapKey::new(with);
+        let mut request = WrapKey::new(with);
+        request.mode_of_use = (request.with.form() == WrapForm::KeyBlock).then_some('E');
         for (ctx, id) in [(all, id("all")), (none, id("none"))] {
             let done = backend.wrap_key(ctx, &id, &key(), &request).unwrap();
             let mut expected = Wrapped::new(b"WRAPPED");

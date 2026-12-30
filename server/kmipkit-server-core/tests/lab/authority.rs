@@ -7,7 +7,9 @@ use kmipkit::protocol::operations::{
     CertifyRequest, CertifyResponse, CreateKeyPairRequest, CreateKeyPairResponse, ReCertifyRequest,
     ReCertifyResponse, ValidateRequest, ValidateResponse,
 };
-use kmipkit::spec::{CertificateRequestType, CertificateType, RecommendedCurve, ValidityIndicator};
+use kmipkit::spec::{
+    CertificateRequestType, CertificateType, LinkType, RecommendedCurve, ValidityIndicator,
+};
 use kmipkit_server_core::core::certify::{Authority, Certificate, EXTENDED_USES, KEY_USES};
 use openssl::asn1::Asn1Time;
 use openssl::bn::BigNum;
@@ -190,6 +192,32 @@ pub fn certifying(mut lab: Lab, rsa: bool) -> (Lab, Above) {
     lab.settings.trusted = vec![above.certificate.to_der().unwrap()];
     lab.restart();
     (lab, above)
+}
+
+/// The object a link of this kind names, each of them.
+pub fn links(said: &[Attribute], kind: LinkType) -> Vec<String> {
+    let links = said.iter().filter_map(Attribute::as_link);
+    let links = links.filter(|link| link.link_type == kind);
+    let id = |id| match id {
+        Identifier::Id(id) | Identifier::Reference(id) => id,
+        other => panic!("not an identifier: {other:?}"),
+    };
+    links.map(|link| id(link.linked_object)).collect()
+}
+
+/// The public key of the authority, which is of the client `other`.
+pub fn partner(lab: &Lab) -> String {
+    let key = &lab.settings.authorities[0].key.0;
+    let said = lab.attributes_as("other", V, key, &[]).unwrap();
+    links(&said, LinkType::PublicKeyLink)[0].clone()
+}
+
+/// The certificate of the authority of the lab: made again, with the same key and
+/// the same names.
+pub fn authority_der(lab: &Lab, above: &Above) -> X509 {
+    let key = public_of(lab, "other", &partner(lab));
+    let by = (Some(&above.certificate), &*above.key);
+    a_certificate(&key, "issuing", true, by, (-10, 365))
 }
 
 /// A request of PKCS#10 with this key and these extensions.

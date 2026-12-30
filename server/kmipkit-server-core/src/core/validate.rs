@@ -144,6 +144,11 @@ impl Core {
             all.push(certificate);
         }
         let mut chain: Vec<X509> = Vec::new();
+        for one in &request.certificates {
+            // The one that this server signed and somebody revoked here, by its value too. A copy
+            // that a client registered says nothing: it could be of another.
+            revoked |= self.was_revoked_here(call, &one.certificate_value)?;
+        }
         for one in &all {
             if one.certificate_type != CertificateType::X509 {
                 let why = "this server validates X.509 certificates alone";

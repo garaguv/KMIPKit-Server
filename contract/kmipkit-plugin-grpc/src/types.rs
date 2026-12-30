@@ -881,11 +881,14 @@ impl Carried for WrapKey {
             WrapWith::Pkcs8 { id, key } => With::Pkcs8((id, key).write()?),
             _ => return Err(WireError::new("the messages have no such WrapWith")),
         };
-        Ok(proto::WrapKey { with: Some(with) })
+        Ok(proto::WrapKey {
+            with: Some(with),
+            mode_of_use: self.mode_of_use.map(String::from),
+        })
     }
     fn read(message: proto::WrapKey) -> Result<Self> {
         use proto::wrap_key::With;
-        Ok(WrapKey::new(match need(message.with, "WrapKey.with")? {
+        let mut wrap = WrapKey::new(match need(message.with, "WrapKey.with")? {
             With::KeyBlock(key) => {
                 let (id, key) = Carried::read(key)?;
                 WrapWith::KeyBlock { id, key }
@@ -899,7 +902,11 @@ impl Carried for WrapKey {
                 let (id, key) = Carried::read(key)?;
                 WrapWith::Pkcs8 { id, key }
             }
-        }))
+        });
+        if message.mode_of_use.is_some() {
+            wrap.mode_of_use = Some(one(message.mode_of_use, "WrapKey.mode_of_use")?);
+        }
+        Ok(wrap)
     }
 }
 

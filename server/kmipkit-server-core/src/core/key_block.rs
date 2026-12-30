@@ -640,6 +640,49 @@ pub(super) fn makes(kept: &[Given], mac: &CryptographicParameters) -> Result<(),
     }
 }
 
+/// What the key block of a key says that it may do, when that is less than what it was made with:
+/// by its mask, which only takes away, and, if it is `over`, with nothing but to process what is
+/// protected already. `None`: what it was made with.
+///
+/// Whoever gets a key block believes it, and this server does too if it comes back.
+pub(super) fn now_does(
+    kept: &[Given],
+    header: &KeyBlockHeader,
+    over: bool,
+) -> Result<Option<char>, Refusal> {
+    let all = bits_of(header);
+    let said = first!(kept, CryptographicUsageMask).unwrap_or_default();
+    // Of a use that KMIP has no word for, the mask says nothing.
+    let has_words = matches!(header.usage.as_str(), "D0" | "D1" | "D3")
+        || header.usage.starts_with(['B', 'E', 'K', 'M', 'S']);
+    let mut may = match said == Mask::default() && !has_words {
+        true => all,
+        false => said,
+    };
+    if over {
+        let processes = Mask::DECRYPT | Mask::UNWRAP_KEY | Mask::MAC_VERIFY | Mask::VERIFY;
+        may = Mask::from_bits(may.bits() & processes.bits());
+    }
+    let mode = mode_of(may);
+    if mode == header.mode_of_use || (all == Mask::default() && !over) {
+        return Ok(None);
+    }
+    let mut less = header.clone();
+    less.mode_of_use = mode;
+    match may != Mask::default()
+        && mode != 'N'
+        && bits_of(&less).contains(may)
+        && less.gives_no_more_than(header)
+    {
+        true => Ok(Some(mode)),
+        false => {
+            let why = "no Mode of Use of a key block says what this key may do now, which is less \
+                       than what its own says";
+            Err(refusal(ResultReason::PermissionDenied, why))
+        }
+    }
+}
+
 /// Whether a key wraps others with no key block, by what its own says: `K0`, "key encryption or
 /// wrapping". `K1` is of the keys of key blocks alone.
 pub(super) fn wraps_bare(kept: &[Given]) -> Result<(), Refusal> {

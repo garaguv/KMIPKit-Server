@@ -26,6 +26,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
+use kmipkit::Version;
 use kmipkit::protocol::attributes::{Attribute as Given, CryptographicParameters, Link};
 use kmipkit::protocol::objects::{KeyInformation, KeyWrappingData, ManagedObject};
 use kmipkit::protocol::operations::KeyWrappingSpecification;
@@ -49,7 +50,7 @@ use super::{Core, attributes, backend_refusal, catalogue_refusal, key_block, mat
 use super::{outcome, rekey::linked};
 use crate::door::{Call, Wrapping};
 use crate::extensions::AS_KEPT;
-use crate::store::{JournalKind, Object, StoreError, Transaction};
+use crate::store::{JournalKind, Object, Search, StoreError, Transaction};
 
 /// How a key is wrapped, and with what.
 #[derive(Clone)]
@@ -106,6 +107,14 @@ impl Came {
         (self.leaves, self.made, body)
     }
 }
+
+/// The most objects with one key that are looked at. Only who has the private key makes more of
+/// them, or an authority of this server.
+const MOST_TWINS: u32 = 100;
+
+/// Why a public key does not wrap: it says nothing of whose the private one is.
+const HALF_IS_HERE: &str =
+    "the private key of this one is in this server: a key leaves for another place";
 
 fn not_here(why: &str) -> Refusal {
     refusal(ResultReason::FeatureNotSupported, why)
@@ -213,12 +222,37 @@ pub(super) fn retrievable(
         return super::operations::retrievable(object, call.version);
     };
     let kept = not_destroyed(object, call.version)?;
+    may_go(call, object, &kept)?;
     // As the backend keeps it, nobody but the backend has it.
     if asked.form != WrapForm::AsKept && first!(kept, Extractable) == Some(false) {
         let why = "the object is not extractable";
         return Err(refusal(ResultReason::NotExtractable, why));
     }
     Ok(kept)
+}
+
+/// Whether a key does no more than process what is protected already: one that is past its
+/// dates, or was revoked.
+fn is_over(object: &Object, kept: &[Given]) -> Option<State> {
+    let now = attributes::now();
+    // As KMIP 3.0 says it, whichever version asks: a *Protect Stop Date* that has come
+    // deactivates.
+    match attributes::state_at(object.state.known(), kept, Version::V3_0, now) {
+        Some(State::PreActive | State::Active) => None,
+        state => Some(state.unwrap_or(State::Compromised)),
+    }
+}
+
+/// A key that is over does not begin again somewhere else, or here as another object: it leaves
+/// wrapped for a client that may use it in that state alone (decision 0028).
+fn may_go(call: &Call<'_>, object: &Object, kept: &[Given]) -> Result<(), Refusal> {
+    match is_over(object, kept) {
+        Some(state) if !call.permissions.processes_with(call.client, state) => Err(denied(
+            "a key that is Deactivated or Compromised, or past its Protect Stop Date, leaves \
+             wrapped only for a client that may use it so: process_with_keys",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Whether an object of this type may leave by where the client asks, as it asks.
@@ -264,8 +298,14 @@ pub(super) fn is_born_trusted(
     wraps && !clear && header.is_none_or(|header| header.usage.starts_with('K'))
 }
 
-/// Whether an object can be trusted to wrap others, whoever says it.
-pub(super) fn may_be_trusted(object: &Object, kept: &[Given]) -> Result<(), Refusal> {
+/// Whether an object can be trusted to wrap others, whoever says it. `half_is_here`: whether the
+/// private half of a public key is an object of this server
+/// ([`Core::has_the_private_half`]).
+pub(super) fn may_be_trusted(
+    object: &Object,
+    kept: &[Given],
+    half_is_here: bool,
+) -> Result<(), Refusal> {
     let wrong = |why: &str| Err(refusal(ResultReason::InvalidAttributeValue, why));
     let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
     if !mask.contains(Mask::WRAP_KEY) {
@@ -277,8 +317,10 @@ pub(super) fn may_be_trusted(object: &Object, kept: &[Given]) -> Result<(), Refu
         }
         Some(ObjectType::SymmetricKey) => key_block::allows(kept, Use::Wrap),
         // What it wraps, this server would open, and keep as a key for anything.
-        Some(ObjectType::PublicKey) if linked(kept, LinkType::PrivateKeyLink).is_some() => {
-            wrong("the private key of this one is in this server: a key leaves for another place")
+        Some(ObjectType::PublicKey)
+            if half_is_here || linked(kept, LinkType::PrivateKeyLink).is_some() =>
+        {
+            wrong(HALF_IS_HERE)
         }
         Some(ObjectType::PublicKey) => Ok(()),
         _ => wrong("a symmetric or a public key is trusted to wrap, and nothing else"),
@@ -453,6 +495,111 @@ pub(super) fn of_the_table(operation: Enumerated<Operation>, mut refused: Refusa
 }
 
 impl Core {
+    /// Whether an object of the tenant is of one of these types and has these attributes, whoever
+    /// has it. What the client may see is not asked, so no answer to it says whose it is.
+    pub(super) fn is_there(
+        &self,
+        call: &Call<'_>,
+        object_type: ObjectType,
+        marks: &[&Given],
+        left_in: Option<&[State]>,
+        owner: Option<&str>,
+    ) -> Result<bool, Refusal> {
+        let conditions: Option<Vec<_>> = marks.iter().map(|one| attributes::by_mark(one)).collect();
+        let search = Search {
+            object_type: Some(object_type.into()),
+            conditions: conditions.unwrap_or_default(),
+            left_in: left_in.map(<[State]>::to_vec),
+            limit: 1,
+            ..Search::default()
+        };
+        let found = self.transact(|tx| tx.find_of_every_client(call.tenant, owner, &search, None));
+        found.map(|found| !found.is_empty()).map_err(|error| {
+            log::error!("request {}: the catalogue: {error}", call.correlation);
+            catalogue_refusal("the catalogue is not available")
+        })
+    }
+
+    /// The objects of the tenant of this type with a mark that few have, whoever has them. They are
+    /// for the server to decide with: neither they nor whose they are go in an answer.
+    pub(super) fn found_by(
+        &self,
+        call: &Call<'_>,
+        object_type: ObjectType,
+        mark: &Given,
+    ) -> Result<Vec<Object>, Refusal> {
+        let search = Search {
+            object_type: Some(object_type.into()),
+            conditions: attributes::by_mark(mark).into_iter().collect(),
+            limit: MOST_TWINS,
+            ..Search::default()
+        };
+        let found = self.transact(|tx| {
+            let ids = tx.find_of_every_client(call.tenant, None, &search, None)?;
+            let ids = ids.into_iter();
+            let all = ids.map(|(_, id)| tx.object(call.tenant, &id));
+            let all = all.collect::<Result<Vec<_>, _>>()?;
+            Ok(all.into_iter().flatten().map(|it| it.object).collect())
+        });
+        found.map_err(|error| {
+            log::error!("request {}: the catalogue: {error}", call.correlation);
+            catalogue_refusal("the catalogue is not available")
+        })
+    }
+
+    /// Who has the private key of a public one: they had to bring it, or it was made for them.
+    pub(super) fn who_has_the_private_half(
+        &self,
+        call: &Call<'_>,
+        mark: &Given,
+    ) -> Result<Vec<String>, Refusal> {
+        let found = self.found_by(call, ObjectType::PrivateKey, mark)?;
+        // Some were not looked at, and one of them may be the one that matters.
+        if found.len() >= MOST_TWINS as usize {
+            return Err(denied("the private key of this one is in too many objects"));
+        }
+        let mut owners: Vec<_> = found.into_iter().map(|object| object.owner).collect();
+        owners.sort();
+        owners.dedup();
+        Ok(owners)
+    }
+
+    /// Whether the private half of a public key is an object of the tenant: what the key wraps
+    /// would be opened here. It is asked when a key is trusted and each time it wraps, because
+    /// the private one may come later.
+    pub(super) fn has_the_private_half(
+        &self,
+        call: &Call<'_>,
+        kept: &[Given],
+    ) -> Result<bool, Refusal> {
+        match attributes::public_key_mark(kept) {
+            Some(mark) => self.is_there(
+                call,
+                ObjectType::PrivateKey,
+                &[mark],
+                Some(&super::locate::ON_LINE),
+                None,
+            ),
+            None => Ok(false),
+        }
+    }
+
+    /// Refuses to open anything with a private key whose public half is trusted to take keys out
+    /// of this server: it came later, and what was wrapped before would be opened here.
+    pub(super) fn opens_what_left(&self, call: &Call<'_>, kept: &[Given]) -> Result<(), Refusal> {
+        let trusted = key_block::trusted();
+        let Some(mark) = attributes::public_key_mark(kept) else {
+            return Ok(());
+        };
+        match self.is_there(call, ObjectType::PublicKey, &[mark, &trusted], None, None)? {
+            false => Ok(()),
+            true => Err(denied(
+                "the public half of this key is trusted to wrap keys that leave this server, so \
+                 nothing is opened with it here",
+            )),
+        }
+    }
+
     fn wraps_so(&self, form: WrapForm, unwraps: bool) -> Result<(), Refusal> {
         let capabilities = self.gate.capabilities();
         let forms = match unwraps {
@@ -514,8 +661,25 @@ impl Core {
                 ));
             }
             WrapForm::Rsa | WrapForm::Pkcs8 => key_block::may_be_bare(header.as_ref())?,
+            // It would come back as a key for anything, and open what this one wrapped.
+            WrapForm::AsKept if header.is_none() && key_block::is_trusted(kept) => {
+                return Err(denied(
+                    "a key that is trusted to wrap, and has no KeyUsage to say what it is for, is \
+                     not given as the backend keeps it",
+                ));
+            }
             _ => {}
         }
+        let narrower = match &header {
+            Some(header) if asked.form == WrapForm::KeyBlock => {
+                key_block::now_does(kept, header, is_over(object, kept).is_some())?
+            }
+            _ => None,
+        };
+        let header = header.map(|mut header| {
+            header.mode_of_use = narrower.unwrap_or(header.mode_of_use);
+            header
+        });
         let (label, key) = key_of(object)?;
         let mut parameters = None;
         let with = match &asked.kek {
@@ -541,6 +705,9 @@ impl Core {
                         let (id, key) = key_of(kek)?;
                         return Ok(WrapWith::Pkcs8 { id, key });
                     }
+                    if self.has_the_private_half(call, kek_kept)? {
+                        return Err(denied(HALF_IS_HERE));
+                    }
                     let bits = first!(kek_kept, CryptographicLength).unwrap_or(0);
                     if bits < RSA_PROTECTS {
                         let why = format!("an RSA key wraps from {RSA_PROTECTS} bits");
@@ -564,7 +731,8 @@ impl Core {
         let deadline = Instant::now() + self.settings.call_timeout;
         let asker = journal::Asked::of(call);
         let context = asker.context(deadline);
-        let request = WrapKey::new(with);
+        let mut request = WrapKey::new(with);
+        request.mode_of_use = narrower;
         let given = self.gate.call(deadline, |backend| {
             backend.wrap_key(&context, &label, &key, &request)
         });
@@ -778,6 +946,7 @@ impl Core {
                         let (id, key) = key_of(kek)?;
                         return Ok(UnwrapWith::Pkcs8 { id, key });
                     }
+                    self.opens_what_left(call, kept)?;
                     let parameters = settled(call, said.as_ref(), kept)?;
                     let (id, key) = key_of(kek)?;
                     Ok(UnwrapWith::Rsa {
@@ -949,6 +1118,11 @@ fn came(
     let curve = facts.spec.curve.and_then(Enumerated::known);
     made.extend(curve.map(material::on_curve));
     attributes::quantum_safe(given.iter().chain(&made))?;
+    if incoming.class == KeyClass::Private {
+        // Without it nobody would know that the other half of a public key is here.
+        let mark = material::marked_by_its_facts(facts);
+        made.push(mark.ok_or_else(|| backend("it does not say the public key of a private one"))?);
+    }
     made.extend(facts.digests.iter().cloned().map(Given::Digest));
     made.extend(attributes::fixed(parameters, facts).map_err(backend)?);
     made.extend(key_block::of_the_facts(facts).map_err(backend)?);

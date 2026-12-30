@@ -259,7 +259,7 @@ attribute".
 |---|---|---|---|---|
 | Activation Date | 4.1 | Client | One | See "The state". When the backend keeps *State*, only one that has already come, given when the object is made |
 | Alternative Name | 4.2 | Client | Many | |
-| Always Sensitive | 4.3 | Server | One | The first value of *Sensitive* |
+| Always Sensitive | 4.3 | Server | One | The first value of *Sensitive*. **It is of the object, and does not say that nobody has seen the key** |
 | Application Specific Information | 4.4 | Client | Many | With its data: the server writes that of no namespace, and without it answers *Application Namespace Not Supported* |
 | Certificate Subject CN, O, OU, Email, C, ST, L, UID, Serial Number, Title, DC, DN Qualifier; and the same of the issuer | 4.6 | Server | Many | Read from a certificate when it is registered. A part that is not text is left out |
 | Certificate Type | 4.7 | Server | One | X.509 |
@@ -291,7 +291,7 @@ attribute".
 | Last Change Date | 4.29 | Server | One | When it was made, and each time an operation changes it |
 | Link | 4.31 | Client | Many | In KMIP 3.0, one attribute for each kind of link. The object it names is not looked for |
 | Name | 4.32 | Client | Many | A structure in KMIP 2.x, a text in 3.0. Of one object of the server: see "A name" |
-| Never Extractable | 4.33 | Server | One | True if *Extractable* was false from the start |
+| Never Extractable | 4.33 | Server | One | True if *Extractable* was false from the start, of the object too |
 | NIST Key Type | 4.34 | Client | Many | |
 | Object Class | 3.0, 4.40 | Server | One | *User*, and *System* of a user, a group and a credential. KMIP 3.0 only |
 | Object Group | 4.35 | Client | Many | KMIP 2.0 and 2.1 only |
@@ -320,6 +320,8 @@ attribute".
 | X.509 Certificate Subject | 4.63 | Server | One | The same, of its subject. An alternative name is an e-mail address, a DNS name, a URI or the bytes of an IP address; those of other kinds are left out |
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y` and `KMIPKit`, which are the server's |
 | Vendor Attributes of `KMIPKit` | 4.60 | Client, in the request that makes the object, or server | One | What a key block says of the key, its check value, and whether it is trusted to wrap others: [`extensions.md`](extensions.md) |
+| Vendor Attribute `y`, *Public Key Hash* | 4.60 | Server | One | Of a private key, a public key and a certificate: the SHA-256 of the public key, in hexadecimal. The two halves of a pair have the same |
+| Vendor Attributes `y`, *Signed Here* and *Signed Here Key Hash* | 4.60 | Server | One | Of a certificate that an authority of this server signed, and of no copy of it ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)) |
 | Vendor Attribute `y`, *Fixed Cryptographic Parameters* | 4.60 | Server | One | Of a key whose backend fixed how it is used, and of the public key of its pair: the only ways it can be used in ([`crypt.md`](crypt.md#a-key-that-is-for-one-way-of-use)). No plugin of this repository has one |
 
 Any other attribute of the specification is answered *Unsupported
@@ -672,8 +674,8 @@ date that is still to come, nor a *Deactivation Date* or a *Protect Stop Date*,
 unless the object comes *Deactivated* or *Compromised*.
 
 **If an object has the identifier**, the request is refused, unless it has
-*Replace Existing*. Then the new object takes its place, whatever it was and in
-whatever state: its key is destroyed, and nothing of it is left but its lines in
+*Replace Existing*. Then the new object takes its place, in whatever state it was,
+but for two that the table says: its key is destroyed, and nothing of it is left but its lines in
 the audit trail, which say that it was replaced. The client must see it, and have
 the permission `Destroy` if it is not destroyed yet. A cut leaves the old object
 as it was or the new one whole ([`journal.md`](journal.md)).
@@ -681,6 +683,7 @@ as it was or the new one whole ([`journal.md`](journal.md)).
 | What is wrong | The answer, in every version |
 |---|---|
 | An object has the identifier, and there is no *Replace Existing*; or it is of another client | *Object Already Exists* |
+| *Replace Existing*, and what is there is a certificate that this server signed, or a key that was compromised ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)) | *Permission Denied* |
 | The identifier is not a text that can be one | *Invalid Field* |
 | The key is wrapped, and the *Key Wrap Type* is not *Not Wrapped*, which asks the server to unwrap it. It keeps no key that it cannot use | *Feature Not Supported* |
 | The key is wrapped, and does not open or is not what the request says | As in "[Wrapped keys](#wrapped-keys)" |
@@ -715,6 +718,8 @@ PKCS#11 plugin and the KMIP bridge none. A form it has not is answered *Feature 
 - **To take a key out, a client needs `Get` or `Export`** and a key that wraps, which it sees and
   is *Active*. Each time leaves two lines in the audit trail: one of the key that wraps, and one
   of the key that left, which names the other.
+- **A key that is *Deactivated* or *Compromised*, or past its *Protect Stop Date*, leaves only for a client that may still use it so**
+  ([`process_with_keys`](configuration.md#clients-who-gets-in-and-what-each-may-do)): *Permission Denied*. One that is *Pre-Active* leaves.
 - *Import* needs *Key Wrap Type* with *Not Wrapped*, which is "unwrap it".
 
 ### What a key block says
@@ -753,6 +758,13 @@ Create
 - **Of a pair, the usage is one**, said of either key or in the *Common Attributes*, and each key has its
   own `ModeOfUse`: `S` and `V` with `S0`. So give a `ModeOfUse` in the attributes of its key, or leave it
   out.
+- **The block that leaves says what the key may do now**: a key with the mode `B` whose mask only encrypts leaves with `E`, and one that is over, with `D`. If no
+  letter says it, *Permission Denied*.
+
+> [!WARNING]
+> ***Usage Limits* and dates do not travel in a key block**, nor in any other form. Whoever gets the key has it with no limit and for ever. If that matters, give a
+> new key instead.
+
 - They never change. A *Re-key* gives them to the new key, but for what its request says instead.
 - **A key made without them is used by its mask, and has no key block**: *TR-31* is answered
   *Feature Not Supported*. It leaves with RSA or as the backend keeps it.
@@ -776,8 +788,9 @@ Create
   RSA, or a symmetric key that somebody registered. It may be of another client of its tenant,
   whose attributes it can read for that. Before you trust a public key, know who has the private
   one.
-- It is refused for a key that does something besides wrapping, and for a public key with a link
-  to its private key.
+- It is refused for a key that does something besides wrapping, and for a public key whose private one is in
+  this server, whoever has it. **If the private one comes later, the public one wraps no more, and the private one opens nothing here**
+  (decision [0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
 - **A key that came wrapped is not trusted by itself**: whoever brought it may have it.
 - To unwrap, a key need not be trusted: its mask has *Unwrap Key*.
 - **To wrap private keys**, its `KeyUsage` is `K0`, or it has none.

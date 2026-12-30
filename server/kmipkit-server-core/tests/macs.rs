@@ -455,7 +455,17 @@ fn a_retail_mac_is_asked_by_its_role_or_by_its_key() {
     let mut short = third.clone();
     short.tag_length = Some(4);
     let lab = Lab::with(FakePlugin::new(), settings(true, 8));
-    assert_eq!(lab.mac(&ask(&key(&lab, vec![]), &short)), bad);
+    let id = key(&lab, vec![]);
+    assert_eq!(lab.mac(&ask(&id, &short)), bad);
+    // One that is shorter is not verified either: whoever guesses would choose how much.
+    for bytes in [4, 7] {
+        short.tag_length = Some(bytes);
+        let request = MacVerifyRequest {
+            cryptographic_parameters: Some(short.clone()),
+            ..verify(&id, data, &right[..bytes as usize])
+        };
+        assert_eq!(lab.verify(&request).map(|_| Vec::new()), bad, "{bytes}");
+    }
     let lab = Lab::with(FakePlugin::new(), settings(false, 4));
     assert_eq!(lab.mac(&ask(&key(&lab, vec![]), &third)), bad);
 }

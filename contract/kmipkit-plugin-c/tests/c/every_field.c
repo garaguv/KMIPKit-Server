@@ -625,6 +625,10 @@ static uint32_t wrap_key(void *backend, kmipkit_call *call, const char *id, kmip
     if (wrapping_is_right(call, request, false) != KMIPKIT_OK)
         return KMIPKIT_ERROR_INTERNAL;
     CHECK(request->wrapped.data == NULL && request->new_key == NULL);
+    if (request->form == KMIPKIT_WRAP_KEY_BLOCK)
+        CHECK(is(request->mode_of_use, "E"));
+    else
+        CHECK(request->mode_of_use == NULL);
     call->wrapped(call, give("WRAPPED"), all ? &HEADER : NULL);
     return KMIPKIT_OK;
 }

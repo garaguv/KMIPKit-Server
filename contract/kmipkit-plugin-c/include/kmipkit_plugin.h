@@ -774,6 +774,10 @@ typedef struct kmipkit_wrapping {
      * not say what it is, its `spec` has a `key_class` and nothing more. */
     kmipkit_bytes wrapped;
     const kmipkit_new_key *new_key;
+    /* In `wrap_key` with KMIPKIT_WRAP_KEY_BLOCK: the Mode of Use that the key block is to
+     * say, one character, which is less than that of the key. NULL: that of the key. If
+     * you cannot, KMIPKIT_UNSUPPORTED_PARAMETERS. */
+    const char *mode_of_use;
 } kmipkit_wrapping;
 
 /* Of `derive_key`: the new key is the first bytes of what the method gives. Since the

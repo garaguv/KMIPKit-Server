@@ -263,6 +263,7 @@ the data: it goes to the log of the server, and the client is told one thing.
 | What the facts say is what was asked, with the optional blocks that the backend adds, and no more exportable | 21 | `LosesAnOptionalBlock`, `ExportsMoreThanAsked` |
 | The check value of a key is its own, of a key of HMAC too | 21 | `WrongCheckValue`, `WrongHmacCheckValue`, `ExportsOtherBytes` |
 | A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
+| A key block that is asked for with a narrower mode of use says it, or is refused | 21 | `IgnoresTheModeAsked` |
 | The answer of `wrap_key` says what the key block does | 21 | `HidesWhatTheBlockSays` |
 | A key that is wrapped comes back the same, in each form | 21 | `UnwrapsAnother` |
 | A repeat makes no second one | 21 | `DuplicatesOnRepeat` |

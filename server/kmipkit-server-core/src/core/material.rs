@@ -46,7 +46,7 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit::{Secret, Version};
-use kmipkit_plugin::{KeyClass, Material};
+use kmipkit_plugin::{KeyClass, KeyFacts, Material};
 use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private, Public};
 use openssl::stack::Stack;
@@ -61,7 +61,7 @@ mod keys;
 pub(super) mod ml_kem;
 mod pgp;
 
-pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of};
+pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of, public_key_hash};
 
 /// What a *Register* brings, taken apart.
 pub(super) struct Brought {
@@ -301,6 +301,27 @@ fn said_by(block: &KeyBlock) -> Vec<Given> {
     said
 }
 
+/// The mark of a key by its public half.
+fn marked<T: openssl::pkey::HasPublic>(key: &openssl::pkey::PKeyRef<T>) -> Option<Given> {
+    keys::public_key_hash(key).map(|hash| super::attributes::of_public_key(&hash))
+}
+
+/// The mark of a certificate that this server signed, for its issuer and serial number.
+pub(super) fn signed_here(der: &[u8]) -> Option<Given> {
+    let said = said_by_certificate(der).ok()?;
+    let said = said.iter().find_map(|given| match given {
+        Given::X509CertificateIdentifier(id) => Some(id),
+        _ => None,
+    });
+    said.map(super::attributes::signed_here)
+}
+
+/// The same of a private key that is in the backend, which says its public half.
+pub(super) fn marked_by_its_facts(facts: &KeyFacts) -> Option<Given> {
+    let key = facts.public_key.as_deref()?;
+    marked(&*keys::made_public_key(key)?)
+}
+
 /// The attribute that says the curve of a key (KMIP 2.1, section 4.14).
 pub(super) fn on_curve(curve: RecommendedCurve) -> Given {
     Given::CryptographicDomainParameters(CryptographicDomainParameters::curve(curve))
@@ -490,6 +511,7 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
                     .and_then(|key| keys::curve_of(key))
                     .map(on_curve),
             );
+            said.extend(key.as_ref().and_then(|key| marked(key)));
             // As it came, in its own format; as OpenSSL writes it, in
             // another.
             let in_format = |asked: Enumerated<KeyFormatType>| match &key {
@@ -557,6 +579,7 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
             shell.cryptographic_length = Some(bits);
             said = said_by(&shell);
             said.extend(keys::curve_of(&key).map(on_curve));
+            said.extend(marked(&key));
             let in_format = |asked: Enumerated<KeyFormatType>| {
                 let material = keys::private_material(&key, asked)?;
                 Ok(ManagedObject::PrivateKey(filled(&shell, asked, material)))
@@ -805,6 +828,7 @@ fn said_by_certificate(der: &[u8]) -> Result<Vec<Given>, Refusal> {
     said.extend(parts_of(certificate.issuer_name(), false));
     if let Ok(key) = certificate.public_key() {
         said.extend(said_by_key(&key));
+        said.extend(marked(&key));
     }
     let failed = |_| catalogue_refusal("the server failed");
     let issuer = certificate.issuer_name().to_der().map_err(failed)?;

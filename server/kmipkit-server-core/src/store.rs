@@ -543,8 +543,9 @@ pub trait Transaction {
     /// Only those created before `before`, the place that this gave of the last
     /// one of the page before.
     ///
-    /// No request of KMIP may ask for it: it is for whoever operates the
-    /// server (`core::look`).
+    /// No request of KMIP may be answered with what it finds: it is for whoever
+    /// operates the server (`core::look`). The one exception is `core::wrap`, which asks
+    /// whether the other half of a key is in the tenant, and says yes or no.
     fn find_of_every_client(
         &mut self,
         tenant: &str,

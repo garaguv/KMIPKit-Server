@@ -1505,6 +1505,9 @@ pub struct WrapKeyRequest {
 /// What a key is wrapped with.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WrapKey {
+    /// The Mode of Use that the key block says, if it is less than that of the key.
+    #[prost(string, optional, tag = "5")]
+    pub mode_of_use: ::core::option::Option<::prost::alloc::string::String>,
     /// One of the four.
     #[prost(oneof = "wrap_key::With", tags = "1, 2, 3, 4")]
     pub with: ::core::option::Option<wrap_key::With>,

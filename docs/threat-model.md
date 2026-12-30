@@ -78,6 +78,9 @@ stop the server.
 | Learning why some *Data* does not decapsulate, by sending many: the answer is the same word for word. What is not said is how long it took | [`kem.rs`](../server/kmipkit-server-core/src/core/kem.rs) | `data_that_is_wrong_has_one_answer` |
 | Choosing the secret of an *Encapsulate*, or making it come out again | The same | `what_is_not_the_mechanism_of_the_key_is_refused_and_never_passed_over` |
 | Taking out a key that it may not have in the clear, by wrapping it with a key of its own. A key leaves only under one that is trusted, and registering a key does not trust it | [`wrap.rs`](../server/kmipkit-server-core/src/core/wrap.rs) | `a_key_leaves_only_under_one_that_somebody_else_trusts` |
+| Opening in this server what left it, with the private half of the key that wrapped it, whoever has it and whenever it came | The same: the two halves are found by the hash of the public one | `a_key_does_not_leave_for_a_private_key_that_is_here`, `a_private_key_that_comes_wrapped_is_seen_to_be_the_other_half` |
+| Using again a key that is over, or for more than its mask lets, by taking it out wrapped and bringing it back | The same, and [`key_block.rs`](../server/kmipkit-server-core/src/core/key_block.rs) | `a_key_that_is_over_leaves_wrapped_for_who_may_use_it_so`, `a_block_says_no_more_than_the_mask_of_its_key` |
+| Having a certificate renewed by showing a copy of it, or a new one for a key that was compromised | [`certify.rs`](../server/kmipkit-server-core/src/core/certify.rs) | `a_copy_of_a_certificate_is_not_renewed_without_its_key`, `a_key_that_was_compromised_gets_no_certificate_again` |
 | Getting a key in the clear by taking it out wrapped and bringing it back | The same: what comes wrapped is *Sensitive*, always | `a_key_leaves_in_a_key_block_and_comes_back_with_what_the_block_says`, `each_refusal_of_a_key_that_comes_has_its_reason_and_leaves_nothing` |
 | Learning why a wrapped private key does not open, or using a key of key blocks to wrap one | The same | `what_comes_and_is_not_what_it_says_leaves_nothing`, `a_private_key_leaves_in_no_other_way_and_under_no_other_key` |
 | Using a key for something else than its key block says, with a mask that has more | [`key_block.rs`](../server/kmipkit-server-core/src/core/key_block.rs) | `a_key_does_what_its_key_block_says_and_nothing_else` |
@@ -113,9 +116,9 @@ stop the server.
 - **A client with [`as_kept`](configuration.md#wrapped-keys)** takes keys out of this server for good:
   who has one and reaches the backend uses it, and nothing here knows. It can also bring one that
   another tenant took out, because the backend does not know of tenants, and a key that has no key block
-  with other uses than it had: one that wrapped would then decrypt what it wrapped.
+  with other uses than it had. One that is [trusted](objects.md#which-keys-wrap) and has none is not given so: it would then decrypt what it wrapped.
 - **Whoever has the private key of a public one that is trusted** has every key that left under it. The
-  server cannot see where it is.
+  server sees that it is not in the same tenant, and no more.
 - **What a client may do, it may do to everything it owns.** There is no
   permission for one object. Two programs with the same client name share all.
 - **A user of the configuration file is a name in the audit trail and not a

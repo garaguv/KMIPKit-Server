@@ -436,6 +436,51 @@ impl Core {
         }
     }
 
+    /// Refuses a key that somebody who has it revoked as compromised, itself or in a certificate
+    /// that this server signed: no copy of the certificate and no new request makes it good again.
+    ///
+    /// The word of who only registered its public key, or a certificate of it, does not count:
+    /// anybody could end the certificates of another.
+    fn is_not_compromised(&self, call: &Call<'_>, key: &PKey<Public>) -> Result<(), Refusal> {
+        let hash = material::public_key_hash(key).ok_or_else(|| wrong("the key is not read"))?;
+        let mark = attributes::of_public_key(&hash);
+        let compromised = Some(&[State::Compromised, State::DestroyedCompromised][..]);
+        let is_there = |object_type, marks: &[&Given], owner: Option<&str>| {
+            self.is_there(call, object_type, marks, compromised, owner)
+        };
+        let mut bad = is_there(ObjectType::PrivateKey, &[&mark], None)?;
+        bad = bad
+            || is_there(
+                ObjectType::Certificate,
+                &[&attributes::signed_key(&hash)],
+                None,
+            )?;
+        if !bad {
+            for owner in self.who_has_the_private_half(call, &mark)? {
+                bad = bad || is_there(ObjectType::PublicKey, &[&mark], Some(&owner))?;
+            }
+        }
+        match bad {
+            false => Ok(()),
+            true => Err(denied(
+                "the key was revoked as compromised: it gets no certificate",
+            )),
+        }
+    }
+
+    /// Whether this server signed the certificate and it was revoked here, whoever has it.
+    pub(super) fn was_revoked_here(&self, call: &Call<'_>, der: &[u8]) -> Result<bool, Refusal> {
+        let Some(mark) = material::signed_here(der) else {
+            return Ok(false);
+        };
+        let found = self.found_by(call, ObjectType::Certificate, &mark)?;
+        let mut all = found.iter().map(attributes::read_all);
+        all.try_fold(
+            false,
+            |bad, kept| Ok(bad || attributes::was_revoked(&kept?)),
+        )
+    }
+
     /// The attributes of the object of a certificate.
     fn of_the_object(&self, asked: &[Given], said: &Said) -> Result<Wanted, Refusal> {
         no_links(
@@ -528,6 +573,7 @@ impl Core {
             }
             (None, None) => return Err(wrong("there is nothing to certify")),
         };
+        self.is_not_compromised(call, &said.key)?;
         let uses = allowed(authority, &said)?;
         let wanted = self.of_the_object(&taken.rest, &said)?;
         self.names_free(call, &wanted.given)?;
@@ -600,6 +646,10 @@ impl Core {
             return Err(unread());
         };
         let before = before.certificate_value;
+        // This object may be a copy of it.
+        if self.was_revoked_here(call, &before)? {
+            return Err(denied("a certificate that was revoked is not renewed"));
+        }
         let signed = X509::from_der(&before).map_err(|_| unread())?;
         let issuer = taken.issuer.as_ref();
         let authority = self.authority_for(call, |one| {
@@ -608,7 +658,8 @@ impl Core {
             let _ = ErrorStack::get();
             signed && issuer.is_none_or(|issuer| one.certificate.subject == *issuer)
         })?;
-        let before = x509::certificate(&before).map_err(denied)?;
+        let der = before;
+        let before = x509::certificate(&der).map_err(denied)?;
         let value = request.certificate_request_value.as_ref();
         let given = given_request(request.certificate_request_type, value)?;
         let kept_request = match request.certificate_request_unique_identifier.clone() {
@@ -634,8 +685,26 @@ impl Core {
                 let why = "without a certificate request, the names are those the certificate has";
                 return Err(wrong(why));
             }
-            None => before,
+            None => {
+                // A certificate is public, and proves nothing of who shows it: with no request,
+                // the proof is that of a Certify, and of one that this server signed.
+                let is_ours = material::signed_here(&der).is_some_and(|mark| kept.contains(&mark));
+                let public = linked_id(&kept, LinkType::PublicKeyLink).filter(|_| is_ours);
+                let public = public.ok_or_else(|| {
+                    denied(
+                        "nothing proves that the client has the private key of the certificate: \
+                         give a certificate request, which it signs",
+                    )
+                })?;
+                let (public, own) = self.public_key_object(call, &public)?;
+                if !own.public_eq(&before.key) {
+                    return Err(denied("the certificate is linked to another public key"));
+                }
+                self.is_theirs(call, &public, &own)?;
+                before
+            }
         };
+        self.is_not_compromised(call, &said.key)?;
         // The key, if it is an object that the client still has.
         let public = self.linked_public_key(call, &kept, &said.key)?;
         let uses = allowed(authority, &said)?;
@@ -699,9 +768,17 @@ impl Core {
             Ok(made) => made,
             Err(refused) => return self.answer(call, &ready.id, Err(refused)),
         };
+        let of_its_key = material::public_key_hash(&ready.said.key);
+        let marks = [
+            material::signed_here(&der),
+            of_its_key.map(|hash| attributes::signed_key(&hash)),
+        ];
+        let marks = marks.into_iter().flatten();
         let kept = ManagedObject::Certificate(X509Object::new(CertificateType::X509, der));
         let object = material::brought(&kept).map(|brought| {
             let mut made = brought.said;
+            // Of this object, and of no other that has the same certificate.
+            made.extend(marks);
             made.extend(
                 (ready.public.as_ref()).map(|public| link(LinkType::PublicKeyLink, public)),
             );

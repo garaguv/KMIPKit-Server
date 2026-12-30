@@ -435,6 +435,7 @@ impl Core {
             Given::KeyFormatType(format.into()),
         ];
         of_private.extend(pair.curve.map(material::on_curve));
+        of_private.extend(attributes::public_key_mark(&brought.said).cloned());
         // The server never sees the private key, so its Digest is the one
         // the backend gives, if it does (KMIP 2.1, section 4.21).
         of_private.extend(facts.digests.iter().cloned().map(Given::Digest));

@@ -604,12 +604,20 @@ pub enum WrapForm {
 pub struct WrapKey {
     /// What it is wrapped with.
     pub with: WrapWith,
+    /// In a key block: the *Mode of Use* that it says, which is less than that of the key. `None`:
+    /// that of the key. The server asks for it of a key that may do less now than when it was
+    /// made. A backend that cannot answers
+    /// [`UnsupportedParameters`](crate::ErrorKind::UnsupportedParameters), and gives nothing.
+    pub mode_of_use: Option<char>,
 }
 
 impl WrapKey {
     /// A request to wrap a key.
     pub fn new(with: WrapWith) -> WrapKey {
-        WrapKey { with }
+        WrapKey {
+            with,
+            mode_of_use: None,
+        }
     }
 }
 

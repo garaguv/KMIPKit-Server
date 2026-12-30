@@ -456,6 +456,9 @@ forms, and `wraps` and `unwraps` say which you have.
 - **`Wrapped::header` is that of the block you made**, not that of the facts. If your backend turns
   round what the key does, so that whoever gets it does the other half, say it there. The server
   gives nothing whose header says more than the key has (`gives_no_more_than`).
+- **`WrapKey::mode_of_use` is the *Mode of Use* that the key block is to say**, when it is less than that of the key: a
+  key that does less now than when it was made. Write that one in the block. If your backend cannot, answer `UnsupportedParameters`,
+  and never a block that says more.
 - **`false` in `extractable`, or `N` in the exportability**: `NotExtractable`, with `KeyBlock`,
   with `Rsa` and with `Pkcs8`. With `AsKept` it is given.
 - **With `AsKept`, what is kept says whether the key leaves**, and not `extractable`: true does not free a key
