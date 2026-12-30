@@ -74,13 +74,13 @@ write is one change of the catalogue, and each commit is one more.
 | *Re-key* | `create` | 11 | `create_key` |
 | *Re-key*, of a key in use | `create` | 13 | `create_key`, `set_state` |
 | *Re-key Key Pair*, of a pair in use | `create` | 17 | `create_key_pair`, `set_state` |
-| *Register*, a key | `import` | 7 | `import_key` |
-| *Register*, a key, born Active | `import` | 9 | `import_key`, `set_state` |
-| *Register*, a wrapped key | `import` | 9 | `unwrap_key` |
-| *Register*, a wrapped key, born Active | `import` | 11 | `unwrap_key`, `set_state` |
-| *Import*, a wrapped key | `import` | 10 | `unwrap_key` |
-| *Import*, a key | `import` | 8 | `import_key` |
-| *Import*, a key that replaces another | `import`, `replace` | 14 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
+| *Register*, a key | `import` | 8 | `import_key` |
+| *Register*, a key, born Active | `import` | 10 | `import_key`, `set_state` |
+| *Register*, a wrapped key | `import` | 10 | `unwrap_key` |
+| *Register*, a wrapped key, born Active | `import` | 12 | `unwrap_key`, `set_state` |
+| *Import*, a wrapped key | `import` | 11 | `unwrap_key` |
+| *Import*, a key | `import` | 9 | `import_key` |
+| *Import*, a key that replaces another | `import`, `replace` | 15 | `import_key`, `describe_key`, `set_state`, `destroy_key` |
 | *Import*, a public key that replaces a key | `replace` | 10 | `describe_key`, `set_state`, `destroy_key` |
 | *Destroy* | `destroy` | 9 | `destroy_key` |
 | *Obliterate* | `destroy` | 8 | `destroy_key` |
@@ -100,8 +100,8 @@ write is one change of the catalogue, and each commit is one more.
 | *Derive Key*, born Active | `create` | 14 | `describe_key`, `derive_key`, `set_state` |
 | *Create Split Key*, of two parts | `create`, `create` | 12 | `create_key`, `create_key` |
 | *Create Split Key*, of two parts, born Active | `create`, `create` | 16 | `create_key`, `set_state`, `create_key`, `set_state` |
-| *Join Split Key* | `create` | 16 | `join_key` |
-| *Join Split Key*, born Active | `create` | 18 | `join_key`, `set_state` |
+| *Join Split Key* | `create` | 17 | `join_key` |
+| *Join Split Key*, born Active | `create` | 19 | `join_key`, `set_state` |
 
 With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get*, a key, wrapped; *Export*, a key, wrapped; *Get Attributes*; *Get Attribute List*; *Check*; *Get Usage Allocation*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Certify*, of a certificate request; *Certify*, of a public key of the server; *Re-certify*; *Validate*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->
