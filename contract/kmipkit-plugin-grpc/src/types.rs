@@ -13,9 +13,9 @@ use kmipkit_plugin::{
     DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated,
     ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage,
     KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId,
-    OptionalBlock, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef,
-    Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
-    WrapWith, Wrapped, kmipkit,
+    OptionalBlock, PluginInfo, PseudorandomFunction, RequestId, Sign, Signed, StateChange, Step,
+    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
+    WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
 };
 
 use crate::{
@@ -112,6 +112,7 @@ numbered! {
         Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey DeriveKey
     }
     WrapForm { KeyBlock Rsa AsKept Pkcs8 }
+    PseudorandomFunction { Hmac Cmac }
     CheckMethod { Zeros Cmac Hmac }
     DeriveMethod {
         Encrypt Hash Hmac Counter Feedback DoublePipeline Hkdf Pbkdf2 Agree DukptInitialKey
@@ -392,6 +393,7 @@ impl Carried for Capabilities {
             headers: self.headers.then_some(true),
             cipher_macs: write_all(self.cipher_macs)?,
             derives: write_numbers(&self.derives)?,
+            derives_with: write_all(self.derives_with)?,
         })
     }
     fn read(message: proto::Capabilities) -> Result<Self> {
@@ -419,7 +421,25 @@ impl Carried for Capabilities {
         capabilities.headers = message.headers.unwrap_or(false);
         capabilities.cipher_macs = read_all(message.cipher_macs)?;
         capabilities.derives = read_numbers(message.derives)?;
+        capabilities.derives_with = read_all(message.derives_with)?;
         Ok(capabilities)
+    }
+}
+
+/// A mode of SP 800-108 and its function.
+impl Carried for (DeriveMethod, PseudorandomFunction) {
+    type Message = proto::DeriveWith;
+    fn write(self) -> Result<proto::DeriveWith> {
+        Ok(proto::DeriveWith {
+            method: Some(self.0.number()?),
+            function: Some(self.1.number()?),
+        })
+    }
+    fn read(message: proto::DeriveWith) -> Result<Self> {
+        Ok((
+            read_number(message.method, "DeriveWith.method")?,
+            read_number(message.function, "DeriveWith.function")?,
+        ))
     }
 }
 

@@ -334,7 +334,7 @@ Derive Key
 | *PBKDF2* | A *Secret Data* of the type *Password* | *Hashing Algorithm* | None | *Salt*, of 16 bytes or more, and *Iteration Count*, from 1000 to 1000000 |
 | *Asymmetric Key* | **Two**: a private and a public key on one curve | None | None | It gives a *Secret Data* of 256, 384 or 528 bits: all that ECDH gives |
 | *DUKPT Initial Key*, `0x80000001` | A base with the `KeyUsage` `B0` | None | The *Key Serial Number*, of 10 bytes and with its counter at zero; with AES, the *Initial Key ID*, of 8 | [An extension](extensions.md#values-of-derivation-method), as those below |
-| *EMV Card Key A* and *B*, `0x80000002` and `3`; *C*, of AES, `4` | The key of an issuer, `E0` to `E6` | None | The digits of the account and the two of its sequence number, two in a byte, and an `F` at the end if they are odd | |
+| *EMV Card Key A* and *B*, `0x80000002` and `3`, which are the same with an account of 16 digits or fewer; *C*, of AES, `4` | The key of an issuer, `E0` to `E6` | None | The digits of the account and the two of its sequence number, two in a byte, and an `F` at the end if they are odd | |
 | *EMV Session Key*, `0x80000005` | The key of a card, `E0` to `E6` | None | The diversification value, of a block | |
 
 - **If in doubt, *HKDF*** with a different *Derivation Data* for each thing that a key is for.
@@ -345,6 +345,8 @@ Derive Key
 - **The new key has no more than its base.** If the base is not *Extractable*, or is *Sensitive*, so is what comes of it. If it has a
   [key block](objects.md#wrapped-keys), the new key says its `KeyUsage`.
 - **A key that wraps is not derived**, and neither is one for payments but by its own methods.
+- **A base with a [key block](objects.md#wrapped-keys)**: `B0` and `E0` to `E6` derive by the methods of payments; `B3`, which X9.143 has for keys that derive and nothing else, and those that begin with
+  `K` and have the mode `X`, by the others.
 - The new object has a link to its base. **To find all that was derived from a base, *Locate* by the *Derivation Base Object*
   link** (in KMIP 3.0, *Derivation Object Link*). The base has a link to the first 100 alone, and derives as many as it is asked for.
 

@@ -435,6 +435,23 @@ typedef struct kmipkit_cipher_mac {
     uint32_t role;
 } kmipkit_cipher_mac;
 
+/* What a mode of NIST SP 800-108 iterates. Since the contract 0.5. */
+enum {
+    /* An HMAC, with the hash that the parameters say. */
+    KMIPKIT_FUNCTION_HMAC = 1,
+    /* The CMAC of the cipher of the base. */
+    KMIPKIT_FUNCTION_CMAC = 2
+};
+
+/* A mode of NIST SP 800-108 that you have, and a function that it has. Since the contract
+ * 0.5. */
+typedef struct kmipkit_derive_with {
+    /* KMIPKIT_DERIVE_COUNTER, _FEEDBACK or _DOUBLE_PIPELINE */
+    uint32_t method;
+    /* KMIPKIT_FUNCTION_ */
+    uint32_t function;
+} kmipkit_derive_with;
+
 /* What the backend can do. It is asked once, after `open`, and must be the same
  * each time the same settings are opened. */
 struct kmipkit_capabilities {
@@ -497,6 +514,10 @@ struct kmipkit_capabilities {
     /* The methods with which you derive a key: KMIPKIT_DERIVE_. */
     const uint32_t *derives;
     size_t derives_count;
+    /* The functions of the modes of NIST SP 800-108 among them. A mode that is not here
+     * has both. */
+    const kmipkit_derive_with *derives_with;
+    size_t derives_with_count;
 };
 
 /* --- Keys ------------------------------------------------------------------ */

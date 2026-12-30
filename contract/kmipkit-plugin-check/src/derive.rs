@@ -321,7 +321,9 @@ fn given(
             if block.ecb.block_size() != 8 {
                 return Err(unsupported("the options A and B are of 3DES"));
             }
-            let value = match digits.len() > 16 && req.method == DeriveMethod::EmvCardKeyB {
+            // Two of the digits are of the sequence number. With an account of 16 or fewer, the
+            // option B is the option A.
+            let value = match digits.len() > 18 && req.method == DeriveMethod::EmvCardKeyB {
                 true => packed(&decimalised(&digits)?, 16),
                 false => packed(&digits, 16),
             };
@@ -471,6 +473,19 @@ mod tests {
         ] {
             assert_eq!(of(method, data), Ok(bytes(key)), "{method:?}");
         }
+        // With an account of 16 digits or fewer the option B is the option A; with 19, it is not.
+        for data in ["12345678901234501F", "123456789012345601"] {
+            let option = |method| of(method, data);
+            let (a, b) = (
+                option(DeriveMethod::EmvCardKeyA),
+                option(DeriveMethod::EmvCardKeyB),
+            );
+            assert!(a.is_ok() && a == b, "{data}");
+        }
+        assert_eq!(
+            of(DeriveMethod::EmvCardKeyB, "123456789012345678901F"),
+            Ok(bytes("BA382F7FDA3D38FD1CE531348C9EEC25"))
+        );
         let bad = Err(ErrorKind::BadParameters);
         assert_eq!(of(DeriveMethod::EmvCardKeyA, "12345A"), bad);
         assert_eq!(of(DeriveMethod::EmvSessionKey, "001C"), bad);

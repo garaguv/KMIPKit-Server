@@ -222,6 +222,20 @@ pub struct Capabilities {
     /// The methods with which `DeriveKey` derives a key.
     #[prost(enumeration = "DeriveMethod", repeated, tag = "20")]
     pub derives: ::prost::alloc::vec::Vec<i32>,
+    /// The functions of the modes of NIST SP 800-108 among them. A mode that is not here
+    /// has both.
+    #[prost(message, repeated, tag = "22")]
+    pub derives_with: ::prost::alloc::vec::Vec<DeriveWith>,
+}
+/// A mode of NIST SP 800-108 and a function that it has. Since 0.5.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeriveWith {
+    /// The mode.
+    #[prost(enumeration = "DeriveMethod", optional, tag = "1")]
+    pub method: ::core::option::Option<i32>,
+    /// The function.
+    #[prost(enumeration = "PseudorandomFunction", optional, tag = "2")]
+    pub function: ::core::option::Option<i32>,
 }
 /// A MAC of a block cipher, in the words of the parameters of a MAC. Since 0.5.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1925,6 +1939,39 @@ impl ErrorKind {
             "ERROR_KIND_CRYPTO_FAILURE" => Some(Self::CryptoFailure),
             "ERROR_KIND_BAD_SETTINGS" => Some(Self::BadSettings),
             "ERROR_KIND_INTERNAL" => Some(Self::Internal),
+            _ => None,
+        }
+    }
+}
+/// What a mode of NIST SP 800-108 iterates. Since 0.5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PseudorandomFunction {
+    /// Not sent.
+    Unspecified = 0,
+    /// An HMAC.
+    Hmac = 1,
+    /// The CMAC of the cipher of the base.
+    Cmac = 2,
+}
+impl PseudorandomFunction {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PSEUDORANDOM_FUNCTION_UNSPECIFIED",
+            Self::Hmac => "PSEUDORANDOM_FUNCTION_HMAC",
+            Self::Cmac => "PSEUDORANDOM_FUNCTION_CMAC",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PSEUDORANDOM_FUNCTION_UNSPECIFIED" => Some(Self::Unspecified),
+            "PSEUDORANDOM_FUNCTION_HMAC" => Some(Self::Hmac),
+            "PSEUDORANDOM_FUNCTION_CMAC" => Some(Self::Cmac),
             _ => None,
         }
     }

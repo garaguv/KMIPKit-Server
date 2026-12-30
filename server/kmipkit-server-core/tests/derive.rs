@@ -475,6 +475,50 @@ fn a_key_of_payments_is_derived_for_what_its_base_is_and_nothing_else() {
     lab.settled();
 }
 
+/// `B3` is of keys that derive and are of no method of payments: the others are for it, and what
+/// comes of it is for no payment.
+#[test]
+fn a_key_that_only_derives_is_the_base_of_the_general_methods() {
+    let lab = lab();
+    let base = of_payments(&lab, A::Aes, "B3", vec![]);
+    let data: Vec<u8> = (1..=32).collect();
+    for (method, parameters) in [
+        (M::Encrypt, mode(BlockCipherMode::Ecb)),
+        (M::Hmac, sha256()),
+        (M::Nist800_108C, mode(BlockCipherMode::Cmac)),
+        (M::Hkdf, sha256()),
+    ] {
+        let mut request = with(&[&base], method, Some(parameters), &data);
+        for version in Version::ALL {
+            // It says what it is for, and that is no payment.
+            assert_eq!(
+                lab.derive_as("lab", version, &request),
+                Err(R::InvalidField)
+            );
+        }
+        request.attributes.push(text("KeyUsage", "D0"));
+        let id = lab.derive(&request).unwrap();
+        assert!(lab.has(&id, &text("KeyUsage", "D0")), "{method:?}");
+        for usage in ["P0", "B1", "E0", "C0"] {
+            *request.attributes.last_mut().unwrap() = text("KeyUsage", usage);
+            let made = lab.derive(&request);
+            assert!(made.is_err(), "{method:?} {usage}");
+        }
+    }
+    let serial: &[u8] = &[0xFF, 0xFF, 0x98, 0x76, 0x54, 0x32, 0x10, 0xE0];
+    for method in [DUKPT_INITIAL_KEY, EMV_CARD_KEY_C] {
+        let account = &[0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x34, 0x56, 0x01][..];
+        let data = if method == DUKPT_INITIAL_KEY {
+            serial
+        } else {
+            account
+        };
+        let made = lab.derive(&like_it(&base, A::Aes, method, data));
+        assert_eq!(made, Err(R::PermissionDenied), "{method:X}");
+    }
+    lab.settled();
+}
+
 /// The account is of a card: it is in no line of the audit trail and in no attribute.
 #[test]
 fn the_data_of_a_derivation_is_written_nowhere() {
@@ -902,6 +946,21 @@ fn a_backend_without_it_does_not_offer_it_and_one_with_less_says_which() {
     let ask = |method| lab.derive(&with(&[&base], method, Some(sha256()), b"data"));
     assert!(ask(M::Hkdf).is_ok());
     assert_eq!(ask(M::Hmac), Err(R::UnsupportedCryptographicParameters));
+    lab.settled();
+
+    // One whose counter mode has a CMAC alone: a client is told before the backend is asked.
+    let lab = Lab::declaring(|all| {
+        all.keeps.clear();
+        let counter = kmipkit_plugin::DeriveMethod::Counter;
+        all.derives_with = vec![(counter, kmipkit_plugin::PseudorandomFunction::Cmac)];
+    });
+    let base = self::base(&lab);
+    let ask = |how| lab.derive(&with(&[&base], M::Nist800_108C, how, b"data"));
+    assert!(ask(None).is_ok() && ask(Some(mode(BlockCipherMode::Cmac))).is_ok());
+    assert_eq!(
+        ask(Some(sha256())),
+        Err(R::UnsupportedCryptographicParameters)
+    );
     lab.settled();
 }
 

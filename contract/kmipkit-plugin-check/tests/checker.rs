@@ -66,7 +66,13 @@ fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
     assert!(skipped(&report).is_empty(), "{report}");
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
-        assert_eq!(check.notes, Vec::<String>::new(), "{report}");
+    }
+    // The MACs and what is derived say with which keys they were tried, and no other has a thing
+    // to say.
+    for check in &report.checks[..14] {
+        let in_the_clear = |note: &String| note.ends_with("that the checker brought in the clear");
+        assert_eq!(check.notes.is_empty(), check.number != 13, "{report}");
+        assert!(check.notes.iter().all(in_the_clear), "{report}");
     }
     // The last one says how much it read, and what it cannot read.
     let [read] = &report.checks[14].notes[..] else {
@@ -648,6 +654,12 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     (Fault::ExportsOtherBytes, 22, "gives another key"),
     (Fault::MaterialInFacts, 22, "the answer of derive_key shows"),
     (Fault::DerivesAnother, 22, "gives another key"),
+    (Fault::DerivesAtRandom, 22, "gives another key"),
+    (
+        Fault::LacksADeclaredFunction,
+        22,
+        "derive_key, Counter with Cmac, which is declared, failed",
+    ),
     (Fault::DerivesPastTheEnd, 22, "of more bytes than it gives"),
     (Fault::FreesWhatIsDerived, 22, "that leaves from one"),
     (
@@ -678,6 +690,82 @@ fn each_fault_fails_its_check() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// A device may give no key in the clear and take none: its MACs and what it derives are tried with
+/// keys that come wrapped with RSA or, if it takes none either, with its own.
+#[test]
+fn a_backend_with_no_key_in_the_clear_is_tried_with_what_it_has() {
+    let mut wrapped = FakePlugin::full_capabilities();
+    let clear = [Call::ImportKey, Call::ExportKey];
+    wrapped
+        .supports
+        .retain(|support| !clear.contains(&support.call));
+    let mut alone = wrapped.clone();
+    alone
+        .supports
+        .retain(|support| support.call != Call::UnwrapKey);
+    alone.unwraps.clear();
+    let run = |capabilities: &Capabilities, fault: Option<Fault>| {
+        let fake = FakePlugin::new().with_capabilities(capabilities.clone());
+        run(&match fault {
+            Some(fault) => fake.with_fault(fault),
+            None => fake,
+        })
+    };
+    for (capabilities, says) in [
+        (&wrapped, "brought wrapped with RSA"),
+        (&alone, "compared with each other"),
+    ] {
+        let report = run(capabilities, None);
+        assert!(report.passed(), "{report}");
+        for (check, name) in [
+            (13, "HMAC-SHA256"),
+            (13, "CMAC with AES"),
+            (22, "Counter with Cmac"),
+            (22, "Encrypt"),
+        ] {
+            let check = &report.checks[check - 1];
+            assert_eq!(check.outcome, Outcome::Passed, "{report}");
+            let said = |note: &String| note.starts_with(name) && note.contains(says);
+            assert!(check.notes.iter().any(said), "{name}: {report}");
+        }
+        for (fault, check) in [
+            (Fault::AnyMacIsValid, 13),
+            (Fault::DerivesAtRandom, 22),
+            (Fault::FreesWhatIsDerived, 22),
+        ] {
+            let report = run(capabilities, Some(fault));
+            assert_eq!(failed(&report), [check], "{fault:?}: {report}");
+        }
+    }
+    // Which one it is, is seen where the key is known.
+    let report = run(&wrapped, Some(Fault::DerivesAnother));
+    assert_eq!(failed(&report), [22], "{report}");
+}
+
+/// What is not promised is not asked for.
+#[test]
+fn a_device_may_have_one_function_and_leave_the_parity_as_it_comes() {
+    let cmac = kmipkit_plugin::PseudorandomFunction::Cmac;
+    let mut one = FakePlugin::full_capabilities();
+    one.derives_with = [
+        kmipkit_plugin::DeriveMethod::Counter,
+        kmipkit_plugin::DeriveMethod::Feedback,
+    ]
+    .map(|method| (method, cmac))
+    .to_vec();
+    let report = run(&FakePlugin::new()
+        .with_no_parity()
+        .with_capabilities(one.clone()));
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[21].notes.join("\n");
+    assert!(notes.contains("Counter with Cmac"), "{notes}");
+    assert!(!notes.contains("Counter with Hmac"), "{notes}");
+    one.derives
+        .retain(|method| *method != kmipkit_plugin::DeriveMethod::Counter);
+    let report = run(&FakePlugin::new().with_capabilities(one));
+    assert_eq!(failed(&report), [22], "{report}");
 }
 
 /// A device may make its keys and take none: what is wrong with its answer to

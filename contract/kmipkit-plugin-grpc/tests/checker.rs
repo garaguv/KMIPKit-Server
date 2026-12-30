@@ -254,8 +254,10 @@ fn the_fake_passes_the_checker_through_the_messages() {
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
     }
-    // The last of them says how much it read, and no other has a thing to say.
+    // The last of them says how much it read; the MACs and what is derived, with which keys they
+    // were tried; and no other has a thing to say.
     let notes = report.checks.iter().flat_map(|check| &check.notes);
+    let notes = notes.filter(|note| !note.ends_with("that the checker brought in the clear"));
     assert_eq!(notes.count(), 1, "{report}");
 }
 

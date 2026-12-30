@@ -489,8 +489,10 @@ holds for `create_key` holds for the new one, which the request describes in `ne
 
 - **List in `derives` the methods that you have**: the server asks for no other. The documentation of
   `DeriveMethod` has the table of what each takes: the parameters, the data, the IV, the salt. The server has settled it.
-- **The new key is the first bytes of what the method gives**, each with the parity of DES if it is of 3DES. If it is longer than
-  that, `BadParameters`, and nothing is made.
+- **The new key is the first bytes of what the method gives.** If it is longer than that, `BadParameters`, and nothing is made.
+- **Of a key of 3DES, the last bit of each byte is of nobody.** Set it so that the parity is odd, or leave what the method gave: it is the same key.
+  The server compares none, and the checker compares the rest.
+- **A mode of SP 800-108 iterates an HMAC or a CMAC.** If yours has one of them alone, say which in `derives_with`; a mode that is not there has both.
 - **If the base was made to stay, so is the new key**, whatever the request says.
 - **Refuse a key of 3DES with the same key of DES twice**: `BadParameters`. Whoever asks chooses the data, and only you see
   the key.
@@ -615,6 +617,7 @@ same settings, but for the libraries in `loaded`.
 | `oaep` | The ways its private keys undo RSA with *OAEP*, if not all |
 | `identity` | Which backend it is: [below](#which-backend-it-is) |
 | `wraps`, `unwraps` | The forms in which it gives and takes a wrapped key: [above](#keys-that-leave-and-come-wrapped). `supports` has the calls |
+| `derives`, `derives_with` | The methods with which it derives a key, and the functions of the modes of SP 800-108: [above](#keys-that-are-derived) |
 | `headers` | Whether it hears what a key block says of a new key |
 
 `supports` is a coarse filter, for the server to refuse early. It names no
@@ -692,7 +695,7 @@ Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md),
 | What a key block says of its key | `KeyBlockHeader`, in `CreateKey`, `ImportKey` and `KeyFacts`, and `headers` |
 | The check value of a key | `KeyFacts::check_value` |
 | The MACs of a block cipher | `cipher_macs`, and what the parameters of `mac` say: [above](#macs) |
-| A key made from another | `derive_key` and `derives`: [above](#keys-that-are-derived) |
+| A key made from another | `derive_key`, `derives` and `derives_with`: [above](#keys-that-are-derived) |
 
 **To take a plugin from 0.4 to 0.5**, compile it with the new package. No call it wrote has changed,
 and what it does not write answers `NotSupported`. If its keys leave wrapped and never in the clear,
@@ -863,7 +866,8 @@ create.
     imported comes back the same when it is exported. What OpenSSL encrypted with
     *OAEP* is decrypted, in each way that `oaep` says, or in two if it says none; or in
     the one that the facts of the key say.
-13. A MAC is the right one, and no other verifies.
+13. A MAC is the right one, and no other verifies. If your backend takes no key in the clear, the checker brings one wrapped with
+    RSA; and if it takes none so, it compares the MACs of two keys of the backend. The report says which.
 14. A secret that is shared is the same for both parties, and is another each
     time. Data that no encapsulation gives is `CryptoFailure` and makes no key.
     The checker does the part of the other party with OpenSSL, and with the
@@ -888,7 +892,8 @@ The last five are tried when the author says how long they may take
     key block says. A private one is the PKCS#8 that OpenSSL opens. One made to stay does not leave but as the backend keeps it. What does not open has
     one answer, what is not what the request says leaves nothing, and a key that is not one that wraps
     does not wrap.
-22. A key that is derived is the right one, by each method declared. One that is longer than what the
+22. A key that is derived is the right one, by each method declared and with each function that it has. Without a key that
+    the checker knows, as in 13: the same base and data give the same key, and another base another. One that is longer than what the
     method gives, or of 3DES with one key of DES twice, is refused and leaves none. What comes of a
     key that was made to stay stays.
 

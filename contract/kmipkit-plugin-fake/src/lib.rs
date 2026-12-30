@@ -374,6 +374,10 @@ pub enum Fault {
     WrapsAnotherEncoding,
     /// What was wrapped and is no private key is kept as one (21).
     KeepsWhatIsNoKey,
+    /// The same base and the same data give another key each time (22).
+    DerivesAtRandom,
+    /// A mode of SP 800-108 is declared with a CMAC, and has none (22).
+    LacksADeclaredFunction,
     /// A key that is derived has a bit changed (22).
     DerivesAnother,
     /// A key that is longer than what its method gives is made, with zeros at the end (22).
@@ -405,7 +409,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 110] = [
+    pub const ALL: [Fault; 112] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -510,6 +514,8 @@ impl Fault {
         Fault::LacksADeclaredMac,
         Fault::IgnoresTheTagLength,
         Fault::VerifiesAShorterMac,
+        Fault::DerivesAtRandom,
+        Fault::LacksADeclaredFunction,
         Fault::DerivesAnother,
         Fault::DerivesPastTheEnd,
         Fault::FreesWhatIsDerived,
@@ -557,6 +563,8 @@ pub struct FakePlugin {
     fixes: Option<Vec<CryptographicParameters>>,
     pieces: Option<BlockCipherMode>,
     cbc: bool,
+    /// Whether a key of 3DES that is derived has its parity set.
+    parity: bool,
     fault: Option<Fault>,
 }
 
@@ -570,8 +578,16 @@ impl FakePlugin {
             fixes: None,
             pieces: None,
             cbc: false,
+            parity: true,
             fault: None,
         }
+    }
+
+    /// The same fake, as a device that leaves the bits of parity of a key of 3DES that it derives
+    /// as they come.
+    pub fn with_no_parity(mut self) -> FakePlugin {
+        self.parity = false;
+        self
     }
 
     /// The same fake, wrong in one way.
@@ -841,6 +857,7 @@ impl Plugin for FakePlugin {
             fixes: self.fixes.clone(),
             pieces: self.pieces,
             cbc: self.cbc,
+            parity: self.parity,
             fault: self.fault,
             busy: Mutex::new(()),
             inside: AtomicU32::new(0),
@@ -1529,6 +1546,8 @@ struct FakeBackend {
     fixes: Option<Vec<CryptographicParameters>>,
     pieces: Option<BlockCipherMode>,
     cbc: bool,
+    /// Whether a key of 3DES that is derived has its parity set.
+    parity: bool,
     fault: Option<Fault>,
     /// Held by the one caller `Fault::OneCallAtATime` lets in.
     busy: Mutex<()>,
@@ -2854,6 +2873,11 @@ impl Backend for FakeBackend {
     ) -> Result<Created, BackendError> {
         self.enter(ctx)?;
         supported(&req.new.spec)?;
+        if self.has(Fault::LacksADeclaredFunction)
+            && req.parameters.block_cipher_mode == Some(BlockCipherMode::Cmac.into())
+        {
+            return Err(no_such_parameters());
+        }
         let mut store = self.store();
         let (_, base) = self.usable(&mut store, (id, key), CryptographicUsageMask::DERIVE_KEY)?;
         let (spec, material, stays) = (base.spec.clone(), base.material.clone(), !base.extractable);
@@ -2886,6 +2910,12 @@ impl Backend for FakeBackend {
             && let Some(last) = made.last_mut()
         {
             *last ^= 2;
+        }
+        if self.has(Fault::DerivesAtRandom) {
+            made = random_bytes(made.len()).to_vec();
+        }
+        if !self.parity && new.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into()) {
+            made.iter_mut().for_each(|byte| *byte &= 0xFE);
         }
         let mut created = self.keep(&new, made.into(), None)?;
         if self.has(Fault::SaysAnotherDerivedKey) {

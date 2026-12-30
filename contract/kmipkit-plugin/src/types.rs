@@ -16,7 +16,7 @@ use kmipkit::spec::{
     ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, Tag,
 };
 
-use crate::derive::DeriveMethod;
+use crate::derive::{DeriveMethod, PseudorandomFunction};
 use crate::key_block::{CheckValue, KeyBlockHeader};
 
 /// The version of the contract that this package defines.
@@ -1745,6 +1745,9 @@ pub struct Capabilities {
     /// The methods with which [`derive_key`](crate::Backend::derive_key) derives a key. One that
     /// is not here is not asked for. Since 0.5.
     pub derives: Vec<DeriveMethod>,
+    /// The function of each mode of NIST SP 800-108 among them: an HMAC, a CMAC, or a line for
+    /// each of the two. A mode that is not here has both. Since 0.5.
+    pub derives_with: Vec<(DeriveMethod, PseudorandomFunction)>,
 }
 
 /// A MAC of a block cipher ([`Capabilities::cipher_macs`]), in the words of the parameters
@@ -1810,6 +1813,7 @@ impl Capabilities {
             headers: false,
             cipher_macs: Vec::new(),
             derives: Vec::new(),
+            derives_with: Vec::new(),
         }
     }
 
@@ -1868,6 +1872,15 @@ impl Capabilities {
                 && parameters.block_cipher_mode == Some(mac.mode)
                 && parameters.key_role_type == mac.role
         })
+    }
+
+    /// Whether the backend derives with this method, by the function that the parameters say if it
+    /// is a mode of NIST SP 800-108.
+    pub fn derives_by(&self, method: DeriveMethod, parameters: &CryptographicParameters) -> bool {
+        let function = PseudorandomFunction::of(parameters);
+        let mut says = self.derives_with.iter().filter(|(of, _)| *of == method);
+        let is_free = says.clone().next().is_none();
+        self.derives.contains(&method) && (is_free || says.any(|(_, has)| *has == function))
     }
 
     /// Whether the backend always chooses the IV of what is encrypted with these

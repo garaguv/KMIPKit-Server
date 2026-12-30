@@ -301,6 +301,8 @@ if it has them. Nothing looks at these:
 |---|---|---|
 | The call is declared with its methods, and the methods with it | 22 | `DerivesInNoWay` |
 | Each method that is declared gives the right key | 22 | `DerivesAnother`, `ExportsOtherBytes` |
+| A mode of SP 800-108 has each function that it is declared with | 22 | `LacksADeclaredFunction` |
+| The same base and the same data give the same key | 22 | `DerivesAtRandom` |
 | The facts say the key that was asked for | 22 | `SaysAnotherDerivedKey` |
 | A key that is longer than what the method gives is refused, and leaves none | 22 | `DerivesPastTheEnd` |
 | What comes of a key that was made to stay stays, and its facts say so | 22 | `FreesWhatIsDerived`, `SaysExtractable` |
@@ -309,8 +311,14 @@ if it has them. Nothing looks at these:
 | No answer shows the base | 22 | `MaterialInFacts` |
 
 The right key is that of [`derived`](../contract/kmipkit-plugin-check/src/derive.rs), which its tests hold to the
-examples that others have published, where there are any. Each method is tried with one base, which the checker brings: of a backend that
-takes no key in the clear, or that gives none and encrypts with none, the report says what nobody saw.
+examples that others have published, where there are any. Each method is tried with one base. **How it gets to the backend is in the report**, and the same holds for the
+MACs of the check 13:
+
+- in the clear, if the backend takes one so;
+- wrapped with RSA, if it unwraps so and makes a pair of 2048 bits;
+- or it is a key of the backend, and nobody knows it. Then the checker sees that the same is the same and another is another, and **not that it is what the standard says**.
+
+What is derived is seen in the clear, by its check value or by what it encrypts. The parity bits of a key of 3DES are not compared.
 
 ## Errors, and what must not be shown
 

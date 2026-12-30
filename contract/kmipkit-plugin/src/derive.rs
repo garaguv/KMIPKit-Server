@@ -23,7 +23,7 @@ use crate::types::{CreateKey, Length};
 /// | `Pbkdf2` | A password: secret data | *Hashing Algorithm*, of the HMAC | None. The `salt` and the [`iterations`](DeriveKey::iterations) | Any |
 /// | `Agree` | A private key on a curve | None | None. The [`public_key`](DeriveKey::public_key) of the other party | All that ECDH gives, and nothing less: the coordinate *x*, 32 bytes on P-256 and 66 on P-521. It is secret data |
 /// | `DukptInitialKey` | A base derivation key: usage `B0` | None | With 3DES the *Key Serial Number*, of 10 bytes and with its counter at zero (ASC X9.24-1); with AES the *Initial Key ID*, of 8 bytes (ASC X9.24-3) | A key like the base |
-/// | `EmvCardKeyA`, `EmvCardKeyB` | A key of 3DES of an issuer: usage `E0` to `E6` | None | The account number and its sequence number of two digits, one after the other, two digits in a byte. If they are odd, an `F` ends them | A key like the base: of EMV Book 2, annex A1.4 |
+/// | `EmvCardKeyA`, `EmvCardKeyB` | A key of 3DES of an issuer: usage `E0` to `E6` | None | The account number and its sequence number of two digits, one after the other, two digits in a byte. If they are odd, an `F` ends them | A key like the base: of EMV Book 2, annex A1.4. With an account of 16 digits or fewer, `EmvCardKeyB` is `EmvCardKeyA` |
 /// | `EmvCardKeyC` | The same, of AES | None | The same | The same |
 /// | `EmvSessionKey` | The key of a card | None | The diversification value `R` of EMV Book 2, annex A1.3: a block of the cipher | A key like the base |
 ///
@@ -63,6 +63,26 @@ pub enum DeriveMethod {
     EmvSessionKey,
 }
 
+/// The function that a mode of NIST SP 800-108 iterates. Since 0.5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PseudorandomFunction {
+    /// An HMAC, with the *Hashing Algorithm* that the parameters say.
+    Hmac,
+    /// The CMAC of the cipher of the base: *Block Cipher Mode* `CMAC`.
+    Cmac,
+}
+
+impl PseudorandomFunction {
+    /// The one that these parameters say.
+    pub fn of(parameters: &CryptographicParameters) -> PseudorandomFunction {
+        match parameters.block_cipher_mode {
+            Some(_) => PseudorandomFunction::Cmac,
+            None => PseudorandomFunction::Hmac,
+        }
+    }
+}
+
 /// The request of [`derive_key`](crate::Backend::derive_key): a new key of the backend, made
 /// from another. Since 0.5.
 ///
@@ -76,7 +96,11 @@ pub enum DeriveMethod {
 #[non_exhaustive]
 pub struct DeriveKey<'a> {
     /// The new key, a symmetric one or secret data: the first bytes of what the method gives,
-    /// as many as it has. If it is of DES or 3DES, each with its parity odd.
+    /// as many as it has.
+    ///
+    /// **Of a key of DES or 3DES, the last bit of each byte is not the key.** A backend may set it to
+    /// make the parity odd, as others expect, or leave what the method gave: both are the same key,
+    /// and nobody compares those bits.
     pub new: CreateKey,
     /// How.
     pub method: DeriveMethod,

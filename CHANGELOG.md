@@ -1183,3 +1183,6 @@ released yet.
   - *Re-certify* with no certificate request is for a certificate that the server signed, whose private key the client has. A key that was compromised gets no
     certificate again. *Validate* knows the certificates that the server signed and that were revoked, also by their value.
   - The software plugin stops deriving from a password at the deadline of the call.
+- **What a device says of how it derives** (decision 0115): contract 0.5 has `derives_with`, for a backend whose modes of NIST SP 800-108 have a CMAC and no HMAC, or the other way round, and
+  promises nothing of the parity bits of a key of 3DES. A base with the key block usage `B3` derives by the general methods. The option B of EMV is the option A with an account of 16 digits
+  or fewer. The checker tries the MACs and the derivations of a backend that takes no key in the clear, and says how.

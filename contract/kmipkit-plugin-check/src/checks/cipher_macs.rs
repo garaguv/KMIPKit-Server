@@ -90,23 +90,35 @@ pub(super) fn cipher_macs(run: &mut Run<'_>) -> Result<bool, Stop> {
             _ => &[],
         };
         let spec = |bits| KeySpec::new(KeyClass::Symmetric, Some(mac.algorithm), bits);
-        let brought = |run: &Run<'_>, bits| run.declares_for(Call::ImportKey, &spec(bits));
-        let Some((bits, bytes)) = sizes.iter().find(|(bits, _)| brought(run, *bits)) else {
-            run.note(format!(
-                "{name}: the backend takes no key for it, so the checker cannot tell what it is"
-            ));
+        let brought = |run: &Run<'_>, bits| run.brings(&spec(bits));
+        let known = sizes.iter();
+        let mut known = known.filter_map(|size| Some((size, brought(run, size.0)?)));
+        let Some(((bits, bytes), how)) = known.next() else {
+            let specs: Vec<_> = sizes.iter().map(|(bits, _)| spec(*bits)).collect();
+            let block = if mac.algorithm == aes() { 16 } else { 8 };
+            match run.macs_by_what_they_do(&name, &specs, &parameters, block)? {
+                true => tried = true,
+                false => run.note(format!(
+                    "{name}: the backend takes no key for it and makes none, so it was not tried"
+                )),
+            }
             continue;
         };
+        run.note(format!("{name}: tried {}", how.text()));
         // With the parity of DES, which some backends look at.
         let odd = |byte: u8| byte ^ u8::from(byte.count_ones().is_multiple_of(2));
         let secret: Vec<u8> = pattern(*bytes).into_iter().map(odd).collect();
         let usage = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
         let id = run.id();
-        let material = Material::clear(KeyClass::Symmetric, secret.clone());
-        let way = Way::new(usage, parameters.clone());
-        let asked = (Call::ImportKey, &spec(*bits), &way);
-        let created = run.ask(&run.ctx(), &id, asked, false, Some(material));
-        let created = ok(&format!("import_key, a key for {name},"), created)?;
+        let known = brought::Known {
+            spec: &spec(*bits),
+            bytes: &secret,
+            way: &Way::new(usage, parameters.clone()),
+            header: None,
+            extractable: false,
+        };
+        let created = run.bring(&id, &known)?;
+        let created = ok(&format!("a key for {name}, brought,"), created)?;
         run.made_to_use(&id, &created)?;
         let key = created.key;
         tried = true;

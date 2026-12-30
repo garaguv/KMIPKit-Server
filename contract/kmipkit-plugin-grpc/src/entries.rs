@@ -75,7 +75,7 @@ replies! {
     GreetReply: &[one(1, &[many(1, &[])])];
     OpenReply: &[];
     CloseReply: &[];
-    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[]), many(19, &[])])];
+    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[]), many(19, &[]), many(22, &[])])];
     HealthReply: &[];
     DescribeKeyReply: &[one(2, FACTS)];
     DestroyKeyReply: &[];

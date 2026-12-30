@@ -24,9 +24,9 @@ use kmipkit_plugin::{
     Cursor, Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate,
     Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts,
     KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId,
-    OptionalBlock, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef,
-    Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
-    WrapWith, Wrapped,
+    OptionalBlock, PluginInfo, PseudorandomFunction, RequestId, Sign, Signed, StateChange, Step,
+    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
+    WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{
     LARGEST, OwnedContext, ROOM, SPOKEN, WireError, agree, largest_message, proto,
@@ -227,6 +227,10 @@ fn capabilities() -> Capabilities {
     capabilities.headers = true;
     let aes = CryptographicAlgorithm::Aes;
     capabilities.derives = METHODS.to_vec();
+    capabilities.derives_with = vec![
+        (DeriveMethod::Counter, PseudorandomFunction::Cmac),
+        (DeriveMethod::Feedback, PseudorandomFunction::Hmac),
+    ];
     capabilities.cipher_macs = vec![CipherMac::cbc_mac(aes, Some(KeyRoleType::Mac97975))];
     capabilities
 }

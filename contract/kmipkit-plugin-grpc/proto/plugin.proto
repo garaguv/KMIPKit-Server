@@ -332,6 +332,27 @@ message Capabilities {
   repeated CipherMac cipher_macs = 19;
   // The methods with which `DeriveKey` derives a key.
   repeated DeriveMethod derives = 20;
+  // The functions of the modes of NIST SP 800-108 among them. A mode that is not here
+  // has both.
+  repeated DeriveWith derives_with = 22;
+}
+
+// What a mode of NIST SP 800-108 iterates. Since 0.5.
+enum PseudorandomFunction {
+  // Not sent.
+  PSEUDORANDOM_FUNCTION_UNSPECIFIED = 0;
+  // An HMAC.
+  PSEUDORANDOM_FUNCTION_HMAC = 1;
+  // The CMAC of the cipher of the base.
+  PSEUDORANDOM_FUNCTION_CMAC = 2;
+}
+
+// A mode of NIST SP 800-108 and a function that it has. Since 0.5.
+message DeriveWith {
+  // The mode.
+  optional DeriveMethod method = 1;
+  // The function.
+  optional PseudorandomFunction function = 2;
 }
 
 // How a key is derived from another. What each takes is in the contract. Since

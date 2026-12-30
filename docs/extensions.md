@@ -31,7 +31,7 @@ Those of payments, for *Derive Key*. **Each makes a key**, and gives no cryptogr
 |---|---|---|
 | *DUKPT Initial Key* | `0x80000001` | The initial key of a terminal, of a base derivation key: ASC X9.24-1 with 3DES, and ASC X9.24-3 with AES. `B0` gives `B1` |
 | *EMV Card Key A* | `0x80000002` | The key of a card, of that of its issuer, by the option A of EMV Book 2, annex A1.4. The new key has the usage of the base |
-| *EMV Card Key B* | `0x80000003` | The same by the option B, for accounts of more than 16 digits with the sequence number |
+| *EMV Card Key B* | `0x80000003` | The same by the option B: with an account of more than 16 digits, of their hash. With fewer it is the option A |
 | *EMV Card Key C* | `0x80000004` | The same by the option C, which is of AES |
 | *EMV Session Key* | `0x80000005` | The key of a session, of that of a card: the *common session key* of annex A1.3 |
 

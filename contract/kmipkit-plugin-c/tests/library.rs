@@ -18,9 +18,9 @@ use kmipkit_plugin::{
     Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, DeriveMethod,
     DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
     Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac,
-    Maced, Material, Oaep, ObjectId, OptionalBlock, Plugin, Sign, Signed, StateChange, Step,
-    Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm,
-    WrapKey, WrapWith, Wrapped,
+    Maced, Material, Oaep, ObjectId, OptionalBlock, Plugin, PseudorandomFunction, Sign, Signed,
+    StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verified, Verify,
+    VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -247,6 +247,8 @@ fn what_the_backend_says_of_itself() {
         DeriveMethod::EmvSessionKey,
     ];
     assert_eq!(can.derives, methods);
+    let counter = (DeriveMethod::Counter, PseudorandomFunction::Cmac);
+    assert_eq!(can.derives_with, [counter]);
 
     let soon = Instant::now() + Duration::from_secs(3600);
     let how = || "how it is".to_owned();

@@ -123,6 +123,13 @@ fn method_of(named: Enumerated<DerivationMethod>) -> Result<DeriveMethod, Refusa
     })
 }
 
+/// Whether a key block says that its key derives by the methods that are of no payment: one that
+/// wraps, whose mode of use is `X`, or the `B3` of X9.143, "key derivation key", which is of no
+/// method of ASC X9.24.
+fn is_of_the_generic(base: &KeyBlockHeader) -> bool {
+    base.usage.starts_with('K') || base.usage == "B3"
+}
+
 /// Whether the method is one of payments, whose new key is for what its base is.
 fn is_of_payments(method: DeriveMethod) -> bool {
     matches!(
@@ -669,7 +676,7 @@ impl Core {
         let given = &asked.wanted.given;
         let denied = |why: String| Err(refusal(ResultReason::PermissionDenied, why));
         let of_payments = is_of_payments(asked.method);
-        if let Some(base) = base.filter(|base| !of_payments && !base.usage.starts_with('K')) {
+        if let Some(base) = base.filter(|base| !of_payments && !is_of_the_generic(base)) {
             return denied(format!(
                 "a key with the Key Usage {} derives by the methods of payments alone",
                 base.usage
@@ -736,9 +743,13 @@ impl Core {
             return Err(refusal(ResultReason::InvalidObjectType, why));
         }
         let ways = Ways::of(asked, object, kept)?;
-        if !self.gate.capabilities().derives.contains(&asked.method) {
+        if !self
+            .gate
+            .capabilities()
+            .derives_by(asked.method, &ways.parameters)
+        {
             return Err(unsupported(
-                "the backend does not derive with this Derivation Method",
+                "the backend does not derive with this Derivation Method, or not with this function",
             ));
         }
         attributes::made_for(kept, &ways.parameters)?;

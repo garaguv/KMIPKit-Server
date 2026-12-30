@@ -367,7 +367,9 @@ fn card_key(block: &Block<'_>, method: DeriveMethod, data: &[u8]) -> Result<Byte
             "the data is not the digits of an account and its sequence number",
         ));
     }
-    if method == DeriveMethod::EmvCardKeyB && digits.len() > 16 {
+    // Two of the digits are of the sequence number: with an account of 16 or fewer, the option B is
+    // the option A.
+    if method == DeriveMethod::EmvCardKeyB && digits.len() > 18 {
         // The hash of all the digits, with a zero before them if they are odd; and of it, the
         // first sixteen that are decimal, and then the letters as 0 to 5.
         let whole = packed(&digits, digits.len().next_multiple_of(2));
@@ -702,6 +704,35 @@ mod tests {
         ] {
             let made = ask(method, base, &nothing, data, 16, |_| {});
             assert_eq!(made, Ok(key), "{method:?}");
+        }
+        // Accounts of 15, 16, 17 and 19 digits, with the sequence number 01. The option B is
+        // another only above 16.
+        for (data, a, b) in [
+            (
+                "12345678901234501F",
+                "0275CDC8570E3BDFF231619285D3649D",
+                None,
+            ),
+            (
+                "123456789012345601",
+                "A7CD8A644A2FA829D0675210C4B001F1",
+                None,
+            ),
+            (
+                card,
+                "73AD54688CEF2934B0979857E3C719F1",
+                Some("AD406D7F6D7570916D75E5DCAB8CF737"),
+            ),
+            (
+                "123456789012345678901F",
+                "68FBA7045B25E50B9E43915D944A6BC2",
+                Some("BA382F7FDA3D38FD1CE531348C9EEC25"),
+            ),
+        ] {
+            for (method, key) in [(M::EmvCardKeyA, a), (M::EmvCardKeyB, b.unwrap_or(a))] {
+                let made = ask(method, des, &nothing, data, 16, |_| {});
+                assert_eq!(made, Ok(bytes(key)), "{method:?} {data}");
+            }
         }
         let kind = |method, base, data| ask(method, base, &nothing, data, 16, |_| {}).unwrap_err();
         let bad = ErrorKind::BadParameters;

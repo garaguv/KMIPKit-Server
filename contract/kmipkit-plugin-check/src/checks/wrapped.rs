@@ -12,12 +12,12 @@ use openssl::symm::Cipher;
 use super::*;
 
 /// A key of the backend that a call may use or wrap.
-struct Kept {
-    id: ObjectId,
-    key: KeyRef,
-    facts: KeyFacts,
+pub(super) struct Kept {
+    pub id: ObjectId,
+    pub key: KeyRef,
+    pub facts: KeyFacts,
     /// How it was asked to be used.
-    parameters: Vec<CryptographicParameters>,
+    pub parameters: Vec<CryptographicParameters>,
 }
 
 impl Kept {
@@ -53,7 +53,7 @@ fn rsa_way(capabilities: &Capabilities) -> Oaep {
 
 /// What an AES key with these bytes has for a check value. `None`: with a method the
 /// checker does not know.
-fn checked_by(key: &[u8], method: CheckMethod) -> Result<Option<Vec<u8>>, Stop> {
+pub(super) fn checked_by(key: &[u8], method: CheckMethod) -> Result<Option<Vec<u8>>, Stop> {
     let (cbc, ecb) = match key.len() {
         16 => (Cipher::aes_128_cbc(), Cipher::aes_128_ecb()),
         24 => (Cipher::aes_192_cbc(), Cipher::aes_192_ecb()),
@@ -167,7 +167,7 @@ impl Run<'_> {
 
     /// Whether two keys of the backend are the same one: what one encrypts, the other
     /// decrypts. `None`: the backend does not encrypt with them.
-    fn are_the_same(&self, one: &Kept, other: &Kept) -> Result<Option<bool>, Stop> {
+    pub(super) fn are_the_same(&self, one: &Kept, other: &Kept) -> Result<Option<bool>, Stop> {
         if !self.declares_for(Call::Crypt, &one.facts.spec) {
             return Ok(None);
         }

@@ -16,10 +16,11 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
 
 1. **One call, `derive_key`, whose answer is a new key and never its bytes**: a reference and facts, as `create_key`. The
    request is typed: a `DeriveMethod`, settled *Cryptographic Parameters* and the data that the method has.
-2. **`Capabilities::derives` lists the methods.** A device has two or three of them, and a client is told before
-   the device is asked.
+2. **`Capabilities::derives` lists the methods, and `derives_with` the function of each mode of SP 800-108.** A device has two or three of them, and many have
+   a CMAC and no HMAC. A client is told before the device is asked.
 3. **What comes of a key that was made to stay stays.** The server says it, and the backend holds it too.
 4. **The backend refuses a key of 3DES that has one key of DES twice.** The server sees no key, so it cannot.
+   - The parity bits of a key of 3DES are not promised. Some devices set them and others do not, and it is the same key.
 
 ## Decision: the methods
 
@@ -42,6 +43,8 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
 6. **What has no standard way is a value of extension**, of the vendor `KMIPKit`: the initial key of DUKPT and the keys
    of EMV for a card and for a session. **They make keys.** No cryptogram, no PIN and no value of a card is made by any
    of them, and none is planned.
+   - The option B of EMV is the option A for accounts of 16 digits or fewer. The text of EMV Book 2 was not at hand: the manual of a device says it so, and has an
+     example of 19 digits, which this gives.
    - The working keys of DUKPT are left out: there is one for each transaction, and who needs it has the initial key
      wrapped.
    - *ENCRYPT* could make the key of a card by option A. The client would then prepare the data, and nothing
@@ -52,7 +55,8 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
 7. **A key that others are derived from does nothing else.** Its *Cryptographic Usage Mask* has *Derive Key*, *Key
    Agreement* or both. With *Encrypt* beside, *Encrypt* would give the bytes of what *Derive Key* keeps. The mask of
    an object never changes, so it holds for its whole life.
-   - The key block goes first, as always: only a usage that begins with `B`, `E` or `K` derives.
+   - The key block goes first, as always: only a usage that begins with `B`, `E` or `K` derives. `B0` and `E0` to `E6` do it by the methods of payments, and `B3`,
+     which is of keys that derive and are of no method of ASC X9.24, by the others. Nothing for payments comes of these.
 8. **The new key has no more than its base.** If the base is not *Extractable* or is *Sensitive*, so is the new key;
    its *Exportability* goes no further; and *Always Sensitive* and *Never Extractable* are true only if they are of the base. Neither says that nobody has seen the key ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)). What the client
    says against it is refused, and what it leaves out is as the base. **This is what keeps a client that may not

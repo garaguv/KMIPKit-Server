@@ -28,7 +28,7 @@ enumerations:
         description: The key of a card, of that of its issuer, by the option A of EMV Book 2, annex A1.4.
       - value: "80000003"
         name: EMV Card Key B
-        description: The key of a card by the option B, for long account numbers.
+        description: The key of a card by the option B, which is another than A for accounts of more than 16 digits.
       - value: "80000004"
         name: EMV Card Key C
         description: The key of a card by the option C, which is of AES.

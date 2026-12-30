@@ -84,6 +84,7 @@ macro_rules! ensure {
 }
 
 // After the macro it uses.
+mod brought;
 mod cipher_macs;
 mod derived;
 mod endurance;
@@ -258,6 +259,8 @@ pub(crate) struct Run<'a> {
     capabilities: Capabilities,
     /// What the running check created, to destroy when it ends.
     made: Vec<(ObjectId, KeyRef)>,
+    /// The pair that unwraps the keys the checker brings, if one was made.
+    opener: Option<brought::Opener>,
     /// What the running check has to tell.
     pub(crate) notes: Vec<String>,
     /// Why the backend could not be opened again, when it could not.
@@ -294,6 +297,7 @@ impl<'a> Run<'a> {
             capabilities: backend.capabilities(),
             backend,
             made: Vec::new(),
+            opener: None,
             notes: Vec::new(),
             closed: None,
             stamp,
@@ -2919,29 +2923,39 @@ fn hmacs(run: &mut Run<'_>) -> Checked {
     for algorithm in [hmac, aes()] {
         let id = run.id();
         let spec = KeySpec::new(KeyClass::Symmetric, Some(algorithm), 256);
-        if !run.declares_for(Call::ImportKey, &spec) {
+        let Some(how) = run.brings(&spec) else {
             continue;
-        }
-        let material = Material::clear(KeyClass::Symmetric, secret.clone());
+        };
         let parameters = CryptographicParameters::new().cryptographic_algorithm(hmac);
-        let asked = (Call::ImportKey, &spec, &Way::new(usage, parameters));
-        match run.ask(&run.ctx(), &id, asked, false, Some(material)) {
+        let known = brought::Known {
+            spec: &spec,
+            bytes: &secret,
+            way: &Way::new(usage, parameters),
+            header: None,
+            extractable: false,
+        };
+        match run.bring(&id, &known)? {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => continue,
             other => {
                 let created = ok("import_key, a key to make a MAC with,", other)?;
                 run.made_to_use(&id, &created)?;
+                run.note(format!("HMAC-SHA256: tried {}", how.text()));
                 key = Some((id, created.key));
                 break;
             }
         }
     }
-    let Some((id, key)) = key else {
-        return not_tried(
-            "the backend imports no key of 32 bytes, of HMAC-SHA256 nor of AES: the checker cannot \
-             tell what its MAC must be",
-        );
-    };
     let parameters = CryptographicParameters::new().cryptographic_algorithm(hmac);
+    let Some((id, key)) = key else {
+        let specs = [hmac, aes()].map(|one| KeySpec::new(KeyClass::Symmetric, Some(one), 256));
+        return match run.macs_by_what_they_do("HMAC-SHA256", &specs, &parameters, 32)? {
+            true => Ok(()),
+            false => not_tried(
+                "the backend takes no key of 32 bytes, of HMAC-SHA256 nor of AES, and makes a MAC with \
+                 none of its own",
+            ),
+        };
+    };
     let mut more = parameters.clone();
     more.context_string = Some(b"a context".to_vec());
     let data = pattern(100);

@@ -193,7 +193,7 @@ pub use kmipkit;
 
 pub use backend::{Backend, Plugin};
 pub use checked::checked;
-pub use derive::{DeriveKey, DeriveMethod};
+pub use derive::{DeriveKey, DeriveMethod, PseudorandomFunction};
 pub use error::{BackendError, ErrorKind};
 pub use key_block::{CheckMethod, CheckValue, KeyBlock, KeyBlockHeader, OptionalBlock};
 pub use types::*;

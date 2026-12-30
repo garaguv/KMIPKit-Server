@@ -31,9 +31,9 @@ use ::kmipkit_plugin::{
     Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate,
     Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts,
     KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep,
-    ObjectId, OptionalBlock, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef,
-    Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
-    WrapWith, Wrapped,
+    ObjectId, OptionalBlock, PluginInfo, PseudorandomFunction, Sign, Signed, StateChange, Step,
+    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
+    WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
 use libloading::os::unix;
@@ -177,6 +177,10 @@ of_the_header! {
         mode: u32,
         role: u32,
     }
+    struct kmipkit_derive_with {
+        method: u32,
+        function: u32,
+    }
     struct kmipkit_capabilities {
         size: usize,
         understands: *const Text,
@@ -210,6 +214,8 @@ of_the_header! {
         cipher_macs_count: usize,
         derives: *const u32,
         derives_count: usize,
+        derives_with: *const kmipkit_derive_with,
+        derives_with_count: usize,
     }
     struct kmipkit_material {
         size: usize,
@@ -453,6 +459,8 @@ const WRAPS: [WrapForm; 4] = [
     WrapForm::Pkcs8,
 ];
 const CHECKS: [CheckMethod; 3] = [CheckMethod::Zeros, CheckMethod::Cmac, CheckMethod::Hmac];
+const FUNCTIONS: [PseudorandomFunction; 2] =
+    [PseudorandomFunction::Hmac, PseudorandomFunction::Cmac];
 const METHODS: [DeriveMethod; 14] = [
     DeriveMethod::Encrypt,
     DeriveMethod::Hash,
@@ -1035,6 +1043,14 @@ unsafe fn read_capabilities(given: *const kmipkit_capabilities) -> Read<Capabili
     for method in unsafe { list(given.derives, given.derives_count, "derives") }? {
         let method = one_of(&METHODS, method, "derives")?;
         capabilities.derives.push(method);
+    }
+    let with = (given.derives_with, given.derives_with_count);
+    // SAFETY: as above.
+    for one in unsafe { list(with.0, with.1, "derives_with") }? {
+        capabilities.derives_with.push((
+            one_of(&METHODS, one.method, "derives_with.method")?,
+            one_of(&FUNCTIONS, one.function, "derives_with.function")?,
+        ));
     }
     Ok(capabilities)
 }

@@ -523,7 +523,7 @@ impl Backend for Checked {
         req: &DeriveKey<'_>,
     ) -> Result<Created, BackendError> {
         self.declared(ctx, Call::DeriveKey, "derive_key")?;
-        if !self.capabilities.derives.contains(&req.method) {
+        if !self.capabilities.derives_by(req.method, req.parameters) {
             return Err(BackendError::new(
                 ErrorKind::UnsupportedParameters,
                 format!("the backend does not declare the method {:?}", req.method),
