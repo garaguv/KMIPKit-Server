@@ -89,4 +89,5 @@ record supersedes the old one and both stay.
 | [0112](0112-certificate-requests-and-pgp-keys.md) | Certificate requests and PGP keys as objects | Accepted |
 | [0113](0113-macs-of-a-block-cipher.md) | MACs of a block cipher: CMAC and CBC-MAC | Accepted |
 | [0114](0114-what-contract-0-5-lacked.md) | What contract 0.5 lacked for keys of a key block and for MACs | Accepted |
-| [0115](0115-derive-key.md) | *Derive Key*: a key made of another | Accepted |
+| [0115](0115-derive-key.md) | *Derive Key*: a key made of another | Accepted; the links of a base are in 0116 |
+| [0116](0116-the-links-of-a-base.md) | The links of a base that derives many keys | Accepted |

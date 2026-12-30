@@ -1171,3 +1171,5 @@ released yet.
   a *Tag Length* of 8 bytes or more (decision 0113). The software plugin makes it, with the known answers of NIST SP 800-38B. **CBC-MAC is there too,
   and off**: the new setting `macs.cbc_mac`, which turns on the algorithms 2 to 5 of ISO 9797-1 too, with a backend that has them.
   `macs.shortest_tag` lets a MAC be of 4 bytes. A key whose key block says which MAC it is for makes that one alone.
+- **A base derives as many keys as it is asked for** (decision 0116). It has a link to the first 100, and each key has one to its base,
+  by which *Locate* finds them all.

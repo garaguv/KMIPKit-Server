@@ -345,8 +345,8 @@ Derive Key
 - **The new key has no more than its base.** If the base is not *Extractable*, or is *Sensitive*, so is what comes of it. If it has a
   [key block](objects.md#wrapped-keys), the new key says its `KeyUsage`.
 - **A key that wraps is not derived**, and neither is one for payments but by its own methods.
-- The new object has a link to its base, and the base to it. **A base has a link for each key that was derived from it**: for
-  more than those that [`objects.max_attributes`](configuration.md#objects-what-every-object-is-given-and-how-much-it-may-have) lets an object have, make that larger.
+- The new object has a link to its base. **To find all that was derived from a base, *Locate* by the *Derivation Base Object*
+  link** (in KMIP 3.0, *Derivation Object Link*). The base has a link to the first 100 alone, and derives as many as it is asked for.
 
 > [!WARNING]
 > **The same base and the same data give the same key, always.** To destroy a key that was derived does not take it from who may

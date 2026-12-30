@@ -83,8 +83,7 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
 15. **It is a creation of the journal.** The links, *Derivation Base Object* in the new object and *Derived Key* in each base, are written
     in the transaction of the new object, and so are the lines of the audit trail: one of the base and one of the new
     object. A client that says those links itself is refused. If the base was destroyed meanwhile the new key is undone.
-    - **Each key that is derived is a link more in its base.** An object has as many attributes as
-      `objects.max_attributes`, so a base of many cards needs it larger.
+    - **A base has a link to the first hundred keys, and no more** ([0116](0116-the-links-of-a-base.md)). Each key says its base.
 16. **The data is written nowhere**: it may be the number of an account. Neither the audit trail, the log nor the
     detail of an error has it.
 

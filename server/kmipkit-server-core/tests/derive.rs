@@ -905,6 +905,47 @@ fn a_backend_without_it_does_not_offer_it_and_one_with_less_says_which() {
     lab.settled();
 }
 
+/// A base of many cards: it goes on, with the first links alone, and each key says its base.
+#[test]
+fn a_base_derives_as_many_keys_as_it_is_asked_for() {
+    let mut lab = lab();
+    let base = base(&lab);
+    let derived = |lab: &Lab, n: u32| {
+        let request = with(&[&base], M::Hmac, Some(sha256()), &n.to_be_bytes());
+        lab.derive(&request).unwrap()
+    };
+    let links = |lab: &Lab| {
+        let said = lab.attributes(V, &base);
+        let links = said.iter().filter_map(Attribute::as_link);
+        let links = links.filter(|link| link.link_type == LinkType::DerivedKeyLink);
+        links.count()
+    };
+    // One with no room for a link more is not refused for it.
+    let room = lab.settings.most_attributes;
+    lab.settings.most_attributes = lab.stored(&base).attributes.len();
+    lab.restart();
+    let first = derived(&lab, 120);
+    assert_eq!(links(&lab), 0);
+    lab.settings.most_attributes = room;
+    lab.restart();
+    let many: Vec<String> = (0..120).map(|n| derived(&lab, n)).collect();
+    assert_eq!(links(&lab), 100);
+    let link = Attribute::Link(Link::new(LinkType::DerivationBaseObjectLink, &base[..]));
+    assert!(lab.has(&many[119], &link) && lab.has(&first, &link));
+    // All of them are found by it, a page at a time.
+    let mut found = Vec::new();
+    for page in 0..3 {
+        let mut request = locate_request(vec![link.clone()]);
+        (request.maximum_items, request.offset_items) = (Some(50), Some(page * 50));
+        found.extend(lab.locate_as("lab", V, &request).unwrap().0);
+    }
+    found.sort();
+    let mut all = [many, vec![first]].concat();
+    all.sort();
+    assert_eq!(found, all);
+    lab.settled();
+}
+
 /// The base is destroyed while its key is made: the new one is undone.
 #[test]
 fn a_base_that_goes_meanwhile_leaves_no_key() {

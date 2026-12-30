@@ -34,12 +34,12 @@ use kmipkit_plugin::{
 use super::crypt::{Part, Piece, Use, key_of};
 use super::journal::{self, Making};
 use super::operations::{
-    Body, Wanted, activated, bits, few, first, identifier, invalid, key_wanted, made_here,
-    made_now, missing, named, new_id, no_dates, refusal, room, too_large, visible, wanted, ways,
+    Body, Wanted, activated, bits, first, identifier, invalid, key_wanted, made_here, made_now,
+    missing, named, new_id, no_dates, refusal, room, too_large, visible, wanted, ways,
 };
 use super::pairs::no_links;
 use super::signing::digest_bytes;
-use super::{Core, attributes, key_block, material, outcome};
+use super::{Core, Settings, attributes, key_block, material, outcome};
 use crate::door::Call;
 use crate::extensions::{
     DUKPT_INITIAL_KEY, EMV_CARD_KEY_A, EMV_CARD_KEY_B, EMV_CARD_KEY_C, EMV_SESSION_KEY,
@@ -59,6 +59,10 @@ const ITERATIONS: std::ops::RangeInclusive<i32> = 1000..=1_000_000;
 const SALT: usize = 16;
 /// The most bits of what comes of a password, which takes the iterations again for each hash.
 const MOST_OF_A_PASSWORD: u32 = 512;
+
+/// The links of a base to what was derived from it. A key says its base always; a base that has
+/// so many says no more of them, or one of many cards would fill up and derive no more.
+const LINKS_OF_A_BASE: usize = 100;
 
 fn wrong(why: impl Into<String>) -> Refusal {
     refusal(ResultReason::InvalidField, why)
@@ -731,8 +735,6 @@ impl Core {
             let why = "a private key agrees with a public one, and derives in no other way";
             return Err(refusal(ResultReason::InvalidObjectType, why));
         }
-        // It is going to have one link more.
-        self.room_for_a_link(object)?;
         let ways = Ways::of(asked, object, kept)?;
         if !self.gate.capabilities().derives.contains(&asked.method) {
             return Err(unsupported(
@@ -783,11 +785,6 @@ impl Core {
         }
     }
 
-    fn room_for_a_link(&self, object: &Object) -> Result<(), Refusal> {
-        few(object.attributes.len() + 1, &self.settings)?;
-        room(&object.attributes, &self.settings)
-    }
-
     /// *Derive Key*.
     pub(super) fn derive_key(&self, call: &mut Call<'_>) -> Result<Vec<Ttlv>, Refusal> {
         let asked = match self.derive_asked(call) {
@@ -822,7 +819,6 @@ impl Core {
             Some(id) => {
                 let (public, _) = self.may_use(call, piece(id), |object, kept| {
                     only_derives(kept)?;
-                    self.room_for_a_link(object)?;
                     let public = object.public.as_deref();
                     let public = public.filter(|_| object.object_type == ObjectType::PublicKey);
                     public.and_then(material::public_key_of).ok_or_else(|| {
@@ -866,7 +862,7 @@ impl Core {
             |created| self.derived_object(call, asked, &ready, &asked.ids, created, now),
             |tx| {
                 for base in &asked.ids {
-                    derived_from(tx, call, base, id)?;
+                    derived_from(tx, call, &self.settings, base, id)?;
                     let line = asker.line(base, Some(outcome(None)));
                     tx.audit(call.tenant, &[line])?;
                 }
@@ -945,11 +941,12 @@ impl Core {
     }
 }
 
-/// Writes in a base that a key was derived from it. [`StoreError::NotFound`] if it is no
-/// longer there: then the key is undone.
+/// Writes in a base that a key was derived from it, if it has room for one link more.
+/// [`StoreError::NotFound`] if it is no longer there: then the key is undone.
 fn derived_from(
     tx: &mut dyn Transaction,
     call: &Call<'_>,
+    settings: &Settings,
     base: &ObjectId,
     new: &ObjectId,
 ) -> Result<(), StoreError> {
@@ -968,8 +965,14 @@ fn derived_from(
     }
     let mut object = stored.object;
     let invalid = |refused: Refusal| StoreError::Invalid(refused.message);
+    let kept = attributes::read_all(&object).map_err(invalid)?;
+    let links = kept.iter().filter_map(Given::as_link);
+    let links = links.filter(|link| link.link_type == LinkType::DerivedKeyLink);
     let row = attributes::kept(&link(LinkType::DerivedKeyLink, new)).map_err(invalid)?;
     object.attributes.push(row);
+    if links.count() >= LINKS_OF_A_BASE || room(&object.attributes, settings).is_err() {
+        return Ok(());
+    }
     let changed = Given::LastChangeDate(attributes::now());
     attributes::set(&mut object.attributes, &changed).map_err(invalid)?;
     tx.replace_object(call.tenant, stored.version, &object)
