@@ -4,7 +4,7 @@
 
 use crate::config::{Node, parse};
 use kmipkit::vendors;
-use kmipkit_server_core::extensions::{AS_KEPT, ATTRIBUTES, Kind, VENDOR};
+use kmipkit_server_core::extensions::{ATTRIBUTES, Kind, VALUES, VENDOR};
 
 const FILE: &str = include_str!("../../../vendor.yaml");
 const PAGE: &str = include_str!("../../../docs/extensions.md");
@@ -60,16 +60,24 @@ fn the_code_the_file_and_the_page_say_the_same() {
         .collect();
     assert_eq!(written, known);
 
-    let methods = rows(entry(entry(&file, "enumerations"), "Wrapping Method"));
-    let [method] = methods else {
-        panic!("one wrapping method");
+    // Each value in the file, and in the tables of the page: and nothing that is not here.
+    let Node::Map(enumerations) = entry(&file, "enumerations") else {
+        panic!("enumerations: not a map");
     };
-    let value = u32::from_str_radix(text(method, "value"), 16).unwrap();
-    assert_eq!(value, AS_KEPT);
-
-    // The tables of the page, and nothing that is not here.
-    let row = format!("| *{}* | `0x{AS_KEPT:08X}` |", text(method, "name"));
-    assert!(PAGE.lines().any(|line| line.starts_with(&row)), "{row}");
+    let mut written = Vec::new();
+    for (name, one) in enumerations {
+        for row in rows(one) {
+            let value = u32::from_str_radix(text(row, "value"), 16).unwrap();
+            written.push((name.as_str(), value, text(row, "name")));
+        }
+    }
+    assert_eq!(written, VALUES);
+    let listed = PAGE.lines().filter(|line| line.contains("* | `0x")).count();
+    assert_eq!(listed, VALUES.len());
+    for (_, value, name) in VALUES {
+        let row = format!("| *{name}* | `0x{value:08X}` |");
+        assert!(PAGE.lines().any(|line| line.starts_with(&row)), "{row}");
+    }
     let on_the_page: Vec<_> = PAGE
         .lines()
         .filter_map(|line| line.strip_prefix("| `")?.split_once("` | "))

@@ -301,7 +301,17 @@ SHA-1, MD5 or SHA-3 is refused, `UnsupportedParameters`
 ([decision 0034](decisions/0034-macs.md)). A key of AES or of 3DES makes a CMAC and a CBC-MAC
 too, if the *Block Cipher Mode* says it, whole or cut to the *Tag Length*
 ([decision 0113](decisions/0113-macs-of-a-block-cipher.md)): with the known answers of NIST SP 800-38B
-and of FIPS 113.
+and of FIPS 113. Of ISO 9797-1 it has algorithm 1 alone.
+
+## What it derives
+
+[Every method](crypt.md#a-key-made-of-another) of *Derive Key* that the server has, with the hashes of SHA-2
+([decision 0115](decisions/0115-derive-key.md)). What each gives is that of the published examples of NIST SP 800-108 (the
+counter mode), RFC 5869, RFC 7914, ASC X9.24-1 and X9.24-3 for the initial key, and of the library `pyemv` for the options A and B and the
+session of EMV. For the rest there is none at hand.
+
+A key of 3DES of 112 bits derives those of payments, which have no other size, and makes nothing by *ENCRYPT* nor by CMAC: NIST SP 800-131A
+Rev. 2 lets it protect nothing.
 
 ## What it answers when it refuses
 

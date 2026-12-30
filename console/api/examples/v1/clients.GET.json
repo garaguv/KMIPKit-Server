@@ -126,7 +126,8 @@
         "Ping",
         "Deactivate",
         "Encapsulate",
-        "Decapsulate"
+        "Decapsulate",
+        "DeriveKey"
       ],
       "process_with_keys": [],
       "wrapped_keys": [],

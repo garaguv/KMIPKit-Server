@@ -15,12 +15,12 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, CONTRACT, Call, CheckMethod, CheckValue, CipherMac, Client, Config,
-    Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed,
-    Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
-    KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material,
-    Oaep, ObjectId, OptionalBlock, Plugin, Sign, Signed, StateChange, Step, Storage, StreamRef,
-    ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith,
-    Wrapped,
+    Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, DeriveMethod,
+    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
+    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac,
+    Maced, Material, Oaep, ObjectId, OptionalBlock, Plugin, Sign, Signed, StateChange, Step,
+    Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm,
+    WrapKey, WrapWith, Wrapped,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -194,6 +194,7 @@ fn what_the_backend_says_of_itself() {
         Call::Decapsulate,
         Call::WrapKey,
         Call::UnwrapKey,
+        Call::DeriveKey,
     ];
     assert_eq!(calls, every);
     let first = &can.supports[0];
@@ -235,6 +236,12 @@ fn what_the_backend_says_of_itself() {
     ];
     assert_eq!(can.cipher_macs[..2], macs);
     assert_eq!(can.cipher_macs.len(), 3);
+    let methods = [
+        DeriveMethod::Pbkdf2,
+        DeriveMethod::Agree,
+        DeriveMethod::EmvSessionKey,
+    ];
+    assert_eq!(can.derives, methods);
 
     let soon = Instant::now() + Duration::from_secs(3600);
     let how = || "how it is".to_owned();
@@ -436,6 +443,17 @@ fn the_calls_that_share_a_secret() {
     assert_eq!(done, created(facts_all()));
     let request = Decapsulate::new(other(), no, b"");
     let done = backend.decapsulate(none, &id("none"), key, &request);
+    assert_eq!(done.unwrap(), created(facts_none()));
+
+    let mut request = DeriveKey::new(secret(), DeriveMethod::Pbkdf2, every, b"data");
+    request.iv = Some(b"iv");
+    request.salt = Some(b"salt");
+    request.iterations = u32::MAX;
+    let done = backend.derive_key(all, &id("all"), key, &request).unwrap();
+    assert_eq!(done, created(facts_all()));
+    let mut request = DeriveKey::new(other(), DeriveMethod::Agree, no, b"");
+    request.public_key = Some(b"public");
+    let done = backend.derive_key(none, &id("none"), key, &request);
     assert_eq!(done.unwrap(), created(facts_none()));
 }
 

@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use kmipkit::Secret;
 
+use crate::derive::DeriveKey;
 use crate::error::{BackendError, ErrorKind};
 use crate::types::{
     AttributeChange, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted, Cursor,
@@ -426,6 +427,32 @@ pub trait Backend: Send + Sync {
     ) -> Result<Created, BackendError> {
         let _ = (ctx, id, key, req);
         not_supported("decapsulate")
+    }
+
+    /// Makes a key from another one, in the backend. Declared with
+    /// [`Call::DeriveKey`](crate::Call::DeriveKey), and each method in
+    /// [`Capabilities::derives`]. Since 0.5.
+    ///
+    /// `id` and `key` are of the base. **The new key is one more of the backend**: the
+    /// request describes it in [`DeriveKey::new`](field@crate::DeriveKey::new), and the rules of
+    /// [`create_key`](Backend::create_key) hold for it, with its label, a repeat and its header. The
+    /// answer is its reference and its facts, and **never its bytes**.
+    ///
+    /// - **What comes of a key that was made to stay stays**, whatever the request says.
+    /// - A new key that is longer than what the method gives is
+    ///   [`BadParameters`](ErrorKind::BadParameters), and so is one of 3DES that has the same key
+    ///   of DES twice: whoever asks chooses the data. Nothing is made.
+    /// - The data may be the number of an account: do not write it, nor in the detail of an
+    ///   error.
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        let _ = (ctx, id, key, req);
+        not_supported("derive_key")
     }
 
     /// Gives random bytes from the backend: exactly `bytes` of them.

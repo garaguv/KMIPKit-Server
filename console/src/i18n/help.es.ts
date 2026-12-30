@@ -973,6 +973,26 @@ export const es: Help = {
       "Unique Identifier of the new secret data.",
       "El identificador de los datos secretos nuevos.",
     ],
+    DeriveKey: [
+      "Makes a key or a secret from others the server has.",
+      "Crea una clave o un secreto a partir de otros que tiene el servidor.",
+    ],
+    "DeriveKey.request.ObjectType": [
+      "Object Type to create: a symmetric key or secret data.",
+      "Lo que se crea: una clave simétrica o unos datos secretos.",
+    ],
+    "DeriveKey.request.UniqueIdentifier": [
+      "Unique Identifier of each object to derive from; at least one.",
+      "El identificador de cada objeto del que se deriva; uno por lo menos.",
+    ],
+    "DeriveKey.request.Attributes": [
+      "Attributes of the new object; its length must be among them.",
+      "Los atributos del objeto nuevo. Su longitud tiene que estar entre ellos.",
+    ],
+    "DeriveKey.response.UniqueIdentifier": [
+      "Unique Identifier of the new object.",
+      "El identificador del objeto nuevo.",
+    ],
     "@attributes.ActivationDate": [
       "Activation Date: when the object may begin to be used.",
       "Cuándo se puede empezar a usar el objeto.",
@@ -1139,6 +1159,19 @@ export const es: Help = {
     "Digest.KeyFormatType": [
       "Key Format Type: the format that was hashed, for keys and secret data.",
       "El formato del que se calculó el hash, para claves y datos secretos.",
+    ],
+    "DerivationParameters.CryptographicParameters": [
+      "Cryptographic Parameters: the pseudo-random function.",
+      "La función pseudoaleatoria.",
+    ],
+    "DerivationParameters.DerivationData": [
+      "Derivation Data: data to derive from, unless it is in secret data objects named by the request.",
+      "Los datos de los que se deriva, si no están en unos datos secretos que nombre la petición.",
+    ],
+    "DerivationParameters.Salt": ["Salt, for PBKDF2.", "El salt, para PBKDF2."],
+    "DerivationParameters.IterationCount": [
+      "Iteration Count, for PBKDF2.",
+      "El número de iteraciones, para PBKDF2.",
     ],
     "ExtensionInformation.ExtensionTag": [
       "Extension Tag: the tag of the item.",

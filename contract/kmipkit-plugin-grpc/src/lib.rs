@@ -72,8 +72,9 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::{
-    CONTRACT, Client, Context, ContractVersion, CreateKey, Crypt, Decapsulate, Direction,
-    Encapsulate, Feature, Mac, RequestId, Sign, Step, ToSign, Verify, VerifyMac,
+    CONTRACT, Client, Context, ContractVersion, CreateKey, Crypt, Decapsulate, DeriveKey,
+    DeriveMethod, Direction, Encapsulate, Feature, Mac, RequestId, Sign, Step, ToSign, Verify,
+    VerifyMac,
 };
 
 mod calls;
@@ -440,5 +441,43 @@ impl OwnedDecapsulate {
 impl fmt::Debug for OwnedDecapsulate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.as_decapsulate().fmt(f)
+    }
+}
+
+/// A [`DeriveKey`] that came in a message. Its data is erased when it is dropped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnedDeriveKey {
+    /// The new key.
+    pub new: CreateKey,
+    /// How it is derived.
+    pub method: DeriveMethod,
+    /// The hash, the mode or the function of the method.
+    pub parameters: CryptographicParameters,
+    /// What it is derived with.
+    pub data: Secret<Vec<u8>>,
+    /// The IV.
+    pub iv: Option<Vec<u8>>,
+    /// The salt.
+    pub salt: Option<Vec<u8>>,
+    /// How many times, or 0.
+    pub iterations: u32,
+    /// The public key of the other party.
+    pub public_key: Option<Vec<u8>>,
+}
+
+impl OwnedDeriveKey {
+    /// The request to call a backend with.
+    pub fn as_derive_key(&self) -> DeriveKey<'_> {
+        let mut request =
+            DeriveKey::new(self.new.clone(), self.method, &self.parameters, &self.data);
+        (request.iv, request.salt) = (self.iv.as_deref(), self.salt.as_deref());
+        (request.iterations, request.public_key) = (self.iterations, self.public_key.as_deref());
+        request
+    }
+}
+
+impl fmt::Debug for OwnedDeriveKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_derive_key().fmt(f)
     }
 }

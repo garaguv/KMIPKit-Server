@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 kmipkit-plugin = { path = "../kmipkit-plugin" }
+# What each method of derivation gives (`derived`).
+kmipkit-plugin-check = { path = "../kmipkit-plugin-check" }
 # docs/decisions/0082-ml-kem.md: another ML-KEM than that of the plugins, to
 # test one with the other. Nobody has audited it: `cargo xtask check` looks
 # that nothing but the fake has it.

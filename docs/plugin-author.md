@@ -235,11 +235,11 @@ It starts your program where you are, plays the checks over its
 socket, stops it and ends with 0 if none failed. The report ends with:
 
 ```
-9 passed, 0 failed, 6 not declared, 5 not tried
+9 passed, 0 failed, 8 not declared, 5 not tried
 ```
 
 A check is not declared when the backend does not say it does what the
-check is about: the example does not encrypt, sign, make MACs nor share secrets, keeps no
+check is about: the example does not encrypt, sign, make MACs, share secrets, wrap keys nor derive them, keeps no
 states and does not list its keys. It is not tried when the backend says so
 and the checker does not know how to try it, or was not asked to: the last
 five are the

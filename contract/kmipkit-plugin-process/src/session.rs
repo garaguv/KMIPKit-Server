@@ -221,6 +221,11 @@ impl Session {
                     backend.decapsulate(ctx, &id, &key, &req.as_decapsulate())
                 })
             }
+            "DeriveKey" => {
+                call!(Changes DeriveKeyRequest DeriveKeyReply, |backend, ctx, id, key, req| {
+                    backend.derive_key(ctx, &id, &key, &req.as_derive_key())
+                })
+            }
             "WrapKey" => {
                 call!(Gives WrapKeyRequest WrapKeyReply, |backend, ctx, id, key, req| {
                     backend.wrap_key(ctx, &id, &key, &req)

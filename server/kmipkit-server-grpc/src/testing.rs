@@ -305,6 +305,9 @@ fn perform(state: &State, name: &str, request: &[u8]) -> Vec<u8> {
         "Decapsulate" => call!(DecapsulateRequest DecapsulateReply, |ctx, id, key, req| {
             backend().decapsulate(&ctx.as_context(), &id, &key, &req.as_decapsulate())
         }),
+        "DeriveKey" => call!(DeriveKeyRequest DeriveKeyReply, |ctx, id, key, req| {
+            backend().derive_key(&ctx.as_context(), &id, &key, &req.as_derive_key())
+        }),
         "WrapKey" => call!(WrapKeyRequest WrapKeyReply, |ctx, id, key, req| {
             backend().wrap_key(&ctx.as_context(), &id, &key, &req)
         }),

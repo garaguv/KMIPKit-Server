@@ -45,7 +45,7 @@ test("each client says how it is known, how much it may do and what it has open"
   expect(reports).toHaveTextContent("and those of KMIP");
 
   const operators = await row(/^operators/);
-  expect(operators).toHaveTextContent("37 operations");
+  expect(operators).toHaveTextContent("38 operations");
   expect(operators).toHaveTextContent("Console: change");
   expect(screen.getAllByText("You")).toHaveLength(1);
   expect(within(operators).getByText("You")).toBeInTheDocument();
@@ -151,7 +151,7 @@ test("in Spanish", async () => {
   language.choose("es");
   serve({ [clients]: { json: example("listClients") } });
   render(<ClientsScreen />);
-  expect(await row(/^operators/)).toHaveTextContent("37 operaciones");
+  expect(await row(/^operators/)).toHaveTextContent("38 operaciones");
   expect(await row(/^reports/)).toHaveTextContent("destruir");
   expect(screen.getByRole("tab", { name: "Certificados denegados" })).toBeInTheDocument();
 });

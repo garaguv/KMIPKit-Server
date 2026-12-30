@@ -10,16 +10,17 @@ use kmipkit_plugin::kmipkit::ttlv;
 use kmipkit_plugin::{
     AttributeChange, BackendError, Call, Capabilities, CheckMethod, CheckValue, CipherMac, Client,
     Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
-    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
-    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
-    LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock, PluginInfo,
-    RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey,
-    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
+    DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated,
+    ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage,
+    KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId,
+    OptionalBlock, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
+    WrapWith, Wrapped, kmipkit,
 };
 
 use crate::{
-    OwnedContext, OwnedCrypt, OwnedDecapsulate, OwnedEncapsulate, OwnedMac, OwnedSign, OwnedToSign,
-    OwnedVerify, OwnedVerifyMac, WireError, proto,
+    OwnedContext, OwnedCrypt, OwnedDecapsulate, OwnedDeriveKey, OwnedEncapsulate, OwnedMac,
+    OwnedSign, OwnedToSign, OwnedVerify, OwnedVerifyMac, WireError, proto,
 };
 
 type Result<T> = std::result::Result<T, WireError>;
@@ -108,10 +109,14 @@ numbered! {
     DestroyKind { Immediate Scheduled }
     Call {
         CreateKey ImportKey ExportKey Crypt Random ListKeys FindKey RefreshRef CreateKeyPair Sign
-        Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey
+        Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey DeriveKey
     }
     WrapForm { KeyBlock Rsa AsKept }
     CheckMethod { Zeros Cmac Hmac }
+    DeriveMethod {
+        Encrypt Hash Hmac Counter Feedback DoublePipeline Hkdf Pbkdf2 Agree DukptInitialKey
+        EmvCardKeyA EmvCardKeyB EmvCardKeyC EmvSessionKey
+    }
 }
 
 fn read_number<T: Numbered>(number: Option<i32>, field: &str) -> Result<T> {
@@ -386,6 +391,7 @@ impl Carried for Capabilities {
             unwraps: write_numbers(&self.unwraps)?,
             headers: self.headers.then_some(true),
             cipher_macs: write_all(self.cipher_macs)?,
+            derives: write_numbers(&self.derives)?,
         })
     }
     fn read(message: proto::Capabilities) -> Result<Self> {
@@ -412,6 +418,7 @@ impl Carried for Capabilities {
         // A plugin of 0.4 does not say it, and has not.
         capabilities.headers = message.headers.unwrap_or(false);
         capabilities.cipher_macs = read_all(message.cipher_macs)?;
+        capabilities.derives = read_numbers(message.derives)?;
         Ok(capabilities)
     }
 }
@@ -1298,6 +1305,33 @@ pub(crate) fn read_encapsulate(message: Option<proto::Encapsulate>) -> Result<Ow
         secret: read(message.secret, "Encapsulate.secret")?,
         parameters: read(message.parameters, "Encapsulate.parameters")?,
         public_key: need(message.public_key, "Encapsulate.public_key")?,
+    })
+}
+
+pub(crate) fn write_derive(req: &DeriveKey<'_>) -> Result<proto::DeriveKey> {
+    Ok(proto::DeriveKey {
+        new: Some(req.new.clone().write()?),
+        method: Some(req.method.number()?),
+        parameters: Some(req.parameters.clone().write()?),
+        data: borrowed(Some(req.data)),
+        iv: req.iv.map(<[u8]>::to_vec),
+        salt: req.salt.map(<[u8]>::to_vec),
+        iterations: (req.iterations != 0).then_some(req.iterations),
+        public_key: req.public_key.map(<[u8]>::to_vec),
+    })
+}
+
+pub(crate) fn read_derive(message: Option<proto::DeriveKey>) -> Result<OwnedDeriveKey> {
+    let message = need(message, "derive")?;
+    Ok(OwnedDeriveKey {
+        new: read(message.new, "DeriveKey.new")?,
+        method: read_number(message.method, "DeriveKey.method")?,
+        parameters: read(message.parameters, "DeriveKey.parameters")?,
+        data: read(message.data, "DeriveKey.data")?,
+        iv: message.iv,
+        salt: message.salt,
+        iterations: message.iterations.unwrap_or(0),
+        public_key: message.public_key,
     })
 }
 

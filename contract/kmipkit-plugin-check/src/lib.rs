@@ -1,7 +1,7 @@
 //! The checker a plugin of KMIPKit-Server must pass.
 //!
 //! [`check`] takes a plugin and its configuration, calls its backend as the
-//! server would, and returns a [`Report`]: twenty-one checks, each passed,
+//! server would, and returns a [`Report`]: twenty-two checks, each passed,
 //! failed, not declared or not tried. A check is not declared when the
 //! backend does not say it does what the check is about, and not tried when
 //! it says so and the checker does not know how to try it. The report says
@@ -154,6 +154,7 @@
 //! constant time, or what a plugin writes in its own log.
 
 mod checks;
+mod derive;
 pub mod ml_kem;
 mod report;
 mod watch;
@@ -167,6 +168,7 @@ use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{CONTRACT, Config, ContractVersion, Plugin, PluginInfo};
 
 use checks::{CHECKS, Closed, Run, Stop};
+pub use derive::derived;
 pub use report::{FileHash, Library};
 use watch::Watched;
 
@@ -189,7 +191,7 @@ pub struct Report {
     pub date: String,
     /// The libraries of others the backend said it loaded.
     pub libraries: Vec<Library>,
-    /// The twenty-one checks, in order.
+    /// The twenty-two checks, in order.
     pub checks: Vec<Check>,
 }
 

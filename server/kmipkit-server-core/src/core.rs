@@ -37,6 +37,7 @@ mod change;
 pub mod compare;
 mod crypt;
 mod defaults;
+mod derive;
 mod hash;
 mod import;
 mod journal;
@@ -333,6 +334,9 @@ impl Core {
         }
         if capabilities.declares(Declared::Decapsulate) {
             operations.push(Operation::Decapsulate);
+        }
+        if capabilities.declares(Declared::DeriveKey) {
+            operations.push(Operation::DeriveKey);
         }
         match (
             settings.authorities.is_empty(),
@@ -907,6 +911,7 @@ impl Operations for Core {
             Some(Operation::RngSeed) => self.rng_seed(call),
             Some(Operation::Encapsulate) => self.encapsulate(call),
             Some(Operation::Decapsulate) => self.decapsulate(call),
+            Some(Operation::DeriveKey) => self.derive_key(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),

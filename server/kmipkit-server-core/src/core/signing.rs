@@ -262,7 +262,7 @@ pub(super) fn settled(
 
 /// The MACs, with the hash of each: HMAC with the hashes that sign
 /// ([`HASHES`]). The two short ones of SHA-512 have no name in KMIP.
-const MACS: [(CryptographicAlgorithm, HashingAlgorithm); 8] = [
+pub(super) const MACS: [(CryptographicAlgorithm, HashingAlgorithm); 8] = [
     (CryptographicAlgorithm::HmacSha224, HashingAlgorithm::Sha224),
     (CryptographicAlgorithm::HmacSha256, HashingAlgorithm::Sha256),
     (CryptographicAlgorithm::HmacSha384, HashingAlgorithm::Sha384),

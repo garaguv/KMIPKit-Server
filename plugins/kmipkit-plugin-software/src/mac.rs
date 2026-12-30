@@ -50,8 +50,10 @@ fn digest(mac: CryptographicAlgorithm) -> Option<&'static MdRef> {
 /// The HMAC of no data, with a key that is of one.
 pub(crate) fn of_nothing(spec: &KeySpec, key: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     key_bytes(spec)?;
-    let mut parameters = CryptographicParameters::default();
-    parameters.cryptographic_algorithm = spec.algorithm;
+    let parameters = CryptographicParameters {
+        cryptographic_algorithm: spec.algorithm,
+        ..CryptographicParameters::default()
+    };
     Mac::begin(&parameters, spec, key).and_then(Mac::end).ok()
 }
 

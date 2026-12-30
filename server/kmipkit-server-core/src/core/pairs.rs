@@ -192,7 +192,7 @@ pub(super) fn no_links(given: &[Given], kinds: &[LinkType]) -> Result<(), Refusa
     match links.any(|link| link.link_type.known().is_some_and(|of| kinds.contains(&of))) {
         true => {
             let why = "the server makes the links between the keys of a pair, and between a key \
-                       and the one that replaces it";
+                       and the one that replaces it or is derived from it";
             Err(refusal(ResultReason::AttributeReadOnly, why))
         }
         false => Ok(()),

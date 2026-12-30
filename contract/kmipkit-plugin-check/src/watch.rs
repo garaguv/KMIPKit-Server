@@ -14,9 +14,9 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey,
-    KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, ToSign,
-    UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
+    Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated, Found, Health,
+    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
+    StateChange, ToSign, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 /// Fewer bytes than this are found by chance: they are not looked for.
@@ -383,6 +383,16 @@ impl Backend for Watched {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.seen("decapsulate", self.inner.decapsulate(ctx, id, key, req))
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.seen("derive_key", self.inner.derive_key(ctx, id, key, req))
     }
 
     fn wrap_key(

@@ -290,6 +290,23 @@ It is tried with a key of AES, which the backend has to create. Nothing looks at
   same are said in a note.
 - **Private keys, 3DES and keys that a backend keeps with no header**, when it has others.
 
+## Keys that are derived
+
+| Promise | Check | Proved by |
+|---|---|---|
+| The call is declared with its methods, and the methods with it | 22 | `DerivesInNoWay` |
+| Each method that is declared gives the right key | 22 | `DerivesAnother`, `ExportsOtherBytes` |
+| The facts say the key that was asked for | 22 | `SaysAnotherDerivedKey` |
+| A key that is longer than what the method gives is refused, and leaves none | 22 | `DerivesPastTheEnd` |
+| What comes of a key that was made to stay stays, and its facts say so | 22 | `FreesWhatIsDerived`, `SaysExtractable` |
+| A key of 3DES with the same key of DES twice is refused | 22 | `DerivesWeakDes` |
+| A repeat makes no second one | 22 | `DuplicatesOnRepeat` |
+| No answer shows the base | 22 | `MaterialInFacts` |
+
+The right key is that of [`derived`](../contract/kmipkit-plugin-check/src/derive.rs), which its tests hold to the
+examples that others have published, where there are any. Each method is tried with one base, which the checker brings: of a backend that
+takes no key in the clear, or that gives none and encrypts with none, the report says what nobody saw.
+
 ## Errors, and what must not be shown
 
 | Promise | Check | Proved by |

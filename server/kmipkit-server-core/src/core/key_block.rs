@@ -311,8 +311,7 @@ pub(super) fn by_the_role(given: &[Given]) -> Option<Given> {
         _ => None,
     });
     let usage = usages_of(roles.next()?.known()?).first()?;
-    let usage = Value::TextString((*usage).to_owned());
-    is_not_in(given, &names::KEY_USAGE).then(|| written(&names::KEY_USAGE, usage))
+    is_not_in(given, &names::KEY_USAGE).then(|| usage_is(usage))
 }
 
 fn is_not_in(given: &[Given], which: &Extension) -> bool {
@@ -323,6 +322,12 @@ fn is_not_in(given: &[Given], which: &Extension) -> bool {
 pub(super) fn usage_said(given: &[Given]) -> Option<Given> {
     let usage = value(given, &names::KEY_USAGE)?;
     Some(written(&names::KEY_USAGE, usage.clone()))
+}
+
+/// The attribute that says this usage, where the server knows it and the client did not say
+/// it.
+pub(super) fn usage_is(usage: &str) -> Given {
+    written(&names::KEY_USAGE, Value::TextString(usage.to_owned()))
 }
 
 /// The header of a key that is made, or that comes in the clear, with what the client
@@ -568,6 +573,8 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
         // Of a signature, and of an authority. The devices write either in a key that signs
         // certificates.
         Use::Certify => (matches!(usage, "S0" | "S1"), Mask::CERTIFICATE_SIGN),
+        // Which ones are derived so is of the method (the module `derive`).
+        Use::Derive => (usage.starts_with(['B', 'E', 'K']), Mask::DERIVE_KEY),
     };
     if of_the_usage && bits.contains(bit) {
         return Ok(());

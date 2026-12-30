@@ -288,7 +288,7 @@ pub(crate) fn check_value(spec: &KeySpec, key: &[u8]) -> Option<CheckValue> {
 pub(crate) fn with_parity(spec: &KeySpec, key: &mut [u8]) {
     if letter(spec) == Some('T') {
         for byte in key {
-            *byte ^= u8::from(byte.count_ones() % 2 == 0);
+            *byte ^= u8::from(byte.count_ones().is_multiple_of(2));
         }
     }
 }

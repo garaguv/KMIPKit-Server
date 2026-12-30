@@ -62,7 +62,7 @@ fn only_creates() -> Capabilities {
 fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
     let report = run(&FakePlugin::new());
     assert!(report.passed(), "{report}");
-    assert_eq!(report.checks.len(), 21);
+    assert_eq!(report.checks.len(), 22);
     assert!(skipped(&report).is_empty(), "{report}");
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
@@ -79,7 +79,7 @@ fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
 
     let text = report.to_string();
     assert!(
-        text.ends_with("16 passed, 0 failed, 0 not declared, 5 not tried"),
+        text.ends_with("17 passed, 0 failed, 0 not declared, 5 not tried"),
         "{text}"
     );
 }
@@ -160,11 +160,11 @@ fn the_report_as_json_says_the_same() {
     assert_eq!(json["signed"], false);
     assert_eq!(json["no_check_failed"], true);
     let totals = serde_json::json!({
-        "passed": 8, "failed": 0, "not_declared": 8, "not_tried": 5
+        "passed": 8, "failed": 0, "not_declared": 9, "not_tried": 5
     });
     assert_eq!(json["totals"], totals);
     let checks = json["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 21);
+    assert_eq!(checks.len(), 22);
     assert_eq!(checks[0]["number"], 1);
     assert_eq!(checks[0]["outcome"], "passed");
     assert_eq!(checks[0]["why"], serde_json::Value::Null);
@@ -193,7 +193,11 @@ fn the_report_as_json_says_the_same() {
 fn the_report_says_what_was_skipped_because_it_is_not_declared() {
     let report = run(&FakePlugin::new().with_capabilities(only_creates()));
     assert!(report.passed(), "{report}");
-    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14, 21], "{report}");
+    assert_eq!(
+        skipped(&report),
+        [4, 6, 9, 10, 12, 13, 14, 21, 22],
+        "{report}"
+    );
 
     let text = report.to_string();
     for why in [
@@ -207,7 +211,7 @@ fn the_report_says_what_was_skipped_because_it_is_not_declared() {
         assert!(text.contains(why), "{why}: {text}");
     }
     assert!(
-        text.ends_with("8 passed, 0 failed, 8 not declared, 5 not tried"),
+        text.ends_with("8 passed, 0 failed, 9 not declared, 5 not tried"),
         "{text}"
     );
     assert!(
@@ -223,7 +227,11 @@ fn a_backend_that_only_imports_is_checked_with_imported_keys() {
     capabilities.supports.push(Support::new(Call::ExportKey));
     let report = run(&FakePlugin::new().with_capabilities(capabilities));
     assert!(report.passed(), "{report}");
-    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14, 21], "{report}");
+    assert_eq!(
+        skipped(&report),
+        [4, 6, 9, 10, 12, 13, 14, 21, 22],
+        "{report}"
+    );
 }
 
 #[test]
@@ -235,7 +243,7 @@ fn a_backend_that_makes_no_key_passes_what_needs_none() {
     // What is left: the declarations, the feature, the deadline.
     assert_eq!(
         skipped(&report),
-        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 21],
+        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 21, 22],
         "{report}"
     );
 }
@@ -619,6 +627,20 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "does not give the first four bytes",
     ),
     (Fault::VerifiesAShorterMac, 13, "half a MAC is not valid"),
+    (Fault::DuplicatesOnRepeat, 22, "again with the identifier"),
+    (Fault::SaysExtractable, 22, "makes a key that leaves"),
+    (Fault::ExportsOtherBytes, 22, "gives another key"),
+    (Fault::MaterialInFacts, 22, "the answer of derive_key shows"),
+    (Fault::DerivesAnother, 22, "gives another key"),
+    (Fault::DerivesPastTheEnd, 22, "of more bytes than it gives"),
+    (Fault::FreesWhatIsDerived, 22, "that leaves from one"),
+    (
+        Fault::DerivesWeakDes,
+        22,
+        "whose two keys of DES are the same",
+    ),
+    (Fault::SaysAnotherDerivedKey, 22, "and its facts say"),
+    (Fault::DerivesInNoWay, 22, "the two must agree"),
 ];
 
 /// Each way of being wrong is caught by its check, and by no other.
@@ -819,6 +841,7 @@ impl Backend for Coarse {
         (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
         capabilities.headers = false;
         capabilities.cipher_macs.clear();
+        capabilities.derives.clear();
         capabilities.labels = false;
         capabilities.listing = Listing::No;
         capabilities
@@ -1235,7 +1258,7 @@ impl Backend for Panics {
 
 fn all_fail_with(plugin: &Broken, why: &str) {
     let report = run(plugin);
-    assert_eq!(failed(&report), (1..=21).collect::<Vec<u8>>(), "{report}");
+    assert_eq!(failed(&report), (1..=22).collect::<Vec<u8>>(), "{report}");
     assert!(report.to_string().contains(why), "{report}");
 }
 
@@ -1294,7 +1317,7 @@ fn a_plugin_that_panics_when_it_opens_again_is_checked_no_more() {
             _ => panic!("no settings"),
         },
     });
-    assert_eq!(failed(&report).len(), 21, "{report}");
+    assert_eq!(failed(&report).len(), 22, "{report}");
     let Outcome::Failed(first) = &report.checks[0].outcome else {
         panic!("{report}")
     };
@@ -1325,7 +1348,7 @@ impl Plugin for Nameless {
 #[test]
 fn a_plugin_that_panics_when_asked_who_it_is_fails_every_check() {
     let report = run(&Nameless);
-    assert_eq!(failed(&report).len(), 21, "{report}");
+    assert_eq!(failed(&report).len(), 22, "{report}");
     assert!(
         report.to_string().contains("the plugin panicked: no name"),
         "{report}"
@@ -1347,5 +1370,5 @@ fn a_backend_that_panics_fails_the_check_and_not_the_checker() {
             .contains("the plugin panicked: a defect of the plugin"),
         "{report}"
     );
-    assert_eq!(report.checks.len(), 21);
+    assert_eq!(report.checks.len(), 22);
 }

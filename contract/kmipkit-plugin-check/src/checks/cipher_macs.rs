@@ -98,7 +98,7 @@ pub(super) fn cipher_macs(run: &mut Run<'_>) -> Result<bool, Stop> {
             continue;
         };
         // With the parity of DES, which some backends look at.
-        let odd = |byte: u8| byte ^ u8::from(byte.count_ones() % 2 == 0);
+        let odd = |byte: u8| byte ^ u8::from(byte.count_ones().is_multiple_of(2));
         let secret: Vec<u8> = pattern(*bytes).into_iter().map(odd).collect();
         let usage = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
         let id = run.id();

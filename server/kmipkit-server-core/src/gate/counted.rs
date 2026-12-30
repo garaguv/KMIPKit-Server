@@ -8,16 +8,16 @@ use std::time::Instant;
 use kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
-    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
-    StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
+    Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated, ErrorKind,
+    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign,
+    Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 use crate::counts::{Done, SUCCESS};
 
 /// The functions of [`Backend`] that are counted: all but `capabilities`,
 /// which is asked once.
-const FUNCTIONS: [&str; 22] = [
+const FUNCTIONS: [&str; 23] = [
     "health",
     "describe_key",
     "destroy_key",
@@ -36,6 +36,7 @@ const FUNCTIONS: [&str; 22] = [
     "verify_mac",
     "encapsulate",
     "decapsulate",
+    "derive_key",
     "random",
     "list_keys",
     "find_key",
@@ -223,6 +224,16 @@ impl Backend for Counted {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.count("decapsulate", || self.inner.decapsulate(ctx, id, key, req))
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.count("derive_key", || self.inner.derive_key(ctx, id, key, req))
     }
 
     fn wrap_key(

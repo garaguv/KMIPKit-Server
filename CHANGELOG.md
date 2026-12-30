@@ -1151,6 +1151,11 @@ released yet.
     makes (decision 0114).
   - A key that comes as its backend keeps it is *Extractable* only if its key block says that it is exported.
   - The software plugin keeps 3DES keys of 112 bits, to wrap them. It encrypts nothing with them.
+- ***Derive Key*, in the three versions** (decision 0115, [`docs/crypt.md`](docs/crypt.md#a-key-made-of-another)): *HKDF*, the three modes of NIST SP
+  800-108, *HMAC*, *HASH*, *ENCRYPT*, *PBKDF2* of a password and *Asymmetric Key* (ECDH); and, as values of extension, the initial key of
+  DUKPT and the keys of EMV for a card and for a session. The new key stays in the backend, and has no more than its base. The software plugin
+  has them all. Contract 0.5 has a call for it, `derive_key`, and the checker a check, the 22. **A client needs `DeriveKey` in its
+  `operations`.**
 - **The server signs certificates, and says whether a chain is good**, in the three versions of KMIP and only if the configuration
   file says so (decision 0111, [`docs/certificates.md`](docs/certificates.md)):
   - ***Certify* and *Re-certify***, with an authority of the new setting `authorities`, whose key is in the backend: from a certificate

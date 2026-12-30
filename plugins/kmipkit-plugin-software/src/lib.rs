@@ -83,6 +83,7 @@
 //! ```
 
 mod cipher;
+mod derive;
 mod kem;
 mod key_block;
 mod mac;
@@ -102,11 +103,11 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     Backend, BackendError, Call, Capabilities, CipherMac, Config, Context, CreateKey, Created,
-    Crypt, Crypted, Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind,
-    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec, Mac, Maced, Material,
-    MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage, StreamRef, Support,
-    UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
-    checked,
+    Crypt, Crypted, Decapsulate, DeriveKey, Destroyed, Direction, Encapsulate, Encapsulated,
+    ErrorKind, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec, Mac, Maced,
+    Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage, StreamRef,
+    Support, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith,
+    Wrapped, checked,
 };
 use kmipkit_plugin_common::ml_kem;
 use kmipkit_plugin_common::oaep::Oaep;
@@ -454,10 +455,12 @@ impl Backend for SoftwareBackend {
             // In a key block and with RSA, keys of AES and of 3DES alone.
             Support::new(Call::WrapKey),
             Support::new(Call::UnwrapKey),
+            Support::new(Call::DeriveKey),
         ]);
         capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
+        capabilities.derives = derive::METHODS.to_vec();
         let ciphers = [
             CryptographicAlgorithm::Aes,
             CryptographicAlgorithm::TripleDes,
@@ -887,6 +890,33 @@ impl Backend for SoftwareBackend {
         let new = &req.secret;
         let secret = kem::decapsulate(&key, req.parameters, &new.spec, req.data)?;
         self.keep(&new.id, &new.spec, new.extractable, None, &secret)
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let opened = self.open(id, key)?;
+        let new = &req.new;
+        let whole = new.spec.length_bits.is_multiple_of(8) && new.spec.length_bits > 0;
+        let bytes = match new.spec.class {
+            KeyClass::Symmetric => key_bytes(&new.spec),
+            KeyClass::SecretData if new.spec.algorithm.is_none() && whole => {
+                usize::try_from(new.spec.length_bits / 8).ok()
+            }
+            _ => None,
+        };
+        let bytes = bytes.ok_or_else(|| {
+            let why = format!("the plugin derives no key like {:?}", new.spec);
+            error(ErrorKind::UnsupportedParameters, why)
+        })?;
+        let made = derive::derive(&opened.spec, &opened.material, req, bytes)?;
+        let extractable = new.extractable && opened.extractable;
+        self.keep(&new.id, &new.spec, extractable, new.header.as_ref(), &made)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

@@ -598,6 +598,7 @@ name = "kmipkit-plugin-fake"
 version = "0.1.0"
 dependencies = [
  "kmipkit-plugin",
+ "kmipkit-plugin-check",
  "ml-kem",
  "openssl",
 ]

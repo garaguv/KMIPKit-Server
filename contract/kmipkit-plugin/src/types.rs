@@ -16,6 +16,7 @@ use kmipkit::spec::{
     ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, Tag,
 };
 
+use crate::derive::DeriveMethod;
 use crate::key_block::{CheckValue, KeyBlockHeader};
 
 /// The version of the contract that this package defines.
@@ -937,7 +938,7 @@ impl fmt::Debug for Crypt<'_> {
 }
 
 /// `Debug` for bytes of a request: how many there are, never which.
-struct Length<'a>(&'a [u8]);
+pub(crate) struct Length<'a>(pub(crate) &'a [u8]);
 
 impl fmt::Debug for Length<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1704,6 +1705,9 @@ pub struct Capabilities {
     /// ([`Mac`]), if it declares [`Call::Mac`] or [`Call::VerifyMac`]. One that is not here is
     /// not asked for. Since 0.5.
     pub cipher_macs: Vec<CipherMac>,
+    /// The methods with which [`derive_key`](crate::Backend::derive_key) derives a key. One that
+    /// is not here is not asked for. Since 0.5.
+    pub derives: Vec<DeriveMethod>,
 }
 
 /// A MAC of a block cipher ([`Capabilities::cipher_macs`]), in the words of the parameters
@@ -1768,6 +1772,7 @@ impl Capabilities {
             unwraps: Vec::new(),
             headers: false,
             cipher_macs: Vec::new(),
+            derives: Vec::new(),
         }
     }
 
@@ -2018,6 +2023,9 @@ pub enum Call {
     /// those of the key that comes, and the forms are in [`Capabilities::unwraps`].
     /// Since 0.5.
     UnwrapKey,
+    /// [`derive_key`](crate::Backend::derive_key). The class and the algorithm are those of the
+    /// base, and the methods are in [`Capabilities::derives`]. Since 0.5.
+    DeriveKey,
 }
 
 /// A library of somebody else that a plugin has loaded.

@@ -8,6 +8,7 @@ use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Tag};
 
 use crate::backend::Backend;
+use crate::derive::{DeriveKey, DeriveMethod};
 use crate::error::{BackendError, ErrorKind};
 use crate::key_block::KeyBlockHeader;
 use crate::types::{
@@ -51,7 +52,8 @@ use crate::types::{
 ///   a key for anything.
 /// - **A MAC of a block cipher that is not declared** ([`Capabilities::cipher_macs`])
 ///   answers `UnsupportedParameters`: a backend that passed over what it does not know
-///   would make another MAC.
+///   would make another MAC. So does **a method of derivation that is not declared**
+///   ([`Capabilities::derives`]).
 /// - **A piece that is not what its step says** answers
 ///   [`BadParameters`](ErrorKind::BadParameters): a digest comes whole, and
 ///   the signature or the MAC to verify comes with the last piece.
@@ -513,6 +515,32 @@ impl Backend for Checked {
         self.backend.decapsulate(ctx, id, key, req)
     }
 
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.declared(ctx, Call::DeriveKey, "derive_key")?;
+        if !self.capabilities.derives.contains(&req.method) {
+            return Err(BackendError::new(
+                ErrorKind::UnsupportedParameters,
+                format!("the backend does not declare the method {:?}", req.method),
+            ));
+        }
+        let request = req.data.len();
+        self.fits(Call::DeriveKey, request, ErrorKind::NoSpace, "the request")?;
+        if (req.method == DeriveMethod::Agree) != req.public_key.is_some()
+            || (req.method == DeriveMethod::Pbkdf2) != (req.iterations > 0)
+        {
+            let why = "a public key is of an agreement and iterations of PBKDF2, and of no other";
+            return Err(BackendError::new(ErrorKind::BadParameters, why));
+        }
+        self.header_is_heard(req.new.header.as_ref())?;
+        self.backend.derive_key(ctx, id, key, req)
+    }
+
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         self.declared(ctx, Call::Random, "random")?;
         // The answer is as large as what is asked.
@@ -757,6 +785,16 @@ mod tests {
             self.called(Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true)))
         }
 
+        fn derive_key(
+            &self,
+            _: &Context<'_>,
+            _: &ObjectId,
+            _: &KeyRef,
+            _: &DeriveKey<'_>,
+        ) -> Result<Created, BackendError> {
+            self.called(Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true)))
+        }
+
         fn random(&self, _: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
             let more = usize::from(self.backwards);
             self.called(Secret::new(vec![0; bytes as usize + more]))
@@ -784,7 +822,7 @@ mod tests {
     }
 
     const LIMIT: u32 = 64;
-    const CALLS: [Call; 17] = [
+    const CALLS: [Call; 18] = [
         Call::CreateKey,
         Call::ImportKey,
         Call::ExportKey,
@@ -802,6 +840,7 @@ mod tests {
         Call::Decapsulate,
         Call::WrapKey,
         Call::UnwrapKey,
+        Call::DeriveKey,
     ];
 
     fn nothing_declared() -> Capabilities {
@@ -810,6 +849,7 @@ mod tests {
         // That a form is there declares no call.
         capabilities.wraps = vec![WrapForm::AsKept];
         capabilities.unwraps = vec![WrapForm::AsKept];
+        capabilities.derives = vec![DeriveMethod::Hash];
         capabilities
     }
 
@@ -935,7 +975,16 @@ mod tests {
                     ctx,
                     &id,
                     &key,
-                    &Decapsulate::new(create, &parameters, b"data"),
+                    &Decapsulate::new(create.clone(), &parameters, b"data"),
+                )),
+            ),
+            (
+                "derive_key",
+                kind(backend.derive_key(
+                    ctx,
+                    &id,
+                    &key,
+                    &DeriveKey::new(create.clone(), DeriveMethod::Hash, &parameters, b""),
                 )),
             ),
             (
@@ -960,7 +1009,7 @@ mod tests {
         for (call, error) in call_all(backend.as_ref(), &context(&known)) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 21);
+        assert_eq!(calls.load(Ordering::Relaxed), 22);
         assert_eq!(backend.health(Instant::now()), Health::Ok);
         assert_eq!(backend.capabilities(), everything_declared());
     }
@@ -1437,12 +1486,75 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_derived_in_the_ways_that_are_declared_and_with_what_is_of_each() {
+        let (id, key) = (ObjectId("id".to_owned()), KeyRef(vec![1]));
+        let mut capabilities = everything_declared();
+        capabilities.derives = vec![
+            DeriveMethod::Hmac,
+            DeriveMethod::Agree,
+            DeriveMethod::Pbkdf2,
+        ];
+        let (backend, calls) = wrap(capabilities, 8);
+        let nothing = CryptographicParameters::new();
+        let new = CreateKey::new(id.clone(), spec(), CryptographicUsageMask::default(), true);
+        let long = [0; LIMIT as usize + 1];
+        let ask = |method, data, public_key, iterations, usage: Option<&str>| {
+            let mut new = new.clone();
+            new.header = usage.map(|usage| KeyBlockHeader::new(usage, 'X'));
+            let mut request = DeriveKey::new(new, method, &nothing, data);
+            (request.public_key, request.iterations) = (public_key, iterations);
+            let made = backend.derive_key(&context(&[]), &id, &key, &request);
+            made.err().map(|error| error.kind)
+        };
+        let (bad, unsupported) = (ErrorKind::BadParameters, ErrorKind::UnsupportedParameters);
+        let peer: Option<&[u8]> = Some(b"key");
+        for (method, data, public_key, iterations, usage, expected) in [
+            (DeriveMethod::Hmac, &long[..8], None, 0, None, None),
+            (DeriveMethod::Agree, &long[..0], peer, 0, None, None),
+            (DeriveMethod::Pbkdf2, &long[..0], None, 1, None, None),
+            (
+                DeriveMethod::Hash,
+                &long[..0],
+                None,
+                0,
+                None,
+                Some(unsupported),
+            ),
+            (
+                DeriveMethod::Hmac,
+                &long[..],
+                None,
+                0,
+                None,
+                Some(ErrorKind::NoSpace),
+            ),
+            (DeriveMethod::Hmac, &long[..8], peer, 0, None, Some(bad)),
+            (DeriveMethod::Hmac, &long[..8], None, 1, None, Some(bad)),
+            (DeriveMethod::Agree, &long[..0], None, 0, None, Some(bad)),
+            (DeriveMethod::Pbkdf2, &long[..0], None, 0, None, Some(bad)),
+            // The keys of this backend have no key block.
+            (
+                DeriveMethod::Hmac,
+                &long[..8],
+                None,
+                0,
+                Some("D0"),
+                Some(unsupported),
+            ),
+        ] {
+            let made = ask(method, data, public_key, iterations, usage);
+            assert_eq!(made, expected, "{method:?} {iterations} {usage:?}");
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
     fn wrapping_twice_changes_nothing() {
         let (once, calls) = wrap(everything_declared(), 8);
         let twice = checked(once);
         for (call, error) in call_all(twice.as_ref(), &context(&[])) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 21);
+        assert_eq!(calls.load(Ordering::Relaxed), 22);
     }
 }

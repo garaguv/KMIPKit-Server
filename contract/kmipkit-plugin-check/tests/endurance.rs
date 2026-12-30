@@ -77,7 +77,7 @@ fn the_fake_passes_the_endurance_part_and_the_report_says_what_was_measured() {
     let report = run(&plugin, &options(&plugin));
     let text = report.to_string();
     assert!(
-        text.ends_with("21 passed, 0 failed, 0 not declared, 0 not tried"),
+        text.ends_with("22 passed, 0 failed, 0 not declared, 0 not tried"),
         "{text}"
     );
     for (check, said) in [

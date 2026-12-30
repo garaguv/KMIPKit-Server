@@ -117,7 +117,7 @@ static SERVER: Mutex<Option<Server>> = Mutex::new(None);
 /// The calls that are cut, and how: no refusal that is the last word of a
 /// backend, which leaves what `docs/journal.md` says for a person to look at.
 fn cut_a_call(lab: &Lab, which: u8) {
-    const CALLS: [&str; 13] = [
+    const CALLS: [&str; 14] = [
         "create_key",
         "create_key_pair",
         "import_key",
@@ -131,14 +131,15 @@ fn cut_a_call(lab: &Lab, which: u8) {
         "mac",
         "encapsulate",
         "decapsulate",
+        "derive_key",
     ];
-    let how = match which / 13 % 4 {
+    let how = match which / 14 % 4 {
         0 => Cut::Refused(ErrorKind::Unavailable),
         1 => Cut::Refused(ErrorKind::NoSpace),
         2 => Cut::RequestLost,
         _ => Cut::AnswerLost,
     };
-    lab.cuts.next(CALLS[usize::from(which % 13)], how);
+    lab.cuts.next(CALLS[usize::from(which % 14)], how);
 }
 
 fn ask(server: &mut Server, how: u8, which: u8, message: &ttlv::Ttlv) {

@@ -7,13 +7,14 @@ use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::objects::{Certificate, KeyBlock};
 use kmipkit::protocol::operations::{
     CertifyRequest, CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
-    DeactivateRequest, DecapsulateRequest, DecryptRequest, EncapsulateRequest, EncryptRequest,
-    EncryptResponse, ExportRequest, GetUsageAllocationRequest, HashRequest, MacRequest,
-    MacResponse, MacVerifyRequest, ReCertifyRequest, RngRetrieveRequest, RngSeedRequest,
-    SignRequest, SignResponse, SignatureVerifyRequest, ValidateRequest,
+    DeactivateRequest, DecapsulateRequest, DecryptRequest, DerivationParameters, DeriveKeyRequest,
+    EncapsulateRequest, EncryptRequest, EncryptResponse, ExportRequest, GetUsageAllocationRequest,
+    HashRequest, MacRequest, MacResponse, MacVerifyRequest, ReCertifyRequest, RngRetrieveRequest,
+    RngSeedRequest, SignRequest, SignResponse, SignatureVerifyRequest, ValidateRequest,
 };
 use kmipkit::spec::{
-    BlockCipherMode, CertificateType, CredentialType, HashingAlgorithm, UsageLimitsUnit,
+    BlockCipherMode, CertificateType, CredentialType, DerivationMethod, HashingAlgorithm,
+    UsageLimitsUnit,
 };
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::{Padding, Rsa};
@@ -229,6 +230,29 @@ fn decapsulate(id: &str, version: Version, attributes: Vec<Attribute>) -> Reques
         attributes: Some(attributes),
     };
     RequestBatchItem::new(Operation::Decapsulate, request.encode(version).unwrap())
+}
+
+/// A key that others are derived from.
+fn derives(lab: &Lab) -> String {
+    let mask = Attribute::CryptographicUsageMask(CryptographicUsageMask::DERIVE_KEY);
+    lab.register(Version::V2_1, &aes(5), [vec![mask], come()].concat())
+        .unwrap()
+}
+
+/// *Derive Key*, with an HMAC.
+pub fn derive(id: &str, version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let request = DeriveKeyRequest {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifiers: vec![Identifier::Id(id.to_owned())],
+        derivation_method: DerivationMethod::Hmac.into(),
+        derivation_parameters: DerivationParameters {
+            cryptographic_parameters: Some(sha256()),
+            derivation_data: vec![DATA.to_vec().into()],
+            ..DerivationParameters::default()
+        },
+        attributes: [key_attributes(), more].concat(),
+    };
+    RequestBatchItem::new(Operation::DeriveKey, request.encode(version).unwrap())
 }
 
 fn described(lab: &Lab) -> String {
@@ -577,6 +601,10 @@ pub const ASKS: &[Ask] = &[
     ask!(Certify, "of a public key of the server", |lab, v| {
         authority::certify_item(v, &authority::of_public(&pair(lab).1, vec![subject()]))
     }),
+    ask!(DeriveKey, "", |lab, v| derive(&derives(lab), v, vec![])),
+    ask!(DeriveKey, "born Active", |lab, v| {
+        derive(&derives(lab), v, come())
+    }),
     ask!(ReCertify, "", |lab, v| {
         // Where no authority is there is none to renew, and it is refused alike.
         let old = lab.certify(&authority::of_public(&pair(lab).1, vec![subject()]));
@@ -631,7 +659,7 @@ pub fn slot_name(slot: usize) -> String {
 
 /// The calls to a plugin, as the messages name them. A fuzzer names one by
 /// its place here.
-pub const CALLS: [&str; 26] = [
+pub const CALLS: [&str; 27] = [
     "Greet",
     "Open",
     "Close",
@@ -658,6 +686,7 @@ pub const CALLS: [&str; 26] = [
     "RefreshRef",
     "WrapKey",
     "UnwrapKey",
+    "DeriveKey",
 ];
 
 /// Every text of a message.

@@ -110,7 +110,7 @@ impl KeyBlockHeader {
         let mode = self.mode_of_use == key.mode_of_use || halves.contains(&self.mode_of_use);
         mode && self.usage == key.usage
             && self.version_number == key.version_number
-            && reach(self.exportability) <= reach(key.exportability)
+            && self.goes_no_further_than(key)
     }
 
     /// Whether a key with this header is the one that was asked for with that one: with the
@@ -137,7 +137,7 @@ impl KeyBlockHeader {
         self.usage == asked.usage
             && self.mode_of_use == asked.mode_of_use
             && self.version_number == asked.version_number
-            && reach(self.exportability) <= reach(asked.exportability)
+            && self.goes_no_further_than(asked)
             // In their order, whatever is between them.
             && asked.optional.iter().all(|block| own.any(|one| one == block))
     }
@@ -189,6 +189,11 @@ impl KeyBlockHeader {
                 self.usage, self.mode_of_use, self.version_number, self.exportability
             )
         })
+    }
+
+    /// Whether the *Exportability* lets the key go no further than that of this one.
+    pub fn goes_no_further_than(&self, other: &KeyBlockHeader) -> bool {
+        reach(self.exportability) <= reach(other.exportability)
     }
 
     /// Whether the key may leave under another one.

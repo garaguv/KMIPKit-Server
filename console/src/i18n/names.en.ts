@@ -17,6 +17,7 @@ export const en = {
     "call.CreateKeyPair": "Makes a private key, with its public one",
     "call.Crypt": "Encrypts and decrypts",
     "call.Decapsulate": "Gets a shared secret, with a private key",
+    "call.DeriveKey": "Makes a key from another one",
     "call.Encapsulate": "Makes a secret to share with whoever has a private key",
     "call.ExportKey": "Gives the material of a key",
     "call.FindKey": "Finds the keys that have a label",

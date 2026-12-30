@@ -61,6 +61,8 @@ pub(super) enum Use {
     Wrap,
     /// Another key, that comes.
     Unwrap,
+    /// Another key, that is made of it (the module `derive`).
+    Derive,
     /// Of the key of an authority (the module `certify`), and of no other.
     Certify,
 }
@@ -70,9 +72,14 @@ impl Use {
     /// (decision 0028).
     fn protects(self) -> bool {
         match self {
-            Use::Encrypt | Use::Sign | Use::Mac | Use::Encapsulate | Use::Wrap | Use::Certify => {
-                true
-            }
+            // To derive is to protect (KMIP 2.1, the usage guide, section 3.11).
+            Use::Encrypt
+            | Use::Sign
+            | Use::Mac
+            | Use::Encapsulate
+            | Use::Wrap
+            | Use::Derive
+            | Use::Certify => true,
             Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate | Use::Unwrap => false,
         }
     }
@@ -88,6 +95,7 @@ impl Use {
             Use::VerifyMac => &[CryptographicUsageMask::MAC_VERIFY],
             Use::Wrap => &[CryptographicUsageMask::WRAP_KEY],
             Use::Unwrap => &[CryptographicUsageMask::UNWRAP_KEY],
+            Use::Derive => &[CryptographicUsageMask::DERIVE_KEY],
             // KMIP has no bit for these two (decision 0080, point 13).
             Use::Encapsulate => &[
                 CryptographicUsageMask::KEY_AGREEMENT,
@@ -102,7 +110,8 @@ impl Use {
     }
 
     /// Where it is counted (KMIP 3.0, section 4.13), which has no counter for
-    /// a *MAC*, an *Encapsulate* or a *Decapsulate*, nor for a key that wraps.
+    /// a *MAC*, an *Encapsulate* or a *Decapsulate*, nor for a key that wraps or that others
+    /// are derived from.
     fn counter(self) -> Option<Tag> {
         match self {
             Use::Encrypt => Some(Tag::EncryptCounter),
@@ -116,6 +125,7 @@ impl Use {
             | Use::Decapsulate
             | Use::Wrap
             | Use::Unwrap
+            | Use::Derive
             | Use::Certify => None,
         }
     }
@@ -473,7 +483,7 @@ fn state_allows(
 
 /// Whether the object is a key of the kind this use takes.
 fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
-    use ObjectType::{PrivateKey, PublicKey, SymmetricKey};
+    use ObjectType::{PrivateKey, PublicKey, SecretData, SymmetricKey};
     let (takes, why): (&[ObjectType], _) = match what {
         Use::Encrypt => (
             &[SymmetricKey, PublicKey],
@@ -498,6 +508,10 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
             "unwraps a key with a symmetric or a private key",
         ),
         Use::Certify => (&[PrivateKey], "certifies with a private key"),
+        Use::Derive => (
+            &[SymmetricKey, SecretData, PrivateKey, PublicKey],
+            "derives from a symmetric key, a secret datum or two keys that agree",
+        ),
     };
     let object_type = object.object_type.known();
     match object_type.is_some_and(|known| takes.contains(&known)) {

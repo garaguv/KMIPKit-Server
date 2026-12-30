@@ -16,6 +16,25 @@ enumerations:
         description: >-
           The key is wrapped as its backend keeps it, under a key that never leaves the
           backend. No Encryption Key Information goes with it.
+  Derivation Method:
+    rows:
+      - value: "80000001"
+        name: DUKPT Initial Key
+        description: >-
+          The initial key of a terminal, of a base derivation key, with its Key Serial Number (ASC
+          X9.24-1) or, with AES, its Initial Key ID (ASC X9.24-3).
+      - value: "80000002"
+        name: EMV Card Key A
+        description: The key of a card, of that of its issuer, by the option A of EMV Book 2, annex A1.4.
+      - value: "80000003"
+        name: EMV Card Key B
+        description: The key of a card by the option B, for long account numbers.
+      - value: "80000004"
+        name: EMV Card Key C
+        description: The key of a card by the option C, which is of AES.
+      - value: "80000005"
+        name: EMV Session Key
+        description: The key of a session, of that of a card. The common session key of EMV Book 2, annex A1.3.
 
 attributes:
   vendor_identification: KMIPKit

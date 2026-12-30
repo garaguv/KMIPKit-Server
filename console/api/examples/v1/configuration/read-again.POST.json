@@ -138,7 +138,8 @@
           "Ping",
           "Deactivate",
           "Encapsulate",
-          "Decapsulate"
+          "Decapsulate",
+          "DeriveKey"
         ],
         "console": "change",
         "users": [

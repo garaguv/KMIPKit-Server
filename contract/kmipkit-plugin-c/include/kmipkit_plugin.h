@@ -255,7 +255,7 @@ struct kmipkit_call {
     /* The answer of `capabilities`. */
     void (*capabilities)(kmipkit_call *call, const kmipkit_capabilities *capabilities);
     /* The answer of `create_key`, `import_key`, `create_key_pair`,
-     * `encapsulate`, `decapsulate` and `unwrap_key`: the reference of the new key and its
+     * `encapsulate`, `decapsulate`, `unwrap_key` and `derive_key`: the reference of the new key and its
      * facts. The reference has from 1 byte to
      * 64 KiB, is good for ever, and its first byte is the version of its
      * format. */
@@ -342,7 +342,32 @@ enum {
      * those of the key that is wrapped, and the forms are in `wraps` and in
      * `unwraps`. */
     KMIPKIT_CALL_WRAP_KEY = 16,
-    KMIPKIT_CALL_UNWRAP_KEY = 17
+    KMIPKIT_CALL_UNWRAP_KEY = 17,
+    /* Its class and its algorithm are those of the base, and the methods are in
+     * `derives`. */
+    KMIPKIT_CALL_DERIVE_KEY = 18
+};
+
+/* How a key is derived from another, the base. What each takes is beside
+ * `kmipkit_derivation`. Since the contract 0.5. */
+enum {
+    KMIPKIT_DERIVE_ENCRYPT = 1,
+    KMIPKIT_DERIVE_HASH = 2,
+    KMIPKIT_DERIVE_HMAC = 3,
+    /* The three modes of NIST SP 800-108. */
+    KMIPKIT_DERIVE_COUNTER = 4,
+    KMIPKIT_DERIVE_FEEDBACK = 5,
+    KMIPKIT_DERIVE_DOUBLE_PIPELINE = 6,
+    KMIPKIT_DERIVE_HKDF = 7,
+    KMIPKIT_DERIVE_PBKDF2 = 8,
+    /* What ECDH gives, with nothing done to it. */
+    KMIPKIT_DERIVE_AGREE = 9,
+    /* Of payments. */
+    KMIPKIT_DERIVE_DUKPT_INITIAL_KEY = 10,
+    KMIPKIT_DERIVE_EMV_CARD_KEY_A = 11,
+    KMIPKIT_DERIVE_EMV_CARD_KEY_B = 12,
+    KMIPKIT_DERIVE_EMV_CARD_KEY_C = 13,
+    KMIPKIT_DERIVE_EMV_SESSION_KEY = 14
 };
 
 /* How a key is wrapped. Since the contract 0.5. */
@@ -466,6 +491,9 @@ struct kmipkit_capabilities {
     /* The MACs of a block cipher that you make. You are asked for no other. */
     const kmipkit_cipher_mac *cipher_macs;
     size_t cipher_macs_count;
+    /* The methods with which you derive a key: KMIPKIT_DERIVE_. */
+    const uint32_t *derives;
+    size_t derives_count;
 };
 
 /* --- Keys ------------------------------------------------------------------ */
@@ -745,6 +773,46 @@ typedef struct kmipkit_wrapping {
     const kmipkit_new_key *new_key;
 } kmipkit_wrapping;
 
+/* Of `derive_key`: the new key is the first bytes of what the method gives. Since the
+ * contract 0.5.
+ *
+ * ENCRYPT          `data`, whole blocks and with no padding, encrypted with the base in
+ *                  the `block_cipher_mode` ECB or CBC, with `iv`.
+ * HASH             The hash of the base. No data.
+ * HMAC             The HMAC of `data`.
+ * COUNTER, FEEDBACK, DOUBLE_PIPELINE
+ *                  `data` is the whole fixed input. The function is an HMAC with the
+ *                  `hashing_algorithm`, or a CMAC if that is the `block_cipher_mode`.
+ *                  The counter has 32 bits and goes before the data. FEEDBACK
+ *                  may have an `iv`.
+ * HKDF             `data` is the info, and may be empty. `salt` may be missing.
+ * PBKDF2           `salt` and `iterations`. No data.
+ * AGREE            The base is a private key on a curve, and `public_key` that of the
+ *                  other party. The new key is all that they agree on.
+ * DUKPT_INITIAL_KEY
+ *                  `data` is the Key Serial Number, 10 bytes, or with AES the Initial
+ *                  Key ID, 8 bytes.
+ * EMV_CARD_KEY_    `data` is the account and its sequence number, two digits in a byte,
+ *                  and an F at the end if they are odd.
+ * EMV_SESSION_KEY  `data` is the diversification value, a block. */
+typedef struct kmipkit_derivation {
+    size_t size;
+    /* KMIPKIT_DERIVE_ */
+    uint32_t method;
+    /* What to make. If the base was made to stay, so is this, whatever it says. */
+    const kmipkit_new_key *new_key;
+    /* The hash, the mode or the function. */
+    const kmipkit_parameters *parameters;
+    /* It may be the number of an account: do not write it anywhere. */
+    kmipkit_bytes data;
+    kmipkit_bytes iv;
+    kmipkit_bytes salt;
+    /* 0, but in PBKDF2. */
+    uint32_t iterations;
+    /* In AGREE: a SubjectPublicKeyInfo in DER. */
+    kmipkit_bytes public_key;
+} kmipkit_derivation;
+
 /* --- The table ------------------------------------------------------------- */
 
 /* Each function returns KMIPKIT_OK or a KMIPKIT_ERROR_, but for `close` and
@@ -838,6 +906,11 @@ typedef struct kmipkit_plugin {
     /* Answers with `call->created`. What does not open is
      * KMIPKIT_ERROR_CRYPTO_FAILURE, with one detail whatever was wrong. */
     uint32_t (*unwrap_key)(void *backend, kmipkit_call *call, const kmipkit_wrapping *request);
+    /* Answers with `call->created`. `id` and `key` are of the base. A new key that is longer
+     * than what the method gives is KMIPKIT_ERROR_BAD_PARAMETERS, and so is one of 3DES
+     * that has the same key of DES twice. */
+    uint32_t (*derive_key)(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                           const kmipkit_derivation *request);
 } kmipkit_plugin;
 
 /* The first fields of the table: `{ KMIPKIT_PLUGIN_INIT, "acme", ... }` */

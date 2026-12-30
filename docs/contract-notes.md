@@ -1155,3 +1155,5 @@ What was seen while it was written:
   backend had none of the three, because whoever wrote it had written the contract. It has them now.
 - **A capability that says "I have MACs" was not enough.** A plugin that reads the fields it knows and passes over the rest
   makes another MAC, and both sides say *Success*. What tells one algorithm from another is declared.
+- **The hash of a key is not a secret if its facts say it.** The first trial of *HASH* in the checker used SHA-256, and what it
+  derived was the *Digest* that the software plugin gives of the base. The server refuses it, and the checker tries SHA-384.

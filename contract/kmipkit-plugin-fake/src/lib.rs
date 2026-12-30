@@ -70,12 +70,12 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, CheckMethod, CheckValue, CipherMac,
-    Config, Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
-    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Found, Health, ImportKey, KeyBlock,
-    KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material,
-    MaterialForm, ObjectId, OptionalBlock, Plugin, PluginInfo, Sign, Signed, StateChange, Step,
-    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
-    WrapForm, WrapKey, WrapWith, Wrapped, checked, is_the_way,
+    Config, Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey,
+    DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Found,
+    Health, ImportKey, KeyBlock, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
+    Listing, Mac, Maced, Material, MaterialForm, ObjectId, OptionalBlock, Plugin, PluginInfo, Sign,
+    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
+    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, checked, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -366,6 +366,18 @@ pub enum Fault {
     FreesWhatIsKept,
     /// The check value of a key of HMAC is that of some data (21).
     WrongHmacCheckValue,
+    /// A key that is derived has a bit changed (22).
+    DerivesAnother,
+    /// A key that is longer than what its method gives is made, with zeros at the end (22).
+    DerivesPastTheEnd,
+    /// What is derived from a key that was made to stay leaves (22).
+    FreesWhatIsDerived,
+    /// A key of 3DES is derived that has the same key of DES twice (22).
+    DerivesWeakDes,
+    /// A key that is derived is said to have another size (22).
+    SaysAnotherDerivedKey,
+    /// `derive_key` is declared, and none of its methods (22).
+    DerivesInNoWay,
     /// Which MAC of ISO 9797-1 is asked for is passed over: it makes that of algorithm 1
     /// (13).
     IgnoresWhichMac,
@@ -385,7 +397,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 101] = [
+    pub const ALL: [Fault; 107] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -487,6 +499,12 @@ impl Fault {
         Fault::LacksADeclaredMac,
         Fault::IgnoresTheTagLength,
         Fault::VerifiesAShorterMac,
+        Fault::DerivesAnother,
+        Fault::DerivesPastTheEnd,
+        Fault::FreesWhatIsDerived,
+        Fault::DerivesWeakDes,
+        Fault::SaysAnotherDerivedKey,
+        Fault::DerivesInNoWay,
     ];
 }
 
@@ -550,6 +568,7 @@ impl FakePlugin {
         self.fault = Some(fault);
         match fault {
             Fault::WrapsInNoForm => self.capabilities.wraps.clear(),
+            Fault::DerivesInNoWay => self.capabilities.derives.clear(),
             Fault::HasNoName => self.capabilities.identity = Some(String::new()),
             Fault::ForgetsItWaits => self.capabilities.destroy = DestroyKind::Scheduled,
             Fault::RefusesItsParameters => self.fixes = Some(Vec::new()),
@@ -629,7 +648,8 @@ impl FakePlugin {
     /// signs with SHA-256, its MACs are HMAC-SHA256, CMAC and CBC-MAC with AES and algorithm 3
     /// of ISO 9797-1 with 3DES, and it encapsulates with
     /// RSASVE and with the three parameter sets of ML-KEM. It wraps and unwraps AES
-    /// keys in every form, and its keys have what a key block says of them.
+    /// keys in every form, its keys have what a key block says of them, and it derives in
+    /// every way.
     pub fn full_capabilities() -> Capabilities {
         let aes = Some(CryptographicAlgorithm::Aes.into());
         let sizes = [128, 192, 256];
@@ -704,6 +724,23 @@ impl FakePlugin {
             CipherMac::cmac(cipher),
             CipherMac::cbc_mac(cipher, None),
             CipherMac::cbc_mac(des, Some(KeyRoleType::Mac97973)),
+        ];
+        capabilities.supports.push(Support::new(Call::DeriveKey));
+        capabilities.derives = vec![
+            DeriveMethod::Encrypt,
+            DeriveMethod::Hash,
+            DeriveMethod::Hmac,
+            DeriveMethod::Counter,
+            DeriveMethod::Feedback,
+            DeriveMethod::DoublePipeline,
+            DeriveMethod::Hkdf,
+            DeriveMethod::Pbkdf2,
+            DeriveMethod::Agree,
+            DeriveMethod::DukptInitialKey,
+            DeriveMethod::EmvCardKeyA,
+            DeriveMethod::EmvCardKeyB,
+            DeriveMethod::EmvCardKeyC,
+            DeriveMethod::EmvSessionKey,
         ];
         for call in [Call::CreateKey, Call::ImportKey] {
             let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
@@ -1597,6 +1634,8 @@ impl FakeBackend {
         };
         // One of 3DES has one use here: there is nothing to choose.
         let one_use = new.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into());
+        // Nor in one that others are derived from.
+        let one_use = one_use || new.usage == CryptographicUsageMask::DERIVE_KEY;
         if !matches!(new.spec.class, KeyClass::Symmetric | KeyClass::Private) || one_use {
             return Ok(Vec::new());
         }
@@ -2688,6 +2727,55 @@ impl Backend for FakeBackend {
             *last ^= 1;
         }
         keep(secret)
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        supported(&req.new.spec)?;
+        let mut store = self.store();
+        let (_, base) = self.usable(&mut store, (id, key), CryptographicUsageMask::DERIVE_KEY)?;
+        let (spec, material, stays) = (base.spec.clone(), base.material.clone(), !base.extractable);
+        drop(store);
+        let mut new = req.new.clone();
+        if stays && !self.has(Fault::FreesWhatIsDerived) {
+            new.extractable = false;
+        }
+        if self.has(Fault::FreesWhatIsDerived) {
+            new.extractable = true;
+            if let Some(header) = &mut new.header {
+                header.exportability = 'E';
+            }
+        }
+        let mut made = match kmipkit_plugin_check::derived(&spec, &material, req) {
+            Err(error)
+                if self.has(Fault::DerivesPastTheEnd) && error.kind == ErrorKind::BadParameters =>
+            {
+                vec![0; bytes_of(&new.spec)]
+            }
+            Err(_)
+                if self.has(Fault::DerivesWeakDes)
+                    && new.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into()) =>
+            {
+                vec![1; bytes_of(&new.spec)]
+            }
+            made => made?,
+        };
+        if self.has(Fault::DerivesAnother)
+            && let Some(last) = made.last_mut()
+        {
+            *last ^= 2;
+        }
+        let mut created = self.keep(&new, made.into(), None)?;
+        if self.has(Fault::SaysAnotherDerivedKey) {
+            created.facts.spec.length_bits += 8;
+        }
+        Ok(created)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

@@ -1904,6 +1904,18 @@
       "ProtectStopDate",
       "UsageLimit"
     ],
+    "DerivationMethod": [
+      "PBKDF2",
+      "HASH",
+      "HMAC",
+      "ENCRYPT",
+      "NIST800_108_C",
+      "NIST800_108_F",
+      "NIST800_108_DPI",
+      "AsymmetricKey",
+      "AWSSignatureVersion4",
+      "HKDF"
+    ],
     "DestroyAction": [
       "Unspecified",
       "KeyMaterialDeleted",
@@ -2951,6 +2963,124 @@
         }
       ],
       "summary": "Replaces a symmetric key with a new one that has its attributes."
+    },
+    {
+      "name": "DeriveKey",
+      "request": [
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Object Type to create: a symmetric key or secret data.",
+          "tag": "ObjectType",
+          "values": [
+            {
+              "of": "ObjectType",
+              "type": "Enumeration"
+            }
+          ]
+        },
+        {
+          "repeated": true,
+          "required": false,
+          "secret": false,
+          "summary": "Unique Identifier of each object to derive from; at least one.",
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "of": null,
+              "type": "Identifier"
+            },
+            {
+              "of": null,
+              "type": "Reference"
+            },
+            {
+              "of": null,
+              "type": "NameReference"
+            },
+            {
+              "of": "UniqueIdentifier",
+              "type": "Enumeration"
+            },
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Derivation Method.",
+          "tag": "DerivationMethod",
+          "values": [
+            {
+              "of": "DerivationMethod",
+              "type": "Enumeration"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Derivation Parameters.",
+          "tag": "DerivationParameters",
+          "values": [
+            {
+              "of": "DerivationParameters",
+              "type": "Structure"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Attributes of the new object; its length must be among them.",
+          "tag": "Attributes",
+          "values": [
+            {
+              "of": "@attributes",
+              "type": "Structure"
+            }
+          ]
+        }
+      ],
+      "response": [
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Unique Identifier of the new object.",
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "of": null,
+              "type": "Identifier"
+            },
+            {
+              "of": null,
+              "type": "Reference"
+            },
+            {
+              "of": null,
+              "type": "NameReference"
+            },
+            {
+              "of": "UniqueIdentifier",
+              "type": "Enumeration"
+            },
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        }
+      ],
+      "summary": "Makes a key or a secret from others the server has."
     },
     {
       "name": "Locate",
@@ -7775,6 +7905,73 @@
           {
             "of": "ObjectDefaults",
             "type": "Structure"
+          }
+        ]
+      }
+    ],
+    "DerivationParameters": [
+      {
+        "repeated": false,
+        "required": false,
+        "secret": false,
+        "summary": "Cryptographic Parameters: the pseudo-random function.",
+        "tag": "CryptographicParameters",
+        "values": [
+          {
+            "of": "CryptographicParameters",
+            "type": "Structure"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": false,
+        "secret": false,
+        "summary": "Initialization Vector.",
+        "tag": "InitializationVector",
+        "values": [
+          {
+            "of": null,
+            "type": "ByteString"
+          }
+        ]
+      },
+      {
+        "repeated": true,
+        "required": false,
+        "secret": true,
+        "summary": "Derivation Data: data to derive from, unless it is in secret data objects named by the request.",
+        "tag": "DerivationData",
+        "values": [
+          {
+            "of": null,
+            "type": "ByteString"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": false,
+        "secret": false,
+        "summary": "Salt, for PBKDF2.",
+        "tag": "Salt",
+        "values": [
+          {
+            "of": null,
+            "type": "ByteString"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": false,
+        "secret": false,
+        "summary": "Iteration Count, for PBKDF2.",
+        "tag": "IterationCount",
+        "values": [
+          {
+            "of": null,
+            "type": "Integer"
           }
         ]
       }

@@ -28,11 +28,12 @@ use ::kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use ::kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
     CipherMac, Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor,
-    Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature,
-    Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
-    Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock,
-    PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey,
-    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate,
+    Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts,
+    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep,
+    ObjectId, OptionalBlock, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
+    WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
 use libloading::os::unix;
@@ -207,6 +208,8 @@ of_the_header! {
         headers: u8,
         cipher_macs: *const kmipkit_cipher_mac,
         cipher_macs_count: usize,
+        derives: *const u32,
+        derives_count: usize,
     }
     struct kmipkit_material {
         size: usize,
@@ -343,6 +346,17 @@ of_the_header! {
         wrapped: kmipkit_bytes,
         new_key: *const kmipkit_new_key,
     }
+    struct kmipkit_derivation {
+        size: usize,
+        method: u32,
+        new_key: *const kmipkit_new_key,
+        parameters: *const kmipkit_parameters,
+        data: kmipkit_bytes,
+        iv: kmipkit_bytes,
+        salt: kmipkit_bytes,
+        iterations: u32,
+        public_key: kmipkit_bytes,
+    }
     struct kmipkit_plugin {
         size: usize,
         abi: u32,
@@ -379,6 +393,7 @@ of_the_header! {
         decapsulate: Option<OnKeyWith<kmipkit_kem>>,
         wrap_key: Option<OnKeyWith<kmipkit_wrapping>>,
         unwrap_key: Option<OnRequest<kmipkit_wrapping>>,
+        derive_key: Option<OnKeyWith<kmipkit_derivation>>,
     }
 }
 
@@ -410,7 +425,7 @@ const CLASSES: [KeyClass; 4] = [
 ];
 const FORMS: [MaterialForm; 1] = [MaterialForm::Clear];
 const STORAGES: [Storage; 2] = [Storage::Resident, Storage::InReference];
-const CALLS: [Call; 17] = [
+const CALLS: [Call; 18] = [
     Call::CreateKey,
     Call::ImportKey,
     Call::ExportKey,
@@ -428,9 +443,26 @@ const CALLS: [Call; 17] = [
     Call::Decapsulate,
     Call::WrapKey,
     Call::UnwrapKey,
+    Call::DeriveKey,
 ];
 const WRAPS: [WrapForm; 3] = [WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
 const CHECKS: [CheckMethod; 3] = [CheckMethod::Zeros, CheckMethod::Cmac, CheckMethod::Hmac];
+const METHODS: [DeriveMethod; 14] = [
+    DeriveMethod::Encrypt,
+    DeriveMethod::Hash,
+    DeriveMethod::Hmac,
+    DeriveMethod::Counter,
+    DeriveMethod::Feedback,
+    DeriveMethod::DoublePipeline,
+    DeriveMethod::Hkdf,
+    DeriveMethod::Pbkdf2,
+    DeriveMethod::Agree,
+    DeriveMethod::DukptInitialKey,
+    DeriveMethod::EmvCardKeyA,
+    DeriveMethod::EmvCardKeyB,
+    DeriveMethod::EmvCardKeyC,
+    DeriveMethod::EmvSessionKey,
+];
 
 fn of<T: Copy>(table: &[T], number: u32) -> Option<T> {
     table.get((number as usize).checked_sub(1)?).copied()
@@ -992,6 +1024,11 @@ unsafe fn read_capabilities(given: *const kmipkit_capabilities) -> Read<Capabili
             mode: needed(enumerated(mac.mode), "cipher_macs.mode")?,
             role: enumerated(mac.role),
         });
+    }
+    // SAFETY: as above.
+    for method in unsafe { list(given.derives, given.derives_count, "derives") }? {
+        let method = one_of(&METHODS, method, "derives")?;
+        capabilities.derives.push(method);
     }
     Ok(capabilities)
 }
@@ -1907,6 +1944,44 @@ impl Backend for Library {
         })
     }
 
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        let method = match number_of(&METHODS, &req.method) {
+            0 => return Err(unsupported("a method this program does not know")),
+            method => method,
+        };
+        let (own, new) = (text(&req.new.id.0)?, &req.new);
+        let given = (&new.spec, new.usage.bits(), new.extractable);
+        let ways = all_for_c(&new.parameters)?;
+        let ways = each(&ways);
+        let texts = new.header.as_ref().map(HeaderTexts::new).transpose()?;
+        let blocks = texts.as_ref().map(HeaderTexts::blocks).unwrap_or_default();
+        let header = texts.as_ref().map(|texts| texts.for_c(&blocks));
+        let mut new = new_key_for_c(&own, given, &ways, None)?;
+        new.header = point(header.as_ref());
+        let parameters = parameters_for_c(req.parameters)?;
+        let request = kmipkit_derivation {
+            size: size_of::<kmipkit_derivation>(),
+            method,
+            new_key: &raw const new,
+            parameters: &raw const parameters,
+            data: lend(req.data),
+            iv: lend_if(req.iv),
+            salt: lend_if(req.salt),
+            iterations: req.iterations,
+            public_key: lend_if(req.public_key),
+        };
+        let function = ("derive_key", self.opened.table.derive_key);
+        self.on_key_with(function, true, ctx, (id, key), &request, |given| {
+            given.created.take()
+        })
+    }
+
     fn wrap_key(
         &self,
         ctx: &Context<'_>,
@@ -2180,6 +2255,7 @@ mod tests {
         lines.extend(numbers("CALL", &CALLS));
         lines.extend(numbers("WRAP", &WRAPS));
         lines.extend(numbers("CHECK", &CHECKS));
+        lines.extend(numbers("DERIVE", &METHODS));
         lines.push(format!("KMIPKIT_PLUGIN_ABI == {ABI}"));
         lines.push(format!("KMIPKIT_CONTRACT_MAJOR == {}", CONTRACT.major));
         lines.push(format!("KMIPKIT_CONTRACT_MINOR == {}", CONTRACT.minor));

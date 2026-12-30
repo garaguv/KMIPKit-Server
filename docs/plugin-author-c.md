@@ -90,7 +90,7 @@ KMIPKit-Server/target/debug/kmipkit-server check-plugin plugin.yaml
 It ends with 0 if nothing failed, and its last line is:
 
 ```
-9 passed, 0 failed, 6 not declared, 5 not tried
+9 passed, 0 failed, 8 not declared, 5 not tried
 ```
 
 [`plugin-report.md`](plugin-report.md) says how to read the report. **The checker
@@ -235,6 +235,11 @@ never given. Data that no encapsulation gives is `KMIPKIT_ERROR_CRYPTO_FAILURE`,
 whatever is wrong with it, and leaves no key.
 [`contract.md`](contract.md#secrets-to-share) has the three mechanisms.
 
+### Derived keys
+
+`derive_key` makes a key too: answer with `call->created`, and never with its bytes. The table of what each method takes is
+beside `kmipkit_derivation`, in the header. [`contract.md`](contract.md#keys-that-are-derived) has what to refuse.
+
 ### Wrapped keys
 
 `wrap_key` answers with `call->wrapped`: the wrapped key and, if it is a key block, the header it has.
@@ -348,7 +353,7 @@ the sanitizers are for.
 - A library made for a newer contract than that of the program is not loaded: use the
   program that came with the header.
 - The contract is version 0.5, and while it begins with 0 a new version may ask for
-  changes. 0.5 has two functions more at the end of the table, `wrap_key` and `unwrap_key`, fields more
+  changes. 0.5 has three functions more at the end of the table, `wrap_key`, `unwrap_key` and `derive_key`, fields more
   at the end of `kmipkit_new_key`, of `kmipkit_facts` and of `kmipkit_capabilities`, and an answer more
   in `kmipkit_call` ([`contract.md`](contract.md#what-05-brought)). 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
   `kmipkit_capabilities`: how a new key is going to be used, the way it was made for, and

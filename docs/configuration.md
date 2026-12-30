@@ -40,6 +40,7 @@ What works today, in KMIP 2.0, 2.1 and 3.0:
   ([`signatures.md`](signatures.md));
 - *Certify* and *Re-certify* if [`authorities`](#authorities-who-signs-certificates) has one, and
   *Validate* if [`validate`](#validate-what-validate-trusts) is written ([`certificates.md`](certificates.md));
+- *Derive Key*, if the backend does it ([`crypt.md`](crypt.md#a-key-made-of-another));
 - in KMIP 3.0, *Encapsulate* and *Decapsulate*
   ([`crypt.md`](crypt.md#a-secret-to-share)).
 
@@ -529,7 +530,7 @@ the answer says nothing about the server. A client with no `operations`
 gets in and may do nothing.
 
 **To use a key a client needs `Encrypt` and `Decrypt`**, `Sign` and
-`SignatureVerify`, `MAC` and `MACVerify`, or `Encapsulate` and `Decapsulate`; to make one `Create`, `CreateKeyPair` or `Register`; to
+`SignatureVerify`, `MAC` and `MACVerify`, or `Encapsulate` and `Decapsulate`; to make one `Create`, `CreateKeyPair` or `Register`, or `DeriveKey` from another; to
 replace one `ReKey` or `ReKeyKeyPair`; and `Activate`: each is given by its name, and none brings another.
 `Hash`, `RNGRetrieve` and `RNGSeed` use no key.
 

@@ -219,6 +219,9 @@ pub struct Capabilities {
     /// The MACs of a block cipher that it makes and verifies. None: none.
     #[prost(message, repeated, tag = "19")]
     pub cipher_macs: ::prost::alloc::vec::Vec<CipherMac>,
+    /// The methods with which `DeriveKey` derives a key.
+    #[prost(enumeration = "DeriveMethod", repeated, tag = "20")]
+    pub derives: ::prost::alloc::vec::Vec<i32>,
 }
 /// A MAC of a block cipher, in the words of the parameters of a MAC. Since 0.5.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1419,6 +1422,70 @@ pub mod decapsulate_reply {
         Created(super::Created),
     }
 }
+/// Makes a key from another one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DeriveKeyRequest {
+    /// Who asks.
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<Context>,
+    /// The identifier of the base.
+    #[prost(string, optional, tag = "2")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Its reference.
+    #[prost(message, optional, tag = "3")]
+    pub key: ::core::option::Option<crate::secret::Secret>,
+    /// What is derived, and how.
+    #[prost(message, optional, tag = "4")]
+    pub derive: ::core::option::Option<DeriveKey>,
+}
+/// What is derived, and how.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DeriveKey {
+    /// The new key.
+    #[prost(message, optional, tag = "1")]
+    pub new: ::core::option::Option<CreateKey>,
+    /// The method.
+    #[prost(enumeration = "DeriveMethod", optional, tag = "2")]
+    pub method: ::core::option::Option<i32>,
+    /// The hash, the mode or the function of the method.
+    #[prost(message, optional, tag = "3")]
+    pub parameters: ::core::option::Option<CryptographicParameters>,
+    /// What it is derived with. It may be the number of an account.
+    #[prost(message, optional, tag = "4")]
+    pub data: ::core::option::Option<crate::secret::Secret>,
+    /// The IV.
+    #[prost(bytes = "vec", optional, tag = "5")]
+    pub iv: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+    /// The salt.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub salt: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+    /// How many times. Absent: the method has none.
+    #[prost(uint32, optional, tag = "7")]
+    pub iterations: ::core::option::Option<u32>,
+    /// The public key of the other party: a DER SubjectPublicKeyInfo.
+    #[prost(bytes = "vec", optional, tag = "8")]
+    pub public_key: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+/// The new key, or none.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DeriveKeyReply {
+    /// One of the two.
+    #[prost(oneof = "derive_key_reply::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<derive_key_reply::Result>,
+}
+/// Nested message and enum types in `DeriveKeyReply`.
+pub mod derive_key_reply {
+    /// One of the two.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        /// The backend says no.
+        #[prost(message, tag = "1")]
+        Error(super::BackendError),
+        /// The new key, which the backend keeps.
+        #[prost(message, tag = "2")]
+        Created(super::Created),
+    }
+}
 /// Gives a key wrapped.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WrapKeyRequest {
@@ -1853,6 +1920,88 @@ impl ErrorKind {
         }
     }
 }
+/// How a key is derived from another. What each takes is in the contract. Since
+/// 0.5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum DeriveMethod {
+    /// Not sent.
+    Unspecified = 0,
+    /// The data, encrypted with the base.
+    Encrypt = 1,
+    /// The hash of the base.
+    Hash = 2,
+    /// The HMAC of the data.
+    Hmac = 3,
+    /// NIST SP 800-108, in counter mode.
+    Counter = 4,
+    /// In feedback mode.
+    Feedback = 5,
+    /// In double pipeline iteration mode.
+    DoublePipeline = 6,
+    /// HKDF.
+    Hkdf = 7,
+    /// PBKDF2.
+    Pbkdf2 = 8,
+    /// What ECDH gives.
+    Agree = 9,
+    /// The initial key of a terminal that uses DUKPT.
+    DukptInitialKey = 10,
+    /// The key of a card, by the option A of EMV.
+    EmvCardKeyA = 11,
+    /// By the option B.
+    EmvCardKeyB = 12,
+    /// By the option C.
+    EmvCardKeyC = 13,
+    /// The key of a session of a card.
+    EmvSessionKey = 14,
+}
+impl DeriveMethod {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "DERIVE_METHOD_UNSPECIFIED",
+            Self::Encrypt => "DERIVE_METHOD_ENCRYPT",
+            Self::Hash => "DERIVE_METHOD_HASH",
+            Self::Hmac => "DERIVE_METHOD_HMAC",
+            Self::Counter => "DERIVE_METHOD_COUNTER",
+            Self::Feedback => "DERIVE_METHOD_FEEDBACK",
+            Self::DoublePipeline => "DERIVE_METHOD_DOUBLE_PIPELINE",
+            Self::Hkdf => "DERIVE_METHOD_HKDF",
+            Self::Pbkdf2 => "DERIVE_METHOD_PBKDF2",
+            Self::Agree => "DERIVE_METHOD_AGREE",
+            Self::DukptInitialKey => "DERIVE_METHOD_DUKPT_INITIAL_KEY",
+            Self::EmvCardKeyA => "DERIVE_METHOD_EMV_CARD_KEY_A",
+            Self::EmvCardKeyB => "DERIVE_METHOD_EMV_CARD_KEY_B",
+            Self::EmvCardKeyC => "DERIVE_METHOD_EMV_CARD_KEY_C",
+            Self::EmvSessionKey => "DERIVE_METHOD_EMV_SESSION_KEY",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "DERIVE_METHOD_UNSPECIFIED" => Some(Self::Unspecified),
+            "DERIVE_METHOD_ENCRYPT" => Some(Self::Encrypt),
+            "DERIVE_METHOD_HASH" => Some(Self::Hash),
+            "DERIVE_METHOD_HMAC" => Some(Self::Hmac),
+            "DERIVE_METHOD_COUNTER" => Some(Self::Counter),
+            "DERIVE_METHOD_FEEDBACK" => Some(Self::Feedback),
+            "DERIVE_METHOD_DOUBLE_PIPELINE" => Some(Self::DoublePipeline),
+            "DERIVE_METHOD_HKDF" => Some(Self::Hkdf),
+            "DERIVE_METHOD_PBKDF2" => Some(Self::Pbkdf2),
+            "DERIVE_METHOD_AGREE" => Some(Self::Agree),
+            "DERIVE_METHOD_DUKPT_INITIAL_KEY" => Some(Self::DukptInitialKey),
+            "DERIVE_METHOD_EMV_CARD_KEY_A" => Some(Self::EmvCardKeyA),
+            "DERIVE_METHOD_EMV_CARD_KEY_B" => Some(Self::EmvCardKeyB),
+            "DERIVE_METHOD_EMV_CARD_KEY_C" => Some(Self::EmvCardKeyC),
+            "DERIVE_METHOD_EMV_SESSION_KEY" => Some(Self::EmvSessionKey),
+            _ => None,
+        }
+    }
+}
 /// How a key is wrapped. Since 0.5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -2029,10 +2178,12 @@ pub enum Call {
     Encapsulate = 14,
     /// `Decapsulate`.
     Decapsulate = 15,
-    /// `WrapKey`. Since 0.5, as the one below.
+    /// `WrapKey`. Since 0.5, as those below.
     WrapKey = 16,
     /// `UnwrapKey`.
     UnwrapKey = 17,
+    /// `DeriveKey`.
+    DeriveKey = 18,
 }
 impl Call {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2059,6 +2210,7 @@ impl Call {
             Self::Decapsulate => "CALL_DECAPSULATE",
             Self::WrapKey => "CALL_WRAP_KEY",
             Self::UnwrapKey => "CALL_UNWRAP_KEY",
+            Self::DeriveKey => "CALL_DERIVE_KEY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2082,6 +2234,7 @@ impl Call {
             "CALL_DECAPSULATE" => Some(Self::Decapsulate),
             "CALL_WRAP_KEY" => Some(Self::WrapKey),
             "CALL_UNWRAP_KEY" => Some(Self::UnwrapKey),
+            "CALL_DERIVE_KEY" => Some(Self::DeriveKey),
             _ => None,
         }
     }

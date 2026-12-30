@@ -14,9 +14,9 @@
 //! others asked for: how a new key is going to be used
 //! ([`CreateKey::parameters`]), the ways a backend undoes RSA with OAEP
 //! ([`Capabilities::oaep`]), and what counts in
-//! [`Capabilities::max_message_bytes`]. 0.5 adds two, for the keys that leave and
-//! come wrapped: [`wrap_key`] and [`unwrap_key`], with what a key block says of a
-//! key ([`KeyBlockHeader`]). A server of 0.5 works with a plugin
+//! [`Capabilities::max_message_bytes`]. 0.5 adds three: [`wrap_key`] and [`unwrap_key`], for
+//! the keys that leave and come wrapped, with what a key block says of a
+//! key ([`KeyBlockHeader`]); and [`derive_key`]. A server of 0.5 works with a plugin
 //! process of an older one, and offers its clients nothing of what is new. A
 //! change to the contract takes a written decision of the project.
 //!
@@ -29,6 +29,7 @@
 //! [`decapsulate`]: Backend::decapsulate
 //! [`wrap_key`]: Backend::wrap_key
 //! [`unwrap_key`]: Backend::unwrap_key
+//! [`derive_key`]: Backend::derive_key
 //!
 //! # What a plugin writes
 //!
@@ -183,6 +184,7 @@
 
 mod backend;
 mod checked;
+mod derive;
 mod error;
 mod key_block;
 mod types;
@@ -191,6 +193,7 @@ pub use kmipkit;
 
 pub use backend::{Backend, Plugin};
 pub use checked::checked;
+pub use derive::{DeriveKey, DeriveMethod};
 pub use error::{BackendError, ErrorKind};
 pub use key_block::{CheckMethod, CheckValue, KeyBlock, KeyBlockHeader, OptionalBlock};
 pub use types::*;
@@ -274,6 +277,12 @@ mod tests {
                 &VerifyMac::new(&parameters, b"data", b"mac"),
             )),
             kind(Bare.encapsulate(&ctx, &Encapsulate::new(create.clone(), &parameters, b"key"))),
+            kind(Bare.derive_key(
+                &ctx,
+                &id,
+                &key,
+                &DeriveKey::new(create.clone(), DeriveMethod::Hash, &parameters, b""),
+            )),
             kind(Bare.decapsulate(
                 &ctx,
                 &id,
@@ -297,7 +306,7 @@ mod tests {
             kind(Bare.find_key(&ctx, &id)),
             kind(Bare.refresh_ref(&ctx, &id, &key)),
         ];
-        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 19]);
+        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 20]);
     }
 
     #[test]
@@ -362,7 +371,15 @@ mod tests {
             format!("{:?}", VerifyMac::new(&parameters, &data, &data)),
             format!("{:?}", Encapsulate::new(secret.clone(), &parameters, &data)),
             format!("{:?}", Encapsulated::new(created, data.to_vec())),
-            format!("{:?}", Decapsulate::new(secret, &parameters, &data)),
+            format!("{:?}", Decapsulate::new(secret.clone(), &parameters, &data)),
+            format!(
+                "{:?}",
+                DeriveKey {
+                    iv: Some(&data),
+                    salt: Some(&data),
+                    ..DeriveKey::new(secret, DeriveMethod::Hkdf, &parameters, &data)
+                }
+            ),
         ] {
             assert!(!shows_the_secret(&text), "{text}");
             assert!(text.contains("<32 bytes>"), "{text}");

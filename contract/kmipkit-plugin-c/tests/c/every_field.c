@@ -246,6 +246,8 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const kmipkit_limit limits[] = {{KMIPKIT_CALL_DECAPSULATE, 1024},
                                            {KMIPKIT_CALL_RANDOM, 4095}};
     static const uint32_t makes_iv[] = {KMIPKIT_BLOCK_CIPHER_MODE_CCM, 0x12345};
+    static const uint32_t derives[] = {KMIPKIT_DERIVE_PBKDF2, KMIPKIT_DERIVE_AGREE,
+                                       KMIPKIT_DERIVE_EMV_SESSION_KEY};
     static const kmipkit_cipher_mac cipher_macs[] = {
         {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_CMAC, 0},
         {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_3DES, KMIPKIT_BLOCK_CIPHER_MODE_CBC_MAC,
@@ -255,12 +257,12 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
          KMIPKIT_KEY_ROLE_TYPE_CVK}};
     static const uint32_t wraps[] = {KMIPKIT_WRAP_KEY_BLOCK, KMIPKIT_WRAP_RSA,
                                      KMIPKIT_WRAP_AS_KEPT};
-    kmipkit_support supports[17];
+    kmipkit_support supports[18];
     kmipkit_loaded loaded = {"/lib/acme.so", {0}};
     kmipkit_capabilities can;
     CHECK(backend == &backend_of_this);
     memset(supports, 0, sizeof(supports));
-    for (uint32_t at = 0; at < 17; at++)
+    for (uint32_t at = 0; at < 18; at++)
         supports[at].call = at + 1;
     supports[0].key_class = KMIPKIT_CLASS_SYMMETRIC;
     supports[0].algorithm = KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES;
@@ -280,7 +282,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.keeps_count = 3;
     can.destroy = KMIPKIT_DESTROY_SCHEDULED;
     can.supports = supports;
-    can.supports_count = 17;
+    can.supports_count = 18;
     can.loaded = &loaded;
     can.loaded_count = 1;
     can.oaep = oaep;
@@ -297,6 +299,8 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.headers = true;
     can.cipher_macs = cipher_macs;
     can.cipher_macs_count = 3;
+    can.derives = derives;
+    can.derives_count = 3;
     call->capabilities(call, &can);
     return KMIPKIT_OK;
 }
@@ -638,6 +642,25 @@ static uint32_t unwrap_key(void *backend, kmipkit_call *call, const kmipkit_wrap
     return create_key(backend, call, request->new_key);
 }
 
+static uint32_t derive_key(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                           const kmipkit_derivation *request)
+{
+    CHECK_KEY();
+    CHECK(request->size == sizeof(kmipkit_derivation));
+    CHECK_PARAMETERS();
+    CHECK(same(request->data, all ? "data" : ""));
+    if (all) {
+        CHECK(request->method == KMIPKIT_DERIVE_PBKDF2 && request->iterations == 4294967295u);
+        CHECK(same(request->iv, "iv") && same(request->salt, "salt"));
+        CHECK(request->public_key.data == NULL);
+    } else {
+        CHECK(request->method == KMIPKIT_DERIVE_AGREE && request->iterations == 0);
+        CHECK(request->iv.data == NULL && request->salt.data == NULL);
+        CHECK(same(request->public_key, "public"));
+    }
+    return create_key(backend, call, request->new_key);
+}
+
 const kmipkit_plugin *kmipkit_plugin_entry(void)
 {
     static const kmipkit_plugin plugin = {
@@ -670,6 +693,7 @@ const kmipkit_plugin *kmipkit_plugin_entry(void)
         .decapsulate = decapsulate,
         .wrap_key = wrap_key,
         .unwrap_key = unwrap_key,
+        .derive_key = derive_key,
     };
     return &plugin;
 }

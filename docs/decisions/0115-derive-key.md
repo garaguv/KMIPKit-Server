@@ -1,0 +1,109 @@
+# 0115. *Derive Key*: a key made of another
+
+**Status:** Accepted · 2026-12-30. It adds a call to contract 0.5, which is not published, by the rules of
+[decision 0009](0009-contract-0-1-is-closed.md).
+
+## Context
+
+KMIP has *Derive Key* in 2.0, 2.1 and 3.0, with the same text and the same methods in the three. The server had
+the secrets of *Encapsulate*, whose mask is *Derive Key*, and nothing to do with them. Payments live by derivation:
+a terminal has an initial key that comes of a base, and a card one that comes of its issuer.
+
+**A derivation is a use of a key whose data the client chooses.** That is what makes it dangerous: the same
+calculation is *Encrypt*, a MAC or a check value, by another name. So most of this is about what it must not do.
+
+## Decision: the contract
+
+1. **One call, `derive_key`, whose answer is a new key and never its bytes**: a reference and facts, as `create_key`. The
+   request is typed: a `DeriveMethod`, settled *Cryptographic Parameters* and the data that the method has.
+2. **`Capabilities::derives` lists the methods.** A device has two or three of them, and a client is told before
+   the device is asked.
+3. **What comes of a key that was made to stay stays.** The server says it, and the backend holds it too.
+4. **The backend refuses a key of 3DES that has one key of DES twice.** The server sees no key, so it cannot.
+
+## Decision: the methods
+
+5. **All those of the standard but one.** *AWS Signature Version 4* is of one company, and what it ends in is a
+   signature that *HMAC* makes in four steps.
+
+   | *Derivation Method* | What is decided where the standard says nothing |
+   |---|---|
+   | *ENCRYPT* | In ECB and CBC, of whole blocks, with no padding |
+   | *HASH* | The hash of the base. With *Derivation Data* it is refused: a key that is the hash of what a client sent is no secret |
+   | *HMAC* | The hash is that of a key of HMAC, whatever the parameters say, as the standard asks. With any other secret, the *Hashing Algorithm* |
+   | *NIST800-108-C*, *-F*, *-DPI* | *Derivation Data* is the whole fixed input. **Nothing is added to it**, neither a length nor a zero: whoever needs `[L]` writes it. The counter has 32 bits, and goes before it. The function is an HMAC with the *Hashing Algorithm*, or a CMAC with *Block Cipher Mode* `CMAC`; if nothing is said, what the key is of |
+   | *Asymmetric Key* | ECDH, of a private and a public key of the server, in any order. **It gives a *Secret Data* with all that they agree on, and never a key** |
+   | *HKDF* | As the standard says it. SHA-256 if nothing is said |
+   | *PBKDF2* | Of a *Secret Data* whose type is *Password*. The *Hashing Algorithm* is said; the salt has 16 bytes or more and the iterations are from 1000 (NIST SP 800-132) to 1,000,000; 512 bits at most |
+
+   - **Why two keys that agree give no key.** What they agree on is not a string of random bits, and NIST SP 800-56A
+     puts a derivation after it. KMIP has no field to say which, and each server would choose its own. With *HKDF*
+     of the *Secret Data*, both sides know what was done.
+6. **What has no standard way is a value of extension**, of the vendor `KMIPKit`: the initial key of DUKPT and the keys
+   of EMV for a card and for a session. **They make keys.** No cryptogram, no PIN and no value of a card is made by any
+   of them, and none is planned.
+   - The working keys of DUKPT are left out: there is one for each transaction, and who needs it has the initial key
+     wrapped.
+   - *ENCRYPT* could make the key of a card by option A. The client would then prepare the data, and nothing
+     would hold the new key to the usage of its base.
+
+## Decision: what it does not open
+
+7. **A key that others are derived from does nothing else.** Its *Cryptographic Usage Mask* has *Derive Key*, *Key
+   Agreement* or both. With *Encrypt* beside, *Encrypt* would give the bytes of what *Derive Key* keeps. The mask of
+   an object never changes, so it holds for its whole life.
+   - The key block goes first, as always: only a usage that begins with `B`, `E` or `K` derives.
+8. **The new key has no more than its base.** If the base is not *Extractable* or is *Sensitive*, so is the new key;
+   its *Exportability* goes no further; and *Always Sensitive* and *Never Extractable* are true only if they are of the base. What the client
+   says against it is refused, and what it leaves out is as the base. **This is what keeps a client that may not
+   *Encrypt* from encrypting**: it would have to read the result.
+9. **What tells of the base is refused:**
+   - ***HASH* with the algorithm of a *Digest* of the base.** The *Digest* is that hash, and every client that sees the
+     object has it. In practice, SHA-256.
+   - **A block of zeros in *ENCRYPT*, and nothing at all in *HMAC***: check values are made so, and the first bytes of the new
+     key would be known.
+   - **The modes of a stream** (CTR, OFB, CFB): what the client writes in the data would be in the key, bit for bit. Whoever knew one key
+     would know them all.
+10. **No weak key.** Two blocks alike in ECB give two halves alike, and with 3DES that is DES. A new key has 112 bits
+    at least, in whole bytes: with fewer somebody tries them all, and then derives the same with a byte more. More bytes
+    than the method gives is an error, as the standard says.
+11. **One base and one data, one usage.** The same request gives the same bytes again, for whatever the new object says it is.
+    So:
+    - A method of payments has one usage: `B0` gives `B1`, and `E0` to `E6` give the same. Their base has a key block, or it is
+      refused.
+    - The other methods make no key of payments, and derive from none.
+    - **A key that wraps is not derived.** It could be derived again as one that decrypts, and open what it wrapped.
+12. **It protects**, as KMIP says in its usage guide. So only an *Active* key derives, no special permission changes that,
+    and its *Usage Limits* are taken: one each time, or the bytes of the new key.
+13. **The key of an authority derives nothing**, as it does nothing else.
+
+## Decision: the operation
+
+14. **Its permission is its own**, `DeriveKey`, and it is offered if the backend declares the call.
+15. **It is a creation of the journal.** The links, *Derivation Base Object* in the new object and *Derived Key* in each base, are written
+    in the transaction of the new object, and so are the lines of the audit trail: one of the base and one of the new
+    object. A client that says those links itself is refused. If the base was destroyed meanwhile the new key is undone.
+    - **Each key that is derived is a link more in its base.** An object has as many attributes as
+      `objects.max_attributes`, so a base of many cards needs it larger.
+16. **The data is written nowhere**: it may be the number of an account. Neither the audit trail, the log nor the
+    detail of an error has it.
+
+## Alternatives rejected
+
+- **To give the bytes in the answer.** The standard answers an identifier.
+- ***Derivation Data* that is a *Secret Data* of the server**, which the standard has. The contract would need a second secret, and no device that
+  was looked at takes one. It is *Invalid Field*.
+- **A key straight from *Asymmetric Key* with a derivation of ours.** It would be a value of extension for something
+  that two requests of the standard do.
+- **To record what was derived, and refuse the same data for another usage.** A client deletes its links, and the
+  data would have to be kept.
+
+## What follows
+
+- **The software plugin has every method**, with the published examples of NIST for the counter mode, of RFC 5869 and of RFC 7914,
+  those of ASC X9.24-1 and X9.24-3 for the initial key, and those of a public library, `pyemv`, for EMV. For the feedback and the double pipeline there
+  is no published example at hand: the first was compared with OpenSSL, and the second worked out apart. Option C of EMV is compared
+  with another implementation of ours, and with nothing else.
+- With a key of 3DES of 112 bits it derives the keys of payments, which have no other size, and nothing by encrypting.
+- The PKCS#11 plugin and the KMIP bridge derive nothing.
+- No test case of OASIS asks for *Derive Key*. **Not tried with any device.**

@@ -37,7 +37,8 @@
     "Ping",
     "Deactivate",
     "Encapsulate",
-    "Decapsulate"
+    "Decapsulate",
+    "DeriveKey"
   ],
   "secret_material": false,
   "defaults_are_set": false,

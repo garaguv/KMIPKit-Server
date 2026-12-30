@@ -763,6 +763,209 @@
         }
       }
     },
+    "/kmip/operations/DeriveKey": {
+      "post": {
+        "operationId": "DeriveKey",
+        "summary": "Makes a key or a secret from others the server has.",
+        "tags": [
+          "kmip"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ObjectType",
+                  "DerivationMethod",
+                  "DerivationParameters",
+                  "Attributes"
+                ],
+                "properties": {
+                  "ObjectType": {
+                    "$ref": "#/components/schemas/ObjectType",
+                    "description": "Object Type to create: a symmetric key or secret data."
+                  },
+                  "UniqueIdentifier": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Reference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "NameReference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Enumeration"
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/UniqueIdentifier"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      ]
+                    },
+                    "description": "Unique Identifier of each object to derive from; at least one."
+                  },
+                  "DerivationMethod": {
+                    "$ref": "#/components/schemas/DerivationMethod",
+                    "description": "Derivation Method."
+                  },
+                  "DerivationParameters": {
+                    "$ref": "#/components/schemas/DerivationParameters",
+                    "description": "Derivation Parameters."
+                  },
+                  "Attributes": {
+                    "$ref": "#/components/schemas/Attributes",
+                    "description": "Attributes of the new object; its length must be among them."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It is done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "UniqueIdentifier"
+                  ],
+                  "properties": {
+                    "UniqueIdentifier": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Reference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "NameReference"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "Enumeration"
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/UniqueIdentifier"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      ],
+                      "description": "Unique Identifier of the new object."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It was not done. `code` says why.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/kmip/operations/Locate": {
       "post": {
         "operationId": "Locate",
@@ -10829,6 +11032,38 @@
         },
         "additionalProperties": false
       },
+      "DerivationParameters": {
+        "type": "object",
+        "properties": {
+          "CryptographicParameters": {
+            "$ref": "#/components/schemas/CryptographicParameters",
+            "description": "Cryptographic Parameters: the pseudo-random function."
+          },
+          "InitializationVector": {
+            "$ref": "#/components/schemas/Bytes",
+            "description": "Initialization Vector."
+          },
+          "DerivationData": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bytes"
+            },
+            "description": "Derivation Data: data to derive from, unless it is in secret data objects named by the request.",
+            "x-secret": true
+          },
+          "Salt": {
+            "$ref": "#/components/schemas/Bytes",
+            "description": "Salt, for PBKDF2."
+          },
+          "IterationCount": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Iteration Count, for PBKDF2."
+          }
+        },
+        "additionalProperties": false
+      },
       "DeviceCredential": {
         "type": "object",
         "properties": {
@@ -12554,6 +12789,29 @@
               "DeactivationDate",
               "ProtectStopDate",
               "UsageLimit"
+            ]
+          },
+          {
+            "pattern": "^0x[0-9A-Fa-f]{8}$"
+          }
+        ],
+        "description": "One that the standard gives no name to is its number, in hexadecimal."
+      },
+      "DerivationMethod": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "PBKDF2",
+              "HASH",
+              "HMAC",
+              "ENCRYPT",
+              "NIST800_108_C",
+              "NIST800_108_F",
+              "NIST800_108_DPI",
+              "AsymmetricKey",
+              "AWSSignatureVersion4",
+              "HKDF"
             ]
           },
           {

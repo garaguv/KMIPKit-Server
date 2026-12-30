@@ -17,10 +17,11 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, ErrorKind,
-    Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, Mac, Material,
-    Oaep, ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign,
-    UnwrapKey, UnwrapWith, Verify, VerifyMac, WrapKey, WrapWith, is_the_way,
+    Created, Crypt, Cursor, Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed,
+    Direction, Encapsulate, ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts,
+    KeyRef, KeySpec, Listing, Mac, Material, Oaep, ObjectId, Plugin, RequestId, Sign, StateChange,
+    Step, Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verify, VerifyMac, WrapKey, WrapWith,
+    is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::hash::{MessageDigest, hash};
@@ -84,6 +85,7 @@ macro_rules! ensure {
 
 // After the macro it uses.
 mod cipher_macs;
+mod derived;
 mod endurance;
 mod wrapped;
 
@@ -610,7 +612,7 @@ fn compromised() -> StateChange {
 type Check = fn(&mut Run<'_>) -> Checked;
 
 /// The checks, in order, each with what it checks.
-pub(crate) const CHECKS: [(&str, Check); 21] = [
+pub(crate) const CHECKS: [(&str, Check); 22] = [
     (
         "What is declared works, and what is not declared answers NotSupported",
         declared_works,
@@ -688,6 +690,10 @@ pub(crate) const CHECKS: [(&str, Check); 21] = [
     (
         "A key that is wrapped comes back the same, and one that must stay does not leave",
         wrapped::wrapped_keys,
+    ),
+    (
+        "A key that is derived is the right one, and stays if its base does",
+        derived::derived_keys,
     ),
 ];
 
@@ -878,6 +884,11 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         let request = Encapsulate::new(secret.clone(), &nothing, b"key");
         let answer = backend.encapsulate(&ctx, &request).map(|made| made.secret);
         created.extend(not_declared("encapsulate", answer, &mut wrong));
+    }
+    if !run.declares(Call::DeriveKey) {
+        let request = DeriveKey::new(secret.clone(), DeriveMethod::Hash, &nothing, b"");
+        let answer = backend.derive_key(&ctx, &id, &key, &request);
+        created.extend(not_declared("derive_key", answer, &mut wrong));
     }
     if !run.declares(Call::Decapsulate) {
         let request = Decapsulate::new(secret, &nothing, b"data");

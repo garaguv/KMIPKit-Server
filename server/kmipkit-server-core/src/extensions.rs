@@ -12,6 +12,28 @@ pub const VENDOR: &str = "KMIPKit";
 /// key that never leaves the backend. It names no key that wraps.
 pub const AS_KEPT: u32 = 0x8000_0001;
 
+/// The *Derivation Method* of the initial key of DUKPT, and those of the keys of EMV, for
+/// which KMIP has no value. Each makes a key.
+pub const DUKPT_INITIAL_KEY: u32 = 0x8000_0001;
+/// The key of a card, by the option A of EMV.
+pub const EMV_CARD_KEY_A: u32 = 0x8000_0002;
+/// By the option B.
+pub const EMV_CARD_KEY_B: u32 = 0x8000_0003;
+/// By the option C, of AES.
+pub const EMV_CARD_KEY_C: u32 = 0x8000_0004;
+/// The key of a session of a card.
+pub const EMV_SESSION_KEY: u32 = 0x8000_0005;
+
+/// All the values, each with its enumeration and its name.
+pub const VALUES: [(&str, u32, &str); 6] = [
+    ("Wrapping Method", AS_KEPT, "As Kept By The Backend"),
+    ("Derivation Method", DUKPT_INITIAL_KEY, "DUKPT Initial Key"),
+    ("Derivation Method", EMV_CARD_KEY_A, "EMV Card Key A"),
+    ("Derivation Method", EMV_CARD_KEY_B, "EMV Card Key B"),
+    ("Derivation Method", EMV_CARD_KEY_C, "EMV Card Key C"),
+    ("Derivation Method", EMV_SESSION_KEY, "EMV Session Key"),
+];
+
 /// The type of an attribute, by its name in KMIP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

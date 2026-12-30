@@ -98,6 +98,8 @@ service Plugin {
   rpc WrapKey(WrapKeyRequest) returns (WrapKeyReply);
   // Keeps a key that comes wrapped. Since 0.5.
   rpc UnwrapKey(UnwrapKeyRequest) returns (UnwrapKeyReply);
+  // Makes a key from another one. Since 0.5.
+  rpc DeriveKey(DeriveKeyRequest) returns (DeriveKeyReply);
   // Gives random bytes from the backend.
   rpc Random(RandomRequest) returns (RandomReply);
   // Lists what is in the backend, a page at a time.
@@ -328,6 +330,43 @@ message Capabilities {
   optional bool headers = 18;
   // The MACs of a block cipher that it makes and verifies. None: none.
   repeated CipherMac cipher_macs = 19;
+  // The methods with which `DeriveKey` derives a key.
+  repeated DeriveMethod derives = 20;
+}
+
+// How a key is derived from another. What each takes is in the contract. Since
+// 0.5.
+enum DeriveMethod {
+  // Not sent.
+  DERIVE_METHOD_UNSPECIFIED = 0;
+  // The data, encrypted with the base.
+  DERIVE_METHOD_ENCRYPT = 1;
+  // The hash of the base.
+  DERIVE_METHOD_HASH = 2;
+  // The HMAC of the data.
+  DERIVE_METHOD_HMAC = 3;
+  // NIST SP 800-108, in counter mode.
+  DERIVE_METHOD_COUNTER = 4;
+  // In feedback mode.
+  DERIVE_METHOD_FEEDBACK = 5;
+  // In double pipeline iteration mode.
+  DERIVE_METHOD_DOUBLE_PIPELINE = 6;
+  // HKDF.
+  DERIVE_METHOD_HKDF = 7;
+  // PBKDF2.
+  DERIVE_METHOD_PBKDF2 = 8;
+  // What ECDH gives.
+  DERIVE_METHOD_AGREE = 9;
+  // The initial key of a terminal that uses DUKPT.
+  DERIVE_METHOD_DUKPT_INITIAL_KEY = 10;
+  // The key of a card, by the option A of EMV.
+  DERIVE_METHOD_EMV_CARD_KEY_A = 11;
+  // By the option B.
+  DERIVE_METHOD_EMV_CARD_KEY_B = 12;
+  // By the option C.
+  DERIVE_METHOD_EMV_CARD_KEY_C = 13;
+  // The key of a session of a card.
+  DERIVE_METHOD_EMV_SESSION_KEY = 14;
 }
 
 // A MAC of a block cipher, in the words of the parameters of a MAC. Since 0.5.
@@ -449,10 +488,12 @@ enum Call {
   CALL_ENCAPSULATE = 14;
   // `Decapsulate`.
   CALL_DECAPSULATE = 15;
-  // `WrapKey`. Since 0.5, as the one below.
+  // `WrapKey`. Since 0.5, as those below.
   CALL_WRAP_KEY = 16;
   // `UnwrapKey`.
   CALL_UNWRAP_KEY = 17;
+  // `DeriveKey`.
+  CALL_DERIVE_KEY = 18;
 }
 
 // A library of somebody else that a plugin has loaded.
@@ -1279,6 +1320,51 @@ message DecapsulateReply {
     // The backend says no.
     BackendError error = 1;
     // The secret, which the backend keeps.
+    Created created = 2;
+  }
+}
+
+// --- Derived keys. Since 0.5 ----------------------------------------------------
+
+// Makes a key from another one.
+message DeriveKeyRequest {
+  // Who asks.
+  Context context = 1;
+  // The identifier of the base.
+  optional string id = 2;
+  // Its reference.
+  Secret key = 3;
+  // What is derived, and how.
+  DeriveKey derive = 4;
+}
+
+// What is derived, and how.
+message DeriveKey {
+  // The new key.
+  CreateKey new = 1;
+  // The method.
+  optional DeriveMethod method = 2;
+  // The hash, the mode or the function of the method.
+  CryptographicParameters parameters = 3;
+  // What it is derived with. It may be the number of an account.
+  Secret data = 4;
+  // The IV.
+  optional bytes iv = 5;
+  // The salt.
+  optional bytes salt = 6;
+  // How many times. Absent: the method has none.
+  optional uint32 iterations = 7;
+  // The public key of the other party: a DER SubjectPublicKeyInfo.
+  optional bytes public_key = 8;
+}
+
+// The new key, or none.
+message DeriveKeyReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The new key, which the backend keeps.
     Created created = 2;
   }
 }

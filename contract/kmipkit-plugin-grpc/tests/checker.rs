@@ -7,8 +7,8 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
-    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Plugin,
+    Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated,
+    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Plugin,
     PluginInfo, Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey,
     Wrapped,
 };
@@ -192,6 +192,19 @@ impl Backend for FarBackend {
         let ctx = ctx.as_context();
         let answer = self.0.decapsulate(&ctx, &id, &key, &req.as_decapsulate());
         read(sent(proto::DecapsulateReply::new(answer)).read())
+    }
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        let request = proto::DeriveKeyRequest::new(ctx, id, key, req);
+        let (ctx, id, key, req) = read(sent(request).read());
+        let ctx = ctx.as_context();
+        let answer = self.0.derive_key(&ctx, &id, &key, &req.as_derive_key());
+        read(sent(proto::DeriveKeyReply::new(answer)).read())
     }
     fn wrap_key(
         &self,

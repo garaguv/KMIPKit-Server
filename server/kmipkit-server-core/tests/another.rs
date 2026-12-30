@@ -11,6 +11,7 @@ use kmipkit::protocol::operations::{
     SignatureVerifyRequest,
 };
 use kmipkit::spec::{BlockCipherMode, HashingAlgorithm, LinkType, PaddingMethod};
+use lab::asks::derive;
 use lab::makings::{aes, importing, of_key, of_pair, pair_of};
 use lab::wrapping::{export_wrapped, get_wrapped, wrapped_with};
 use lab::*;
@@ -131,6 +132,7 @@ fn every(id: &str) -> Vec<RequestBatchItem> {
         asked(Operation::MacVerify, verify_mac.encode(V)),
         asked(Operation::Encapsulate, encapsulate.encode(V)),
         asked(Operation::Decapsulate, decapsulate.encode(V)),
+        derive(id, V, vec![]),
         asked(Operation::ReKey, of_key(id).encode(V)),
         asked(Operation::ReKeyKeyPair, of_pair(id).encode(V)),
         asked(Operation::GetUsageAllocation, units.encode(V)),

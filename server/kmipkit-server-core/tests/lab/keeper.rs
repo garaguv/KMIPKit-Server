@@ -12,9 +12,10 @@ use kmipkit::protocol::attributes::Attribute;
 use kmipkit::spec::Tag;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
-    Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
-    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
-    StateChange, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapKey, WrapWith, Wrapped,
+    Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated, ErrorKind,
+    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign,
+    Signed, StateChange, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapKey, WrapWith,
+    Wrapped,
 };
 
 /// The descriptions the backend has, by the identifier of the object:
@@ -213,6 +214,17 @@ impl Backend for Keeper {
     ) -> Result<Created, BackendError> {
         self.of_tenant(ctx, id);
         self.inner.decapsulate(ctx, id, key, req)
+    }
+
+    fn derive_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &DeriveKey<'_>,
+    ) -> Result<Created, BackendError> {
+        self.of_tenant(ctx, id);
+        self.inner.derive_key(ctx, id, key, req)
     }
 
     fn wrap_key(

@@ -10,19 +10,21 @@ use std::time::Instant;
 use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, BackendError, Capabilities, Config, Context, ContractVersion, CreateKey,
-    Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
-    Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign,
-    Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
+    Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated,
+    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
+    PluginInfo, Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey,
+    Wrapped,
 };
 
 use crate::types::{
-    Carried, deadline, need, read, read_context, read_crypt, read_decapsulate, read_encapsulate,
-    read_mac, read_sign, read_verify, read_verify_mac, remaining_nanos, write_context, write_crypt,
-    write_decapsulate, write_encapsulate, write_mac, write_sign, write_verify, write_verify_mac,
+    Carried, deadline, need, read, read_context, read_crypt, read_decapsulate, read_derive,
+    read_encapsulate, read_mac, read_sign, read_verify, read_verify_mac, remaining_nanos,
+    write_context, write_crypt, write_decapsulate, write_derive, write_encapsulate, write_mac,
+    write_sign, write_verify, write_verify_mac,
 };
 use crate::{
-    OwnedContext, OwnedCrypt, OwnedDecapsulate, OwnedEncapsulate, OwnedMac, OwnedSign, OwnedVerify,
-    OwnedVerifyMac, SPOKEN, WireError, proto,
+    OwnedContext, OwnedCrypt, OwnedDecapsulate, OwnedDeriveKey, OwnedEncapsulate, OwnedMac,
+    OwnedSign, OwnedVerify, OwnedVerifyMac, SPOKEN, WireError, proto,
 };
 
 type Result<T> = StdResult<T, WireError>;
@@ -113,6 +115,7 @@ with_a_key! {
     MacRequest(mac: Mac, OwnedMac) write_mac read_mac
     VerifyMacRequest(verify: VerifyMac, OwnedVerifyMac) write_verify_mac read_verify_mac
     DecapsulateRequest(decapsulate: Decapsulate, OwnedDecapsulate) write_decapsulate read_decapsulate
+    DeriveKeyRequest(derive: DeriveKey, OwnedDeriveKey) write_derive read_derive
 }
 
 // --- The other requests ---------------------------------------------------------
@@ -369,6 +372,7 @@ answers! {
     VerifyMacReply(verify_mac_reply::Verified: Verified)
     EncapsulateReply(encapsulate_reply::Encapsulated: Encapsulated)
     DecapsulateReply(decapsulate_reply::Created: Created)
+    DeriveKeyReply(derive_key_reply::Created: Created)
     WrapKeyReply(wrap_key_reply::Wrapped: Wrapped)
     UnwrapKeyReply(unwrap_key_reply::Created: Created)
     RandomReply(random_reply::Bytes: Secret<Vec<u8>>)

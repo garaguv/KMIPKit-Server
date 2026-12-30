@@ -5,8 +5,8 @@ KMIPKit-Server and has never seen the server. It describes the whole
 contract. The exact text of each rule is the documentation of the package
 `kmipkit-plugin`: `cargo doc --no-deps -p kmipkit-plugin --open`.
 
-**Contract 0.5 is 0.4 and two calls more**: wrapping a key and unwrapping it, with what a
-key block says of its key ([below](#what-05-brought)). Contract 0.4 has the calls of 0.3,
+**Contract 0.5 is 0.4 and three calls more**: wrapping a key and unwrapping it, with what a
+key block says of its key, and deriving one from another ([below](#what-05-brought)). Contract 0.4 has the calls of 0.3,
 and says more with them: what a service that keeps keys for others needs to know, and what
 it has to say of itself ([below](#what-04-brought)). Contract 0.3 is 0.2 and two calls more: encapsulating
 a secret and decapsulating it. Contract 0.2 is 0.1 and five: creating a key pair,
@@ -73,6 +73,7 @@ it is a `Secret`.
 | `verify` | Verifies a signature with a public key, which comes in the call | `Call::Verify` |
 | `mac` | Makes a MAC with a key | `Call::Mac` |
 | `verify_mac` | Verifies a MAC with a key | `Call::VerifyMac` |
+| `derive_key` | Makes a key from another one | `Call::DeriveKey` and `derives` |
 | `random` | Gives random bytes from the backend | `Call::Random` |
 | `list_keys` | Lists the keys of the backend, a page at a time | `Call::ListKeys` and `listing` |
 | `find_key` | Finds the keys that have a label | `Call::FindKey`, with `labels` |
@@ -477,6 +478,22 @@ Nothing keeps your backend from refusing more.
 > no permission of the server. Declare it if your backend is one that keeps no keys, or if there is
 > another reason for somebody to have them so.
 
+## Keys that are derived
+
+`derive_key` makes a key from another one, the base, and **answers a new key of the backend, and never its bytes**. All that
+holds for `create_key` holds for the new one, which the request describes in `new`: its label, a repeat, its header, its facts.
+
+- **List in `derives` the methods that you have**: the server asks for no other. The documentation of
+  `DeriveMethod` has the table of what each takes: the parameters, the data, the IV, the salt. The server has settled it.
+- **The new key is the first bytes of what the method gives**, each with the parity of DES if it is of 3DES. If it is longer than
+  that, `BadParameters`, and nothing is made.
+- **If the base was made to stay, so is the new key**, whatever the request says.
+- **Refuse a key of 3DES with the same key of DES twice**: `BadParameters`. Whoever asks chooses the data, and only you see
+  the key.
+- **Add nothing to the data** of SP 800-108: neither a length nor a separator. The counter has 32 bits, and goes before it.
+- The data may be the number of an account. **Do not write it**, nor in the detail of an error.
+- The base is refused if it is not for deriving. The server has looked already: it does nothing else, and is *Active*.
+
 ## Errors
 
 A call answers a `BackendError`: a kind and a detail. The detail goes to
@@ -661,8 +678,8 @@ compiled with.
 
 ### What 0.5 brought
 
-Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) and
-[0114](decisions/0114-what-contract-0-5-lacked.md) have the reasons.
+Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md),
+[0114](decisions/0114-what-contract-0-5-lacked.md) and [0115](decisions/0115-derive-key.md) have the reasons.
 
 | What | Where |
 |---|---|
@@ -670,6 +687,7 @@ Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) and
 | What a key block says of its key | `KeyBlockHeader`, in `CreateKey`, `ImportKey` and `KeyFacts`, and `headers` |
 | The check value of a key | `KeyFacts::check_value` |
 | The MACs of a block cipher | `cipher_macs`, and what the parameters of `mac` say: [above](#macs) |
+| A key made from another | `derive_key` and `derives`: [above](#keys-that-are-derived) |
 
 **To take a plugin from 0.4 to 0.5**, compile it with the new package. No call it wrote has changed,
 and what it does not write answers `NotSupported`. If its keys leave wrapped and never in the clear,
@@ -785,7 +803,7 @@ reasons.
 
 `kmipkit-plugin-check` is the checker a plugin must pass. It takes a
 plugin and its configuration, calls the backend as the server would, and
-writes a report of twenty-one checks: each passed, failed, was not declared by
+writes a report of twenty-two checks: each passed, failed, was not declared by
 the backend, or was not tried ([`plugin-report.md`](plugin-report.md)). A check that
 needs a key takes one that your backend makes: a symmetric one or, if there is none, the
 private key of a pair.
@@ -865,6 +883,9 @@ The last five are tried when the author says how long they may take
     key block says. One made to stay does not leave but as the backend keeps it. What does not open has
     one answer, what is not what the request says leaves nothing, and a key that is not one that wraps
     does not wrap.
+22. A key that is derived is the right one, by each method declared. One that is longer than what the
+    method gives, or of 3DES with one key of DES twice, is refused and leaves none. What comes of a
+    key that was made to stay stays.
 
 The checker cannot see everything. It signs with RSA of 2048 bits, on P-256
 and with Ed25519, always with SHA-256, and its MAC is HMAC-SHA256. It shares
@@ -886,7 +907,7 @@ These are known, and are not part of 0.5.
 reason of each. **The contract is not 1.0**: that is a promise not to break it, and a
 plugin written by somebody outside the project comes first.
 
-- **Deriving.** There is no call for it.
+- **Deriving with a second secret**, which KMIP has as *Derivation Data*, and in a device: none was tried.
 - **Private keys in a key block, or under RSA.** `AsKept` is the one form for them.
 - **Wrapping in a device.** The software plugin does it, against the examples of the
   standards, and so does the fake backend. No device was tried.

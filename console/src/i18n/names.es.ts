@@ -14,6 +14,7 @@ export const es: Names & typeof en = {
     "call.CreateKeyPair": "Crea una clave privada, con su clave pública",
     "call.Crypt": "Cifra y descifra",
     "call.Decapsulate": "Obtiene un secreto compartido, con una clave privada",
+    "call.DeriveKey": "Crea una clave a partir de otra",
     "call.Encapsulate": "Crea un secreto para compartirlo con quien tiene una clave privada",
     "call.ExportKey": "Entrega el material de una clave",
     "call.FindKey": "Busca las claves que tienen una etiqueta",

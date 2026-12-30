@@ -8,8 +8,8 @@ A client library reads them from [`vendor.yaml`](../vendor.yaml), in the format 
 [KMIPKit](https://github.com/garaguv/KMIPKit/blob/main/vendors/README.md). A test
 holds that file, this page and the code to be the same.
 
-They are for keys that leave or come wrapped, and for what a *key block* says of a
-key: that of ASC X9.143, which was TR-31 before. How a client uses them is in
+They are for keys that leave or come wrapped, for what a *key block* says of a
+key, that of ASC X9.143, which was TR-31 before, and for deriving the keys of payments. How a client uses them is in
 [`objects.md`](objects.md#wrapped-keys); the reasons, in decision
 [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md).
 
@@ -21,6 +21,19 @@ key: that of ASC X9.143, which was TR-31 before. How a client uses them is in
 
 It has a permission of its own, `as_kept`
 ([`configuration.md`](configuration.md#wrapped-keys)).
+
+## Values of *Derivation Method*
+
+Those of payments, for *Derive Key*. **Each makes a key**, and gives no cryptogram, no PIN and no value of a card. What each takes is in
+[`crypt.md`](crypt.md#a-key-made-of-another), and the reasons in decision [0115](decisions/0115-derive-key.md).
+
+| Name | Value | What it is |
+|---|---|---|
+| *DUKPT Initial Key* | `0x80000001` | The initial key of a terminal, of a base derivation key: ASC X9.24-1 with 3DES, and ASC X9.24-3 with AES. `B0` gives `B1` |
+| *EMV Card Key A* | `0x80000002` | The key of a card, of that of its issuer, by the option A of EMV Book 2, annex A1.4. The new key has the usage of the base |
+| *EMV Card Key B* | `0x80000003` | The same by the option B, for accounts of more than 16 digits with the sequence number |
+| *EMV Card Key C* | `0x80000004` | The same by the option C, which is of AES |
+| *EMV Session Key* | `0x80000005` | The key of a session, of that of a card: the *common session key* of annex A1.3 |
 
 ## The attributes
 

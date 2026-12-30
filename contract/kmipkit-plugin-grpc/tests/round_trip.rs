@@ -21,11 +21,12 @@ use kmipkit_plugin::kmipkit::ttlv::{TagId, Ttlv, Value};
 use kmipkit_plugin::{
     AttributeChange, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
     CipherMac, Client, Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted,
-    Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind,
-    Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef,
-    KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId, OptionalBlock,
-    PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign,
-    UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    Cursor, Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate,
+    Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts,
+    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId,
+    OptionalBlock, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
+    WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{
     LARGEST, OwnedContext, ROOM, SPOKEN, WireError, agree, largest_message, proto,
@@ -225,9 +226,28 @@ fn capabilities() -> Capabilities {
     capabilities.unwraps = vec![WrapForm::AsKept];
     capabilities.headers = true;
     let aes = CryptographicAlgorithm::Aes;
+    capabilities.derives = METHODS.to_vec();
     capabilities.cipher_macs = vec![CipherMac::cbc_mac(aes, Some(KeyRoleType::Mac97975))];
     capabilities
 }
+
+/// By their numbers in the `.proto`.
+const METHODS: [DeriveMethod; 14] = [
+    DeriveMethod::Encrypt,
+    DeriveMethod::Hash,
+    DeriveMethod::Hmac,
+    DeriveMethod::Counter,
+    DeriveMethod::Feedback,
+    DeriveMethod::DoublePipeline,
+    DeriveMethod::Hkdf,
+    DeriveMethod::Pbkdf2,
+    DeriveMethod::Agree,
+    DeriveMethod::DukptInitialKey,
+    DeriveMethod::EmvCardKeyA,
+    DeriveMethod::EmvCardKeyB,
+    DeriveMethod::EmvCardKeyC,
+    DeriveMethod::EmvSessionKey,
+];
 
 fn config() -> Config {
     let mut config = Config::new(r#"{"pin": "a5a5"}"#);
@@ -540,6 +560,14 @@ fn every_field_of_every_request_travels() {
             |m| m.read().map(|(ctx, asked)| (back(ctx), asked)),
             (owned.clone(), there),
         );
+        let mut request =
+            DeriveKey::new(secret.clone(), DeriveMethod::Pbkdf2, &parameters, &HIDDEN);
+        request.iv = Some(b"iv");
+        request.salt = Some(b"salt");
+        request.iterations = u32::MAX;
+        request.public_key = Some(b"public");
+        let message = proto::DeriveKeyRequest::new(ctx, &id(), &key(), &request);
+        with_data!(DeriveKeyRequest, message, request, as_derive_key);
         let request = Decapsulate::new(secret, &parameters, b"data");
         let message = proto::DecapsulateRequest::new(ctx, &id(), &key(), &request);
         with_data!(DecapsulateRequest, message, request, as_decapsulate);
@@ -626,6 +654,7 @@ fn every_field_of_every_answer_travels() {
         VerifyMacReply: Verified::more(StreamRef(HIDDEN.to_vec()));
         EncapsulateReply: Encapsulated::new(Created::new(key(), facts()), vec![0x04, 0x45]);
         DecapsulateReply: Created::new(key(), facts());
+        DeriveKeyReply: Created::new(key(), facts());
         WrapKeyReply: wrapped();
         UnwrapKeyReply: Created::new(key(), facts());
         RandomReply: Secret::from(HIDDEN);
@@ -821,6 +850,7 @@ fn every_value_of_every_enumeration_travels() {
         L::Decapsulate,
         L::WrapKey,
         L::UnwrapKey,
+        L::DeriveKey,
     ]
     .map(Support::new)
     .to_vec();
@@ -898,14 +928,18 @@ fn the_calls_keep_their_numbers() {
         L::Decapsulate,
         L::WrapKey,
         L::UnwrapKey,
+        L::DeriveKey,
     ];
     let mut capabilities = capabilities();
     capabilities.supports = calls.map(Support::new).to_vec();
     let message = proto::CapabilitiesReply::new(capabilities).unwrap();
     let supports = message.capabilities.unwrap().supports;
     let numbers: Vec<_> = supports.iter().map(|support| support.call).collect();
-    let expected: Vec<_> = (1..=17).map(Some).collect();
+    let expected: Vec<_> = (1..=18).map(Some).collect();
     assert_eq!(numbers, expected);
+    let message = proto::CapabilitiesReply::new(self::capabilities()).unwrap();
+    let methods = message.capabilities.unwrap().derives;
+    assert_eq!(methods, (1..=14).collect::<Vec<_>>());
 }
 
 #[test]
@@ -987,9 +1021,10 @@ fn a_value_that_is_not_known_is_an_error() {
         wrong(message.read())
     };
     assert_eq!(
-        with(|c| c.supports[0].call = Some(18)),
-        "Call 18 is not known"
+        with(|c| c.supports[0].call = Some(19)),
+        "Call 19 is not known"
     );
+    assert_eq!(with(|c| c.derives.push(15)), "DeriveMethod 15 is not known");
     assert_eq!(
         with(|c| c.supports[0].class = Some(0)),
         "KeyClass 0 is not known"
@@ -1184,6 +1219,11 @@ fn the_largest_of_each_message_fits_in_the_largest_message() {
         let request = Encapsulate::new(secret.clone(), &parameters, &data);
         let message = proto::EncapsulateRequest::new(ctx, &request).unwrap();
         fits("EncapsulateRequest", message.encoded_len());
+        let mut request = DeriveKey::new(secret.clone(), DeriveMethod::Hmac, &parameters, &data);
+        request.salt = Some(&[0; 64]);
+        request.iv = Some(&[0; 64]);
+        let message = proto::DeriveKeyRequest::new(ctx, &id(), &largest_ref(), &request).unwrap();
+        fits("DeriveKeyRequest", message.encoded_len());
         let request = Decapsulate::new(secret, &parameters, &data);
         let message = proto::DecapsulateRequest::new(ctx, &id(), &largest_ref(), &request).unwrap();
         fits("DecapsulateRequest", message.encoded_len());

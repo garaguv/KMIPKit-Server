@@ -41,7 +41,8 @@
     "Obliterate",
     "Deactivate",
     "Encapsulate",
-    "Decapsulate"
+    "Decapsulate",
+    "DeriveKey"
   ],
   "ObjectType": [
     "Certificate",
