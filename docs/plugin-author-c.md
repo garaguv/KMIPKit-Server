@@ -90,7 +90,7 @@ KMIPKit-Server/target/debug/kmipkit-server check-plugin plugin.yaml
 It ends with 0 if nothing failed, and its last line is:
 
 ```
-9 passed, 0 failed, 8 not declared, 5 not tried
+9 passed, 0 failed, 9 not declared, 5 not tried
 ```
 
 [`plugin-report.md`](plugin-report.md) says how to read the report. **The checker

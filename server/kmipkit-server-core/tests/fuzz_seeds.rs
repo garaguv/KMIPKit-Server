@@ -17,6 +17,7 @@ use kmipkit_server_grpc::{PluginProcess, Socket};
 mod http;
 mod lab;
 use lab::asks::{ASKS, each_text, slot_name, slots};
+use lab::authority::certifying;
 use lab::*;
 
 struct Corpus(PathBuf, usize);
@@ -155,6 +156,7 @@ fn messages_of_a_plugin() {
     let socket = Socket::new(folder.join("plugin.sock"), user).unwrap();
     let plugin = PluginProcess::find(socket, Duration::from_secs(5)).unwrap();
     let lab = Lab::reaching(fake, &plugin, Settings::default(), None);
+    let (lab, _) = certifying(lab, false);
 
     let (mut messages, mut answers) = (Corpus::of("plugin_messages"), Corpus::of("plugin_answers"));
     let mut seen = Vec::new();

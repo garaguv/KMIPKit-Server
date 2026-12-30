@@ -299,9 +299,9 @@ server does not have, and says so.
 
 | Configuration | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Transport error | Not in this version | Not run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 365 | 0 | 163 | 0 | 6 | 0 | 81 | 13 |
-| 2.1 TTLV/TLS | 383 | 0 | 169 | 0 | 6 | 0 | 57 | 13 |
-| 3.0 TTLV/TLS | 385 | 0 | 209 | 0 | 8 | 0 | 13 | 13 |
+| 2.0 TTLV/TLS | 367 | 0 | 161 | 0 | 6 | 0 | 81 | 13 |
+| 2.1 TTLV/TLS | 385 | 0 | 167 | 0 | 6 | 0 | 57 | 13 |
+| 3.0 TTLV/TLS | 387 | 0 | 207 | 0 | 8 | 0 | 13 | 13 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does

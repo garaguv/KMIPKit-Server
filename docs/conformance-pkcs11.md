@@ -366,9 +366,9 @@ server does not have, and says so.
 
 | Configuration | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Transport error | Not in this version | Not run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 275 | 0 | 251 | 0 | 8 | 0 | 81 | 13 |
-| 2.1 TTLV/TLS | 293 | 0 | 257 | 0 | 8 | 0 | 57 | 13 |
-| 3.0 TTLV/TLS | 296 | 0 | 296 | 0 | 10 | 0 | 13 | 13 |
+| 2.0 TTLV/TLS | 277 | 0 | 249 | 0 | 8 | 0 | 81 | 13 |
+| 2.1 TTLV/TLS | 295 | 0 | 255 | 0 | 8 | 0 | 57 | 13 |
+| 3.0 TTLV/TLS | 298 | 0 | 294 | 0 | 10 | 0 | 13 | 13 |
 
 *Flexible only*: it passed with an option of the library for servers that
 depart from the standard. *Not in this version*: that version of KMIP does
