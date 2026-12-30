@@ -840,33 +840,32 @@ fn a_check_value_does_not_end_the_part_of_another() {
         })
     };
     let wanted = check("lab", &parts[0]);
-    let mut found = false;
-    for number in 0..=u8::MAX {
+    // The other client looks for a part with that check value, for as long as it takes.
+    let found = (0_u32..).find_map(|number| {
         let id = ObjectId(format!("a part {number}"));
-        let mut new = ImportKey::new(id.clone(), spec(), Usage::default(), true, clear(number));
+        let mut bytes = vec![7; 32];
+        bytes[..4].copy_from_slice(&number.to_be_bytes());
+        let bytes = Material::clear(KeyClass::Symmetric, bytes);
+        let mut new = ImportKey::new(id.clone(), spec(), Usage::default(), true, bytes);
         let mut header = KeyBlockHeader::new("D0", 'B');
         header.version_number = "c1".to_owned();
         new.header = Some(header);
-        let key = there.truth.import_key(&context, &new).unwrap().key;
-        let (with, with_key) = (with.clone(), with_key.clone());
-        let how = WrapKey::new(WrapWith::KeyBlock {
-            id: with,
-            key: with_key,
-        });
-        let block = there
-            .truth
-            .wrap_key(&context, &id, &key, &how)
-            .unwrap()
-            .bytes;
-        let mine = theirs(&part(1, 2, wrapped_block(&kek, block)), own(both()));
-        if check("other", &mine) == wanted {
-            let reason = Some(RevocationReasonCode::KeyCompromise);
-            lab.revoke_as("other", V, &mine, reason, Some(now()))
-                .unwrap();
-            found = true;
-        }
-    }
-    assert!(found, "no key of those has that check value");
+        let made = there.truth.import_key(&context, &new).unwrap();
+        let value = made.facts.check_value.map(|check| check.value);
+        let is_it = value.map(kmipkit::ttlv::Value::ByteString) == wanted;
+        is_it.then_some((id, made.key))
+    });
+    let (id, key) = found.unwrap();
+    let how = WrapKey::new(WrapWith::KeyBlock {
+        id: with,
+        key: with_key,
+    });
+    let block = there.truth.wrap_key(&context, &id, &key, &how).unwrap();
+    let mine = theirs(&part(1, 2, wrapped_block(&kek, block.bytes)), own(both()));
+    assert_eq!(check("other", &mine), wanted);
+    let reason = Some(RevocationReasonCode::KeyCompromise);
+    lab.revoke_as("other", V, &mine, reason, Some(now()))
+        .unwrap();
     join(&lab, &parts).unwrap();
 }
 
