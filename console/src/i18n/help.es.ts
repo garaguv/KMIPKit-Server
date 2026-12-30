@@ -2534,6 +2534,24 @@ export const es: Help = {
         "No está en ninguna norma del NIST. Es para un cliente que tiene que comparar hashes de ficheros antiguos, y para nada más.",
       ],
     },
+    macs: {
+      title: ["What makes a MAC", "Con qué se calcula un MAC"],
+      summary: [
+        "What MAC and MAC Verify make, besides HMAC and CMAC.",
+        "Lo que calculan MAC y MAC Verify, además de HMAC y CMAC.",
+      ],
+    },
+    "macs.cbc_mac": {
+      summary: ["Whether they make a CBC-MAC.", "Si calculan un CBC-MAC."],
+      description: [
+        "ISO 9797-1, algorithm 1, and ISO 16609, with a key of AES or of 3DES. For a client that speaks with one that knows no other.",
+        "Es el algoritmo 1 de ISO 9797-1, y el de ISO 16609, con una clave AES o 3DES. Es para un cliente que habla con otro que no conoce más.",
+      ],
+      warning: [
+        "With `true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another text. Only where every text has the same length, or begins with it.",
+        "Con `true`, quien puede pedir el CBC-MAC de textos de varias longitudes puede calcular el de otro texto. Solo donde todos los textos tienen la misma longitud, o empiezan con ella.",
+      ],
+    },
     random: {
       title: ["What RNG Retrieve gives", "Lo que da RNG Retrieve"],
       summary: ["What RNG Retrieve gives.", "Lo que da RNG Retrieve."],

@@ -1,10 +1,10 @@
-//! MACs: the known answers of RFC 4231, those OpenSSL makes without the
-//! plugin, and what is refused.
+//! MACs: the known answers of RFC 4231, NIST SP 800-38B and FIPS 113, those
+//! OpenSSL makes without the plugin, and what is refused.
 
 mod common;
 
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit_plugin::kmipkit::spec::CryptographicAlgorithm;
+use kmipkit_plugin::kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, PaddingMethod};
 use kmipkit_plugin::{
     BackendError, CreateKey, ErrorKind, ImportKey, KeyClass, KeySpec, Mac, Material, Step,
     StreamRef, VerifyMac,
@@ -15,7 +15,9 @@ use openssl::sign::Signer;
 
 use common::{ctx, id, import, symmetric, usage};
 
-use CryptographicAlgorithm::{Aes, HmacSha1, HmacSha224, HmacSha256, HmacSha384, HmacSha512};
+use CryptographicAlgorithm::{
+    Aes, HmacSha1, HmacSha224, HmacSha256, HmacSha384, HmacSha512, TripleDes,
+};
 
 const DATA: &[u8] = b"what is authenticated";
 
@@ -183,7 +185,7 @@ fn what_makes_no_mac_is_refused() {
             told(CryptographicAlgorithm::HmacSha3_256),
             unsupported,
         ),
-        // A CMAC, as some write it.
+        // A cipher and no mode.
         (&aes, told(Aes), unsupported),
         (&aes, CryptographicParameters::new(), unsupported),
         // The key of one MAC makes no other.
@@ -213,4 +215,201 @@ fn what_makes_no_mac_is_refused() {
     }
     let request = CreateKey::new(name, symmetric(HmacSha1, 256), usage(), true);
     assert_eq!(kind(backend.create_key(&ctx(), &request)), unsupported);
+}
+
+fn of_a_cipher(cipher: CryptographicAlgorithm, mode: BlockCipherMode) -> CryptographicParameters {
+    told(cipher).block_cipher_mode(mode)
+}
+
+/// The examples of NIST SP 800-38B, appendix D (those of AES-128 are also in RFC
+/// 4493, section 4), and of three keys of TDEA.
+#[test]
+fn the_known_answers_of_cmac() {
+    let backend = common::backend("cmac", "");
+    let message = bytes(
+        "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51\
+         30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
+    );
+    for (cipher, bits, key, answers) in [
+        (
+            Aes,
+            128,
+            "2b7e151628aed2a6abf7158809cf4f3c",
+            [
+                (0, "bb1d6929e95937287fa37d129b756746"),
+                (16, "070a16b46b4d4144f79bdd9dd04a287c"),
+                (40, "dfa66747de9ae63030ca32611497c827"),
+                (64, "51f0bebf7e3b9d92fc49741779363cfe"),
+            ],
+        ),
+        (
+            Aes,
+            192,
+            "8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b",
+            [
+                (0, "d17ddf46adaacde531cac483de7a9367"),
+                (16, "9e99a7bf31e710900662f65e617c5184"),
+                (40, "8a1de5be2eb31aad089a82e6ee908b0e"),
+                (64, "a1d5df0eed790f794d77589659f39a11"),
+            ],
+        ),
+        (
+            Aes,
+            256,
+            "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+            [
+                (0, "028962f61b7bf89efc6b551f4667d983"),
+                (16, "28a7023f452e8f82bd4bf28d8c37c35c"),
+                (40, "aaf3d8f1de5640c232f5b169b9c911e6"),
+                (64, "e1992190549f6ed5696a2c056c315410"),
+            ],
+        ),
+        (
+            TripleDes,
+            168,
+            "8aa83bf8cbda10620bc1bf19fbb6cd58bc313d4a371ca8b5",
+            [
+                (0, "b7a688e122ffaf95"),
+                (8, "8e8f293136283797"),
+                (20, "743ddbe0ce2dc2ed"),
+                (32, "33e6b1092400eae5"),
+            ],
+        ),
+    ] {
+        let name = id("cmac");
+        let key = import(&*backend, &name, cipher, bits, &bytes(key)).key;
+        let parameters = of_a_cipher(cipher, BlockCipherMode::Cmac);
+        for (length, expected) in answers {
+            let expected = bytes(expected);
+            let data = &message[..length];
+            let made = backend.mac(&ctx(), &name, &key, &Mac::new(&parameters, data));
+            assert_eq!(
+                *made.unwrap().mac.unwrap(),
+                expected,
+                "{cipher:?} {bits} {length}"
+            );
+            // In pieces of a size that is none of its blocks.
+            let mut step = Step::Begin;
+            for piece in data.chunks(7) {
+                let mut request = Mac::new(&parameters, piece);
+                request.step = step;
+                let made = backend.mac(&ctx(), &name, &key, &request).unwrap();
+                step = Step::Continue(made.stream.unwrap());
+            }
+            if let Step::Continue(stream) = step {
+                let mut request = Mac::new(&parameters, &[]);
+                request.step = Step::Finish(stream);
+                let made = backend.mac(&ctx(), &name, &key, &request).unwrap();
+                assert_eq!(*made.mac.unwrap(), expected);
+            }
+
+            // A shorter one is its first bytes, and verifies as one of that length.
+            let short = parameters.clone().tag_length(8);
+            let made = backend.mac(&ctx(), &name, &key, &Mac::new(&short, data));
+            assert_eq!(*made.unwrap().mac.unwrap(), expected[..8]);
+            let right = |how: &CryptographicParameters, given: &[u8]| {
+                let request = VerifyMac::new(how, data, given);
+                let answer = backend.verify_mac(&ctx(), &name, &key, &request);
+                answer.unwrap().valid.unwrap()
+            };
+            assert!(right(&parameters, &expected) && right(&short, &expected[..8]));
+            assert!(!right(&short, &expected[..7]));
+            let mut wrong = expected.clone();
+            wrong[0] ^= 1;
+            assert!(!right(&parameters, &wrong) && !right(&parameters, &[]));
+            assert_eq!(right(&parameters, &expected[..8]), expected.len() == 8);
+        }
+    }
+}
+
+/// The example of FIPS 113, appendix 2, whose key of DES is one of 3DES three
+/// times; and with AES, the last block that OpenSSL encrypts.
+#[test]
+fn a_cbc_mac_is_the_last_block_of_the_data_encrypted() {
+    let backend = common::backend("cbc-mac", "");
+    let name = id("cbc-mac");
+    let key = bytes(&"0123456789abcdef".repeat(3));
+    let key = import(&*backend, &name, TripleDes, 168, &key).key;
+    let plain = of_a_cipher(TripleDes, BlockCipherMode::CbcMac);
+    let zeros = plain.clone().padding_method(PaddingMethod::Zeros);
+    let data = b"7654321 Now is the time for ";
+    let made = backend.mac(&ctx(), &name, &key, &Mac::new(&zeros, data));
+    assert_eq!(*made.unwrap().mac.unwrap(), bytes("f1d30f6849312ca4"));
+    // It is not whole blocks, and nobody said to fill it.
+    let odd = backend.mac(&ctx(), &name, &key, &Mac::new(&plain, data));
+    assert_eq!(kind(odd), ErrorKind::BadParameters);
+
+    let secret = [7; 32];
+    let key = import(&*backend, &name, Aes, 256, &secret).key;
+    let plain = of_a_cipher(Aes, BlockCipherMode::CbcMac);
+    let data: Vec<u8> = (0..48).collect();
+    let mut whole = vec![0; 64];
+    let cipher = openssl::symm::Cipher::aes_256_cbc();
+    let mode = openssl::symm::Mode::Encrypt;
+    let mut crypter = openssl::symm::Crypter::new(cipher, mode, &secret, Some(&[0; 16])).unwrap();
+    crypter.pad(false);
+    assert_eq!(crypter.update(&data, &mut whole).unwrap(), 48);
+    let made = backend.mac(&ctx(), &name, &key, &Mac::new(&plain, &data));
+    assert_eq!(*made.unwrap().mac.unwrap(), whole[32..48]);
+    // In pieces that end inside a block.
+    let mut step = Step::Begin;
+    for piece in data.chunks(5) {
+        let mut request = Mac::new(&plain, piece);
+        request.step = step;
+        let made = backend.mac(&ctx(), &name, &key, &request).unwrap();
+        step = Step::Continue(made.stream.unwrap());
+    }
+    let Step::Continue(stream) = step else {
+        unreachable!();
+    };
+    let mut request = Mac::new(&plain, &[]);
+    request.step = Step::Finish(stream);
+    let made = backend.mac(&ctx(), &name, &key, &request).unwrap();
+    assert_eq!(*made.mac.unwrap(), whole[32..48]);
+    // Nothing is no block; filled, it is one of zeros.
+    let none = backend.mac(&ctx(), &name, &key, &Mac::new(&plain, &[]));
+    assert_eq!(kind(none), ErrorKind::BadParameters);
+    let filled = plain.padding_method(PaddingMethod::Zeros);
+    let nothing = backend.mac(&ctx(), &name, &key, &Mac::new(&filled, &[]));
+    let block = backend.mac(&ctx(), &name, &key, &Mac::new(&filled, &[0; 16]));
+    assert_eq!(nothing.unwrap().mac, block.unwrap().mac);
+}
+
+#[test]
+fn what_is_no_mac_of_a_cipher_is_refused() {
+    let backend = common::backend("no-cmac", "");
+    let name = id("object");
+    let aes = import(&*backend, &name, Aes, 256, &[7; 32]).key;
+    let hmac = import(&*backend, &name, HmacSha256, 256, &[7; 32]).key;
+    let cmac = of_a_cipher(Aes, BlockCipherMode::Cmac);
+    let (bad, unsupported) = (ErrorKind::BadParameters, ErrorKind::UnsupportedParameters);
+    for (key, parameters, reason) in [
+        (&aes, of_a_cipher(TripleDes, BlockCipherMode::Cmac), bad),
+        (&aes, of_a_cipher(HmacSha256, BlockCipherMode::Cmac), bad),
+        (&aes, of_a_cipher(Aes, BlockCipherMode::Gcm), unsupported),
+        (&aes, cmac.clone().tag_length(17), bad),
+        (&aes, cmac.clone().tag_length(0), bad),
+        (&aes, cmac.clone().tag_length(-1), bad),
+        (
+            &aes,
+            cmac.clone().padding_method(PaddingMethod::Zeros),
+            unsupported,
+        ),
+        (
+            &aes,
+            of_a_cipher(Aes, BlockCipherMode::CbcMac).padding_method(PaddingMethod::Pkcs5),
+            unsupported,
+        ),
+        (
+            &hmac,
+            of_a_cipher(HmacSha256, BlockCipherMode::Cmac),
+            unsupported,
+        ),
+    ] {
+        let answer = backend.mac(&ctx(), &name, key, &Mac::new(&parameters, DATA));
+        assert_eq!(kind(answer), reason, "{parameters:?}");
+        let request = VerifyMac::new(&parameters, DATA, &[0; 16]);
+        let answer = backend.verify_mac(&ctx(), &name, key, &request);
+        assert_eq!(kind(answer), reason, "{parameters:?}");
+    }
 }

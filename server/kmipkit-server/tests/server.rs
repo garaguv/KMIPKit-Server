@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use kmipkit::client::ClientBuilder;
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::{Attribute, Name, WithAttributes};
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name, WithAttributes};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{
     Certificate, KeyBlock, KeyMaterial, KeyValue, ManagedObject, PasswordCredential,
@@ -25,8 +25,9 @@ use kmipkit::protocol::operations::{
 use kmipkit::s2c;
 use kmipkit::spec::{
     BlockCipherMode, CertificateType, CredentialType, CryptographicAlgorithm,
-    CryptographicUsageMask, Enumeration, KeyFormatType, ObjectType, Operation, ProfileName,
-    PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag, ValidityIndicator,
+    CryptographicUsageMask, Enumeration, KeyFormatType, ObjectType, Operation, PaddingMethod,
+    ProfileName, PutFunction, QueryFunction, ResultReason, RevocationReasonCode, State, Tag,
+    ValidityIndicator,
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
@@ -5162,4 +5163,86 @@ fn an_authority_that_could_sign_a_client_is_refused() {
     }
     let empty = format!("{valid}validate:\n  trusted_file: server.key\n");
     folder.refused(&empty, "validate.trusted_file");
+}
+
+/// With the software plugin, whose MAC of a cipher the fake one of the other tests
+/// does not make: the example of NIST SP 800-38B for a key of AES-128 and 40 bytes,
+/// in each version; and the CBC-MAC of FIPS 113, where the file turns it on.
+#[test]
+fn a_mac_of_a_cipher_is_the_one_of_nist_and_cbc_mac_is_a_setting() {
+    let bytes = |hex: &str| -> Vec<u8> {
+        let digit = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+        (0..hex.len()).step_by(2).map(digit).collect()
+    };
+    let (folder, catalogue) = (Folder::new(), TestCatalogue::new());
+    let configuration = folder.served(&catalogue);
+    let mode = |mode| CryptographicParameters::new().block_cipher_mode(mode);
+    let zeros = mode(BlockCipherMode::CbcMac).padding_method(PaddingMethod::Zeros);
+    let data = b"7654321 Now is the time for ".to_vec();
+    let uses = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+    let key = |client: &mut Client, algorithm, length, key: &str| {
+        let block = KeyBlock::raw(bytes(key), algorithm, length);
+        let made = client.register(ManagedObject::SymmetricKey(block));
+        let made = made
+            .cryptographic_usage_mask(uses)
+            .attribute(Attribute::ActivationDate(1_000_000));
+        made.send().unwrap().unique_identifier
+    };
+    let aes = CryptographicAlgorithm::Aes;
+    let des = CryptographicAlgorithm::TripleDes;
+    let of_des = "0123456789abcdef".repeat(3);
+
+    let (server, said, mut log, port) = folder.start(&configuration);
+    for version in Version::ALL {
+        let mut client = builder(&folder, port).version(version).connect().unwrap();
+        let id = key(&mut client, aes, 128, "2b7e151628aed2a6abf7158809cf4f3c");
+        let message = bytes(
+            "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51\
+             30c81c46a35ce411",
+        );
+        let expected = bytes("dfa66747de9ae63030ca32611497c827");
+        let cmac = mode(BlockCipherMode::Cmac);
+        for (parameters, expected) in [
+            (cmac.clone(), &expected[..]),
+            (cmac.clone().tag_length(8), &expected[..8]),
+        ] {
+            let made = client.mac(id.clone(), message.clone());
+            let made = made.parameters(parameters.clone()).send();
+            assert_eq!(made.unwrap().mac_data.unwrap(), expected, "{version}");
+            for (given, right) in [
+                (expected.to_vec(), ValidityIndicator::Valid),
+                (expected[..7].to_vec(), ValidityIndicator::Invalid),
+            ] {
+                let found = client.mac_verify(id.clone(), message.clone(), given);
+                let found = found.parameters(parameters.clone()).send();
+                assert_eq!(found.unwrap().validity_indicator, Some(right.into()));
+            }
+        }
+        // Not turned on.
+        let id = key(&mut client, des, 168, &of_des);
+        let made = client.mac(id, data.clone());
+        let made = made.parameters(zeros.clone()).send();
+        assert_eq!(
+            refused(made),
+            Some(ResultReason::BadCryptographicParameters)
+        );
+    }
+    stop(server, said, &mut log);
+
+    let (server, said, mut log, port) =
+        folder.start(&format!("{configuration}macs:\n  cbc_mac: true\n"));
+    let mut client = connect(&folder, port);
+    let id = key(&mut client, des, 168, &of_des);
+    let made = client.mac(id.clone(), data.clone());
+    let made = made.parameters(zeros).send().unwrap();
+    assert_eq!(made.mac_data.unwrap(), bytes("f1d30f6849312ca4"));
+    // With no padding, it is not whole blocks.
+    let made = client.mac(id, data);
+    let plain = mode(BlockCipherMode::CbcMac);
+    let made = made.parameters(plain).send();
+    assert_eq!(
+        refused(made),
+        Some(ResultReason::BadCryptographicParameters)
+    );
+    stop(server, said, &mut log);
 }

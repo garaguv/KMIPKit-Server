@@ -373,6 +373,10 @@ same thing in several ways, or leave it to the key. A plugin sees one:
 `HMAC-SHA256`. The key may be of another algorithm: KMIP lets a client make
 an HMAC with a key that says it is of AES.
 
+- **A CMAC and a CBC-MAC have a *Block Cipher Mode***, `CMAC` or `CBC-MAC`, and then the *Cryptographic
+  Algorithm* is the cipher, that of the key. A CBC-MAC always has a *Padding Method*, `None` or
+  `Zeros`. *Tag Length* asks for the first bytes alone. If you do not make them, answer
+  `UnsupportedParameters`.
 - **A wrong MAC is an answer, not an error**, whatever its length.
 - **Compare in constant time.** A comparison that stops at the first
   different byte tells an attacker how much of a MAC is right.

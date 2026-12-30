@@ -2399,6 +2399,33 @@
       ]
     },
     {
+      "settings": [
+        {
+          "kind": "boolean",
+          "id": "macs.cbc_mac",
+          "key": "cbc_mac",
+          "path": "macs.cbc_mac",
+          "summary": "Whether they make a CBC-MAC.",
+          "description": "ISO 9797-1, algorithm 1, and ISO 16609, with a key of AES or of 3DES. For a client that speaks with one that knows no other.",
+          "warning": "With `true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another text. Only where every text has the same length, or begins with it.",
+          "required": false,
+          "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#macs-what-makes-a-mac"
+        }
+      ],
+      "kind": "block",
+      "id": "macs",
+      "key": "macs",
+      "path": "macs",
+      "title": "What makes a MAC",
+      "summary": "What MAC and MAC Verify make, besides HMAC and CMAC.",
+      "required": false,
+      "turns_on": false,
+      "takes_effect": "restart",
+      "page": "docs/configuration.md#macs-what-makes-a-mac"
+    },
+    {
       "kind": "block",
       "id": "random",
       "key": "random",

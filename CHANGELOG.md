@@ -1147,3 +1147,6 @@ released yet.
 - **Two types of object more, in the three versions: *Certificate Request* and *PGP Key*** (decision 0112). A request of PKCS#10 is registered, and
   *Certify* and *Re-certify* take it by its identifier. A PGP key is kept as it came: in the catalogue if its text is seen to have nothing but a
   public key, and in the backend if not.
+- ***MAC* and *MAC Verify* make a CMAC**, with a key of AES or of 3DES, asked for by the *Block Cipher Mode* `CMAC`, whole or cut to
+  a *Tag Length* of 8 bytes or more (decision 0113). The software plugin makes it, with the known answers of NIST SP 800-38B. **CBC-MAC is there too,
+  and off**: the new setting `macs.cbc_mac`. The contract does not change.

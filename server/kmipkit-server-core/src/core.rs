@@ -187,6 +187,9 @@ pub struct Settings {
     pub hash_sha1: bool,
     /// Whether *Hash* hashes with MD5.
     pub hash_md5: bool,
+    /// Whether *MAC* and *MAC Verify* make a CBC-MAC. False: whoever may ask for the
+    /// MAC of texts of several lengths can make that of another.
+    pub cbc_mac: bool,
     /// The most bytes one *RNG Retrieve* is given.
     pub random_most_bytes: u32,
     /// For how long the audit trail may fail to be sent out of the
@@ -226,6 +229,7 @@ impl Default for Settings {
             verify_sha1: true,
             hash_sha1: true,
             hash_md5: false,
+            cbc_mac: false,
             random_most_bytes: 65_536,
             audit_refuse_after: None,
             authorities: Vec::new(),

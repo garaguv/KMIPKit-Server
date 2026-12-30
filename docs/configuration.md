@@ -214,6 +214,9 @@ hash:
   sha1: true
   md5: false
 
+macs:
+  cbc_mac: false
+
 random:
   max_bytes: 65536
 
@@ -1102,6 +1105,20 @@ Neither setting changes what signs, verifies or makes a MAC.
 |---|---|---|
 | `sha1` | `true` | Whether *Hash* hashes with SHA-1. NIST SP 800-131A Rev. 2, section 9, allows it for what is not a signature. **It does not say that two texts are the same** if somebody could choose them: two with one SHA-1 can be made |
 | `md5` | `false` | Whether *Hash* hashes with MD5. No standard of NIST has it. Turn it on for a client that has sums of old files to compare, and nothing else |
+
+## `macs`: what makes a MAC
+
+The block is optional. HMAC, with the hashes of SHA-2 and SHA-3, and CMAC are always there, if the
+backend makes them ([`signatures.md`](signatures.md#macs)).
+
+| Setting | Default | What it is |
+|---|---|---|
+| `cbc_mac` | `false` | Whether *MAC* and *MAC Verify* make a CBC-MAC (ISO 9797-1, algorithm 1; ISO 16609), with a key of AES or of 3DES. If not, one that asks for it is answered *Bad Cryptographic Parameters* |
+
+> [!WARNING]
+> **With `cbc_mac: true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another
+> text**, with no key. Turn it on only for who has to speak with a program that knows no other, and where every text
+> has the same length, or begins with it. CMAC is the same with that mended.
 
 ## `random`: what *RNG Retrieve* gives
 

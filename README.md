@@ -47,7 +47,7 @@ guide, with Docker and without it.
 | Objects | Symmetric keys (AES, 3DES, ChaCha20, and those of a MAC), secret data, opaque objects, certificates and requests for them, PGP keys, public keys, and RSA, DSA, EC and ML-KEM private keys |
 | Ciphers, with the software plugin | AES in ECB, CBC and GCM; 3DES in ECB and CBC; ChaCha20 and ChaCha20-Poly1305 |
 | Signatures, with the software plugin | RSA with *PKCS1 v1.5* and *PSS*; ECDSA on P-256, P-384 and P-521; with SHA-2 |
-| MACs, with the software plugin | HMAC with SHA-2 |
+| MACs, with the software plugin | HMAC with SHA-2, and CMAC with AES and 3DES |
 | Secrets to share, with the software plugin | `RSASVE` with RSA, and `DHKEM` on P-256, P-384 and P-521; ML-KEM (FIPS 203), with OpenSSL 3.5 or later |
 | Clients | Each is a certificate, enrolled, with the operations it may ask for. What is not written is denied. A stolen one can be denied without a restart, and a client may be asked for a user and a password too. In KMIP 3.0 its users can be made with *Create User*, if the configuration turns it on |
 | Audit trail | A line for each operation. What cannot be written there is not done |

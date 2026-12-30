@@ -900,6 +900,13 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         hash.end()?;
     }
 
+    if let Some(mut macs) = file.section("macs")? {
+        if let Some(made) = macs.flag("cbc_mac")? {
+            core.cbc_mac = made;
+        }
+        macs.end()?;
+    }
+
     if let Some(mut random) = file.section("random")? {
         if let Some(bytes) = random.number("max_bytes", 1 << 20)? {
             core.random_most_bytes = bytes as u32;
