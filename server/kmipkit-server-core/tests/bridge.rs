@@ -302,7 +302,7 @@ fn a_key_of_ml_kem_that_goes_while_it_is_read_is_not_there() {
     assert_eq!(found.len(), 1);
 }
 
-/// A pair whose public key this side does not read, as one of Ed25519, is
+/// A pair whose public key this side does not read, as one of Ed448, is
 /// listed and found without it, hides no other key, and can be destroyed whole.
 #[test]
 fn a_public_key_that_is_not_read_does_not_hide_the_others() {
@@ -320,12 +320,12 @@ fn a_public_key_that_is_not_read_does_not_hide_the_others() {
             }
         });
     }
-    let of_ed25519: fn(&mut ttlv::Ttlv) = |message| {
-        let head = b"\x30\x2A\x30\x05\x06\x03\x2B\x65\x70\x03\x21\x00";
-        given(message, &[&head[..], &[7; 32]].concat());
+    let of_ed448: fn(&mut ttlv::Ttlv) = |message| {
+        let head = b"\x30\x43\x30\x05\x06\x03\x2B\x65\x71\x03\x3A\x00";
+        given(message, &[&head[..], &[7; 57]].concat());
     };
     let of_nothing: fn(&mut ttlv::Ttlv) = |message| given(message, b"no key");
-    for strange in [of_ed25519, of_nothing] {
+    for strange in [of_ed448, of_nothing] {
         other.next(Operation::Get, Fault::Answers(strange));
         let listed = bridge.list_keys(&ctx(), None, 100).unwrap().keys;
         assert_eq!(listed.len(), 2);
@@ -339,7 +339,7 @@ fn a_public_key_that_is_not_read_does_not_hide_the_others() {
         }
     }
     other.asked();
-    other.next(Operation::Get, Fault::Answers(of_ed25519));
+    other.next(Operation::Get, Fault::Answers(of_ed448));
     let found = bridge.find_key(&ctx(), &id("pair")).unwrap().remove(0);
     bridge.destroy_key(&ctx(), &id("pair"), &found.key).unwrap();
     assert_eq!(other.there(), there - 2);
