@@ -317,8 +317,8 @@ examples that others have published, where there are any. Each method is tried w
 MACs of the check 13:
 
 - in the clear, if the backend takes one so;
-- wrapped with RSA, if it unwraps so and makes a pair of 2048 bits;
-- or it is a key of the backend, and nobody knows it. Then the checker sees that the same is the same and another is another, and **not that it is what the standard says**.
+- wrapped with RSA, if it unwraps so and makes a pair of 2048 bits, but for a base of payments (`B0`, `E0` to `E6`), which no client may bring so;
+- or, if it answers `UnsupportedParameters` to those, it is a key of the backend, and nobody knows it. Then the checker sees that the same is the same and another is another, and **not that it is what the standard says**.
 
 What is derived is seen in the clear, by its check value or by what it encrypts. The parity bits of a key of 3DES are not compared.
 

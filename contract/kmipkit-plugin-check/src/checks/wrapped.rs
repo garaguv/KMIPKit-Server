@@ -53,13 +53,25 @@ fn rsa_way(capabilities: &Capabilities) -> Oaep {
 
 /// What an AES key with these bytes has for a check value. `None`: with a method the
 /// checker does not know.
-pub(super) fn checked_by(key: &[u8], method: CheckMethod) -> Result<Option<Vec<u8>>, Stop> {
+pub(super) fn checked_by(
+    key: &[u8],
+    (algorithm, method): (Option<Enumerated<CryptographicAlgorithm>>, CheckMethod),
+) -> Result<Option<Vec<u8>>, Stop> {
+    let is_des = algorithm == Some(CryptographicAlgorithm::TripleDes.into());
+    // One of two keys is that of three whose last is the first.
+    let of_three = [key, &key[..8.min(key.len())]].concat();
+    let key = if is_des && key.len() == 16 {
+        &of_three
+    } else {
+        key
+    };
     let (cbc, ecb) = match key.len() {
+        _ if is_des => (Cipher::des_ede3_cbc(), Cipher::des_ede3()),
         16 => (Cipher::aes_128_cbc(), Cipher::aes_128_ecb()),
         24 => (Cipher::aes_192_cbc(), Cipher::aes_192_ecb()),
         _ => (Cipher::aes_256_cbc(), Cipher::aes_256_ecb()),
     };
-    let zeros = [0; 16];
+    let zeros = vec![0; ecb.block_size()];
     Ok(Some(match method {
         CheckMethod::Cmac => own(PKey::cmac(&cbc, key)
             .and_then(|key| Signer::new_without_digest(&key)?.sign_oneshot_to_vec(&zeros)))?,
@@ -158,7 +170,7 @@ impl Run<'_> {
 
     /// The material of a key, if it leaves in the clear.
     fn bytes_of(&self, key: &Kept) -> Result<Option<Vec<u8>>, Stop> {
-        if !self.declares(Call::ExportKey) || !key.facts.extractable {
+        if !self.declares_for(Call::ExportKey, &key.facts.spec) || !key.facts.extractable {
             return Ok(None);
         }
         let export = self.backend.export_key(&self.ctx(), &key.id, &key.key);
@@ -237,7 +249,7 @@ fn all(run: &mut Run<'_>) -> Checked {
     );
     let bytes = run.bytes_of(&key)?;
     if let (Some(bytes), Some(check)) = (&bytes, &key.facts.check_value) {
-        let right = checked_by(bytes, check.method)?;
+        let right = checked_by(bytes, (Some(aes()), check.method))?;
         ensure!(
             !check.value.is_empty() && right.is_none_or(|right| right.starts_with(&check.value)),
             "the facts of a key have a check value that is not its own"
@@ -384,7 +396,7 @@ fn more_of_a_header(run: &mut Run<'_>) -> Checked {
                 });
                 Some(own(made)?)
             }
-            _ if spec.algorithm == aes => checked_by(&bytes, check.method)?,
+            _ if spec.algorithm == aes => checked_by(&bytes, (aes, check.method))?,
             _ => None,
         };
         ensure!(
@@ -679,9 +691,8 @@ fn with_rsa(run: &mut Run<'_>, key: &Kept, bytes: Option<&[u8]>) -> Checked {
         };
         let check = key.facts.check_value.as_ref();
         let by_check = match check {
-            Some(check) => {
-                checked_by(&clear, check.method)?.map(|right| right.starts_with(&check.value))
-            }
+            Some(check) => checked_by(&clear, (Some(aes()), check.method))?
+                .map(|right| right.starts_with(&check.value)),
             None => None,
         };
         let same = bytes.map(|bytes| bytes == clear).or(by_check);
@@ -752,7 +763,7 @@ fn with_rsa(run: &mut Run<'_>, key: &Kept, bytes: Option<&[u8]>) -> Checked {
             "unwrap_key, with RSA, gives another key than the one that was wrapped"
         );
     } else if let Some(check) = &back.facts.check_value {
-        let right = checked_by(&known, check.method)?;
+        let right = checked_by(&known, (Some(aes()), check.method))?;
         ensure!(
             right.is_none_or(|right| right.starts_with(&check.value)),
             "unwrap_key, with RSA, gives another key than the one that was wrapped"

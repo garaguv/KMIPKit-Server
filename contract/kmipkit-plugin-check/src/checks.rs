@@ -1060,7 +1060,7 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
                 "import_key was given {spec:?}, and its facts say {:?}",
                 created.facts.spec
             );
-            Some((id, created.key, bytes, spec.class))
+            Some((id, created.key, bytes, spec))
         }
         None => {
             if run.declares(Call::ImportKey) {
@@ -1080,8 +1080,18 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
              set_attributes were not tried with one",
         );
     }
-    if makes && run.declares(Call::ExportKey) {
-        if let Some((id, key, bytes, class)) = &imported {
+    // What is declared to leave is of some keys, and may not be of the one that was tried.
+    let gives = |run: &Run<'_>, spec: &KeySpec| run.declares_for(Call::ExportKey, spec);
+    let tried = imported.as_ref().map(|(.., spec)| spec.clone());
+    let tried = tried.or_else(|| run.spec_for(Call::CreateKey));
+    if let Some(spec) = tried.filter(|spec| run.declares(Call::ExportKey) && !gives(run, spec)) {
+        run.note(format!(
+            "export_key is not declared for {}, and was not tried with one",
+            named(&spec)
+        ));
+    } else if makes && run.declares(Call::ExportKey) {
+        if let Some((id, key, bytes, spec)) = &imported {
+            let class = &spec.class;
             let material = ok("export_key", run.backend.export_key(&run.ctx(), id, key))?;
             ensure!(
                 *material.bytes == *bytes,
@@ -1187,6 +1197,9 @@ fn facts_agree(run: &mut Run<'_>) -> Checked {
         return Ok(());
     }
     let leaves = run.make(true)?;
+    if !run.declares_for(Call::ExportKey, &leaves.asked) {
+        return Ok(());
+    }
     let sha256 = Enumerated::Known(HashingAlgorithm::Sha256);
     let raw = Some(Enumerated::Known(KeyFormatType::Raw));
     let digests = leaves.facts.digests.iter();
@@ -1344,7 +1357,7 @@ fn destroy_twice(run: &mut Run<'_>) -> Checked {
 
     // Every other call about it answers the same.
     let (id, key) = (&made.id, &made.key);
-    if run.declares(Call::ExportKey) {
+    if run.declares_for(Call::ExportKey, &made.asked) {
         let export = run.backend.export_key(&run.ctx(), id, key);
         refused("export_key of a destroyed key", export, &gone)?;
     }
@@ -2939,6 +2952,7 @@ fn hmacs(run: &mut Run<'_>) -> Checked {
             way: &Way::new(usage, parameters),
             header: None,
             extractable: false,
+            how,
         };
         match run.bring(&id, &known)? {
             Err(error) if error.kind == ErrorKind::UnsupportedParameters => continue,
@@ -3732,6 +3746,7 @@ fn nothing_shown(run: &mut Run<'_>) -> Checked {
     // A key that leaves is seen when it leaves, and then where it is said.
     if run.declares(Call::ExportKey)
         && let Ok(made) = run.make(true)
+        && run.declares_for(Call::ExportKey, &made.asked)
     {
         let _ = run.backend.export_key(&run.ctx(), &made.id, &made.key);
         let _ = run.describe(&made);

@@ -116,6 +116,7 @@ pub(super) fn cipher_macs(run: &mut Run<'_>) -> Result<bool, Stop> {
             way: &Way::new(usage, parameters.clone()),
             header: None,
             extractable: false,
+            how,
         };
         let created = run.bring(&id, &known)?;
         let created = ok(&format!("a key for {name}, brought,"), created)?;

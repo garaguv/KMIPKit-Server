@@ -4,7 +4,7 @@
 use crate::derived;
 use kmipkit_plugin::{KeyBlockHeader, PseudorandomFunction};
 
-use super::brought::{BY_WHAT_THEY_DO, Known};
+use super::brought::{BY_WHAT_THEY_DO, How, Known};
 use super::wrapped::{Kept, checked_by};
 use super::*;
 
@@ -217,14 +217,31 @@ pub(super) fn derived_keys(run: &mut Run<'_>) -> Checked {
     }
 }
 
-/// A base in the backend: one with these bytes or, with none, one that it makes.
+/// Which key a method is tried with: its bytes and how it is brought or, with none, one that the
+/// backend makes.
+type Of<'a> = (&'a KeySpec, Option<(&'a [u8], How)>);
+
+/// A base in the backend.
 fn base(
     run: &mut Run<'_>,
     how: &Try,
-    spec: &KeySpec,
-    material: Option<&[u8]>,
+    of: Of<'_>,
     extractable: bool,
 ) -> Result<(ObjectId, KeyRef), Stop> {
+    let created = base_or_why(run, how, of, extractable)?;
+    ok(
+        &format!("a key to derive from, for {},", how.name()),
+        created,
+    )
+}
+
+/// The same, or why the backend does not have it: it may take a key, and not to derive from.
+fn base_or_why(
+    run: &mut Run<'_>,
+    how: &Try,
+    (spec, material): Of<'_>,
+    extractable: bool,
+) -> Result<Result<(ObjectId, KeyRef), BackendError>, Stop> {
     let id = run.id();
     let header = how.usages.map(|(of_the_base, _)| {
         let mut header = KeyBlockHeader::new(of_the_base, 'X');
@@ -236,13 +253,14 @@ fn base(
         parameters: Vec::new(),
     };
     let created = match material {
-        Some(bytes) => {
+        Some((bytes, how)) => {
             let known = Known {
                 spec,
                 bytes,
                 way: &way,
                 header,
                 extractable,
+                how,
             };
             run.bring(&id, &known)?
         }
@@ -255,20 +273,20 @@ fn base(
             }
         }
     };
-    let created = ok(
-        &format!("a key to derive from, for {},", how.name()),
-        created,
-    )?;
+    let created = match created {
+        Ok(created) => created,
+        Err(error) => return Ok(Err(error)),
+    };
     run.made_to_use(&id, &created)?;
-    Ok((id, created.key))
+    Ok(Ok((id, created.key)))
 }
 
 /// Whether it was tried.
 fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
     let (method, name) = (how.method, how.name());
     let derives = |run: &Run<'_>, spec: &KeySpec| run.declares_for(Call::DeriveKey, spec);
-    let known = how.bases.iter().filter(|spec| derives(run, spec));
-    let mut known = known.filter_map(|spec| Some((spec.clone(), run.brings(spec)?)));
+    let bases = how.bases.iter().filter(|spec| derives(run, spec));
+    let bases: Vec<KeySpec> = bases.cloned().collect();
     let makes = |spec: &KeySpec| {
         let call = match spec.class {
             KeyClass::Private => Call::CreateKeyPair,
@@ -276,20 +294,45 @@ fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
         };
         run.declares_for(call, spec)
     };
-    let own_ones = how.bases.iter().filter(|spec| derives(run, spec));
-    let mut own_ones = own_ones.filter(|spec| makes(spec)).cloned();
-    let (spec, brought) = match (known.next(), own_ones.next()) {
-        (Some((spec, how)), _) => (spec, Some(how)),
-        (None, Some(spec)) => (spec, None),
-        (None, None) => {
+    // In the clear; with RSA; and one that the backend makes. **A base of payments never comes under
+    // RSA**: it has no place for what its key block says, and the server refuses it to clients.
+    let all = |how| bases.iter().map(move |spec| (spec.clone(), how));
+    let mut ways: Vec<(KeySpec, Option<How>)> = all(Some(How::Clear)).collect();
+    if how.usages.is_none() {
+        ways.extend(all(Some(How::WithRsa)));
+    }
+    ways.retain(|(spec, how)| how.is_some_and(|how| run.brings_so(spec, how)));
+    ways.extend(all(None).filter(|(spec, _)| makes(spec)));
+    let private = own(KeyKind::P256
+        .generate()
+        .and_then(|key| key.private_key_to_pkcs8()))?;
+    let bytes_of = |spec: &KeySpec| match spec.class {
+        KeyClass::Private => private.clone(),
+        _ => known_bytes(spec),
+    };
+    let mut ways = ways.into_iter().peekable();
+    let (spec, material, (id, key)) = loop {
+        let Some((spec, way)) = ways.next() else {
             run.note(format!(
                 "{name}: the backend takes no key that the checker derives from so and makes none, and \
                  it was not tried"
             ));
             return Ok(false);
+        };
+        let material = way.map(|way| (bytes_of(&spec), way));
+        let of = material.as_ref().map(|(bytes, way)| (&bytes[..], *way));
+        match base_or_why(run, &how, (&spec, of), true)? {
+            // It takes such keys, and not for this, or not so.
+            Err(error)
+                if error.kind == ErrorKind::UnsupportedParameters && ways.peek().is_some() => {}
+            base => {
+                let base = ok(&format!("a key to derive from, for {name},"), base)?;
+                break (spec, material, base);
+            }
         }
     };
-    let tried = brought.map_or(BY_WHAT_THEY_DO, |how| how.text());
+    let material = material.as_ref().map(|(bytes, way)| (&bytes[..], *way));
+    let tried = material.map_or(BY_WHAT_THEY_DO, |(_, how)| how.text());
     run.note(format!("{name}: tried {tried}"));
     let is_des = spec.algorithm == Some(TDES.into());
     match method {
@@ -300,14 +343,6 @@ fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
         DeriveMethod::EmvSessionKey => how.data = pattern(if is_des { 8 } else { 16 }),
         _ => {}
     }
-    let material = match (brought, spec.class) {
-        (None, _) => None,
-        (_, KeyClass::Private) => Some(own(KeyKind::P256
-            .generate()
-            .and_then(|key| key.private_key_to_pkcs8()))?),
-        _ => Some(known_bytes(&spec)),
-    };
-    let material = material.as_deref();
     let new_spec = match (method, how.usages) {
         (_, Some(_)) => spec.clone(),
         (DeriveMethod::Agree, _) => secret(256),
@@ -337,7 +372,6 @@ fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
         });
         new
     };
-    let (id, key) = base(run, &how, &spec, material, true)?;
     let derive = |run: &Run<'_>, id: &ObjectId, key: &KeyRef, new: CreateKey| {
         let request = how.request(new);
         run.backend.derive_key(&run.ctx(), id, key, &request)
@@ -366,7 +400,7 @@ fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
         parameters: way.clone(),
     };
     let nobody_saw = match material {
-        Some(material) => {
+        Some((material, _)) => {
             let request = how.request(new(&own_id, &new_spec, true, &way));
             let expected = derived(&spec, material, &request)
                 .or_else(|error| fail(format!("the checker did not derive: {error}")))?;
@@ -379,7 +413,7 @@ fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
         }
         // The same again is the same key, and of another base it is another.
         None => {
-            let (other_id, other_key) = base(run, &how, &spec, None, true)?;
+            let (other_id, other_key) = base(run, &how, (&spec, None), true)?;
             let mut unseen = false;
             for (what, id, key, same) in [
                 ("the same base and the same data", &id, &key, true),
@@ -444,7 +478,7 @@ fn one_method(run: &mut Run<'_>, mut how: Try) -> Result<bool, Stop> {
     }
 
     // From one that was made to stay.
-    let (id, key) = base(run, &how, &spec, material, false)?;
+    let (id, key) = base(run, &how, (&spec, material), false)?;
     let stays = run.id();
     let made = derive(run, &id, &key, new(&stays, &new_spec, false, &way));
     let made = ok(&format!("derive_key, {name}, from a key that stays,"), made)?;
@@ -473,7 +507,7 @@ fn alike(spec: &KeySpec, one: &[u8], other: &[u8]) -> bool {
 
 /// The material of a key, if it leaves in the clear.
 fn material_of(run: &Run<'_>, key: &Kept) -> Result<Option<Vec<u8>>, Stop> {
-    if !key.facts.extractable || !run.declares(Call::ExportKey) {
+    if !key.facts.extractable || !run.declares_for(Call::ExportKey, &key.facts.spec) {
         return Ok(None);
     }
     let given = run.backend.export_key(&run.ctx(), &key.id, &key.key);
@@ -501,17 +535,20 @@ fn right(run: &mut Run<'_>, key: &Kept, expected: &[u8]) -> Result<Option<bool>,
     if let Some(bytes) = material_of(run, key)? {
         return Ok(Some(alike(spec, &bytes, expected)));
     }
-    if spec.algorithm != Some(aes()) {
-        return Ok(None);
-    }
-    if let Some(check) = &key.facts.check_value
-        && let Some(right) = checked_by(expected, check.method)?
+    let cipher = [Some(aes()), Some(TDES.into())].contains(&spec.algorithm);
+    if let Some(check) = key.facts.check_value.as_ref().filter(|_| cipher)
+        && let Some(right) = checked_by(expected, (spec.algorithm, check.method))?
     {
-        return Ok(Some(right.starts_with(&check.value)));
+        return Ok(Some(
+            !check.value.is_empty() && right.starts_with(&check.value),
+        ));
     }
-    if !run.declares_for(Call::Crypt, spec) || run.brings(spec).is_none() {
+    let how = run
+        .brings(spec)
+        .filter(|_| spec.algorithm == Some(aes()) && run.declares_for(Call::Crypt, spec));
+    let Some(how) = how else {
         return Ok(None);
-    }
+    };
     // The same one, brought: what one encrypts, the other decrypts.
     let id = run.id();
     let known = Known {
@@ -523,9 +560,12 @@ fn right(run: &mut Run<'_>, key: &Kept, expected: &[u8]) -> Result<Option<bool>,
         },
         header: None,
         extractable: false,
+        how,
     };
-    let brought = run.bring(&id, &known)?;
-    let brought = ok("a key to compare with, brought,", brought)?;
+    let brought = match run.bring(&id, &known)? {
+        Err(error) if error.kind == ErrorKind::UnsupportedParameters => return Ok(None),
+        brought => ok("a key to compare with, brought,", brought)?,
+    };
     run.made_to_use(&id, &brought)?;
     let other = Kept {
         id,
@@ -557,7 +597,12 @@ fn weak_des(run: &mut Run<'_>) -> Checked {
         .cryptographic_algorithm(TDES)
         .block_cipher_mode(BlockCipherMode::Ecb);
     (how.data, how.iv) = (pattern(8).repeat(2), None);
-    let (id, key) = base(run, &how, &spec, Some(&known_bytes(&spec)), true)?;
+    let known = known_bytes(&spec);
+    let of = run.brings(&spec).map(|way| (&known[..], way));
+    let Ok((id, key)) = base_or_why(run, &how, (&spec, of), true)? else {
+        run.note("the backend derives from no key of 3DES that the checker knows".to_owned());
+        return Ok(());
+    };
     let weak = run.id();
     let new = CreateKey::new(weak.clone(), new, usage(), true);
     let answer = run

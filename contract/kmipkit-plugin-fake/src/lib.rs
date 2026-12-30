@@ -571,6 +571,8 @@ pub struct FakePlugin {
     cbc: bool,
     /// Whether a key of 3DES that is derived has its parity set.
     parity: bool,
+    /// Whether no base comes from outside in the clear, nor any of payments.
+    own_bases: bool,
     fault: Option<Fault>,
 }
 
@@ -585,6 +587,7 @@ impl FakePlugin {
             pieces: None,
             cbc: false,
             parity: true,
+            own_bases: false,
             fault: None,
         }
     }
@@ -593,6 +596,13 @@ impl FakePlugin {
     /// as they come.
     pub fn with_no_parity(mut self) -> FakePlugin {
         self.parity = false;
+        self
+    }
+
+    /// The same fake, as a device that takes keys in the clear and not to derive from, and to which a
+    /// base of payments comes in no way: it makes them.
+    pub fn with_its_own_bases(mut self) -> FakePlugin {
+        self.own_bases = true;
         self
     }
 
@@ -866,6 +876,7 @@ impl Plugin for FakePlugin {
             pieces: self.pieces,
             cbc: self.cbc,
             parity: self.parity,
+            own_bases: self.own_bases,
             fault: self.fault,
             busy: Mutex::new(()),
             inside: AtomicU32::new(0),
@@ -1610,6 +1621,8 @@ struct FakeBackend {
     cbc: bool,
     /// Whether a key of 3DES that is derived has its parity set.
     parity: bool,
+    /// Whether no base comes from outside in the clear, nor any of payments.
+    own_bases: bool,
     fault: Option<Fault>,
     /// Held by the one caller `Fault::OneCallAtATime` lets in.
     busy: Mutex<()>,
@@ -1697,6 +1710,14 @@ impl FakeBackend {
         let aes = key.spec.algorithm == Some(CryptographicAlgorithm::Aes.into());
         if key.header.is_some() && aes {
             facts.check_value = check_value(&key.material).ok();
+        }
+        // That of X9.24 for 3DES: a block of zeros, encrypted, and three bytes of it.
+        let des = key.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into());
+        if key.header.is_some() && des {
+            let whole = [&key.material[..], &key.material[..8]].concat();
+            let zeros = openssl::symm::encrypt(Cipher::des_ede3(), &whole, None, &[0; 8]);
+            let value = zeros.ok();
+            facts.check_value = value.map(|sum| CheckValue::new(CheckMethod::Zeros, &sum[..3]));
         }
         let hmac = key.spec.algorithm == Some(CryptographicAlgorithm::HmacSha256.into());
         if key.header.is_some() && hmac {
@@ -2131,6 +2152,9 @@ impl Backend for FakeBackend {
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
         self.enter(ctx)?;
         supported(&req.spec)?;
+        if self.own_bases && req.usage.contains(CryptographicUsageMask::DERIVE_KEY) {
+            return Err(no_such_parameters());
+        }
         if !matches!(req.material.form, MaterialForm::Clear) {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
@@ -2192,6 +2216,13 @@ impl Backend for FakeBackend {
         let (_, found) = key_of(&mut store, id, key)?;
         if !found.extractable && !self.has(Fault::ExportsWhatStays) {
             return Err(error(ErrorKind::NotExtractable, "the key was made to stay"));
+        }
+        let gives = self.capabilities.supports.iter().any(|support| {
+            support.call == Call::ExportKey
+                && support.class.is_none_or(|class| class == found.spec.class)
+        });
+        if !gives {
+            return Err(no_such_parameters());
         }
         let mut material = found.material.to_vec();
         if self.has(Fault::ExportsOtherBytes) {
@@ -2323,6 +2354,11 @@ impl Backend for FakeBackend {
             self.has(Fault::TellsWhyItDoesNotOpen),
         );
         let needed = CryptographicUsageMask::UNWRAP_KEY;
+        let of_payments = |it: &KeyBlockHeader| it.usage.starts_with(['B', 'E']);
+        let bare = matches!(req.with, UnwrapWith::Rsa { .. });
+        if self.own_bases && bare && req.header.as_ref().is_some_and(of_payments) {
+            return Err(no_such_parameters());
+        }
         let mut extractable = req.extractable;
         let mut private = None;
         let opened = match &req.with {

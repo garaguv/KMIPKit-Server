@@ -50,7 +50,8 @@ A link is the word of a client. So is a certificate that it registers. And an ob
 7. **A key block says what the key may do now.** If its mask is narrower than its mode of use, or the key is over and only processes, the block has the mode that says that: `B` is
    `E` for a key that only encrypts, and `D` for one that is over. If X9.143 has no letter for it, the key does not leave in a block.
    - The contract has a field for it, `WrapKey::mode_of_use`. A backend that cannot says so, and the key does not leave.
-   - Of a usage that KMIP has no word for, an empty mask says nothing, and the mode is that of the key.
+   - Of a usage that KMIP has no word for, as that of a key for PINs, an empty mask says nothing, and the mode is that of the key, whichever it is: `N` leaves as `N`. To write `B` there would be less, and nobody asked for less.
+   - Of a usage that it has a word for, a key with an empty mask does nothing, and does not leave in a block.
    - As the backend keeps it, a key says what it was made with: nobody can change that. It is one reason more for its permission.
 8. ***Usage Limits* and dates do not travel in a key block**, and the pages say it. Who gives a key away gives it whole.
 

@@ -42,18 +42,28 @@ pub(super) struct Known<'a> {
     pub way: &'a Way,
     pub header: Option<KeyBlockHeader>,
     pub extractable: bool,
+    /// How it is brought: what [`Run::brings`] says, or another way that is declared.
+    pub how: How,
 }
 
 impl Run<'_> {
-    /// How a key like this is brought, if it can be.
+    /// How a key like this is brought, if it can be: the first way that is declared.
     pub(super) fn brings(&self, spec: &KeySpec) -> Option<How> {
+        [How::Clear, How::WithRsa]
+            .into_iter()
+            .find(|how| self.brings_so(spec, *how))
+    }
+
+    /// Whether the backend declares that it takes a key like this so. That it takes one for what
+    /// it is wanted for, only it says.
+    pub(super) fn brings_so(&self, spec: &KeySpec, how: How) -> bool {
         let unwraps = self.capabilities.unwraps.contains(&WrapForm::Rsa)
             && spec.class == KeyClass::Symmetric
             && self.declares_for(Call::UnwrapKey, spec)
             && self.declares_for(Call::CreateKeyPair, &KeyKind::Rsa.spec());
-        match self.declares_for(Call::ImportKey, spec) {
-            true => Some(How::Clear),
-            false => unwraps.then_some(How::WithRsa),
+        match how {
+            How::Clear => self.declares_for(Call::ImportKey, spec),
+            How::WithRsa => unwraps,
         }
     }
 
@@ -85,14 +95,14 @@ impl Run<'_> {
         Ok(opener)
     }
 
-    /// Brings a key to the backend, as [`brings`](Run::brings) says.
+    /// Brings a key to the backend.
     pub(super) fn bring(
         &mut self,
         id: &ObjectId,
         known: &Known<'_>,
     ) -> Result<Result<Created, BackendError>, Stop> {
         let Known { spec, bytes, .. } = known;
-        if self.brings(spec) != Some(How::WithRsa) {
+        if known.how == How::Clear {
             let material = Material::clear(spec.class, bytes.to_vec());
             let (usage, leaves) = (known.way.usage, known.extractable);
             let mut request = ImportKey::new(id.clone(), (*spec).clone(), usage, leaves, material);

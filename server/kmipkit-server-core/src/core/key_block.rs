@@ -656,16 +656,20 @@ pub(super) fn now_does(
     // Of a use that KMIP has no word for, the mask says nothing.
     let has_words = matches!(header.usage.as_str(), "D0" | "D1" | "D3")
         || header.usage.starts_with(['B', 'E', 'K', 'M', 'S']);
-    let mut may = match said == Mask::default() && !has_words {
-        true => all,
-        false => said,
-    };
+    let says_nothing = said == Mask::default() && !has_words;
+    if says_nothing && !over {
+        return Ok(None);
+    }
+    let mut may = if says_nothing { all } else { said };
     if over {
         let processes = Mask::DECRYPT | Mask::UNWRAP_KEY | Mask::MAC_VERIFY | Mask::VERIFY;
         may = Mask::from_bits(may.bits() & processes.bits());
     }
     let mode = mode_of(may);
-    if mode == header.mode_of_use || (all == Mask::default() && !over) {
+    // `N` is all that the usage lets, and says it only of a key that does all of it.
+    let same = mode == header.mode_of_use && (mode != 'N' || may == all);
+    let nothing = may == Mask::default();
+    if (same && !nothing) || (all == Mask::default() && !over) {
         return Ok(None);
     }
     let mut less = header.clone();
@@ -1007,6 +1011,43 @@ mod tests {
             let kept = said(&KeyBlockHeader::new(usage, mode));
             assert_eq!(allows(&kept, Use::Certify).is_ok(), good, "{usage}{mode}");
         }
+    }
+
+    /// With a mask that says nothing the key leaves with the mode it has, if KMIP has no word for its
+    /// usage; and if it has one, with no mask the key does nothing, and does not leave.
+    #[test]
+    fn a_key_with_an_empty_mask_leaves_with_its_own_mode_or_does_not() {
+        for mode in "BCDEGNSTVX".chars() {
+            for usage in ["P0", "P1", "V0", "V1", "C0", "I0"] {
+                let header = KeyBlockHeader::new(usage, mode);
+                assert_eq!(
+                    now_does(&[], &header, false).ok(),
+                    Some(None),
+                    "{usage} {mode}"
+                );
+                // One that is over leaves with less, or does not.
+                if let Ok(over) = now_does(&[], &header, true) {
+                    let processes = |mode| "DV".contains::<char>(mode);
+                    assert!(processes(over.unwrap_or(mode)), "{usage} {mode} {over:?}");
+                }
+            }
+            for usage in ["B0", "D0", "E0", "K0", "M3", "S0"] {
+                let header = KeyBlockHeader::new(usage, mode);
+                // A mode that is of no such usage says nothing that a mask could take away.
+                let says_something = bits_of(&header) != Mask::default();
+                let refused = now_does(&[], &header, false).is_err();
+                assert_eq!(refused, says_something, "{usage} {mode}");
+            }
+        }
+        // With one, N becomes what the mask says.
+        let of = |mask| [Given::CryptographicUsageMask(mask)];
+        let free = KeyBlockHeader::new("D0", 'N');
+        let both = Mask::ENCRYPT | Mask::DECRYPT;
+        assert_eq!(now_does(&of(both), &free, false).unwrap(), Some('B'));
+        assert_eq!(
+            now_does(&of(Mask::ENCRYPT), &free, false).unwrap(),
+            Some('E')
+        );
     }
 
     #[test]

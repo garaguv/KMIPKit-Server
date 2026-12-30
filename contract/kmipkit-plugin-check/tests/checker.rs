@@ -754,6 +754,61 @@ fn a_backend_with_no_key_in_the_clear_is_tried_with_what_it_has() {
     assert_eq!(failed(&report), [22], "{report}");
 }
 
+/// A device may give private keys in the clear and no symmetric one: it is not asked for one.
+#[test]
+fn a_backend_that_gives_some_keys_in_the_clear_is_asked_for_those() {
+    let mut some = FakePlugin::full_capabilities();
+    some.supports
+        .retain(|support| support.call != Call::ExportKey);
+    let private = Support::keys(Call::ExportKey, KeyClass::Private, None, &[]);
+    some.supports.push(private);
+    let report = run(&FakePlugin::new().with_capabilities(some));
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[0].notes.join("\n");
+    assert!(notes.contains("export_key is not declared for"), "{report}");
+}
+
+/// It may take keys in the clear, and no base to derive from: another way is tried, and that of
+/// payments is made in the backend, for no client brings it under RSA. Its check value says
+/// whether what comes of it is right, where the base is known.
+#[test]
+fn a_base_gets_to_the_backend_as_it_can() {
+    let report = run(&FakePlugin::new().with_its_own_bases());
+    assert!(report.passed(), "{report}");
+    let notes = &report.checks[21].notes;
+    let says = |name: &str, how: &str| {
+        let is_it = |note: &String| note.starts_with(name) && note.contains(how);
+        assert!(notes.iter().any(is_it), "{name}: {report}");
+    };
+    says("Counter with Hmac", "brought wrapped with RSA");
+    for name in ["DukptInitialKey", "EmvCardKeyA", "EmvSessionKey"] {
+        says(name, "compared with each other");
+    }
+
+    // Nothing of 3DES is seen in the clear, and the base is known.
+    let mut of_payments = FakePlugin::full_capabilities();
+    of_payments
+        .supports
+        .retain(|support| support.call != Call::ExportKey);
+    of_payments.derives = vec![
+        kmipkit_plugin::DeriveMethod::DukptInitialKey,
+        kmipkit_plugin::DeriveMethod::EmvCardKeyA,
+    ];
+    let fake = || FakePlugin::new().with_capabilities(of_payments.clone());
+    let report = run(&fake());
+    assert!(report.passed(), "{report}");
+    let notes = report.checks[21].notes.join("\n");
+    assert!(!notes.contains("did not see which it is"), "{report}");
+    let report = run(&fake().with_fault(Fault::DerivesAnother));
+    assert_eq!(failed(&report), [22], "{report}");
+    assert!(
+        report
+            .to_string()
+            .contains("DukptInitialKey, gives another key"),
+        "{report}"
+    );
+}
+
 /// What is not promised is not asked for.
 #[test]
 fn a_device_may_have_one_function_and_leave_the_parity_as_it_comes() {
