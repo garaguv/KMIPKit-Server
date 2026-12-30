@@ -6,6 +6,7 @@ use kmipkit_plugin::{
     CheckMethod, KeyBlock, KeyBlockHeader, OptionalBlock, UnwrapKey, UnwrapWith, WrapForm, WrapKey,
     WrapWith, Wrapped,
 };
+use openssl::cipher_ctx::{CipherCtx, CipherCtxFlags};
 use openssl::symm::Cipher;
 
 use super::*;
@@ -295,7 +296,7 @@ fn all(run: &mut Run<'_>) -> Checked {
             stays_kept(run, what, &kept, wrapped)?;
         }
     }
-    Ok(())
+    in_pkcs8(run, &key)
 }
 
 /// A key that was made to stay does not leave because it went out as the backend keeps it and
@@ -731,6 +732,246 @@ fn with_rsa(run: &mut Run<'_>, key: &Kept, bytes: Option<&[u8]>) -> Checked {
             "unwrap_key, with RSA, gives another key than the one that was wrapped"
         );
     }
+    Ok(())
+}
+
+/// *AES Key Wrap with Padding* (RFC 5649) with OpenSSL and a key of 256 bits. `None`: it
+/// does not open.
+fn wrap_pad(key: &[u8], data: &[u8], wraps: bool) -> Option<Vec<u8>> {
+    let mut ctx = CipherCtx::new().ok()?;
+    ctx.set_flags(CipherCtxFlags::FLAG_WRAP_ALLOW);
+    let cipher = openssl::cipher::Cipher::aes_256_wrap_pad();
+    match wraps {
+        true => ctx.encrypt_init(Some(cipher), Some(key), None).ok()?,
+        false => ctx.decrypt_init(Some(cipher), Some(key), None).ok()?,
+    }
+    if !wraps && (data.len() < 16 || !data.len().is_multiple_of(8)) {
+        return None;
+    }
+    // OpenSSL erases as many bytes as came when a key does not open, which is more than what
+    // would be in it: the room is for all of them.
+    let mut out = vec![0; data.len() + 16];
+    let bytes = ctx.cipher_update(data, Some(&mut out)).ok()?;
+    out.truncate(bytes);
+    Some(out)
+}
+
+/// The key that private keys are wrapped with, and its bytes if the checker brought it.
+struct Wraps {
+    id: ObjectId,
+    key: KeyRef,
+    known: Option<[u8; 32]>,
+}
+
+impl Wraps {
+    fn with(&self) -> WrapWith {
+        WrapWith::Pkcs8 {
+            id: self.id.clone(),
+            key: self.key.clone(),
+        }
+    }
+}
+
+/// Private keys under an AES key. The checker does the other side with OpenSSL if the backend
+/// takes a key that it knows to wrap with.
+fn in_pkcs8(run: &mut Run<'_>, symmetric: &Kept) -> Checked {
+    let is_in = |forms: &[WrapForm]| forms.contains(&WrapForm::Pkcs8);
+    let wraps = is_in(&run.capabilities.wraps);
+    if !wraps && !is_in(&run.capabilities.unwraps) {
+        return Ok(());
+    }
+    let both = CryptographicUsageMask::WRAP_KEY | CryptographicUsageMask::UNWRAP_KEY;
+    let spec = KeySpec::new(KeyClass::Symmetric, Some(aes()), 256);
+    let known = sha256(b"the key that the checker wraps private keys with");
+    let id = run.id();
+    let brought = run.declares_for(Call::ImportKey, &spec).then(|| {
+        let material = Material::clear(KeyClass::Symmetric, known);
+        let request = ImportKey::new(id.clone(), spec, both, false, material);
+        run.backend.import_key(&run.ctx(), &request)
+    });
+    let kek = match brought {
+        Some(Ok(created)) => {
+            run.backend.hide("the material of a key that wraps", &known);
+            run.made_to_use(&id, &created)?;
+            Wraps {
+                id,
+                key: created.key,
+                known: Some(known),
+            }
+        }
+        _ => {
+            run.note(
+                "the backend takes no key to wrap with, so nobody read what it gives in PKCS#8",
+            );
+            let kek = run.aes_for(both, &KeyBlockHeader::new("K0", 'B'), false)?;
+            Wraps {
+                id: kek.id,
+                key: kek.key,
+                known: None,
+            }
+        }
+    };
+    if wraps {
+        let answer = run.wrap(symmetric, &kek.with());
+        let refuses = [ErrorKind::UnsupportedParameters, ErrorKind::BadParameters];
+        refused("wrap_key, in PKCS#8, of a symmetric key,", answer, &refuses)?;
+    }
+    let mut tried = false;
+    for kind in KeyKind::ALL {
+        let of = if wraps {
+            Call::WrapKey
+        } else {
+            Call::UnwrapKey
+        };
+        let calls = [Call::ImportKey, Call::CreateKeyPair];
+        let mut calls = calls.into_iter();
+        let made = calls.find(|call| run.declares_for(*call, &kind.spec()));
+        if let Some(call) = made.filter(|_| run.declares_for(of, &kind.spec())) {
+            tried = true;
+            a_private_key(run, (kind, call), &kek, symmetric)?;
+        }
+    }
+    if !tried {
+        run.note("no private key that the checker knows is wrapped in PKCS#8: it was not tried");
+    }
+    Ok(())
+}
+
+fn a_private_key(
+    run: &mut Run<'_>,
+    (kind, call): (KeyKind, Call),
+    kek: &Wraps,
+    symmetric: &Kept,
+) -> Checked {
+    let form = "in PKCS#8";
+    let name = kind.name();
+    let spec = kind.spec();
+    let made = |run: &mut Run<'_>, extractable| -> Result<Kept, Stop> {
+        let id = run.id();
+        let material = match call {
+            Call::ImportKey => {
+                let pkcs8 = own(own(kind.generate())?.private_key_to_pkcs8())?;
+                Some(Material::clear(KeyClass::Private, pkcs8))
+            }
+            _ => None,
+        };
+        let (way, answer) = run.ask_each_way(
+            &run.ctx(),
+            &id,
+            (call, &spec),
+            extractable,
+            material.as_ref(),
+        );
+        let created = ok(&format!("a private key of {name} to wrap,"), answer)?;
+        run.made_to_use(&id, &created)?;
+        Ok(Kept {
+            id,
+            key: created.key,
+            facts: created.facts,
+            parameters: way.parameters,
+        })
+    };
+    if !run.capabilities.wraps.contains(&WrapForm::Pkcs8) {
+        run.note("the backend takes private keys in PKCS#8 and gives none: the checker makes none");
+        return Ok(());
+    }
+    let key = made(run, true)?;
+    ensure!(
+        key.facts.wrappable,
+        "the facts of a private key of {name} do not say that it leaves wrapped, and it was made to \
+         leave"
+    );
+    let what = format!("wrap_key, {form}, of a key of {name},");
+    let wrapped = ok(&what, run.wrap(&key, &kek.with()))?;
+    ensure!(
+        wrapped.header.is_none(),
+        "{what} answers a header, and PKCS#8 has no place for one"
+    );
+    let public = public_half(kind, "the creation", &key.facts)?;
+    if let Some(known) = &kek.known {
+        let clear = wrap_pad(known, &wrapped.bytes, false);
+        // The library takes other forms for one: a PrivateKeyInfo is its version, 0, and then a
+        // structure that says the algorithm.
+        let is_one = |clear: &Vec<u8>| {
+            let after = |bytes: usize| clear.get(bytes..).unwrap_or_default();
+            (2..6).any(|bytes| after(bytes).starts_with(&[2, 1, 0, 0x30]))
+        };
+        let clear = clear.filter(is_one);
+        let clear = clear.and_then(|clear| PKey::private_key_from_pkcs8(&clear).ok());
+        ensure!(
+            clear.is_some_and(|clear| clear.public_eq(&public)),
+            "{what} gives what is not the PKCS#8 of that key"
+        );
+    }
+    let kept = made(run, false)?;
+    ensure!(
+        !kept.facts.wrappable,
+        "a private key made with extractable: false says in its facts that it leaves wrapped"
+    );
+    refused(
+        "wrap_key, in PKCS#8, of a private key that was made to stay,",
+        run.wrap(&kept, &kek.with()),
+        &[ErrorKind::NotExtractable],
+    )?;
+    let with = WrapWith::Pkcs8 {
+        id: symmetric.id.clone(),
+        key: symmetric.key.clone(),
+    };
+    refused(
+        "wrap_key, in PKCS#8, with a key that is not for wrapping,",
+        run.wrap(&key, &with),
+        &[
+            ErrorKind::UnsupportedParameters,
+            ErrorKind::BadParameters,
+            ErrorKind::Denied,
+        ],
+    )?;
+    if !run.capabilities.unwraps.contains(&WrapForm::Pkcs8) {
+        run.note("the backend gives private keys in PKCS#8 and takes none");
+        return Ok(());
+    }
+
+    let mut changed = wrapped.bytes.clone();
+    changed[9] ^= 1;
+    let from = UnwrapWith::Pkcs8 {
+        id: kek.id.clone(),
+        key: kek.key.clone(),
+    };
+    let asked = request(&key, from, wrapped);
+    let mut wrong = vec![
+        ("with a bit changed", changed),
+        ("that is not one", b"not wrapped at all".to_vec()),
+    ];
+    if let Some(known) = &kek.known {
+        let nothing = wrap_pad(known, b"what is no private key", true);
+        wrong.extend(nothing.map(|nothing| ("that is no private key", nothing)));
+    }
+    does_not_open(run, form, &asked, wrong)?;
+    let id = run.id();
+    let what = format!("unwrap_key, {form}, of a key of {name},");
+    let created = ok(&what, run.unwrap(&id, &asked))?;
+    run.made_to_use(&id, &created)?;
+    let back = public_half(kind, "unwrap_key", &created.facts)?;
+    ensure!(
+        back.public_eq(&public),
+        "{what} gives another key than the one that was wrapped"
+    );
+    if run.capabilities.labels {
+        let again = run.unwrap(&id, &asked);
+        refused(
+            &format!("{what} again with the identifier of a key that is there,"),
+            again,
+            &[ErrorKind::AlreadyExists],
+        )?;
+    }
+    let mut other = asked;
+    other.spec = Some(KeySpec::new(
+        KeyClass::Private,
+        Some(CryptographicAlgorithm::Rsa.into()),
+        3072,
+    ));
+    let what = format!("{what} that is said to be another,");
+    run.not_unwrapped(&what, &other, &[ErrorKind::BadParameters])?;
     Ok(())
 }
 

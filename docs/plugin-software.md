@@ -245,17 +245,18 @@ the only place where a key is.
 
 ## Key blocks
 
-It wraps and unwraps in the three forms of the contract ([`objects.md`](objects.md#wrapped-keys)).
+It wraps and unwraps in the four forms of the contract ([`objects.md`](objects.md#wrapped-keys)).
 
 | Form | The key that wraps | The keys it wraps |
 |---|---|---|
 | Key block of ASC X9.143, version D (ISO 20038) | AES of 128, 192 and 256 bits | AES and 3DES |
 | Key block of ASC X9.143, version B | 3DES of 112 and 168 bits | AES and 3DES that are not stronger |
 | RSA with *OAEP* | A public key of 2048 bits or more | AES and 3DES |
+| *AES Key Wrap with Padding*, over PKCS#8 | AES of 128, 192 and 256 bits | Private keys: of RSA of less than 7680 bits, on P-256 and of Ed25519 with any; those that are stronger, with a longer one |
 | As it keeps it | The master key | Any that it keeps |
 
 - **It opens the examples of the standards**: those of TR-31:2018, sections A.7.2.2, A.7.3.2 and
-  A.7.4; of X9.143:2021, 8.1 and 8.4.2; and of ISO 20038:2017, B.3. The versions A and C, which
+  A.7.4; of X9.143:2021, 8.1 and 8.4.2; of ISO 20038:2017, B.3; and of RFC 5649, section 6. The versions A and C, which
   X9.143 withdrew, are refused.
 - **A key is not wrapped under a weaker one** (NIST SP 800-57 Part 1 Rev. 5, section 5.6.1): AES of
   256 bits is not under AES of 128 nor under 3DES. *Unsupported Cryptographic Parameters*.

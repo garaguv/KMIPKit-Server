@@ -256,7 +256,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_GCM,
          KMIPKIT_KEY_ROLE_TYPE_CVK}};
     static const uint32_t wraps[] = {KMIPKIT_WRAP_KEY_BLOCK, KMIPKIT_WRAP_RSA,
-                                     KMIPKIT_WRAP_AS_KEPT};
+                                     KMIPKIT_WRAP_AS_KEPT, KMIPKIT_WRAP_PKCS8};
     kmipkit_support supports[18];
     kmipkit_loaded loaded = {"/lib/acme.so", {0}};
     kmipkit_capabilities can;
@@ -293,9 +293,9 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.makes_iv_count = 2;
     can.identity = "cluster \xc3\xb1";
     can.wraps = wraps;
-    can.wraps_count = 3;
+    can.wraps_count = 4;
     can.unwraps = wraps;
-    can.unwraps_count = 3;
+    can.unwraps_count = 4;
     can.headers = true;
     can.cipher_macs = cipher_macs;
     can.cipher_macs_count = 3;
@@ -600,8 +600,10 @@ static uint32_t wrapping_is_right(kmipkit_call *call, const kmipkit_wrapping *re
 {
     bool rsa = request->form == KMIPKIT_WRAP_RSA;
     CHECK(request->size == sizeof(kmipkit_wrapping));
-    CHECK(rsa || request->form == KMIPKIT_WRAP_KEY_BLOCK || request->form == KMIPKIT_WRAP_AS_KEPT);
-    if (request->form == KMIPKIT_WRAP_KEY_BLOCK || (rsa && unwraps))
+    bool symmetric =
+        request->form == KMIPKIT_WRAP_KEY_BLOCK || request->form == KMIPKIT_WRAP_PKCS8;
+    CHECK(rsa || symmetric || request->form == KMIPKIT_WRAP_AS_KEPT);
+    if (symmetric || (rsa && unwraps))
         CHECK(is(request->wrapping_id, "kek") && same(request->wrapping_key, "KEK"));
     else
         CHECK(request->wrapping_id == NULL && request->wrapping_key.data == NULL);

@@ -99,7 +99,7 @@ An object is kept in two parts
   key in *PKCS#1* or *X.509* is opened, and one that is not a public key
   is refused: *PKCS#1* is also the format of a private key. A public key
   in *Raw* says nothing of itself, and is refused.
-- A symmetric key may come wrapped, and a private one in one of the ways: see
+- A symmetric key may come wrapped, and a private one in two of the ways: see
   "[Wrapped keys](#wrapped-keys)". One with attributes inside its *Key Value* is answered
   *Feature Not Supported*.
 - **A PGP key is kept as it came, and no operation uses it**
@@ -700,12 +700,14 @@ wraps and unwraps**, and no key is in the clear in the server. Decision
 |---|---|---|---|
 | *TR-31* | A symmetric key that wraps | *No Encoding*, or none | A key block of ASC X9.143, version D under AES and B under 3DES |
 | *Encrypt* | A public key of RSA that wraps, of 2048 bits or more; to bring one, its private key. *Cryptographic Parameters* with *OAEP* and its hashes, or those the key has | *No Encoding* | The bytes of the key, encrypted |
+| *Encrypt* | A symmetric key of AES that wraps. *Cryptographic Parameters* with the *Block Cipher Mode* `AESKeyWrapPadding`, or those the key has | *No Encoding* | **A private key**: its PKCS#8, encrypted as RFC 5649 says. The request has the *Key Format Type* `PKCS#8` |
 | *As Kept By The Backend*, `0x80000001`, an [extension](extensions.md) | None | *No Encoding*, or none | The key as its backend keeps it. **It needs the permission `as_kept`** |
 
-Which of the three there are is of the backend: the software plugin has them all, and the
+Which of the four there are is of the backend: the software plugin has them all, and the
 PKCS#11 plugin and the KMIP bridge none. A form it has not is answered *Feature Not Supported*.
 
-- **A symmetric key is wrapped in the three; a private one as the backend keeps it.** A key
+- **A symmetric key is wrapped with *TR-31* and with RSA, a private one with AES, and both as the backend keeps them** (decision
+  [0117](decisions/0117-private-keys-that-leave-wrapped.md)). A key
   that is not *Extractable* leaves only as the backend keeps it. A *Sensitive* one leaves
   wrapped in any.
 - The answer has the *Key Block* of the object, with the wrapped key as the bytes of its *Key
@@ -778,6 +780,21 @@ Create
   to its private key.
 - **A key that came wrapped is not trusted by itself**: whoever brought it may have it.
 - To unwrap, a key need not be trusted: its mask has *Unwrap Key*.
+- **To wrap private keys**, its `KeyUsage` is `K0`, or it has none.
+
+```text
+Get
+  Unique Identifier          (the private key)
+  Key Format Type            PKCS#8
+  Key Wrapping Specification
+    Wrapping Method            Encrypt
+    Encryption Key Information
+      Unique Identifier          (the key of AES)
+      Cryptographic Parameters   Block Cipher Mode AESKeyWrapPadding
+    Encoding Option            No Encoding
+```
+
+Whoever has the same key of AES opens it with no server: `openssl enc -d -id-aes256-wrap-pad -iv A65959A6 -K (the key, in hexadecimal)`.
 
 **A key that comes wrapped is always *Sensitive***: it leaves wrapped, and never in the clear.
 
@@ -792,10 +809,11 @@ Create
 | It is not for wrapping, or does something else too | *Incompatible Cryptographic Usage Mask* | *Permission Denied* |
 | It is not of the type that the method asks for | *Invalid Object Type* | *Invalid Field* |
 | The *Encoding Option* is *TTLV Encoding*, or attributes are asked for in the wrapped key | *Encoding Option Error* | *Invalid Field* |
+| The *Key Format Type* is not the one of the form: `Raw`, or `PKCS#8` for a private key with *Encrypt*, which has to be said | *Key Format Type Not Supported* | *Key Format Type Not Supported* |
 | The *Cryptographic Parameters* are not among those of the key that wraps | *Bad Cryptographic Parameters* | *Invalid Field* |
 | The client has not the permission `as_kept` | *Permission Denied* | *Permission Denied* |
 | The key is not *Extractable* | *Not Extractable*; in *Export*, *Permission Denied* | — |
-| With RSA, the `KeyUsage` is not of data, of MACs or of wrapping: it would be lost | *Permission Denied* | *Permission Denied* |
+| With *Encrypt*, the `KeyUsage` is not of data, of MACs, of wrapping or of signatures: it would be lost | *Permission Denied* | *Permission Denied* |
 | The wrapped key does not open. The answer does not say why | — | *Invalid Field* |
 | It is not what the request says: its algorithm, its length, its usage, its check value; or the request says that it is not *Sensitive*, or that a key which came as its backend keeps it is *Extractable* and its key block does not | — | *Invalid Attribute Value*, and nothing is left of it |
 
@@ -915,8 +933,8 @@ exchanges the roles.
   ML-KEM is registered.
 - The public half of a registered private key is not an object: a client
   registers it too, if it wants it.
-- No key is wrapped with its attributes, with a *MAC/Signature* of KMIP or with AES Key
-  Wrap; no secret datum is wrapped at all.
+- No key is wrapped with its attributes nor with a *MAC/Signature* of KMIP, and no symmetric one
+  with AES Key Wrap; no secret datum is wrapped at all.
 - A certificate is not checked: its dates, its chain and its signature
   are not looked at. Nor is a public key that is not of RSA, of DSA, of
   ML-KEM or of those curves matched with its algorithm and its length, nor a private key with the

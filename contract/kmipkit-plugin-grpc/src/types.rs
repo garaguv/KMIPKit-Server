@@ -111,7 +111,7 @@ numbered! {
         CreateKey ImportKey ExportKey Crypt Random ListKeys FindKey RefreshRef CreateKeyPair Sign
         Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey DeriveKey
     }
-    WrapForm { KeyBlock Rsa AsKept }
+    WrapForm { KeyBlock Rsa AsKept Pkcs8 }
     CheckMethod { Zeros Cmac Hmac }
     DeriveMethod {
         Encrypt Hash Hmac Counter Feedback DoublePipeline Hkdf Pbkdf2 Agree DukptInitialKey
@@ -878,6 +878,7 @@ impl Carried for WrapKey {
                 parameters: Some(parameters.write()?),
             }),
             WrapWith::AsKept => With::AsKept(proto::Done {}),
+            WrapWith::Pkcs8 { id, key } => With::Pkcs8((id, key).write()?),
             _ => return Err(WireError::new("the messages have no such WrapWith")),
         };
         Ok(proto::WrapKey { with: Some(with) })
@@ -894,6 +895,10 @@ impl Carried for WrapKey {
                 parameters: read(rsa.parameters, "WrapWithRsa.parameters")?,
             },
             With::AsKept(_) => WrapWith::AsKept,
+            With::Pkcs8(key) => {
+                let (id, key) = Carried::read(key)?;
+                WrapWith::Pkcs8 { id, key }
+            }
         }))
     }
 }
@@ -928,6 +933,7 @@ impl Carried for UnwrapWith {
                 parameters: Some(parameters.write()?),
             }),
             UnwrapWith::AsKept => With::AsKept(proto::Done {}),
+            UnwrapWith::Pkcs8 { id, key } => With::Pkcs8((id, key).write()?),
             _ => return Err(WireError::new("the messages have no such UnwrapWith")),
         };
         Ok(proto::UnwrapWith { with: Some(with) })
@@ -949,6 +955,10 @@ impl Carried for UnwrapWith {
                 }
             }
             With::AsKept(_) => UnwrapWith::AsKept,
+            With::Pkcs8(key) => {
+                let (id, key) = Carried::read(key)?;
+                UnwrapWith::Pkcs8 { id, key }
+            }
         })
     }
 }

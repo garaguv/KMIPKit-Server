@@ -1171,5 +1171,8 @@ released yet.
   a *Tag Length* of 8 bytes or more (decision 0113). The software plugin makes it, with the known answers of NIST SP 800-38B. **CBC-MAC is there too,
   and off**: the new setting `macs.cbc_mac`, which turns on the algorithms 2 to 5 of ISO 9797-1 too, with a backend that has them.
   `macs.shortest_tag` lets a MAC be of 4 bytes. A key whose key block says which MAC it is for makes that one alone.
+- **A private key leaves and comes wrapped by a key of AES** (decision 0117, [`docs/objects.md`](docs/objects.md#wrapped-keys)), in the three versions:
+  its PKCS#8 with the *Block Cipher Mode* `AESKeyWrapPadding`, which is RFC 5649 and what PKCS#11 does. The key that wraps is one that is trusted, as for any other.
+  Contract 0.5 has the form, `Pkcs8`, and the software plugin has it.
 - **A base derives as many keys as it is asked for** (decision 0116). It has a link to the first 100, and each key has one to its base,
   by which *Locate* finds them all.

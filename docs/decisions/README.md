@@ -91,3 +91,4 @@ record supersedes the old one and both stay.
 | [0114](0114-what-contract-0-5-lacked.md) | What contract 0.5 lacked for keys of a key block and for MACs | Accepted |
 | [0115](0115-derive-key.md) | *Derive Key*: a key made of another | Accepted; the links of a base are in 0116 |
 | [0116](0116-the-links-of-a-base.md) | The links of a base that derives many keys | Accepted |
+| [0117](0117-private-keys-that-leave-wrapped.md) | Private keys that leave and come wrapped, and TR-34 | Accepted |

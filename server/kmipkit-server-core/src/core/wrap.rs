@@ -4,10 +4,12 @@
 //! The backend wraps and unwraps. No key that it does so with, nor any that it does it
 //! to, comes here in the clear.
 //!
-//! There are three forms:
+//! There are four forms:
 //!
 //! - *TR-31*: a key block, under a symmetric key of the backend.
-//! - *Encrypt*, with a key of RSA and OAEP.
+//! - *Encrypt*, with a key of RSA and OAEP: a symmetric key.
+//! - *Encrypt*, with a key of AES and *AESKeyWrapPadding*: the PKCS#8 of a private key
+//!   (decision 0117).
 //! - *As Kept By The Backend*, an extension of this server ([`AS_KEPT`]): under a key
 //!   that never leaves the backend. It has a permission of its own, for who gets it uses
 //!   the key without this server.
@@ -30,8 +32,9 @@ use kmipkit::protocol::operations::KeyWrappingSpecification;
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    CryptographicUsageMask as Mask, EncodingOption, Enumeration, KeyCompressionType, KeyFormatType,
-    KeyWrapType, LinkType, Mask as _, ObjectType, Operation, ResultReason, State, WrappingMethod,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask as Mask, EncodingOption,
+    Enumeration, KeyCompressionType, KeyFormatType, KeyWrapType, LinkType, Mask as _, ObjectType,
+    Operation, ResultReason, State, WrappingMethod,
 };
 use kmipkit_plugin::{
     Created, KeyBlock, KeyBlockHeader, KeyClass, KeyRef, KeySpec, ObjectId, StateChange, UnwrapKey,
@@ -49,6 +52,7 @@ use crate::extensions::AS_KEPT;
 use crate::store::{JournalKind, Object, StoreError, Transaction};
 
 /// How a key is wrapped, and with what.
+#[derive(Clone)]
 pub(super) struct Asked {
     form: WrapForm,
     method: Enumerated<WrappingMethod>,
@@ -77,6 +81,16 @@ pub(super) struct Came {
     /// The attributes it has from its key.
     pub made: Vec<Given>,
     pub leaves: bool,
+}
+
+impl Asked {
+    /// *Encrypt* is of two forms, and what is wrapped says which.
+    fn of(mut self, object_type: Enumerated<ObjectType>) -> Asked {
+        if self.form == WrapForm::Rsa && object_type == ObjectType::PrivateKey {
+            self.form = WrapForm::Pkcs8;
+        }
+        self
+    }
 }
 
 impl Came {
@@ -116,7 +130,7 @@ fn read(
         _ if method.value() == AS_KEPT => WrapForm::AsKept,
         _ => {
             return Err(not_here(
-                "this server wraps with TR-31, with RSA (Encrypt) and as the backend keeps the key",
+                "this server wraps with TR-31, with Encrypt and as the backend keeps the key",
             ));
         }
     };
@@ -300,7 +314,7 @@ fn is_one_that_wraps(
     what: Use,
 ) -> Result<(), Refusal> {
     let takes = match (form, what) {
-        (WrapForm::KeyBlock, _) => ObjectType::SymmetricKey,
+        (WrapForm::KeyBlock | WrapForm::Pkcs8, _) => ObjectType::SymmetricKey,
         (_, Use::Wrap) => ObjectType::PublicKey,
         _ => ObjectType::PrivateKey,
     };
@@ -358,6 +372,39 @@ fn settled(
     };
     attributes::made_for(kept, &parameters)?;
     Ok(parameters)
+}
+
+/// Those of a key of AES that wraps private keys: *AESKeyWrapPadding*, which somebody says,
+/// and nothing else.
+fn wraps_in_pkcs8(
+    said: Option<&CryptographicParameters>,
+    kept: &[Given],
+) -> Result<CryptographicParameters, Refusal> {
+    key_block::wraps_bare(kept)?;
+    let aes = CryptographicAlgorithm::Aes;
+    if first!(kept, CryptographicAlgorithm) != Some(aes.into()) {
+        return Err(unsupported("a private key is wrapped with a key of AES"));
+    }
+    let way = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::AESKeyWrapPadding);
+    let is_it = |one: &CryptographicParameters| {
+        *one == way || *one == way.clone().cryptographic_algorithm(aes)
+    };
+    let mut of_the_key = kept.iter().filter_map(|given| match given {
+        Given::CryptographicParameters(one) => Some(one),
+        _ => None,
+    });
+    let good = match said {
+        Some(said) => is_it(said) && (of_the_key.clone().next().is_none() || of_the_key.any(is_it)),
+        None => of_the_key.next().is_some_and(is_it),
+    };
+    if !good {
+        let why = "a private key is wrapped with the Block Cipher Mode AESKeyWrapPadding: the \
+                   Cryptographic Parameters say it, or the first of the key that wraps, and nothing \
+                   else";
+        return Err(refusal(ResultReason::BadCryptographicParameters, why));
+    }
+    attributes::made_for(kept, &way)?;
+    Ok(way)
 }
 
 /// Those of a key that wraps in a key block, which has nothing to choose.
@@ -430,24 +477,32 @@ impl Core {
             Option<Enumerated<KeyCompressionType>>,
         ),
     ) -> Result<ManagedObject, Refusal> {
+        let asked = &asked.clone().of(object.object_type);
         // As the backend keeps it, whoever reaches the backend would sign with it.
         if self.is_an_authority(call.tenant, &object.id) {
             return Err(denied(
                 "the key of an authority certifies, and does nothing else: it is not given",
             ));
         }
-        let is_symmetric = match object.object_type.known() {
-            Some(ObjectType::SymmetricKey) => true,
-            Some(ObjectType::PrivateKey) if asked.form == WrapForm::AsKept => false,
+        let good = match (object.object_type.known(), asked.form) {
+            (Some(ObjectType::SymmetricKey), _) => {
+                format.is_none_or(|format| format == KeyFormatType::Raw)
+            }
+            (Some(ObjectType::PrivateKey), WrapForm::AsKept) => format.is_none(),
+            // Not said, it would be the default of its algorithm, which is another.
+            (Some(ObjectType::PrivateKey), WrapForm::Pkcs8) => {
+                is_wrapped_in_pkcs8(first!(kept, CryptographicAlgorithm))?;
+                format.is_some_and(|format| format == KeyFormatType::Pkcs8)
+            }
             _ => {
                 let why = "of what this server has, a symmetric key is wrapped; and a private one \
-                           as the backend keeps it";
+                           with Encrypt or as the backend keeps it";
                 return Err(refusal(ResultReason::InvalidObjectType, why));
             }
         };
-        let raw = format.is_none_or(|format| is_symmetric && format == KeyFormatType::Raw);
-        if !raw || compression.is_some() {
-            let why = "a wrapped key is given in the one format it has";
+        if !good || compression.is_some() {
+            let why = "a wrapped key is given in the one format it has: a symmetric one in Raw, and \
+                       a private one, with Encrypt, in PKCS#8, which the request says";
             return Err(refusal(ResultReason::KeyFormatTypeNotSupported, why));
         }
         self.wraps_so(asked.form, false)?;
@@ -458,7 +513,7 @@ impl Core {
                     "the key was not made with what a key block would say of it: its KeyUsage",
                 ));
             }
-            WrapForm::Rsa => key_block::may_be_bare(header.as_ref())?,
+            WrapForm::Rsa | WrapForm::Pkcs8 => key_block::may_be_bare(header.as_ref())?,
             _ => {}
         }
         let (label, key) = key_of(object)?;
@@ -480,6 +535,11 @@ impl Core {
                         parameters.clone_from(said);
                         let (id, key) = key_of(kek)?;
                         return Ok(WrapWith::KeyBlock { id, key });
+                    }
+                    if asked.form == WrapForm::Pkcs8 {
+                        parameters = Some(wraps_in_pkcs8(said.as_ref(), kek_kept)?);
+                        let (id, key) = key_of(kek)?;
+                        return Ok(WrapWith::Pkcs8 { id, key });
                     }
                     let bits = first!(kek_kept, CryptographicLength).unwrap_or(0);
                     if bits < RSA_PROTECTS {
@@ -556,6 +616,9 @@ impl Core {
             encoding_option: Some(EncodingOption::NoEncoding.into()),
         };
         let mut whole = material::wrapped(object.public.as_deref(), given.bytes, data)?;
+        if let (WrapForm::Pkcs8, ManagedObject::PrivateKey(block)) = (asked.form, &mut whole) {
+            block.key_format_type = KeyFormatType::Pkcs8.into();
+        }
         material::unnamed_in(&mut whole, call.version);
         Ok(whole)
     }
@@ -587,14 +650,23 @@ impl Core {
             data.mac_signature_key_information.is_some() || data.mac_signature.is_some(),
             data.encoding_option,
         )
-        .map_err(of_the_table)?;
+        .map_err(of_the_table)?
+        .of(registered.brought.object_type.into());
         self.wraps_so(asked.form, true)?;
-        let class = match registered.brought.object_type {
-            ObjectType::SymmetricKey => KeyClass::Symmetric,
-            ObjectType::PrivateKey if asked.form == WrapForm::AsKept => KeyClass::Private,
+        let class = match (registered.brought.object_type, asked.form) {
+            (ObjectType::SymmetricKey, _) => KeyClass::Symmetric,
+            (ObjectType::PrivateKey, WrapForm::AsKept) => KeyClass::Private,
+            (ObjectType::PrivateKey, WrapForm::Pkcs8) => {
+                if registered.brought.format != Some(KeyFormatType::Pkcs8.into()) {
+                    let why = "a private key that comes with Encrypt is in PKCS#8";
+                    return Err(refusal(ResultReason::KeyFormatTypeNotSupported, why));
+                }
+                KeyClass::Private
+            }
             _ => {
                 return Err(not_here(
-                    "a symmetric key comes wrapped, and a private one as the backend keeps it",
+                    "a symmetric key comes wrapped, and a private one with Encrypt or as the \
+                     backend keeps it",
                 ));
             }
         };
@@ -621,6 +693,12 @@ impl Core {
                                Cryptographic Length say what key they are";
                     return Err(refusal(ResultReason::InvalidField, why));
                 }
+                let header = self.header_asked(&wanted.given, &mut wanted.extractable)?;
+                key_block::may_be_bare(header.as_ref())?;
+                header
+            }
+            // What it is, its PKCS#8 says.
+            WrapForm::Pkcs8 => {
                 let header = self.header_asked(&wanted.given, &mut wanted.extractable)?;
                 key_block::may_be_bare(header.as_ref())?;
                 header
@@ -694,6 +772,11 @@ impl Core {
                         nothing_to_choose(said.as_ref(), kept)?;
                         let (id, key) = key_of(kek)?;
                         return Ok(UnwrapWith::KeyBlock { id, key });
+                    }
+                    if form == WrapForm::Pkcs8 {
+                        wraps_in_pkcs8(said.as_ref(), kept)?;
+                        let (id, key) = key_of(kek)?;
+                        return Ok(UnwrapWith::Pkcs8 { id, key });
                     }
                     let parameters = settled(call, said.as_ref(), kept)?;
                     let (id, key) = key_of(kek)?;
@@ -769,6 +852,20 @@ impl Core {
     }
 }
 
+/// Whether this server gives and takes private keys of this algorithm wrapped in PKCS#8. Those
+/// of ML-KEM have two forms there, and no backend was asked which one it gives.
+fn is_wrapped_in_pkcs8(
+    algorithm: Option<Enumerated<CryptographicAlgorithm>>,
+) -> Result<(), Refusal> {
+    use CryptographicAlgorithm as A;
+    match algorithm.and_then(Enumerated::known) {
+        Some(A::Rsa | A::Ec | A::Ecdsa | A::Dsa | A::Ed25519) => Ok(()),
+        _ => Err(unsupported(
+            "of the private keys, those of RSA, DSA, a curve and Ed25519 are wrapped in PKCS#8",
+        )),
+    }
+}
+
 /// What the object has of a key that was unwrapped, if it is the key that the request
 /// says.
 fn came(
@@ -794,11 +891,14 @@ fn came(
         let good = match said {
             Given::CryptographicAlgorithm(said) => Some(material::of_a_key(*said)) == algorithm,
             Given::CryptographicLength(said) => *said == length,
+            Given::CryptographicDomainParameters(said) => {
+                said.recommended_curve == facts.spec.curve
+            }
             _ => true,
         };
         if !good {
             return Err(wrong(
-                "the wrapped key has another algorithm or another length than the request says",
+                "the wrapped key has another algorithm, length or curve than the request says",
             ));
         }
     }
@@ -836,6 +936,9 @@ fn came(
     }
 
     let algorithm = algorithm.ok_or_else(|| backend("it does not say its algorithm"))?;
+    if incoming.asked.form == WrapForm::Pkcs8 {
+        is_wrapped_in_pkcs8(Some(algorithm))?;
+    }
     let shell = material::shell_of_a_new_key(incoming.class, algorithm, length);
     let (shell, format) = shell.ok_or_else(|| backend("this server has no key like it"))?;
     let mut made = vec![

@@ -86,6 +86,7 @@ mod cipher;
 mod derive;
 mod kem;
 mod key_block;
+mod key_wrap;
 mod mac;
 mod master;
 #[allow(unsafe_code)]
@@ -238,7 +239,8 @@ impl SoftwareBackend {
         let clear = is_given_clear(header.as_ref());
         let mut facts = KeyFacts::new(spec, extractable && clear);
         let exportable = header.as_ref().is_none_or(KeyBlockHeader::is_exportable);
-        facts.wrappable = extractable && exportable && is_wrapped(&facts.spec);
+        let is_private = facts.spec.class == KeyClass::Private;
+        facts.wrappable = extractable && exportable && (is_wrapped(&facts.spec) || is_private);
         if let Some(header) = header {
             facts.check_value = key_block::check_value(&facts.spec, material);
             facts.header = Some(header);
@@ -452,12 +454,18 @@ impl Backend for SoftwareBackend {
             Support::new(Call::ExportKey),
             Support::new(Call::Random),
             Support::new(Call::RefreshRef),
-            // In a key block and with RSA, keys of AES and of 3DES alone.
+            // In a key block and with RSA, keys of AES and of 3DES alone; in PKCS#8, private
+            // ones.
             Support::new(Call::WrapKey),
             Support::new(Call::UnwrapKey),
             Support::new(Call::DeriveKey),
         ]);
-        capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+        capabilities.wraps = vec![
+            WrapForm::KeyBlock,
+            WrapForm::Rsa,
+            WrapForm::AsKept,
+            WrapForm::Pkcs8,
+        ];
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
         capabilities.derives = derive::METHODS.to_vec();
@@ -658,6 +666,11 @@ impl Backend for SoftwareBackend {
                 let wrapped = Oaep::of(&request)?.wrap(public_key, &opened.material)?;
                 Ok(Wrapped::new(wrapped))
             }
+            WrapWith::Pkcs8 { id, key } if opened.spec.class == KeyClass::Private => {
+                let kek = self.kek(id, key)?;
+                key_wrap::is_strong_enough(&kek, &opened.spec)?;
+                Ok(Wrapped::new(key_wrap::wrap(&kek, &opened.material)?))
+            }
             _ => Err(error(
                 ErrorKind::UnsupportedParameters,
                 "the plugin does not wrap a key like this in this form",
@@ -696,6 +709,17 @@ impl Backend for SoftwareBackend {
                     return Err(error(ErrorKind::BadParameters, why));
                 }
                 (req.header.clone(), spec, key)
+            }
+            UnwrapWith::Pkcs8 { id, key } => {
+                let kek = self.kek(id, key)?;
+                let clear = key_wrap::unwrap(&kek, &req.wrapped)?;
+                // Whether it did not open or is no key: nobody is told which.
+                let read = clear.and_then(|clear| PrivateKey::read(&clear));
+                let read = read.ok_or_else(|| {
+                    error(ErrorKind::CryptoFailure, "the wrapped key does not open")
+                })?;
+                key_wrap::is_strong_enough(&kek, &read.spec)?;
+                (req.header.clone(), read.spec.clone(), read.pkcs8()?)
             }
             UnwrapWith::AsKept => {
                 let kept = KeyRef(req.wrapped.clone());

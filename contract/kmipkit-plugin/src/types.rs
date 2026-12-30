@@ -594,6 +594,8 @@ pub enum WrapForm {
     Rsa,
     /// [`WrapWith::AsKept`] and [`UnwrapWith::AsKept`].
     AsKept,
+    /// [`WrapWith::Pkcs8`] and [`UnwrapWith::Pkcs8`], for private keys.
+    Pkcs8,
 }
 
 /// The request of [`wrap_key`](crate::Backend::wrap_key). Since 0.5.
@@ -643,6 +645,18 @@ pub enum WrapWith {
     /// other programs give to the same backend to use the key. Only a backend that
     /// keeps no key has a reason to give it.
     AsKept,
+    /// A private key, under an AES key of the backend: its PKCS#8 (the `PrivateKeyInfo` in DER that
+    /// [`Material`] has), encrypted with *AES Key Wrap with Padding* and its default IV (RFC 5649;
+    /// *KWP* in NIST SP 800-38F). It is what a token of PKCS#11 gives with
+    /// `CKM_AES_KEY_WRAP_KWP`.
+    ///
+    /// It has no place for what a key block says: whoever gets the key has it for anything.
+    Pkcs8 {
+        /// The identifier of the key that wraps.
+        id: ObjectId,
+        /// Its reference.
+        key: KeyRef,
+    },
 }
 
 impl WrapWith {
@@ -652,6 +666,7 @@ impl WrapWith {
             WrapWith::KeyBlock { .. } => WrapForm::KeyBlock,
             WrapWith::Rsa { .. } => WrapForm::Rsa,
             WrapWith::AsKept => WrapForm::AsKept,
+            WrapWith::Pkcs8 { .. } => WrapForm::Pkcs8,
         }
     }
 }
@@ -673,6 +688,11 @@ impl fmt::Debug for WrapWith {
                 .field("parameters", parameters)
                 .finish(),
             WrapWith::AsKept => f.write_str("AsKept"),
+            WrapWith::Pkcs8 { id, key } => f
+                .debug_struct("Pkcs8")
+                .field("id", id)
+                .field("key", key)
+                .finish(),
         }
     }
 }
@@ -818,6 +838,14 @@ pub enum UnwrapWith {
     /// As the backend keeps its keys: it was made by this backend, or by another with
     /// the same key of its own.
     AsKept,
+    /// The PKCS#8 of a private key, under an AES key of the backend, as in
+    /// [`WrapWith::Pkcs8`].
+    Pkcs8 {
+        /// The identifier of the key that unwraps.
+        id: ObjectId,
+        /// Its reference.
+        key: KeyRef,
+    },
 }
 
 impl UnwrapWith {
@@ -827,6 +855,7 @@ impl UnwrapWith {
             UnwrapWith::KeyBlock { .. } => WrapForm::KeyBlock,
             UnwrapWith::Rsa { .. } => WrapForm::Rsa,
             UnwrapWith::AsKept => WrapForm::AsKept,
+            UnwrapWith::Pkcs8 { .. } => WrapForm::Pkcs8,
         }
     }
 }

@@ -3,6 +3,7 @@
 **Status:** Accepted · 2026-12-30. It follows the rules of
 [decision 0009](0009-contract-0-1-is-closed.md). [0114](0114-what-contract-0-5-lacked.md) changes three things of it, before it is
 published: what a backend answers of a header, a check value, and a key that comes as its backend keeps it.
+[0117](0117-private-keys-that-leave-wrapped.md) gives private keys a form of their own.
 
 ## Context
 
@@ -127,7 +128,7 @@ known it for twenty years, and answers with *trusted* keys.
 | A wrapped key kept as it came, *As Registered* | The server would keep a key that it cannot say anything of |
 | The formats of a manufacturer, as *Wrapping Methods* | They say the same as a key block with other letters. A backend translates |
 | To trust each public key that has a certificate of an authority | Who is trusted would be decided outside the configuration of this server |
-| Private keys in a key block or under RSA | The devices do not agree on how. As the backend keeps them, they leave and come |
+| Private keys in a key block or under RSA | The devices do not agree on how. As the backend keeps them, they leave and come; and in PKCS#8 under AES since [0117](0117-private-keys-that-leave-wrapped.md) |
 | *Encrypt* with AES Key Wrap (RFC 3394, 5649) | No backend here has it, and a key block says more. It is a form more when one does |
 | The *MAC/Signature* of KMIP over a wrapped key | A key block has its own, tied to the header, which that one does not cover |
 

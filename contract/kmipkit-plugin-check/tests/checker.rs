@@ -311,8 +311,9 @@ fn a_backend_that_can_do_less_and_says_so_passes() {
 fn a_backend_of_pairs_alone_is_checked_with_them() {
     let mut capabilities = FakePlugin::full_capabilities();
     capabilities.supports.retain(|support| {
+        let of_keys = [Call::ImportKey, Call::WrapKey, Call::UnwrapKey];
         support.class.is_none_or(|class| class == KeyClass::Private)
-            && support.call != Call::ImportKey
+            && !of_keys.contains(&support.call)
     });
     (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
     let report = run(&FakePlugin::new().with_capabilities(capabilities));
@@ -618,6 +619,16 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         Fault::WrongHmacCheckValue,
         21,
         "a key of HMAC-SHA256 is not its own",
+    ),
+    (
+        Fault::WrapsAnotherEncoding,
+        21,
+        "gives what is not the PKCS#8 of that key",
+    ),
+    (
+        Fault::KeepsWhatIsNoKey,
+        21,
+        "that is no private key, succeeded",
     ),
     (Fault::IgnoresWhichMac, 13, "gives another MAC"),
     (Fault::LacksADeclaredMac, 13, "which is declared, failed"),

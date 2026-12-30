@@ -277,9 +277,12 @@ the data: it goes to the log of the server, and the client is told one thing.
 | What the client said against the wrapped key is `BadParameters` | 21 | `IgnoresWhatWasSaid` |
 | A wrapped key that is refused leaves no key | 21 | `KeepsRefusedKey` |
 | With RSA, the backend opens what OpenSSL encrypted, and OpenSSL what the backend did | 21 | `PairWithoutPublic` |
+| A private key in `Pkcs8` is what OpenSSL opens with the key that wraps, and is a PKCS#8 | 21 | `WrapsAnotherEncoding` |
+| What opens and is no private key is `CryptoFailure`, as what does not open | 21 | `KeepsWhatIsNoKey` |
 | No answer shows a key that was unwrapped | 21 | `MaterialInFacts` |
 
-It is tried with a key of AES, which the backend has to create. Nothing looks at these:
+It is tried with a key of AES, which the backend has to create, and `Pkcs8` with private keys of RSA, on P-256 and of Ed25519,
+if it has them. Nothing looks at these:
 
 - **Whether the inside of a key block is that of ASC X9.143.** The checker reads the
   header and lets the backend open what it gave: a plugin that wraps and unwraps in a way
@@ -288,7 +291,8 @@ It is tried with a key of AES, which the backend has to create. Nothing looks at
 - **Whether a key that wraps is as strong as the one that is wrapped.**
 - **Whether a key block is as long for a short key as for a long one.** Two that are the
   same are said in a note.
-- **Private keys, 3DES and keys that a backend keeps with no header**, when it has others.
+- **What `Pkcs8` gives, of a backend that takes no key to wrap with**: it comes back the same, and nobody else opened it.
+- **3DES and keys that a backend keeps with no header**, when it has others.
 
 ## Keys that are derived
 

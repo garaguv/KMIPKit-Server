@@ -434,13 +434,14 @@ Key* to decapsulate: KMIP has no bit of its own for it.
 
 ## Keys that leave and come wrapped
 
-`wrap_key` gives a key wrapped, and `unwrap_key` keeps one that comes so. There are three
+`wrap_key` gives a key wrapped, and `unwrap_key` keeps one that comes so. There are four
 forms, and `wraps` and `unwraps` say which you have.
 
 | Form | With what | What it gives |
 |---|---|---|
 | `KeyBlock` | A symmetric key of the backend, by its identifier and its reference | A key block of ASC X9.143, in ASCII. Version `D` under AES, `B` under 3DES |
 | `Rsa` | A public key, which comes in the call. To unwrap, a private key of the backend | The bytes of a symmetric key, encrypted with *OAEP* |
+| `Pkcs8` | A symmetric key of AES of the backend, in the same way | **A private key**: its PKCS#8 in DER, that of the material of a private key, with *AES Key Wrap with Padding* and its default IV (RFC 5649). It is what PKCS#11 gives with `CKM_AES_KEY_WRAP_KWP` |
 | `AsKept` | What the backend protects its keys with, which nobody else has | The key in the form in which the backend keeps it |
 
 - **What a key block says of its key is a `KeyBlockHeader`**: the usage, the mode of use, the
@@ -455,12 +456,12 @@ forms, and `wraps` and `unwraps` say which you have.
 - **`Wrapped::header` is that of the block you made**, not that of the facts. If your backend turns
   round what the key does, so that whoever gets it does the other half, say it there. The server
   gives nothing whose header says more than the key has (`gives_no_more_than`).
-- **`false` in `extractable`, or `N` in the exportability**: `NotExtractable`, with `KeyBlock` and
-  with `Rsa`. With `AsKept` it is given.
+- **`false` in `extractable`, or `N` in the exportability**: `NotExtractable`, with `KeyBlock`,
+  with `Rsa` and with `Pkcs8`. With `AsKept` it is given.
 - **With `AsKept`, what is kept says whether the key leaves**, and not `extractable`: true does not free a key
   that was made to stay. If what you keep does not say it, the key stays.
 - **A wrapped key that does not open has one answer**: `CryptoFailure`, with the same words
-  whatever was wrong. Do not say that the MAC was good and the rest was not.
+  whatever was wrong. Do not say that the MAC was good and the rest was not, nor that it opened and is no private key.
 - **What the request says of the key is what the key is**, or `BadParameters`, and nothing is kept:
   its class, its `spec` if it is there, its `header` if it is there.
 - **The key that wraps**: if it is not there, `BadParameters`. `KeyNotFound` is of the key that is
@@ -679,7 +680,8 @@ compiled with.
 ### What 0.5 brought
 
 Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md),
-[0114](decisions/0114-what-contract-0-5-lacked.md) and [0115](decisions/0115-derive-key.md) have the reasons.
+[0114](decisions/0114-what-contract-0-5-lacked.md), [0115](decisions/0115-derive-key.md) and
+[0117](decisions/0117-private-keys-that-leave-wrapped.md) have the reasons.
 
 | What | Where |
 |---|---|
@@ -880,7 +882,7 @@ The last five are tried when the author says how long they may take
     `OutcomeUnknown`, and when it is back its keys are used again.
 20. Memory, open files and threads do not grow with the calls.
 21. A key that leaves wrapped comes back the same, in each form declared, and says what its
-    key block says. One made to stay does not leave but as the backend keeps it. What does not open has
+    key block says. A private one is the PKCS#8 that OpenSSL opens. One made to stay does not leave but as the backend keeps it. What does not open has
     one answer, what is not what the request says leaves nothing, and a key that is not one that wraps
     does not wrap.
 22. A key that is derived is the right one, by each method declared. One that is longer than what the
@@ -908,7 +910,8 @@ reason of each. **The contract is not 1.0**: that is a promise not to break it, 
 plugin written by somebody outside the project comes first.
 
 - **Deriving with a second secret**, which KMIP has as *Derivation Data*, and in a device: none was tried.
-- **Private keys in a key block, or under RSA.** `AsKept` is the one form for them.
+- **Private keys in a key block, or under RSA.** They leave in PKCS#8 and as the backend keeps them.
+- **TR-34.** [Decision 0117](decisions/0117-private-keys-that-leave-wrapped.md#tr-34) says what is missing.
 - **Wrapping in a device.** The software plugin does it, against the examples of the
   standards, and so does the fake backend. No device was tried.
 - **Key pairs, signatures and MACs in a device.** The fake backend, the

@@ -206,7 +206,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const kmipkit_oaep oaep = {KMIPKIT_HASHING_ALGORITHM_SHA_256, 0, false};
     static const kmipkit_limit limit = {99, 1};
     static const uint32_t no_mode = 0;
-    static const uint32_t no_form = 4;
+    static const uint32_t no_form = 99;
     static const uint32_t no_method = 15;
     static const kmipkit_cipher_mac no_mac = {0, 0, 0};
     static const uint32_t no_tag = 5;

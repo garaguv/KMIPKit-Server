@@ -244,7 +244,7 @@ beside `kmipkit_derivation`, in the header. [`contract.md`](contract.md#keys-tha
 
 `wrap_key` answers with `call->wrapped`: the wrapped key and, if it is a key block, the header it has.
 `unwrap_key` answers as `import_key` does. Both are told how in a `kmipkit_wrapping`, whose `form` is
-one of `KMIPKIT_WRAP_KEY_BLOCK`, `KMIPKIT_WRAP_RSA` and `KMIPKIT_WRAP_AS_KEPT`. The forms your library
+one of `KMIPKIT_WRAP_KEY_BLOCK`, `KMIPKIT_WRAP_RSA`, `KMIPKIT_WRAP_PKCS8` and `KMIPKIT_WRAP_AS_KEPT`. The forms your library
 has go in `wraps` and `unwraps` of its capabilities, and `headers` says that it hears what a key block
 says of a new key ([`contract.md`](contract.md#keys-that-leave-and-come-wrapped)).
 

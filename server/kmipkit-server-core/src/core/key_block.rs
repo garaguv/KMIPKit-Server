@@ -640,15 +640,29 @@ pub(super) fn makes(kept: &[Given], mac: &CryptographicParameters) -> Result<(),
     }
 }
 
+/// Whether a key wraps others with no key block, by what its own says: `K0`, "key encryption or
+/// wrapping". `K1` is of the keys of key blocks alone.
+pub(super) fn wraps_bare(kept: &[Given]) -> Result<(), Refusal> {
+    match of(kept).is_none_or(|header| header.usage == "K0") {
+        true => Ok(()),
+        false => {
+            let why = "a key that wraps with no key block has the Key Usage K0, or has none";
+            let reason = ResultReason::IncompatibleCryptographicUsageMask;
+            Err(refusal(reason, why))
+        }
+    }
+}
+
 /// Whether a key may leave, or come, in a form that does not say what it is for: only
-/// one for data, for MACs or for wrapping. Whoever got a key for PINs so would have one
-/// for anything.
+/// one for data, for MACs, for wrapping or for signatures. Whoever got a key for PINs so would
+/// have one for anything.
 pub(super) fn may_be_bare(header: Option<&KeyBlockHeader>) -> Result<(), Refusal> {
-    let bare = |header: &KeyBlockHeader| header.usage.starts_with(['D', 'K', 'M']);
+    let bare = |header: &KeyBlockHeader| header.usage.starts_with(['D', 'K', 'M', 'S']);
     match header.is_none_or(bare) {
         true => Ok(()),
         false => {
-            let why = "a key with this Key Usage goes in a key block, which says it: RSA does not";
+            let why =
+                "a key with this Key Usage goes in a key block, which says it: this form does not";
             Err(refusal(ResultReason::PermissionDenied, why))
         }
     }

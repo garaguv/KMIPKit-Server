@@ -77,6 +77,8 @@ use kmipkit_plugin::{
     Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
     Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, checked, is_the_way,
 };
+use openssl::cipher as ossl_cipher;
+use openssl::cipher_ctx::{CipherCtx, CipherCtxFlags};
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
 use openssl::error::ErrorStack;
@@ -366,6 +368,10 @@ pub enum Fault {
     FreesWhatIsKept,
     /// The check value of a key of HMAC is that of some data (21).
     WrongHmacCheckValue,
+    /// A private key leaves in another form than PKCS#8 (21).
+    WrapsAnotherEncoding,
+    /// What was wrapped and is no private key is kept as one (21).
+    KeepsWhatIsNoKey,
     /// A key that is derived has a bit changed (22).
     DerivesAnother,
     /// A key that is longer than what its method gives is made, with zeros at the end (22).
@@ -397,7 +403,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 107] = [
+    pub const ALL: [Fault; 109] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -495,6 +501,8 @@ impl Fault {
         Fault::ExportsMoreThanAsked,
         Fault::FreesWhatIsKept,
         Fault::WrongHmacCheckValue,
+        Fault::WrapsAnotherEncoding,
+        Fault::KeepsWhatIsNoKey,
         Fault::IgnoresWhichMac,
         Fault::LacksADeclaredMac,
         Fault::IgnoresTheTagLength,
@@ -648,7 +656,7 @@ impl FakePlugin {
     /// signs with SHA-256, its MACs are HMAC-SHA256, CMAC and CBC-MAC with AES and algorithm 3
     /// of ISO 9797-1 with 3DES, and it encapsulates with
     /// RSASVE and with the three parameter sets of ML-KEM. It wraps and unwraps AES
-    /// keys in every form, its keys have what a key block says of them, and it derives in
+    /// keys in every form but one, and private keys of RSA and on P-256 in that one. Its keys have what a key block says of them, and it derives in
     /// every way.
     pub fn full_capabilities() -> Capabilities {
         let aes = Some(CryptographicAlgorithm::Aes.into());
@@ -712,8 +720,21 @@ impl FakePlugin {
         for call in [Call::WrapKey, Call::UnwrapKey] {
             let support = Support::keys(call, KeyClass::Symmetric, aes, &sizes);
             capabilities.supports.push(support);
+            for (algorithm, bits) in [
+                (CryptographicAlgorithm::Rsa, 2048),
+                (CryptographicAlgorithm::Ec, 256),
+            ] {
+                let private = Some(algorithm.into());
+                let support = Support::keys(call, KeyClass::Private, private, &[bits]);
+                capabilities.supports.push(support);
+            }
         }
-        capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+        capabilities.wraps = vec![
+            WrapForm::KeyBlock,
+            WrapForm::Rsa,
+            WrapForm::AsKept,
+            WrapForm::Pkcs8,
+        ];
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
         let (cipher, des) = (
@@ -1138,6 +1159,48 @@ fn unsealed(
         true => Ok((block.header, key)),
         false => Err(failed("its MAC is another")),
     }
+}
+
+/// *AES Key Wrap with Padding* (RFC 5649) with OpenSSL. `None`: it does not open.
+fn wrap_pad(key: &[u8], data: &[u8], wraps: bool) -> Option<Vec<u8>> {
+    let cipher = match key.len() {
+        16 => ossl_cipher::Cipher::aes_128_wrap_pad(),
+        24 => ossl_cipher::Cipher::aes_192_wrap_pad(),
+        _ => ossl_cipher::Cipher::aes_256_wrap_pad(),
+    };
+    let mut ctx = CipherCtx::new().ok()?;
+    ctx.set_flags(CipherCtxFlags::FLAG_WRAP_ALLOW);
+    match wraps {
+        true => ctx.encrypt_init(Some(cipher), Some(key), None).ok()?,
+        false => ctx.decrypt_init(Some(cipher), Some(key), None).ok()?,
+    }
+    if !wraps && (data.len() < 16 || !data.len().is_multiple_of(8)) {
+        return None;
+    }
+    // OpenSSL erases as many bytes as came when a key does not open, which is more than what
+    // would be in it: the room is for all of them.
+    let mut out = vec![0; data.len() + 16];
+    let bytes = ctx.cipher_update(data, Some(&mut out)).ok()?;
+    out.truncate(bytes);
+    Some(out)
+}
+
+/// What a private key is, by its PKCS#8, if it is one that the fake keeps.
+fn private_spec(pkcs8: &[u8]) -> Option<KeySpec> {
+    let key = PKey::private_key_from_pkcs8(pkcs8).ok()?;
+    let private = |algorithm: CryptographicAlgorithm| {
+        KeySpec::new(KeyClass::Private, Some(algorithm.into()), key.bits())
+    };
+    let spec = match key.id() {
+        Id::RSA => private(CryptographicAlgorithm::Rsa),
+        Id::EC if key.ec_key().ok()?.group().curve_name() == Some(Nid::X9_62_PRIME256V1) => {
+            let mut spec = private(CryptographicAlgorithm::Ec);
+            spec.curve = Some(RecommendedCurve::P256.into());
+            spec
+        }
+        _ => return None,
+    };
+    supported(&spec).ok().map(|()| spec)
 }
 
 /// The CMAC of a block of zeros, cut to five bytes, as with a key of AES.
@@ -1596,6 +1659,12 @@ impl FakeBackend {
     /// Whether the fake gives such a key under another one.
     fn wraps(&self, spec: &KeySpec, header: Option<&KeyBlockHeader>) -> bool {
         let forms = &self.capabilities.wraps;
+        if spec.class == KeyClass::Private {
+            return self.capabilities.declares(Call::WrapKey)
+                && forms.contains(&WrapForm::Pkcs8)
+                && Set::of(spec).is_none()
+                && header.is_none_or(KeyBlockHeader::is_exportable);
+        }
         self.capabilities.declares(Call::WrapKey)
             && spec.algorithm == Some(CryptographicAlgorithm::Aes.into())
             && header.is_none_or(KeyBlockHeader::is_exportable)
@@ -2063,10 +2132,15 @@ impl Backend for FakeBackend {
         self.enter(ctx)?;
         let mut store = self.store();
         let (_, found) = key_of(&mut store, id, key)?;
-        if found.spec.algorithm != Some(CryptographicAlgorithm::Aes.into()) {
+        let in_pkcs8 = req.with.form() == WrapForm::Pkcs8;
+        let takes = match in_pkcs8 {
+            true => found.spec.class == KeyClass::Private && Set::of(&found.spec).is_none(),
+            false => found.spec.algorithm == Some(CryptographicAlgorithm::Aes.into()),
+        };
+        if !takes {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
-                "the fake wraps keys of AES",
+                "the fake wraps keys of AES, and in PKCS#8 those of RSA and on P-256",
             ));
         }
         let (material, header) = (found.material.clone(), found.header.clone());
@@ -2104,6 +2178,22 @@ impl Backend for FakeBackend {
                     wrapped.header = None;
                 }
                 Ok(wrapped)
+            }
+            WrapWith::Pkcs8 { id, key } => {
+                let needed = CryptographicUsageMask::WRAP_KEY;
+                let kek = self.wrapping(&mut store, (id, key), needed)?;
+                let mut data = material.to_vec();
+                if self.has(Fault::WrapsAnotherEncoding) {
+                    data = PKey::private_key_from_pkcs8(&material)
+                        .and_then(|key| match key.id() {
+                            Id::RSA => key.rsa()?.private_key_to_der(),
+                            _ => key.ec_key()?.private_key_to_der(),
+                        })
+                        .map_err(openssl_failed)?;
+                }
+                let wrapped = wrap_pad(&kek, &data, true);
+                let failed = || error(ErrorKind::Internal, "OpenSSL did not wrap the key");
+                wrapped.map(Wrapped::new).ok_or_else(failed)
             }
             WrapWith::Rsa {
                 public_key,
@@ -2147,11 +2237,26 @@ impl Backend for FakeBackend {
         );
         let needed = CryptographicUsageMask::UNWRAP_KEY;
         let mut extractable = req.extractable;
+        let mut private = None;
         let opened = match &req.with {
             UnwrapWith::KeyBlock { id, key } => {
                 let kek = self.wrapping(&mut self.store(), (id, key), needed)?;
                 let (header, key) = unsealed(&kek, 'D', &req.wrapped, how)?;
                 (Some(header), key)
+            }
+            UnwrapWith::Pkcs8 { id, key } => {
+                let kek = self.wrapping(&mut self.store(), (id, key), needed)?;
+                let opened = wrap_pad(&kek, &req.wrapped, false).map(Secret::new);
+                let failed = || error(ErrorKind::CryptoFailure, "the wrapped key did not open");
+                let opened = opened.ok_or_else(failed)?;
+                private = private_spec(&opened);
+                if self.has(Fault::KeepsWhatIsNoKey) && private.is_none() {
+                    private.clone_from(&req.spec);
+                }
+                if private.is_none() {
+                    return Err(failed());
+                }
+                (req.header.clone(), opened)
             }
             UnwrapWith::AsKept => {
                 let (header, key) = unsealed(OWN, 'X', &req.wrapped, how)?;
@@ -2179,7 +2284,8 @@ impl Backend for FakeBackend {
         let (header, mut material) = opened;
         let bits = u32::try_from(material.len() * 8).unwrap_or(0);
         let aes = Some(CryptographicAlgorithm::Aes.into());
-        let spec = KeySpec::new(KeyClass::Symmetric, aes, bits);
+        let is_private = private.is_some();
+        let spec = private.unwrap_or_else(|| KeySpec::new(KeyClass::Symmetric, aes, bits));
         let other = req.class != spec.class
             || req.spec.as_ref().is_some_and(|said| *said != spec)
             || (req.header.is_some() && req.header != header);
@@ -2199,7 +2305,9 @@ impl Backend for FakeBackend {
             ));
         }
         supported(&new.spec)?;
-        self.keep(&new, material, None)
+        let public = PKey::private_key_from_pkcs8(&material).ok();
+        let public = public.and_then(|key| key.public_key_to_der().ok());
+        self.keep(&new, material, public.filter(|_| is_private))
     }
 
     fn set_state(

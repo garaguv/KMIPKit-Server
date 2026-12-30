@@ -224,7 +224,12 @@ fn what_the_backend_says_of_itself() {
     let modes = [BlockCipherMode::Ccm.into(), Enumerated::from_value(0x12345)];
     assert_eq!(can.makes_iv, modes);
     assert_eq!(can.identity.as_deref(), Some("cluster ñ"));
-    let forms = [WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+    let forms = [
+        WrapForm::KeyBlock,
+        WrapForm::Rsa,
+        WrapForm::AsKept,
+        WrapForm::Pkcs8,
+    ];
     assert_eq!((&can.wraps[..], &can.unwraps[..]), (&forms[..], &forms[..]));
     assert!(can.headers);
     let macs = [
@@ -473,6 +478,10 @@ fn the_calls_that_wrap_and_unwrap() {
             parameters: parameters(),
         },
         WrapWith::AsKept,
+        WrapWith::Pkcs8 {
+            id: kek(),
+            key: kek_ref(),
+        },
     ] {
         let request = WrapKey::new(with);
         for (ctx, id) in [(all, id("all")), (none, id("none"))] {
@@ -495,6 +504,10 @@ fn the_calls_that_wrap_and_unwrap() {
             parameters: parameters(),
         },
         UnwrapWith::AsKept,
+        UnwrapWith::Pkcs8 {
+            id: kek(),
+            key: kek_ref(),
+        },
     ] {
         let usage = CryptographicUsageMask::SIGN | CryptographicUsageMask::VERIFY;
         let class = KeyClass::Private;

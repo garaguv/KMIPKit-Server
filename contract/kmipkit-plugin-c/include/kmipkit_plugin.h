@@ -379,7 +379,10 @@ enum {
      * OAEP. */
     KMIPKIT_WRAP_RSA = 2,
     /* As the backend keeps it: what its own commands take. */
-    KMIPKIT_WRAP_AS_KEPT = 3
+    KMIPKIT_WRAP_AS_KEPT = 3,
+    /* The PKCS#8 of a private key, in DER, under an AES key of the backend: AES Key
+     * Wrap with Padding (RFC 5649), with its default IV. */
+    KMIPKIT_WRAP_PKCS8 = 4
 };
 
 /* An optional call the backend answers, and for which keys. */
@@ -759,8 +762,8 @@ typedef struct kmipkit_wrapping {
     /* KMIPKIT_WRAP_ */
     uint32_t form;
     /* The key of the backend that wraps or unwraps: its identifier and its
-     * reference. With KMIPKIT_WRAP_KEY_BLOCK, and in `unwrap_key` with
-     * KMIPKIT_WRAP_RSA too. */
+     * reference. With KMIPKIT_WRAP_KEY_BLOCK and KMIPKIT_WRAP_PKCS8, and in
+     * `unwrap_key` with KMIPKIT_WRAP_RSA too. */
     const char *wrapping_id;
     kmipkit_bytes wrapping_key;
     /* In `wrap_key` with KMIPKIT_WRAP_RSA: a SubjectPublicKeyInfo in DER. */

@@ -1505,13 +1505,13 @@ pub struct WrapKeyRequest {
 /// What a key is wrapped with.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WrapKey {
-    /// One of the three.
-    #[prost(oneof = "wrap_key::With", tags = "1, 2, 3")]
+    /// One of the four.
+    #[prost(oneof = "wrap_key::With", tags = "1, 2, 3, 4")]
     pub with: ::core::option::Option<wrap_key::With>,
 }
 /// Nested message and enum types in `WrapKey`.
 pub mod wrap_key {
-    /// One of the three.
+    /// One of the four.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum With {
         /// Another key of the backend, in a key block.
@@ -1523,6 +1523,9 @@ pub mod wrap_key {
         /// The backend's own.
         #[prost(message, tag = "3")]
         AsKept(super::Done),
+        /// An AES key of the backend, over the PKCS#8 of a private one.
+        #[prost(message, tag = "4")]
+        Pkcs8(super::KeyInBackend),
     }
 }
 /// A key of the backend, for a call that uses two.
@@ -1620,13 +1623,13 @@ pub struct UnwrapKey {
 /// What a key that comes was wrapped with.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnwrapWith {
-    /// One of the three.
-    #[prost(oneof = "unwrap_with::With", tags = "1, 2, 3")]
+    /// One of the four.
+    #[prost(oneof = "unwrap_with::With", tags = "1, 2, 3, 4")]
     pub with: ::core::option::Option<unwrap_with::With>,
 }
 /// Nested message and enum types in `UnwrapWith`.
 pub mod unwrap_with {
-    /// One of the three.
+    /// One of the four.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum With {
         /// Another key of the backend, in a key block.
@@ -1638,6 +1641,9 @@ pub mod unwrap_with {
         /// The backend's own.
         #[prost(message, tag = "3")]
         AsKept(super::Done),
+        /// An AES key of the backend, over the PKCS#8 of a private one.
+        #[prost(message, tag = "4")]
+        Pkcs8(super::KeyInBackend),
     }
 }
 /// A private key to unwrap with.
@@ -2014,6 +2020,8 @@ pub enum WrapForm {
     Rsa = 2,
     /// As the backend keeps it.
     AsKept = 3,
+    /// The PKCS#8 of a private key, under an AES key of the backend.
+    Pkcs8 = 4,
 }
 impl WrapForm {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2026,6 +2034,7 @@ impl WrapForm {
             Self::KeyBlock => "WRAP_FORM_KEY_BLOCK",
             Self::Rsa => "WRAP_FORM_RSA",
             Self::AsKept => "WRAP_FORM_AS_KEPT",
+            Self::Pkcs8 => "WRAP_FORM_PKCS8",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2035,6 +2044,7 @@ impl WrapForm {
             "WRAP_FORM_KEY_BLOCK" => Some(Self::KeyBlock),
             "WRAP_FORM_RSA" => Some(Self::Rsa),
             "WRAP_FORM_AS_KEPT" => Some(Self::AsKept),
+            "WRAP_FORM_PKCS8" => Some(Self::Pkcs8),
             _ => None,
         }
     }

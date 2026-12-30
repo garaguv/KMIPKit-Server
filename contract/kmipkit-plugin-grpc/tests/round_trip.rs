@@ -223,7 +223,7 @@ fn capabilities() -> Capabilities {
     ];
     capabilities.identity = Some("cluster ñ, in the north".to_owned());
     capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
-    capabilities.unwraps = vec![WrapForm::AsKept];
+    capabilities.unwraps = vec![WrapForm::AsKept, WrapForm::Pkcs8];
     capabilities.headers = true;
     let aes = CryptographicAlgorithm::Aes;
     capabilities.derives = METHODS.to_vec();
@@ -583,6 +583,10 @@ fn every_field_of_every_request_travels() {
                 parameters: parameters.clone(),
             },
             WrapWith::AsKept,
+            WrapWith::Pkcs8 {
+                id: kek(),
+                key: key(),
+            },
         ] {
             let request = WrapKey::new(with);
             whole(
@@ -606,6 +610,10 @@ fn every_field_of_every_request_travels() {
                 parameters: parameters.clone(),
             },
             UnwrapWith::AsKept,
+            UnwrapWith::Pkcs8 {
+                id: kek(),
+                key: key(),
+            },
         ] {
             let (class, usage) = (KeyClass::Private, CryptographicUsageMask::SIGN);
             let mut request = UnwrapKey::new(id(), class, usage, true, with, HIDDEN);

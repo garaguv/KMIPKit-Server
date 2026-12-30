@@ -445,7 +445,12 @@ const CALLS: [Call; 18] = [
     Call::UnwrapKey,
     Call::DeriveKey,
 ];
-const WRAPS: [WrapForm; 3] = [WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+const WRAPS: [WrapForm; 4] = [
+    WrapForm::KeyBlock,
+    WrapForm::Rsa,
+    WrapForm::AsKept,
+    WrapForm::Pkcs8,
+];
 const CHECKS: [CheckMethod; 3] = [CheckMethod::Zeros, CheckMethod::Cmac, CheckMethod::Hmac];
 const METHODS: [DeriveMethod; 14] = [
     DeriveMethod::Encrypt,
@@ -1991,7 +1996,9 @@ impl Backend for Library {
     ) -> Result<Wrapped, BackendError> {
         let form = form_for_c(req.with.form())?;
         let (wrapping, public_key, parameters) = match &req.with {
-            WrapWith::KeyBlock { id, key } => (Some((text(&id.0)?, key)), None, None),
+            WrapWith::KeyBlock { id, key } | WrapWith::Pkcs8 { id, key } => {
+                (Some((text(&id.0)?, key)), None, None)
+            }
             WrapWith::Rsa {
                 public_key,
                 parameters,
@@ -2013,7 +2020,9 @@ impl Backend for Library {
         let function = function.ok_or_else(|| missing("unwrap_key"))?;
         let form = form_for_c(req.with.form())?;
         let (wrapping, parameters) = match &req.with {
-            UnwrapWith::KeyBlock { id, key } => (Some((text(&id.0)?, key)), None),
+            UnwrapWith::KeyBlock { id, key } | UnwrapWith::Pkcs8 { id, key } => {
+                (Some((text(&id.0)?, key)), None)
+            }
             UnwrapWith::Rsa {
                 id,
                 key,
