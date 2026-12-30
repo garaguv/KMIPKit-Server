@@ -412,3 +412,59 @@ fn query_says_the_profiles_the_backend_lets() {
     let gone = said(&|capabilities| capabilities.destroy = DestroyKind::Scheduled);
     assert_eq!(gone, []);
 }
+
+/// Who has all the parts of a key has the key: the parts are not made, joined nor kept, and nothing
+/// is left of having asked (decision 0120).
+#[test]
+fn a_key_is_not_split_nor_joined() {
+    use kmipkit::protocol::objects::{KeyBlock, SplitKey};
+    use kmipkit::protocol::operations::{CreateSplitKeyRequest, JoinSplitKeyRequest};
+    use kmipkit::spec::SplitKeyMethod;
+    let lab = lab();
+    let length = Attribute::CryptographicLength(256);
+    let algorithm = Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into());
+    let mask = Attribute::CryptographicUsageMask(CryptographicUsageMask::ENCRYPT);
+    let part = KeyBlock::new(KeyFormatType::Raw, vec![7; 32])
+        .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+        .cryptographic_length(256);
+    let part = ManagedObject::SplitKey(SplitKey {
+        split_key_parts: 2,
+        key_part_identifier: 1,
+        split_key_threshold: 2,
+        split_key_method: SplitKeyMethod::Xor.into(),
+        prime_field_size: None,
+        key_block: part,
+    });
+    for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+        let create = CreateSplitKeyRequest {
+            object_type: ObjectType::SplitKey.into(),
+            unique_identifier: None,
+            split_key_parts: 2,
+            split_key_threshold: 2,
+            split_key_method: SplitKeyMethod::Xor.into(),
+            prime_field_size: None,
+            attributes: vec![algorithm.clone(), length.clone(), mask.clone()],
+            protection_storage_masks: None,
+        };
+        let join = JoinSplitKeyRequest {
+            object_type: ObjectType::SymmetricKey.into(),
+            unique_identifiers: ["one", "other"]
+                .map(|id| Identifier::Id(id.into()))
+                .to_vec(),
+            secret_data_type: None,
+            attributes: None,
+            protection_storage_masks: None,
+        };
+        for (operation, payload) in [
+            (Operation::CreateSplitKey, create.encode(version).unwrap()),
+            (Operation::JoinSplitKey, join.encode(version).unwrap()),
+        ] {
+            let item = RequestBatchItem::new(operation, payload);
+            let answer = lab.one("lab", version, item).map(drop);
+            assert_eq!(answer, Err(ResultReason::OperationNotSupported));
+        }
+        let kept = lab.register(version, &part, vec![mask.clone()]);
+        assert!(kept.is_err(), "{version}");
+    }
+    assert!(lab.objects().is_empty() && lab.keys().is_empty());
+}

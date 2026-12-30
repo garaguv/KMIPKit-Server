@@ -4,7 +4,7 @@
 
 ## Context
 
-KMIP has nine types of object for keys, certificates and secrets, and the server kept six. Of the others, a *Split Key* waits for the operations that make and join it. The
+KMIP has nine types of object for keys, certificates and secrets, and the server kept six. Of the others, a *Split Key* waits for the operations that make and join it, which [0120](0120-no-split-keys.md) leaves out. The
 two of this decision have the same form in KMIP 2.0, 2.1 and 3.0, and need no operation of their own: they are registered, imported, given, found and destroyed.
 
 ## Decision

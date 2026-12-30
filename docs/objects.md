@@ -940,6 +940,7 @@ exchanges the roles.
   it is deleted by its value.
 - No key is replaced by itself when a date comes: a client that asks for it, with *Rotate
   Automatic* and a *Rotate Interval*, is refused.
+- No *Split Key*: *Create Split Key* and *Join Split Key* are not there ([decision 0120](decisions/0120-no-split-keys.md)).
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
 - No key on another curve than those that [the server reads](#the-formats-of-a-key) is converted, nor
   registered if it is private. No private key but of RSA, of DSA, of EC, of Ed25519 and of
