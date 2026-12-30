@@ -345,6 +345,9 @@ Derive Key
 - **The new key has no more than its base.** If the base is not *Extractable*, or is *Sensitive*, so is what comes of it. If it has a
   [key block](objects.md#wrapped-keys), the new key says its `KeyUsage`.
 - **A key that wraps is not derived**, and neither is one for payments but by its own methods.
+- **A base derives for one thing, the first that you ask for**: the type, the algorithm, the mask, the key block, and whether what comes of it leaves and is *Sensitive*. For another it is *Permission Denied*, with any data and by any
+  method, because they have bytes in common. **To have keys of several kinds from one base use *HKDF*, with other *Derivation Data* for each, or *PBKDF2* with another *Salt***: *encrypt* and *authenticate*, for one.
+- **What is derived derives nothing**: derive each key from the first base. What two keys agree on is the exception, and does nothing else.
 - **A base with a [key block](objects.md#wrapped-keys)**: `B0` and `E0` to `E6` derive by the methods of payments; `B3`, which X9.143 has for keys that derive and nothing else, and those that begin with
   `K` and have the mode `X`, by the others.
 - The new object has a link to its base. **To find all that was derived from a base, *Locate* by the *Derivation Base Object*

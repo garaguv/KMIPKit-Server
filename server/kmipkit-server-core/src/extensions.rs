@@ -82,8 +82,12 @@ pub const TRUSTED: Extension = Extension {
     kind: Kind::Boolean,
 };
 
+/// How a symmetric key that a client brought came: `Clear`, `Wrapped` or `AsKept`. One that
+/// this server made has none.
+pub const CAME_AS: Extension = text("CameAs");
+
 /// All of them.
-pub const ATTRIBUTES: [Extension; 8] = [
+pub const ATTRIBUTES: [Extension; 9] = [
     KEY_USAGE,
     MODE_OF_USE,
     VERSION_NUMBER,
@@ -92,4 +96,5 @@ pub const ATTRIBUTES: [Extension; 8] = [
     CHECK_VALUE,
     CHECK_METHOD,
     TRUSTED,
+    CAME_AS,
 ];

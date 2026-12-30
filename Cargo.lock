@@ -714,6 +714,7 @@ dependencies = [
  "kmipkit-plugin-check",
  "kmipkit-plugin-fake",
  "kmipkit-plugin-kmip",
+ "kmipkit-plugin-software",
  "kmipkit-server-core",
  "kmipkit-server-grpc",
  "kmipkit-server-postgres",

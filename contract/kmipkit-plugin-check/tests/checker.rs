@@ -641,6 +641,11 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         21,
         "that is no private key, succeeded",
     ),
+    (
+        Fault::KeepsHalfOfAnother,
+        21,
+        "whose public half is that of another key, succeeded",
+    ),
     (Fault::IgnoresWhichMac, 13, "gives another MAC"),
     (Fault::LacksADeclaredMac, 13, "which is declared, failed"),
     (

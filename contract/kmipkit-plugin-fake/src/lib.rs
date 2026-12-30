@@ -376,6 +376,8 @@ pub enum Fault {
     WrapsAnotherEncoding,
     /// What was wrapped and is no private key is kept as one (21).
     KeepsWhatIsNoKey,
+    /// A private key that comes wrapped, and whose public half is that of another, is kept (21).
+    KeepsHalfOfAnother,
     /// The same base and the same data give another key each time (22).
     DerivesAtRandom,
     /// A mode of SP 800-108 is declared with a CMAC, and has none (22).
@@ -411,7 +413,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 113] = [
+    pub const ALL: [Fault; 114] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -513,6 +515,7 @@ impl Fault {
         Fault::IgnoresTheModeAsked,
         Fault::WrapsAnotherEncoding,
         Fault::KeepsWhatIsNoKey,
+        Fault::KeepsHalfOfAnother,
         Fault::IgnoresWhichMac,
         Fault::LacksADeclaredMac,
         Fault::IgnoresTheTagLength,
@@ -1221,6 +1224,21 @@ fn wrap_pad(key: &[u8], data: &[u8], wraps: bool) -> Option<Vec<u8>> {
     let bytes = ctx.cipher_update(data, Some(&mut out)).ok()?;
     out.truncate(bytes);
     Some(out)
+}
+
+/// Whether the public half of a private key is that of its private one.
+fn is_whole(pkcs8: &[u8]) -> bool {
+    let checked = || {
+        let key = PKey::private_key_from_pkcs8(pkcs8)?;
+        match key.id() {
+            Id::RSA => key.rsa()?.check_key(),
+            Id::EC => key.ec_key()?.check_key().map(|()| true),
+            _ => Ok(true),
+        }
+    };
+    let whole = checked().unwrap_or(false);
+    let _ = ErrorStack::get();
+    whole
 }
 
 /// What a private key is, by its PKCS#8, if it is one that the fake keeps.
@@ -2142,7 +2160,8 @@ impl Backend for FakeBackend {
             let der = key.and_then(|key| key.public_key_to_der());
             let der =
                 der.map_err(|_| error(ErrorKind::BadParameters, "the material is not PKCS#8"))?;
-            let is_asked = private_spec(&req.material.bytes).as_ref() == Some(&req.spec);
+            let is_asked = private_spec(&req.material.bytes).as_ref() == Some(&req.spec)
+                && is_whole(&req.material.bytes);
             bits = match is_asked {
                 true => req.spec.length_bits as usize,
                 false => 0,
@@ -2317,7 +2336,8 @@ impl Backend for FakeBackend {
                 let opened = wrap_pad(&kek, &req.wrapped, false).map(Secret::new);
                 let failed = || error(ErrorKind::CryptoFailure, "the wrapped key did not open");
                 let opened = opened.ok_or_else(failed)?;
-                private = private_spec(&opened);
+                private = private_spec(&opened)
+                    .filter(|_| is_whole(&opened) || self.has(Fault::KeepsHalfOfAnother));
                 if self.has(Fault::KeepsWhatIsNoKey) && private.is_none() {
                     private.clone_from(&req.spec);
                 }

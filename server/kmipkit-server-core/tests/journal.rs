@@ -779,11 +779,12 @@ fn landing_late(statement_timeout: Duration, until: &str) -> Lab {
     );
     lab.catalogue.client().batch_execute(&slow).unwrap();
     // The server commits its look at whether the catalogue was restored, that
-    // at the tenants, that at the defaults of the only one, the intention, and
+    // at the tenants, that at the defaults of the only one, those at the tenants and at
+    // the three kinds of object that may lack the hash of their key, the intention, and
     // then the object.
     let mut config = lab.catalogue.config().clone();
     config.statement_timeout = statement_timeout;
-    config.port = cutting_the_commit((config.host.clone(), config.port), 5);
+    config.port = cutting_the_commit((config.host.clone(), config.port), 9);
     let catalogue = PgStore::open(&config, "fake").unwrap();
     let (store, cuts, core, desk) = started_on(catalogue, lab.truth.clone(), &lab.settings);
     (lab.store, lab.cuts, lab.core, lab.desk) = (store, cuts, core, desk);

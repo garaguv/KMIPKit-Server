@@ -40,6 +40,7 @@ pub mod compare;
 mod crypt;
 mod defaults;
 mod derive;
+mod facts;
 mod hash;
 mod import;
 mod journal;
@@ -415,6 +416,9 @@ impl Core {
             core.hold_unasked(&error);
         }
         core.tell_defaults();
+        if core.held().is_none() {
+            core.mark_all();
+        }
         core
     }
 

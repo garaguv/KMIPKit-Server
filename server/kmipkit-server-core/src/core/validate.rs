@@ -144,6 +144,7 @@ impl Core {
             all.push(certificate);
         }
         let mut chain: Vec<X509> = Vec::new();
+        let mut weak = false;
         for one in &request.certificates {
             // The one that this server signed and somebody revoked here, by its value too. A copy
             // that a client registered says nothing: it could be of another.
@@ -157,6 +158,10 @@ impl Core {
             let read = X509::from_der(&one.certificate_value);
             let _ = ErrorStack::get();
             let read = read.map_err(|_| wrong("a Certificate Value is not one of X.509"))?;
+            // Anybody signs with that key, and OpenSSL says nothing of it.
+            weak |= read
+                .public_key()
+                .is_ok_and(|key| material::is_of_nobody(&key));
             // The same one, by its value and by its object.
             if !chain.contains(&read) {
                 chain.push(read);
@@ -165,7 +170,7 @@ impl Core {
         let when = request.validity_date.unwrap_or_else(attributes::now);
         let found = looked_at(&chain, &self.settings.trusted, when)?;
         let response = ValidateResponse {
-            validity_indicator: if revoked {
+            validity_indicator: if revoked || weak {
                 ValidityIndicator::Invalid.into()
             } else {
                 found.into()

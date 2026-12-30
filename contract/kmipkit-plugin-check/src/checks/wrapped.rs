@@ -971,6 +971,9 @@ fn a_private_key(
     if let Some(known) = &kek.known {
         let nothing = wrap_pad(known, b"what is no private key", true);
         wrong.extend(nothing.map(|nothing| ("that is no private key", nothing)));
+        let mixed = own(half_of_another(&public))?;
+        let mixed = mixed.and_then(|mixed| wrap_pad(known, &mixed, true));
+        wrong.extend(mixed.map(|mixed| ("whose public half is that of another key", mixed)));
     }
     does_not_open(run, form, &asked, wrong)?;
     let id = run.id();
@@ -999,6 +1002,31 @@ fn a_private_key(
     let what = format!("{what} that is said to be another,");
     run.not_unwrapped(&what, &other, &[ErrorKind::BadParameters])?;
     Ok(())
+}
+
+/// The PKCS#8 of a private key that says it is of this public one, and is not. `None`: its format
+/// has no place for the public half, or whoever reads it makes it.
+fn half_of_another(public: &PKey<Public>) -> Result<Option<Vec<u8>>, openssl::error::ErrorStack> {
+    let key = match public.id() {
+        Id::EC => {
+            let ec = public.ec_key()?;
+            let other = EcKey::generate(ec.group())?;
+            let (group, d) = (ec.group(), other.private_key());
+            PKey::from_ec_key(EcKey::from_private_components(group, d, ec.public_key())?)?
+        }
+        Id::RSA => {
+            let rsa = public.rsa()?;
+            let small = |number| openssl::bn::BigNum::from_u32(number);
+            let (n, e) = (rsa.n().to_owned()?, rsa.e().to_owned()?);
+            let (d, p, q) = (small(3)?, small(5)?, small(7)?);
+            let of = (small(3)?, small(3)?, small(3)?);
+            PKey::from_rsa(Rsa::from_private_components(
+                n, e, d, p, q, of.0, of.1, of.2,
+            )?)?
+        }
+        _ => return Ok(None),
+    };
+    key.private_key_to_pkcs8().map(Some)
 }
 
 /// Opens with OpenSSL what was encrypted with OAEP. `None`: it does not open.

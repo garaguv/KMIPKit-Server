@@ -1177,7 +1177,11 @@ released yet.
 - **A base derives as many keys as it is asked for** (decision 0116). It has a link to the first 100, and each key has one to its base,
   by which *Locate* finds them all.
 - **What is held of keys and certificates that went out** (decision 0118):
-  - A public key whose private half is in the server wraps no key, whoever has it, and a private key whose public half is trusted opens nothing.
+  - A tenant has the private half of a key or trusts the public one to take keys out, whichever came first and for good. A private key whose public half is or was trusted does not come in.
+  - What is known of a compromised key, of a revoked certificate and of a trusted public key stays when its object is obliterated or replaced: a table more in the catalogue (schema change 17).
+  - A private key that comes wrapped is one whole key, on a curve that is on. A public key of Ed25519 of small order is refused.
+  - `CameAs`, a new attribute, says how a symmetric key that a client brought came.
+  - A base derives for one thing, and what is derived derives nothing (decision 0115).
   - A key that is *Deactivated* or *Compromised*, or past its *Protect Stop Date*, leaves wrapped only for a client that has that state in `process_with_keys`.
     Its key block says what it may do now, and no more.
   - *Re-certify* with no certificate request is for a certificate that the server signed, whose private key the client has. A key that was compromised gets no

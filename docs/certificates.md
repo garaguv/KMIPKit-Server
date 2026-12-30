@@ -73,7 +73,7 @@ authority; the identifiers of both keys; and a random serial number.
 | A name, an address, a use or a purpose that the authority does not allow. No name at all. It lasts for longer than `max_days`, or than the authority | *Permission Denied* |
 | No authority certifies for this client | *Permission Denied* |
 | Several do, and the request does not say which with an *X.509 Certificate Issuer* | *Invalid Field* |
-| A request that cannot be read, that its key did not sign, or of another key than the public key it comes with. To be an authority, to sign certificates or revocation lists. An extension or a part of a subject that the server does not know. A key of RSA of less than 2048 bits, or that is neither of Ed25519 nor on P-256, P-384 or P-521 | *Invalid CSR* |
+| A request that cannot be read, that its key did not sign, or of another key than the public key it comes with. To be an authority, to sign certificates or revocation lists. An extension or a part of a subject that the server does not know. A key of RSA of less than 2048 bits, or that is neither of Ed25519 nor on P-256, P-384 or P-521; or one of Ed25519 of small order, which is of nobody | *Invalid CSR* |
 | CRMF, or a certificate that is not of X.509 | *Feature Not Supported* |
 | A public key whose private key is not in the backend, or is not of this client, with no request | *Permission Denied*: give a certificate request |
 | A public key, or its private one, that is not *Pre-Active* nor *Active* | *Permission Denied* |
@@ -100,7 +100,7 @@ allowed is not renewed.
 
 > [!WARNING]
 > **A key that was revoked as compromised gets no certificate again**, by *Certify* nor by *Re-certify*: neither with a new request nor with another copy of
-> its certificate. It counts if it was revoked so in its certificate of this server, or in its private key. Make another key.
+> its certificate, nor when those objects are gone. It counts if it was revoked so in its certificate of this server, or in its private key. Make another key.
 
 ## *Validate*
 

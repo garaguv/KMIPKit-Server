@@ -83,3 +83,10 @@ attributes:
       type: Boolean
       client: sets
       description: Whether other keys may leave wrapped with this one. It is given with a permission of its own.
+    - attribute_name: CameAs
+      name: Came As
+      type: Text String
+      client: reads
+      description: >-
+        How a symmetric key that a client brought came. Clear, Wrapped or AsKept. One that the server made
+        has none.

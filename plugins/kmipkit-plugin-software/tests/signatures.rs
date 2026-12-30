@@ -694,7 +694,8 @@ fn a_private_key_decrypts_with_oaep_what_openssl_encrypted() {
     let mut failures = vec![
         ask(&right, &changed).err(),
         ask(&right, &[0xFF; 256]).err(),
-        ask(&right, &sent[1..]).err(),
+        // Not without the first: it is zero once in 256 times, and then it is the same number.
+        ask(&right, &sent[..255]).err(),
         ask(&right, b"").err(),
         ask(&oaep(Sha256, Sha256, b"another"), &sent).err(),
         ask(&oaep(Sha1, Sha256, b"a label"), &sent).err(),

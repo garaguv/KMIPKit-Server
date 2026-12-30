@@ -320,7 +320,8 @@ attribute".
 | X.509 Certificate Subject | 4.63 | Server | One | The same, of its subject. An alternative name is an e-mail address, a DNS name, a URI or the bytes of an IP address; those of other kinds are left out |
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y` and `KMIPKit`, which are the server's |
 | Vendor Attributes of `KMIPKit` | 4.60 | Client, in the request that makes the object, or server | One | What a key block says of the key, its check value, and whether it is trusted to wrap others: [`extensions.md`](extensions.md) |
-| Vendor Attribute `y`, *Public Key Hash* | 4.60 | Server | One | Of a private key, a public key and a certificate: the SHA-256 of the public key, in hexadecimal. The two halves of a pair have the same |
+| Vendor Attribute `y`, *Public Key Hash* | 4.60 | Server | One | Of a private key, a public key and a certificate: a SHA-256 of the public key, in hexadecimal. The two halves of a pair have the same |
+| Vendor Attribute `y`, *Made Of* | 4.60 | Server | One | Of a secret that two keys share: a hash of which two, and of what |
 | Vendor Attributes `y`, *Signed Here* and *Signed Here Key Hash* | 4.60 | Server | One | Of a certificate that an authority of this server signed, and of no copy of it ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)) |
 | Vendor Attribute `y`, *Fixed Cryptographic Parameters* | 4.60 | Server | One | Of a key whose backend fixed how it is used, and of the public key of its pair: the only ways it can be used in ([`crypt.md`](crypt.md#a-key-that-is-for-one-way-of-use)). No plugin of this repository has one |
 
@@ -674,8 +675,8 @@ date that is still to come, nor a *Deactivation Date* or a *Protect Stop Date*,
 unless the object comes *Deactivated* or *Compromised*.
 
 **If an object has the identifier**, the request is refused, unless it has
-*Replace Existing*. Then the new object takes its place, in whatever state it was,
-but for two that the table says: its key is destroyed, and nothing of it is left but its lines in
+*Replace Existing*. Then the new object takes its place, whatever it was and in
+whatever state: its key is destroyed, and nothing of it is left but its lines in
 the audit trail, which say that it was replaced. The client must see it, and have
 the permission `Destroy` if it is not destroyed yet. A cut leaves the old object
 as it was or the new one whole ([`journal.md`](journal.md)).
@@ -683,7 +684,7 @@ as it was or the new one whole ([`journal.md`](journal.md)).
 | What is wrong | The answer, in every version |
 |---|---|
 | An object has the identifier, and there is no *Replace Existing*; or it is of another client | *Object Already Exists* |
-| *Replace Existing*, and what is there is a certificate that this server signed, or a key that was compromised ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)) | *Permission Denied* |
+| It is a private key whose public one is or was [trusted](#which-keys-wrap) | *Permission Denied* |
 | The identifier is not a text that can be one | *Invalid Field* |
 | The key is wrapped, and the *Key Wrap Type* is not *Not Wrapped*, which asks the server to unwrap it. It keeps no key that it cannot use | *Feature Not Supported* |
 | The key is wrapped, and does not open or is not what the request says | As in "[Wrapped keys](#wrapped-keys)" |
@@ -788,9 +789,13 @@ Create
   RSA, or a symmetric key that somebody registered. It may be of another client of its tenant,
   whose attributes it can read for that. Before you trust a public key, know who has the private
   one.
-- It is refused for a key that does something besides wrapping, and for a public key whose private one is in
-  this server, whoever has it. **If the private one comes later, the public one wraps no more, and the private one opens nothing here**
-  (decision [0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
+- It is refused for a key that does something besides wrapping, and for a public key whose private one is or was in
+  this server, whoever had it.
+- **Look at `CameAs` before you trust a symmetric key.** Whoever brought it in the clear knows it, and may open what it wraps.
+
+> [!WARNING]
+> **Once a public key is trusted, its private one never comes into this tenant**, neither if the trust is taken away nor if the public key is destroyed: *Permission Denied*. Trust the keys of other
+> places alone ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
 - **A key that came wrapped is not trusted by itself**: whoever brought it may have it.
 - To unwrap, a key need not be trusted: its mask has *Unwrap Key*.
 - **To wrap private keys**, its `KeyUsage` is `K0`, or it has none.

@@ -14,11 +14,12 @@ use kmipkit_plugin::kmipkit::spec::{
 use kmipkit_plugin::{
     BackendError, ErrorKind, KeyClass, KeySpec, Step, StreamRef, ToSign, Verified, Verify,
 };
+use openssl::bn::{BigNum, BigNumContext};
 use openssl::error::ErrorStack;
 use openssl::hash::{Hasher, MessageDigest};
 use openssl::md::{Md, MdRef};
 use openssl::nid::Nid;
-use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Public};
+use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Private, Public};
 use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
 use openssl::rsa::Padding;
 use openssl::sign::{RsaPssSaltlen, Verifier};
@@ -38,6 +39,28 @@ pub const CURVES: [(RecommendedCurve, Nid, u32); 3] = [
     (RecommendedCurve::P384, Nid::SECP384R1, 384),
     (RecommendedCurve::P521, Nid::SECP521R1, 521),
 ];
+
+/// Whether a private key is one whole key: its public half is that of its private one, and the
+/// numbers of RSA go together. OpenSSL reads one that is not, and gives the public half that it
+/// says: that of anybody. Of Ed25519 and ML-KEM it makes the public half itself.
+pub fn is_whole(key: &PKeyRef<Private>) -> bool {
+    let checked = || match key.id() {
+        Id::RSA if key.bits() > *RSA_SIGNS.end() => Ok(false),
+        Id::RSA => key.rsa()?.check_key(),
+        Id::EC => key.ec_key()?.check_key().map(|()| true),
+        Id::DSA if key.bits() > *RSA_SIGNS.end() => Ok(false),
+        Id::DSA => {
+            let dsa = key.dsa()?;
+            let (mut ctx, mut own) = (BigNumContext::new()?, BigNum::new()?);
+            own.mod_exp(dsa.g(), dsa.priv_key(), dsa.p(), &mut ctx)?;
+            Ok(own == *dsa.pub_key())
+        }
+        _ => Ok(true),
+    };
+    let whole = checked().unwrap_or(false);
+    let _ = ErrorStack::get();
+    whole
+}
 
 /// The curves of the plugins that have no other limit than OpenSSL, beside those: P-224, those of
 /// Brainpool (RFC 5639) and secp256k1 (SEC 2).

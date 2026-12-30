@@ -650,6 +650,15 @@ fn vendor_id(id: &str) -> Result<(), Refusal> {
 /// not `y`, which is the server's, and it has a value.
 fn vendor_rules(vendor: &VendorAttribute) -> Result<(), Refusal> {
     vendor_id(&vendor.vendor_identification)?;
+    let own = (extensions::VENDOR, extensions::CAME_AS.name);
+    if (
+        &vendor.vendor_identification[..],
+        &vendor.attribute_name[..],
+    ) == own
+    {
+        let why = "how a key came is said by the server";
+        return Err(refusal(ResultReason::AttributeReadOnly, why));
+    }
     if vendor.vendor_identification == "y" {
         let why = "the attributes of the Vendor Identification 'y' are the server's";
         return Err(refusal(ResultReason::AttributeReadOnly, why));
@@ -677,6 +686,12 @@ const FIXED: (&str, &str) = ("y", "Fixed Cryptographic Parameters");
 /// The hash of a public key, in a private key, a public one and a certificate: by it the server
 /// finds the other half of a pair, whatever links a client wrote or took away.
 const PUBLIC_KEY_HASH: (&str, &str) = ("y", "Public Key Hash");
+/// Of a secret that two keys share: which two and of what, for the same is made each time.
+const MADE_OF: (&str, &str) = ("y", "Made Of");
+/// The names of the rows of the three ([`row_name`]).
+pub(super) const PUBLIC_KEY_HASH_ROW: &str = "y:Public Key Hash";
+pub(super) const SIGNED_HERE_ROW: &str = "y:Signed Here";
+pub(super) const SIGNED_KEY_HASH_ROW: &str = "y:Signed Here Key Hash";
 /// Of a certificate that an authority of this server signed, and of no copy of it: the hash of
 /// its issuer and its serial number.
 const SIGNED_HERE: (&str, &str) = ("y", "Signed Here");
@@ -716,27 +731,39 @@ pub(super) fn signed_key(hash: &[u8; 32]) -> Given {
     hash_in(SIGNED_KEY_HASH, hash)
 }
 
-/// Whether it is one of the three marks, which say something of this server and of no other: an
-/// *Export* leaves them out, and an *Import* that brought one would be believed.
-pub(super) fn is_a_mark(given: &Given) -> bool {
-    let marks = [PUBLIC_KEY_HASH, SIGNED_HERE, SIGNED_KEY_HASH];
-    matches!(given, Given::Vendor(one)
-        if marks.contains(&(&one.vendor_identification[..], &one.attribute_name[..])))
+/// The same, of a hash that is written already.
+pub(super) fn signed_key_text(hash: &str) -> Given {
+    Given::Vendor(VendorAttribute {
+        vendor_identification: SIGNED_KEY_HASH.0.to_owned(),
+        attribute_name: SIGNED_KEY_HASH.1.to_owned(),
+        attribute_value: Some(Value::TextString(hash.to_owned())),
+    })
 }
 
-/// Whether the server has to remember this object: a certificate that it signed, or a key that
-/// was compromised. No certificate is made for such a key again.
-pub(super) fn is_remembered(object: &Object) -> Result<bool, Refusal> {
-    let compromised = matches!(
-        object.state.known(),
-        Some(State::Compromised | State::DestroyedCompromised)
-    );
-    let kept = read_all(object)?;
-    let marks = kept.iter().filter(|given| is_a_mark(given));
-    let signed =
-        |given: &Given| matches!(given, Given::Vendor(one) if one.attribute_name == SIGNED_HERE.1);
-    let mut marks = marks.peekable();
-    Ok(marks.peek().is_some() && (compromised || marks.any(signed)))
+/// The mark of a shared secret.
+pub(super) fn of_what(hash: &str) -> Given {
+    Given::Vendor(VendorAttribute {
+        vendor_identification: MADE_OF.0.to_owned(),
+        attribute_name: MADE_OF.1.to_owned(),
+        attribute_value: Some(Value::TextString(hash.to_owned())),
+    })
+}
+
+/// Of what a shared secret was made.
+pub(super) fn made_of(kept: &[Given]) -> Option<&str> {
+    let is_it = |given: &&Given| {
+        matches!(given, Given::Vendor(one)
+            if (&one.vendor_identification[..], &one.attribute_name[..]) == MADE_OF)
+    };
+    kept.iter().find(is_it).and_then(hash_of)
+}
+
+/// Whether it is one of the marks, which say something of this server and of no other: an
+/// *Export* leaves them out, and an *Import* that brought one would be believed.
+pub(super) fn is_a_mark(given: &Given) -> bool {
+    let marks = [PUBLIC_KEY_HASH, SIGNED_HERE, SIGNED_KEY_HASH, MADE_OF];
+    matches!(given, Given::Vendor(one)
+        if marks.contains(&(&one.vendor_identification[..], &one.attribute_name[..])))
 }
 
 /// The mark of a public key among these attributes.
@@ -747,17 +774,15 @@ pub(super) fn public_key_mark(kept: &[Given]) -> Option<&Given> {
     })
 }
 
-/// A search by one of these marks, or by another attribute of this server, which it has an index
-/// for.
-pub(super) fn by_mark(mark: &Given) -> Option<Condition> {
-    let row = kept(mark).ok()?;
-    let matches = match row.key {
-        SearchKey::Text(text) => Match::Text(text),
-        SearchKey::Number(number) => Match::Number(number),
-        _ => return None,
-    };
-    let name = row.name;
-    Some(Condition { name, matches })
+/// The hash that a mark has.
+pub(super) fn hash_of(mark: &Given) -> Option<&str> {
+    match mark {
+        Given::Vendor(VendorAttribute {
+            attribute_value: Some(Value::TextString(hash)),
+            ..
+        }) => Some(hash),
+        _ => None,
+    }
 }
 
 /// The attribute of a new key for which the backend says `facts`, if it fixed how

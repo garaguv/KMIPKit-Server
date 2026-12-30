@@ -465,6 +465,9 @@ forms, and `wraps` and `unwraps` say which you have.
   that was made to stay. If what you keep does not say it, the key stays.
 - **A wrapped key that does not open has one answer**: `CryptoFailure`, with the same words
   whatever was wrong. Do not say that the MAC was good and the rest was not, nor that it opened and is no private key.
+- **A private key that comes is one whole key**: its public half is that of its private one, and the numbers of one of RSA go together. OpenSSL reads one that is not, and gives the public
+  half that it claims: check it (`RSA_check_key`, `EC_KEY_check_key`). One that is not whole does not open, `CryptoFailure`, as what is no key; in the clear, `BadParameters`.
+  **The server cannot see it**: it believes the public key of your facts, and gives certificates for it.
 - **What the request says of the key is what the key is**, or `BadParameters`, and nothing is kept:
   its class, its `spec` if it is there, its `header` if it is there.
 - **The key that wraps**: if it is not there, `BadParameters`. `KeyNotFound` is of the key that is

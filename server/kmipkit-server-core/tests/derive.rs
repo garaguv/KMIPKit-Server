@@ -409,6 +409,8 @@ fn a_key_of_payments_is_derived_for_what_its_base_is_and_nothing_else() {
         (A::TripleDes, "E0", EMV_SESSION_KEY, &serial[..8], "E0"),
         (A::Aes, "E0", EMV_SESSION_KEY, &[3; 16], "E0"),
     ] {
+        // Each on its own: the bytes of the base are the same, and are for one thing.
+        let lab = self::lab();
         let base = of_payments(&lab, algorithm, usage, vec![]);
         let request = like_it(&base, algorithm, method, data);
         for version in Version::ALL {
@@ -588,7 +590,7 @@ fn a_key_that_others_are_derived_from_does_nothing_else() {
 fn what_is_derived_has_no_more_than_its_base() {
     let lab = lab();
     let of = |own: Vec<Attribute>, asked: Vec<Attribute>| {
-        let base = base_of(&lab, 7, own);
+        let base = made_with(&lab, 256, Usage::DERIVE_KEY, own).unwrap();
         let mut request = with(&[&base], M::Hmac, Some(sha256()), b"data");
         request.attributes.extend(asked);
         (base, lab.derive(&request))
@@ -630,11 +632,6 @@ fn what_is_derived_has_no_more_than_its_base() {
     assert!(lab.has(&id, &Attribute::NeverExtractable(true)));
 
     // In its key block too.
-    let base = |exportability: &str| {
-        let own = vec![text("Exportability", exportability)];
-        of_payments(&lab, A::TripleDes, "E0", own)
-    };
-    let kek = kek(&lab);
     for (of_the_base, asked, good) in [
         ("N", None, true),
         ("N", Some("E"), false),
@@ -643,7 +640,11 @@ fn what_is_derived_has_no_more_than_its_base() {
         ("E", Some("S"), false),
         ("S", Some("S"), true),
     ] {
-        let mut request = like_it(&base(of_the_base), A::TripleDes, EMV_SESSION_KEY, &[1; 8]);
+        let lab = self::lab();
+        let own = vec![text("Exportability", of_the_base)];
+        let base = of_payments(&lab, A::TripleDes, "E0", own);
+        let kek = kek(&lab);
+        let mut request = like_it(&base, A::TripleDes, EMV_SESSION_KEY, &[1; 8]);
         request
             .attributes
             .extend(asked.map(|asked| text("Exportability", asked)));
@@ -729,6 +730,8 @@ fn data_that_would_tell_of_a_key_or_make_a_weak_one_is_refused() {
         assert_eq!(lab.derive(&short), bad, "{bits}");
     }
     let mut one = hmac(b"data");
+    let other = made_with(&lab, 256, Usage::DERIVE_KEY, vec![]).unwrap();
+    one.unique_identifiers = vec![Identifier::Id(other)];
     one.object_type = ObjectType::SecretData.into();
     one.attributes = secret(112);
     assert!(lab.derive(&one).is_ok());
@@ -748,10 +751,10 @@ fn data_that_would_tell_of_a_key_or_make_a_weak_one_is_refused() {
 #[test]
 fn a_key_is_no_longer_than_what_its_method_gives() {
     let lab = lab();
-    let base = base(&lab);
     let data: Vec<u8> = (1..=16).collect();
     let bad = Err(R::InvalidField);
     let ask = |method, parameters, bits| {
+        let base = made_with(&lab, 256, Usage::DERIVE_KEY, vec![]).unwrap();
         let data = if method == M::Hash { &[][..] } else { &data };
         let mut request = with(&[&base], method, parameters, data);
         request.object_type = ObjectType::SecretData.into();

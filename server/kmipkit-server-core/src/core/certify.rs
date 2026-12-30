@@ -443,24 +443,7 @@ impl Core {
     /// anybody could end the certificates of another.
     fn is_not_compromised(&self, call: &Call<'_>, key: &PKey<Public>) -> Result<(), Refusal> {
         let hash = material::public_key_hash(key).ok_or_else(|| wrong("the key is not read"))?;
-        let mark = attributes::of_public_key(&hash);
-        let compromised = Some(&[State::Compromised, State::DestroyedCompromised][..]);
-        let is_there = |object_type, marks: &[&Given], owner: Option<&str>| {
-            self.is_there(call, object_type, marks, compromised, owner)
-        };
-        let mut bad = is_there(ObjectType::PrivateKey, &[&mark], None)?;
-        bad = bad
-            || is_there(
-                ObjectType::Certificate,
-                &[&attributes::signed_key(&hash)],
-                None,
-            )?;
-        if !bad {
-            for owner in self.who_has_the_private_half(call, &mark)? {
-                bad = bad || is_there(ObjectType::PublicKey, &[&mark], Some(&owner))?;
-            }
-        }
-        match bad {
+        match self.fact(call, &attributes::of_public_key(&hash))?.revoked {
             false => Ok(()),
             true => Err(denied(
                 "the key was revoked as compromised: it gets no certificate",
@@ -470,15 +453,10 @@ impl Core {
 
     /// Whether this server signed the certificate and it was revoked here, whoever has it.
     pub(super) fn was_revoked_here(&self, call: &Call<'_>, der: &[u8]) -> Result<bool, Refusal> {
-        let Some(mark) = material::signed_here(der) else {
-            return Ok(false);
-        };
-        let found = self.found_by(call, ObjectType::Certificate, &mark)?;
-        let mut all = found.iter().map(attributes::read_all);
-        all.try_fold(
-            false,
-            |bad, kept| Ok(bad || attributes::was_revoked(&kept?)),
-        )
+        match material::signed_here(der) {
+            Some(mark) => Ok(self.fact(call, &mark)?.revoked),
+            None => Ok(false),
+        }
     }
 
     /// The attributes of the object of a certificate.

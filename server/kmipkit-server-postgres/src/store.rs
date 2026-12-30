@@ -9,10 +9,10 @@ use kmipkit::spec::{Enumeration, ObjectType, State, Tag};
 use kmipkit_server_core::door::users::USERS_OWNER;
 use kmipkit_server_core::store::chain::{AuditHead, AuditKey, Chained};
 use kmipkit_server_core::store::{
-    Attribute, AuditLine, AuditSearch, Audited, By, Counted, Database, Filter, GoodTicket,
+    Attribute, AuditLine, AuditSearch, Audited, By, Counted, Database, Filter, GoodTicket, Half,
     InTenant, JournalEnd, JournalEntry, JournalId, JournalKind, KeptGood, KeptTicket, KeyClass,
-    KeyRef, LookedBack, Match, News, Node, Object, ObjectId, Place, Search, SearchKey, Store,
-    StoreError, Stored, Tenant, Texts, TicketPlace, Told, Transaction, UNIQUE_NAME, Waiting,
+    KeyFact, KeyRef, LookedBack, Match, News, Node, Object, ObjectId, Place, Search, SearchKey,
+    Store, StoreError, Stored, Tenant, Texts, TicketPlace, Told, Transaction, UNIQUE_NAME, Waiting,
     tenant_name,
 };
 use postgres::error::SqlState;
@@ -386,6 +386,29 @@ impl Store for PgStore {
         })
     }
 
+    fn with_no_hash(
+        &self,
+        tenant: &str,
+        object_type: ObjectType,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        let after = after.map_or("", |after| &after.0);
+        self.chain(|client| {
+            let rows = client.query(
+                sql::WITH_NO_HASH,
+                &[
+                    &tenant,
+                    &after,
+                    &i64::from(most),
+                    &i64::from(Enumerated::from(object_type).value()),
+                ],
+            );
+            let rows = rows.map_err(error)?;
+            Ok(rows.iter().map(|row| ObjectId(row.get(0))).collect())
+        })
+    }
+
     fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         let keys: Vec<&[u8]> = keys.iter().map(|key| &key.0[..]).collect();
         self.chain(|client| {
@@ -569,6 +592,7 @@ impl Drop for PgTransaction<'_> {
 impl Transaction for PgTransaction<'_> {
     fn insert_object(&mut self, tenant: &str, object: &Object) -> Result<(), StoreError> {
         self.step(|client| {
+            remember(client, tenant, object, true)?;
             let fields = Fields::of(tenant, object)?;
             let done = client.execute(
                 sql::INSERT_OBJECT,
@@ -636,6 +660,8 @@ impl Transaction for PgTransaction<'_> {
         object: &Object,
     ) -> Result<(), StoreError> {
         self.step(|client| {
+            // Before the rows it had are gone.
+            remember(client, tenant, object, false)?;
             let fields = Fields::of(tenant, object)?;
             let changed = client.execute(
                 sql::UPDATE_OBJECT,
@@ -677,6 +703,23 @@ impl Transaction for PgTransaction<'_> {
                 .map_err(error)?;
             insert_attributes(client, tenant, object)?;
             insert_names(client, tenant, object, had)
+        })
+    }
+
+    fn key_fact(&mut self, tenant: &str, hash: &str) -> Result<KeyFact, StoreError> {
+        self.step(|client| fact(client, tenant, hash))
+    }
+
+    fn made_for(&mut self, tenant: &str, hash: &str, what: &str) -> Result<(), StoreError> {
+        self.step(|client| {
+            client
+                .execute(sql::NOTE_USE, &[&tenant, &hash, &what])
+                .map_err(error)?;
+            let noted = client.query_one(sql::NOTED_USE, &[&tenant, &hash]);
+            match noted.map_err(error)?.get::<_, Option<String>>(0) {
+                Some(noted) if noted == what => Ok(()),
+                _ => Err(StoreError::OtherUse),
+            }
         })
     }
 
@@ -1865,6 +1908,79 @@ pub(crate) fn error(failure: postgres::Error) -> StoreError {
         );
     }
     unavailable(failure)
+}
+
+fn fact(client: &mut Client, tenant: &str, hash: &str) -> Result<KeyFact, StoreError> {
+    let row = client.query_opt(sql::KEY_FACT, &[&tenant, &hash]);
+    Ok(row.map_err(error)?.map_or_else(KeyFact::default, |row| {
+        let half: Option<i16> = row.get(0);
+        KeyFact {
+            half: half.map(|half| match half {
+                1 => Half::Private,
+                _ => Half::Trusted,
+            }),
+            revoked: row.get(1),
+        }
+    }))
+}
+
+/// Remembers what an object says of its key ([`Object::remembered`]), before it is written.
+/// **Every object goes through here**, whatever the operation, so this is where a private
+/// key is refused if its public half is or was trusted, and the other way round.
+fn remember(
+    client: &mut Client,
+    tenant: &str,
+    object: &Object,
+    is_new: bool,
+) -> Result<(), StoreError> {
+    for said in object.remembered() {
+        let had = fact(client, tenant, &said.hash)?;
+        let is_other = |half| had.half.is_some_and(|had| had != half);
+        if let Some(half) = said.half.filter(|half| is_other(*half)) {
+            // One that was there before anybody remembered is changed and destroyed as
+            // ever. What it does not do is open anything.
+            let key: [&(dyn ToSql + Sync); 3] = [&tenant, &object.id.0, &said.hash];
+            let was_there = half == Half::Private && !is_new && {
+                let found = client.query_opt(sql::IS_THAT_PRIVATE_KEY, &key);
+                found.map_err(error)?.is_some()
+            };
+            if !was_there {
+                return Err(StoreError::OtherHalf);
+            }
+        }
+        let mut owner_has = |kind: ObjectType, states: Option<&[i64]>| {
+            let kind = i64::from(Enumerated::from(kind).value());
+            let key: [&(dyn ToSql + Sync); 5] =
+                [&tenant, &object.owner, &said.hash, &kind, &states];
+            let found = client.query_opt(sql::OWNER_HAS_HALF, &key);
+            Ok::<_, StoreError>(found.map_err(error)?.is_some())
+        };
+        // The word of who has the public key alone ends the certificates of nobody.
+        let revoked = match object.object_type.known() {
+            _ if had.revoked => true,
+            Some(ObjectType::PublicKey) => said.revoked && owner_has(ObjectType::PrivateKey, None)?,
+            Some(ObjectType::PrivateKey) if is_new && !said.revoked => {
+                let states = [State::Compromised, State::DestroyedCompromised];
+                let states = states.map(|state| i64::from(Enumerated::from(state).value()));
+                owner_has(ObjectType::PublicKey, Some(&states))?
+            }
+            _ => said.revoked,
+        };
+        let now = KeyFact {
+            half: had.half.or(said.half),
+            revoked,
+        };
+        if now != had {
+            let half = now.half.map(|half| match half {
+                Half::Private => 1_i16,
+                Half::Trusted => 2,
+            });
+            client
+                .execute(sql::REMEMBER, &[&tenant, &said.hash, &half, &now.revoked])
+                .map_err(error)?;
+        }
+    }
+    Ok(())
 }
 
 /// Why a change touched no row: the row is not there for this tenant, or

@@ -34,6 +34,8 @@ kmipkit-plugin-fake = { path = "../../contract/kmipkit-plugin-fake" }
 # The bridge, whose other server is this one too (`tests/bridge.rs`).
 kmipkit-plugin-kmip = { path = "../../plugins/kmipkit-plugin-kmip" }
 kmipkit-plugin-check = { path = "../../contract/kmipkit-plugin-check" }
+# Keys that are ones, where the bytes matter (`Lab::software`).
+kmipkit-plugin-software = { path = "../../plugins/kmipkit-plugin-software" }
 # The fake backend at the other end of a socket, which can be cut.
 kmipkit-server-grpc = { path = "../kmipkit-server-grpc", features = ["testing"] }
 # The user of this process, for a plugin that is one (`tests/real.rs`).

@@ -74,7 +74,7 @@ server who may certify, what is taken of a request, which authority signs and wh
     - One that was revoked, for any reason, is not renewed. One that expired is.
     - **A certificate is public, and is no proof.** With no certificate request it is renewed only if this server signed it and the client has its private
       key here, as in point 13. Any other needs a request ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
-    - **A key that was revoked as compromised gets no certificate again**, by any way.
+    - **A key that was revoked as compromised gets no certificate again**, by any way, nor when its object is gone.
     - The names of the object, the links, the *Offset* and the dates are as in a *Re-key* ([decision 0061](0061-a-key-that-replaces-another.md)). It is done once.
 
 ### What is written

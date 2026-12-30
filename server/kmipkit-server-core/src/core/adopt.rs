@@ -607,6 +607,10 @@ impl Core {
             }
             // Not of the catalogue, but of this key.
             Err(StoreError::Invalid(why)) => return Ok(Err(why)),
+            Err(StoreError::OtherHalf) => {
+                let why = "its public half is or was trusted in the tenant to wrap keys that leave";
+                return Ok(Err(why.to_owned()));
+            }
             // Nobody knows whether this one was saved. Whoever runs it again
             // finds it.
             Err(error) => return Err(catalogue(error)),

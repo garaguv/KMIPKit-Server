@@ -23,6 +23,7 @@ use kmipkit_plugin::{
 };
 
 use super::crypt::{Part, Piece, Use, key_of};
+use super::derive::hash_of_parts;
 use super::journal::{self, Making};
 use super::material::ml_kem::{SECRET_BYTES, Set};
 use super::operations::{
@@ -258,9 +259,10 @@ impl Core {
             if !call.fits(&answer(&id, call, what, data)?) {
                 return Err(too_large());
             }
-            Ok((mechanism, parameters, key, id))
+            let mark = attributes::public_key_mark(kept).and_then(attributes::hash_of);
+            Ok((mechanism, parameters, key, id, mark.map(str::to_owned)))
         })?;
-        let (mechanism, parameters, key, id) = ready;
+        let (mechanism, parameters, key, id, mark) = ready;
 
         let said = |refused: Option<&Refusal>| {
             let state = special.map(|state| format!(" ({state:?} key)"));
@@ -287,6 +289,13 @@ impl Core {
         );
         secret.parameters = ways(&asked.secret.given, &spec, call.version);
         let data = RefCell::new(Vec::new());
+        // The same data gives the same secret again, to either party: two objects, and one base for
+        // what is derived.
+        let made_of = |made: &[u8]| {
+            let sent = asked.data.as_deref().unwrap_or(made);
+            let of = |mark: &String| hash_of_parts(&[b"share", mark.as_bytes(), sent]);
+            mark.as_ref().map(of)
+        };
         let made = self.journal_create(
             &journal::Asked::of(call),
             &Making {
@@ -326,7 +335,8 @@ impl Core {
                     return Err("it made another secret than the one asked for");
                 }
                 let usage = usage.is_none();
-                self.shared(call, &id, &asked.secret, created, what, usage)
+                let of = made_of(&data.borrow()).map(|of| attributes::of_what(&of));
+                self.shared(call, &id, &asked.secret, created, (what, of), usage)
             },
             |tx| tx.audit(call.tenant, std::slice::from_ref(&of_the_key)),
         );
@@ -346,7 +356,7 @@ impl Core {
         id: &ObjectId,
         wanted: &Wanted,
         created: &Created,
-        what: Use,
+        (what, of): (Use, Option<Given>),
         default_usage: bool,
     ) -> Result<Vec<crate::store::Object>, &'static str> {
         let (facts, now) = (&created.facts, attributes::now());
@@ -364,6 +374,7 @@ impl Core {
             // What is recovered came of the generator of the other party.
             what == Use::Encapsulate || !matches!(made, Given::RandomNumberGenerator(_))
         }));
+        made.extend(of);
         made.extend(facts.digests.iter().cloned().map(Given::Digest));
         let body = Body {
             object_type: ObjectType::SecretData,

@@ -597,7 +597,7 @@ impl Backend for SoftwareBackend {
                 if !keeps {
                     return Err(unsupported());
                 }
-                PrivateKey::read(&material.bytes).is_some_and(|key| key.spec == *spec)
+                PrivateKey::read_whole(&material.bytes).is_some_and(|key| key.spec == *spec)
             }
             KeyClass::SecretData | KeyClass::Opaque
                 if spec.algorithm.is_none()
@@ -727,7 +727,7 @@ impl Backend for SoftwareBackend {
                 let kek = self.kek(id, key)?;
                 let clear = key_wrap::unwrap(&kek, &req.wrapped)?;
                 // Whether it did not open or is no key: nobody is told which.
-                let read = clear.and_then(|clear| PrivateKey::read(&clear));
+                let read = clear.and_then(|clear| PrivateKey::read_whole(&clear));
                 let read = read.ok_or_else(|| {
                     error(ErrorKind::CryptoFailure, "the wrapped key does not open")
                 })?;

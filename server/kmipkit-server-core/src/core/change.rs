@@ -117,20 +117,6 @@ impl Core {
                 tag,
                 Some(Tag::ActivationDate | Tag::DeactivationDate | Tag::ProtectStopDate)
             );
-        // Asked again each time it wraps: the private half may come at this very moment.
-        let half_is_here = match asked.is_the_mark() {
-            true => {
-                let kept = self
-                    .look(call, &id)
-                    .and_then(|it| attributes::read_all(&it.object));
-                let here = kept.map_or(Ok(false), |kept| self.has_the_private_half(call, &kept));
-                match here {
-                    Ok(here) => here,
-                    Err(refused) => return self.answer(call, &id, Err(refused)),
-                }
-            }
-            false => false,
-        };
         let keeps = &self.gate.capabilities().keeps;
         let kept_there = tag.is_some_and(|tag| tag != Tag::State && keeps.contains(&tag));
         let changed = |stored: Option<&Stored>| -> Result<(Object, Changed), Refusal> {
@@ -157,7 +143,7 @@ impl Core {
             if mark || tag == Some(Tag::CryptographicParameters) {
                 let now = attributes::read_all(&object)?;
                 if mark && key_block::is_trusted(&now) {
-                    wrap::may_be_trusted(&object, &now, half_is_here)?;
+                    wrap::may_be_trusted(&object, &now)?;
                 }
                 if let Some(header) = key_block::of(&now).filter(|_| !mark) {
                     key_block::roles_agree(&now, &header)?;

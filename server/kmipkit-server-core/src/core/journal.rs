@@ -42,6 +42,7 @@ use kmipkit_plugin::{
 };
 use openssl::asn1::Asn1Time;
 
+use super::facts::other_half;
 use super::import::already_there;
 use super::operations::{changed, name_taken};
 use super::{
@@ -407,6 +408,8 @@ impl Core {
                     // Another object took a name of this one since the
                     // request looked (`store`, rule 7).
                     StoreError::NameTaken => name_taken(),
+                    StoreError::OtherHalf => other_half(false),
+                    StoreError::OtherUse => super::derive::other_use(),
                     StoreError::AlreadyExists => already_there(),
                     StoreError::NotFound => changed(),
                     StoreError::NoTenant => no_tenant(),

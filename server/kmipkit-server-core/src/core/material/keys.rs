@@ -242,21 +242,69 @@ pub(super) fn private_bits_of(key: &PKeyRef<Private>) -> i32 {
     ml_kem::Set::of(key).map_or_else(|| bits_of(key), |set| set.bits(true))
 }
 
+/// Whether a public key of Ed25519 is a point of small order: anybody makes a signature that
+/// verifies with it, for any data, and no private key has it (RFC 8032, section 8.9 warns of
+/// them). These are the eight points and the other ways to write them, without the bit of the
+/// sign.
+pub(in crate::core) fn is_of_nobody<T: HasPublic>(key: &PKeyRef<T>) -> bool {
+    let Some(mut y) = (key.id() == Id::ED25519)
+        .then(|| key.raw_public_key().ok())
+        .flatten()
+        .filter(|y| y.len() == 32)
+    else {
+        return false;
+    };
+    y[31] &= 0x7F;
+    // Little endian: from 2^255 - 20, which is the order of the field less one.
+    let near = |low: u8| {
+        let mut all = [0xFF; 32];
+        (all[0], all[31]) = (low, 0x7F);
+        all
+    };
+    let small = |low: u8| {
+        let mut all = [0; 32];
+        all[0] = low;
+        all
+    };
+    // 0 and 1, and the same with the order of the field added; -1; and the two of order 8.
+    let all = [
+        small(0),
+        small(1),
+        near(0xEC),
+        near(0xED),
+        near(0xEE),
+        [
+            0x26, 0xE8, 0x95, 0x8F, 0xC2, 0xB2, 0x27, 0xB0, 0x45, 0xC3, 0xF4, 0x89, 0xF2, 0xEF,
+            0x98, 0xF0, 0xD5, 0xDF, 0xAC, 0x05, 0xD3, 0xC6, 0x33, 0x39, 0xB1, 0x38, 0x02, 0x88,
+            0x6D, 0x53, 0xFC, 0x05,
+        ],
+        [
+            0xC7, 0x17, 0x6A, 0x70, 0x3D, 0x4D, 0xD8, 0x4F, 0xBA, 0x3C, 0x0B, 0x76, 0x0D, 0x10,
+            0x67, 0x0F, 0x2A, 0x20, 0x53, 0xFA, 0x2C, 0x39, 0xCC, 0xC6, 0x4E, 0xC7, 0xFD, 0x77,
+            0x92, 0xAC, 0x03, 0x7A,
+        ],
+    ];
+    all.contains(&<[u8; 32]>::try_from(y).unwrap_or_default())
+}
+
 /// The SHA-256 of a public key, or of the public half of a private one, written in one way: the
 /// same key has the same hash, whoever wrote it and however.
 pub(in crate::core) fn public_key_hash<T: HasPublic>(key: &PKeyRef<T>) -> Option<[u8; 32]> {
     let der = match key.id() {
         Id::RSA => {
             let rsa = key.rsa().ok()?;
-            let (n, e) = (rsa.n().to_owned().ok()?, rsa.e().to_owned().ok()?);
-            Rsa::from_public_components(n, e).ok()?.public_key_to_der()
+            // Whoever has one private key of a modulus has them all, whatever the exponent.
+            Ok(rsa.n().to_vec())
         }
         Id::EC => {
             // Its point may come compressed, and its curve by its numbers.
             let ec = key.ec_key().ok()?;
             let point = point_of(&ec).ok()?;
             let curve = ec.group().curve_name().map_or(0, |nid| nid.as_raw());
-            Ok([&curve.to_be_bytes()[..], &point].concat())
+            // The first of its two numbers: the point with the other sign has the same, whoever
+            // has one private key has the other, and two keys agree on the same with either.
+            let x = &point[1..1 + point.len() / 2];
+            Ok([&curve.to_be_bytes()[..], x].concat())
         }
         _ => key.public_key_to_der(),
     };
@@ -788,6 +836,7 @@ pub(super) fn public_key(
             return PKey::from_ec_key(ec).map(Some).map_err(failed);
         }
         // Whether it is a point of the curve is seen when a signature is verified.
+        Id::ED25519 if is_of_nobody(&key) => return Err(not_a_key("an Ed25519 public key")),
         Id::ED25519 => {}
         // OpenSSL has checked it.
         _ if ml_kem::Set::of(&key).is_some() => {}
@@ -808,6 +857,9 @@ pub(super) fn pkcs8(key: &PKey<Private>) -> Result<Secret<Vec<u8>>, Refusal> {
 /// *SubjectPublicKeyInfo* (`kmipkit_plugin::KeyFacts::public_key`).
 pub(super) fn made_public_key(spki: &[u8]) -> Option<PKey<Public>> {
     let key = PKey::public_key_from_der(der(spki, "").ok()?).ok()?;
+    if is_of_nobody(&key) {
+        return None;
+    }
     (algorithm_of(&key)? != CryptographicAlgorithm::Ec || curve_of(&key).is_some()).then_some(key)
 }
 

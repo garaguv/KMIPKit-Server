@@ -95,8 +95,8 @@ known it for twenty years, and answers with *trusted* keys.
       none. Nobody has seen it and nobody will, and neither attribute goes back.
     - **Not to a key that came wrapped.** Its owner may have registered it in the clear first,
       taken it out under a trusted key and brought it back.
-    - **Not to a public key whose private one is here**, with a link or without it, whoever has it: what it
-      wraps would be opened in this server. It is asked again each time it wraps
+    - **Not to a public key whose private one is or was here**, with a link or without it, whoever has or had it: what it
+      wraps would be opened in this server. And once it is trusted, the private one does not come in
       ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)).
 16. **A key that comes wrapped is *Sensitive*, always**, and a request that says otherwise is
     refused. Without it a *Sensitive* key would leave wrapped, come back as another that is not,

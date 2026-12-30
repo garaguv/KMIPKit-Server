@@ -143,6 +143,14 @@ impl Lab {
         lab
     }
 
+    /// The software plugin, in this process: what it encrypts is what others would. It does not
+    /// list its keys.
+    pub fn software() -> Lab {
+        let plugin = Arc::new(Software::new());
+        let truth: Arc<dyn Backend> = Arc::from(plugin.open(&Config::new("{}")).unwrap());
+        Lab::on(plugin, Arc::clone(&truth), truth, Settings::default(), None)
+    }
+
     fn on(
         plugin: Arc<dyn Plugin>,
         truth: Arc<dyn Backend>,
@@ -661,6 +669,9 @@ impl Lab {
     /// are those of the objects.
     pub fn settled(&self) {
         self.ended();
+        if !self.truth.capabilities().declares(Call::ListKeys) {
+            return;
+        }
         let labels = "SELECT coalesce(key_label, id) FROM objects WHERE key_ref IS NOT NULL";
         let mut of_objects: Vec<_> = self.texts(labels).into_iter().flatten().collect();
         of_objects.sort();
@@ -695,6 +706,41 @@ fn labels(backend: &dyn Backend) -> Vec<Option<String>> {
             labels.sort();
             return labels;
         }
+    }
+}
+
+/// The software plugin with a master key of its own, whatever settings it is opened with.
+struct Software(std::path::PathBuf);
+
+impl Software {
+    fn new() -> Software {
+        static LABS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let lab = LABS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("lab-{}-{lab}", std::process::id());
+        let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        kmipkit_plugin_software::create_master_key_file(&folder.join("master.key")).unwrap();
+        Software(folder)
+    }
+}
+
+impl Drop for Software {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Plugin for Software {
+    fn info(&self) -> kmipkit_plugin::PluginInfo {
+        kmipkit_plugin_software::SoftwarePlugin.info()
+    }
+
+    fn open(&self, _: &Config) -> Result<Box<dyn Backend>, kmipkit_plugin::BackendError> {
+        let file = self.0.join("master.key");
+        let settings =
+            format!(r#"{{"master_keys": [{{"number": 1, "file": {file:?}}}], "seal_with": 1}}"#);
+        kmipkit_plugin_software::SoftwarePlugin.open(&Config::new(settings))
     }
 }
 

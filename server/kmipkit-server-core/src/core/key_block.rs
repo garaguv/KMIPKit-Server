@@ -89,6 +89,7 @@ pub(super) fn heard(which: &Extension, value: Option<&Value>) -> Result<(), Refu
                 one(text).is_some_and(|which| probe(&|header| header.exportability = which))
             }
             names::OPTIONAL_BLOCKS => blocks_in(text).is_some(),
+            names::CAME_AS => ["Clear", "Wrapped", "AsKept"].contains(&&text[..]),
             _ => method(text).is_some(),
         },
         (Kind::Bytes, Some(Value::ByteString(bytes))) => (2..=16).contains(&bytes.len()),
@@ -716,16 +717,47 @@ pub(super) fn trusted() -> Given {
     written(&names::TRUSTED, Value::Boolean(true))
 }
 
+/// The name of the row of that mark in the catalogue.
+pub(super) const TRUSTED_ROW: &str = "KMIPKit:TrustedForWrapping";
+
 pub(super) fn is_trusted(kept: &[Given]) -> bool {
     value(kept, &names::TRUSTED) == Some(&Value::Boolean(true))
 }
 
 /// Whether a *Vendor Attribute* of a key is of the one that replaces it too.
 pub(super) fn is_of_the_next(given: &Given) -> bool {
-    let of_the_key = [names::CHECK_VALUE, names::CHECK_METHOD, names::TRUSTED];
+    let of_the_key = [
+        names::CHECK_VALUE,
+        names::CHECK_METHOD,
+        names::TRUSTED,
+        names::CAME_AS,
+    ];
     let is =
         |vendor: &VendorAttribute| of_the_key.iter().any(|it| it.name == vendor.attribute_name);
     !matches!(given, Given::Vendor(vendor) if is_ours(given) && is(vendor))
+}
+
+/// How a key came, for whoever is asked to trust it: who brought it in the clear knows it, and one
+/// that came as its backend keeps it may have been for something else.
+pub(super) fn came_as(how: &str) -> Given {
+    written(&names::CAME_AS, Value::TextString(how.to_owned()))
+}
+
+/// Whether an attribute is that one, which only this server says.
+pub(super) fn says_how_it_came(given: &Given) -> bool {
+    matches!(given, Given::Vendor(vendor)
+        if is_ours(given) && vendor.attribute_name == names::CAME_AS.name)
+}
+
+/// The check value of a key that has a key block, and how it was made.
+pub(super) fn check_value(kept: &[Given]) -> Option<(&str, &[u8])> {
+    match (
+        text(kept, &names::CHECK_METHOD),
+        value(kept, &names::CHECK_VALUE),
+    ) {
+        (Some(method), Some(Value::ByteString(value))) => Some((method, value)),
+        _ => None,
+    }
 }
 
 /// Whether the attribute with this *Vendor Identification* and this name is that mark.

@@ -26,7 +26,7 @@ use kmipkit_plugin::{BackendError, Crypt, Crypted, ErrorKind, KeyClass, KeySpec,
 use kmipkit_plugin_common::ml_kem::{SEED_BYTES, Set, is_there};
 use kmipkit_plugin_common::oaep::Oaep;
 pub(crate) use kmipkit_plugin_common::signature::{CURVES, OTHER_CURVES, curves};
-use kmipkit_plugin_common::signature::{Plan, Scheme, of_ed25519, spec_of};
+use kmipkit_plugin_common::signature::{Plan, Scheme, is_whole, of_ed25519, spec_of};
 use openssl::ec::{EcGroup, EcKey};
 use openssl::error::ErrorStack;
 use openssl::nid::Nid;
@@ -77,6 +77,11 @@ impl PrivateKey {
     /// plugin does not keep.
     pub(crate) fn read(pkcs8: &[u8]) -> Option<PrivateKey> {
         PrivateKey::of(PKey::private_key_from_pkcs8(pkcs8).ok()?)
+    }
+
+    /// One that comes from outside, in the clear or wrapped: it is a whole key.
+    pub(crate) fn read_whole(pkcs8: &[u8]) -> Option<PrivateKey> {
+        PrivateKey::read(pkcs8).filter(|read| is_whole(&read.key))
     }
 
     fn of(key: PKey<Private>) -> Option<PrivateKey> {

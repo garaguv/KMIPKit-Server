@@ -346,7 +346,11 @@ fn read_extensions(said: &mut Said, all: &[Extension<'_>]) -> Read<()> {
 pub(super) fn public_key(spki: &[u8]) -> Read<PKey<Public>> {
     let key = PKey::public_key_from_der(spki);
     let _ = ErrorStack::get();
-    key.map_err(|_| "its public key cannot be read".to_owned())
+    let key = key.map_err(|_| "its public key cannot be read".to_owned())?;
+    match crate::core::material::is_of_nobody(&key) {
+        true => Err("its public key is a point of small order, for which anybody signs".to_owned()),
+        false => Ok(key),
+    }
 }
 
 /// Reads a request of PKCS#10, in DER or in PEM. `right` says whether its key is

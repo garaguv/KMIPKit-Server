@@ -71,8 +71,15 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
 10. **No weak key.** Two blocks alike in ECB give two halves alike, and with 3DES that is DES. A new key has 112 bits
     at least, in whole bytes: with fewer somebody tries them all, and then derives the same with a byte more. More bytes
     than the method gives is an error, as the standard says.
-11. **One base and one data, one usage.** The same request gives the same bytes again, for whatever the new object says it is.
-    So:
+11. **The same bytes are never for two things.** The same request gives the same bytes again, for whatever the new object says it is. With one object that encrypts and another that derives, *Encrypt* gives the bytes of what
+    *Derive Key* keeps. So:
+    - **A base derives for one thing, the first that it is asked for**: the type of the new object, its algorithm, its *Cryptographic Usage Mask*, its key block, and whether it leaves and is *Sensitive*. Not for each data, because other data gives bytes in common: a block of
+      *ENCRYPT* is that of any data that has it, the first bytes of a longer key are those of a shorter one, and what SP 800-108 gives first is an *HMAC* of other data. Whoever needs two kinds of keys has two bases, or HKDF.
+    - **With *HKDF* it is for each *Salt* and *Derivation Data*, and with *PBKDF2* for each *Salt* and *Iteration Count***. What they give comes of no other method.
+    - **It is of the bytes of the base, and not of its object**: a key that left in a key block and came back, or a secret that is shared again, is the same base. It is known by what the secret was made of, by its *Digest* or by its check
+      value. The *Digest* of a secret that a client brought is compared with those of that client alone: it may be a password, and nobody has to find out that another has it. It is written in `key_facts` ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)), with a hash and neither the data nor the object, and it stays.
+    - Two parties in one tenant that derive the same key ask for the same: *Encrypt* and *Decrypt* both, for one, and not one each.
+    - **Nothing that is derived derives another key**, but by the methods of payments and from what two keys agree on, whose mask is *Derive Key* alone.
     - A method of payments has one usage: `B0` gives `B1`, and `E0` to `E6` give the same. Their base has a key block, or it is
       refused.
     - The other methods make no key of payments, and derive from none.
@@ -98,8 +105,7 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
   was looked at takes one. It is *Invalid Field*.
 - **A key straight from *Asymmetric Key* with a derivation of ours.** It would be a value of extension for something
   that two requests of the standard do.
-- **To record what was derived, and refuse the same data for another usage.** A client deletes its links, and the
-  data would have to be kept.
+- **To refuse the same data for another usage, and no more.** Other data gives the same bytes, by the same method or by another.
 
 ## What follows
 

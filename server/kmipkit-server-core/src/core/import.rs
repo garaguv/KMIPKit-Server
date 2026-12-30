@@ -24,6 +24,7 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{Created, ImportKey, KeyRef, ObjectId, StateChange};
 use openssl::x509::X509;
 
+use super::facts::other_half;
 use super::journal::{self, BUSY_EVERY, Making, NOT_FINISHED};
 use super::operations::{
     Body, Registered, changed, few, first, identifier, invalid, name_taken, named, new_id,
@@ -438,11 +439,6 @@ impl Core {
             if !replace || visible(call, Some(stored)).is_err() {
                 return Err(already_there());
             }
-            if attributes::is_remembered(&stored.object)? {
-                let why = "a certificate that this server signed, and a key that was compromised, \
-                           are not replaced: what is known of them would be lost";
-                return Err(refusal(ResultReason::PermissionDenied, why));
-            }
             // What is replaced is destroyed.
             let destroyed = matches!(
                 stored.object.state.known(),
@@ -606,6 +602,7 @@ impl Core {
             }
             // Nothing of the transaction was saved, its line neither.
             Err(StoreError::NameTaken) => self.answer(call, id, Err(name_taken())),
+            Err(StoreError::OtherHalf) => self.answer(call, id, Err(other_half(true))),
             Err(StoreError::AlreadyExists) => self.answer(call, id, Err(already_there())),
             Err(StoreError::NoTenant) => self.answer(call, id, Err(no_tenant())),
             Err(StoreError::Busy) => self.answer(call, id, Err(catalogue_refusal(NOT_FINISHED))),
@@ -673,7 +670,9 @@ impl Core {
                 unique_identifier: Identifier::Id(id.0.clone()),
                 attributes: {
                     let mut said = self.said_of(call, object)?;
-                    said.retain(|one| !attributes::is_a_mark(one));
+                    said.retain(|one| {
+                        !attributes::is_a_mark(one) && !key_block::says_how_it_came(one)
+                    });
                     said
                 },
                 object: whole,

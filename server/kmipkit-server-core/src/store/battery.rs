@@ -15,10 +15,10 @@ use kmipkit::spec::{Enumeration as _, KeyFormatType, ObjectType, State};
 
 use super::chain::{AuditKey, START, verify};
 use super::{
-    Attribute, AuditLine, AuditSearch, By, Change, Condition, Counted, FailingStore, Filter,
-    JournalEnd, JournalKind, KeptTicket, KeyClass, KeyRef, LookedBack, Match, Object, ObjectId,
-    RequestId, Search, SearchKey, StateAt, Store, StoreError, Stored, Texts, Told, Transaction,
-    UNIQUE_NAME, Waiting, WatchedStore, watched::Changes,
+    Attribute, AuditLine, AuditSearch, By, Change, Condition, Counted, FailingStore, Filter, Half,
+    JournalEnd, JournalKind, KeptTicket, KeyClass, KeyFact, KeyRef, LookedBack, Match, Object,
+    ObjectId, RequestId, Search, SearchKey, StateAt, Store, StoreError, Stored, Texts, Told,
+    Transaction, UNIQUE_NAME, Waiting, WatchedStore, watched::Changes,
 };
 
 /// Opens the catalogue of the check with the name of a plugin. Every call
@@ -40,6 +40,7 @@ macro_rules! store_battery {
             two_changes_at_once_one_wins,
             a_rule_checked_twice_at_once_passes_once,
             a_name_is_of_one_object,
+            a_tenant_has_one_half_of_a_key,
             a_removed_object_leaves_its_audit,
             tenants_are_apart,
             a_tenant_is_added_once_and_nothing_goes_to_one_that_is_closed,
@@ -466,6 +467,94 @@ pub fn a_rule_checked_twice_at_once_passes_once(opener: &Opener<'_>) {
         .and_then(|()| second.commit());
     assert_eq!(outcome, Err(StoreError::Conflict));
     assert_eq!(find(store.as_ref(), TENANT, &by_name), [id("first")]);
+}
+
+/// Rule 9: of the two halves of a key, a tenant has the private one or trusts the public one,
+/// whatever becomes of its objects; and what was compromised stays so.
+pub fn a_tenant_has_one_half_of_a_key(opener: &Opener<'_>) {
+    let store = open(opener);
+    let store = store.as_ref();
+    let half = |identifier: &str, kind: ObjectType, hash: &str, trusted: bool| {
+        let mut object = key(identifier);
+        object.object_type = kind.into();
+        object.attributes = vec![text("y:Public Key Hash", hash)];
+        if trusted {
+            object.attributes.push(Attribute {
+                name: "KMIPKit:TrustedForWrapping".to_owned(),
+                value: vec![1],
+                key: SearchKey::Number(1),
+            });
+        }
+        object
+    };
+    let (private, public) = (ObjectType::PrivateKey, ObjectType::PublicKey);
+    let add = |object: &Object| change(store, |t| t.insert_object(TENANT, object));
+    let replace = |object: &Object| {
+        let version = read(store, TENANT, &object.id).expect("there").version;
+        change(store, |t| t.replace_object(TENANT, version, object))
+    };
+    let remove = |identifier: &str| {
+        let version = read(store, TENANT, &id(identifier)).expect("there").version;
+        change(store, |t| t.delete_object(TENANT, version, &id(identifier))).expect("gone");
+    };
+    let known = |hash: &str| change(store, |t| t.key_fact(TENANT, hash)).expect("a fact");
+    let other = Err(StoreError::OtherHalf);
+
+    // The private one first.
+    assert_eq!(add(&half("mine", private, "a", false)), Ok(()));
+    assert_eq!(add(&half("its public", public, "a", false)), Ok(()));
+    assert_eq!(replace(&half("its public", public, "a", true)), other);
+    remove("mine");
+    assert_eq!(replace(&half("its public", public, "a", true)), other);
+    assert_eq!(known("a").half, Some(Half::Private));
+    // The public one: as a new object, and in the place of another.
+    assert_eq!(add(&half("theirs", public, "b", false)), Ok(()));
+    assert_eq!(known("b"), KeyFact::default());
+    assert_eq!(replace(&half("theirs", public, "b", true)), Ok(()));
+    assert_eq!(add(&half("late", private, "b", false)), other);
+    assert_eq!(add(&half("late", private, "c", false)), Ok(()));
+    assert_eq!(replace(&half("late", private, "b", false)), other);
+    remove("theirs");
+    assert_eq!(add(&half("later", private, "b", false)), other);
+    assert_eq!(read(store, TENANT, &id("later")), None);
+    // Of another tenant, it is another place.
+    let elsewhere = half("elsewhere", private, "b", false);
+    insert(store, OTHER_TENANT, &elsewhere);
+
+    // Who has only the public key ends nothing; who has the private one does, in any order.
+    let compromised = |mut object: Object| {
+        object.state = State::Compromised.into();
+        object
+    };
+    let mut of_another = compromised(half("a copy", public, "c", false));
+    of_another.owner = "mallory".to_owned();
+    assert_eq!(add(&of_another), Ok(()));
+    assert!(!known("c").revoked);
+    assert_eq!(add(&compromised(half("own", public, "c", false))), Ok(()));
+    assert!(known("c").revoked);
+    assert_eq!(
+        add(&compromised(half("before", public, "d", false))),
+        Ok(())
+    );
+    assert!(!known("d").revoked);
+    assert_eq!(add(&half("after", private, "d", false)), Ok(()));
+    assert!(known("d").revoked);
+    for gone in ["before", "after"] {
+        remove(gone);
+    }
+    assert!(known("d").revoked);
+
+    // What a hash was made for.
+    let made_for = |what: &str| change(store, |t| t.made_for(TENANT, "e", what));
+    assert_eq!(made_for("one"), Ok(()));
+    assert_eq!(made_for("one"), Ok(()));
+    assert_eq!(made_for("other"), Err(StoreError::OtherUse));
+    let page = |kind| store.with_no_hash(TENANT, kind, None, 10).expect("a page");
+    let mut none = key("with no hash");
+    none.object_type = private.into();
+    insert(store, TENANT, &none);
+    assert_eq!(page(private), [id("with no hash")]);
+    assert!(page(public).is_empty());
 }
 
 /// Rule 7: a name is of one object of its tenant that is not destroyed,

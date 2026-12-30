@@ -25,6 +25,7 @@ use kmipkit_plugin::{
     StateChange,
 };
 
+use super::facts::other_half;
 use super::journal::{self, Making};
 use super::material;
 use super::pairs::is_on_one_of_them;
@@ -732,6 +733,7 @@ impl Core {
                 Ok(Err(refused)) => return Err(refused),
                 // Nothing of the transaction was saved, its line neither.
                 Err(StoreError::NameTaken) => return self.answer(call, id, Err(name_taken())),
+                Err(StoreError::OtherHalf) => return self.answer(call, id, Err(other_half(true))),
                 Err(StoreError::Busy) if Instant::now() < deadline => {
                     std::thread::sleep(journal::BUSY_EVERY);
                 }
@@ -1119,6 +1121,9 @@ impl Core {
         }
         let given = &wanted.given;
         let mut made = said.clone();
+        if brought.object_type == ObjectType::SymmetricKey {
+            made.push(key_block::came_as("Clear"));
+        }
         if brought.object_type == ObjectType::PublicKey {
             key_block::is_not_checked(given)?;
             made.extend(header.iter().flat_map(key_block::said));
@@ -1198,6 +1203,7 @@ impl Core {
         let refused = match kept {
             Ok(()) => return Ok(()),
             Err(StoreError::NameTaken) => name_taken(),
+            Err(StoreError::OtherHalf) => other_half(true),
             Err(StoreError::NoTenant) => no_tenant(),
             Err(StoreError::NotFound) => changed(),
             Err(StoreError::Busy) => catalogue_refusal(journal::NOT_FINISHED),

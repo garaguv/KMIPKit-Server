@@ -280,6 +280,7 @@ the data: it goes to the log of the server, and the client is told one thing.
 | With RSA, the backend opens what OpenSSL encrypted, and OpenSSL what the backend did | 21 | `PairWithoutPublic` |
 | A private key in `Pkcs8` is what OpenSSL opens with the key that wraps, and is a PKCS#8 | 21 | `WrapsAnotherEncoding` |
 | What opens and is no private key is `CryptoFailure`, as what does not open | 21 | `KeepsWhatIsNoKey` |
+| So is a private key whose public half is that of another | 21 | `KeepsHalfOfAnother` |
 | No answer shows a key that was unwrapped | 21 | `MaterialInFacts` |
 
 It is tried with a key of AES, which the backend has to create, and `Pkcs8` with private keys of RSA, on P-256 and of Ed25519,

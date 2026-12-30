@@ -84,6 +84,23 @@ impl Use {
         }
     }
 
+    /// Whether what a private key gives back was protected with its public half, or agreed with it:
+    /// it could be what left this server under that one. **A use that is added says it here.**
+    fn opens(self) -> bool {
+        match self {
+            Use::Decrypt | Use::Decapsulate | Use::Unwrap | Use::Derive => true,
+            // A signature gives nothing back: its padding is never that of what was encrypted.
+            Use::Sign | Use::Certify => false,
+            // Of no private key.
+            Use::Encrypt
+            | Use::Verify
+            | Use::Mac
+            | Use::VerifyMac
+            | Use::Encapsulate
+            | Use::Wrap => false,
+        }
+    }
+
     /// What the *Cryptographic Usage Mask* of the key must have: any of them.
     fn needs(self) -> &'static [CryptographicUsageMask] {
         match self {
@@ -766,6 +783,9 @@ impl Core {
                 not_destroyed(&stored.object, call.version)?;
             }
             let (kept, special) = usable(call, &stored.object, piece.what)?;
+            if piece.what.opens() && stored.object.object_type == ObjectType::PrivateKey {
+                self.may_open(call, &stored.object, &kept)?;
+            }
             // Only what protects is limited (section 4.59). Looked at
             // before the long data is taken out of the table: a piece that
             // asks for more than is left is refused for its key, and its

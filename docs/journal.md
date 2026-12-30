@@ -94,10 +94,10 @@ write is one change of the catalogue, and each commit is one more.
 | *Delete Attribute*, one the backend keeps | `attributes` | 9 | `set_attributes` |
 | *Encapsulate* | `create` | 9 | `encapsulate` |
 | *Encapsulate*, born Active | `create` | 11 | `encapsulate`, `set_state` |
-| *Decapsulate* | `create` | 9 | `decapsulate` |
-| *Decapsulate*, born Active | `create` | 11 | `decapsulate`, `set_state` |
-| *Derive Key* | `create` | 11 | `derive_key` |
-| *Derive Key*, born Active | `create` | 13 | `derive_key`, `set_state` |
+| *Decapsulate* | `create` | 10 | `decapsulate` |
+| *Decapsulate*, born Active | `create` | 12 | `decapsulate`, `set_state` |
+| *Derive Key* | `create` | 12 | `derive_key` |
+| *Derive Key*, born Active | `create` | 14 | `derive_key`, `set_state` |
 
 With no row, in the same lab: *Destroy*, a public key; *Adjust Attribute*; *Get*; *Export*; *Get*, a key, wrapped; *Export*, a key, wrapped; *Get Attributes*; *Get Attribute List*; *Check*; *Get Usage Allocation*; *Locate*; *Encrypt*; *Decrypt*; *Sign*; *Signature Verify*; *MAC*; *MAC Verify*; *Hash*; *RNG Retrieve*; *RNG Seed*; *Certify*, of a certificate request; *Certify*, of a public key of the server; *Re-certify*; *Validate*; *Create Credential*; *Create Group*; *Create User*.
 <!-- end of steps -->

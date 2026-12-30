@@ -11,11 +11,14 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
+use kmipkit::spec::ObjectType;
+
 use super::chain::{AuditHead, Chained};
 use super::{
     AuditLine, AuditSearch, Audited, Counted, Database, InTenant, JournalEnd, JournalEntry,
-    JournalId, JournalKind, KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId,
-    Place, Search, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
+    JournalId, JournalKind, KeptGood, KeptTicket, KeyFact, KeyRef, LookedBack, News, Node, Object,
+    ObjectId, Place, Search, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction,
+    Waiting,
 };
 
 /// An object that a transaction wrote.
@@ -283,6 +286,16 @@ impl Store for WatchedStore {
         self.inner.objects_with_key(tenant, after, most)
     }
 
+    fn with_no_hash(
+        &self,
+        tenant: &str,
+        object_type: ObjectType,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.inner.with_no_hash(tenant, object_type, after, most)
+    }
+
     fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         self.inner.known_keys(keys)
     }
@@ -372,6 +385,14 @@ impl Transaction for WatchedTransaction<'_> {
         id: &ObjectId,
     ) -> Result<(), StoreError> {
         self.inner.delete_object(tenant, version, id)
+    }
+
+    fn key_fact(&mut self, tenant: &str, hash: &str) -> Result<KeyFact, StoreError> {
+        self.inner.key_fact(tenant, hash)
+    }
+
+    fn made_for(&mut self, tenant: &str, hash: &str, what: &str) -> Result<(), StoreError> {
+        self.inner.made_for(tenant, hash, what)
     }
 
     fn name_taken(&mut self, tenant: &str, name: &str) -> Result<bool, StoreError> {

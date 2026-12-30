@@ -67,6 +67,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
         "changes",
         "counters",
         "journal",
+        "key_facts",
         "meta",
         "names",
         "objects",
@@ -110,6 +111,7 @@ fn the_first_opening_makes_the_tables_and_the_next_changes_nothing() {
             (14, "0014_journal_key"),
             (15, "0015_tenants"),
             (16, "0016_names_to_look_in"),
+            (17, "0017_key_facts"),
         ]
     );
 
@@ -296,7 +298,7 @@ fn a_catalogue_of_the_first_schema_is_brought_up_to_date_with_its_objects() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 16);
+    assert_eq!(changes, 17);
     let filled = client
         .query("SELECT usage_mask, activation_date FROM objects", &[])
         .expect("the columns");
@@ -346,15 +348,15 @@ fn a_schema_newer_than_the_program_is_refused() {
     let mut client = catalogue.client();
     client
         .execute(
-            "INSERT INTO schema_migrations (version, name) VALUES (17, '0017_from_the_future')",
+            "INSERT INTO schema_migrations (version, name) VALUES (18, '0018_from_the_future')",
             &[],
         )
         .expect("a change this program does not know");
     assert_eq!(
         refused(catalogue.open("software")),
         StoreError::NewerSchema {
-            catalogue: 17,
-            program: 16
+            catalogue: 18,
+            program: 17
         }
     );
     // And it was not touched.
@@ -362,7 +364,7 @@ fn a_schema_newer_than_the_program_is_refused() {
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .expect("the changes")
         .get(0);
-    assert_eq!(changes, 17);
+    assert_eq!(changes, 18);
 }
 
 #[test]
@@ -606,7 +608,7 @@ fn a_server_that_is_not_local_is_reached_over_tls_and_checked() {
 /// The last two schema changes are not there, as in the catalogue of a version
 /// before this one.
 const THE_VERSION_BEFORE: &str = "\
-    DROP TABLE tenants; \
+    DROP TABLE key_facts; DROP TABLE tenants; \
     ALTER TABLE objects ADD CONSTRAINT objects_id PRIMARY KEY (id); \
     ALTER TABLE attributes DROP CONSTRAINT attributes_position, \
         ADD CONSTRAINT attributes_position PRIMARY KEY (object_id, position); \
@@ -658,7 +660,7 @@ fn the_schema_is_not_changed_under_the_nodes_that_run() {
         drop(last);
         opening.join().unwrap().expect("nobody is left")
     });
-    assert_eq!(changes(&catalogue), 16);
+    assert_eq!(changes(&catalogue), 17);
     // And with no change to make, nodes start beside each other.
     let beside = catalogue.open("software").expect("one by one");
     for node in [&new, &beside] {
@@ -733,14 +735,14 @@ fn a_node_does_not_come_back_to_a_schema_it_does_not_know() {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!back.is_finished(), "it waits for the change");
         newer
-            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (17, '0017_next')")
+            .batch_execute("INSERT INTO schema_migrations (version, name) VALUES (18, '0018_next')")
             .unwrap();
         drop(newer);
         back.join().unwrap()
     });
     let newer = StoreError::NewerSchema {
-        catalogue: 17,
-        program: 16,
+        catalogue: 18,
+        program: 17,
     };
     assert_eq!(refusal, Err(newer.clone()));
     assert_eq!(store.begin_in_turn().map(drop), Err(newer));

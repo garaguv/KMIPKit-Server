@@ -50,6 +50,7 @@ not give another attribute with that identification. Each has one value.
 | `KeyCheckValue` | Byte String | A few bytes by which two people see that they have the same key | From 2 to 16 bytes |
 | `KeyCheckValueMethod` | Text String | How that is computed | `Zeros`, a block of zeros encrypted, which is done with 3DES; `CMAC`, the CMAC of one, with AES; `HMAC`, the HMAC of no data, with a key of HMAC |
 | `TrustedForWrapping` | Boolean | Whether other keys may leave wrapped with this one | `true` or `false` |
+| `CameAs` | Text String | How a symmetric key that a client brought came | `Clear`, `Wrapped` under another key, or `AsKept`, as the backend keeps it |
 
 - The first five are given in the request that makes or brings the key, or each key
   of a pair, with `KeyUsage` at least, and **nobody changes them afterwards**. What the client
@@ -62,4 +63,6 @@ not give another attribute with that identification. Each has one value.
   permission `trust`. In a request that makes an object it is refused. The server
   gives it by itself to some keys that it makes
   ([which](objects.md#which-keys-wrap)).
+- `CameAs` is the server's, and no client says it nor changes it. **Look at it before you trust a key**: whoever brought it in the clear knows it, and may
+  open what it wraps; so may who had the key that wrapped it. A key that this server made has none.
 - *Locate* finds objects by any of them.

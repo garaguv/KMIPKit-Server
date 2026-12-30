@@ -3,11 +3,14 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
+use kmipkit::spec::ObjectType;
+
 use super::chain::{AuditHead, Chained};
 use super::{
     AuditLine, AuditSearch, Audited, Counted, Database, InTenant, JournalEnd, JournalEntry,
-    JournalId, JournalKind, KeptGood, KeptTicket, KeyRef, LookedBack, News, Node, Object, ObjectId,
-    Place, Search, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction, Waiting,
+    JournalId, JournalKind, KeptGood, KeptTicket, KeyFact, KeyRef, LookedBack, News, Node, Object,
+    ObjectId, Place, Search, Store, StoreError, Stored, Tenant, TicketPlace, Told, Transaction,
+    Waiting,
 };
 
 /// A [`Store`] around another one, which fails the write it is told to.
@@ -192,6 +195,16 @@ impl Store for FailingStore {
         self.there()?.objects_with_key(tenant, after, most)
     }
 
+    fn with_no_hash(
+        &self,
+        tenant: &str,
+        object_type: ObjectType,
+        after: Option<&ObjectId>,
+        most: u32,
+    ) -> Result<Vec<ObjectId>, StoreError> {
+        self.there()?.with_no_hash(tenant, object_type, after, most)
+    }
+
     fn known_keys(&self, keys: &[KeyRef]) -> Result<Vec<KeyRef>, StoreError> {
         self.there()?.known_keys(keys)
     }
@@ -286,6 +299,14 @@ impl Transaction for FailingTransaction<'_> {
 
     fn find_objects(&mut self, tenant: &str, search: &Search) -> Result<Vec<ObjectId>, StoreError> {
         self.read()?.find_objects(tenant, search)
+    }
+
+    fn key_fact(&mut self, tenant: &str, hash: &str) -> Result<KeyFact, StoreError> {
+        self.read()?.key_fact(tenant, hash)
+    }
+
+    fn made_for(&mut self, tenant: &str, hash: &str, what: &str) -> Result<(), StoreError> {
+        self.write()?.made_for(tenant, hash, what)
     }
 
     fn name_taken(&mut self, tenant: &str, name: &str) -> Result<bool, StoreError> {

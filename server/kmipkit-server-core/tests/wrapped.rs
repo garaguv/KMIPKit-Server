@@ -465,10 +465,10 @@ fn a_pair_has_a_usage_and_each_key_its_half() {
         (has(&private), has(&public)),
         (is("K2", "D"), is("K2", "E"))
     );
-    // It wraps for a private key that is in another place.
-    let reason = Some(RevocationReasonCode::CessationOfOperation);
-    lab.revoke(V, &private, reason, None).unwrap();
-    lab.destroy(&private).unwrap();
+    // It wraps for a private key that is in another place, and never was here.
+    lab.settled();
+    let lab = self::lab();
+    let public = kem_public(&lab, uses(vec![]));
     trust(&lab, &public).unwrap();
     let key = made_with(&lab, 256, Usage::ENCRYPT, vec![]).unwrap();
     assert!(lab.wrapped(&key, with_rsa(&public)).is_ok());
@@ -530,6 +530,13 @@ fn a_key_leaves_only_under_one_that_somebody_else_trusts() {
 
     // What is not trusted by whoever says it: a key that does something else, one that
     // does not wrap, one whose other half is here, and what is no such key.
+    lab.settled();
+    let lab = self::lab();
+    let (key, plain) = (
+        pin_key(&lab),
+        made_with(&lab, 256, Usage::ENCRYPT, vec![]).unwrap(),
+    );
+    let block = |kek: &str| lab.wrapped(&key, wrapped_with(kek)).map(drop);
     let both = Usage::ENCRYPT | Usage::DECRYPT;
     let more = made_with(&lab, 256, wraps() | both, vec![]).unwrap();
     let uses = |bits| vec![mask(bits), come()];

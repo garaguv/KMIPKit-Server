@@ -62,7 +62,7 @@ pub(super) mod ml_kem;
 mod pgp;
 
 pub use keys::APART;
-pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of, public_key_hash};
+pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of, is_of_nobody, public_key_hash};
 
 /// What a *Register* brings, taken apart.
 pub(super) struct Brought {
@@ -305,6 +305,25 @@ fn said_by(block: &KeyBlock) -> Vec<Given> {
 /// The mark of a key by its public half.
 fn marked<T: openssl::pkey::HasPublic>(key: &openssl::pkey::PKeyRef<T>) -> Option<Given> {
     keys::public_key_hash(key).map(|hash| super::attributes::of_public_key(&hash))
+}
+
+/// The marks of a public key or of a certificate that the catalogue keeps, by what it is: the first
+/// is that of its key.
+pub(super) fn marks_of(object: &crate::store::Object) -> Vec<Given> {
+    let whole = object.public.as_deref().and_then(opened);
+    let brought = whole.and_then(|whole| brought(&whole).ok());
+    let said = brought.map(|brought| brought.said).unwrap_or_default();
+    let Some(mark) = super::attributes::public_key_mark(&said) else {
+        return Vec::new();
+    };
+    let mut marks = vec![mark.clone()];
+    // The same hash, in one that this server signed.
+    let was_signed_here =
+        |row: &crate::store::Attribute| row.name == super::attributes::SIGNED_KEY_HASH_ROW;
+    if object.attributes.iter().any(was_signed_here) {
+        marks.extend(super::attributes::hash_of(mark).map(super::attributes::signed_key_text));
+    }
+    marks
 }
 
 /// The mark of a certificate that this server signed, for its issuer and serial number.
@@ -828,6 +847,11 @@ fn said_by_certificate(der: &[u8]) -> Result<Vec<Given>, Refusal> {
     said.extend(parts_of(certificate.subject_name(), true));
     said.extend(parts_of(certificate.issuer_name(), false));
     if let Ok(key) = certificate.public_key() {
+        if is_of_nobody(&key) {
+            let why = "the public key of the certificate is a point of small order, for which \
+                       anybody signs";
+            return Err(refusal(ResultReason::InvalidField, why));
+        }
         said.extend(said_by_key(&key));
         said.extend(marked(&key));
     }

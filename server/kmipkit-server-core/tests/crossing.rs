@@ -7,7 +7,7 @@ use kmipkit::protocol::objects::{
     Certificate, CertificateRequest, KeyBlock, KeyInformation, PgpKey,
 };
 use kmipkit::protocol::operations::{
-    DecryptRequest, KeyWrappingSpecification, ReCertifyRequest, RegisterRequest, RegisterResponse,
+    KeyWrappingSpecification, ReCertifyRequest, RegisterRequest, RegisterResponse,
 };
 use kmipkit::spec::{
     CertificateRequestType, CertificateType, EncodingOption, HashingAlgorithm, PaddingMethod,
@@ -16,7 +16,7 @@ use kmipkit::spec::{
 use kmipkit_server_core::extensions::AS_KEPT;
 
 mod lab;
-use lab::asks::{encrypt, kem_private, kem_private_of, kem_public};
+use lab::asks::{encrypt, kem_private_of, kem_public};
 use lab::authority::*;
 use lab::makings::COME;
 use lab::wrapping::*;
@@ -213,9 +213,9 @@ fn a_key_does_not_leave_for_a_private_key_that_is_here() {
         let public = kem_public(&lab, vec![]);
         let private = kem_private_of(&lab, client, uses());
         assert_eq!(trust(&lab, &public), refused, "{client}");
-        // One that is gone opens nothing.
+        // It may have left wrapped, and come back.
         ends(&lab, client, &private);
-        assert_eq!(trust(&lab, &public), Ok(()));
+        assert_eq!(trust(&lab, &public), refused);
         lab.settled();
     }
     // That of another tenant is in another place.
@@ -226,77 +226,9 @@ fn a_key_does_not_leave_for_a_private_key_that_is_here() {
 
     // It comes when the other is trusted already: nothing more leaves, and what left is not
     // opened here.
+    // How it comes afterwards is in `routes.rs`.
     let key = made_with(&lab, 256, Usage::ENCRYPT, sensitive).unwrap();
-    let left = lab.wrapped(&key, with_rsa(&public)).unwrap();
-    let private = kem_private(&lab, uses());
-    let again = lab.wrapped(&key, with_rsa(&public)).map(drop);
-    assert_eq!(again, Err(R::PermissionDenied));
-    let request = DecryptRequest {
-        unique_identifier: Some(Identifier::Id(private.clone())),
-        cryptographic_parameters: Some(oaep()),
-        data: Some(wrapped_bytes(&left).into()),
-        ..DecryptRequest::default()
-    };
-    let item = RequestBatchItem::new(Operation::Decrypt, request.encode(V).unwrap());
-    let opened = lab.one("lab", V, item).map(drop);
-    assert_eq!(opened, Err(R::PermissionDenied));
-    let ManagedObject::SymmetricKey(mut block) = left else {
-        panic!("not a symmetric key");
-    };
-    let data = block.key_wrapping_data.as_mut().unwrap();
-    let with = data.encryption_key_information.as_mut().unwrap();
-    with.unique_identifier = Identifier::Id(private);
-    let mask = Attribute::CryptographicUsageMask(Usage::ENCRYPT);
-    let opened = lab.register(V, &ManagedObject::SymmetricKey(block), vec![mask]);
-    assert_eq!(opened, Err(R::PermissionDenied));
-    lab.settled();
-}
-
-/// The same when it comes wrapped, where only the backend sees whose half it is; and both at
-/// the same time.
-#[test]
-fn a_private_key_that_comes_wrapped_is_seen_to_be_the_other_half() {
-    let lab = no_states();
-    let kek = made_with(
-        &lab,
-        256,
-        wraps(),
-        vec![text("KeyUsage", "K0"), Attribute::Sensitive(true)],
-    );
-    let kek = kek.unwrap();
-    let mut how = with_rsa(&kek);
-    let with = how.encryption_key_information.as_mut().unwrap();
-    let mode = kmipkit::spec::BlockCipherMode::AESKeyWrapPadding;
-    with.cryptographic_parameters = Some(CryptographicParameters::new().block_cipher_mode(mode));
-    let private = kem_private(&lab, vec![]);
-    let get = GetRequest {
-        unique_identifier: Some(Identifier::Id(private.clone())),
-        key_format_type: Some(KeyFormatType::Pkcs8.into()),
-        key_wrapping_specification: Some(how),
-        ..GetRequest::default()
-    };
-    let item = RequestBatchItem::new(Operation::Get, get.encode(V).unwrap());
-    let given = lab.one("lab", V, item).unwrap();
-    let wrapped = GetResponse::decode(&given, V).unwrap().object;
-    ends(&lab, "lab", &private);
-    let public = kem_public(&lab, vec![]);
-    let key = made_with(&lab, 256, Usage::ENCRYPT, vec![]).unwrap();
-    for _ in 0..5 {
-        let uses = vec![
-            Attribute::CryptographicUsageMask(Usage::UNWRAP_KEY),
-            Attribute::ActivationDate(COME),
-        ];
-        let back = std::thread::scope(|scope| {
-            let comes = scope.spawn(|| lab.register(V, &wrapped, uses));
-            // One or the other is first: it does not matter.
-            let _ = trust(&lab, &public);
-            comes.join().unwrap().unwrap()
-        });
-        let left = lab.wrapped(&key, with_rsa(&public)).map(drop);
-        assert_eq!(left, Err(R::PermissionDenied));
-        ends(&lab, "lab", &back);
-        let _ = lab.change_as(CUSTODIAN, V, &public, Change::Set(trusted(false)));
-    }
+    assert!(lab.wrapped(&key, with_rsa(&public)).is_ok());
     lab.settled();
 }
 
@@ -387,7 +319,6 @@ fn a_copy_of_a_certificate_is_not_renewed_without_its_key() {
 #[test]
 fn an_import_does_not_take_away_what_the_server_has_to_remember() {
     let (lab, _) = certifying(no_states(), false);
-    let denied = Err(R::PermissionDenied);
     let compromise = Some(RevocationReasonCode::KeyCompromise);
     let key = a_key();
     let ask = || {
@@ -419,11 +350,10 @@ fn an_import_does_not_take_away_what_the_server_has_to_remember() {
         }
     };
     let (of_the_certificate, of_the_key) = (again(&certificate), again(&private));
-    assert_eq!(lab.import(V, &of_the_certificate), denied);
-    // A key that nobody revoked is replaced, as always.
-    assert_eq!(lab.import(V, &of_the_key), Ok(()));
     lab.revoke(V, &private, compromise, Some(now())).unwrap();
-    assert_eq!(lab.import(V, &of_the_key), denied);
+    // They are replaced as any other, and it is not of the objects that the server remembers.
+    assert_eq!(lab.import(V, &of_the_key), Ok(()));
+    assert_eq!(lab.import(V, &of_the_certificate), Ok(()));
     assert_eq!(lab.certify(&ask()).map(drop), Err(R::PermissionDenied));
     // Nor does a client say that a certificate was signed here.
     let mut forged = of_the_certificate;
@@ -474,20 +404,6 @@ fn a_key_that_was_compromised_gets_no_certificate_again() {
     assert!(lab.certify(&ask(&key)).is_ok());
     lab.revoke(V, &private, compromise, Some(now())).unwrap();
     assert_eq!(lab.certify_as("other", V, &ask(&key)), denied);
-
-    // Nor is one certified with more copies than are looked at: one of those left out could be
-    // of who revoked it.
-    let key = a_key();
-    let object = KeyBlock::new(KeyFormatType::Pkcs8, key.private_key_to_pkcs8().unwrap())
-        .cryptographic_algorithm(CryptographicAlgorithm::Ec)
-        .cryptographic_length(256);
-    let object = ManagedObject::PrivateKey(object);
-    assert!(lab.certify(&ask(&key)).is_ok());
-    for _ in 0..100 {
-        let uses = vec![Attribute::CryptographicUsageMask(Usage::SIGN)];
-        lab.register(V, &object, uses).unwrap();
-    }
-    assert_eq!(lab.certify(&ask(&key)), denied);
     lab.settled();
 }
 

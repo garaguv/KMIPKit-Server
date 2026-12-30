@@ -22,8 +22,8 @@ use kmipkit::protocol::operations::{DerivationParameters, DeriveKeyRequest, Payl
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask as Mask, DerivationMethod,
-    HashingAlgorithm, KeyFormatType, LinkType, Mask as _, ObjectType, PaddingMethod, ResultReason,
-    SecretDataType, State,
+    Enumeration as _, HashingAlgorithm, KeyFormatType, LinkType, Mask as _, ObjectType,
+    PaddingMethod, ResultReason, SecretDataType, State,
 };
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{
@@ -39,7 +39,7 @@ use super::operations::{
 };
 use super::pairs::no_links;
 use super::signing::digest_bytes;
-use super::{Core, Settings, attributes, key_block, material, outcome};
+use super::{Core, Settings, attributes, catalogue_refusal, key_block, material, outcome};
 use crate::door::Call;
 use crate::extensions::{
     DUKPT_INITIAL_KEY, EMV_CARD_KEY_A, EMV_CARD_KEY_B, EMV_CARD_KEY_C, EMV_SESSION_KEY,
@@ -175,6 +175,8 @@ struct Ready {
     /// Whether the base never left, and was always *Sensitive*.
     never_left: bool,
     always_sensitive: bool,
+    /// Which bytes the base has ([`bytes_of_a_base`]).
+    base: String,
     id: ObjectId,
 }
 
@@ -569,6 +571,134 @@ fn of_payments(
     }
 }
 
+/// What a derived key is never for, whatever its base.
+///
+/// - **It does not wrap.** What it wrapped would be opened by whoever may derive it again.
+/// - **It does not derive**, but by the methods of payments, whose keys have one usage, and what
+///   two keys agree on, which is for nothing else: a chain gives what its last link keeps to who
+///   has another key with the bytes of the one before.
+fn may_be_for(method: DeriveMethod, kind: ObjectType, usage: Mask) -> Result<(), Refusal> {
+    let any = |mask: Mask| usage.bits() & mask.bits() != 0;
+    if any(Mask::WRAP_KEY | Mask::UNWRAP_KEY) {
+        return Err(wrong(
+            "a key that wraps is not derived: it could be derived again as one that decrypts",
+        ));
+    }
+    let derives = Mask::DERIVE_KEY | Mask::KEY_AGREEMENT;
+    match method {
+        DeriveMethod::Agree if usage != Mask::DERIVE_KEY => Err(wrong(
+            "what two keys agree on is to derive keys from, and for nothing else: its Cryptographic \
+             Usage Mask is Derive Key",
+        )),
+        DeriveMethod::Agree => Ok(()),
+        _ if is_of_payments(method) => Ok(()),
+        _ if any(derives) => Err(wrong(format!(
+            "a {} that is derived so derives no other: derive each from the first base",
+            kind.name()
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// The refusal of a key that was derived before for something else.
+pub(super) fn other_use() -> Refusal {
+    refusal(
+        ResultReason::PermissionDenied,
+        "a base derives keys for one use, the first that it was asked for, and with HKDF or PBKDF2 \
+         for one with each Salt and Derivation Data: another object with the same bytes would undo what \
+         this one keeps",
+    )
+}
+
+/// A hash of these parts, each with its length.
+pub(super) fn hash_of_parts(parts: &[&[u8]]) -> String {
+    let mut hash = openssl::sha::Sha256::new();
+    for part in parts {
+        hash.update(&(part.len() as u64).to_be_bytes());
+        hash.update(part);
+    }
+    hash.finish()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// What says which bytes a base has, whichever its object: what a secret was made of, if two keys
+/// share it; or else its *Digest*, the check value of its key block or, with none, the object
+/// itself. Two objects have the same bytes if a secret is shared again, or if a key that left in a
+/// key block comes back.
+///
+/// The *Digest* of a secret that a client brought counts for that client alone: it may be a
+/// password, and another would find out that somebody has the same.
+fn bytes_of_a_base(object: &Object, kept: &[Given]) -> String {
+    let length = first!(kept, CryptographicLength).unwrap_or(0).to_be_bytes();
+    let digest = kept.iter().find_map(|given| match given {
+        Given::Digest(it) if it.hashing_algorithm == HashingAlgorithm::Sha256 => {
+            it.digest_value.as_deref()
+        }
+        _ => None,
+    });
+    match (
+        digest,
+        attributes::made_of(kept),
+        key_block::check_value(kept),
+    ) {
+        (_, Some(made_of), _) => made_of.to_owned(),
+        (Some(digest), ..) => {
+            let is_a_key = object.object_type == ObjectType::SymmetricKey;
+            let whose = if is_a_key { "" } else { &object.owner };
+            hash_of_parts(&[b"digest", digest, whose.as_bytes()])
+        }
+        (None, None, Some((method, value))) => {
+            hash_of_parts(&[b"check value", method.as_bytes(), value, &length])
+        }
+        _ => hash_of_parts(&[b"object", object.id.0.as_bytes()]),
+    }
+}
+
+/// Of what a key is derived, and what it is for: **the one rule that keeps the same bytes from
+/// having two uses** (decision 0115, point 11). It says nothing of the length: a shorter key is
+/// the beginning of a longer one.
+///
+/// Most of the methods give bytes in common for other data, or with each other: a block of
+/// *ENCRYPT* is that of any data that has it, and what SP 800-108 gives first is an *HMAC*. So a
+/// base derives for one use. HKDF begins with a key that no other method makes, of the salt, and
+/// PBKDF2 adds up a thousand steps: there it is for each salt and data.
+fn what_it_is_for(asked: &Asked, base: &str, ways: &Ways, ready: &Ready) -> (String, String) {
+    let hash = ways.parameters.hashing_algorithm.map(Enumerated::value);
+    let hash = hash.unwrap_or(0).to_be_bytes();
+    let of = match asked.method {
+        DeriveMethod::Hkdf => {
+            // As HMAC takes a key: one that is longer than a block is its hash, and it ends in
+            // zeros (RFC 2104, section 2).
+            let salt = ways.salt.as_deref().unwrap_or_default();
+            let ends = salt
+                .iter()
+                .rposition(|byte| *byte != 0)
+                .map_or(0, |at| at + 1);
+            hash_of_parts(&[b"HKDF", base.as_bytes(), &hash, &salt[..ends], &ways.data])
+        }
+        DeriveMethod::Pbkdf2 => {
+            let salt = ways.salt.as_deref().unwrap_or_default();
+            let count = ways.iterations.to_be_bytes();
+            hash_of_parts(&[b"PBKDF2", base.as_bytes(), &hash, salt, &count])
+        }
+        _ => hash_of_parts(&[b"base", base.as_bytes()]),
+    };
+    let block = ready.header.as_ref();
+    let block = block.map(|it| format!("{}{}", it.usage, it.mode_of_use));
+    let what = format!(
+        "{} {} {:08x} {} {}{}",
+        asked.object_type.name(),
+        asked.spec.algorithm.map_or(0, Enumerated::value),
+        asked.usage.bits(),
+        block.unwrap_or_default(),
+        if ready.extractable { "leaves" } else { "stays" },
+        if ready.sensitive { ", sensitive" } else { "" },
+    );
+    (of, what)
+}
+
 /// Whether a key that derives does nothing else. The mask of an object never changes.
 fn only_derives(kept: &[Given]) -> Result<(), Refusal> {
     let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
@@ -636,7 +766,10 @@ impl Core {
                 }
                 let length = first!(given, CryptographicLength)
                     .ok_or_else(|| missing("a derived Secret Data", "Cryptographic Length"))?;
-                let usage = first!(given, CryptographicUsageMask).unwrap_or(Mask::DERIVE_KEY);
+                let usage = first!(given, CryptographicUsageMask).unwrap_or(match method {
+                    DeriveMethod::Agree => Mask::DERIVE_KEY,
+                    _ => Mask::default(),
+                });
                 (
                     KeySpec::new(KeyClass::SecretData, None, bits(length)?),
                     usage,
@@ -650,13 +783,7 @@ impl Core {
                 "what is derived has from {FEWEST_BITS} to {MOST_BITS} bits, in whole bytes"
             )));
         }
-        // The same base and the same data give the same key again, as one that decrypts what
-        // this one wrapped.
-        if usage.bits() & (Mask::WRAP_KEY | Mask::UNWRAP_KEY).bits() != 0 {
-            return Err(wrong(
-                "a key that wraps is not derived: it could be derived again as one that decrypts",
-            ));
-        }
+        may_be_for(method, object_type, usage)?;
         attributes::quantum_safe(&wanted.given)?;
         self.names_free(call, &wanted.given)?;
         Ok(Asked {
@@ -695,16 +822,11 @@ impl Core {
         if !of_payments {
             let header = self.header_asked(given, extractable)?;
             return match (&header, base) {
-                (Some(header), _)
-                    if !(header.usage.starts_with(['D', 'M'])
-                        || header.usage.starts_with('K') && header.mode_of_use == 'X') =>
-                {
-                    denied(format!(
-                        "a key with the Key Usage {} is not derived by this method: the same data \
+                (Some(header), _) if !header.usage.starts_with(['D', 'M']) => denied(format!(
+                    "a key with the Key Usage {} is not derived by this method: the same data \
                          would give it again for something else",
-                        header.usage
-                    ))
-                }
+                    header.usage
+                )),
                 (None, Some(_)) => Err(wrong(
                     "the base has a key block, so what is derived from it says its KeyUsage",
                 )),
@@ -797,6 +919,7 @@ impl Core {
                 sensitive: asked.wanted.sensitive || sensitive,
                 never_left: is(first!(kept, NeverExtractable)),
                 always_sensitive: is(first!(kept, AlwaysSensitive)),
+                base: bytes_of_a_base(object, kept),
                 id,
             }),
             false => Err(too_large()),
@@ -852,6 +975,13 @@ impl Core {
         })?;
 
         let (id, ways, now) = (&ready.id, &ready.ways, attributes::now());
+        // What two keys agree on is the same from both sides, and has one use already.
+        let made_of = match &public_key {
+            Some(public) => Some(self.agreed_by(call, base, public)?),
+            None => None,
+        };
+        let (of, what) = what_it_is_for(asked, &ready.base, ways, &ready);
+        let of = made_of.as_ref().unwrap_or(&of);
         let mut new = CreateKey::new(
             id.clone(),
             asked.spec.clone(),
@@ -877,8 +1007,12 @@ impl Core {
                 told: activated(asked.wanted.active),
             },
             |backend, context| backend.derive_key(context, label, key, &request),
-            |created| self.derived_object(call, asked, &ready, &asked.ids, created, now),
+            |created| {
+                let of = made_of.as_deref();
+                self.derived_object(call, asked, (&ready, of), &asked.ids, created, now)
+            },
             |tx| {
+                tx.made_for(call.tenant, of, &what)?;
                 for base in &asked.ids {
                     derived_from(tx, call, &self.settings, base, id)?;
                     let line = asker.line(base, Some(outcome(None)));
@@ -895,12 +1029,39 @@ impl Core {
         Ok(payload)
     }
 
+    /// Which two keys agree, the same whichever is private.
+    fn agreed_by(
+        &self,
+        call: &Call<'_>,
+        private: &ObjectId,
+        public: &[u8],
+    ) -> Result<String, Refusal> {
+        let kept = attributes::read_all(&self.look(call, private)?.object)?;
+        let own = attributes::public_key_mark(&kept).and_then(attributes::hash_of);
+        let other = openssl::pkey::PKey::public_key_from_der(public).ok();
+        let other = other.and_then(|key| material::public_key_hash(&key));
+        let other = other.map(|hash| attributes::of_public_key(&hash));
+        let other = other.as_ref().and_then(attributes::hash_of);
+        match (own, other) {
+            (Some(own), Some(other)) => {
+                let mut both = [own, other];
+                both.sort_unstable();
+                Ok(hash_of_parts(&[
+                    b"agree",
+                    both[0].as_bytes(),
+                    both[1].as_bytes(),
+                ]))
+            }
+            _ => Err(catalogue_refusal("nobody says which two keys agree")),
+        }
+    }
+
     /// The object of a key that was derived.
     fn derived_object(
         &self,
         call: &Call<'_>,
         asked: &Asked,
-        ready: &Ready,
+        (ready, made_of): (&Ready, Option<&str>),
         bases: &[ObjectId],
         created: &Created,
         now: i64,
@@ -919,6 +1080,7 @@ impl Core {
             made.push(Given::CryptographicUsageMask(asked.usage));
         }
         made.extend(made_now(now));
+        made.extend(made_of.map(attributes::of_what));
         made.extend(facts.digests.iter().cloned().map(Given::Digest));
         let parameters = ways(&asked.wanted.given, &asked.spec, call.version);
         made.extend(attributes::fixed(&parameters, facts)?);
