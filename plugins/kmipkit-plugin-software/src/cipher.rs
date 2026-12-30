@@ -15,13 +15,14 @@ use zeroize::Zeroizing;
 /// algorithm, and each size in bits with the bytes of its material.
 ///
 /// A 3DES key of 168 bits is 24 bytes: KMIP counts the bits of the key, and
-/// each byte carries one bit of parity.
+/// each byte carries one bit of parity. One of 112 bits is kept and wrapped, and
+/// encrypts nothing here: NIST SP 800-131A Rev. 2, section 2, disallows it.
 pub(crate) const KEYS: [(CryptographicAlgorithm, &[(u32, usize)]); 4] = [
     (
         CryptographicAlgorithm::Aes,
         &[(128, 16), (192, 24), (256, 32)],
     ),
-    (CryptographicAlgorithm::TripleDes, &[(168, 24)]),
+    (CryptographicAlgorithm::TripleDes, &[(168, 24), (112, 16)]),
     (CryptographicAlgorithm::ChaCha20, &[(256, 32)]),
     (CryptographicAlgorithm::ChaCha20Poly1305, &[(256, 32)]),
 ];
@@ -33,6 +34,11 @@ pub(crate) fn key_bytes(spec: &KeySpec) -> Option<usize> {
     let (_, sizes) = KEYS.iter().find(|(known, _)| *known == algorithm)?;
     let (_, bytes) = sizes.iter().find(|(bits, _)| *bits == spec.length_bits)?;
     (spec.class == KeyClass::Symmetric && spec.curve.is_none()).then_some(*bytes)
+}
+
+/// Whether the plugin encrypts and decrypts with a key like this one.
+pub(crate) fn encrypts(algorithm: CryptographicAlgorithm, bits: u32) -> bool {
+    (algorithm, bits) != (CryptographicAlgorithm::TripleDes, 112)
 }
 
 fn error(kind: ErrorKind, detail: impl Into<String>) -> BackendError {

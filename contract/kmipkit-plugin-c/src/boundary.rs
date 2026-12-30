@@ -26,12 +26,13 @@ use ::kmipkit_plugin::kmipkit::protocol::Enumerated;
 use ::kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
 use ::kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use ::kmipkit_plugin::{
-    AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, Config, Context,
-    ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
-    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
-    KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material,
-    MaterialForm, Oaep, ObjectId, PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef,
-    Support, ToSign, Verified, Verify, VerifyMac,
+    AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
+    Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
+    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
+    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
+    LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock, PluginInfo,
+    Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
+    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
 use libloading::os::unix;
@@ -136,6 +137,11 @@ of_the_header! {
         scheduled: unsafe extern "C" fn(*mut kmipkit_call, i64),
         valid: unsafe extern "C" fn(*mut kmipkit_call, u8),
         bytes: unsafe extern "C" fn(*mut kmipkit_call, u32, kmipkit_bytes),
+        wrapped: unsafe extern "C" fn(
+            *mut kmipkit_call,
+            kmipkit_bytes,
+            *const kmipkit_key_block_header,
+        ),
     }
     struct kmipkit_config {
         size: usize,
@@ -189,12 +195,30 @@ of_the_header! {
         makes_iv: *const u32,
         makes_iv_count: usize,
         identity: Text,
+        wraps: *const u32,
+        wraps_count: usize,
+        unwraps: *const u32,
+        unwraps_count: usize,
+        headers: u8,
     }
     struct kmipkit_material {
         size: usize,
         key_class: u32,
         form: u32,
         bytes: kmipkit_bytes,
+    }
+    struct kmipkit_optional_block {
+        id: Text,
+        data: Text,
+    }
+    struct kmipkit_key_block_header {
+        size: usize,
+        usage: Text,
+        mode_of_use: Text,
+        version_number: Text,
+        exportability: Text,
+        optional_blocks: *const kmipkit_optional_block,
+        optional_count: usize,
     }
     struct kmipkit_new_key {
         size: usize,
@@ -205,6 +229,7 @@ of_the_header! {
         material: *const kmipkit_material,
         parameters: *const *const kmipkit_parameters,
         parameters_count: usize,
+        header: *const kmipkit_key_block_header,
     }
     struct kmipkit_facts {
         size: usize,
@@ -218,6 +243,10 @@ of_the_header! {
         kept_count: usize,
         parameters: *const *const kmipkit_parameters,
         parameters_count: usize,
+        wrappable: u8,
+        header: *const kmipkit_key_block_header,
+        check_method: u32,
+        check_value: kmipkit_bytes,
     }
     struct kmipkit_state_change {
         size: usize,
@@ -297,6 +326,16 @@ of_the_header! {
         public_key: kmipkit_bytes,
         data: kmipkit_bytes,
     }
+    struct kmipkit_wrapping {
+        size: usize,
+        form: u32,
+        wrapping_id: Text,
+        wrapping_key: kmipkit_bytes,
+        public_key: kmipkit_bytes,
+        parameters: *const kmipkit_parameters,
+        wrapped: kmipkit_bytes,
+        new_key: *const kmipkit_new_key,
+    }
     struct kmipkit_plugin {
         size: usize,
         abi: u32,
@@ -331,6 +370,8 @@ of_the_header! {
         refresh_ref: Option<OnKey>,
         encapsulate: Option<OnRequest<kmipkit_kem>>,
         decapsulate: Option<OnKeyWith<kmipkit_kem>>,
+        wrap_key: Option<OnKeyWith<kmipkit_wrapping>>,
+        unwrap_key: Option<OnRequest<kmipkit_wrapping>>,
     }
 }
 
@@ -362,7 +403,7 @@ const CLASSES: [KeyClass; 4] = [
 ];
 const FORMS: [MaterialForm; 1] = [MaterialForm::Clear];
 const STORAGES: [Storage; 2] = [Storage::Resident, Storage::InReference];
-const CALLS: [Call; 15] = [
+const CALLS: [Call; 17] = [
     Call::CreateKey,
     Call::ImportKey,
     Call::ExportKey,
@@ -378,7 +419,11 @@ const CALLS: [Call; 15] = [
     Call::RefreshRef,
     Call::Encapsulate,
     Call::Decapsulate,
+    Call::WrapKey,
+    Call::UnwrapKey,
 ];
+const WRAPS: [WrapForm; 3] = [WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+const CHECKS: [CheckMethod; 2] = [CheckMethod::Zeros, CheckMethod::Cmac];
 
 fn of<T: Copy>(table: &[T], number: u32) -> Option<T> {
     table.get((number as usize).checked_sub(1)?).copied()
@@ -458,6 +503,53 @@ fn spec_for_c(spec: &KeySpec) -> Result<kmipkit_key_spec, BackendError> {
         length_bits: spec.length_bits,
         curve: number(spec.curve)?,
     })
+}
+
+/// The texts of a header, for as long as the library reads them.
+struct HeaderTexts {
+    fields: [CString; 4],
+    optional: Vec<(CString, CString)>,
+}
+
+impl HeaderTexts {
+    fn new(header: &KeyBlockHeader) -> Result<HeaderTexts, BackendError> {
+        let optional = |block: &OptionalBlock| Ok((text(&block.id)?, text(&block.data)?));
+        Ok(HeaderTexts {
+            fields: [
+                text(&header.usage)?,
+                text(&header.mode_of_use.to_string())?,
+                text(&header.version_number)?,
+                text(&header.exportability.to_string())?,
+            ],
+            optional: header
+                .optional
+                .iter()
+                .map(optional)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn blocks(&self) -> Vec<kmipkit_optional_block> {
+        let block = |(id, data): &(CString, CString)| kmipkit_optional_block {
+            id: id.as_ptr(),
+            data: data.as_ptr(),
+        };
+        self.optional.iter().map(block).collect()
+    }
+
+    /// It points into this, and into its `blocks`.
+    fn for_c(&self, blocks: &[kmipkit_optional_block]) -> kmipkit_key_block_header {
+        let [usage, mode_of_use, version_number, exportability] = &self.fields;
+        kmipkit_key_block_header {
+            size: size_of::<kmipkit_key_block_header>(),
+            usage: usage.as_ptr(),
+            mode_of_use: mode_of_use.as_ptr(),
+            version_number: version_number.as_ptr(),
+            exportability: exportability.as_ptr(),
+            optional_blocks: blocks.as_ptr(),
+            optional_count: blocks.len(),
+        }
+    }
 }
 
 fn step_for_c(step: &Step) -> (u32, kmipkit_bytes) {
@@ -719,6 +811,39 @@ unsafe fn read_parameters(given: *const kmipkit_parameters) -> Read<Cryptographi
 
 /// # Safety
 /// `given` is as the header says.
+unsafe fn read_header(given: *const kmipkit_key_block_header) -> Read<KeyBlockHeader> {
+    // SAFETY: what the caller promises; its fields are numbers and pointers.
+    let given = unsafe { sized(given, "the header") }?;
+    // SAFETY: as above, here and below.
+    let text = |from, what: &str| needed(unsafe { read_text(from, what) }?, what);
+    let one = |from, what: &str| {
+        let text = text(from, what)?;
+        let mut all = text.chars();
+        match (all.next(), all.next()) {
+            (Some(one), None) => Ok(one),
+            _ => Err(format!("{what}: it is not one character")),
+        }
+    };
+    let mode_of_use = one(given.mode_of_use, "header.mode_of_use")?;
+    let mut header = KeyBlockHeader::new(text(given.usage, "header.usage")?, mode_of_use);
+    header.version_number = text(given.version_number, "header.version_number")?;
+    header.exportability = one(given.exportability, "header.exportability")?;
+    let what = "header.optional_blocks";
+    // SAFETY: as above.
+    for block in unsafe { list(given.optional_blocks, given.optional_count, what) }? {
+        header.optional.push(OptionalBlock {
+            id: text(block.id, what)?,
+            data: text(block.data, what)?,
+        });
+    }
+    match header.is_well_formed() {
+        true => Ok(header),
+        false => Err("the header: a key block cannot say it".to_owned()),
+    }
+}
+
+/// # Safety
+/// `given` is as the header says.
 unsafe fn read_facts(given: *const kmipkit_facts) -> Read<KeyFacts> {
     // SAFETY: what the caller promises; its fields are numbers and pointers.
     let given = unsafe { sized(given, "the facts") }?;
@@ -758,6 +883,17 @@ unsafe fn read_facts(given: *const kmipkit_facts) -> Read<KeyFacts> {
     for way in unsafe { list(given.parameters, given.parameters_count, "parameters") }? {
         // SAFETY: as above.
         facts.parameters.push(unsafe { read_parameters(way) }?);
+    }
+    facts.wrappable = truth(given.wrappable, "wrappable")?;
+    if !given.header.is_null() {
+        // SAFETY: as above.
+        facts.header = Some(unsafe { read_header(given.header) }?);
+    }
+    // SAFETY: as above.
+    let value = unsafe { read_bytes(given.check_value, ROOM_BYTES, "check_value") }?;
+    if given.check_method != 0 || value.is_some() {
+        let method = one_of(&CHECKS, given.check_method, "check_method")?;
+        facts.check_value = Some(CheckValue::new(method, needed(value, "check_value")?));
     }
     Ok(facts)
 }
@@ -833,6 +969,15 @@ unsafe fn read_capabilities(given: *const kmipkit_capabilities) -> Read<Capabili
     }
     // SAFETY: as above.
     capabilities.identity = unsafe { read_text(given.identity, "identity") }?;
+    let forms = |from, count, what| {
+        // SAFETY: as above.
+        let numbers = unsafe { list(from, count, what) }?.into_iter();
+        let forms = numbers.map(|number| one_of(&WRAPS, number, what));
+        forms.collect::<Read<Vec<_>>>()
+    };
+    capabilities.wraps = forms(given.wraps, given.wraps_count, "wraps")?;
+    capabilities.unwraps = forms(given.unwraps, given.unwraps_count, "unwraps")?;
+    capabilities.headers = truth(given.headers, "headers")?;
     Ok(capabilities)
 }
 
@@ -847,6 +992,7 @@ struct Given {
     facts: Option<KeyFacts>,
     found: Vec<Found>,
     material: Option<Material>,
+    wrapped: Option<Wrapped>,
     scheduled: Option<i64>,
     valid: Option<bool>,
     data: Option<Secret<Vec<u8>>>,
@@ -1000,6 +1146,24 @@ unsafe extern "C" fn material(call: *mut kmipkit_call, given: *const kmipkit_mat
     }
 }
 
+unsafe extern "C" fn wrapped(
+    call: *mut kmipkit_call,
+    bytes: kmipkit_bytes,
+    header: *const kmipkit_key_block_header,
+) {
+    // SAFETY: as every function here.
+    unsafe {
+        with(call, |slot| {
+            let bytes = read_bytes(bytes, slot.most, "the wrapped key")?;
+            let mut wrapped = Wrapped::new(needed(bytes, "the wrapped key")?);
+            if !header.is_null() {
+                wrapped.header = Some(read_header(header)?);
+            }
+            put(&mut slot.given.wrapped, wrapped)
+        });
+    }
+}
+
 unsafe extern "C" fn scheduled(call: *mut kmipkit_call, at: i64) {
     // SAFETY: as every function here.
     unsafe { with(call, |slot| put(&mut slot.given.scheduled, at)) }
@@ -1102,6 +1266,7 @@ fn enter(
         scheduled,
         valid,
         bytes: give_bytes,
+        wrapped,
     };
     let status = perform(&raw mut call);
     Ok((status, slot))
@@ -1376,6 +1541,7 @@ impl Library {
     }
 
     /// The three calls that leave a new key.
+    #[allow(clippy::too_many_arguments)]
     fn new_key(
         &self,
         (name, function): (&str, Option<OnRequest<kmipkit_new_key>>),
@@ -1383,6 +1549,7 @@ impl Library {
         id: &ObjectId,
         given: (&KeySpec, u32, bool),
         parameters: &[CryptographicParameters],
+        header: Option<&KeyBlockHeader>,
         material: Option<&Material>,
     ) -> Result<Created, BackendError> {
         let function = function.ok_or_else(|| missing(name))?;
@@ -1401,7 +1568,11 @@ impl Library {
         };
         let parameters = all_for_c(parameters)?;
         let parameters = each(&parameters);
-        let request = new_key_for_c(&id, given, &parameters, material.as_ref())?;
+        let texts = header.map(HeaderTexts::new).transpose()?;
+        let blocks = texts.as_ref().map(HeaderTexts::blocks).unwrap_or_default();
+        let header = texts.as_ref().map(|texts| texts.for_c(&blocks));
+        let mut request = new_key_for_c(&id, given, &parameters, material.as_ref())?;
+        request.header = point(header.as_ref());
         let perform = |backend, call| {
             // SAFETY: as in `on_key`.
             unsafe { function(backend, call, &raw const request) }
@@ -1477,14 +1648,16 @@ impl Backend for Library {
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         let function = ("create_key", self.opened.table.create_key);
         let given = (&req.spec, req.usage.bits(), req.extractable);
-        self.new_key(function, ctx, &req.id, given, &req.parameters, None)
+        let header = req.header.as_ref();
+        self.new_key(function, ctx, &req.id, given, &req.parameters, header, None)
     }
 
     fn import_key(&self, ctx: &Context<'_>, req: &ImportKey) -> Result<Created, BackendError> {
         let function = ("import_key", self.opened.table.import_key);
         let given = (&req.spec, req.usage.bits(), req.extractable);
         let material = Some(&req.material);
-        self.new_key(function, ctx, &req.id, given, &req.parameters, material)
+        let (id, header) = (&req.id, req.header.as_ref());
+        self.new_key(function, ctx, id, given, &req.parameters, header, material)
     }
 
     fn export_key(
@@ -1600,7 +1773,8 @@ impl Backend for Library {
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         let function = ("create_key_pair", self.opened.table.create_key_pair);
         let given = (&req.spec, req.usage.bits(), req.extractable);
-        self.new_key(function, ctx, &req.id, given, &req.parameters, None)
+        let header = req.header.as_ref();
+        self.new_key(function, ctx, &req.id, given, &req.parameters, header, None)
     }
 
     fn sign(
@@ -1677,7 +1851,11 @@ impl Backend for Library {
         let given = (&secret.spec, secret.usage.bits(), secret.extractable);
         let ways = all_for_c(&secret.parameters)?;
         let ways = each(&ways);
-        let secret = new_key_for_c(&id, given, &ways, None)?;
+        let texts = secret.header.as_ref().map(HeaderTexts::new).transpose()?;
+        let blocks = texts.as_ref().map(HeaderTexts::blocks).unwrap_or_default();
+        let header = texts.as_ref().map(|texts| texts.for_c(&blocks));
+        let mut secret = new_key_for_c(&id, given, &ways, None)?;
+        secret.header = point(header.as_ref());
         let parameters = parameters_for_c(req.parameters)?;
         let request = kem_for_c(&secret, &parameters, Some(req.public_key), None);
         let perform = |backend, call| {
@@ -1701,13 +1879,81 @@ impl Backend for Library {
         let given = (&secret.spec, secret.usage.bits(), secret.extractable);
         let ways = all_for_c(&secret.parameters)?;
         let ways = each(&ways);
-        let secret = new_key_for_c(&own, given, &ways, None)?;
+        let texts = secret.header.as_ref().map(HeaderTexts::new).transpose()?;
+        let blocks = texts.as_ref().map(HeaderTexts::blocks).unwrap_or_default();
+        let header = texts.as_ref().map(|texts| texts.for_c(&blocks));
+        let mut secret = new_key_for_c(&own, given, &ways, None)?;
+        secret.header = point(header.as_ref());
         let parameters = parameters_for_c(req.parameters)?;
         let request = kem_for_c(&secret, &parameters, None, Some(req.data));
         let function = ("decapsulate", self.opened.table.decapsulate);
         self.on_key_with(function, true, ctx, (id, key), &request, |given| {
             given.created.take()
         })
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        let form = form_for_c(req.with.form())?;
+        let (wrapping, public_key, parameters) = match &req.with {
+            WrapWith::KeyBlock { id, key } => (Some((text(&id.0)?, key)), None, None),
+            WrapWith::Rsa {
+                public_key,
+                parameters,
+            } => (None, Some(&public_key[..]), Some(parameters)),
+            _ => (None, None, None),
+        };
+        let parameters = parameters.map(parameters_for_c).transpose()?;
+        let wrapping = wrapping.as_ref().map(|(id, key)| (id, *key));
+        let mut request = wrapping_for_c(form, wrapping, parameters.as_ref());
+        request.public_key = lend_if(public_key);
+        let function = ("wrap_key", self.opened.table.wrap_key);
+        self.on_key_with(function, false, ctx, (id, key), &request, |given| {
+            given.wrapped.take()
+        })
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        let function = self.opened.table.unwrap_key;
+        let function = function.ok_or_else(|| missing("unwrap_key"))?;
+        let form = form_for_c(req.with.form())?;
+        let (wrapping, parameters) = match &req.with {
+            UnwrapWith::KeyBlock { id, key } => (Some((text(&id.0)?, key)), None),
+            UnwrapWith::Rsa {
+                id,
+                key,
+                parameters,
+            } => (Some((text(&id.0)?, key)), Some(parameters)),
+            _ => (None, None),
+        };
+        let parameters = parameters.map(parameters_for_c).transpose()?;
+
+        let id = text(&req.id.0)?;
+        // What the client did not say is zero, but for the class.
+        let nothing = KeySpec::new(req.class, None, 0);
+        let spec = req.spec.as_ref().unwrap_or(&nothing);
+        let ways = all_for_c(&req.parameters)?;
+        let ways = each(&ways);
+        let texts = req.header.as_ref().map(HeaderTexts::new).transpose()?;
+        let blocks = texts.as_ref().map(HeaderTexts::blocks).unwrap_or_default();
+        let header = texts.as_ref().map(|texts| texts.for_c(&blocks));
+        let given = (spec, req.usage.bits(), req.extractable);
+        let mut new_key = new_key_for_c(&id, given, &ways, None)?;
+        new_key.header = point(header.as_ref());
+
+        let wrapping = wrapping.as_ref().map(|(id, key)| (id, *key));
+        let mut request = wrapping_for_c(form, wrapping, parameters.as_ref());
+        (request.wrapped, request.new_key) = (lend(&req.wrapped), &raw const new_key);
+        let perform = |backend, call| {
+            // SAFETY: as in `on_key`.
+            unsafe { function(backend, call, &raw const request) }
+        };
+        self.ask(true, ctx, perform, |given| given.created.take())
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
@@ -1793,6 +2039,7 @@ fn new_key_for_c(
         material: point(material),
         parameters: parameters.as_ptr(),
         parameters_count: parameters.len(),
+        header: null(),
     })
 }
 
@@ -1808,6 +2055,31 @@ fn kem_for_c(
         parameters,
         public_key: lend_if(public_key),
         data: lend_if(data),
+    }
+}
+
+fn form_for_c(form: WrapForm) -> Result<u32, BackendError> {
+    match number_of(&WRAPS, &form) {
+        0 => Err(unsupported("a form this program does not know")),
+        form => Ok(form),
+    }
+}
+
+/// It points at the key that wraps and at the parameters.
+fn wrapping_for_c(
+    form: u32,
+    wrapping: Option<(&CString, &KeyRef)>,
+    parameters: Option<&kmipkit_parameters>,
+) -> kmipkit_wrapping {
+    kmipkit_wrapping {
+        size: size_of::<kmipkit_wrapping>(),
+        form,
+        wrapping_id: point_text(wrapping.map(|(id, _)| id)),
+        wrapping_key: lend_if(wrapping.map(|(_, key)| &key.0[..])),
+        public_key: lend_if(None),
+        parameters: point(parameters),
+        wrapped: lend_if(None),
+        new_key: null(),
     }
 }
 
@@ -1891,6 +2163,8 @@ mod tests {
         lines.extend(numbers("FORM", &FORMS));
         lines.extend(numbers("STORAGE", &STORAGES));
         lines.extend(numbers("CALL", &CALLS));
+        lines.extend(numbers("WRAP", &WRAPS));
+        lines.extend(numbers("CHECK", &CHECKS));
         lines.push(format!("KMIPKIT_PLUGIN_ABI == {ABI}"));
         lines.push(format!("KMIPKIT_CONTRACT_MAJOR == {}", CONTRACT.major));
         lines.push(format!("KMIPKIT_CONTRACT_MINOR == {}", CONTRACT.minor));

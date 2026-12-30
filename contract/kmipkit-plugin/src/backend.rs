@@ -8,8 +8,8 @@ use crate::error::{BackendError, ErrorKind};
 use crate::types::{
     AttributeChange, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted, Cursor,
     Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey, KeyFacts, KeyPage,
-    KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign, Signed, StateChange, Verified,
-    Verify, VerifyMac,
+    KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign, Signed, StateChange, UnwrapKey,
+    Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 /// The code that knows how to speak to one kind of backend. A server has
@@ -172,6 +172,56 @@ pub trait Backend: Send + Sync {
     ) -> Result<Material, BackendError> {
         let _ = (ctx, id, key);
         not_supported("export_key")
+    }
+
+    /// Gives a key wrapped: under another key of the backend, with a public key, or
+    /// as the backend keeps it. Declared with
+    /// [`Call::WrapKey`](crate::Call::WrapKey) and the forms in
+    /// [`Capabilities::wraps`]. Since 0.5.
+    ///
+    /// - The key never leaves the backend in the clear, not even to the plugin if its
+    ///   backend can do it whole.
+    /// - A key made with `extractable: false`, and one whose key block says that it is
+    ///   not to be exported, answer [`NotExtractable`](ErrorKind::NotExtractable) in
+    ///   every form but [`AsKept`](crate::WrapWith::AsKept), which only the backend
+    ///   opens.
+    /// - A key that is weaker than the one it would wrap, or that is not for wrapping,
+    ///   is [`UnsupportedParameters`](ErrorKind::UnsupportedParameters).
+    /// - Of a key that has no header ([`KeyFacts::header`]), a key block would have
+    ///   nothing to say: `UnsupportedParameters`.
+    /// - A key that is not there is [`KeyNotFound`](ErrorKind::KeyNotFound), if it is
+    ///   the one that is asked for; if it is the one that wraps, `BadParameters`: the
+    ///   server would believe that the first is gone.
+    /// - [`Wrapped::header`] is what the key block that was made says. The server refuses
+    ///   one that gives more than the key has.
+    /// - The server has decided whether the key that wraps is to be trusted.
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        let _ = (ctx, id, key, req);
+        not_supported("wrap_key")
+    }
+
+    /// Keeps a key that comes wrapped. Declared with
+    /// [`Call::UnwrapKey`](crate::Call::UnwrapKey) and the forms in
+    /// [`Capabilities::unwraps`]. Since 0.5.
+    ///
+    /// The rules of [`create_key`](Backend::create_key) hold for the new key, a
+    /// repeat included. [`Created::facts`] says what the wrapped key says of itself,
+    /// and the server refuses what the client said against it.
+    ///
+    /// - A wrapped key that does not open is [`CryptoFailure`](ErrorKind::CryptoFailure)
+    ///   with one detail, whatever was wrong: its MAC, its padding, its length.
+    /// - What the client said and the wrapped key denies is
+    ///   [`BadParameters`](ErrorKind::BadParameters).
+    /// - The key that unwraps, when it is not there, is `BadParameters`.
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        let _ = (ctx, req);
+        not_supported("unwrap_key")
     }
 
     /// Takes a change of state to a backend that has states of its own.

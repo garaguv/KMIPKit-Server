@@ -70,6 +70,8 @@ fuzz_target!(|data: &[u8]| {
         "VerifyMac": VerifyMacRequest VerifyMacReply,
         "Encapsulate": EncapsulateRequest EncapsulateReply,
         "Decapsulate": DecapsulateRequest DecapsulateReply,
+        "WrapKey": WrapKeyRequest WrapKeyReply,
+        "UnwrapKey": UnwrapKeyRequest UnwrapKeyReply,
         "Random": RandomRequest RandomReply,
         "ListKeys": ListKeysRequest ListKeysReply,
         "FindKey": FindKeyRequest FindKeyReply,

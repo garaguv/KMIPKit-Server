@@ -10,14 +10,14 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
     ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
-    StateChange, Verified, Verify, VerifyMac,
+    StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 use crate::counts::{Done, SUCCESS};
 
 /// The functions of [`Backend`] that are counted: all but `capabilities`,
 /// which is asked once.
-const FUNCTIONS: [&str; 20] = [
+const FUNCTIONS: [&str; 22] = [
     "health",
     "describe_key",
     "destroy_key",
@@ -34,6 +34,8 @@ const FUNCTIONS: [&str; 20] = [
     "verify_mac",
     "encapsulate",
     "decapsulate",
+    "wrap_key",
+    "unwrap_key",
     "random",
     "list_keys",
     "find_key",
@@ -221,6 +223,20 @@ impl Backend for Counted {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.count("decapsulate", || self.inner.decapsulate(ctx, id, key, req))
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        self.count("wrap_key", || self.inner.wrap_key(ctx, id, key, req))
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.count("unwrap_key", || self.inner.unwrap_key(ctx, req))
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

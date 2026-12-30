@@ -9,7 +9,8 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Capabilities, Config, Context, CreateKey,
     Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
     Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Plugin,
-    PluginInfo, Sign, Signed, StateChange, Verified, Verify, VerifyMac,
+    PluginInfo, Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey,
+    Wrapped,
 };
 use kmipkit_plugin_check::{Outcome, check};
 use kmipkit_plugin_fake::{FakePlugin, Fault};
@@ -191,6 +192,18 @@ impl Backend for FarBackend {
         let ctx = ctx.as_context();
         let answer = self.0.decapsulate(&ctx, &id, &key, &req.as_decapsulate());
         read(sent(proto::DecapsulateReply::new(answer)).read())
+    }
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        call!(self.wrap_key(ctx, id, key, req) WrapKeyRequest WrapKeyReply)
+    }
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        call!(self.unwrap_key(ctx, req) UnwrapKeyRequest UnwrapKeyReply)
     }
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         let (ctx, bytes) = read(sent(proto::RandomRequest::new(ctx, bytes)).read());

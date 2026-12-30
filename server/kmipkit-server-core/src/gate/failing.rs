@@ -8,7 +8,7 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
     ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
-    StateChange, Verified, Verify, VerifyMac,
+    StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 /// How a call to the backend is cut.
@@ -339,6 +339,20 @@ impl Backend for FailingBackend {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.cut("decapsulate", || self.inner.decapsulate(ctx, id, key, req))
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        self.cut("wrap_key", || self.inner.wrap_key(ctx, id, key, req))
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.cut("unwrap_key", || self.inner.unwrap_key(ctx, req))
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

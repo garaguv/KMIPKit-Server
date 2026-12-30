@@ -8,12 +8,13 @@ use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicPara
 use kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use kmipkit_plugin::kmipkit::ttlv;
 use kmipkit_plugin::{
-    AttributeChange, BackendError, Call, Capabilities, Client, Config, Context, ContractVersion,
-    CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction,
-    Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts,
-    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep,
-    ObjectId, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support,
-    ToSign, Verified, Verify, VerifyMac, kmipkit,
+    AttributeChange, BackendError, Call, Capabilities, CheckMethod, CheckValue, Client, Config,
+    Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
+    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
+    KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac,
+    Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock, PluginInfo, RequestId, Sign,
+    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
+    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
 };
 
 use crate::{
@@ -107,12 +108,22 @@ numbered! {
     DestroyKind { Immediate Scheduled }
     Call {
         CreateKey ImportKey ExportKey Crypt Random ListKeys FindKey RefreshRef CreateKeyPair Sign
-        Verify Mac VerifyMac Encapsulate Decapsulate
+        Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey
     }
+    WrapForm { KeyBlock Rsa AsKept }
+    CheckMethod { Zeros Cmac }
 }
 
 fn read_number<T: Numbered>(number: Option<i32>, field: &str) -> Result<T> {
     T::of(need(number, field)?)
+}
+
+fn write_numbers<T: Numbered>(values: &[T]) -> Result<Vec<i32>> {
+    values.iter().map(T::number).collect()
+}
+
+fn read_numbers<T: Numbered>(numbers: Vec<i32>) -> Result<Vec<T>> {
+    numbers.into_iter().map(T::of).collect()
 }
 
 /// An enumeration of KMIP travels as its KMIP number, known or not.
@@ -371,6 +382,9 @@ impl Carried for Capabilities {
             limits: write_all(self.limits)?,
             makes_iv: self.makes_iv.iter().map(|mode| mode.value()).collect(),
             identity: self.identity,
+            wraps: write_numbers(&self.wraps)?,
+            unwraps: write_numbers(&self.unwraps)?,
+            headers: self.headers.then_some(true),
         })
     }
     fn read(message: proto::Capabilities) -> Result<Self> {
@@ -392,6 +406,10 @@ impl Carried for Capabilities {
         let modes = message.makes_iv.into_iter();
         capabilities.makes_iv = modes.map(Enumerated::from_value).collect();
         capabilities.identity = message.identity;
+        capabilities.wraps = read_numbers(message.wraps)?;
+        capabilities.unwraps = read_numbers(message.unwraps)?;
+        // A plugin of 0.4 does not say it, and has not.
+        capabilities.headers = message.headers.unwrap_or(false);
         Ok(capabilities)
     }
 }
@@ -541,6 +559,9 @@ impl Carried for KeyFacts {
             backend_id: self.backend_id,
             kept: write_all(self.kept)?,
             parameters: write_all(self.parameters)?,
+            wrappable: self.wrappable.then_some(true),
+            header: self.header.map(KeyBlockHeader::write).transpose()?,
+            check_value: self.check_value.map(CheckValue::write).transpose()?,
         })
     }
     fn read(message: proto::KeyFacts) -> Result<Self> {
@@ -553,7 +574,74 @@ impl Carried for KeyFacts {
         facts.backend_id = message.backend_id;
         facts.kept = read_all(message.kept)?;
         facts.parameters = read_all(message.parameters)?;
+        facts.wrappable = message.wrappable.unwrap_or(false);
+        facts.header = message.header.map(KeyBlockHeader::read).transpose()?;
+        facts.check_value = message.check_value.map(CheckValue::read).transpose()?;
         Ok(facts)
+    }
+}
+
+/// A field of one character.
+fn one(text: Option<String>, field: &str) -> Result<char> {
+    let text = need(text, field)?;
+    let mut all = text.chars();
+    match (all.next(), all.next()) {
+        (Some(one), None) => Ok(one),
+        _ => Err(WireError::new(format!("{field} is not one character"))),
+    }
+}
+
+impl Carried for KeyBlockHeader {
+    type Message = proto::KeyBlockHeader;
+    fn write(self) -> Result<proto::KeyBlockHeader> {
+        Ok(proto::KeyBlockHeader {
+            usage: Some(self.usage),
+            mode_of_use: Some(self.mode_of_use.to_string()),
+            version_number: Some(self.version_number),
+            exportability: Some(self.exportability.to_string()),
+            optional_blocks: write_all(self.optional)?,
+        })
+    }
+    fn read(message: proto::KeyBlockHeader) -> Result<Self> {
+        let usage = need(message.usage, "KeyBlockHeader.usage")?;
+        let mode_of_use = one(message.mode_of_use, "KeyBlockHeader.mode_of_use")?;
+        let mut header = KeyBlockHeader::new(usage, mode_of_use);
+        header.version_number = need(message.version_number, "KeyBlockHeader.version_number")?;
+        header.exportability = one(message.exportability, "KeyBlockHeader.exportability")?;
+        header.optional = read_all(message.optional_blocks)?;
+        Ok(header)
+    }
+}
+
+impl Carried for OptionalBlock {
+    type Message = proto::OptionalBlock;
+    fn write(self) -> Result<proto::OptionalBlock> {
+        Ok(proto::OptionalBlock {
+            id: Some(self.id),
+            data: Some(self.data),
+        })
+    }
+    fn read(message: proto::OptionalBlock) -> Result<Self> {
+        Ok(OptionalBlock {
+            id: need(message.id, "OptionalBlock.id")?,
+            data: need(message.data, "OptionalBlock.data")?,
+        })
+    }
+}
+
+impl Carried for CheckValue {
+    type Message = proto::CheckValue;
+    fn write(self) -> Result<proto::CheckValue> {
+        Ok(proto::CheckValue {
+            method: Some(self.method.number()?),
+            value: Some(self.value),
+        })
+    }
+    fn read(message: proto::CheckValue) -> Result<Self> {
+        Ok(CheckValue::new(
+            read_number(message.method, "CheckValue.method")?,
+            need(message.value, "CheckValue.value")?,
+        ))
     }
 }
 
@@ -667,6 +755,7 @@ impl Carried for CreateKey {
             usage: Some(self.usage.bits()),
             extractable: Some(self.extractable),
             parameters: write_all(self.parameters)?,
+            header: self.header.map(KeyBlockHeader::write).transpose()?,
         })
     }
     fn read(message: proto::CreateKey) -> Result<Self> {
@@ -677,6 +766,7 @@ impl Carried for CreateKey {
             need(message.extractable, "CreateKey.extractable")?,
         );
         create.parameters = read_all(message.parameters)?;
+        create.header = message.header.map(KeyBlockHeader::read).transpose()?;
         Ok(create)
     }
 }
@@ -691,6 +781,7 @@ impl Carried for ImportKey {
             extractable: Some(self.extractable),
             material: Some(self.material.write()?),
             parameters: write_all(self.parameters)?,
+            header: self.header.map(KeyBlockHeader::write).transpose()?,
         })
     }
     fn read(message: proto::ImportKey) -> Result<Self> {
@@ -702,6 +793,7 @@ impl Carried for ImportKey {
             read(message.material, "ImportKey.material")?,
         );
         import.parameters = read_all(message.parameters)?;
+        import.header = message.header.map(KeyBlockHeader::read).transpose()?;
         Ok(import)
     }
 }
@@ -723,6 +815,145 @@ impl Carried for Destroyed {
             When::Now(_) => Destroyed::Now,
             When::ScheduledAt(at) => Destroyed::Scheduled { at },
         })
+    }
+}
+
+// --- Wrapped keys ---------------------------------------------------------------
+
+/// The second key of a call.
+impl Carried for (ObjectId, KeyRef) {
+    type Message = proto::KeyInBackend;
+    fn write(self) -> Result<proto::KeyInBackend> {
+        Ok(proto::KeyInBackend {
+            id: Some(self.0.0),
+            key: Some(self.1.write()?),
+        })
+    }
+    fn read(message: proto::KeyInBackend) -> Result<Self> {
+        Ok((
+            ObjectId(need(message.id, "KeyInBackend.id")?),
+            read(message.key, "KeyInBackend.key")?,
+        ))
+    }
+}
+
+impl Carried for WrapKey {
+    type Message = proto::WrapKey;
+    fn write(self) -> Result<proto::WrapKey> {
+        use proto::wrap_key::With;
+        let with = match self.with {
+            WrapWith::KeyBlock { id, key } => With::KeyBlock((id, key).write()?),
+            WrapWith::Rsa {
+                public_key,
+                parameters,
+            } => With::Rsa(proto::WrapWithRsa {
+                public_key: Some(public_key),
+                parameters: Some(parameters.write()?),
+            }),
+            WrapWith::AsKept => With::AsKept(proto::Done {}),
+            _ => return Err(WireError::new("the messages have no such WrapWith")),
+        };
+        Ok(proto::WrapKey { with: Some(with) })
+    }
+    fn read(message: proto::WrapKey) -> Result<Self> {
+        use proto::wrap_key::With;
+        Ok(WrapKey::new(match need(message.with, "WrapKey.with")? {
+            With::KeyBlock(key) => {
+                let (id, key) = Carried::read(key)?;
+                WrapWith::KeyBlock { id, key }
+            }
+            With::Rsa(rsa) => WrapWith::Rsa {
+                public_key: need(rsa.public_key, "WrapWithRsa.public_key")?,
+                parameters: read(rsa.parameters, "WrapWithRsa.parameters")?,
+            },
+            With::AsKept(_) => WrapWith::AsKept,
+        }))
+    }
+}
+
+impl Carried for Wrapped {
+    type Message = proto::Wrapped;
+    fn write(self) -> Result<proto::Wrapped> {
+        Ok(proto::Wrapped {
+            bytes: Some(proto::Secret(self.bytes.into())),
+            header: self.header.map(KeyBlockHeader::write).transpose()?,
+        })
+    }
+    fn read(message: proto::Wrapped) -> Result<Self> {
+        let mut wrapped = Wrapped::new(need(message.bytes, "Wrapped.bytes")?.0.to_vec());
+        wrapped.header = message.header.map(KeyBlockHeader::read).transpose()?;
+        Ok(wrapped)
+    }
+}
+
+impl Carried for UnwrapWith {
+    type Message = proto::UnwrapWith;
+    fn write(self) -> Result<proto::UnwrapWith> {
+        use proto::unwrap_with::With;
+        let with = match self {
+            UnwrapWith::KeyBlock { id, key } => With::KeyBlock((id, key).write()?),
+            UnwrapWith::Rsa {
+                id,
+                key,
+                parameters,
+            } => With::Rsa(proto::UnwrapWithRsa {
+                key: Some((id, key).write()?),
+                parameters: Some(parameters.write()?),
+            }),
+            UnwrapWith::AsKept => With::AsKept(proto::Done {}),
+            _ => return Err(WireError::new("the messages have no such UnwrapWith")),
+        };
+        Ok(proto::UnwrapWith { with: Some(with) })
+    }
+    fn read(message: proto::UnwrapWith) -> Result<Self> {
+        use proto::unwrap_with::With;
+        Ok(match need(message.with, "UnwrapWith.with")? {
+            With::KeyBlock(key) => {
+                let (id, key) = Carried::read(key)?;
+                UnwrapWith::KeyBlock { id, key }
+            }
+            With::Rsa(rsa) => {
+                let (id, key) = read(rsa.key, "UnwrapWithRsa.key")?;
+                let parameters = read(rsa.parameters, "UnwrapWithRsa.parameters")?;
+                UnwrapWith::Rsa {
+                    id,
+                    key,
+                    parameters,
+                }
+            }
+            With::AsKept(_) => UnwrapWith::AsKept,
+        })
+    }
+}
+
+impl Carried for UnwrapKey {
+    type Message = proto::UnwrapKey;
+    fn write(self) -> Result<proto::UnwrapKey> {
+        Ok(proto::UnwrapKey {
+            id: Some(self.id.0),
+            class: Some(self.class.number()?),
+            spec: self.spec.map(KeySpec::write).transpose()?,
+            usage: Some(self.usage.bits()),
+            extractable: Some(self.extractable),
+            parameters: write_all(self.parameters)?,
+            header: self.header.map(KeyBlockHeader::write).transpose()?,
+            with: Some(self.with.write()?),
+            wrapped: Some(proto::Secret(self.wrapped.into())),
+        })
+    }
+    fn read(message: proto::UnwrapKey) -> Result<Self> {
+        let mut unwrap = UnwrapKey::new(
+            ObjectId(need(message.id, "UnwrapKey.id")?),
+            read_number(message.class, "UnwrapKey.class")?,
+            Mask::from_bits(need(message.usage, "UnwrapKey.usage")?),
+            need(message.extractable, "UnwrapKey.extractable")?,
+            read(message.with, "UnwrapKey.with")?,
+            need(message.wrapped, "UnwrapKey.wrapped")?.0.to_vec(),
+        );
+        unwrap.spec = message.spec.map(KeySpec::read).transpose()?;
+        unwrap.parameters = read_all(message.parameters)?;
+        unwrap.header = message.header.map(KeyBlockHeader::read).transpose()?;
+        Ok(unwrap)
     }
 }
 

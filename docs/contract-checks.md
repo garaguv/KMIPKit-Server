@@ -22,7 +22,8 @@ The checks are those of the package
 ([its documentation](../contract/kmipkit-plugin-check/src/lib.rs) lists them).
 The checker speaks no KMIP: it calls the two traits, as the server does.
 Checks 16 to 20 are the endurance part, which is tried when the author gives
-it a time ([`plugin-report.md`](plugin-report.md#the-endurance-part)).
+it a time ([`plugin-report.md`](plugin-report.md#the-endurance-part)). Check 21 came with
+contract 0.5: it is not of that part, and is the last so that no other changed its number.
 
 ## What holds for every call
 
@@ -99,7 +100,7 @@ Nothing looks at these:
 | `export_key` answers `NotExtractable` for it | 1 | `ExportsWhatStays` |
 | A key that is imported and exported comes back the same: a symmetric one its bytes, a private one its PKCS#8 | 1, 12 | `ExportsOtherBytes` |
 | What `export_key` gives is of the class the key has | 1, 12 | `ExportsOtherClass` |
-| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12, 14 | `PairWithoutPublic` |
+| A private key has its public key in its facts, as a DER *SubjectPublicKeyInfo* | 12, 14, 21 | `PairWithoutPublic` |
 | A digest among the facts is that of the material. Seen for the SHA-256 of a symmetric key that leaves | 2 | `WrongDigest` |
 | `kept` has the usage mask, when the backend keeps it | 1, 2 | `HidesKept` |
 | `kept` has the state, when the backend keeps it | 9 | `HidesKept` |
@@ -246,6 +247,40 @@ form of a key, or to a pair, does not fail: the report says it.
 Nothing looks at **the detail of the error**, which may say what is wrong with
 the data: it goes to the log of the server, and the client is told one thing.
 
+## Wrapped keys, and what a key block says
+
+| Promise | Check | Proved by |
+|---|---|---|
+| A call that wraps or unwraps is declared with its forms, and the forms with their call | 21 | `WrapsInNoForm` |
+| A key is made with what its key block was to say, and its facts say it | 21 | `MakesAnotherHeader`, `HidesItsHeader` |
+| The check value of a key is its own | 21 | `WrongCheckValue`, `ExportsOtherBytes` |
+| A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
+| The answer of `wrap_key` says what the key block does | 21 | `HidesWhatTheBlockSays` |
+| A key that is wrapped comes back the same, in each form | 21 | `UnwrapsAnother` |
+| A repeat makes no second one | 21 | `DuplicatesOnRepeat` |
+| A key made with `extractable: false` is wrapped by no other, and its facts say so | 21 | `WrapsWhatStays`, `SaysExtractable` |
+| Nor one whose key block says `N` | 21 | `WrapsWhatIsNotExported` |
+| As the backend keeps it, both are given | 21 | none |
+| A key that is not for wrapping wraps none | 21 | `WrapsWithAnyKey` |
+| When the key that wraps is gone the error is `BadParameters`, and never `KeyNotFound`, which is of the other | 21 | `BlamesTheWrappedKey`, `UsesDestroyed` |
+| A key block that was changed anywhere is `CryptoFailure` | 21 | `OpensAnyBlock` |
+| With one detail, whatever was wrong | 21 | `TellsWhyItDoesNotOpen` |
+| What the client said against the wrapped key is `BadParameters` | 21 | `IgnoresWhatWasSaid` |
+| A wrapped key that is refused leaves no key | 21 | `KeepsRefusedKey` |
+| With RSA, the backend opens what OpenSSL encrypted, and OpenSSL what the backend did | 21 | `PairWithoutPublic` |
+| No answer shows a key that was unwrapped | 21 | `MaterialInFacts` |
+
+It is tried with a key of AES, which the backend has to create. Nothing looks at these:
+
+- **Whether the inside of a key block is that of ASC X9.143.** The checker reads the
+  header and lets the backend open what it gave: a plugin that wraps and unwraps in a way
+  of its own passes. Try yours with an example of the standard, or with the software
+  plugin on the other side ([`plugin-software.md`](plugin-software.md#key-blocks)).
+- **Whether a key that wraps is as strong as the one that is wrapped.**
+- **Whether a key block is as long for a short key as for a long one.** Two that are the
+  same are said in a note.
+- **Private keys, 3DES and keys that a backend keeps with no header**, when it has others.
+
 ## Errors, and what must not be shown
 
 | Promise | Check | Proved by |
@@ -364,6 +399,7 @@ nobody has seen it fail:
 - the reference `refresh_ref` gives is of the same key (3);
 - only a backend that declares it answers `Destroyed::Scheduled` (5);
 - a private key decrypts what its public key encrypted (12);
+- as the backend keeps it, a key is given though it must stay (21);
 - AES in CBC with an IV of 3 bytes is refused (6): the fake has no CBC;
 - long data that was half way when the backend went away goes on right, or is
   `BadParameters` (19).

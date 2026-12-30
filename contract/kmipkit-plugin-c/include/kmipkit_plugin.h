@@ -58,7 +58,7 @@ extern "C" {
 
 /* The version of the contract this header says. */
 #define KMIPKIT_CONTRACT_MAJOR 0
-#define KMIPKIT_CONTRACT_MINOR 4
+#define KMIPKIT_CONTRACT_MINOR 5
 
 /* Empties a structure and sets its size: `kmipkit_facts facts;
  * KMIPKIT_INIT(facts);` */
@@ -211,6 +211,7 @@ typedef struct kmipkit_capabilities kmipkit_capabilities;
 typedef struct kmipkit_facts kmipkit_facts;
 typedef struct kmipkit_material kmipkit_material;
 typedef struct kmipkit_parameters kmipkit_parameters;
+typedef struct kmipkit_key_block_header kmipkit_key_block_header;
 typedef struct kmipkit_call kmipkit_call;
 
 /* What the bytes given with `call->bytes` are. */
@@ -254,7 +255,7 @@ struct kmipkit_call {
     /* The answer of `capabilities`. */
     void (*capabilities)(kmipkit_call *call, const kmipkit_capabilities *capabilities);
     /* The answer of `create_key`, `import_key`, `create_key_pair`,
-     * `encapsulate` and `decapsulate`: the reference of the new key and its
+     * `encapsulate`, `decapsulate` and `unwrap_key`: the reference of the new key and its
      * facts. The reference has from 1 byte to
      * 64 KiB, is good for ever, and its first byte is the version of its
      * format. */
@@ -275,6 +276,11 @@ struct kmipkit_call {
     void (*valid)(kmipkit_call *call, bool valid);
     /* Any other answer. `what` is KMIPKIT_GIVE_ */
     void (*bytes)(kmipkit_call *call, uint32_t what, kmipkit_bytes bytes);
+    /* The answer of `wrap_key`: the wrapped key and, if it is a key block, what it
+     * says of the key, which may be the other half of what the key does. Null: it is
+     * no key block. Since the contract 0.5. */
+    void (*wrapped)(kmipkit_call *call, kmipkit_bytes bytes,
+                    const kmipkit_key_block_header *header);
 };
 
 /* --- Opening --------------------------------------------------------------- */
@@ -331,7 +337,24 @@ enum {
     /* Since the contract 0.3, as the one below. Its class is that of the key
      * that will decapsulate. */
     KMIPKIT_CALL_ENCAPSULATE = 14,
-    KMIPKIT_CALL_DECAPSULATE = 15
+    KMIPKIT_CALL_DECAPSULATE = 15,
+    /* Since the contract 0.5, as the one below. The class and the algorithm are
+     * those of the key that is wrapped, and the forms are in `wraps` and in
+     * `unwraps`. */
+    KMIPKIT_CALL_WRAP_KEY = 16,
+    KMIPKIT_CALL_UNWRAP_KEY = 17
+};
+
+/* How a key is wrapped. Since the contract 0.5. */
+enum {
+    /* A key block of ASC X9.143, which was TR-31, under another key of the
+     * backend: its text, in ASCII. */
+    KMIPKIT_WRAP_KEY_BLOCK = 1,
+    /* The bytes of a symmetric key, encrypted with a public key of RSA and
+     * OAEP. */
+    KMIPKIT_WRAP_RSA = 2,
+    /* As the backend keeps it: what its own commands take. */
+    KMIPKIT_WRAP_AS_KEPT = 3
 };
 
 /* An optional call the backend answers, and for which keys. */
@@ -375,7 +398,7 @@ typedef struct kmipkit_limit {
  * each time the same settings are opened. */
 struct kmipkit_capabilities {
     size_t size;
-    /* The features you understand. Contract 0.4 defines none. */
+    /* The features you understand. Contract 0.5 defines none. */
     const char *const *understands;
     size_t understands_count;
     /* KMIPKIT_STORAGE_ */
@@ -418,6 +441,15 @@ struct kmipkit_capabilities {
      * are there. NULL: it cannot be said. The server does not start with
      * another unless its operator accepts it. */
     const char *identity;
+    /* The forms in which you give a key wrapped, and those in which you take one:
+     * KMIPKIT_WRAP_. Since the contract 0.5, as the next. */
+    const uint32_t *wraps;
+    size_t wraps_count;
+    const uint32_t *unwraps;
+    size_t unwraps_count;
+    /* Whether your keys have what a key block says of them, and are used by it.
+     * False: you are given no `header`. */
+    bool headers;
 };
 
 /* --- Keys ------------------------------------------------------------------ */
@@ -438,6 +470,38 @@ struct kmipkit_material {
     kmipkit_bytes bytes;
 };
 
+/* An Optional Block of a key block: its two characters, and what it has. Since the
+ * contract 0.5. */
+typedef struct kmipkit_optional_block {
+    const char *id;
+    const char *data;
+} kmipkit_optional_block;
+
+/* What a key block says of its key, but for its algorithm: each as ASC X9.143
+ * writes it. None of the texts is null. Since the contract 0.5. */
+struct kmipkit_key_block_header {
+    size_t size;
+    /* Key Usage: two characters. */
+    const char *usage;
+    /* Mode of Use: one. */
+    const char *mode_of_use;
+    /* Key Version Number: two. "00": it has none. */
+    const char *version_number;
+    /* Exportability: "E", "N" or "S". */
+    const char *exportability;
+    /* But for the one that only fills. */
+    const kmipkit_optional_block *optional_blocks;
+    size_t optional_count;
+};
+
+/* How the check value of a key is made. */
+enum {
+    /* The key encrypts a block of zeros. */
+    KMIPKIT_CHECK_ZEROS = 1,
+    /* The CMAC of a block of zeros. */
+    KMIPKIT_CHECK_CMAC = 2
+};
+
 /* What to create, or to keep. */
 typedef struct kmipkit_new_key {
     size_t size;
@@ -456,6 +520,9 @@ typedef struct kmipkit_new_key {
      * wrote in the settings, or the same error. Since the contract 0.4. */
     const kmipkit_parameters *const *parameters;
     size_t parameters_count;
+    /* What the key block of the key says of it, whole. Null: the client said
+     * nothing of it. Since the contract 0.5. */
+    const kmipkit_key_block_header *header;
 } kmipkit_new_key;
 
 /* What a key really is. */
@@ -478,6 +545,14 @@ struct kmipkit_facts {
      * 0.4. */
     const kmipkit_parameters *const *parameters;
     size_t parameters_count;
+    /* Whether you would give it wrapped by another key. Since the contract 0.5, as
+     * those below. */
+    bool wrappable;
+    /* What the key block of the key says of it. Null: it has none. */
+    const kmipkit_key_block_header *header;
+    /* Its check value, and how it was made: KMIPKIT_CHECK_. 0: you give none. */
+    uint32_t check_method;
+    kmipkit_bytes check_value;
 };
 
 enum {
@@ -626,6 +701,26 @@ typedef struct kmipkit_kem {
     kmipkit_bytes data;
 } kmipkit_kem;
 
+/* Of `wrap_key` and `unwrap_key`. Since the contract 0.5. */
+typedef struct kmipkit_wrapping {
+    size_t size;
+    /* KMIPKIT_WRAP_ */
+    uint32_t form;
+    /* The key of the backend that wraps or unwraps: its identifier and its
+     * reference. With KMIPKIT_WRAP_KEY_BLOCK, and in `unwrap_key` with
+     * KMIPKIT_WRAP_RSA too. */
+    const char *wrapping_id;
+    kmipkit_bytes wrapping_key;
+    /* In `wrap_key` with KMIPKIT_WRAP_RSA: a SubjectPublicKeyInfo in DER. */
+    kmipkit_bytes public_key;
+    /* With KMIPKIT_WRAP_RSA: how, as in `crypt`. */
+    const kmipkit_parameters *parameters;
+    /* In `unwrap_key`: the wrapped key, and the new key it is. If the client did
+     * not say what it is, its `spec` has a `key_class` and nothing more. */
+    kmipkit_bytes wrapped;
+    const kmipkit_new_key *new_key;
+} kmipkit_wrapping;
+
 /* --- The table ------------------------------------------------------------- */
 
 /* Each function returns KMIPKIT_OK or a KMIPKIT_ERROR_, but for `close` and
@@ -708,6 +803,17 @@ typedef struct kmipkit_plugin {
     /* Answers with `call->created`. `id` and `key` are of the private key. */
     uint32_t (*decapsulate)(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
                             const kmipkit_kem *request);
+
+    /* Since the contract 0.5. */
+
+    /* Answers with `call->wrapped`. `id` and `key` are of the key that is
+     * wrapped. When the one that wraps is not there, the error is
+     * KMIPKIT_ERROR_BAD_PARAMETERS: KMIPKIT_ERROR_KEY_NOT_FOUND is of the first. */
+    uint32_t (*wrap_key)(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
+                         const kmipkit_wrapping *request);
+    /* Answers with `call->created`. What does not open is
+     * KMIPKIT_ERROR_CRYPTO_FAILURE, with one detail whatever was wrong. */
+    uint32_t (*unwrap_key)(void *backend, kmipkit_call *call, const kmipkit_wrapping *request);
 } kmipkit_plugin;
 
 /* The first fields of the table: `{ KMIPKIT_PLUGIN_INIT, "acme", ... }` */

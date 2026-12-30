@@ -1,5 +1,5 @@
 //! The checks, and what they share. Those of the endurance part are in
-//! [`endurance`].
+//! [`endurance`], and that of the wrapped keys in [`wrapped`].
 
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,8 +18,8 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
     Created, Crypt, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, ErrorKind,
     Feature, Found, Health, ImportKey, KeyClass, KeyFacts, KeyRef, KeySpec, Listing, Mac, Material,
-    Oaep, ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign, Verify,
-    VerifyMac, is_the_way,
+    Oaep, ObjectId, Plugin, RequestId, Sign, StateChange, Step, Storage, StreamRef, ToSign,
+    UnwrapKey, UnwrapWith, Verify, VerifyMac, WrapKey, WrapWith, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::hash::{MessageDigest, hash};
@@ -83,6 +83,7 @@ macro_rules! ensure {
 
 // After the macro it uses.
 mod endurance;
+mod wrapped;
 
 /// A call that must work.
 fn ok<T>(call: &str, result: Result<T, BackendError>) -> Result<T, Stop> {
@@ -607,7 +608,7 @@ fn compromised() -> StateChange {
 type Check = fn(&mut Run<'_>) -> Checked;
 
 /// The checks, in order, each with what it checks.
-pub(crate) const CHECKS: [(&str, Check); 20] = [
+pub(crate) const CHECKS: [(&str, Check); 21] = [
     (
         "What is declared works, and what is not declared answers NotSupported",
         declared_works,
@@ -681,6 +682,10 @@ pub(crate) const CHECKS: [(&str, Check); 20] = [
     (
         "Memory, files and threads do not grow with the calls",
         endurance::growth,
+    ),
+    (
+        "A key that is wrapped comes back the same, and one that must stay does not leave",
+        wrapped::wrapped_keys,
     ),
 ];
 
@@ -876,6 +881,24 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         let request = Decapsulate::new(secret, &nothing, b"data");
         let answer = backend.decapsulate(&ctx, &id, &key, &request);
         created.extend(not_declared("decapsulate", answer, &mut wrong));
+    }
+    if !run.declares(Call::WrapKey) {
+        let request = WrapKey::new(WrapWith::AsKept);
+        let answer = backend.wrap_key(&ctx, &id, &key, &request);
+        not_declared("wrap_key", answer, &mut wrong);
+    }
+    if !run.declares(Call::UnwrapKey) {
+        let with = UnwrapWith::AsKept;
+        let request = UnwrapKey::new(
+            id.clone(),
+            KeyClass::Symmetric,
+            usage(),
+            false,
+            with,
+            b"key",
+        );
+        let answer = backend.unwrap_key(&ctx, &request);
+        created.extend(not_declared("unwrap_key", answer, &mut wrong));
     }
     if !run.declares(Call::Random) {
         not_declared("random", backend.random(&ctx, 16), &mut wrong);

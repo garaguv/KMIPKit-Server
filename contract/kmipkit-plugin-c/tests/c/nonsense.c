@@ -5,8 +5,21 @@
  * opened, and by the identifier of the key in a call.
  *
  * With -DOF_0_3 it is as one built with the header of the contract 0.3: its
- * structures end where those did, and what is after is no pointer. */
+ * structures end where those did, and what is after is no pointer. With -DOF_0_4,
+ * that of the contract 0.4. */
 #include "kmipkit_plugin.h"
+
+/* The first field that such a header does not have. */
+#ifdef OF_0_3
+#define NEW_IN_FACTS parameters
+#define NEW_IN_CAPABILITIES oaep
+#define NEW_IN_KEY parameters
+#endif
+#ifdef OF_0_4
+#define NEW_IN_FACTS wrappable
+#define NEW_IN_CAPABILITIES wraps
+#define NEW_IN_KEY header
+#endif
 
 #include <stddef.h>
 #include <stdio.h>
@@ -44,9 +57,9 @@ static uint32_t answer(kmipkit_call *call, const char *id, bool creates)
     facts->spec.key_class = KMIPKIT_CLASS_SYMMETRIC;
     facts->spec.length_bits = 8;
     facts->extractable = true;
-#ifdef OF_0_3
-    facts->size = offsetof(kmipkit_facts, parameters);
-    memset(&facts->parameters, 0x5a, sizeof(*facts) - facts->size);
+#ifdef NEW_IN_FACTS
+    facts->size = offsetof(kmipkit_facts, NEW_IN_FACTS);
+    memset(&facts->NEW_IN_FACTS, 0x5a, sizeof(*facts) - facts->size);
 #endif
 
     if (is(id, "ok, and no answer"))
@@ -132,6 +145,22 @@ static uint32_t answer(kmipkit_call *call, const char *id, bool creates)
         newer.known.parameters = ways;
         newer.known.parameters_count = 1;
     }
+    kmipkit_key_block_header header;
+    KMIPKIT_INIT(header);
+    header.usage = "P0", header.mode_of_use = "E";
+    header.version_number = "00", header.exportability = "N";
+    if (is(id, "a header with no size"))
+        header.size = 0;
+    if (is(id, "a header with no usage"))
+        header.usage = NULL;
+    if (is(id, "a header of no key block"))
+        header.usage = "PIN";
+    if (strncmp(id, "a header ", 9) == 0)
+        newer.known.header = &header;
+    if (is(id, "a check value of no method"))
+        newer.known.check_value = digest.value;
+    if (is(id, "a method of no check value"))
+        newer.known.check_method = KMIPKIT_CHECK_ZEROS;
     give(call, creates, facts);
     return KMIPKIT_OK;
 }
@@ -177,6 +206,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const kmipkit_oaep oaep = {KMIPKIT_HASHING_ALGORITHM_SHA_256, 0, false};
     static const kmipkit_limit limit = {99, 1};
     static const uint32_t no_mode = 0;
+    static const uint32_t no_form = 4;
     static const uint32_t no_tag = 5;
     static const char *const no_text = NULL;
     const char *wrong = backend;
@@ -187,9 +217,9 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.max_message_bytes = 16;
     can.supports = supports;
     can.supports_count = 5;
-#ifdef OF_0_3
-    can.size = offsetof(kmipkit_capabilities, oaep);
-    memset(&can.oaep, 0x5a, sizeof(can) - can.size);
+#ifdef NEW_IN_CAPABILITIES
+    can.size = offsetof(kmipkit_capabilities, NEW_IN_CAPABILITIES);
+    memset(&can.NEW_IN_CAPABILITIES, 0x5a, sizeof(can) - can.size);
 #endif
     if (is(wrong, "no answer"))
         return KMIPKIT_OK;
@@ -225,6 +255,10 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         can.makes_iv = &no_mode, can.makes_iv_count = 1;
     if (is(wrong, "identity"))
         can.identity = "\xff\xfe";
+    if (is(wrong, "wraps"))
+        can.wraps = &no_form, can.wraps_count = 1;
+    if (is(wrong, "headers"))
+        memset(&can.headers, 7, 1);
     call->capabilities(call, is(wrong, "null") ? NULL : &can);
     return KMIPKIT_OK;
 }
@@ -250,11 +284,11 @@ static uint32_t describe_key(void *backend, kmipkit_call *call, const char *id, 
 static uint32_t create_key(void *backend, kmipkit_call *call, const kmipkit_new_key *request)
 {
     kmipkit_facts facts;
-#ifdef OF_0_3
+#ifdef NEW_IN_KEY
     /* All that it knows of the request. */
     kmipkit_new_key known;
     memset(&known, 0, sizeof(known));
-    memcpy(&known, request, offsetof(kmipkit_new_key, parameters));
+    memcpy(&known, request, offsetof(kmipkit_new_key, NEW_IN_KEY));
     request = &known;
 #endif
     (void)backend;

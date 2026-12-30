@@ -14,7 +14,7 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, ErrorKind, Found, Health,
     ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
-    StateChange, Verified, Verify, VerifyMac,
+    StateChange, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapKey, WrapWith, Wrapped,
 };
 
 /// The descriptions the backend has, by the identifier of the object:
@@ -213,6 +213,28 @@ impl Backend for Keeper {
     ) -> Result<Created, BackendError> {
         self.of_tenant(ctx, id);
         self.inner.decapsulate(ctx, id, key, req)
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        self.of_tenant(ctx, id);
+        if let WrapWith::KeyBlock { id, .. } = &req.with {
+            self.of_tenant(ctx, id);
+        }
+        self.inner.wrap_key(ctx, id, key, req)
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.of_tenant(ctx, &req.id);
+        if let UnwrapWith::KeyBlock { id, .. } | UnwrapWith::Rsa { id, .. } = &req.with {
+            self.of_tenant(ctx, id);
+        }
+        self.inner.unwrap_key(ctx, req)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

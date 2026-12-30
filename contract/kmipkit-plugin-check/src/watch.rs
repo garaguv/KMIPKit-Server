@@ -16,7 +16,7 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey,
     KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, ToSign,
-    Verified, Verify, VerifyMac,
+    UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 /// Fewer bytes than this are found by chance: they are not looked for.
@@ -383,6 +383,26 @@ impl Backend for Watched {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.seen("decapsulate", self.inner.decapsulate(ctx, id, key, req))
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        let answer = self.inner.wrap_key(ctx, id, key, req);
+        if let Ok(wrapped) = &answer {
+            // What `Debug` does not show: a key that is there in the clear.
+            let text = String::from_utf8_lossy(&wrapped.bytes);
+            self.read("wrap_key", "the wrapped key", &text);
+        }
+        self.seen("wrap_key", answer)
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.seen("unwrap_key", self.inner.unwrap_key(ctx, req))
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

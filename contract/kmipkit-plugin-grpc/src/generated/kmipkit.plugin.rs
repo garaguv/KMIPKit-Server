@@ -207,6 +207,15 @@ pub struct Capabilities {
     /// cannot be said.
     #[prost(string, optional, tag = "15")]
     pub identity: ::core::option::Option<::prost::alloc::string::String>,
+    /// The forms in which `WrapKey` gives a key. Since 0.5, as those below.
+    #[prost(enumeration = "WrapForm", repeated, tag = "16")]
+    pub wraps: ::prost::alloc::vec::Vec<i32>,
+    /// The forms in which `UnwrapKey` takes one.
+    #[prost(enumeration = "WrapForm", repeated, tag = "17")]
+    pub unwraps: ::prost::alloc::vec::Vec<i32>,
+    /// Whether its keys have what a key block says of them. Absent: they do not.
+    #[prost(bool, optional, tag = "18")]
+    pub headers: ::core::option::Option<bool>,
 }
 /// The most data of a call. Since 0.4.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -343,6 +352,56 @@ pub struct KeyFacts {
     /// did not. Since 0.4.
     #[prost(message, repeated, tag = "7")]
     pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
+    /// Whether the backend would give it wrapped by another key. Absent: it would
+    /// not. Since 0.5, as those below.
+    #[prost(bool, optional, tag = "8")]
+    pub wrappable: ::core::option::Option<bool>,
+    /// What the key block of the key says of it. Absent: it has none.
+    #[prost(message, optional, tag = "9")]
+    pub header: ::core::option::Option<KeyBlockHeader>,
+    /// Its check value. Absent: the backend gives none.
+    #[prost(message, optional, tag = "10")]
+    pub check_value: ::core::option::Option<CheckValue>,
+}
+/// What a key block says of its key, but for its algorithm. Each is as ASC X9.143
+/// writes it. Since 0.5.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeyBlockHeader {
+    /// Key Usage: two characters.
+    #[prost(string, optional, tag = "1")]
+    pub usage: ::core::option::Option<::prost::alloc::string::String>,
+    /// Mode of Use: one.
+    #[prost(string, optional, tag = "2")]
+    pub mode_of_use: ::core::option::Option<::prost::alloc::string::String>,
+    /// Key Version Number: two.
+    #[prost(string, optional, tag = "3")]
+    pub version_number: ::core::option::Option<::prost::alloc::string::String>,
+    /// Exportability: one.
+    #[prost(string, optional, tag = "4")]
+    pub exportability: ::core::option::Option<::prost::alloc::string::String>,
+    /// The Optional Blocks, but for the one that only fills.
+    #[prost(message, repeated, tag = "5")]
+    pub optional_blocks: ::prost::alloc::vec::Vec<OptionalBlock>,
+}
+/// An Optional Block of a key block. Since 0.5.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OptionalBlock {
+    /// Its two characters.
+    #[prost(string, optional, tag = "1")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// What it has.
+    #[prost(string, optional, tag = "2")]
+    pub data: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// The check value of a key. Since 0.5.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckValue {
+    /// How it was made.
+    #[prost(enumeration = "CheckMethod", optional, tag = "1")]
+    pub method: ::core::option::Option<i32>,
+    /// The first bytes of the result.
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
 /// A KMIP Digest.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -480,6 +539,10 @@ pub struct CreateKey {
     /// Since 0.4.
     #[prost(message, repeated, tag = "5")]
     pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
+    /// What the key block of the key says of it. Absent: the client said nothing.
+    /// Since 0.5.
+    #[prost(message, optional, tag = "6")]
+    pub header: ::core::option::Option<KeyBlockHeader>,
 }
 /// Creates a key. The identifier is in `create`, as in the contract.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -574,6 +637,9 @@ pub struct ImportKey {
     /// 0.4.
     #[prost(message, repeated, tag = "6")]
     pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
+    /// What the key block of the key says of it, as in `CreateKey`. Since 0.5.
+    #[prost(message, optional, tag = "7")]
+    pub header: ::core::option::Option<KeyBlockHeader>,
 }
 /// Keeps a key made elsewhere. The identifier is in `import`, as in the
 /// contract.
@@ -1336,6 +1402,190 @@ pub mod decapsulate_reply {
         Created(super::Created),
     }
 }
+/// Gives a key wrapped.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WrapKeyRequest {
+    /// Who asks.
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<Context>,
+    /// The identifier of the key that is wrapped.
+    #[prost(string, optional, tag = "2")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Its reference.
+    #[prost(message, optional, tag = "3")]
+    pub key: ::core::option::Option<crate::secret::Secret>,
+    /// How it is wrapped.
+    #[prost(message, optional, tag = "4")]
+    pub wrap: ::core::option::Option<WrapKey>,
+}
+/// What a key is wrapped with.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WrapKey {
+    /// One of the three.
+    #[prost(oneof = "wrap_key::With", tags = "1, 2, 3")]
+    pub with: ::core::option::Option<wrap_key::With>,
+}
+/// Nested message and enum types in `WrapKey`.
+pub mod wrap_key {
+    /// One of the three.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum With {
+        /// Another key of the backend, in a key block.
+        #[prost(message, tag = "1")]
+        KeyBlock(super::KeyInBackend),
+        /// A public key of RSA.
+        #[prost(message, tag = "2")]
+        Rsa(super::WrapWithRsa),
+        /// The backend's own.
+        #[prost(message, tag = "3")]
+        AsKept(super::Done),
+    }
+}
+/// A key of the backend, for a call that uses two.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeyInBackend {
+    /// Its identifier.
+    #[prost(string, optional, tag = "1")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Its reference.
+    #[prost(message, optional, tag = "2")]
+    pub key: ::core::option::Option<crate::secret::Secret>,
+}
+/// A public key to wrap with.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WrapWithRsa {
+    /// The public key, as a DER SubjectPublicKeyInfo.
+    #[prost(bytes = "vec", optional, tag = "1")]
+    pub public_key: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+    /// How, as the server settled it.
+    #[prost(message, optional, tag = "2")]
+    pub parameters: ::core::option::Option<CryptographicParameters>,
+}
+/// A wrapped key, or none.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct WrapKeyReply {
+    /// One of the two.
+    #[prost(oneof = "wrap_key_reply::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<wrap_key_reply::Result>,
+}
+/// Nested message and enum types in `WrapKeyReply`.
+pub mod wrap_key_reply {
+    /// One of the two.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        /// The backend says no.
+        #[prost(message, tag = "1")]
+        Error(super::BackendError),
+        /// The wrapped key.
+        #[prost(message, tag = "2")]
+        Wrapped(super::Wrapped),
+    }
+}
+/// A wrapped key.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Wrapped {
+    /// Its bytes.
+    #[prost(message, optional, tag = "1")]
+    pub bytes: ::core::option::Option<crate::secret::Secret>,
+    /// What the key block says of the key. Absent: it is no key block.
+    #[prost(message, optional, tag = "2")]
+    pub header: ::core::option::Option<KeyBlockHeader>,
+}
+/// Keeps a key that comes wrapped. The identifier is in `unwrap`, as in the
+/// contract.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UnwrapKeyRequest {
+    /// Who asks.
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<Context>,
+    /// What comes.
+    #[prost(message, optional, tag = "4")]
+    pub unwrap: ::core::option::Option<UnwrapKey>,
+}
+/// A key that comes wrapped.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UnwrapKey {
+    /// The identifier of the new object.
+    #[prost(string, optional, tag = "1")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// The class of the key.
+    #[prost(enumeration = "KeyClass", optional, tag = "2")]
+    pub class: ::core::option::Option<i32>,
+    /// What the client says the key is. Absent: it did not say.
+    #[prost(message, optional, tag = "3")]
+    pub spec: ::core::option::Option<KeySpec>,
+    /// What the key may be used for: a KMIP Cryptographic Usage Mask.
+    #[prost(uint32, optional, tag = "4")]
+    pub usage: ::core::option::Option<u32>,
+    /// False: the backend must never give the key.
+    #[prost(bool, optional, tag = "5")]
+    pub extractable: ::core::option::Option<bool>,
+    /// How the client says it is going to use the key. None: it did not say.
+    #[prost(message, repeated, tag = "6")]
+    pub parameters: ::prost::alloc::vec::Vec<CryptographicParameters>,
+    /// What its key block says. Absent: nobody said it.
+    #[prost(message, optional, tag = "7")]
+    pub header: ::core::option::Option<KeyBlockHeader>,
+    /// What it was wrapped with.
+    #[prost(message, optional, tag = "8")]
+    pub with: ::core::option::Option<UnwrapWith>,
+    /// The wrapped key.
+    #[prost(message, optional, tag = "9")]
+    pub wrapped: ::core::option::Option<crate::secret::Secret>,
+}
+/// What a key that comes was wrapped with.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnwrapWith {
+    /// One of the three.
+    #[prost(oneof = "unwrap_with::With", tags = "1, 2, 3")]
+    pub with: ::core::option::Option<unwrap_with::With>,
+}
+/// Nested message and enum types in `UnwrapWith`.
+pub mod unwrap_with {
+    /// One of the three.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum With {
+        /// Another key of the backend, in a key block.
+        #[prost(message, tag = "1")]
+        KeyBlock(super::KeyInBackend),
+        /// The public key of a private one of the backend.
+        #[prost(message, tag = "2")]
+        Rsa(super::UnwrapWithRsa),
+        /// The backend's own.
+        #[prost(message, tag = "3")]
+        AsKept(super::Done),
+    }
+}
+/// A private key to unwrap with.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnwrapWithRsa {
+    /// The private key.
+    #[prost(message, optional, tag = "1")]
+    pub key: ::core::option::Option<KeyInBackend>,
+    /// How, as the server settled it.
+    #[prost(message, optional, tag = "2")]
+    pub parameters: ::core::option::Option<CryptographicParameters>,
+}
+/// The new key, or none.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UnwrapKeyReply {
+    /// One of the two.
+    #[prost(oneof = "unwrap_key_reply::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<unwrap_key_reply::Result>,
+}
+/// Nested message and enum types in `UnwrapKeyReply`.
+pub mod unwrap_key_reply {
+    /// One of the two.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        /// The backend says no.
+        #[prost(message, tag = "1")]
+        Error(super::BackendError),
+        /// The new key.
+        #[prost(message, tag = "2")]
+        Created(super::Created),
+    }
+}
 /// Asks for random bytes.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RandomRequest {
@@ -1586,6 +1836,43 @@ impl ErrorKind {
         }
     }
 }
+/// How a key is wrapped. Since 0.5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum WrapForm {
+    /// Not sent.
+    Unspecified = 0,
+    /// A key block of ASC X9.143, under another key of the backend.
+    KeyBlock = 1,
+    /// Encrypted with a public key of RSA and OAEP.
+    Rsa = 2,
+    /// As the backend keeps it.
+    AsKept = 3,
+}
+impl WrapForm {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "WRAP_FORM_UNSPECIFIED",
+            Self::KeyBlock => "WRAP_FORM_KEY_BLOCK",
+            Self::Rsa => "WRAP_FORM_RSA",
+            Self::AsKept => "WRAP_FORM_AS_KEPT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "WRAP_FORM_UNSPECIFIED" => Some(Self::Unspecified),
+            "WRAP_FORM_KEY_BLOCK" => Some(Self::KeyBlock),
+            "WRAP_FORM_RSA" => Some(Self::Rsa),
+            "WRAP_FORM_AS_KEPT" => Some(Self::AsKept),
+            _ => None,
+        }
+    }
+}
 /// Where the material of the keys lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -1725,6 +2012,10 @@ pub enum Call {
     Encapsulate = 14,
     /// `Decapsulate`.
     Decapsulate = 15,
+    /// `WrapKey`. Since 0.5, as the one below.
+    WrapKey = 16,
+    /// `UnwrapKey`.
+    UnwrapKey = 17,
 }
 impl Call {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1749,6 +2040,8 @@ impl Call {
             Self::VerifyMac => "CALL_VERIFY_MAC",
             Self::Encapsulate => "CALL_ENCAPSULATE",
             Self::Decapsulate => "CALL_DECAPSULATE",
+            Self::WrapKey => "CALL_WRAP_KEY",
+            Self::UnwrapKey => "CALL_UNWRAP_KEY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1770,6 +2063,8 @@ impl Call {
             "CALL_VERIFY_MAC" => Some(Self::VerifyMac),
             "CALL_ENCAPSULATE" => Some(Self::Encapsulate),
             "CALL_DECAPSULATE" => Some(Self::Decapsulate),
+            "CALL_WRAP_KEY" => Some(Self::WrapKey),
+            "CALL_UNWRAP_KEY" => Some(Self::UnwrapKey),
             _ => None,
         }
     }
@@ -1841,6 +2136,39 @@ impl MaterialForm {
         match value {
             "MATERIAL_FORM_UNSPECIFIED" => Some(Self::Unspecified),
             "MATERIAL_FORM_CLEAR" => Some(Self::Clear),
+            _ => None,
+        }
+    }
+}
+/// How a check value is made. Since 0.5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CheckMethod {
+    /// Not sent.
+    Unspecified = 0,
+    /// The key encrypts a block of zeros.
+    Zeros = 1,
+    /// The CMAC of a block of zeros.
+    Cmac = 2,
+}
+impl CheckMethod {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CHECK_METHOD_UNSPECIFIED",
+            Self::Zeros => "CHECK_METHOD_ZEROS",
+            Self::Cmac => "CHECK_METHOD_CMAC",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CHECK_METHOD_UNSPECIFIED" => Some(Self::Unspecified),
+            "CHECK_METHOD_ZEROS" => Some(Self::Zeros),
+            "CHECK_METHOD_CMAC" => Some(Self::Cmac),
             _ => None,
         }
     }

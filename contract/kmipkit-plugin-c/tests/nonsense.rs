@@ -13,7 +13,7 @@ use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit_plugin::kmipkit::spec::CryptographicUsageMask;
 use kmipkit_plugin::{
     Backend, Config, ContractVersion, CreateKey, Decapsulate, Destroyed, Encapsulate, ErrorKind,
-    Health, KeyClass, KeyRef, KeySpec, ObjectId, Plugin, Sign, ToSign, Verify,
+    Health, KeyClass, KeyRef, KeySpec, ObjectId, Plugin, Sign, ToSign, Verify, WrapKey, WrapWith,
 };
 use kmipkit_plugin_c::Library;
 
@@ -33,12 +33,12 @@ fn a_table_that_makes_no_sense_is_not_used() {
         ),
         ("table.known.size=0", "0 is not its size"),
         (
-            "table.known.contract_minor=5",
-            "made for the contract 0.5, and this program speaks 0.4",
+            "table.known.contract_minor=6",
+            "made for the contract 0.6, and this program speaks 0.5",
         ),
         (
             "table.known.contract_major=70000",
-            "made for the contract 65535.4",
+            "made for the contract 65535.5",
         ),
         ("table.known.destroy_key=NULL", "has no destroy_key"),
         ("table.known.name=NULL", "name: it is not there"),
@@ -123,6 +123,32 @@ fn a_library_of_the_contract_0_3_works_and_has_nothing_of_0_4() {
     assert_eq!(described.unwrap(), created.facts);
 }
 
+/// And one built with that of 0.4, of what 0.5 added.
+#[test]
+fn a_library_of_the_contract_0_4_works_and_has_nothing_of_0_5() {
+    let old = [
+        "-DOF_0_4",
+        "-DWRONG_TABLE=table.known.size=offsetof(kmipkit_plugin,wrap_key),\
+         table.known.contract_minor=4,\
+         memset(&table.known.wrap_key,0x5a,2*sizeof(void(*)(void)))",
+    ];
+    let library = load("of-0-4", SOURCE, &old).unwrap();
+    let version = ContractVersion { major: 0, minor: 4 };
+    assert_eq!(library.info().contract, [version]);
+    let backend = open(&library, "right").unwrap();
+    let can = backend.capabilities();
+    assert!(can.wraps.is_empty() && can.unwraps.is_empty() && !can.headers);
+    let id = ObjectId("right".to_owned());
+    let spec = KeySpec::new(KeyClass::Symmetric, None, 8);
+    let request = CreateKey::new(id.clone(), spec, Default::default(), true);
+    let facts = backend.create_key(&context(), &request).unwrap().facts;
+    assert!(facts.extractable && !facts.wrappable);
+    assert_eq!((facts.header, facts.check_value), (None, None));
+    let request = WrapKey::new(WrapWith::AsKept);
+    let wrapped = backend.wrap_key(&context(), &id, &KeyRef(vec![1]), &request);
+    assert_eq!(wrapped.unwrap_err().kind, ErrorKind::NotSupported);
+}
+
 fn open(library: &Library, how: &str) -> Result<Box<dyn Backend>, (ErrorKind, String)> {
     let opened = library.open(&Config::new(how));
     opened.map_err(|error| (error.kind, error.detail))
@@ -150,6 +176,8 @@ fn a_backend_that_makes_no_sense_is_closed_again() {
         "limits",
         "makes_iv",
         "identity",
+        "wraps",
+        "headers",
     ] {
         let (kind, why) = open(&library, how).err().unwrap();
         assert_eq!(kind, ErrorKind::Internal, "{how}: {why}");
@@ -227,6 +255,11 @@ fn an_answer_that_makes_no_sense_is_an_error_of_the_plugin() {
         ("an attribute of no KMIP", "kept: "),
         ("an attribute with no bytes", "kept: "),
         ("a way of use at null", "the parameters: a null pointer"),
+        ("a header with no size", "the header: 0 is not its size"),
+        ("a header with no usage", "header.usage: it is not there"),
+        ("a header of no key block", "a key block cannot say it"),
+        ("a check value of no method", "check_method: 0 is none"),
+        ("a method of no check value", "check_value: it is not there"),
     ] {
         let [read, changed] = both(backend, how).map(Result::unwrap_err);
         assert_eq!(read.0, ErrorKind::Internal, "{how}: {}", read.1);

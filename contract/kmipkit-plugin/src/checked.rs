@@ -8,11 +8,12 @@ use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Tag};
 
 use crate::backend::Backend;
 use crate::error::{BackendError, ErrorKind};
+use crate::key_block::KeyBlockHeader;
 use crate::types::{
     AttributeChange, Call, Capabilities, Context, CreateKey, Created, Crypt, Crypted, Cursor,
     Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated, Found, Health, ImportKey,
     KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Step,
-    StreamRef, ToSign, Verified, Verify, VerifyMac,
+    StreamRef, ToSign, UnwrapKey, Verified, Verify, VerifyMac, WrapForm, WrapKey, Wrapped,
 };
 
 /// Wraps a backend, and enforces the rules that do not depend on the
@@ -41,6 +42,12 @@ use crate::types::{
 ///   IV is one block, 16 bytes. The rule holds when the parameters name
 ///   AES and the mode. A backend may take a shorter IV and fill it by
 ///   itself, so the rule is here and not in each plugin.
+/// - **A form of wrapping that is not declared** ([`Capabilities::wraps`] and
+///   [`Capabilities::unwraps`]) answers
+///   [`UnsupportedParameters`](ErrorKind::UnsupportedParameters).
+/// - **What a key block says of a key, to a backend whose keys have none**
+///   ([`Capabilities::headers`]), answers `UnsupportedParameters` too: it would make
+///   a key for anything.
 /// - **A piece that is not what its step says** answers
 ///   [`BadParameters`](ErrorKind::BadParameters): a digest comes whole, and
 ///   the signature or the MAC to verify comes with the last piece.
@@ -48,8 +55,8 @@ use crate::types::{
 /// An answer of `crypt` with more data than the limit is `NoSpace` too: data
 /// that is padded grows, and nothing was changed.
 ///
-/// Three answers are turned into [`Internal`](ErrorKind::Internal): material
-/// larger than the limit; one that does not say what its step asks for, since
+/// Four answers are turned into [`Internal`](ErrorKind::Internal): material, or a
+/// wrapped key, larger than the limit; a wrapped key of no bytes; one that does not say what its step asks for, since
 /// the last piece has the signature, the MAC or whether it is valid, and any
 /// other has the reference to go on; and random bytes that are not as many as
 /// were asked for.
@@ -123,6 +130,30 @@ impl Checked {
                 format!("{what} has {bytes} bytes; the backend takes {limit}"),
             ))
         }
+    }
+
+    /// The backend wraps or unwraps in this form.
+    fn has_form(&self, forms: &[WrapForm], form: WrapForm) -> Result<(), BackendError> {
+        match forms.contains(&form) {
+            true => Ok(()),
+            false => Err(BackendError::new(
+                ErrorKind::UnsupportedParameters,
+                format!("the backend does not declare the form {form:?} for this call"),
+            )),
+        }
+    }
+
+    /// What a key block says is only told to a backend that hears it.
+    fn header_is_heard(&self, header: Option<&KeyBlockHeader>) -> Result<(), BackendError> {
+        if header.is_some() && !self.capabilities.headers {
+            let why = "the keys of this backend have nothing of what a key block says";
+            return Err(BackendError::new(ErrorKind::UnsupportedParameters, why));
+        }
+        if header.is_some_and(|header| !header.is_well_formed()) {
+            let why = "this is not what a key block can say of its key";
+            return Err(BackendError::new(ErrorKind::BadParameters, why));
+        }
+        Ok(())
     }
 
     /// Whether the backend keeps an attribute other than the state.
@@ -239,6 +270,7 @@ impl Backend for Checked {
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         self.declared(ctx, Call::CreateKey, "create_key")?;
+        self.header_is_heard(req.header.as_ref())?;
         self.backend.create_key(ctx, req)
     }
 
@@ -246,6 +278,7 @@ impl Backend for Checked {
         self.declared(ctx, Call::ImportKey, "import_key")?;
         let bytes = req.material.bytes.len();
         self.fits(Call::ImportKey, bytes, ErrorKind::NoSpace, "the material")?;
+        self.header_is_heard(req.header.as_ref())?;
         self.backend.import_key(ctx, req)
     }
 
@@ -260,6 +293,40 @@ impl Backend for Checked {
         let bytes = material.bytes.len();
         self.fits(Call::ExportKey, bytes, ErrorKind::Internal, "the material")?;
         Ok(material)
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        self.declared(ctx, Call::WrapKey, "wrap_key")?;
+        self.has_form(&self.capabilities.wraps, req.with.form())?;
+        let wrapped = self.backend.wrap_key(ctx, id, key, req)?;
+        let bytes = wrapped.bytes.len();
+        let internal = ErrorKind::Internal;
+        self.fits(Call::WrapKey, bytes, internal, "the wrapped key")?;
+        if bytes == 0 {
+            let why = "wrap_key gave a wrapped key of no bytes";
+            return Err(BackendError::new(internal, why));
+        }
+        Ok(wrapped)
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.declared(ctx, Call::UnwrapKey, "unwrap_key")?;
+        self.has_form(&self.capabilities.unwraps, req.with.form())?;
+        let bytes = req.wrapped.len();
+        self.fits(
+            Call::UnwrapKey,
+            bytes,
+            ErrorKind::NoSpace,
+            "the wrapped key",
+        )?;
+        self.header_is_heard(req.header.as_ref())?;
+        self.backend.unwrap_key(ctx, req)
     }
 
     fn set_state(
@@ -316,6 +383,7 @@ impl Backend for Checked {
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         self.declared(ctx, Call::CreateKeyPair, "create_key_pair")?;
+        self.header_is_heard(req.header.as_ref())?;
         self.backend.create_key_pair(ctx, req)
     }
 
@@ -492,7 +560,9 @@ mod tests {
     use kmipkit::spec::{CryptographicUsageMask, ProtectionStorageMask};
 
     use super::*;
-    use crate::types::{Feature, KeyClass, KeySpec, RequestId, Storage, Support};
+    use crate::types::{
+        Feature, KeyClass, KeySpec, RequestId, Storage, Support, UnwrapWith, WrapWith,
+    };
 
     /// A backend that answers every call, and counts the calls it gets.
     struct Open {
@@ -571,6 +641,18 @@ mod tests {
             _: &KeyRef,
         ) -> Result<Material, BackendError> {
             self.called(Material::clear(KeyClass::Opaque, vec![0; self.answer]))
+        }
+        fn wrap_key(
+            &self,
+            _: &Context<'_>,
+            _: &ObjectId,
+            _: &KeyRef,
+            _: &WrapKey,
+        ) -> Result<Wrapped, BackendError> {
+            self.called(Wrapped::new(vec![0; self.answer]))
+        }
+        fn unwrap_key(&self, _: &Context<'_>, _: &UnwrapKey) -> Result<Created, BackendError> {
+            self.called(Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true)))
         }
         fn set_state(
             &self,
@@ -683,7 +765,7 @@ mod tests {
     }
 
     const LIMIT: u32 = 64;
-    const CALLS: [Call; 15] = [
+    const CALLS: [Call; 17] = [
         Call::CreateKey,
         Call::ImportKey,
         Call::ExportKey,
@@ -699,10 +781,17 @@ mod tests {
         Call::VerifyMac,
         Call::Encapsulate,
         Call::Decapsulate,
+        Call::WrapKey,
+        Call::UnwrapKey,
     ];
 
     fn nothing_declared() -> Capabilities {
-        Capabilities::new(Storage::Resident, ProtectionStorageMask::SOFTWARE, 1, LIMIT)
+        let mut capabilities =
+            Capabilities::new(Storage::Resident, ProtectionStorageMask::SOFTWARE, 1, LIMIT);
+        // That a form is there declares no call.
+        capabilities.wraps = vec![WrapForm::AsKept];
+        capabilities.unwraps = vec![WrapForm::AsKept];
+        capabilities
     }
 
     fn everything_declared() -> Capabilities {
@@ -737,6 +826,17 @@ mod tests {
             CryptographicUsageMask::default(),
             true,
             Material::clear(KeyClass::Opaque, vec![0; bytes]),
+        )
+    }
+
+    fn unwrap(with: UnwrapWith, bytes: usize) -> UnwrapKey {
+        UnwrapKey::new(
+            ObjectId("id".to_owned()),
+            KeyClass::Symmetric,
+            CryptographicUsageMask::default(),
+            true,
+            with,
+            vec![0; bytes],
         )
     }
 
@@ -819,6 +919,14 @@ mod tests {
                     &Decapsulate::new(create, &parameters, b"data"),
                 )),
             ),
+            (
+                "wrap_key",
+                kind(backend.wrap_key(ctx, &id, &key, &WrapKey::new(WrapWith::AsKept))),
+            ),
+            (
+                "unwrap_key",
+                kind(backend.unwrap_key(ctx, &unwrap(UnwrapWith::AsKept, 8))),
+            ),
             ("random", kind(backend.random(ctx, 8))),
             ("list_keys", kind(backend.list_keys(ctx, None, 10))),
             ("find_key", kind(backend.find_key(ctx, &id))),
@@ -833,7 +941,7 @@ mod tests {
         for (call, error) in call_all(backend.as_ref(), &context(&known)) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 19);
+        assert_eq!(calls.load(Ordering::Relaxed), 21);
         assert_eq!(backend.health(Instant::now()), Health::Ok);
         assert_eq!(backend.capabilities(), everything_declared());
     }
@@ -1225,12 +1333,69 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_wrapped_in_the_forms_that_are_declared_and_no_longer_than_fits() {
+        let (id, key) = (ObjectId("id".to_owned()), KeyRef(vec![1]));
+        let ctx = context(&[]);
+        let internal = Some(ErrorKind::Internal);
+        for (bytes, expected) in [(0, internal), (1, None), (65, internal)] {
+            let (backend, _) = wrap(everything_declared(), bytes);
+            let wrapped = backend.wrap_key(&ctx, &id, &key, &WrapKey::new(WrapWith::AsKept));
+            assert_eq!(wrapped.err().map(|error| error.kind), expected, "{bytes}");
+        }
+        let (backend, calls) = wrap(everything_declared(), 8);
+        let (kek, kek_ref) = (id.clone(), key.clone());
+        let with = WrapWith::KeyBlock {
+            id: kek.clone(),
+            key: kek_ref.clone(),
+        };
+        let error = backend.wrap_key(&ctx, &id, &key, &WrapKey::new(with));
+        assert_eq!(error.unwrap_err().kind, ErrorKind::UnsupportedParameters);
+        let with = UnwrapWith::KeyBlock {
+            id: kek,
+            key: kek_ref,
+        };
+        let error = backend.unwrap_key(&ctx, &unwrap(with, 8)).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::UnsupportedParameters);
+        let error = backend.unwrap_key(&ctx, &unwrap(UnwrapWith::AsKept, 65));
+        assert_eq!(error.unwrap_err().kind, ErrorKind::NoSpace);
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn what_a_key_block_says_is_told_only_to_a_backend_that_hears_it() {
+        let ctx = context(&[]);
+        let kinds = |headers: bool, usage: &str| {
+            let mut capabilities = everything_declared();
+            capabilities.headers = headers;
+            let (backend, calls) = wrap(capabilities, 8);
+            let header = Some(KeyBlockHeader::new(usage, 'E'));
+            let id = ObjectId("id".to_owned());
+            let mut create = CreateKey::new(id, spec(), CryptographicUsageMask::default(), true);
+            create.header = header.clone();
+            let (mut import, mut unwrap) = (import(8), unwrap(UnwrapWith::AsKept, 8));
+            (import.header, unwrap.header) = (header.clone(), header);
+            let kinds = [
+                backend.create_key(&ctx, &create),
+                backend.create_key_pair(&ctx, &create),
+                backend.import_key(&ctx, &import),
+                backend.unwrap_key(&ctx, &unwrap),
+            ];
+            let kinds = kinds.map(|made| made.err().map(|error| error.kind));
+            (kinds, calls.load(Ordering::Relaxed))
+        };
+        assert_eq!(kinds(true, "P0"), ([None; 4], 4));
+        let unsupported = Some(ErrorKind::UnsupportedParameters);
+        assert_eq!(kinds(false, "P0"), ([unsupported; 4], 0));
+        assert_eq!(kinds(true, "P"), ([Some(ErrorKind::BadParameters); 4], 0));
+    }
+
+    #[test]
     fn wrapping_twice_changes_nothing() {
         let (once, calls) = wrap(everything_declared(), 8);
         let twice = checked(once);
         for (call, error) in call_all(twice.as_ref(), &context(&[])) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 19);
+        assert_eq!(calls.load(Ordering::Relaxed), 21);
     }
 }

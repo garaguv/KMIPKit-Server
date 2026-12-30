@@ -1,17 +1,19 @@
 //! A backend in memory that exercises the whole plugin contract, for tests.
 //!
 //! [`FakePlugin`] is a plugin of KMIPKit-Server whose backend does
-//! everything the contract (`kmipkit-plugin`, version 0.4) lets a
+//! everything the contract (`kmipkit-plugin`, version 0.5) lets a
 //! backend do: it has states of its own and uses a key only while it is
 //! Active, it has labels and a listing, it applies the usage mask of a key,
 //! it changes the format of its references, it encrypts long data in
-//! pieces, and it makes key pairs, signatures, MACs and secrets to share. It
+//! pieces, it makes key pairs, signatures, MACs and secrets to share, and it wraps
+//! and unwraps keys. It
 //! passes the checker (`kmipkit-plugin-check`), and it is the double the tests of the server
 //! use in place of a real backend.
 //!
 //! **It protects nothing.** Its keys live in the memory of the process and
 //! are gone when the plugin is dropped. Its cipher is not a cipher: it
-//! answers to the name of AES-GCM and is a few lines of arithmetic. Its
+//! answers to the name of AES-GCM and is a few lines of arithmetic. So are its key
+//! blocks: they have the header of one, and nothing else opens them. Its
 //! random numbers are not for cryptography. Its key pairs, signatures, MACs
 //! and encapsulations are real, of OpenSSL, because anybody with the public
 //! key can tell.
@@ -67,12 +69,13 @@ use kmipkit_plugin::kmipkit::spec::{
     RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
-    AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
-    Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate,
-    Encapsulated, ErrorKind, Found, Health, ImportKey, KeyClass, KeyFacts, KeyPage, KeyRef,
-    KeySpec, Listing, Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign,
-    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, Verified, Verify, VerifyMac,
-    checked, is_the_way,
+    AttributeChange, Backend, BackendError, Call, Capabilities, CheckMethod, CheckValue, Config,
+    Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed,
+    Direction, Encapsulate, Encapsulated, ErrorKind, Found, Health, ImportKey, KeyBlock,
+    KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material,
+    MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Step, Storage,
+    StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm,
+    WrapKey, WrapWith, Wrapped, checked, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -84,6 +87,7 @@ use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Private};
 use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
 use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Signer};
+use openssl::symm::Cipher;
 
 mod ml_kem;
 
@@ -321,6 +325,38 @@ pub enum Fault {
     SeedOfAnother,
     /// `encapsulate` takes a public key of ML-KEM that is none (14).
     TakesAnyPublicKey,
+    /// A key that was made to stay is wrapped by another (21).
+    WrapsWhatStays,
+    /// A key whose block says that it is never exported is wrapped by another
+    /// (21).
+    WrapsWhatIsNotExported,
+    /// The facts of a key do not have what its key block says (21).
+    HidesItsHeader,
+    /// A key is made for another use than the one its key block was to say (21).
+    MakesAnotherHeader,
+    /// The key block says more of its key than its facts do (21).
+    AnotherHeaderInBlock,
+    /// The answer of `wrap_key` does not say what the key block says (21).
+    HidesWhatTheBlockSays,
+    /// A key block with a bit changed is opened (21).
+    OpensAnyBlock,
+    /// How a key block does not open says why (21).
+    TellsWhyItDoesNotOpen,
+    /// A key that is unwrapped is another than the one that was wrapped (21).
+    UnwrapsAnother,
+    /// A key that is not for wrapping wraps (21).
+    WrapsWithAnyKey,
+    /// When the key that wraps is not there, the error is that of the one that is
+    /// wrapped: the server would believe it lost (21).
+    BlamesTheWrappedKey,
+    /// What the client said against what the key block says is passed over (21).
+    IgnoresWhatWasSaid,
+    /// A wrapped key that is refused is kept all the same (21).
+    KeepsRefusedKey,
+    /// The check value of a key is that of another (21).
+    WrongCheckValue,
+    /// `wrap_key` is declared, and none of its forms (21).
+    WrapsInNoForm,
     /// Each key that is made takes memory for good (20).
     LeaksMemory,
     /// Each opening takes a file for good (20).
@@ -328,10 +364,10 @@ pub enum Fault {
 }
 
 impl Fault {
-    /// Every fault the first fifteen checks see: a test of the checker goes
+    /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 78] = [
+    pub const ALL: [Fault; 93] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -410,6 +446,21 @@ impl Fault {
         Fault::OnlySeeds,
         Fault::SeedOfAnother,
         Fault::TakesAnyPublicKey,
+        Fault::WrapsWhatStays,
+        Fault::WrapsWhatIsNotExported,
+        Fault::HidesItsHeader,
+        Fault::MakesAnotherHeader,
+        Fault::AnotherHeaderInBlock,
+        Fault::HidesWhatTheBlockSays,
+        Fault::OpensAnyBlock,
+        Fault::TellsWhyItDoesNotOpen,
+        Fault::UnwrapsAnother,
+        Fault::WrapsWithAnyKey,
+        Fault::BlamesTheWrappedKey,
+        Fault::IgnoresWhatWasSaid,
+        Fault::KeepsRefusedKey,
+        Fault::WrongCheckValue,
+        Fault::WrapsInNoForm,
     ];
 }
 
@@ -472,6 +523,7 @@ impl FakePlugin {
     pub fn with_fault(mut self, fault: Fault) -> FakePlugin {
         self.fault = Some(fault);
         match fault {
+            Fault::WrapsInNoForm => self.capabilities.wraps.clear(),
             Fault::HasNoName => self.capabilities.identity = Some(String::new()),
             Fault::ForgetsItWaits => self.capabilities.destroy = DestroyKind::Scheduled,
             Fault::RefusesItsParameters => self.fixes = Some(Vec::new()),
@@ -548,7 +600,8 @@ impl FakePlugin {
     /// backend. Keys: AES of 128, 192 and 256 bits, secret data, opaque
     /// objects, and pairs of RSA of 2048 bits and on the curve P-256. It
     /// signs with SHA-256, its MAC is HMAC-SHA256, and it encapsulates with
-    /// RSASVE and with the three parameter sets of ML-KEM.
+    /// RSASVE and with the three parameter sets of ML-KEM. It wraps and unwraps AES
+    /// keys in every form, and its keys have what a key block says of them.
     pub fn full_capabilities() -> Capabilities {
         let aes = Some(CryptographicAlgorithm::Aes.into());
         let sizes = [128, 192, 256];
@@ -608,6 +661,13 @@ impl FakePlugin {
             let support = Support::keys(call, KeyClass::Symmetric, hmac, &[]);
             capabilities.supports.push(support);
         }
+        for call in [Call::WrapKey, Call::UnwrapKey] {
+            let support = Support::keys(call, KeyClass::Symmetric, aes, &sizes);
+            capabilities.supports.push(support);
+        }
+        capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+        capabilities.unwraps.clone_from(&capabilities.wraps);
+        capabilities.headers = true;
         for call in [Call::CreateKey, Call::ImportKey] {
             capabilities.supports.extend([
                 Support::keys(call, KeyClass::Symmetric, aes, &sizes),
@@ -741,6 +801,8 @@ struct Key {
     public: Option<Vec<u8>>,
     /// The way of use it was made for, if the fake fixes it.
     ways: Vec<CryptographicParameters>,
+    /// What its key block says, if it was made with one.
+    header: Option<KeyBlockHeader>,
 }
 
 /// Long data half way.
@@ -926,6 +988,78 @@ impl Pad {
         tag.extend_from_slice(&fnv(self.tag, b"tag").to_le_bytes());
         tag
     }
+}
+
+// --- Key blocks that are not ones ------------------------------------------------
+
+/// What the fake wraps its own keys with, to give them as it keeps them.
+const OWN: &[u8] = b"the key of the fake that wraps the others";
+/// What such a block says of a key that has no header.
+const NO_HEADER: &str = "ZZ";
+
+/// The header of a key block, and after it, in hexadecimal, an IV, the key under a
+/// [`Pad`] and its tag.
+fn sealed(
+    with: &[u8],
+    version: char,
+    header: &KeyBlockHeader,
+    key: &[u8],
+) -> Result<Wrapped, BackendError> {
+    let rest = 2 * (IV_BYTES + key.len() + 16);
+    let written = header.written(version, 'A', rest, 16).ok_or_else(|| {
+        let why = "a key block cannot say this";
+        error(ErrorKind::UnsupportedParameters, why)
+    })?;
+    let iv = random_bytes(IV_BYTES);
+    let mut pad = Pad::new(with, &iv, written.as_bytes());
+    let encrypted = pad.apply(Direction::Encrypt, key);
+    let rest = [&iv[..], &encrypted, &pad.tag()].map(hex).concat();
+    let mut wrapped = Wrapped::new(written + &rest.to_uppercase());
+    wrapped.header = Some(header.clone());
+    Ok(wrapped)
+}
+
+/// The key of a block, with its header. `any`: whatever its tag is.
+fn unsealed(
+    with: &[u8],
+    version: char,
+    block: &[u8],
+    (any, tells): (bool, bool),
+) -> Result<(KeyBlockHeader, Secret<Vec<u8>>), BackendError> {
+    let failed = |why: &str| {
+        let why = if tells {
+            why
+        } else {
+            "the key block did not open"
+        };
+        error(ErrorKind::CryptoFailure, why)
+    };
+    let block = KeyBlock::read(block).ok_or_else(|| failed("it is no key block"))?;
+    let digits = |at: usize| u8::from_str_radix(block.rest.get(at..at + 2)?, 16).ok();
+    let rest: Option<Vec<u8>> = (0..block.rest.len()).step_by(2).map(digits).collect();
+    let rest = rest.filter(|rest| rest.len() > IV_BYTES + 16 && block.version == version);
+    let rest = rest.ok_or_else(|| failed("it has another length or version"))?;
+    let (iv, rest) = rest.split_at(IV_BYTES);
+    let (encrypted, tag) = rest.split_at(rest.len() - 16);
+    let mut pad = Pad::new(with, iv, block.written.as_bytes());
+    let key = Secret::new(pad.apply(Direction::Decrypt, encrypted));
+    match pad.tag() == tag || any {
+        true => Ok((block.header, key)),
+        false => Err(failed("its MAC is another")),
+    }
+}
+
+/// The CMAC of a block of zeros, cut to five bytes, as with a key of AES.
+fn check_value(key: &[u8]) -> Result<CheckValue, BackendError> {
+    let cipher = match key.len() {
+        16 => Cipher::aes_128_cbc(),
+        24 => Cipher::aes_192_cbc(),
+        _ => Cipher::aes_256_cbc(),
+    };
+    let mac = PKey::cmac(&cipher, key)
+        .and_then(|key| Signer::new_without_digest(&key)?.sign_oneshot_to_vec(&[0; 16]))
+        .map_err(openssl_failed)?;
+    Ok(CheckValue::new(CheckMethod::Cmac, &mac[..5]))
 }
 
 // --- Signatures and MACs, which are real ones ---------------------------------
@@ -1234,6 +1368,19 @@ impl FakeBackend {
         if self.has(Fault::PairWithoutPublic) {
             facts.public_key = None;
         }
+        facts.wrappable = extractable && self.wraps(&key.spec, key.header.as_ref());
+        if !self.has(Fault::HidesItsHeader) {
+            facts.header.clone_from(&key.header);
+        }
+        let aes = key.spec.algorithm == Some(CryptographicAlgorithm::Aes.into());
+        if key.header.is_some() && aes {
+            facts.check_value = check_value(&key.material).ok();
+        }
+        if self.has(Fault::WrongCheckValue)
+            && let Some(check) = &mut facts.check_value
+        {
+            check.value[0] ^= 1;
+        }
         if self.has(Fault::HidesKept) {
             return facts;
         }
@@ -1258,6 +1405,38 @@ impl FakeBackend {
                 .push(Attribute::CryptographicUsageMask(key.usage));
         }
         facts
+    }
+
+    /// Whether the fake gives such a key under another one.
+    fn wraps(&self, spec: &KeySpec, header: Option<&KeyBlockHeader>) -> bool {
+        let forms = &self.capabilities.wraps;
+        self.capabilities.declares(Call::WrapKey)
+            && spec.algorithm == Some(CryptographicAlgorithm::Aes.into())
+            && header.is_none_or(KeyBlockHeader::is_exportable)
+            && (forms.contains(&WrapForm::Rsa)
+                || (forms.contains(&WrapForm::KeyBlock) && header.is_some()))
+    }
+
+    /// The material of the key that wraps or unwraps, if it may.
+    fn wrapping(
+        &self,
+        store: &mut Store,
+        (id, key): (&ObjectId, &KeyRef),
+        needed: CryptographicUsageMask,
+    ) -> Result<Secret<Vec<u8>>, BackendError> {
+        let needed = match self.has(Fault::WrapsWithAnyKey) {
+            true => CryptographicUsageMask::default(),
+            false => needed,
+        };
+        let found = self.usable(store, (id, key), needed);
+        let found = found.map(|(_, key)| key.material.clone());
+        // Not `KeyNotFound`, which is of the key that is wrapped.
+        found.map_err(|mut gone| {
+            if gone.kind == ErrorKind::KeyNotFound && !self.has(Fault::BlamesTheWrappedKey) {
+                gone.kind = ErrorKind::BadParameters;
+            }
+            gone
+        })
     }
 
     /// The way of use a new key is made for, if the fake fixes it: the one the
@@ -1426,6 +1605,12 @@ impl FakeBackend {
             material,
             public,
             ways,
+            header: new.header.clone().map(|mut header| {
+                if self.has(Fault::MakesAnotherHeader) {
+                    header.mode_of_use = 'N';
+                }
+                header
+            }),
         };
         let created = Created::new(self.reference(number), self.facts(number, &key));
         store.keys.insert(number, key);
@@ -1633,6 +1818,7 @@ impl Backend for FakeBackend {
         }
         let mut new = CreateKey::new(req.id.clone(), req.spec.clone(), req.usage, req.extractable);
         new.parameters.clone_from(&req.parameters);
+        new.header.clone_from(&req.header);
         self.keep(&new, req.material.bytes.clone(), public)
     }
 
@@ -1657,6 +1843,148 @@ impl Backend for FakeBackend {
             false => found.spec.class,
         };
         Ok(Material::clear(class, material))
+    }
+
+    fn wrap_key(
+        &self,
+        ctx: &Context<'_>,
+        id: &ObjectId,
+        key: &KeyRef,
+        req: &WrapKey,
+    ) -> Result<Wrapped, BackendError> {
+        self.enter(ctx)?;
+        let mut store = self.store();
+        let (_, found) = key_of(&mut store, id, key)?;
+        if found.spec.algorithm != Some(CryptographicAlgorithm::Aes.into()) {
+            return Err(error(
+                ErrorKind::UnsupportedParameters,
+                "the fake wraps keys of AES",
+            ));
+        }
+        let (material, header) = (found.material.clone(), found.header.clone());
+        if matches!(req.with, WrapWith::AsKept) {
+            let none = || KeyBlockHeader::new(NO_HEADER, 'N');
+            let mut wrapped = sealed(OWN, 'X', &header.clone().unwrap_or_else(none), &material)?;
+            wrapped.header = header;
+            return Ok(wrapped);
+        }
+        let stays = !found.extractable && !self.has(Fault::WrapsWhatStays);
+        let is_kept = header
+            .as_ref()
+            .is_some_and(|header| !header.is_exportable());
+        if stays || (is_kept && !self.has(Fault::WrapsWhatIsNotExported)) {
+            return Err(error(ErrorKind::NotExtractable, "the key was made to stay"));
+        }
+        match &req.with {
+            WrapWith::KeyBlock { id, key } => {
+                let needed = CryptographicUsageMask::WRAP_KEY;
+                let kek = self.wrapping(&mut store, (id, key), needed)?;
+                let mut header = header.ok_or_else(|| {
+                    let why = "the key has nothing that a key block would say";
+                    error(ErrorKind::UnsupportedParameters, why)
+                })?;
+                if self.has(Fault::AnotherHeaderInBlock) {
+                    header.mode_of_use = 'N';
+                }
+                let mut wrapped = sealed(&kek, 'D', &header, &material)?;
+                if self.has(Fault::HidesWhatTheBlockSays) {
+                    wrapped.header = None;
+                }
+                Ok(wrapped)
+            }
+            WrapWith::Rsa {
+                public_key,
+                parameters,
+            } => {
+                let sha256 = Some(HashingAlgorithm::Sha256.into());
+                if parameters.hashing_algorithm != sha256
+                    || parameters.mask_generator_hashing_algorithm != sha256
+                {
+                    return Err(error(
+                        ErrorKind::UnsupportedParameters,
+                        "the fake wraps with OAEP and SHA-256",
+                    ));
+                }
+                let public = PKey::public_key_from_der(public_key)
+                    .map_err(|_| error(ErrorKind::BadParameters, "the public key is not one"))?;
+                let mut wrapped = Vec::new();
+                PkeyCtx::new(&public)
+                    .and_then(|mut ctx| {
+                        ctx.encrypt_init()?;
+                        ctx.set_rsa_padding(Padding::PKCS1_OAEP)?;
+                        ctx.set_rsa_oaep_md(Md::sha256())?;
+                        ctx.set_rsa_mgf1_md(Md::sha256())?;
+                        ctx.encrypt_to_vec(&material, &mut wrapped)
+                    })
+                    .map_err(openssl_failed)?;
+                Ok(Wrapped::new(wrapped))
+            }
+            _ => Err(error(
+                ErrorKind::UnsupportedParameters,
+                "the fake does not know this form",
+            )),
+        }
+    }
+
+    fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let how = (
+            self.has(Fault::OpensAnyBlock),
+            self.has(Fault::TellsWhyItDoesNotOpen),
+        );
+        let needed = CryptographicUsageMask::UNWRAP_KEY;
+        let opened = match &req.with {
+            UnwrapWith::KeyBlock { id, key } => {
+                let kek = self.wrapping(&mut self.store(), (id, key), needed)?;
+                let (header, key) = unsealed(&kek, 'D', &req.wrapped, how)?;
+                (Some(header), key)
+            }
+            UnwrapWith::AsKept => {
+                let (header, key) = unsealed(OWN, 'X', &req.wrapped, how)?;
+                (Some(header).filter(|it| it.usage != NO_HEADER), key)
+            }
+            UnwrapWith::Rsa {
+                id,
+                key,
+                parameters,
+            } => {
+                let private = self.wrapping(&mut self.store(), (id, key), needed)?;
+                let private = PKey::private_key_from_pkcs8(&private)
+                    .map_err(|_| error(ErrorKind::BadParameters, "it is no key of RSA"))?;
+                let request = Crypt::new(Direction::Decrypt, parameters, &req.wrapped);
+                (req.header.clone(), oaep(&private, &request, false)?.data)
+            }
+            _ => {
+                return Err(error(
+                    ErrorKind::UnsupportedParameters,
+                    "the fake does not know this form",
+                ));
+            }
+        };
+        let (header, mut material) = opened;
+        let bits = u32::try_from(material.len() * 8).unwrap_or(0);
+        let aes = Some(CryptographicAlgorithm::Aes.into());
+        let spec = KeySpec::new(KeyClass::Symmetric, aes, bits);
+        let other = req.class != spec.class
+            || req.spec.as_ref().is_some_and(|said| *said != spec)
+            || (req.header.is_some() && req.header != header);
+        let mut new = CreateKey::new(req.id.clone(), spec, req.usage, req.extractable);
+        new.parameters.clone_from(&req.parameters);
+        new.header = header;
+        if self.has(Fault::UnwrapsAnother) {
+            material = random_bytes(material.len());
+        }
+        if other && !self.has(Fault::IgnoresWhatWasSaid) {
+            if self.has(Fault::KeepsRefusedKey) {
+                self.keep(&new, material, None)?;
+            }
+            return Err(error(
+                ErrorKind::BadParameters,
+                "the wrapped key is not what the request says",
+            ));
+        }
+        supported(&new.spec)?;
+        self.keep(&new, material, None)
     }
 
     fn set_state(

@@ -18,12 +18,13 @@ use kmipkit_plugin::kmipkit::spec::{
 };
 use kmipkit_plugin::kmipkit::ttlv::{TagId, Ttlv, Value};
 use kmipkit_plugin::{
-    AttributeChange, BackendError, CONTRACT, Call, Capabilities, Client, Config, Context,
-    ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
-    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
-    KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material,
-    Oaep, ObjectId, PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef,
-    Support, ToSign, Verified, Verify, VerifyMac,
+    AttributeChange, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue, Client,
+    Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
+    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
+    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
+    LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId, OptionalBlock, PluginInfo, RequestId,
+    Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
+    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{
     LARGEST, OwnedContext, ROOM, SPOKEN, WireError, agree, largest_message, proto,
@@ -125,7 +126,27 @@ fn facts() -> KeyFacts {
     facts.backend_id = Some("slot key".to_owned());
     facts.kept = attributes();
     facts.parameters = vec![parameters(), CryptographicParameters::new()];
+    facts.wrappable = true;
+    facts.header = Some(header());
+    facts.check_value = Some(CheckValue::new(CheckMethod::Cmac, [1, 2, 3]));
     facts
+}
+
+fn wrapped() -> Wrapped {
+    let mut wrapped = Wrapped::new(HIDDEN);
+    wrapped.header = Some(header());
+    wrapped
+}
+
+fn header() -> KeyBlockHeader {
+    let mut header = KeyBlockHeader::new("P0", 'E');
+    (header.version_number, header.exportability) = ("12".to_owned(), 'S');
+    let block = |id: &str, data: &str| OptionalBlock {
+        id: id.to_owned(),
+        data: data.to_owned(),
+    };
+    header.optional = vec![block("KS", "FFFF9876543210E00000"), block("TS", "")];
+    header
 }
 
 fn bare_facts() -> KeyFacts {
@@ -199,6 +220,9 @@ fn capabilities() -> Capabilities {
         Enumerated::from_value(0x8000_0005),
     ];
     capabilities.identity = Some("cluster ñ, in the north".to_owned());
+    capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
+    capabilities.unwraps = vec![WrapForm::AsKept];
+    capabilities.headers = true;
     capabilities
 }
 
@@ -386,6 +410,7 @@ fn every_field_of_every_request_travels() {
 
         let mut create = CreateKey::new(id(), spec(), CryptographicUsageMask::ENCRYPT, true);
         create.parameters = vec![parameters(), CryptographicParameters::new()];
+        create.header = Some(header());
         whole(
             "CreateKeyRequest",
             proto::CreateKeyRequest::new(ctx, &create),
@@ -400,6 +425,7 @@ fn every_field_of_every_request_travels() {
         );
         let material = Material::clear(KeyClass::Private, HIDDEN[..].to_vec());
         let mut import = ImportKey::new(id(), spec(), CryptographicUsageMask::SIGN, true, material);
+        import.header = Some(header());
         import.parameters = vec![parameters(), CryptographicParameters::new()];
         whole(
             "ImportKeyRequest",
@@ -500,6 +526,7 @@ fn every_field_of_every_request_travels() {
 
         let mut secret = CreateKey::new(id(), spec(), CryptographicUsageMask::DERIVE_KEY, true);
         secret.parameters = vec![parameters.clone()];
+        secret.header = Some(header());
         let request = Encapsulate::new(secret.clone(), &parameters, b"public");
         let message = proto::EncapsulateRequest::new(ctx, &request);
         let (_, there) = sent(message.as_ref().unwrap()).read().unwrap();
@@ -513,6 +540,54 @@ fn every_field_of_every_request_travels() {
         let request = Decapsulate::new(secret, &parameters, b"data");
         let message = proto::DecapsulateRequest::new(ctx, &id(), &key(), &request);
         with_data!(DecapsulateRequest, message, request, as_decapsulate);
+
+        let (kek, public_key) = (|| ObjectId("kek".to_owned()), b"public".to_vec());
+        for with in [
+            WrapWith::KeyBlock {
+                id: kek(),
+                key: key(),
+            },
+            WrapWith::Rsa {
+                public_key,
+                parameters: parameters.clone(),
+            },
+            WrapWith::AsKept,
+        ] {
+            let request = WrapKey::new(with);
+            whole(
+                "WrapKeyRequest",
+                proto::WrapKeyRequest::new(ctx, &id(), &key(), &request),
+                |m| {
+                    let read = m.read();
+                    read.map(|(ctx, id, key, req)| (back(ctx), id, key, req))
+                },
+                (owned.clone(), id(), key(), request),
+            );
+        }
+        for with in [
+            UnwrapWith::KeyBlock {
+                id: kek(),
+                key: key(),
+            },
+            UnwrapWith::Rsa {
+                id: kek(),
+                key: key(),
+                parameters: parameters.clone(),
+            },
+            UnwrapWith::AsKept,
+        ] {
+            let (class, usage) = (KeyClass::Private, CryptographicUsageMask::SIGN);
+            let mut request = UnwrapKey::new(id(), class, usage, true, with, HIDDEN);
+            request.spec = Some(spec());
+            request.parameters = vec![parameters.clone()];
+            request.header = Some(header());
+            whole(
+                "UnwrapKeyRequest",
+                proto::UnwrapKeyRequest::new(ctx, &request),
+                |m| m.read().map(|(ctx, req)| (back(ctx), req)),
+                (owned.clone(), request),
+            );
+        }
     });
 }
 
@@ -548,6 +623,8 @@ fn every_field_of_every_answer_travels() {
         VerifyMacReply: Verified::more(StreamRef(HIDDEN.to_vec()));
         EncapsulateReply: Encapsulated::new(Created::new(key(), facts()), vec![0x04, 0x45]);
         DecapsulateReply: Created::new(key(), facts());
+        WrapKeyReply: wrapped();
+        UnwrapKeyReply: Created::new(key(), facts());
         RandomReply: Secret::from(HIDDEN);
         ListKeysReply: KeyPage::new(vec![found(), found()], Some(Cursor(HIDDEN.to_vec())));
         FindKeyReply: vec![found(), found()];
@@ -700,6 +777,21 @@ fn every_value_of_every_enumeration_travels() {
         assert_eq!(message, proto::OpenReply { result });
     }
 
+    for (number, method) in (1..).zip([CheckMethod::Zeros, CheckMethod::Cmac]) {
+        let mut facts = bare_facts();
+        facts.check_value = Some(CheckValue::new(method, []));
+        let message = proto::DescribeKeyReply::new(Ok(facts.clone())).unwrap();
+        assert_eq!(sent(&message).read(), Ok(Ok(facts)));
+        let value = proto::CheckValue {
+            method: Some(number),
+            value: Some(Vec::new()),
+        };
+        let Some(proto::describe_key_reply::Result::Facts(said)) = message.result else {
+            panic!("it is no answer");
+        };
+        assert_eq!(said.check_value, Some(value));
+    }
+
     use KeyClass as C;
     for class in [C::Symmetric, C::Private, C::SecretData, C::Opaque] {
         let material = Material::clear(class, HIDDEN[..].to_vec());
@@ -724,6 +816,8 @@ fn every_value_of_every_enumeration_travels() {
         L::VerifyMac,
         L::Encapsulate,
         L::Decapsulate,
+        L::WrapKey,
+        L::UnwrapKey,
     ]
     .map(Support::new)
     .to_vec();
@@ -778,7 +872,7 @@ fn every_value_of_every_enumeration_travels() {
     }
 }
 
-/// The calls as 0.1 numbered them, and those of 0.2 and 0.3 after them: a
+/// The calls as 0.1 numbered them, and those of 0.2, 0.3 and 0.5 after them: a
 /// server reads the capabilities of a plugin of any with the same numbers.
 #[test]
 fn the_calls_keep_their_numbers() {
@@ -799,13 +893,15 @@ fn the_calls_keep_their_numbers() {
         L::VerifyMac,
         L::Encapsulate,
         L::Decapsulate,
+        L::WrapKey,
+        L::UnwrapKey,
     ];
     let mut capabilities = capabilities();
     capabilities.supports = calls.map(Support::new).to_vec();
     let message = proto::CapabilitiesReply::new(capabilities).unwrap();
     let supports = message.capabilities.unwrap().supports;
     let numbers: Vec<_> = supports.iter().map(|support| support.call).collect();
-    let expected: Vec<_> = (1..=15).map(Some).collect();
+    let expected: Vec<_> = (1..=17).map(Some).collect();
     assert_eq!(numbers, expected);
 }
 
@@ -888,8 +984,8 @@ fn a_value_that_is_not_known_is_an_error() {
         wrong(message.read())
     };
     assert_eq!(
-        with(|c| c.supports[0].call = Some(16)),
-        "Call 16 is not known"
+        with(|c| c.supports[0].call = Some(18)),
+        "Call 18 is not known"
     );
     assert_eq!(
         with(|c| c.supports[0].class = Some(0)),
@@ -973,7 +1069,7 @@ fn a_secret_that_is_cut_or_repeated() {
 #[test]
 fn two_versions_meet_in_the_greeting_and_nowhere_else() {
     let version = |major, minor| ContractVersion { major, minor };
-    let (now, next, one) = (version(0, 4), version(0, 5), version(1, 0));
+    let (now, next, one) = (version(0, 5), version(0, 6), version(1, 0));
     assert_eq!(now, CONTRACT);
     // The newest of both, whatever the order.
     assert_eq!(agree(&[now, next], &[one, next, now]), Ok(next));
@@ -1001,13 +1097,13 @@ fn two_versions_meet_in_the_greeting_and_nowhere_else() {
     // speak with that server.
     assert_eq!(agree(&SPOKEN, &theirs), Ok(before));
     assert_eq!(agree(&SPOKEN, &info().contract), Ok(CONTRACT));
-    for before in [version(0, 2), version(0, 3)] {
+    for before in [version(0, 2), version(0, 3), version(0, 4)] {
         assert_eq!(agree(&SPOKEN, &[before]), Ok(before));
     }
     let ours = PluginInfo::new("vault", "Example Corp", "1").contract;
     let error = agree(&theirs, &ours).unwrap_err().to_string();
     assert!(
-        error.ends_with("this side speaks 0.1 and the other 0.4"),
+        error.ends_with("this side speaks 0.1 and the other 0.5"),
         "{error}"
     );
 
@@ -1027,8 +1123,8 @@ fn two_versions_meet_in_the_greeting_and_nowhere_else() {
 /// The messages were written from this version. Another one has other types:
 /// it changes `proto/plugin.proto`, the conversion, and then this.
 #[test]
-fn the_messages_are_those_of_contract_0_4() {
-    assert_eq!(CONTRACT.to_string(), "0.4");
+fn the_messages_are_those_of_contract_0_5() {
+    assert_eq!(CONTRACT.to_string(), "0.5");
 }
 
 // --- Sizes ------------------------------------------------------------------------
@@ -1088,7 +1184,18 @@ fn the_largest_of_each_message_fits_in_the_largest_message() {
         let request = Decapsulate::new(secret, &parameters, &data);
         let message = proto::DecapsulateRequest::new(ctx, &id(), &largest_ref(), &request).unwrap();
         fits("DecapsulateRequest", message.encoded_len());
+        let with = UnwrapWith::KeyBlock {
+            id: id(),
+            key: largest_ref(),
+        };
+        let usage = CryptographicUsageMask::SIGN;
+        let class = KeyClass::Symmetric;
+        let request = UnwrapKey::new(id(), class, usage, true, with, data.clone());
+        let message = proto::UnwrapKeyRequest::new(ctx, &request).unwrap();
+        fits("UnwrapKeyRequest", message.encoded_len());
     });
+    let message = proto::WrapKeyReply::new(Ok(Wrapped::new(data.clone()))).unwrap();
+    fits("WrapKeyReply", message.encoded_len());
     let encapsulated = Encapsulated::new(created(), data.clone());
     let message = proto::EncapsulateReply::new(Ok(encapsulated)).unwrap();
     fits("EncapsulateReply", message.encoded_len());

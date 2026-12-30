@@ -12,7 +12,7 @@ use kmipkit_plugin::{
     AttributeChange, BackendError, Capabilities, Config, Context, ContractVersion, CreateKey,
     Created, Crypt, Crypted, Cursor, Decapsulate, Destroyed, Encapsulate, Encapsulated, Found,
     Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, PluginInfo, Sign,
-    Signed, StateChange, Verified, Verify, VerifyMac,
+    Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 use crate::types::{
@@ -70,6 +70,7 @@ about_a_key! {
     RefreshRefRequest
     SetStateRequest(change: StateChange)
     SetAttributesRequest(change: AttributeChange)
+    WrapKeyRequest(wrap: WrapKey)
 }
 
 /// The requests that use a key: the data, and what to do with it.
@@ -143,6 +144,7 @@ about_a_new_key! {
     CreateKeyRequest(create: CreateKey)
     CreateKeyPairRequest(create: CreateKey)
     ImportKeyRequest(import: ImportKey)
+    UnwrapKeyRequest(unwrap: UnwrapKey)
 }
 
 impl proto::VerifyRequest {
@@ -367,6 +369,8 @@ answers! {
     VerifyMacReply(verify_mac_reply::Verified: Verified)
     EncapsulateReply(encapsulate_reply::Encapsulated: Encapsulated)
     DecapsulateReply(decapsulate_reply::Created: Created)
+    WrapKeyReply(wrap_key_reply::Wrapped: Wrapped)
+    UnwrapKeyReply(unwrap_key_reply::Created: Created)
     RandomReply(random_reply::Bytes: Secret<Vec<u8>>)
     ListKeysReply(list_keys_reply::Page: KeyPage)
     FindKeyReply(find_key_reply::Found: Vec<Found>)

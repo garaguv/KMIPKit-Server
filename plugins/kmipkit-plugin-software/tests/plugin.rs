@@ -616,6 +616,7 @@ fn keys_of_every_kind_are_created() {
         (Aes, 192, 24),
         (Aes, 256, 32),
         (TripleDes, 168, 24),
+        (TripleDes, 112, 16),
         (ChaCha20, 256, 32),
         (ChaCha20Poly1305, 256, 32),
     ] {
@@ -673,7 +674,6 @@ fn keys_of_every_kind_are_created() {
     for spec in [
         symmetric(Aes, 512),
         symmetric(Aes, 0),
-        symmetric(TripleDes, 112),
         symmetric(TripleDes, 192),
         symmetric(ChaCha20, 128),
         symmetric(CryptographicAlgorithm::HmacSha1, 256),

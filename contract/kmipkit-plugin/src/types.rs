@@ -16,14 +16,16 @@ use kmipkit::spec::{
     ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, Tag,
 };
 
+use crate::key_block::{CheckValue, KeyBlockHeader};
+
 /// The version of the contract that this package defines.
 ///
 /// While the major number is 0, a new version may break a plugin written
 /// for the one before. Each change takes a written decision of the
-/// project. 0.2, 0.3 and 0.4 only add: a plugin in a process of its own that
-/// speaks an older one works with a server that speaks 0.4, and is asked
+/// project. 0.2 to 0.5 only add: a plugin in a process of its own that
+/// speaks an older one works with a server that speaks 0.5, and is asked
 /// nothing of what is newer.
-pub const CONTRACT: ContractVersion = ContractVersion { major: 0, minor: 4 };
+pub const CONTRACT: ContractVersion = ContractVersion { major: 0, minor: 5 };
 
 /// A version of the contract.
 ///
@@ -295,8 +297,8 @@ impl Material {
     }
 }
 
-/// How the bytes of a [`Material`] are protected. Wrapped material will be
-/// added later, with its [`Feature`].
+/// How the bytes of a [`Material`] are protected. A key that is wrapped is no
+/// material: it has calls of its own, [`WrapKey`] and [`UnwrapKey`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MaterialForm {
@@ -342,6 +344,12 @@ pub struct CreateKey {
     ///   `UnsupportedParameters`: the plugin does not choose by itself.
     /// - Either way, [`KeyFacts::parameters`] says which way the key has.
     pub parameters: Vec<CryptographicParameters>,
+    /// What the key block of the key says of it, whole: the server fills in what
+    /// the client did not say. `None`: the client said nothing of it, and a backend
+    /// that must know it takes what its operator wrote, or answers
+    /// [`UnsupportedParameters`](crate::ErrorKind::UnsupportedParameters). It is
+    /// only given to a backend with [`Capabilities::headers`]. Since 0.5.
+    pub header: Option<KeyBlockHeader>,
 }
 
 impl CreateKey {
@@ -358,6 +366,7 @@ impl CreateKey {
             usage,
             extractable,
             parameters: Vec::new(),
+            header: None,
         }
     }
 }
@@ -380,6 +389,9 @@ pub struct ImportKey {
     /// How the client says it is going to use the key, as in
     /// [`CreateKey::parameters`]. Since 0.4.
     pub parameters: Vec<CryptographicParameters>,
+    /// What the key block of the key says of it, as in [`CreateKey::header`].
+    /// Since 0.5.
+    pub header: Option<KeyBlockHeader>,
 }
 
 impl ImportKey {
@@ -398,6 +410,7 @@ impl ImportKey {
             extractable,
             material,
             parameters: Vec::new(),
+            header: None,
         }
     }
 }
@@ -426,7 +439,8 @@ impl Created {
 pub struct KeyFacts {
     /// What the key really is, which may differ from what was asked.
     pub spec: KeySpec,
-    /// Whether the backend would give its material.
+    /// Whether the backend would give its material, in the clear
+    /// ([`export_key`](crate::Backend::export_key)).
     pub extractable: bool,
     /// The public key, as a DER *SubjectPublicKeyInfo*, if the key is
     /// private: always there after
@@ -457,6 +471,16 @@ pub struct KeyFacts {
     /// the public key of the pair what this one would not decrypt. A backend that
     /// fixes a way and does not say it here lets that data be lost.
     pub parameters: Vec<CryptographicParameters>,
+    /// Whether the backend would give it wrapped by another key
+    /// ([`wrap_key`](crate::Backend::wrap_key), but for [`WrapWith::AsKept`],
+    /// which gives it to nobody but the backend). Since 0.5.
+    pub wrappable: bool,
+    /// What the key block of the key says of it, if it has one. The server keeps
+    /// it with the object, and it never changes. Since 0.5.
+    pub header: Option<KeyBlockHeader>,
+    /// The check value of the key, if the backend gives it: a few bytes by which two
+    /// people see that they have the same key. Since 0.5.
+    pub check_value: Option<CheckValue>,
 }
 
 impl KeyFacts {
@@ -471,7 +495,16 @@ impl KeyFacts {
             backend_id: None,
             kept: Vec::new(),
             parameters: Vec::new(),
+            wrappable: false,
+            header: None,
+            check_value: None,
         }
+    }
+
+    /// Whether the key may leave the backend for somebody else, in the clear or
+    /// wrapped: what the KMIP attribute *Extractable* says.
+    pub fn leaves(&self) -> bool {
+        self.extractable || self.wrappable
     }
 }
 
@@ -532,6 +565,251 @@ pub enum Destroyed {
         /// When the key will be gone, in seconds since 1970-01-01 UTC.
         at: i64,
     },
+}
+
+// --- Wrapped keys -------------------------------------------------------------
+
+/// How a key is wrapped, to declare it in [`Capabilities::wraps`] and
+/// [`Capabilities::unwraps`]. Since 0.5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WrapForm {
+    /// [`WrapWith::KeyBlock`] and [`UnwrapWith::KeyBlock`].
+    KeyBlock,
+    /// [`WrapWith::Rsa`] and [`UnwrapWith::Rsa`].
+    Rsa,
+    /// [`WrapWith::AsKept`] and [`UnwrapWith::AsKept`].
+    AsKept,
+}
+
+/// The request of [`wrap_key`](crate::Backend::wrap_key). Since 0.5.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WrapKey {
+    /// What it is wrapped with.
+    pub with: WrapWith,
+}
+
+impl WrapKey {
+    /// A request to wrap a key.
+    pub fn new(with: WrapWith) -> WrapKey {
+        WrapKey { with }
+    }
+}
+
+/// What a key is wrapped with. A later contract may add another: a backend
+/// answers [`UnsupportedParameters`](crate::ErrorKind::UnsupportedParameters) to
+/// one it does not know. Since 0.5.
+///
+/// `Debug` shows the lengths of the reference and of the public key.
+#[derive(Clone, PartialEq, Eq)]
+// There is one for each call: boxing the parameters would only be a nuisance.
+#[allow(clippy::large_enum_variant)]
+#[non_exhaustive]
+pub enum WrapWith {
+    /// Under another key of the backend, in a key block of ASC X9.143, which was
+    /// TR-31 before. Its version is what the key that wraps gives: `D` for AES, and
+    /// `B` for 3DES. Its header is [`KeyFacts::header`] of the key, or one that
+    /// [gives no more](KeyBlockHeader::gives_no_more_than).
+    KeyBlock {
+        /// The identifier of the key that wraps.
+        id: ObjectId,
+        /// Its reference.
+        key: KeyRef,
+    },
+    /// Encrypted with a public key of RSA and *OAEP*: the bytes of a symmetric key
+    /// and nothing else.
+    Rsa {
+        /// The public key, as a DER *SubjectPublicKeyInfo*.
+        public_key: Vec<u8>,
+        /// How, settled as for a [`Crypt`] with RSA.
+        parameters: CryptographicParameters,
+    },
+    /// As the backend keeps it, under a key that never leaves the backend: what
+    /// other programs give to the same backend to use the key. Only a backend that
+    /// keeps no key has a reason to give it.
+    AsKept,
+}
+
+impl WrapWith {
+    /// Which of the forms it is.
+    pub fn form(&self) -> WrapForm {
+        match self {
+            WrapWith::KeyBlock { .. } => WrapForm::KeyBlock,
+            WrapWith::Rsa { .. } => WrapForm::Rsa,
+            WrapWith::AsKept => WrapForm::AsKept,
+        }
+    }
+}
+
+impl fmt::Debug for WrapWith {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WrapWith::KeyBlock { id, key } => f
+                .debug_struct("KeyBlock")
+                .field("id", id)
+                .field("key", key)
+                .finish(),
+            WrapWith::Rsa {
+                public_key,
+                parameters,
+            } => f
+                .debug_struct("Rsa")
+                .field("public_key", &Length(public_key))
+                .field("parameters", parameters)
+                .finish(),
+            WrapWith::AsKept => f.write_str("AsKept"),
+        }
+    }
+}
+
+/// The answer of [`wrap_key`](crate::Backend::wrap_key). `Debug` shows its
+/// length. Since 0.5.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Wrapped {
+    /// The wrapped key: the text of a key block, in ASCII, from its version to the
+    /// last digit of its MAC; what RSA encrypted; or, as the backend keeps it, the
+    /// bytes that its own commands take.
+    pub bytes: Vec<u8>,
+    /// What the key block that was made says of the key. It may not be what the
+    /// facts of the key say: some backends turn its mode of use round. `None`: it is no
+    /// key block.
+    pub header: Option<KeyBlockHeader>,
+}
+
+impl Wrapped {
+    /// A wrapped key that is no key block.
+    pub fn new(bytes: impl Into<Vec<u8>>) -> Wrapped {
+        Wrapped {
+            bytes: bytes.into(),
+            header: None,
+        }
+    }
+}
+
+impl fmt::Debug for Wrapped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Wrapped")
+            .field("bytes", &Length(&self.bytes))
+            .field("header", &self.header)
+            .finish()
+    }
+}
+
+/// The request of [`unwrap_key`](crate::Backend::unwrap_key): a key that comes
+/// wrapped, to be kept as one more of the backend. Since 0.5.
+///
+/// What the wrapped key says of itself decides. What the client said is here so
+/// that a backend can tell what the wrapped key does not say, and refuse what
+/// contradicts it: [`BadParameters`](crate::ErrorKind::BadParameters). The server
+/// looks at the answer too.
+///
+/// `Debug` shows the length of the wrapped key.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UnwrapKey {
+    /// The identifier of the new object, as in [`CreateKey::id`].
+    pub id: ObjectId,
+    /// The class of the key.
+    pub class: KeyClass,
+    /// What the client says the key is. `None`: it did not say, and the wrapped key
+    /// has to. With [`UnwrapWith::Rsa`] it is always there.
+    pub spec: Option<KeySpec>,
+    /// What the key may be used for.
+    pub usage: CryptographicUsageMask,
+    /// `false`: the backend must never give the key, in the clear nor wrapped by
+    /// another one.
+    pub extractable: bool,
+    /// How the client says it is going to use the key, as in
+    /// [`CreateKey::parameters`].
+    pub parameters: Vec<CryptographicParameters>,
+    /// What its key block says, for a wrapped key that has none. Of one that is a
+    /// key block, it is that of the block.
+    pub header: Option<KeyBlockHeader>,
+    /// What it was wrapped with.
+    pub with: UnwrapWith,
+    /// The wrapped key, in the form of [`Wrapped::bytes`].
+    pub wrapped: Vec<u8>,
+}
+
+impl UnwrapKey {
+    /// A request to keep a wrapped key of which nothing more is said.
+    pub fn new(
+        id: ObjectId,
+        class: KeyClass,
+        usage: CryptographicUsageMask,
+        extractable: bool,
+        with: UnwrapWith,
+        wrapped: impl Into<Vec<u8>>,
+    ) -> UnwrapKey {
+        UnwrapKey {
+            id,
+            class,
+            spec: None,
+            usage,
+            extractable,
+            parameters: Vec::new(),
+            header: None,
+            with,
+            wrapped: wrapped.into(),
+        }
+    }
+}
+
+impl fmt::Debug for UnwrapKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnwrapKey")
+            .field("id", &self.id)
+            .field("class", &self.class)
+            .field("spec", &self.spec)
+            .field("usage", &self.usage)
+            .field("extractable", &self.extractable)
+            .field("parameters", &self.parameters)
+            .field("header", &self.header)
+            .field("with", &self.with)
+            .field("wrapped", &Length(&self.wrapped))
+            .finish()
+    }
+}
+
+/// What a key that comes was wrapped with: the other side of [`WrapWith`]. Since
+/// 0.5.
+#[derive(Debug, Clone, PartialEq, Eq)]
+// There is one for each call: boxing the parameters would only be a nuisance.
+#[allow(clippy::large_enum_variant)]
+#[non_exhaustive]
+pub enum UnwrapWith {
+    /// A key block, under a key of the backend.
+    KeyBlock {
+        /// The identifier of the key that unwraps.
+        id: ObjectId,
+        /// Its reference.
+        key: KeyRef,
+    },
+    /// RSA and *OAEP*, with the public key of this private one of the backend.
+    Rsa {
+        /// The identifier of the private key.
+        id: ObjectId,
+        /// Its reference.
+        key: KeyRef,
+        /// How, settled as for a [`Crypt`] with RSA.
+        parameters: CryptographicParameters,
+    },
+    /// As the backend keeps its keys: it was made by this backend, or by another with
+    /// the same key of its own.
+    AsKept,
+}
+
+impl UnwrapWith {
+    /// Which of the forms it is.
+    pub fn form(&self) -> WrapForm {
+        match self {
+            UnwrapWith::KeyBlock { .. } => WrapForm::KeyBlock,
+            UnwrapWith::Rsa { .. } => WrapForm::Rsa,
+            UnwrapWith::AsKept => WrapForm::AsKept,
+        }
+    }
 }
 
 // --- State and attributes -----------------------------------------------------
@@ -1373,6 +1651,19 @@ pub struct Capabilities {
     /// no secret. It stays the same for as long as the keys are there: not the
     /// name of a node, nor a version.
     pub identity: Option<String>,
+    /// The forms in which [`wrap_key`](crate::Backend::wrap_key) gives a key. One
+    /// that is not here is not asked for. Since 0.5.
+    pub wraps: Vec<WrapForm>,
+    /// The forms in which [`unwrap_key`](crate::Backend::unwrap_key) takes one. Since
+    /// 0.5.
+    ///
+    /// A backend that takes no key in the clear does not declare
+    /// [`Call::ImportKey`].
+    pub unwraps: Vec<WrapForm>,
+    /// Whether the keys of the backend have what a key block says
+    /// ([`KeyFacts::header`]) and are used by it. Without it, a client that asks for
+    /// one is refused: a key for PINs would be made as any other. Since 0.5.
+    pub headers: bool,
 }
 
 impl Capabilities {
@@ -1401,6 +1692,9 @@ impl Capabilities {
             limits: Vec::new(),
             makes_iv: Vec::new(),
             identity: None,
+            wraps: Vec::new(),
+            unwraps: Vec::new(),
+            headers: false,
         }
     }
 
@@ -1615,6 +1909,14 @@ pub enum Call {
     FindKey,
     /// [`refresh_ref`](crate::Backend::refresh_ref).
     RefreshRef,
+    /// [`wrap_key`](crate::Backend::wrap_key). The class and the algorithm are those
+    /// of the key that is wrapped, and the forms are in [`Capabilities::wraps`].
+    /// Since 0.5.
+    WrapKey,
+    /// [`unwrap_key`](crate::Backend::unwrap_key). The class and the algorithm are
+    /// those of the key that comes, and the forms are in [`Capabilities::unwraps`].
+    /// Since 0.5.
+    UnwrapKey,
 }
 
 /// A library of somebody else that a plugin has loaded.
@@ -1634,7 +1936,7 @@ pub struct LoadedLibrary {
 /// each such addition has a name: a backend lists the names it knows in
 /// [`Capabilities::understands`], the server puts the ones a request uses in
 /// [`Context::must`], and a call with a name the backend does not know is
-/// refused before it reaches it. Contract 0.4 defines none.
+/// refused before it reaches it. Contract 0.5 defines none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Feature(pub String);
 

@@ -59,10 +59,10 @@ fn only_creates() -> Capabilities {
 }
 
 #[test]
-fn the_fake_passes_the_fifteen_checks_and_none_is_skipped() {
+fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
     let report = run(&FakePlugin::new());
     assert!(report.passed(), "{report}");
-    assert_eq!(report.checks.len(), 20);
+    assert_eq!(report.checks.len(), 21);
     assert!(skipped(&report).is_empty(), "{report}");
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
@@ -79,7 +79,7 @@ fn the_fake_passes_the_fifteen_checks_and_none_is_skipped() {
 
     let text = report.to_string();
     assert!(
-        text.ends_with("15 passed, 0 failed, 0 not declared, 5 not tried"),
+        text.ends_with("16 passed, 0 failed, 0 not declared, 5 not tried"),
         "{text}"
     );
 }
@@ -94,7 +94,7 @@ fn the_first_line_says_what_was_tried_and_what_it_is_not() {
     let version = env!("CARGO_PKG_VERSION");
     for said in [
         &format!("kmipkit-plugin-check {version}: the plugin fake 0.1.0, by KMIPKit,"),
-        "tried against contract 0.4 of KMIPKit-Server",
+        "tried against contract 0.5 of KMIPKit-Server",
         &format!("on {} (UTC)", report.date),
         "No KMIP was spoken",
         "Libraries the plugin says it loaded: none.",
@@ -151,20 +151,20 @@ fn the_report_as_json_says_the_same() {
     assert_eq!(json["report"], "kmipkit-plugin-check");
     assert_eq!(json["format"], 1);
     assert_eq!(json["checker"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["contract"], "0.4");
+    assert_eq!(json["contract"], "0.5");
     assert_eq!(json["kmip_spoken"], false);
     assert_eq!(json["date"], report.date.as_str());
     assert_eq!(json["plugin"]["name"], "fake");
-    assert_eq!(json["plugin"]["contract"][0], "0.4");
+    assert_eq!(json["plugin"]["contract"][0], "0.5");
     assert_eq!(json["core_externally_audited"], false);
     assert_eq!(json["signed"], false);
     assert_eq!(json["no_check_failed"], true);
     let totals = serde_json::json!({
-        "passed": 8, "failed": 0, "not_declared": 7, "not_tried": 5
+        "passed": 8, "failed": 0, "not_declared": 8, "not_tried": 5
     });
     assert_eq!(json["totals"], totals);
     let checks = json["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 20);
+    assert_eq!(checks.len(), 21);
     assert_eq!(checks[0]["number"], 1);
     assert_eq!(checks[0]["outcome"], "passed");
     assert_eq!(checks[0]["why"], serde_json::Value::Null);
@@ -193,7 +193,7 @@ fn the_report_as_json_says_the_same() {
 fn the_report_says_what_was_skipped_because_it_is_not_declared() {
     let report = run(&FakePlugin::new().with_capabilities(only_creates()));
     assert!(report.passed(), "{report}");
-    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14], "{report}");
+    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14, 21], "{report}");
 
     let text = report.to_string();
     for why in [
@@ -207,7 +207,7 @@ fn the_report_says_what_was_skipped_because_it_is_not_declared() {
         assert!(text.contains(why), "{why}: {text}");
     }
     assert!(
-        text.ends_with("8 passed, 0 failed, 7 not declared, 5 not tried"),
+        text.ends_with("8 passed, 0 failed, 8 not declared, 5 not tried"),
         "{text}"
     );
     assert!(
@@ -223,7 +223,7 @@ fn a_backend_that_only_imports_is_checked_with_imported_keys() {
     capabilities.supports.push(Support::new(Call::ExportKey));
     let report = run(&FakePlugin::new().with_capabilities(capabilities));
     assert!(report.passed(), "{report}");
-    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14], "{report}");
+    assert_eq!(skipped(&report), [4, 6, 9, 10, 12, 13, 14, 21], "{report}");
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn a_backend_that_makes_no_key_passes_what_needs_none() {
     // What is left: the declarations, the feature, the deadline.
     assert_eq!(
         skipped(&report),
-        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14],
+        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 21],
         "{report}"
     );
 }
@@ -306,6 +306,7 @@ fn a_backend_of_pairs_alone_is_checked_with_them() {
         support.class.is_none_or(|class| class == KeyClass::Private)
             && support.call != Call::ImportKey
     });
+    (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
     let report = run(&FakePlugin::new().with_capabilities(capabilities));
     assert!(report.passed(), "{report}");
     // What is of symmetric keys: encrypting and MACs.
@@ -532,6 +533,72 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         15,
         "the answer of import_key shows the material of an imported key, in hexadecimal",
     ),
+    // Those that are wrong with any key are wrong with one that is wrapped.
+    (Fault::UsesDestroyed, 21, "with a key that was destroyed,"),
+    (Fault::DuplicatesOnRepeat, 21, "again with the identifier"),
+    (
+        Fault::SaysExtractable,
+        21,
+        "says in its facts that it leaves",
+    ),
+    (Fault::PairWithoutPublic, 21, "have no public key"),
+    (Fault::MaterialInFacts, 21, "the answer of unwrap_key shows"),
+    (
+        Fault::ExportsOtherBytes,
+        21,
+        "a check value that is not its own",
+    ),
+    (
+        Fault::WrapsWhatStays,
+        21,
+        "of a key made with extractable: false,",
+    ),
+    (
+        Fault::WrapsWhatIsNotExported,
+        21,
+        "of a key whose key block says N,",
+    ),
+    (Fault::HidesItsHeader, 21, "and its facts say None"),
+    (
+        Fault::MakesAnotherHeader,
+        21,
+        "was asked for a key whose key block",
+    ),
+    (
+        Fault::AnotherHeaderInBlock,
+        21,
+        "which is more than its facts",
+    ),
+    (
+        Fault::HidesWhatTheBlockSays,
+        21,
+        "and the answer of wrap_key that it says None",
+    ),
+    (Fault::OpensAnyBlock, 21, "with its MAC changed, succeeded"),
+    (Fault::TellsWhyItDoesNotOpen, 21, "says why"),
+    (Fault::UnwrapsAnother, 21, "and the one that was wrapped is"),
+    (
+        Fault::WrapsWithAnyKey,
+        21,
+        "a key that is not for wrapping, succeeded",
+    ),
+    (
+        Fault::BlamesTheWrappedKey,
+        21,
+        "with a key that was destroyed, answered KeyNotFound",
+    ),
+    (
+        Fault::IgnoresWhatWasSaid,
+        21,
+        "said to have another length, succeeded",
+    ),
+    (Fault::KeepsRefusedKey, 21, "left a key in the backend"),
+    (
+        Fault::WrongCheckValue,
+        21,
+        "a check value that is not its own",
+    ),
+    (Fault::WrapsInNoForm, 21, "the two must agree"),
 ];
 
 /// Each way of being wrong is caught by its check, and by no other.
@@ -729,6 +796,8 @@ impl Backend for Coarse {
             calls.extend([Call::ImportKey, Call::VerifyMac]);
         }
         capabilities.supports = calls.into_iter().map(Support::new).collect();
+        (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
+        capabilities.headers = false;
         capabilities.labels = false;
         capabilities.listing = Listing::No;
         capabilities
@@ -1145,7 +1214,7 @@ impl Backend for Panics {
 
 fn all_fail_with(plugin: &Broken, why: &str) {
     let report = run(plugin);
-    assert_eq!(failed(&report), (1..=20).collect::<Vec<u8>>(), "{report}");
+    assert_eq!(failed(&report), (1..=21).collect::<Vec<u8>>(), "{report}");
     assert!(report.to_string().contains(why), "{report}");
 }
 
@@ -1167,13 +1236,13 @@ fn opens_a_backend_that_panics() -> Result<Box<dyn Backend>, BackendError> {
 
 #[test]
 fn a_plugin_that_cannot_be_checked_fails_every_check() {
-    let later = ContractVersion { major: 0, minor: 5 };
+    let later = ContractVersion { major: 0, minor: 6 };
     all_fail_with(
         &Broken {
             contract: later,
             open: opens_the_fake,
         },
-        "does not speak contract 0.4",
+        "does not speak contract 0.5",
     );
     all_fail_with(
         &Broken {
@@ -1204,7 +1273,7 @@ fn a_plugin_that_panics_when_it_opens_again_is_checked_no_more() {
             _ => panic!("no settings"),
         },
     });
-    assert_eq!(failed(&report).len(), 20, "{report}");
+    assert_eq!(failed(&report).len(), 21, "{report}");
     let Outcome::Failed(first) = &report.checks[0].outcome else {
         panic!("{report}")
     };
@@ -1235,7 +1304,7 @@ impl Plugin for Nameless {
 #[test]
 fn a_plugin_that_panics_when_asked_who_it_is_fails_every_check() {
     let report = run(&Nameless);
-    assert_eq!(failed(&report).len(), 20, "{report}");
+    assert_eq!(failed(&report).len(), 21, "{report}");
     assert!(
         report.to_string().contains("the plugin panicked: no name"),
         "{report}"
@@ -1257,5 +1326,5 @@ fn a_backend_that_panics_fails_the_check_and_not_the_checker() {
             .contains("the plugin panicked: a defect of the plugin"),
         "{report}"
     );
-    assert_eq!(report.checks.len(), 20);
+    assert_eq!(report.checks.len(), 21);
 }
